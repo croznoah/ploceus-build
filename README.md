@@ -65,7 +65,9 @@ start from.
 
 ### The app
 
-A desktop editor with a 3D view, checks and an AI agent that writes designs with you:
+A desktop editor with a 3D view, checks and an AI agent that writes designs with you. A
+[release](https://github.com/croznoah/ploceus-build/releases) has a `.dmg` for a Mac with Apple silicon, an installer
+for Windows, and a `.deb`, `.rpm` and `.tar.gz` for Linux. Or from source:
 
 ```sh
 cd ui
@@ -83,8 +85,8 @@ prompt and skills the app's agent uses are in [agent-eval/kit](agent-eval/kit).
 
 ## What it sends over the network
 
-The command-line program sends nothing. The app, when it first runs, downloads Chromium for its
-research browser, two ad-block lists and the agent's Python packages. When you use the agent, your
+The command-line program sends nothing. The app downloads the agent's Python packages and, the first
+time an agent needs its research browser and you agree, Chromium and two ad-block lists. When you use the agent, your
 messages, the design and any pictures you attach go to the provider you chose, through its own program, and the agent's
 browser visits the pages it looks up. Nothing goes to the Ploceus project.
 

@@ -114,12 +114,16 @@ pub(super) struct Framer<'a> {
     pub room: Rect,
     /// On Motion, the joints' values: there all that the parts pass through is framed.
     pub moving: Option<(HashMap<String, f32>, ModelKind)>,
+    /// It is still being made, and this is to have room as well.
+    pub grows: Option<(Vec3, Vec3)>,
 }
 
 impl Framer<'_> {
     /// All of the design, seen as `side` has it.
     pub fn all(&self, side: &Camera) -> Fit {
-        Fit { reach: self.moving.is_some(), ..Fit::new(self.points(None, side.dir()), side, self.size, self.room, 0.0, 40.0) }
+        let mut points = self.points(None, side.dir());
+        points.extend(self.grows.into_iter().flat_map(|(lo, hi)| corners(lo, hi)));
+        Fit { reach: self.moving.is_some(), ..Fit::new(points, side, self.size, self.room, 0.0, 40.0) }
     }
 
     /// Some of its parts, with room for their dimensions round them; all of it without any.

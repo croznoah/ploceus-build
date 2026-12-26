@@ -1,0 +1,57 @@
+busbar: Copper busbar joining four M8 battery terminals, 150 A
+built in 17 ms, 5 parts, 1 error, 0 warnings; 3 checks pass, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0670 W (each with its fix under `problems` at the end)
+
+part bar (c110, cut): 220 x 20 x 3 mm (x -110..110, y -10..10, z 0..3), 12,413.4 mm³, 14 faces, stays on `terminal4`, `terminal1`, `terminal2` and 1 more as modelled, 4 holes or loops through
+  plate  rounded_box 220x20x3 r3           +13,176.8 mm³  [x -110..110, y -10..10, z 0..3]
+  holes  hole d9 on plate.top through x4      −763.4 mm³  [x -102..102, y -4.5..4.5, z 0..3]
+
+part terminal1 (reference): 20 x 20 x 15 mm (x -107.5..-87.5, y -10..10, z -15..0), 4,240.3 mm³, 5 faces
+  pad     cylinder d20 h15 at …            +4,712.4 mm³  [x -107.5..-87.5, y -10..10, z -15..0]
+  thread  hole d6.8 (M8 tap) on pad.top      −472.1 mm³  [x -100.9..-94.1, y -3.4..3.4, z -13..0]
+
+part terminal2 (reference): the same as `terminal1`, at x -42.5..-22.5, y -10..10, z -15..0
+
+part terminal3 (reference): the same as `terminal1`, at x 22.5..42.5, y -10..10, z -15..0
+
+part terminal4 (reference): the same as `terminal1`, at x 87.5..107.5, y -10..10, z -15..0
+
+checks
+  pass  single_solid(bar)  [C0101]
+  pass  width(bar.plate) == 220 mm  (width(bar.plate) is 220 mm)  [C0204]
+  skip  amps / (bar_w * bar_t) <= 2.5  (cannot use `<=` on a quantity in mm^-2 and a plain number)  [C0001]
+  pass  temperature(bar) <= 75 degC  (temperature is 40 °C (nothing heats it: no `heat` line, so it sits at the room's 40 °C; add `heat 2 W in board` for what gets warm))  [C0400]
+note[N0201] hardware: 4x M8x16 hex head screw at `bar.holes`: 16 mm long, driven toward -z, from under the head; thread 11.4 mm into `terminal1`
+note[N0202] bill of materials: make bar (110.6 g Copper C110, 12.4 cm³); buy 4x M8x16 hex head screw (terminal bolts), 4x M8 washer (on the M8x16 hex head screw); not made here terminal1, terminal2, terminal3, terminal4
+note[N0110] gaps between parts: `bar` touches `terminal1` over x -107.5..-87.5, y -10..10, z 0; `bar` touches `terminal2` over x -42.5..-22.5, y -10..10, z 0; `bar` touches `terminal3` over x 22.5..42.5, y -10..10, z 0; `bar` touches `terminal4` over x 87.5..107.5, y -10..10, z 0
+note[N0760] making: `bar`, cut from sheet, of Copper C110: 3 mm sheet, 220 × 20 mm flat; flat, cut straight through, holes and strips wide enough
+note[N0705] simulations: 1 check simulated after the build (1 pass, 0 fail); each says which tier answered it
+
+problems
+error[E0670] `W` cannot go behind `watts`: it is a quantity in mm^-1
+  --> design.weave:38:6
+   |  heat watts W in bar
+   |       ^^^^^^^
+   = fix: e.g. `heat 2 W in board`
+end: 1 error, 0 warnings; 3 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0670] W; fix: e.g. `heat 2 W in board`; all of them, with fixes, under `problems` above
+busbar: Copper busbar joining four M8 battery terminals, 150 A
+built in 12 ms, 5 parts, 1 error, 0 warnings; 3 checks pass, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0670] `W` cannot go behind `watts`: it is a quantity in mm^-1
+  --> design.weave:38:6
+   |  heat watts W in bar
+   |       ^^^^^^^
+   = fix: e.g. `heat 2 W in board`
+wrote a.png (2 views, drawn on the CPU in 24 ms)
+busbar: Copper busbar joining four M8 battery terminals, 150 A
+built in 11 ms, 5 parts, 1 error, 0 warnings; 3 checks pass, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0670] `W` cannot go behind `watts`: it is a quantity in mm^-1
+  --> design.weave:38:6
+   |  heat watts W in bar
+   |       ^^^^^^^
+   = fix: e.g. `heat 2 W in board`
+wrote b.png (4 views, drawn on the CPU in 38 ms)
+~/Documents/ploceus-agent-tests/rounds/agent-r30/kit/skills/ploceus-assembly/SKILL.md:317:hardware M8x50 hex bolt x1 at fork.hole nut: lock washer: both
+~/Documents/ploceus-agent-tests/rounds/agent-r30/kit/skills/ploceus-assembly/SKILL.md:329:- a bolt right through, with a nut on its end: `nut: lock` (or `plain`, `thin`, `flange`, `wing`, `cap`), and `washer: both` (under the head and the nut), `washer: nut` or `washer: head` (`washer: [large, nut]` for wide ones). `at` names the hole under the head only; the build finds the far side of all the bolt passes through, draws the nut and washers there, puts them on the list, and warns when the bolt is too short (W0685, with the length that does) or the nut has no room or no flat to pull against (W0584). They are drawn and bought, not parts: a `gap` or motion check does not see them, so leave them room;

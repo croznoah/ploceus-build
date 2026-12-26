@@ -1,0 +1,178 @@
+design stewart_platform "Six-servo Stewart platform that carries a phone: 15 degrees of tilt any way, 15 mm up and down"
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG }
+
+// ---- the phone (measure yours, with its case on) ----
+param phone_l = 160 in 130..175 @user
+param phone_w = 78 in 60..86 @user
+param phone_t = 9 in 7..14 @user
+param phone_mass = 240 g in 100..350 @user
+
+// ---- motion geometry ----
+param arm_l = 42 in 38..46          // servo shaft to ball
+param arm_rest = 30 in 15..40       // arm above level at mid travel, degrees
+param rise = 85 in 75..100          // servo shafts up to the upper balls
+param top_half = 10.5 in 9..14      // upper balls, each side of the middle of a pair
+
+// ---- 9 g servo (SG90 / MG90S; measure yours) ----
+param servo_l = 22.8 in 22..24
+param servo_w = 12.2 in 11.8..13
+param servo_rear = 15.9 in 15..19   // back of the case to the underside of the ears
+param shaft_off = 5.35 in 4.5..6.5  // shaft from the middle of the case
+param servo_fit = 0.2 in 0.1..0.5   // gap a side in the window
+
+// ---- base ----
+param wall = 4 in 3..6
+param face_r = 36 in 35..42         // middle of the base to the servo mounting faces
+param shaft_z = 36 in 34..50
+param foot_d = 150 in 130..180
+
+// ---- ball ends: M3 bore, 9 mm ring, 6 mm wide ball ----
+param ball_w = 6 in 5..7
+param ring_d = 9 in 7..10
+
+let pair_x = 16.7                              // middle of each servo, either side of its face's middle
+let shaft_x = pair_x + shaft_off
+let wall_top = shaft_z + servo_w/2 + 6
+let arm_r = face_r + 14                        // back of the arms
+let arm_t = 5
+let boss = 1.5                                 // stands the ball off, so the ring can lean
+let ball_r = arm_r + arm_t + boss + ball_w/2   // all twelve balls lie this far out
+let tip_x = shaft_x + arm_l*cos(arm_rest)
+let tip_z = shaft_z + arm_l*sin(arm_rest)
+let top_z = shaft_z + rise
+let rod_l = sqrt(pow(tip_x - top_half, 2) + pow(top_z - tip_z, 2))
+let lug_t = 6
+let lug_r = ball_r - ball_w/2 - boss - lug_t   // inner face of the lugs
+let spider_z = top_z + 8
+let spider_t = 4
+let tray_z = spider_z + spider_t
+let tray_t = 3
+let fence = 6
+let fence_w = 2.4
+let play = 0.5
+
+// Three faces, 120 degrees apart; a point r out from the middle, x along the face, z up
+let ang(k) = 120*k - 210
+let pt(k, r, x, z) = {x: r*cos(ang(k)) - x*sin(ang(k)), y: r*sin(ang(k)) + x*cos(ang(k)), z: z}
+let xy(k, r, x) = [r*cos(ang(k)) - x*sin(ang(k)), r*sin(ang(k)) + x*cos(ang(k))]
+let out(k) = [cos(ang(k)), sin(ang(k)), 0]
+let inw(k) = [-cos(ang(k)), -sin(ang(k)), 0]
+// A point on an arm: u along it, v across it; s = -1 or 1 for the left or right one
+let on_arm(s, u, v) = [s*(u*cos(arm_rest) - v*sin(arm_rest)), u*sin(arm_rest) + v*cos(arm_rest)]
+let arm_pt(k, s, r, u) = pt(k, r, s*(shaft_x + u*cos(arm_rest)), shaft_z + u*sin(arm_rest))
+let horn_outline(s, g) = polygon(on_arm(s, 0, 3.5 + g), on_arm(s, 0, -3.5 - g), on_arm(s, 16 + g, -2 - g), on_arm(s, 16 + g, 2 + g))
+
+part base material PETG {
+  foot   = cylinder(d: foot_d, h: 4)
+  walls  = add polygon([for k in 1..3, e in [-1, 1]: xy(k, face_r, e*35)], h: wall_top - 4) on foot.top at {x: 0, y: 0}
+  hollow = cut polygon([for k in 1..3, e in [-1, 1]: xy(k, face_r - wall, e*(35 - 0.27*wall))], h: wall_top) at {x: 0, y: 0, z: 4}
+  for k in 1..3 {
+    windows[k] = cut box(servo_l + 2*servo_fit, servo_w + 2*servo_fit, h: wall + 2) at [for e in [-1, 1]: pt(k, face_r + 1, e*pair_x, shaft_z)] along inw(k)
+    pilots[k]  = cut hole(d: 1.6, depth: wall + 2) at [for e in [-1, 1], g in [-1, 1]: pt(k, face_r, e*pair_x + g*14, shaft_z)] along inw(k)
+    // the open corners: cables, and a way in to the board
+    doors[k]   = cut box(18, 24, h: 30) at {x: 30*cos(ang(k) + 60), y: 30*sin(ang(k) + 60), z: 4 + 12} along [cos(ang(k) + 60), sin(ang(k) + 60), 0]
+  }
+  posts  = add cylinder(d: 6, h: 5) at [for a in [-1, 1], b in [-1, 1]: {x: a*27.94, y: -8 + b*9.525, z: 4}]
+  board_pilots = cut hole(d: 2.1, depth: 7) on posts.top at posts
+  bench  = cut hole(M4 clearance) on foot.top at [for k in 1..3: {x: (foot_d/2 - 9)*cos(ang(k) + 60), y: (foot_d/2 - 9)*sin(ang(k) + 60)}] through
+}
+
+part board reference {       // 16-channel PWM servo driver (PCA9685)
+  pcb   = box(62.5, 25.4, h: 1.6) at {x: 0, y: -8, z: 9}
+  mounts = cut hole(d: 2.7) on pcb.top at [for a in [-1, 1], b in [-1, 1]: {x: a*27.94, y: -8 + b*9.525}] through
+  pins  = add box(46, 7.6, h: 9) on pcb.top at {x: 0, y: 0}
+}
+
+for i in 1..6 {
+  let k = floor((i + 1)/2)
+  let s = if i % 2 == 1 then -1 else 1
+
+  part servo[i] reference weighs 9 g color "#2f6fb5" {
+    case_  = box(servo_l, servo_w, h: 22.7) at pt(k, face_r - servo_rear, s*pair_x, shaft_z) along out(k)
+    ears   = add box(32.3, servo_w, h: 2.5) at pt(k, face_r, s*pair_x, shaft_z) along out(k)
+    turret = add cylinder(d: 11.8, h: 4) at pt(k, face_r - servo_rear + 22.7, s*shaft_x, shaft_z) along out(k)
+    spline_ = add cylinder(d: 4.8, h: 3) at pt(k, face_r - servo_rear + 26.7, s*shaft_x, shaft_z) along out(k)
+    screws = cut hole(d: 2.2, depth: 3) at [for g in [-1, 1]: pt(k, face_r + 2.5, s*pair_x + g*14, shaft_z)] along inw(k)
+  }
+
+  part horn[i] reference weighs 0.5 g color "#f4f4f4" {   // the single-sided horn from the servo's bag
+    blade  = horn_outline(s, 0)(h: 1.5) at pt(k, arm_r, s*shaft_x, shaft_z) along out(k)
+    hub    = add cylinder(d: 7, h: 4.4) at pt(k, arm_r - 2.9, s*shaft_x, shaft_z) along out(k)
+    socket = cut hole(d: 4.8, depth: 3) at pt(k, arm_r - 2.9, s*shaft_x, shaft_z) along out(k)
+    centre = cut hole(d: 2.2, depth: 8) at pt(k, arm_r - 2.9, s*shaft_x, shaft_z) along out(k)
+    holes  = cut hole(d: 1.2, depth: 4) at [for u in [8, 13]: arm_pt(k, s, arm_r - 1, u)] along out(k)
+  }
+
+  part arm[i] material PETG print: web.top color "#f28c28" {
+    web   = polygon(on_arm(s, 0.33, 7), on_arm(s, 0.33, -7), on_arm(s, arm_l + 0.24, -5), on_arm(s, arm_l + 0.24, 5), h: arm_t) at pt(k, arm_r, s*shaft_x, shaft_z) along out(k)
+    big   = add cylinder(d: 14, h: arm_t) at arm_pt(k, s, arm_r, 0) along out(k)
+    small = add cylinder(d: 10, h: arm_t) at arm_pt(k, s, arm_r, arm_l) along out(k)
+    stand = add cylinder(d: 5.6, h: boss) at arm_pt(k, s, arm_r + arm_t, arm_l) along out(k)
+    seat  = cut horn_outline(s, 0.15)(h: 1.6) at pt(k, arm_r, s*shaft_x, shaft_z) along out(k)
+    hub_seat = cut hole(d: 7.4, depth: 1.6) at pt(k, arm_r, s*shaft_x, shaft_z) along out(k)
+    driver = cut hole(d: 5, depth: arm_t + 1) at pt(k, arm_r + arm_t, s*shaft_x, shaft_z) along inw(k)
+    horn_screws = cut hole(d: 2.2, depth: arm_t) at [for u in [8, 13]: arm_pt(k, s, arm_r + arm_t, u)] along inw(k)
+    pivot = cut hole(M3 clearance, depth: arm_t + boss) at arm_pt(k, s, arm_r + arm_t + boss, arm_l) along inw(k)
+    trap  = cut hex(M3 lock nut, h: 2) at arm_pt(k, s, arm_r, arm_l) along out(k)
+  }
+
+  part rod[i] reference weighs 4 g color "#70757c" {   // two M3 ball ends on a length of M3 threaded rod
+    let dir = [pt(k, ball_r, s*top_half, 0).x - pt(k, ball_r, s*tip_x, 0).x, pt(k, ball_r, s*top_half, 0).y - pt(k, ball_r, s*tip_x, 0).y, top_z - tip_z]
+    let low = pt(k, ball_r, s*tip_x, tip_z)
+    let at_l(q) = {x: low.x + dir[1]*q/rod_l, y: low.y + dir[2]*q/rod_l, z: low.z + dir[3]*q/rod_l}
+    stud   = cylinder(d: 3, h: rod_l - 12) at at_l(6) along dir
+    shanks = add cylinder(d: 5.5, h: 15) at [at_l(3.5), at_l(rod_l - 18.5)] along dir
+    rings  = add cylinder(d: ring_d, h: 4) at [pt(k, ball_r - 2, s*tip_x, tip_z), pt(k, ball_r - 2, s*top_half, top_z)] along out(k)
+    balls  = add cylinder(d: 4.6, h: ball_w) at [pt(k, ball_r - ball_w/2, s*tip_x, tip_z), pt(k, ball_r - ball_w/2, s*top_half, top_z)] along out(k)
+    bores  = cut hole(d: 3.2, depth: ball_w) at [pt(k, ball_r + ball_w/2, s*tip_x, tip_z), pt(k, ball_r + ball_w/2, s*top_half, top_z)] along inw(k)
+  }
+}
+
+part spider material PETG print: flipped color "#3b4048" {
+  plate = polygon([for k in 1..3, e in [-1, 1]: xy(k, lug_r + lug_t, e*17)], h: spider_t) at {x: 0, y: 0, z: spider_z}
+  for k in 1..3 {
+    lug[k]    = add box(2*top_half + 11, spider_z - top_z + 5.5 + 0.5, h: lug_t) at pt(k, lug_r, 0, (spider_z + 0.5 + top_z - 5.5)/2) along out(k)
+    stands[k] = add cylinder(d: 5.6, h: boss) at [for e in [-1, 1]: pt(k, lug_r + lug_t, e*top_half, top_z)] along out(k)
+    pivots[k] = cut hole(M3 clearance, depth: lug_t + boss) at [for e in [-1, 1]: pt(k, lug_r + lug_t + boss, e*top_half, top_z)] along inw(k)
+    traps[k]  = cut hex(M3 lock nut, h: 2.5) at [for e in [-1, 1]: pt(k, lug_r, e*top_half, top_z)] along out(k)
+  }
+  middle = cut hole(d: 44) on plate.top at {x: 0, y: 0} through
+  screws = cut hole(M3 clearance) on plate.top at [for k in 1..3: pt(k, 36, 0, tray_z)] through
+}
+
+let tray_l = phone_l + 2*play + 2*fence_w
+let tray_w = phone_w + 2*play + 2*fence_w
+part tray material PETG color "#e9ecef" {
+  plate  = rounded_box(tray_l, tray_w, h: tray_t + fence, r: 10) at {x: 0, y: 0, z: tray_z}
+  nest   = cut pocket(inset: fence_w, depth: fence) on plate.top
+  // the fence stays at the corners: fingers reach the sides, a cable reaches either end
+  grip_gap = cut box(x: phone_l - 60, y: tray_w + 2, z: fence) at {x: 0, y: 0, z: tray_z + tray_t}
+  end_gap  = cut box(x: tray_l + 2, y: phone_w - 36, z: fence) at {x: 0, y: 0, z: tray_z + tray_t}
+  windows  = cut rounded_box(24, phone_w - 30, h: 20, r: 6) at {x: phone_l/2 - 22, y: 0, z: tray_z - 5} mirror x
+  middle   = cut cylinder(d: 44, h: 20) at {x: 0, y: 0, z: tray_z - 5}
+  screws = cut hole(M3 countersunk) on nest.floor at [for k in 1..3: pt(k, 36, 0, tray_z)] through
+}
+
+part phone reference weighs phone_mass color "#15181c" {
+  body = rounded_box(phone_l, phone_w, h: phone_t, r: 9) at {x: 0, y: 0, z: tray_z + tray_t}
+  usb  = cut port(9, 3.2) on body.side(-x)
+}
+
+assembly {
+  for i in 1..6 {
+    let k = floor((i + 1)/2)
+    let s = if i % 2 == 1 then -1 else 1
+    arm[i] hinge [s*cos(ang(k)), s*sin(ang(k)), 0] at pt(k, arm_r, s*shaft_x, shaft_z) range [-32, 38] "servo {i}"
+    horn[i] with arm[i]
+    rod[i] ball at arm_pt(k, s, ball_r, arm_l) on arm[i]
+  }
+  spider ball at pt(1, ball_r, -top_half, top_z) on rod[1]
+  for i in 2..6 {
+    let k = floor((i + 1)/2)
+    let s = if i % 2 == 1 then -1 else 1
+    rod[i] ball at pt(k, ball_r, s*top_half, top_z) on spider
+  }
+  tray with spider
+  phone with spider
+}

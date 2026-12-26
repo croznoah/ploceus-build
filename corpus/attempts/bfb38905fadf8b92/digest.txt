@@ -1,0 +1,39 @@
+no4_tote: Replacement tote (rear handle) for a Stanley No. 4 bench plane; toe of the plane is +x
+built in 607 ms, 4 parts, 2 errors, 2 warnings; 2 checks pass, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0641 tote.sole.top, E0641 tote.seat.bottom, W0751 tote, W0753 tote (each with its fix under `problems` at the end)
+checks
+  skip  safety_factor(tote) >= 3  (the line `fixed tote.sole.top` of case main could not be read, so nothing is solved without it: see `problems`)  [C0303]
+  pass  single_solid(tote)  [C0101]
+  pass  min_wall(tote) >= 2.4  (min_wall(tote) is 3.601 mm, between `body.bottom` and `boss.side` near (25.8, 10.2, 3))  [C0201]
+note[N0202] bill of materials: make tote (122.3 g PETG, 96.3 cm³); not made here bed, rod, nut
+note[N0111] sharp outside edges running into the rounds on `tote`: 7 (3 along y [x 82, y -3..3, z 3] [x 82, y -3..3, z 0] [x 0.5, y -3..3, z 0]; 2 curved [x 62.8..63.5, y -3..3, z 92.7..93.1] [x 72.9..73.7, y -3..3, z 88..88.3]; 2 along x [x 9.8..73, y 12, z 0] [x 9.8..73, y -12, z 0])
+note[N0110] gaps between parts: `tote` touches `bed` over x 0.5..82, y -12..12, z 0; `tote` to `rod` 0.4 mm at the closest, near (52.6, 0.6, 64); `tote` touches `nut` over x 61.1..71.2, y -5.6..5.6, z 83.7..88.5
+note[N0604] print: `tote` lies on its -y side (`print: -y`): 84.8 x 106.3 x 24 mm, 2214.1 mm² on the bed; needs support under 3 faces (1816 mm²): `palm.face` overhangs at 86 deg from upright (50 prints), 1714.2 mm² at [x 3.2..83.1, y -12..-8.9, z 0..104.1]; `boss.side` a d16.8 hole lying level: its top arc sags past 10 mm, 61.3 mm² at [x 19.9..32.7, y 5.1..8.4, z 0..4.5]; `seat.side` a d12 hole lying level: its top … [more: --detail N0604]
+note[N0602] material: `tote` PETG 122.3 g solid, about 122.3 g printed, 40.05 m of filament (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 0 loads, 0 supports
+
+problems
+error[E0641] `tote.sole.top`: `tote.sole` has no face `top`
+  --> design.weave:58:7
+   |  fixed tote.sole.top
+   |        ^^^^^^^^^^^^^
+   = fix: did you mean `tote.sole.opening` (tried: it builds)? That is the cut's closed end; its other faces:  (`tote.sole.opening` faces -z)
+error[E0641] `tote.seat.bottom`: `tote.seat` has no face `bottom`
+  --> design.weave:59:15
+   |  load 250 N on tote.seat.bottom toward +x
+   |                ^^^^^^^^^^^^^^^^
+   = fix: did you mean `tote.seat.opening` (tried: it builds)? That is the cut's closed end; its other faces: side (`tote.seat.opening` faces +z tilted 25° toward +x)
+warning[W0751] tote: `tote` lying on its -y side needs support under 1714.2 mm²: `palm.face` overhangs at 86 deg from upright (50 prints), 1714.2 mm² at [x 3.2..83.1, y -12..-8.9, z 0..104.1]
+  --> design.weave:29:6
+   |  part tote material PETG print: -y color "#5a2f1c" {
+   |       ^^^^
+   = fix: print it on its -z side, `part tote material PETG print: -z {` (tried: it builds, but then W0752 on tote warns, so adapt it) (184.6 mm² of support there), or chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0753] tote: `tote` lying on its -y side has round holes lying level that are too big to bridge: `boss.side` a d16.8 hole lying level: its top arc sags past 10 mm, 61.3 mm² at [x 19.9..32.7, y 5.1..8.4, z 0..4.5]; `seat.side` a d12 hole lying level: its top arc sags past 10 mm, 40.5 mm² at [x 62.4..72.2, y 4..6, z 84.4..92.3]
+  --> design.weave:29:6
+   |  part tote material PETG print: -y color "#5a2f1c" {
+   |       ^^^^
+   = fix: print it on its -z side, `part tote material PETG print: -z {` (tried: it builds, but then W0752 on tote warns, so adapt it) (184.6 mm² of support there), or turn the part so the hole stands upright, or make it 10 mm or less
+end: 2 errors, 2 warnings; 2 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0641] tote.sole.top; fix: did you mean `tote.sole.opening` (tried: it builds)? That is the cut's closed end; its other faces:  (`tote.sole.opening` faces -z); all of them, with fixes, under `problems` above

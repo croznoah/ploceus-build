@@ -46,9 +46,11 @@ cargo run --release
 | `chrome.rs` | Window drag regions, window controls, resize edges |
 | `drive.rs`, `drive_thumbs.rs` | Home screen and its design thumbnails |
 | `settings.rs` | Settings: General, Agents and About |
+| `reset.rs` | Settings › General › Reset: deletes what Ploceus keeps, and restarts it as new |
 | `prefs.rs` | What Settings › General keeps, and the chat's size (`preferences.json` in the settings folder) |
 | `alerts.rs`, `awake.rs` | Desktop notifications and chimes; keeping the computer from sleeping |
-| `tutorial.rs`, `rename.rs` | The first-run tour and the Rename dialog (from the menu, or a design tab's own: right-click it) |
+| `tutorial.rs`, `tutorial/desk.rs`, `tutorial/art.rs` | The first-run tour: its welcome and card, what its stops show, and the picture beside the agents on the last. Its designs (`assets/tour/`) are open in an `App` of its own, from a temporary folder, and drawn by the editor's own views |
+| `rename.rs` | The Rename dialog (from the menu, or a design tab's own: right-click it) |
 | `blur.rs` | GPU gaussian blur (downsample + separable gaussian) for CSS `backdrop-filter` |
 | `backdrop.rs` | Blurred backdrops: cards over the 3D view, and the page behind modals |
 | `editor.rs` | Editor shell: design tabs, chat card, divider, stage card (Model … Files, History) |
@@ -73,7 +75,7 @@ cargo run --release
 | `access.rs` | The model and effort new messages run on |
 | `endpoint.rs` | The custom endpoint: its address, key and models |
 | `providers.rs` | Claude Code, Codex and Antigravity: which are installed and signed in, their models, and the sign-in rows Settings and the tour share |
-| `browser_setup.rs` | Downloads and installs Chromium on first launch |
+| `browser_setup.rs` | Asks for, installs and removes Chromium |
 | `browser_engine.rs` | Starts and stops the browser process, talks to it, reads its frames |
 | `agent_browser.rs` | The agent's browser tools: search, open, read, act, screenshot, download |
 | `agent_tools.rs`, `agent_tools/images.rs` | The agent's tools that live in the app, served to it as the MCP server `app` over HTTP on 127.0.0.1 (a random token per run): the browser tools, `download` (into `refs/`, in the shell's folder and the design's), `view_image` (crop, pixel grid, PDF pages), `compare` (the design's edges over a reference image at its scale) and `rectify` (a photo made true-scale) |
@@ -227,14 +229,23 @@ The agent looks up parts, datasheets and dimensions on the web, so the app
 carries a real Chromium, embedded through [CEF](https://bitbucket.org/chromiumembedded/cef)
 (the `cef` crate, pinned in `browser/Cargo.toml` and `browser/src/proto.rs`).
 
-- **Setup.** On first launch the app downloads CEF's minimal build for the
-  platform (Linux 340 MB, macOS arm 141 MB, Windows 181 MB) from CEF's CDN,
-  checks its SHA-1 while streaming and unpacking it, and installs it under the
+- **Setup.** Nothing is downloaded until the user says so. When an agent first
+  searches, opens a page or downloads a file, it is told to end its turn, and its
+  chat asks whether to install the browser. The answer starts the agent's next turn:
+  "Go on without the browser." at once, or "The browser is installed. Go on." when it
+  is. Any other message takes the question away until the agent asks again. The
+  Browser tab and Settings (Agents) can install it too, and Settings removes it (all
+  but its profile, which has the user's sign-ins). The app downloads CEF's minimal
+  build for the platform (Linux 340 MB, macOS arm 141 MB, Windows 181 MB) from CEF's
+  CDN, checks its SHA-1 while streaming and unpacking it, and installs it under the
   app's data folder (`~/.local/share/Ploceus/browser`, `~/Library/Application
   Support/Ploceus/browser`, `%LOCALAPPDATA%\Ploceus\browser`). On
-  Linux it strips libcef's debug info (1.4 GB → 480 MB). Drive shows progress, or
-  a "Try again" if it fails; the rest of the app works meanwhile. EasyList and
-  EasyPrivacy are fetched too, and refreshed weekly, for the ad blocker.
+  Linux it strips libcef's debug info (1.4 GB → 480 MB).
+  Without a window (`--tools-server`) there is no one to ask: it installs, and the
+  agent's call waits up to 40 s at a time.
+  EasyList and EasyPrivacy are fetched too, and refreshed weekly, for the ad
+  blocker. A build without `ploceus-browser` downloads nothing and says it has no
+  browser.
 - **Lazy.** Nothing runs until the agent or the Browser tab needs a page. The
   browser then runs as its own process (`ploceus-browser`, plus Chromium's
   helpers, about 400 MB), and it quits after 10 minutes unused. The next use
@@ -265,7 +276,7 @@ app uses that and downloads nothing. Hooks for testing:
 | Variable / flag | Effect |
 |---|---|
 | `PLOCEUS_BROWSER_HOME=dir` | Use `dir` instead of the app's data folder (runtime, profile, lists) |
-| `PLOCEUS_BROWSER_SETUP_FAKE=1` | Pretend to download, to see the setup states |
+| `PLOCEUS_BROWSER_SETUP_FAKE=ask` (or `1`, `failed`, `ask:words`) | Show every chat the question, the install half way, or failed (`PLOCEUS_SCENE=editor-chat-browser`) |
 | `ploceus-build --browse "open URL ;; type! 1 words ;; shot out.jpg"` | Run agent browser steps headless and print what the agent would read; steps are `open`, `read`, `search`, `click`, `type`, `type!` (type and submit), `enter`, `scroll`, `back`, `forward`, `download DIR REFS`, `shot FILE`, `wait S` |
 | `PLOCEUS_ACT=browse:URL` | In a screenshot run, open a page in the Browser tab (`PLOCEUS_SHOT_DELAY=s` waits for it) |
 | `ploceus-build --tools-server` | Serve the agent's app tools without a window: prints `{"url", "token"}` and serves until stdin closes. Give both to the sidecar as `PLOCEUS_TOOLS_URL` and `PLOCEUS_TOOLS_TOKEN` (the app does this itself) |
@@ -274,7 +285,11 @@ Chromium's sandbox confines the page processes (renderers, GPU, utilities),
 so a hostile page cannot reach the user's files, on every platform:
 
 - **Linux:** Chromium's namespace sandbox. Renderers run in their own user
-  namespace under a seccomp filter; no setuid helper is installed.
+  namespace under a seccomp filter; no setuid helper is installed. Ubuntu 23.10 and
+  later allow that only to programs with an AppArmor profile, so the .deb installs one
+  (`linux/apparmor`) for `/opt/ploceus/ploceus-browser`, which runs from there and
+  loads Chromium from the user's data folder. From a plain folder on such a system
+  the browser does not start, and says why.
 - **Windows:** CEF's sandbox launcher. The browser is also built as a library,
   `ploceus_browser.dll`. At setup, CEF's `bootstrap.exe` is copied beside it as
   `ploceus_browser.exe`; that launcher sets up the sandbox, loads the DLL and calls
@@ -284,21 +299,17 @@ so a hostile page cannot reach the user's files, on every platform:
   certificate.
 - **macOS:** each helper app loads `libcef_sandbox.dylib` from the framework
   and enters the sandbox before anything else. Setup builds the `Ploceus
-  Browser.app` bundle that puts the framework where the helpers find it.
+  Browser.app` bundle that puts the framework where the helpers find it, and signs it
+  on the user's Mac: without that, macOS calls the bundle of a release "damaged".
 
 If the sandbox pieces are missing, the browser still runs, and the app prints
 `[browser] running without Chromium's sandbox` to stderr.
 
 Not done yet:
 
-- Windows and macOS have been type-checked from Linux
-  (`cargo check --target … --features cef/dox` for the browser) but not built
-  or run on either. The first run on each should confirm the browser starts
-  sandboxed: that stderr line must be absent, and on Windows Process Explorer's
-  Integrity column shows the renderers as Untrusted (or AppContainer); on macOS
-  Activity Monitor's Sandbox column shows Yes for the helpers.
-- macOS release builds will need the helper apps signed and notarized along
-  with the app.
+- On Windows the browser runs through its sandbox launcher, without `--no-sandbox`,
+  but the Integrity column in Process Explorer has not been looked at: it should
+  show the renderers as Untrusted (or AppContainer).
 - On Linux, pages render through X11 (XWayland on Wayland desktops), because
   Chromium's Wayland backend ignores the pixel density offscreen pages report.
   With no display at all they render headless.
@@ -318,7 +329,7 @@ Scenes: `drive-list`, `drive-menu`, `drive-sort`, `drive-starred`, `settings`, `
 `editor-gearbox` (opens the first two `PLOCEUS_OPEN` designs), `editor-new`, `editor-new-nochat`,
 `panel-assembly`, `panel-motion`, `panel-simulation`, `panel-browser`, `panel-code` (or `panel-files`),
 `model-section`,
-`model-explode`, `menu-model-picker[-<tab>]`, `menu-attach`, `tutorial[-<step>[-<variant>]]`,
+`model-explode`, `menu-model-picker[-<tab>]`, `menu-attach`, `tutorial[-<stop, from 0>]`,
 `rename`, `rename-exit`. Editor scenes open the designs given in `PLOCEUS_OPEN`
 (design 1 is the first; a scene containing `enclosure` opens the first three);
 with none, the app stays on Home. There are no sample designs.
@@ -332,7 +343,7 @@ Other hooks:
   pointing at a row of it, which lights it up on the model.
 - `PLOCEUS_FREEZE=<s>`: every animation reports `s` seconds since it started, to
   capture motion mid-way. `PLOCEUS_ANIM_FREEZE=<s>` is the per-module variant
-  used by the tour, Rename dialog, history and browser
+  used by the Rename dialog, history and browser
   (see each module for details).
 - `PLOCEUS_TOUR=1` shows the first-run tour even if it was seen (the flag is
   `tutorial-seen` in the config dir: `~/.config/ploceus-build`,

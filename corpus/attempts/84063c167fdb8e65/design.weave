@@ -1,0 +1,142 @@
+design overbed_table "Overbed table on castors: C frame that rolls under the bed, height 720 to 1050 mm with a pin lock"
+
+param height = 1050 in 720..1050 @user   // drawn height of the top's surface; 1050 is the worst case, so the checks run there
+param top_l = 700 in 600..800            // along the bed's width
+param top_w = 400 in 350..450
+param top_t = 18 in 15..22
+param top_back = 80 in 60..120           // how far the top runs back past the column's middle
+param lean = 40 in 20..60                // kg, someone leaning on the edge
+param step = 30 in 30..30                // height steps: 12 positions
+param base_y = 225 in 200..260           // castor pivots, left and right of the middle
+param front_x = 610 in 500..700          // front castor pivots
+param back_x = 95 in 60..140             // rear castor pivots behind the column
+param pin_d = 10 in 8..12
+
+let low = 720
+let travel = 330
+let up = height - low                    // how far the column is out as drawn
+let castor_h = 73
+let pad_t = 6
+let leg_z = castor_h + pad_t             // underside of the base tubes
+let leg_h = 30
+let base_top = leg_z + leg_h
+let cross_h = 20
+let arm_h = 30
+let arm_z = low - top_t - cross_h - arm_h     // underside of the arm, lowered
+let post_top = arm_z - 29
+let bush_t = 4
+let inner_z = base_top + 6               // lower end of the inner tube, lowered
+let pin_z = post_top - 63
+let knob_z = pin_z - 2.5 * step          // between two lock holes, always on solid tube
+let top_x = top_l / 2 - top_back         // middle of the top
+let arm_x0 = -60
+let arm_x1 = top_l - top_back - 25
+let bars = [[60, 0], [top_l - top_back - 100, 0]]
+
+let tube_x(l, w, hh, t) = box(l, w, h: hh)
+
+part tabletop material plywood {
+  board = rounded_box(top_l, top_w, h: top_t, r: 35) at {x: top_x, y: 0, z: height - top_t}
+  inserts = cut hole(M6x12-040 wood insert) on board.bottom at [for b in bars, s in [-1, 1]: {x: b[1], y: s * 140}]
+  ease = fillet board.top.edges 4
+  ease_low = fillet board.bottom.edges 2
+}
+
+for i in 1..2 {
+  part crossbar[i] material s235 {
+    bar = box(40, 340, h: cross_h) at {x: bars[i][1], y: 0, z: arm_z + arm_h + up}
+    bore = cut box(36, 340, h: cross_h - 4) at {x: bars[i][1], y: 0, z: arm_z + arm_h + up + 2}
+    bolts = cut hole(M6 clearance) on bar.bottom at [{x: bars[i][1], y: -140}, {x: bars[i][1], y: 140}] through
+  }
+}
+
+part arm material s235 {
+  bar = box(arm_x1 - arm_x0, 50, h: arm_h) at {x: (arm_x0 + arm_x1) / 2, y: 0, z: arm_z + up}
+  bore = cut box(arm_x1 - arm_x0, 44, h: arm_h - 6) at {x: (arm_x0 + arm_x1) / 2, y: 0, z: arm_z + up + 3}
+}
+
+part inner material s235 {
+  tube_ = rounded_box(40, 40, h: arm_z - inner_z, r: 4) at {x: 0, y: 0, z: inner_z + up}
+  bore = cut rounded_box(34, 34, h: arm_z - inner_z, r: 1.5) at {x: 0, y: 0, z: inner_z + up}
+  locks = cut cylinder(d: pin_d + 0.5, h: 10) at [for k in 0..11: {x: -25, y: 0, z: pin_z - k * step + up}] along +x
+  pips = cut cylinder(d: 8.4, h: 60) at {x: 0, y: -30, z: inner_z + 15 + up} along +y
+}
+
+part glide material POM {
+  body = rounded_box(43.6, 43.6, h: 35, r: 2.6) at {x: 0, y: 0, z: inner_z - 5 + up}
+  nest = cut rounded_box(40.1, 40.1, h: 30, r: 4) at {x: 0, y: 0, z: inner_z + up}
+  pips = add cylinder(d: 8, h: 3.5) at [{x: 0, y: -21, z: inner_z + 15 + up}] along +y
+  pips_b = add cylinder(d: 8, h: 3.5) at [{x: 0, y: 21, z: inner_z + 15 + up}] along -y
+}
+
+part post material s235 {
+  tube_ = rounded_box(50, 50, h: post_top - base_top, r: 5) at {x: 0, y: 0, z: base_top}
+  pin_boss = add cylinder(d: 28, h: 12) at {x: -24.5, y: 0, z: pin_z} along -x
+  knob_boss = add cylinder(d: 22, h: 14) at {x: -24.5, y: 0, z: knob_z} along -x
+  bore = cut rounded_box(44, 44, h: post_top - base_top, r: 2) at {x: 0, y: 0, z: base_top}
+  pin_thread = cut hole(M16x1.5 tap, depth: 15) on pin_boss.top
+  knob_thread = cut hole(M10 tap, depth: 17) on knob_boss.top
+  pips = cut cylinder(d: 8.4, h: 60) at {x: 0, y: -30, z: post_top - 25} along +y
+}
+
+part bush material POM {
+  flange = rounded_box(50, 50, h: bush_t, r: 5) at {x: 0, y: 0, z: post_top}
+  sleeve = add rounded_box(43.6, 43.6, h: 40, r: 1.8) at {x: 0, y: 0, z: post_top - 40}
+  bore = cut rounded_box(40.5, 40.5, h: 60, r: 4) at {x: 0, y: 0, z: post_top - 45}
+  pips = add cylinder(d: 8, h: 3.2) at {x: 0, y: 21, z: post_top - 25} along +y
+  pips_b = add cylinder(d: 8, h: 3.2) at {x: 0, y: -21, z: post_top - 25} along -y
+}
+
+part beam material s235 {
+  bar = box(60, 2 * base_y - 50, h: leg_h) at {x: 0, y: 0, z: leg_z}
+  bore = cut box(54, 2 * base_y - 50, h: leg_h - 6) at {x: 0, y: 0, z: leg_z + 3}
+}
+
+for i, s in [-1, 1] {
+  part leg[i] material s235 {
+    bar = box(front_x + back_x + 90, 50, h: leg_h) at {x: (front_x - back_x) / 2, y: s * base_y, z: leg_z}
+    bore = cut box(front_x + back_x + 90, 44, h: leg_h - 6) at {x: (front_x - back_x) / 2, y: s * base_y, z: leg_z + 3}
+  }
+  for j, x in [front_x, -back_x] {
+    part pad[2 * (i - 1) + j] material s235 {
+      plate = rounded_box(74, 100, h: pad_t, r: 8) at {x: x, y: s * base_y, z: castor_h}
+      bolts = cut hole(M8 clearance) on plate.top at [for a in [-1, 1], b in [-1, 1]: {x: x + a * 22.5, y: s * base_y + b * 37.5}] through
+    }
+    part castor[2 * (i - 1) + j] reference {
+      unit = std.castor("LKPA-VSTH-50K") at {x: x, y: s * base_y, z: 0} spin 90 * s
+    }
+  }
+}
+
+part plunger reference {
+  body = cylinder(d: 15.8, h: 12) at {x: -25, y: 0, z: pin_z} along -x
+  collar = add cylinder(d: 24, h: 8) at {x: -37, y: 0, z: pin_z} along -x
+  pull = add cylinder(d: 32, h: 16) at {x: -45, y: 0, z: pin_z} along -x
+  pin = add cylinder(d: pin_d, h: 14) at {x: -15, y: 0, z: pin_z} along -x
+}
+part knob reference {
+  hub = std.star_knob("50-M10") at {x: -46, y: 0, z: knob_z} along -x
+  stem = add cylinder(d: 8.4, h: 28) at {x: -20, y: 0, z: knob_z} along -x
+}
+
+weld inner to arm fillet 3 mm
+weld crossbar[1] to arm fillet 2 mm
+weld crossbar[2] to arm fillet 2 mm
+weld post to beam fillet 3 mm
+for i in 1..2 { weld beam to leg[i] butt }
+for i in 1..4 { weld pad[i] to leg[if i <= 2 then 1 else 2] fillet 3 mm }
+
+assembly {
+  inner slide +z range [low - height, low + travel - height] "table height"
+  arm with inner
+  glide with inner
+  crossbar[1] with inner
+  crossbar[2] with inner
+  tabletop with inner
+  plunger slide -x range [0, 9] "pull to unlock"
+}
+
+hardware M6x30 socket x2 at crossbar[1].bolts "into the top's inserts"
+hardware M6x30 socket x2 at crossbar[2].bolts "into the top's inserts"
+hardware M6x12-040 wood insert x4 at tabletop.inserts
+for i in 1..4 { hardware M8x25 hex bolt x4 at pad[i].bolts nut: lock }

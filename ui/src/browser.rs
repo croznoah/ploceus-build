@@ -152,6 +152,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     match &setup {
         Status::Installing { done, total, unpacking } if !running => return setting_up(ui, view, &t, *done, *total, *unpacking),
         Status::Failed(err) if !running => return setup_failed(ui, view, &t, err),
+        Status::Missing if !running => return not_installed(ui, view, &t),
         _ => {}
     }
     if !running {
@@ -473,7 +474,7 @@ fn idle(ui: &Ui, view: Rect, t: &Theme) {
     let g = centered(ui, text, 14.0, 14.0 * 1.6, 360.0, t.muted);
     let total = 34.0 + 12.0 + g.size().y;
     let top = view.center().y - total / 2.0;
-    icons::paint(p, icons::icon(icons::GLOBE).stroke(1.4), pos2(view.center().x, top + 17.0), 34.0, t.muted);
+    icons::paint(p, icons::icon(icons::COMPASS).stroke(1.4), pos2(view.center().x, top + 17.0), 34.0, t.muted);
     p.galley(pos2(view.center().x, top + 34.0 + 12.0), g, t.muted);
 }
 
@@ -492,7 +493,20 @@ fn note(ui: &mut Ui, view: Rect, t: &Theme, icon: icons::Icon, title: &str, text
     y + h + 6.0 + g.size().y
 }
 
-/// Chromium is still downloading (it starts on the app's first launch).
+/// Chromium is not here yet: it comes when an agent first needs it, or from here.
+fn not_installed(ui: &mut Ui, view: Rect, t: &Theme) {
+    if !browser_setup::included() {
+        note(ui, view, t, icons::icon(icons::COMPASS), "No browser", browser_setup::NOT_INCLUDED);
+        return;
+    }
+    let size = browser_setup::download_mb().map(|mb| format!(" It is a {mb} MB download.")).unwrap_or_default();
+    let bottom = note(ui, view, t, icons::icon(icons::COMPASS), "The browser isn't installed", &format!("The agent asks for it when it needs the web.{size}"));
+    if widgets::Pill::new("Install").show_at(ui, pos2(view.center().x, bottom + 16.0), Align2::CENTER_TOP).clicked() {
+        browser_setup::install();
+    }
+}
+
+/// Chromium is still downloading.
 fn setting_up(ui: &mut Ui, view: Rect, t: &Theme, done: u64, total: u64, _unpacking: bool) {
     let mb = |b: u64| (b as f64 / 1e6).round() as u64;
     let text = if total > 0 {
@@ -500,7 +514,7 @@ fn setting_up(ui: &mut Ui, view: Rect, t: &Theme, done: u64, total: u64, _unpack
     } else {
         "Downloading Chromium for the agent's research. This happens once; the rest of the app works meanwhile.".to_string()
     };
-    let bottom = note(ui, view, t, icons::icon(icons::GLOBE), "Setting up the browser", &text);
+    let bottom = note(ui, view, t, icons::icon(icons::COMPASS), "Installing the browser", &text);
     let w = 240.0;
     let bar = Rect::from_min_size(pos2(view.center().x - w / 2.0, bottom + 16.0), vec2(w, 4.0));
     let p = ui.painter();
@@ -511,7 +525,7 @@ fn setting_up(ui: &mut Ui, view: Rect, t: &Theme, done: u64, total: u64, _unpack
 }
 
 fn setup_failed(ui: &mut Ui, view: Rect, t: &Theme, err: &str) {
-    let bottom = note(ui, view, t, icons::icon(icons::GLOBE), "The browser didn't finish setting up", &format!("{err} Check your internet connection and try again."));
+    let bottom = note(ui, view, t, icons::icon(icons::COMPASS), "The browser didn't install", &format!("{err} Check your internet connection and try again."));
     let pill = widgets::Pill::new("Try again").icon(icons::ROTATE_CW);
     if pill.show_at(ui, pos2(view.center().x, bottom + 16.0), Align2::CENTER_TOP).clicked() {
         browser_setup::install();
@@ -520,7 +534,7 @@ fn setup_failed(ui: &mut Ui, view: Rect, t: &Theme, err: &str) {
 
 /// The browser process died (or would not start).
 fn stopped(ui: &mut Ui, view: Rect, t: &Theme, err: &str, url: &str) {
-    let bottom = note(ui, view, t, icons::icon(icons::GLOBE), "The browser stopped", err);
+    let bottom = note(ui, view, t, icons::icon(icons::COMPASS), "The browser stopped", err);
     let pill = widgets::Pill::new("Start again").icon(icons::ROTATE_CW);
     if pill.show_at(ui, pos2(view.center().x, bottom + 16.0), Align2::CENTER_TOP).clicked() {
         let eng = engine();

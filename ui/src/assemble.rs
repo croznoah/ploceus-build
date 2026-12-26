@@ -363,6 +363,19 @@ pub fn act(app: &mut App, ctx: &egui::Context, arg: &str) {
 }
 
 impl AssembleState {
+    /// The build guide from its first step (the tour).
+    pub(crate) fn start_guide(&mut self) {
+        self.guiding = true;
+        self.guide.restart();
+    }
+
+    /// It goes on to the next step by itself, until all of it is together.
+    pub(crate) fn run_guide(&mut self, now: f64) {
+        if let Some(s) = self.shown.as_ref().filter(|_| self.guiding) {
+            self.guide.run(&s.plan.guide.stages, now);
+        }
+    }
+
     fn take_asked(&mut self, ctx: &egui::Context, s: &Shown, asks: &mut Vec<Ask>) {
         if self.asked.is_empty() || s.kit.waiting {
             return;

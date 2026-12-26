@@ -140,6 +140,11 @@ pub fn show(st: &mut SideState, ui: &mut Ui, rect: Rect, of: &Of, model: &mut Mo
         });
         let o = RenderOpts { background: Some(t.viewer), dark: t.dark, edges: of.edges, opacity: opacity.filter(|o| o.1 < 1.0).collect(), ..Default::default() };
         st.view.show(ui, renderer, rs, look, &resp, of.kind, of.theme, o);
+        if resp.dragged() || resp.is_pointer_button_down_on() {
+            ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
+        } else if resp.hovered() {
+            ui.ctx().set_cursor_icon(CursorIcon::Grab);
+        }
         // A part of it goes to where it is written.
         let over = resp.hover_pos().filter(|_| !resp.dragged()).and_then(|at| model.part_at(of.kind, &st.view.cam, (at - look.min).to_pos2(), size));
         if let Some(name) = over {

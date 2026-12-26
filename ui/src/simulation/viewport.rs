@@ -281,7 +281,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
     let show_load = widgets::tween(&ctx, id.with("load"), if marks && !sim.hide_load && !kind.swings() { 1. } else { 0. }, 0.24, widgets::ease);
     let show_held = widgets::tween(&ctx, id.with("held"), if marks && !sim.hide_held { 1. } else { 0. }, 0.24, widgets::ease);
     // Where marks are, for the reading to keep clear of.
-    let mut taken: Vec<Rect> = Vec::new();
+    let mut taken: Vec<Rect> = vec![crate::model_view::cube_at(rect)];
     if let Some(b) = b
         && loaded
         && let Some(c) = case
@@ -307,7 +307,8 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
             let back = sim.view.cam.project(*p + gone - *d, rect.size()).map(|a| (rect.min + a.to_vec2() - tip).normalized()).unwrap_or(vec2(0., -1.));
             // It comes down onto the face as it shows.
             let tip = tip + back * (5. + 10. * (1. - show_load));
-            let tail = tip + back * 46.;
+            // (As long as the parts are large, to come out from over them.)
+            let tail = tip + back * (rect.size().min_elem() * 0.23).clamp(64., 136.);
             arrow(&painter, tail, tip, alpha(t.text, show_load), 2.);
             let g = widgets::galley(ui, answers::amount(l), sans(13., 600), alpha(t.text, show_load));
             let away = back * (11. + g.size().x / 2. * back.x.abs());
@@ -631,16 +632,17 @@ fn callout(ui: &mut Ui, t: &Theme, at: Pos2, text: &str, k: f32, free: Rect, tak
         let end = at + vec2(58. * way, up);
         Rect::from_center_size(end + vec2(size.x / 2. * way, 0.), size)
     };
-    let ways = [(1., -88.), (1., -44.), (-1., -88.), (1., 60.), (-1., -44.), (-1., 60.), (1., -150.), (-1., -150.)];
+    let ways = [(1., -88.), (1., -44.), (-1., -88.), (1., 60.), (-1., -44.), (-1., 60.), (1., -150.), (-1., -150.), (1., -20.), (-1., -20.)];
     let room = Rect::from_min_max(free.min + vec2(8., deck::EDGE), free.max - vec2(8., 8.));
+    let inside = |w: &(f32, f32)| room.contains_rect(place(*w));
     let clear = |w: &(f32, f32)| {
         let r = place(*w);
-        room.contains_rect(r) && !taken.iter().any(|t| t.intersects(r.expand(4.)))
+        inside(w) && !taken.iter().any(|t| t.intersects(r.expand(4.)))
     };
     // It stays where it is while that will do, and glides to another.
     let id = ui.scope_id().with("callout-way");
     let kept = ui.data(|d| d.get_temp::<(f32, f32)>(id)).filter(clear);
-    let (way, up) = kept.or_else(|| ways.into_iter().find(clear)).unwrap_or(ways[0]);
+    let (way, up) = kept.or_else(|| ways.into_iter().find(clear)).or_else(|| ways.into_iter().find(inside)).unwrap_or(ways[0]);
     ui.data_mut(|d| d.insert_temp(id, (way, up)));
     let side = widgets::tween(ui.ctx(), id.with("side"), way, 0.32, widgets::ease);
     let up = widgets::tween(ui.ctx(), id.with("up"), up, 0.32, widgets::ease);

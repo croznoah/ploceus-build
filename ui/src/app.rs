@@ -150,18 +150,9 @@ struct Shot {
 }
 
 impl App {
-    pub fn new(cc: &eframe::CreationContext) -> Self {
-        let ctx = &cc.egui_ctx;
-        crate::theme::install_fonts(ctx);
-        style(ctx);
-        ctx.set_zoom_factor(scale());
-        // (The keys for it change the setting: see `keep_scale`.)
-        ctx.options_mut(|o| o.zoom_with_keyboard = false);
-        // The research browser: fetch Chromium now if it is missing (it starts
-        // only when the agent or the Browser tab needs it).
-        crate::browser_setup::start(ctx);
-        crate::browser_engine::engine().set_context(ctx);
-        let mut app = Self {
+    /// With nothing open.
+    fn bare() -> Self {
+        Self {
             mode: crate::prefs::get().theme,
             // Designs come from `.weave` files only (Home's Open/New design, the recent list, the command line).
             projects: vec![],
@@ -183,17 +174,37 @@ impl App {
             thumb_targets: vec![],
             docs: Default::default(),
             open_prompt: None,
-            shot: std::env::var("PLOCEUS_SHOT").ok().map(|path| Shot { path, requested: 0, done: Default::default() }),
+            shot: None,
             frame: 0,
             vt_pending: None,
             vt: None,
             shown: None,
-            acts: std::env::var("PLOCEUS_ACT").map(|a| a.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()).unwrap_or_default(),
-            started: ctx.input(|i| i.time),
-            input: parse_input(),
+            acts: vec![],
+            started: 0.0,
+            input: vec![],
             pointer: egui::Pos2::ZERO,
             sized_for: 0.0,
             momentum: Default::default(),
+        }
+    }
+
+    pub fn new(cc: &eframe::CreationContext) -> Self {
+        let ctx = &cc.egui_ctx;
+        crate::theme::install_fonts(ctx);
+        style(ctx);
+        ctx.set_zoom_factor(scale());
+        // (The keys for it change the setting: see `keep_scale`.)
+        ctx.options_mut(|o| o.zoom_with_keyboard = false);
+        // The research browser: see whether it is installed. It is fetched, and started,
+        // only when an agent or the Browser tab needs it.
+        crate::browser_setup::start(ctx);
+        crate::browser_engine::engine().set_context(ctx);
+        let mut app = Self {
+            shot: std::env::var("PLOCEUS_SHOT").ok().map(|path| Shot { path, requested: 0, done: Default::default() }),
+            acts: std::env::var("PLOCEUS_ACT").map(|a| a.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()).unwrap_or_default(),
+            started: ctx.input(|i| i.time),
+            input: parse_input(),
+            ..Self::bare()
         };
         if let Ok(t) = std::env::var("PLOCEUS_THEME") {
             app.mode = match t.as_str() {
@@ -205,7 +216,10 @@ impl App {
         crate::system_theme::watch(ctx, app.mode == ThemeMode::System);
         // `ploceus-build design.weave` opens the file; a folder adds its
         // designs to Drive. `PLOCEUS_OPEN` does the same (comma separated).
-        let mut paths: Vec<std::path::PathBuf> = std::env::args_os().skip(1).map(Into::into).collect();
+        let mut paths: Vec<std::path::PathBuf> = std::env::args_os().skip(1).filter(|a| a != crate::reset::FRESH).map(Into::into).collect();
+        if let Some(left) = crate::reset::left() {
+            app.notify(left.into());
+        }
         if let Ok(v) = std::env::var("PLOCEUS_OPEN") {
             paths.extend(v.split(',').filter(|s| !s.trim().is_empty()).map(|s| std::path::PathBuf::from(s.trim())));
         }
@@ -232,6 +246,61 @@ impl App {
             app.tutorial = Some(Default::default());
         }
         app
+    }
+
+    /// What the tour shows its designs in: an app of its own, that keeps nothing.
+    pub(crate) fn for_tour() -> Self {
+        let mut app = Self::bare();
+        app.editor.chat = crate::chat::ChatState::for_replay();
+        app.editor.tour = true;
+        app.editor.hidden = ["browser".to_string()].into();
+        app
+    }
+
+    /// The tour's app takes design `id` from a file, or as one that has none yet.
+    pub(crate) fn tour_design(&mut self, id: u32, file: Option<std::path::PathBuf>) {
+        match file {
+            // (A new one's first file.)
+            Some(path) if self.projects.iter().any(|p| p.id == id) => {
+                let Ok(doc) = crate::real::Doc::open(id, path.clone()) else { return };
+                self.docs.insert(id, doc);
+                self.projects.iter_mut().filter(|p| p.id == id).for_each(|p| p.file = Some(path.clone()));
+            }
+            Some(path) => _ = self.add_file(id, path),
+            None => self.projects.push(Project { id, title: "New design".into(), theme: crate::theme::design_theme(std::path::Path::new("design.weave")), model: data::ModelKind::Empty, file: None }),
+        }
+    }
+
+    /// The tour's app, before it is drawn with what this one draws with.
+    pub(crate) fn tour_begin(&mut self, ctx: &Context, app: &mut App) {
+        self.mode = app.mode;
+        self.rs = app.rs.clone();
+        self.renderer = app.renderer.take();
+        self.pictures(ctx);
+        self.poll_docs(ctx);
+        self.editor.chat.poll(ctx);
+    }
+
+    /// And after: its menus and dialogs over it, what it has to say, and the renderer back.
+    pub(crate) fn tour_end(&mut self, ctx: &Context, app: &mut App) {
+        self.menus(ctx);
+        if self.assemble.is_some() {
+            crate::assemble::dialog::show(self, ctx);
+        }
+        self.settings = None;
+        if let Some(toast) = self.toast.take() {
+            app.toast = Some(toast);
+        }
+        app.renderer = self.renderer.take();
+    }
+
+    /// The tour is over: none of its designs are needed again.
+    pub(crate) fn tour_clear(&mut self, app: &mut App) {
+        self.renderer = app.renderer.take();
+        for p in std::mem::take(&mut self.projects) {
+            self.forget_model(p.model);
+        }
+        app.renderer = self.renderer.take();
     }
 
     /// Put the UI in a named state (for screenshots and tests).
@@ -302,6 +371,19 @@ impl App {
         }
     }
 
+    fn menus(&mut self, ctx: &Context) {
+        if let Some((m, target)) = self.menu.clone() {
+            match widgets::show_menu(ctx, &m) {
+                MenuOutcome::Open => {}
+                MenuOutcome::Closed => self.menu = None,
+                MenuOutcome::Picked(i) => {
+                    self.menu = None;
+                    self.menu_pick(ctx, target, i);
+                }
+            }
+        }
+    }
+
     pub fn open_design(&mut self, id: u32) {
         if !self.tabs.contains(&id) {
             self.tabs.push(id);
@@ -324,6 +406,19 @@ impl App {
             return Ok(id);
         }
         let id = self.projects.iter().map(|p| p.id).max().unwrap_or(0) + 1;
+        self.add_file(id, path)?;
+        if let Some(v) = std::fs::read_to_string(chats_path(self.docs[&id].path.as_path())).ok().and_then(|t| serde_json::from_str(&t).ok()) {
+            let folder = self.docs[&id].path.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
+            self.editor.chat.load(id, &v, || crate::vcs::log(&folder, 1000).unwrap_or_default().into_iter().filter_map(|c| c.chat).collect());
+        }
+        if show {
+            self.open_design(id);
+        }
+        Ok(id)
+    }
+
+    /// Take the file at `path` as design `id`.
+    fn add_file(&mut self, id: u32, path: std::path::PathBuf) -> Result<(), String> {
         let doc = crate::real::Doc::open(id, path.clone()).map_err(|e| format!("Can't read {}: {e}", path.display()))?;
         let title = home::file_title(&path);
         self.projects.insert(0, Project {
@@ -334,14 +429,7 @@ impl App {
             file: Some(path),
         });
         self.docs.insert(id, doc);
-        if let Some(v) = std::fs::read_to_string(chats_path(self.docs[&id].path.as_path())).ok().and_then(|t| serde_json::from_str(&t).ok()) {
-            let folder = self.docs[&id].path.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
-            self.editor.chat.load(id, &v, || crate::vcs::log(&folder, 1000).unwrap_or_default().into_iter().filter_map(|c| c.chat).collect());
-        }
-        if show {
-            self.open_design(id);
-        }
-        Ok(id)
+        Ok(())
     }
 
     /// The agent built or wrote `path` for design `id`: refresh it at once, and a
@@ -440,6 +528,24 @@ impl App {
     }
 
     /// Collect finished builds, watch files, and swap new models in.
+    /// Thumbnails for every design that has a model.
+    fn pictures(&mut self, ctx: &Context) {
+        let (Some(renderer), Some(rs)) = (&mut self.renderer, &self.rs) else { return };
+        let ppp = ctx.pixels_per_point();
+        for p in &self.projects {
+            // A file's design gets its thumbnail once its first build is in.
+            let ready = match p.model {
+                data::ModelKind::Empty => false,
+                data::ModelKind::File { .. } => crate::real::get(p.model).is_some_and(|b| b.parts.iter().any(|q| !q.reference)),
+            };
+            if ready && !crate::drive_thumbs::has(p.model, p.theme) {
+                let (target, size) = renderer.thumbnail(rs, p.model, p.theme, 166.0, ppp.max(1.0) * 1.5);
+                crate::drive_thumbs::set(p.model, p.theme, target.tex.unwrap(), size);
+                self.thumb_targets.push((p.model, target));
+            }
+        }
+    }
+
     fn poll_docs(&mut self, ctx: &Context) {
         if self.docs.is_empty() {
             return;
@@ -1151,6 +1257,13 @@ impl eframe::App for App {
     }
 
     /// No system background: the window is transparent outside the page.
+    /// Quit with the tour open: its files go too.
+    fn on_exit(&mut self) {
+        if let Some(mut st) = self.tutorial.take() {
+            st.leave();
+        }
+    }
+
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
         [0.0; 4]
     }
@@ -1168,22 +1281,9 @@ impl eframe::App for App {
         }
         self.rs = frame.wgpu_render_state().cloned();
         if let Some(rs) = frame.wgpu_render_state() {
-            let renderer = self.renderer.get_or_insert_with(|| crate::viewer::Renderer::new(&rs.device));
-            // Thumbnails for every design that has a model.
-            let ppp = ctx.pixels_per_point();
-            for p in &self.projects {
-                // A file's design gets its thumbnail once its first build is in.
-                let ready = match p.model {
-                    data::ModelKind::Empty => false,
-                    data::ModelKind::File { .. } => crate::real::get(p.model).is_some_and(|b| b.parts.iter().any(|q| !q.reference)),
-                };
-                if ready && !crate::drive_thumbs::has(p.model, p.theme) {
-                    let (target, size) = renderer.thumbnail(rs, p.model, p.theme, 166.0, ppp.max(1.0) * 1.5);
-                    crate::drive_thumbs::set(p.model, p.theme, target.tex.unwrap(), size);
-                    self.thumb_targets.push((p.model, target));
-                }
-            }
+            self.renderer.get_or_insert_with(|| crate::viewer::Renderer::new(&rs.device));
         }
+        self.pictures(ctx);
         crate::home::pump_thumbs(self, ctx);
         self.poll_docs(ctx);
         self.editor.chat.poll(ctx);
@@ -1233,6 +1333,11 @@ impl eframe::App for App {
                 save_chats(file, &chats);
             }
         }
+        // The tour is over Home: it shows designs of its own as the editor does, with the editor's
+        // own state of what is open and where.
+        if let Some(st) = &mut self.tutorial {
+            st.behind = self.active.take().or(st.behind);
+        }
         // A captured old page starts its transition this frame.
         self.vt_begin(ctx);
         let t = self.theme(ctx);
@@ -1279,16 +1384,7 @@ impl eframe::App for App {
             self.page_blur.idle();
         }
 
-        if let Some((m, target)) = self.menu.clone() {
-            match widgets::show_menu(ctx, &m) {
-                MenuOutcome::Open => {}
-                MenuOutcome::Closed => self.menu = None,
-                MenuOutcome::Picked(i) => {
-                    self.menu = None;
-                    self.menu_pick(ctx, target, i);
-                }
-            }
-        }
+        self.menus(ctx);
         if self.settings.is_some() {
             settings::show(self, ctx);
         }
@@ -1313,12 +1409,12 @@ impl eframe::App for App {
                 None => {}
             }
         }
-        if let Some(st) = &mut self.tutorial {
-            match crate::tutorial::show(ctx, st, &mut self.editor.chat.providers) {
-                crate::tutorial::TutorialOutcome::None => {}
+        if let Some(mut st) = self.tutorial.take() {
+            match crate::tutorial::show(ctx, &mut st, self) {
+                crate::tutorial::TutorialOutcome::None => self.tutorial = Some(st),
                 crate::tutorial::TutorialOutcome::Closed => {
-                    self.tutorial = None;
                     set_tutorial_seen();
+                    self.active = st.behind.filter(|id| self.tabs.contains(id));
                 }
             }
         }

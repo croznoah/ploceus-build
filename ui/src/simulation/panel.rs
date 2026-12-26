@@ -97,7 +97,12 @@ pub(super) fn show(ui: &mut Ui, at: &Place, deck: &mut Deck, sim: &mut Sim, t: &
             let mut c = widgets::child(ui, line, "back");
             c.set_clip_rect(face.clip.intersect(ui.clip_rect()));
             c.multiply_opacity(op * open);
-            home |= deck::back(&mut c, t, line, g.name(), "All checks", true, !gone);
+            if deck.locked {
+                let at = pos2(line.left() + PAD, line.center().y);
+                widgets::text(&c, c.painter(), at, egui::Align2::LEFT_CENTER, g.name(), crate::theme::sans(13., 500), t.text2);
+            } else {
+                home |= deck::back(&mut c, t, line, g.name(), "All checks", true, !gone);
+            }
         }
         let (body, seen) = (body.with_min_y((top + page.over()).min(body.bottom())), seen.with_min_y((top + page.over()).min(seen.bottom())));
         let mut c = ui.new_child(egui::UiBuilder::new().max_rect(body.translate(vec2(dx, 0.))).id_salt("body"));

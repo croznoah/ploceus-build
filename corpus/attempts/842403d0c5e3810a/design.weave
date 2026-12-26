@@ -1,0 +1,161 @@
+design rooster_vane "Rooster weather vane on a pole, direction read by an AS5600 magnetic encoder"
+mounted on pole
+
+// ---- what you may need to change to suit your parts ----
+param pole_d = 25 in 20..32        // outside of the mast tube
+param pole_wall = 2 in 1..3
+param as_w = 23 in 18..30          // AS5600 breakout: board side
+param as_hole = 17 in 12..24       // AS5600 breakout: hole spacing (measure yours)
+param chip_h = 1.5                 // chip top above the board
+param gap_mag = 1.5 in 0.5..3      // air gap chip to magnet
+param vane_t = 6 in 5..8
+param arm_t = 6 in 5..8
+
+// ---- heights, all on one axis ----
+let floor_z = 10
+let pcb_z = floor_z + 7
+let mag_z = pcb_z + 1.6 + chip_h + gap_mag   // magnet's lower face
+let rod_z = mag_z + 5.4
+let brg1 = rod_z + 10.4                      // lower bearing, bottom
+let brg2 = brg1 + 37.6                       // upper bearing, bottom
+let rim = brg2 + 9                           // top of the housing neck
+let hub_b = brg2 + 7                         // hub sits on the upper inner ring
+let rod_top = hub_b + 29
+let slot_z = rod_top + 2
+let col_z = slot_z + 27                      // top of the hub, underside of the arrow
+let sock_r = pole_d/2 + 0.3 + 5
+let bolts = circle(4, d: 44, start: 45)
+
+part pole material al6061 reference {
+  tube  = tube(od: pole_d, id: pole_d - 2*pole_wall, h: 130) at {x: 0, y: 0, z: -130}
+  cross = cut hole(d: 5.5) at {x: 0, y: 0, z: -25} along +y through
+}
+
+// Socket on the pole, sensor shelf on top
+part base material ASA color "#2f3437" {
+  body   = revolve(polygon([0, -45], [sock_r, -45], [sock_r, 4 - (26 - sock_r)], [26, 4], [26, floor_z], [0, floor_z]))
+  bore   = cut cylinder(d: pole_d + 0.6, h: 45) at {x: 0, y: 0, z: -45}
+  funnel = cut cone(d1: pole_d - 5, d2: 8, h: 6) at {x: 0, y: 0, z: 0}
+  cable  = cut hole(d: 8) at {x: 0, y: 0, z: 0} through
+  spigot = add tube(od: 35.4, id: 31.6, h: 3) at {x: 0, y: 0, z: floor_z}
+  posts  = add cylinder(d: 6, h: pcb_z - floor_z) at corners(as_hole, as_hole, center: {x: 0, y: 0, z: floor_z})
+  pilots = cut hole(M2.5 tap, depth: 6) on posts.top
+  screws = cut hole(M3 clearance) at circle(4, d: 44, start: 45, z: 0) through
+  heads  = cut cylinder(d: 7, h: 30) at circle(4, d: 44, start: 45, z: -25)
+  cross  = cut hole(M5 clearance) at {x: 0, y: 0, z: -25} along +y through
+  flat_a = cut cylinder(d: 12, h: 6) at {x: 0, y: sock_r - 0.8, z: -25} along +y
+  flat_b = cut cylinder(d: 12, h: 6) at {x: 0, y: -sock_r + 0.8, z: -25} along -y
+}
+
+part sensor reference color "#5b3fa0" {
+  pcb   = box(as_w, as_w, h: 1.6) at {x: 0, y: 0, z: pcb_z}
+  holes = cut hole(d: 3) on pcb.top at corners(as_hole, as_hole) through
+  chip  = add box(5, 4, h: chip_h) on pcb.top
+}
+
+// Bearing housing, with four sockets for the compass arms
+part housing material ASA color "#2f3437" {
+  body    = revolve(polygon([0, floor_z], [26, floor_z], [26, 32], [16, 46], [16, rim], [0, rim]))
+  lugs    = add box(15, 20, h: 24) at [{x: 20, y: 0, z: floor_z + 10}, {x: -20, y: 0, z: floor_z + 10}] along outward
+  lugs2   = add box(15, 20, h: 24) at [{x: 0, y: 20, z: floor_z + 10}, {x: 0, y: -20, z: floor_z + 10}] along outward
+  chamber = cut revolve(polygon([0, floor_z], [18, floor_z], [18, brg1 - 7], [11, brg1], [0, brg1])) at {x: 0, y: 0, z: 0}
+  seat1   = cut hole(608 ball bearing) at {x: 0, y: 0, z: brg1} along +z
+  seat2   = cut cylinder(d: 22.1, h: 9) at {x: 0, y: 0, z: brg2}
+  through_bore = cut hole(d: 18) at {x: 0, y: 0, z: brg1} through
+  inserts = cut hole(M3x5.7 heat set insert) at circle(4, d: 44, start: 45, z: floor_z) along +z
+  for i, u in [[1, 0], [0, 1], [-1, 0], [0, -1]] {
+    pocket[i] = cut box(arm_t + 0.3, 14.3, h: 30) at {x: 27*u[1], y: 27*u[2], z: floor_z + 10} along [u[1], u[2], 0]
+    pin[i]    = cut hole(M3 clearance, depth: 15) at {x: 36*u[1] - 7.5*u[2], y: 36*u[2] - 7.5*u[1], z: floor_z + 10} along [abs(u[2]), abs(u[1]), 0]
+    drain[i]  = cut hole(d: 3, depth: 6) at {x: 30*u[1], y: 30*u[2], z: floor_z} along +z
+  }
+}
+
+part bearing_low reference { b = std.ball_bearing("608") at {x: 0, y: 0, z: brg1} }
+part bearing_top reference { b = std.ball_bearing("608") at {x: 0, y: 0, z: brg2} }
+
+part rod material "stainless 304" {
+  body = cylinder(d: 8, h: rod_top - rod_z) at {x: 0, y: 0, z: rod_z}
+  low  = cut hole(d: 3.2) at {x: 0, y: 0, z: rod_z + 4.5} along +y through
+  high = cut hole(d: 3.2) at {x: 0, y: 0, z: hub_b + 22} along +y through
+}
+
+// Holds the magnet over the chip and keeps the rotor from lifting out
+part magnet_cup material ASA color "#c8452f" print: flipped {
+  body   = cylinder(d: 16, h: brg1 - 1.4 - mag_z) at {x: 0, y: 0, z: mag_z}
+  collar = add cylinder(d: 11, h: 1.1) on body.top
+  bore   = cut cylinder(d: 8.15, h: 20) at {x: 0, y: 0, z: rod_z}
+  seat   = cut cylinder(d: 6.15, h: 2.5) at {x: 0, y: 0, z: mag_z}
+  cross  = cut hole(M3 clearance) at {x: 0, y: 0, z: rod_z + 4.5} along +y through
+  flat_a = cut cylinder(d: 7, h: 4) at {x: 0, y: 7, z: rod_z + 4.5} along +y
+  flat_b = cut cylinder(d: 7, h: 4) at {x: 0, y: -7, z: rod_z + 4.5} along -y
+}
+part magnet reference color "#c0c4c8" { disc = cylinder(d: 6, h: 2.5) at {x: 0, y: 0, z: mag_z} }
+
+// Rain hood over the neck, clamp for the vane on top
+part hub material ASA color "#2f3437" print: flipped {
+  body  = revolve(polygon([0, hub_b - 16], [22, hub_b - 16], [22, hub_b + 6], [11, hub_b + 17], [0, hub_b + 17]))
+  column = add rounded_box(26, 22, h: col_z - hub_b - 8, r: 4) at {x: 0, y: 0, z: hub_b + 8}
+  hood  = cut cylinder(d: 37, h: 22) at {x: 0, y: 0, z: hub_b - 16}
+  boss  = add cylinder(d: 11, h: 7) at {x: 0, y: 0, z: hub_b}
+  bore  = cut cylinder(d: 8.15, h: rod_top - hub_b + 0.3) at {x: 0, y: 0, z: hub_b}
+  cross = cut hole(M3 clearance) at {x: 0, y: 0, z: hub_b + 22} along +y through
+  slit  = cut box(40, vane_t + 0.3, h: 40) at {x: 0, y: 0, z: slot_z}
+  clamp = cut hole(M4 clearance) at [{x: 0, y: 0, z: slot_z + 7}, {x: 0, y: 0, z: slot_z + 19}] along +y through
+}
+
+// Arrow and rooster, one flat plate; beak and arrow point into the wind (+x)
+let z0 = col_z + 12
+let y0 = vane_t/2
+part vane material ASA color "#b5532a" print: -y {
+  bar   = polygon([-88, col_z], [72, col_z], [72, col_z - 12], [106, col_z + 6], [72, col_z + 24], [72, z0], [-80, z0], [-92, z0 + 10], [-108, z0 + 10], [-98, col_z + 6], [-108, col_z - 10], [-92, col_z - 10], h: vane_t) at {x: 0, y: y0, z: 0} along -y
+  tab   = add box(26, vane_t, h: 27) at {x: 0, y: 0, z: slot_z + 0.5}
+  bird  = add polygon(
+      [57, z0 + 100], [45, z0 + 108], spline([47, z0 + 116]), [43, z0 + 125], [36, z0 + 116], [31, z0 + 131], [24, z0 + 118], [17, z0 + 128], [14, z0 + 114], [7, z0 + 118], [13, z0 + 104],
+      spline([4, z0 + 82], [-14, z0 + 70], [-34, z0 + 86], [-54, z0 + 116]), [-92, z0 + 112],
+      spline([-76, z0 + 106], [-68, z0 + 96]), [-72, z0 + 92], spline([-88, z0 + 92]), [-106, z0 + 76],
+      spline([-90, z0 + 76], [-78, z0 + 70]), [-76, z0 + 64], spline([-90, z0 + 60]), [-102, z0 + 42],
+      spline([-80, z0 + 46], [-60, z0 + 42], [-44, z0 + 32]), [-22, z0 + 20],
+      [-14, z0 + 16], [8, z0 + 16], spline([32, z0 + 30], [43, z0 + 54], [40, z0 + 76]), [40, z0 + 80],
+      spline([46, z0 + 74], [51, z0 + 82]), [47, z0 + 94], h: vane_t) at {x: 0, y: y0, z: 0} along -y
+  legs  = add polygon([-24, z0 + 26], [-17, z0 - 1], [-7, z0 - 1], [-8, z0 + 26], h: vane_t) at {x: 0, y: y0, z: 0} along -y
+  legs2 = add polygon([0, z0 + 26], [7, z0 - 1], [17, z0 - 1], [16, z0 + 26], h: vane_t) at {x: 0, y: y0, z: 0} along -y
+  eye   = cut hole(d: 5) at {x: 37, y: 0, z: z0 + 102} along +y through
+  wing  = cut stroke([18, z0 + 62], [-2, z0 + 42], [-30, z0 + 56], w: 3.5, r: 16, h: 30, round: true) at {x: 0, y: 15, z: 0} along -y
+  wing2 = cut stroke([8, z0 + 64], [-3, z0 + 54], [-20, z0 + 62], w: 3.5, r: 9, h: 30, round: true) at {x: 0, y: 15, z: 0} along -y
+  weight = cut hole(M8 clearance) at {x: 84, y: 0, z: col_z + 6} along +y through
+  clamp = cut hole(M4 clearance) at [{x: 0, y: 0, z: slot_z + 7}, {x: 0, y: 0, z: slot_z + 19}] along +y through
+}
+
+// Compass arms: flat plates, letter at the end
+for i, c in [["E", 1, 0], ["N", 0, 1], ["W", -1, 0], ["S", 0, -1]] {
+  part arm[i] material ASA color "#d9b45b" print: (if c[2] == 0 then +y else -x) {
+    bar    = box(arm_t, 14, h: 55) at {x: 27.5*c[2], y: 27.5*c[3], z: floor_z + 10} along [c[2], c[3], 0]
+    letter = add text(c[1], size: 32, h: arm_t) at {x: 92*c[2] + arm_t/2*abs(c[3])*-1, y: 92*c[3] + arm_t/2*abs(c[2]), z: floor_z + 10} along [abs(c[3]), -abs(c[2]), 0]
+    pin    = cut hole(M3 clearance) at {x: 36*c[2], y: 36*c[3], z: floor_z + 10} along [abs(c[3]), abs(c[2]), 0] through
+  }
+}
+
+assembly {
+  rod hinge +z at {x: 0, y: 0, z: 0} continuous "turns with the wind"
+  hub with rod
+  vane with rod
+  magnet_cup with rod
+  magnet with rod
+}
+
+hardware M5x45 hex bolt x1 at base.cross "through the pole" nut: plain
+hardware M2.5x6 pan x4 at sensor.holes "sensor board"
+hardware M3x10 socket x4 at base.screws "base to housing"
+hardware M3x5.7 heat set insert x4 at housing.inserts
+hardware 608 ball bearing x1 at housing.seat1
+hardware 608 ball bearing x1 at housing.seat2
+hardware M3x20 socket x1 at magnet_cup.cross "cup to rod" nut: plain
+hardware M3x30 socket x1 at hub.cross "hub to rod" nut: plain
+hardware M4x30 socket x2 at hub.clamp "vane to hub" nut: plain
+hardware M8x20 hex bolt x1 at vane.weight "counterweight" nut: plain
+for i in 1..4 { hardware M3x20 socket x1 at arm[i].pin "compass arm" nut: plain }
+
+check single_solid(vane)
+check single_solid(housing)
+check min_wall(housing) >= 1.6
+check gap(magnet, sensor) >= 1

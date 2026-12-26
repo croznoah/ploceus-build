@@ -1,0 +1,71 @@
+no4_tote: Replacement tote (rear handle) for a Stanley No. 4 bench plane; toe of the plane is +x
+built in 159 ms, 4 parts, 2 errors, 0 warnings; 2 checks pass, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0520 tote.palm, E0641 tote.seat.floor (each with its fix under `problems` at the end)
+
+part tote (PETG, printed): 85.317 x 24 x 107.898 mm (x 0..85.317, y -12..12, z 0..107.898), 104,345 mm³, 15 faces, 1 hole or loop through
+  body    polygon 23 points (19 smooth) h24 at … along -y      +109,581 mm³  [x 0..85.32, y -12..12, z 0..107.9]
+  palm    fillet                                            FAILED (see problems)
+  bore    cylinder d6.4 h160 at … along …                     −3,211.9 mm³  [x 22.47..71.1, y -3.2..3.2, z 0..91.86]
+  barrel  cylinder d8.8 h60 at … along …                        −740.7 mm³  [x 53.29..72.2, y -4.4..4.4, z 65.21..92.39]
+  seat    cylinder d12 h40 at … along …                         −254.6 mm³  [x 60.71..73.67, y -6..6, z 83.56..93.11]
+  boss    cylinder d16.8 h4.5 at …                              −837.8 mm³  [x 17.6..34.4, y -8.4..8.4, z 0..4.5]
+  nub     cylinder d7.8 h4 at …                                 −191.1 mm³  [x 67.1..74.9, y -3.9..3.9, z 0..4]
+
+part bed (reference): 130 x 50 x 9 mm (x -20..110, y -25..25, z -5..4), 33,438.9 mm³, 10 faces
+  plate     box 130x50x5 at …           +32,500 mm³  [x -20..110, y -25..25, z -5..0]
+  rod_boss  cylinder d16 h4 at …         +804.2 mm³  [x 18..34, y -8..8, z 0..4]
+  stud      cylinder d7 h3.5 at …        +134.7 mm³  [x 67.5..74.5, y -3.5..3.5, z 0..3.5]
+
+part rod (reference): 39.307 x 5.6 x 75.778 mm (x 26.843..66.151, y -2.8..2.8, z 6.067..81.845), 1,995 mm³, 3 faces
+  shank  cylinder d5.6 h81 at … along …          +1,995 mm³  [x 26.84..66.15, y -2.8..2.8, z 6.07..81.84]
+
+part nut (reference): 18.421 x 11.2 x 24.902 mm (x 54.494..72.915, y -5.6..5.6, z 67.189..92.091), 979.7 mm³, 7 faces
+  head         cylinder d11.2 h4 at … along …          +394.1 mm³  [x 61.07..72.91, y -5.6..5.6, z 83.73..92.09]
+  sleeve       cylinder d8 h19 at … along …              +955 mm³  [x 54.49..69.77, y -4..4, z 67.19..87.79]
+  thread_hole  cylinder d5.6 h15 at … along …          −369.5 mm³  [x 55.58..67, y -2.8..2.8, z 67.7..83.66]
+
+checks
+  skip  safety_factor(tote) >= 3  (the line `load 250 N tote.seat.floor` of case main could not be read, so nothing is solved without it: see `problems`)  [C0303]
+  pass  single_solid(tote)  [C0101]
+  pass  min_wall(tote) >= 2.4  (min_wall(tote) is 3.601 mm, between `body.bottom` and `boss.side` near (25.8, 10.2, 3))  [C0201]
+note[N0202] bill of materials: make tote (132.5 g PETG, 104.3 cm³); not made here bed, rod, nut
+note[N0110] gaps between parts: `tote` touches `bed` over x 0..82, y -12..12, z 0; `tote` to `rod` 0.4 mm at the closest, near (52.6, 0.6, 64); `tote` touches `nut` over x 61.1..71.2, y -5.6..5.6, z 83.7..88.5
+note[N0604] print: `tote` lies on its -y side (`print: -y`): 85.3 x 107.9 x 24 mm, 4567.4 mm² on the bed; needs support under 2 faces (105.1 mm²): `boss.side` a d16.8 hole lying level: its top arc sags past 10 mm, 61.3 mm² at [x 19.9..32.7, y 5.1..8.4, z 0..4.5]; `seat.side` a d12 hole lying level: its top arc sags past 10 mm, 43.8 mm² at [x 62.4..71.9, y 4.4..6, z 84.4..92.3]
+note[N0602] material: `tote` PETG 132.5 g solid, about 132.5 g printed, 43.38 m of filament (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 0 loads, 1 support
+    fixed tote.body.side(1) on `tote` (1,698.5 mm², 1 face, facing -z)
+
+problems
+error[E0520] tote.palm: a fillet of 9 mm does not fit on the edge between body.bottom and body.side(23): body.bottom is only 2.18 mm wide there
+  --> design.weave:35:3
+   |  palm = fillet [edges(body.top, body), edges(body.bottom, body)] round_r
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the largest fillet that fits there is just under 2.18 mm (smaller sizes tried ((round_r) * 0.75, (round_r) * 0.5, (round_r) * 0.3) do not build either)
+   = kernel: fillet, blend-size (face-too-narrow): body.bottom (plane), body.side(23) (plane), edge 10 (line); size 9; width 2.1751; largest 2.1751
+error[E0641] `tote.seat.floor`: `tote.seat` has no face `floor` left in the finished part (cut away, or it ran out of the part) (`tote.seat.floor` faces -z tilted 25° toward -x)
+  --> design.weave:58:15
+   |  load 250 N on tote.seat.floor toward +x
+   |                ^^^^^^^^^^^^^^^
+   = fix: did you mean `tote.seat.opening` (tried: it builds)? That is the cut's closed end; its other faces: side (`tote.seat.opening` faces +z tilted 25° toward +x)
+   = may only come from `tote.palm` failing: fix that first, then look at this again
+end: 2 errors, 0 warnings; 2 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0520] tote.palm; fix: the largest fillet that fits there is just under 2.18 mm (smaller sizes tried ((round_r) * 0.75, (round_r) * 0.5, (round_r) * 0.3) do not build either); all of them, with fixes, under `problems` above
+no4_tote: Replacement tote (rear handle) for a Stanley No. 4 bench plane; toe of the plane is +x
+built in 144 ms, 4 parts, 2 errors, 0 warnings; 2 checks pass, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+error[E0520] tote.palm: a fillet of 9 mm does not fit on the edge between body.bottom and body.side(23): body.bottom is only 2.18 mm wide there
+  --> design.weave:35:3
+   |  palm = fillet [edges(body.top, body), edges(body.bottom, body)] round_r
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the largest fillet that fits there is just under 2.18 mm (smaller sizes tried ((round_r) * 0.75, (round_r) * 0.5, (round_r) * 0.3) do not build either)
+   = kernel: fillet, blend-size (face-too-narrow): body.bottom (plane), body.side(23) (plane), edge 10 (line); size 9; width 2.1751; largest 2.1751
+error[E0641] `tote.seat.floor`: `tote.seat` has no face `floor` left in the finished part (cut away, or it ran out of the part) (`tote.seat.floor` faces -z tilted 25° toward -x)
+  --> design.weave:58:15
+   |  load 250 N on tote.seat.floor toward +x
+   |                ^^^^^^^^^^^^^^^
+   = fix: did you mean `tote.seat.opening` (tried: it builds)? That is the cut's closed end; its other faces: side (`tote.seat.opening` faces +z tilted 25° toward +x)
+   = may only come from `tote.palm` failing: fix that first, then look at this again
+wrote o.png (4 views, drawn on the CPU in 30 ms)
+wrote s.png (4 views, drawn on the CPU in 30 ms)

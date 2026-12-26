@@ -1,0 +1,115 @@
+canoe_paddle_grip_and_joint: T grip and a bolted feathering joint (0, 45, 60 degrees) for a two piece canoe paddle in 28 x 1.5 aluminium tube
+built in 4324 ms, 6 parts, 3 errors, 10 warnings; 1 of 9 checks FAILED, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0641 upper.tube.side, E0641 spigot.body.side, W0751 grip, W0731 grip.pin, W0750 collar, W0755 collar and 6 more (each with its fix under `problems` at the end)
+
+part grip (ASA, printed): 112 x 37.733 x 95.528 mm (x -56..56, y -18.867..18.867, z 374..469.528), 143,855 mm³, 13 faces, 3 holes or loops through
+  (5 more features built; --detail grip lists them)
+
+part upper (al6063, machined): 28 x 28 x 420 mm (x -14..14, y -14..14, z 0..420), 52,264.2 mm³, 10 faces, 7 holes or loops through
+  (3 features built; --detail upper lists them)
+
+part collar (ASA): 50.966 x 39.129 x 60 mm (x -25.483..25.483, y -19.565..19.565, z 0.2..60.2), 40,196.5 mm³, 79 faces, 5 holes or loops through
+  (8 more features built; --detail collar lists them)
+
+part spigot (al6082, machined): 24.8 x 24.8 x 155 mm (x -12.4..12.4, y -12.4..12.4, z -75..80), 30,422.3 mm³, 14 faces, 9 holes or loops through
+  (6 features built; --detail spigot lists them)
+
+part lower (al6063, machined): 28 x 28 x 450 mm (x -14..14, y -14..14, z -450..0), 56,155.5 mm³, 6 faces, 3 holes or loops through
+  (2 features built; --detail lower lists them)
+
+part ring (ASA): 36 x 36 x 21.8 mm (x -18..18, y -18..18, z -22..-0.2), 8,213.1 mm³, 66 faces, 2 holes or loops through
+  (9 more features built; --detail ring lists them)
+
+checks
+  pass  safety_factor(grip) >= 3  (safety_factor(grip) is 5.02 (against ASA yield 25.7 MPa in the peak's direction; peak 5.13 MPa at (14, 1.7, 420.8)) in case lean [FEA: 24,518 quadratic tets, 566 ms; fine FEA: the quick one could not mesh it]; assumes solid, as the design gives no infill (a sparse … [more: --detail all]
+  skip  safety_factor(upper) >= 1.5  (nothing loads `upper`: add what pushes on it and what holds it, `load 20 N at upper.<feature>.top toward -z` and `fixed upper.<feature>.<face>`)  [C0303]
+  skip  safety_factor(spigot) >= 2  (the line `fixed spigot.body.side` of case push could not be read, so nothing is solved without it: see `problems`)  [C0303]
+  pass  single_solid(grip)  [C0101]
+  pass  single_solid(collar)  [C0101]
+  pass  min_wall(collar) >= 1.6  (min_wall(collar) is 2.451 mm, between `bore.side` and `mark.side(+y)` near (0.2, -15.4, 3.8))  [C0201]
+  FAIL  min_wall(ring) >= 1.6  (min_wall(ring) is 1.422 mm, between `l0.floor` and `t0.side` near (0, -17.8, -3.7))  [C0201]
+  pass  gap(spigot, upper) >= 0.05  (gap(spigot, upper) is 0.08 mm at the closest, near (8.3, -9.3, 40.3), between `spigot.body` and `upper.tube`)  [C0202]
+  pass  fits_bed(grip, bed: size(220, 220, 250))  [C0102]
+note[N0300] motion: `spigot` hinge about +z through (0, 0, 0), 0..60°: moves freely, hits nothing; nothing stops it at 0° or 60°: it swings on past either, so … [more: --detail N0300]
+note[N0305] stability: `lower` tips over if tilted 3.6 deg, over the edge of its footprint near x -7, y -12. A bump or a reach knocks it over: widen or lengthen the base on that side, or keep the weight lower
+note[N0201] hardware: 1x M5x40 socket head screw at `collar.head[1]`: length not checked (`collar.head[1]` is a plain d9.5 hole, much wider than an M5; cut it … [more: --detail N0201]
+note[N0201] hardware: 1x 5x36 dowel pin at `grip.pin`: in a d5.1 hole right through
+note[N0201] hardware: 1x 4x26 dowel pin at `lower.pin`: in a d4.1 hole right through
+note[N0202] bill of materials: make grip (153.9 g ASA, 143.9 cm³), upper (141.1 g Aluminium 6063-T5, 52.3 cm³), collar (43 g ASA, 40.2 cm³), spigot (82.4 g … [more: --detail N0202]
+note[N0110] gaps between parts: `grip` touches `upper` over x -14..14, y -14..14, z 420; `upper` to `collar` 0.15 mm at the closest, near (-14.1, -0.1, 59.5); … [more: --detail N0110]
+note[N0610] print: `collar` (5 mm²) has no `print:`, so it is judged lying as modelled (-z down), where it needs support: add `print: auto` to it to have a side picked, or `print: <side>`
+note[N0604] print: `grip` lies on its +z side (`print: +z`): 112 x 37.7 x 95.5 mm, 2158.7 mm² on the bed; needs support under 1 face (836.1 mm²): `bar.side` … [more: --detail N0604]
+note[N0604] print: `collar` lies on its -z side as modelled: 51 x 39.1 x 60 mm, 386.2 mm² on the bed; needs support under 5 faces (5 mm²): `body.side` starts … [more: --detail N0604]
+note[N0604] print: `ring` lies on its -z side as modelled: 36 x 36 x 21.8 mm, 174.8 mm² on the bed; needs no support
+note[N0602] material: `grip` ASA 153.9 g solid, about 153.9 g printed, 59.81 m of filament; `collar` ASA 43 g solid, about 43 g printed, 16.71 m of filament; … [more: --detail N0602]
+note[N0760] making: `upper`, machined, of Aluminium 6063-T5: held 4 ways up, cut from +z, -x, +x, -z; a cutter reaches every face, no sharp inside corners, … [more: --detail N0760]
+note[N0760] making: `spigot`, machined, of Aluminium 6082-T6: held 8 ways up, cut from -z, +z, -x, +x, +y, -y, (-0.71, 0.71, 0), (-0.5, 0.87, 0); a cutter … [more: --detail N0760]
+note[N0760] making: `lower`, machined, of Aluminium 6063-T5: held 4 ways up, cut from -z, +z, -x, +x; a cutter reaches every face, no sharp inside corners, … [more: --detail N0760]
+note[N0600] structural: `grip` case push, FEA: 24,239 quadratic tets, 693 ms: deflection 0.0957 mm at (-49.5, 0.2, 469.5) toward +y tilted 0.1° toward +z; … [more: --detail N0600]
+note[N0600] structural: `grip` case twist, FEA: 24,681 quadratic tets, 498 ms: deflection 0.21 mm at (56, -1, 466.5) toward (0.021, 1, -0.001); stress 1.96 MPa … [more: --detail N0600]
+note[N0600] structural: `grip` case lean, FEA: 24,518 quadratic tets, 566 ms: deflection 0.436 mm at (56, 0, 466.5) toward (0.44, 0.001, -0.898); stress 5.13 … [more: --detail N0600]
+note[N0703] balance: `spigot` with `lower`, `ring` (242.852 g) turns about the z axis through (0, 0, 0): centre of mass (0, 0, -140.3) at 0 mm from the axis, inertia 38863 g·mm² about it
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case push: 1 load, 2 supports; the loads add up to 250 N toward +y
+    force 250 N over grip.bar.side (7,928.3 mm², 1 face) toward +y on `grip`, pressing on the side of it that way only, as what sits there does (nothing pulls on the far side)
+    fixed grip.socket on `grip` (7,716.4 mm², 3 faces, facing -z)
+    fixed upper.tube.bore on `upper` (5,415.7 mm², 1 face, facing (0.025, 0.002, 1))
+  case twist: 1 load, 2 supports; the loads add up to 150 N toward +y
+    force 150 N over grip.bar.side (2,483.9 mm², 1 face) toward +y on `grip`, pressing on the side of it that way only, as what sits there does (nothing pulls on the far side)
+    fixed grip.socket on `grip` (7,716.4 mm², 3 faces, facing -z)
+    fixed upper.tube.bore on `upper` (5,415.7 mm², 1 face, facing (0.025, 0.002, 1))
+  case lean: 1 load, 2 supports; the loads add up to 400 N toward -z
+    force 400 N over grip.bar.side (2,888.2 mm², 1 face) toward -z on `grip`, pressing on the side of it that way only, as what sits there does (nothing pulls on the far side)
+    fixed grip.socket on `grip` (7,716.4 mm², 3 faces, facing -z)
+    fixed upper.tube.bore on `upper` (5,415.7 mm², 1 face, facing (0.025, 0.002, 1))
+  case stroke: 0 loads, 2 supports
+    fixed grip.socket on `grip` (7,716.4 mm², 3 faces, facing -z)
+    fixed upper.tube.bore on `upper` (5,415.7 mm², 1 face, facing (0.025, 0.002, 1))
+
+problems
+error[E0641] `upper.tube.side`: `upper.tube` has no face `side`
+  --> design.weave:92:17
+   |  load 150 N on upper.tube.side toward +y within z 380..420
+   |                ^^^^^^^^^^^^^^^
+   = fix: its faces are: upper.tube.bore, upper.tube.bottom, upper.tube.outside, upper.tube.top
+error[E0641] `spigot.body.side`: `spigot.body` has no face `side`
+  --> design.weave:93:17
+   |  load 900 N on spigot.body.side toward +y within z 60..79
+   |                ^^^^^^^^^^^^^^^^
+   = fix: its faces are: spigot.body.bore, spigot.body.bottom, spigot.body.outside, spigot.body.top
+error[E0641] `spigot.body.side`: `spigot.body` has no face `side`
+  --> design.weave:96:7
+   |  fixed spigot.body.side within z -74..-1
+   |        ^^^^^^^^^^^^^^^^
+   = fix: its faces are: spigot.body.bore, spigot.body.bottom, spigot.body.outside, spigot.body.top
+warning[W0751] grip: `grip` lying on its +z side needs support under 836.1 mm²: `bar.side` overhangs at 68 deg from upright (50 prints), 836.1 mm² at [x -56..56, y -14.8..14.5, z 463.9..469.5]
+  --> design.weave:23:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0731] grip.pin: `pin` breaks into the wall of `socket` (the hole on the axis of the `spigot` hinge "feather: pull the bolt, turn to 0, 45 or 60, bolt it again") near (14.1, 1.6, 398): it bears on a split wall there and the part cracks or works loose
+  --> design.weave:28:3
+   = fix: move or shrink `pin` to stay 1 mm or more clear of `socket` (the least change: its y high side from 2.6 to -15.2 or less): `pin` spans x -19..19, y -2.6..2.6, z 393.5..398.6, `socket` x -14.2..14.2, y -14.2..14.2, z 374..420
+warning[W0750] collar: `collar` lying on its -z side has 5 islands that start in mid-air and fail without support: `body.side` starts in mid-air: nothing under it and no wall to grow from, 1 mm² at [x 21.8, y 3.1, z 11.6]; `body.side` starts in mid-air: nothing under it and no wall to grow from, 1 mm² at [x 20.8, y -5.9, z 10.8]; `body.side` starts in mid-air: nothing under it and no wall to grow from, 1 mm² at [x 22.1, y 0.9, z 11.6]; and 2 more
+  --> design.weave:37:6
+   = fix: join it to the part below (a rib or post under it), or give it a 45 degree slope down to a wall
+warning[W0755] collar: the sharp bottom edge of `collar` on the bed (`body.top`) flares out about 0.2 mm in the first layer (elephant foot), and `upper` is 0.15 mm beside it at (13.6, 3.8, 60.2): the flare closes the gap there, so the fit binds (`body.top` faces +z)
+  --> design.weave:37:6
+   = fix: a 0.4 to 0.6 mm chamfer on these edges does not clear it (checked on a copy); widen the gap to 0.3 mm or more: move `upper` about 0.15 mm further off, or where it sits in a hole, open the hole by about 0.4 mm across
+warning[W0731] collar.bolt: `bolt` breaks into the wall of `bore` (the hole on the axis of the `spigot` hinge "feather: pull the bolt, turn to 0, 45 or 60, bolt it again") near (14.1, 1.2, 24.3): it bears on a split wall there and the part cracks or works loose
+  --> design.weave:40:3
+   = fix: move or shrink `bolt` to stay 1 mm or more clear of `bore`: `bolt` spans x -25.1..25.1, y -2.7..2.7, z 19.4..42.7, `bore` x -14.2..14.2, y -14.2..14.2, z 0.2..60.2
+warning[W0600] collar.low: text "0  45" at size 5 has strokes down to 0.63 mm (13.9 mm from its left end): under 0.8 mm will not print cleanly
+  --> design.weave:44:14
+   = fix: make it size: 6.5 or more (21 mm wide then; `\n` in the words starts a new line)
+warning[W0600] collar.high: text "60" at size 5 has strokes down to 0.63 mm (1.1 mm from its left end); gaps down to 0.54 mm (3.9 mm from its left end): under 0.8 mm will not print cleanly
+  --> design.weave:45:14
+   = fix: make it size: 7.5 or more (12 mm wide then; `\n` in the words starts a new line); `spacing: 0.4` opens the gaps between letters
+warning[W0755] ring: the sharp bottom edge of `ring` on the bed (`body.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `lower` is 0.15 mm beside it at (10.1, -9.8, -22): the flare closes the gap there, so the fit binds (`body.bottom` faces -z)
+  --> design.weave:62:6
+   = fix: chamfer the bottom edge: `foot = chamfer edges(body.bottom, bore) 0.4` (not tried in time, so build it to check) as the part's last line
+warning[W0600] ring.t45: text "45" at size 5 has strokes down to 0.63 mm (6 mm from its left end): under 0.8 mm will not print cleanly
+warning[W0600] ring.t60: text "60" at size 5 has strokes down to 0.63 mm (1.1 mm from its left end); gaps down to 0.54 mm (3.9 mm from its left end): under 0.8 mm will not print cleanly
+summarised: the full digest is 20465 characters, over the budget of 8000; shortened: long notes, feature tables, warning excerpts, later warnings. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 3 errors, 10 warnings; 1 of 9 checks FAILED; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0641] upper.tube.side; fix: its faces are: upper.tube.bore, upper.tube.bottom, upper.tube.outside, upper.tube.top; all of them, with fixes, under `problems` above
+wrote o.png (4 views, drawn on the CPU in 146 ms)

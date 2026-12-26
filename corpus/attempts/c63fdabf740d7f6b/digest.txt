@@ -1,0 +1,115 @@
+rice_feeder: Table-top rice doser for foil pouches: hopper + auger, 20 g per turn, NEMA17, food parts lift off to wash
+built in 2849 ms, 8 parts, 1 error, 8 warnings; 2 of 13 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0520 housing.seat, W0753 stand, W0755 coupler, W0754 auger, W0530 nose, W0752 nose and 3 more (each with its fix under `problems` at the end)
+
+part motor (reference): 72.5 x 42.3 x 42.3 mm (x -48.5..24, y -21.15..21.15, z 176.85..219.15), 85,995.9 mm³, 22 faces
+  (4 features built; --detail motor lists them)
+
+part stand (PETG): 215 x 180 x 222 mm (x -30..185, y -90..90, z 0..222), 676,999 mm³, 48 faces, 11 holes or loops through
+  (11 more features built; --detail stand lists them)
+
+part coupler (PETG, printed): 29 x 24 x 24 mm (x 8.5..37.5, y -12..12, z 186..210), 11,484.3 mm³, 14 faces, 2 holes or loops through
+  (5 more features built; --detail coupler lists them)
+
+part housing (PETG, printed): 96 x 52 x 62 mm (x 39..135, y -26..26, z 163..225), 108,624 mm³, 27 faces, 2 holes or loops through
+  seat   chamfer                               FAILED (see problems)
+  (8 more features built; --detail housing lists them)
+
+part auger (PETG, printed): 138.4 x 40.359 x 40.359 mm (x 26..164.4, y -20.18..20.18, z 177.82..218.18), 31,341.2 mm³, 27 faces
+  (6 more features built; --detail auger lists them)
+
+part nose (PETG, printed): 71 x 62.55 x 89.85 mm (x 98..169, y -27.85..34.7, z 136..225.85), 66,938.7 mm³, 26 faces, keeps 37.1 ml of water standing after a rinse (37.2 mm deep), 2 holes or loops through
+  (9 more features built; --detail nose lists them)
+
+part hopper (PETG): 167 x 167 x 121 mm (x -16.5..150.5, y -83.5..83.5, z 212..333), 201,776 mm³, 59 faces, 1 hole or loop through
+  (8 more features built; --detail hopper lists them)
+
+part lid (PETG, printed): 174 x 174 x 12 mm (x -20..154, y -87..87, z 323.6..335.6), 96,229.8 mm³, 19 faces
+  (2 features built; --detail lid lists them)
+
+checks
+  pass  single_solid(auger)  [C0101]
+  pass  single_solid(housing)  [C0101]
+  pass  single_solid(nose)  [C0101]
+  pass  single_solid(stand)  [C0101]
+  pass  single_solid(hopper)  [C0101]
+  FAIL  min_wall(housing) >= 1.5  (min_wall(housing) is 1.202 mm, between `rail.side(3)` and `pin_s.bore` near (67.1, 15, 163.6))  [C0201]
+  pass  min_wall(hopper) >= 1.6  (min_wall(hopper) is 2.778 mm, between `funnel.corner(+x+y)` and `inside.corner(+x+y)` near (144.1, 77.1, 311.1))  [C0201]
+  FAIL  min_wall(nose) >= 1.6  (min_wall(nose) is 0.75 mm, between `room.side` and `lock.floor` near (107.4, 25.2, 198))  [C0201]
+  pass  min_wall(auger) >= 2  (min_wall(auger) is 2.287 mm, between `screw.side(1)` and `screw.side(3)` near (61, 7.6, 196.4))  [C0201]
+  pass  gap(auger.screw, housing.room) >= 0.4  (gap(auger.screw, housing.room) is 0.42 mm at the closest, near (102.6, 16.2, 185.6), between `auger.screw` and `housing.room`)  [C0202]
+  pass  tip_angle(stand, with: …) >= 10 deg  (tip_angle(stand, with: …) is 30.4 deg)  [C0210]
+  pass  safety_factor(stand) >= 3  (safety_factor(stand) is 17.3 (against yield 30.1 MPa along the part, by beam bending: the section through (3.4, 0, 179.2) (11 x 60 mm, 420 mm²) carries all the load, more than FEA shows beside the sharp edge there; peak 1.74 MPa at (10.3, -30, 181.7), where … [more: --detail all]
+  pass  deflection(stand) <= 1 mm  (deflection(stand) is 0.414 mm at (0, -0.1, 222) in case main [FEA: 26,211 quadratic tets, 1243 ms; fine FEA: the quick one would need more elements than it may take]; assumes solid, as the design gives no infill (a sparse print is much weaker))  [C0301]
+note[N0300] motion: `coupler` hinge about +x through (0, 0, 198), 0..360°: see W0570
+note[N0200] screws: M3 through `stand.screws`: `hopper` sits over 4 of 4 (29.65 mm out), so drive them before it goes on
+note[N0200] screws: M4 through `stand.bench` x4 go into nothing in the design (as screws into a wall should)
+note[N0102] stands on the table (z 0) on: `stand.base` within x -30..185, y -90..90; `stand.bench` (4 copies) within x -18.2..173.3, y -78.2..78.2
+note[N0201] hardware: 4x M3x10 socket head at `stand.screws`: 10 mm long, driven toward -x, from under the head; thread 4 mm into `motor`
+note[N0201] hardware: 1x M4x8.1 heat set insert at `stand.lock`
+note[N0201] hardware: 1x M4x8.1 heat set insert at `nose.lock`
+note[N0201] hardware: 1x M3 heat-set insert at `coupler.grub`
+note[N0201] hardware: 1x M4x20 thumb screw at `stand.lock`: length not checked (`stand.lock` is a plain d5.6 hole, much wider than an M4; cut it `hole(M4 … [more: --detail N0201]
+note[N0201] hardware: 1x M4x12 thumb screw at `nose.lock`: length not checked (`nose.lock` is a plain d5.6 hole, much wider than an M4; cut it `hole(M4 … [more: --detail N0201]
+note[N0201] hardware: 1x M3x8 set screw at `coupler.grub`
+note[N0202] bill of materials: make stand (859.8 g PETG, 677 cm³), coupler (14.6 g PETG, 11.5 cm³), housing (138 g PETG, 108.6 cm³), auger (39.8 g PETG, 31.3 … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `auger`: 6 (6 along x within [x 27..38, y -5.8..5.8, z 193..203])
+note[N0110] gaps between parts: `motor` touches `stand` over x 0, y -21.2..21.2, z 176.9..219.2; `motor` to `coupler` 0.1 mm at the closest, near (13.5, 2.5, … [more: --detail N0110]
+note[N0604] print: `stand` lies on its -z side as modelled: 215 x 180 x 222 mm, 38466.6 mm² on the bed; needs support under 1 face (114.6 mm²): `pilot.bore` a … [more: --detail N0604]
+note[N0604] print: `coupler` lies on its +x side (`print: +x`): 24 x 24 x 29 mm, 356.3 mm² on the bed; needs no support; bridges `socket.opening` 10.4 mm (within the 15 mm it spans)
+note[N0604] print: `housing` lies on its -x side (`print: -x`): 52 x 62 x 96 mm, 2852.9 mm² on the bed; needs support under 3 faces (285.2 mm²): … [more: --detail N0604]
+note[N0604] print: `auger` lies on its +x side (`print: +x`): 40.3 x 40.3 x 138.4 mm, 152.6 mm² on the bed; needs no support
+note[N0604] print: `nose` lies on its +x side (`print: +x`): 62.6 x 89.8 x 71 mm, 4044.5 mm² on the bed; needs support under 1 face (1371.4 mm²): … [more: --detail N0604]
+note[N0604] print: `hopper` lies on its -z side as modelled: 167 x 167 x 121 mm, 691.2 mm² on the bed; needs support under 1 face (457.4 mm²): `seat_c.top` a … [more: --detail N0604]
+note[N0604] print: `lid` lies on its +z side (`print: +z`): 174 x 174 x 12 mm, 30052.9 mm² on the bed; needs no support
+note[N0602] material: `stand` PETG 859.8 g solid, about 859.8 g printed, 281.46 m of filament; `coupler` PETG 14.6 g solid, about 14.6 g printed, 4.77 m of … [more: --detail N0602]
+note[N0603] plates: the parts take 4 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `stand`, `coupler`; plate 2: `auger`, `lid`; plate … [more: --detail N0603]
+note[N0600] structural: `stand` case main, FEA: 26,211 quadratic tets, 1243 ms: deflection 0.414 mm at (0, -0.1, 222) toward +x tilted 5.5° toward +z; stress … [more: --detail N0600]
+note[N0600] structural: `stand` case knock, FEA: 26,211 quadratic tets, 734 ms: deflection 0.397 mm at (0, -0.1, 222) toward -x tilted 5.6° toward -z; stress … [more: --detail N0600]
+note[N0703] balance: `coupler` with `auger` (54.388 g) turns about the x axis through (0, 0, 198): centre of mass (75.1, 0, 198.4) at 0.4 mm from the axis, … [more: --detail N0703]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG; walls under 0.8 mm are flagged
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 1 support; the loads add up to 40 N toward +x
+    force 40 N over stand.column.side(7) (3,568.2 mm², 1 face) toward +x on `stand`
+    fixed stand.base.bottom on `stand` (38,468.1 mm², 1 face, facing -z)
+  case knock: 1 load, 1 support; the loads add up to 30 N toward -x
+    force 30 N over stand.plate.side(+x) (2,488.2 mm², 1 face) toward -x on `stand`
+    fixed stand.base.bottom on `stand` (38,468.1 mm², 1 face, facing -z)
+
+problems
+error[E0520] housing.seat: a chamfer of 5 mm does not fit on the edge between block.side(+x) and block.top: block.side(+x) is only 2.4 mm wide there
+  --> design.weave:73:3
+   |  seat   = chamfer block.top.edges 5
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the largest chamfer that fits there is just under 2.4 mm
+   = kernel: chamfer, blend-size (face-too-narrow): block.side(+x) (plane), block.top (plane), edge 12 (line); size 5; width 2.4; largest 2.4
+warning[W0753] stand: `stand` lying on its -z side has round holes lying level that are too big to bridge: `pilot.bore` a d23 hole lying level: its top arc sags past 10 mm, 114.6 mm² at [x 0..6, y -8.5..8.5, z 205.7..209.5]
+  --> design.weave:48:6
+   = fix: give the hole a 45 degree point on top: add `print: teardrop` inside the brackets of `pilot = cut hole(…, print: teardrop)` (no support under its roof), or turn the part so the hole stands upright
+warning[W0755] coupler: the sharp bottom edge of `coupler` on the bed (`body.top`) flares out about 0.2 mm in the first layer (elephant foot), and `auger` is 0.2 mm beside it at (37.5, -2.1, 203.2): the flare closes the gap there, so the fit binds (`body.top` faces +x)
+  --> design.weave:62:6
+   = fix: chamfer the bottom edge: `foot = chamfer edges(body.top, socket) 0.4` (not tried in time, so build it to check) as the part's last line
+warning[W0754] auger: `auger` lying on its +x side stands 138.4 mm tall on 152.6 mm² of bed: too small a foot to stay stuck down
+  --> design.weave:84:6
+   = fix: widen its foot (a flange or a flat on the bottom), or add a brim in the slicer
+warning[W0530] `nose` has a wall 0.75 mm thick between `room.side` and `lock.floor` near (107.4, 25.2, 198) (5 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle, it prints weak, with gaps, or not at all
+  --> design.weave:93:6
+   = fix: make it 1.2 mm or more (three lines), or solid if it need not be a wall
+warning[W0752] nose: `nose` lying on its +x side bridges too far: `fall.opening` a flat underside bridging 40.4 mm, more than the 15 mm the material spans, 1371.4 mm² at [x 135, y -22.8..22.8, z 136..188.2] (`fall.opening` faces +x)
+  --> design.weave:93:6
+   = fix: narrow the opening to 15 mm or less, or add a rib across it
+warning[W0520] parts `housing` and `hopper` overlap: 2475.321 mm³ of both, within x 39..98.3, y -26..26, z 212..225
+  --> design.weave:105:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+   = may only come from `housing.seat` failing: fix that first, then look at this again
+warning[W0751] hopper: `hopper` lying on its -z side needs support under 457.4 mm²: `seat_c.top` a flat underside sticking out 4.6 mm over nothing (held at one end only, or cut through on the way across, so it is no bridge), 457.4 mm² at [x 43.7..90.3, y -21.3..21.3, z 225.3] (`seat_c.top` faces -z)
+  --> design.weave:105:6
+   = fix: print it on its +z side, `part hopper print: +z {` (not tried in time, so build it to check) (0 mm² of support there), or chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0570] coupler: `coupler` runs into `hopper` from 137.19° (free up to there) to 340°, free again after (172.55 mm³ at most): `auger.screw` against `hopper.skirt` within [x 95.3..98.3, y -14.53..9.84, z 212..218.06]; free on both sides, but too big to be a snap: 3 mm the way it moves, where a catch is 2 mm at most
+  --> design.weave:130:3
+   = fix: make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out); if one of the two is meant to bend or squash there (a spring arm, a rubber tube), say so with `soft` after its part name. If it is a snap arm that bends out of the way there, check the arm (`load 1 mm on <its tip> toward …` in a load case, `check flex_strain(<part>) <= 0.02`; a `snap_hook` is checked by itself), then `accept W0570` with that as the reason
+summarised: the full digest is 21251 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 8 warnings; 2 of 13 checks FAILED; first error[E0520] housing.seat; fix: the largest chamfer that fits there is just under 2.4 mm; all of them, with fixes, under `problems` above
+wrote scratch/a.png (4 views, drawn on the CPU in 75 ms)

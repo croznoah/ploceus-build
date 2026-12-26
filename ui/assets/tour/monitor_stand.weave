@@ -1,0 +1,24 @@
+design monitor_stand "Monitor stand"
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }
+
+let wide = 480
+let deep = 220
+let tall = 90                                  // from the desk to under the board
+let spots = [for i in 0..1, j in 0..1: {x: (2 * i - 1) * 185, y: (2 * j - 1) * 70}]
+
+part board material "Birch plywood" made: cut color "#d9b98a" {
+  body  = rounded_box(wide, deep, h: 12, r: 18) at {x: 0, y: 0, z: tall}
+  holes = cut hole(M5 clearance) on body.top at spots through
+}
+for i in 0..1 {
+  let s = 2 * i - 1
+  part leg[i] material al5052 made: sheet color "#3d4a5c" {
+    body = stroke([s * 160, tall - 1], [s * 215, tall - 1], [s * 200, 5], [s * 160, 5], w: 2, r: 4, h: 180) at {x: 0, y: 90, z: 0} along -y
+    top  = cut hole(d: 5.5, depth: 6) at [{x: s * 185, y: -70, z: tall}, {x: s * 185, y: 70, z: tall}] along -z
+  }
+  part pad[i] material TPU made: printed color "#f2b705" {
+    body = rounded_box(30, 150, h: 4, r: 4) at {x: s * 178, y: 0, z: 0}
+  }
+}
+hardware M5x20 button head x4 at board.holes nut: lock

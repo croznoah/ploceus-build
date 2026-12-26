@@ -1,0 +1,144 @@
+design wall_cowl "Stainless wall cowl for a 125 mm duct: folded 1 mm sheet, blind riveted, no welding"
+mounted on wall
+
+// The wall face is y = 0, outdoors is -y, the duct axis is z = 0.
+param t = 1 mm                          // sheet
+param duct = 125 mm                     // inside of the duct
+param spigot_od = 123 mm in 115..124    // slides into the duct
+param spigot_len = 60 mm in 40..100     // behind the wall face
+param inside_w = 190 mm in 180..240     // between the cheeks
+param reach = 140 mm in 130..170        // wall plate to front, inside
+param pitch_deg = 30 in 20..35          // roof slope
+param foam = 3 mm                       // foam seal, squeezed
+param slot_w = 12 mm in 8..14           // bird grille opening
+param bar = 3 mm
+
+let r = 1                               // inside bend radius
+let rm = r + t/2                        // to the middle of the sheet
+let hw = inside_w/2
+let yb = -foam - t/2                    // middle of the sheets on the wall
+let yf = -foam - t - reach - t/2        // middle of the front sheet
+let z_low = -95                         // bottom edge
+let z_ridge = 124                       // roof meets wall flange (middle of sheet)
+let tn = tan(pitch_deg)
+let cs = cos(pitch_deg)
+let sn = sin(pitch_deg)
+let z_eave = z_ridge + (yf - yb)*tn
+let slope_l = (yb - yf)/cs
+let skirt = 17                          // roof sides lap over the cheeks
+let gr_z = -80                          // underside of the grille
+let xs = hw + t + t/2                   // middle of a skirt
+let xf = xs + 0.05                      // the front skirts, a hair further out so the pattern lays flat
+let q1 = skirt - t/2
+let mit(q) = q/tan(45 + pitch_deg/2) + 0.75/sin(45 + pitch_deg/2)   // skirt end from the corner
+let rv_in = 9.5                         // rivet line, from the outer face
+
+// A point s mm down the roof from the wall, q mm below its middle
+let on_y(s, q) = yb - s*cs + q*sn
+let on_z(s, q) = z_ridge - s*sn - q*cs
+// top edge of a cheek, clear of the bends in the roof
+let cheek_z(y) = z_ridge + (y - yb)*tn - (t/2 + 1.6)/cs
+let front_in = yf + t/2 + 1.6
+
+let roof_rv = [for s in [38, 118]: {y: on_y(s, rv_in - t/2), z: on_z(s, rv_in - t/2)}]
+let front_rv = [for z in [15, -52]: {y: yf - t/2 + rv_in, z: z}]
+let back_rv = [for z in [80, 0, -80]: {y: -foam - 13.5, z: z}]
+let grille_rv = [for y in [-45, -105]: {y: y, z: gr_z + 11}]
+let wall_screws = [for z in [98, 5, -84]: {x: hw + 16, z: z}]
+let slots_n = floor((inside_w - 11 + bar)/(slot_w + bar))
+let slot_l = (reach - 24)/2
+
+part hood material ss304 made: sheet {
+  strip = stroke([yb, z_ridge + 26], [yb, z_ridge], [yf, z_eave], [yf, z_low], w: t, r: rm, h: inside_w) at {x: -hw, y: 0, z: 0} along +x
+  for i, s in [-1, 1] {
+    // the bends, then the flats, mitred where they meet
+    bend_r[i] = add stroke([s*(hw - 2), 0], [s*xs, 0], [s*xs, -4], w: t, r: rm, h: slope_l - 10) at {x: 0, y: yf + 3*cs, z: z_eave + 3*sn} along [0, cs, sn]
+    bend_f[i] = add stroke([s*(hw - 2), yf], [s*xf, yf], [s*xf, yf + 4], w: t, r: rm, h: z_eave - 3 - z_low) at {x: 0, y: 0, z: z_low}
+    skirt_r[i] = add polygon([on_y(7, 2.5), on_z(7, 2.5)], [on_y(slope_l - mit(2.5), 2.5), on_z(slope_l - mit(2.5), 2.5)], [on_y(slope_l - mit(q1), q1), on_z(slope_l - mit(q1), q1)], [on_y(7, q1), on_z(7, q1)], h: t) at {x: s*xs - t/2, y: 0, z: 0} along +x
+    skirt_f[i] = add polygon([yf + 2.5, z_low], [yf + q1, z_low], [yf + q1, z_eave - mit(q1)], [yf + 2.5, z_eave - mit(2.5)], h: t) at {x: s*xf - t/2, y: 0, z: 0} along +x
+    relief[i] = cut cylinder(d: 6, h: 6) at {x: if s > 0 then hw - 2 else -hw - 4, y: yf, z: z_eave} along +x
+  }
+  // clear of the cheeks' wall flanges
+  for i, s in [-1, 1] {
+    trim[i] = cut box(x: 6, y: 20, z: 60) at {x: s*(hw + 3), y: -foam - 4.5 + 10, z: 75}
+    rv_r[i] = cut hole(3.2x6 blind rivet) at [for p in roof_rv: {x: s*(hw + 2*t + 0.05), y: p.y, z: p.z}] along [-s, 0, 0] through 4
+    rv_f[i] = cut hole(3.2x6 blind rivet) at [for p in front_rv: {x: s*(hw + 2*t + 0.05), y: p.y, z: p.z}] along [-s, 0, 0] through 4
+  }
+}
+
+for i, s in [-1, 1] {
+  part cheek[i] material ss304 made: sheet {
+    fold = stroke([s*(hw + 30), yb], [s*(hw + t/2), yb], [s*(hw + t/2), -foam - 8], w: t, r: rm, h: cheek_z(-foam - 8) - z_low) at {x: 0, y: 0, z: z_low}
+    side = add polygon([-foam - 4, z_low], [front_in, z_low], [front_in, cheek_z(front_in)], [-foam - 4, cheek_z(-foam - 4)], h: t) at {x: if s > 0 then hw else -hw - t, y: 0, z: 0} along +x
+    rv_r = cut hole(3.2x6 blind rivet) at [for p in roof_rv: {x: s*(hw + t), y: p.y, z: p.z}] along [-s, 0, 0] through 4
+    rv_f = cut hole(3.2x6 blind rivet) at [for p in front_rv: {x: s*(hw + t), y: p.y, z: p.z}] along [-s, 0, 0] through 4
+    rv_b = cut hole(3.2x6 blind rivet) at [for p in back_rv: {x: s*(hw + t), y: p.y, z: p.z}] along [-s, 0, 0] through 4
+    rv_g = cut hole(3.2x6 blind rivet) at [for p in grille_rv: {x: s*(hw + t), y: p.y, z: p.z}] along [-s, 0, 0] through 4
+    screws = cut hole(d: 5.5) at [for p in wall_screws: {x: s*p.x, y: -foam - t, z: p.z}] along +y through
+  }
+}
+
+part back material ss304 made: sheet {
+  fold = stroke([-hw + t/2, -foam - 22], [-hw + t/2, yb], [hw - t/2, yb], [hw - t/2, -foam - 22], w: t, r: rm, h: 100 - z_low) at {x: 0, y: 0, z: z_low}
+  top_ = add box(x: inside_w - 8, y: t, z: 40) at {x: 0, y: yb, z: 79}
+  bore = cut hole(d: spigot_od + 3) at {x: 0, y: -20, z: 0} along +y through
+  rv = cut hole(3.2x6 blind rivet) at [for k in 0..7: {x: 69*cos(45*k), y: -foam, z: 69*sin(45*k)}] along -y through 4
+  for i, s in [-1, 1] {
+    side_rv[i] = cut hole(3.2x6 blind rivet) at [for p in back_rv: {x: s*(hw + t), y: p.y, z: p.z}] along [-s, 0, 0] through 4
+  }
+}
+
+part spigot material ss304 made: sheet {
+  barrel = tube(od: spigot_od, id: spigot_od - 2*t, h: spigot_len + foam) at {x: 0, y: -foam, z: 0} along +y
+  tabs = add stroke([spigot_od/2 - t/2, 2], [spigot_od/2 - t/2, yb - t], [76, yb - t], w: t, r: rm, h: 14) at {x: 0, y: 0, z: -7} repeat 8 around y
+  seam = cut box(200, 1, h: 20) at {x: 50*cos(67.5), y: 0, z: 50*sin(67.5)} along [cos(67.5), 0, sin(67.5)]
+  rv = cut hole(3.2x6 blind rivet) at [for k in 0..7: {x: 69*cos(45*k), y: -foam, z: 69*sin(45*k)}] along -y through 4
+}
+
+part grille material ss304 made: sheet {
+  fold = stroke([-hw + t/2, gr_z + 18], [-hw + t/2, gr_z + t/2], [hw - t/2, gr_z + t/2], [hw - t/2, gr_z + 18], w: t, r: rm, h: 95) at {x: 0, y: -27, z: 0} along -y
+  floor_ = add box(x: inside_w - 8, y: reach - 5, z: t) at {x: 0, y: -foam - 3 - (reach - 5)/2, z: gr_z}
+  slots = cut slot(slot_l, slot_w) on fold.side(-z) at [for k in 1..slots_n, j in [-1, 1]: {x: (k - (slots_n + 1)/2)*(slot_w + bar), y: -foam - t - reach/2 + j*(slot_l/2 + 4.5)}] spin 90 through
+  for i, s in [-1, 1] {
+    rv[i] = cut hole(3.2x6 blind rivet) at [for p in grille_rv: {x: s*(hw + t), y: p.y, z: p.z}] along [-s, 0, 0] through 4
+  }
+}
+
+part seal material pefoam soft {        // stuck on the back of the flanges; open at the bottom so water drains
+  body = box(x: 2*hw + 60, y: foam, z: z_ridge + 26 - z_low) at {x: 0, y: -foam/2, z: z_low}
+  inner = cut box(x: 2*hw - 14, y: 20, z: 105 - z_low + 5) at {x: 0, y: 0, z: z_low - 5}
+  for i, s in [-1, 1] {
+    corner[i] = cut box(x: 60, y: 20, z: 80) at {x: s*(hw + 30), y: 0, z: cheek_z(-foam - 8)}
+  }
+  screws = cut hole(d: 5.5) at [for s in [-1, 1], p in wall_screws: {x: s*p.x, y: -foam - t, z: p.z}] along +y through
+}
+part pipe reference {                   // the duct in the wall, ending flush
+  body = tube(od: duct + 1.2, id: duct, h: 120) at {x: 0, y: 0, z: 0} along +y
+}
+
+for i in 1..2 {
+  hardware 3.2x6 blind rivet x2 at hood.rv_r[i] "roof to cheek"
+  hardware 3.2x6 blind rivet x2 at hood.rv_f[i] "front to cheek"
+  hardware 3.2x6 blind rivet x3 at cheek[i].rv_b "cheek to back plate"
+  hardware 3.2x6 blind rivet x2 at cheek[i].rv_g "cheek to grille"
+  hardware 5x50 wood screw x3 at cheek[i].screws "stainless, pan or hex head, into 8 mm wall plugs"
+  hardware M5 large washer x3 at cheek[i].screws "stainless, 15 mm across"
+}
+hardware 3.2x6 blind rivet x8 at back.rv "spigot to back plate, put in from the wall side"
+
+// someone leaning on it from a ladder: 200 N, half on each cheek, through its rivets
+fixed cheek[1].screws, cheek[2].screws
+for i, s in [-1, 1], p in wall_screws {      // what a 15 mm washer clamps
+  fixed cheek[i].fold.side(-y) within x (s*p.x - 5)..(s*p.x + 5), z (p.z - 5)..(p.z + 5)
+}
+load 100 N on cheek[1].rv_f toward -z
+load 100 N on cheek[2].rv_f toward -z
+check safety_factor(cheek[1]) >= 2
+check safety_factor(cheek[2]) >= 2
+check deflection(cheek[1]) <= 2 mm
+accept W0526 hood.skirt_r1 "mitre and bend relief, open on purpose"
+check makeable(hood, cheek[1], cheek[2], back, spigot, grille)
+check single_solid(hood)
+check single_solid(spigot)
+check slot_w <= 14                      // small birds stay out
+check slots_n*2*(slot_l*slot_w - 0.2146*slot_w*slot_w) >= 1.2*3.1416*duct*duct/4   // free area of the grille against the duct

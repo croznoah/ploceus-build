@@ -1,0 +1,145 @@
+chameleon: Chameleon that hangs on a shelf edge, printed lying on its side
+built in 1745 ms, 2 parts, 15 errors, 1 warning; 2 checks pass, 1 not run; 1 look to judge in the picture
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0520 chameleon.body, E0520 chameleon.tail, E0520 chameleon.curl, E0520 chameleon.crest, E0520 chameleon.arm, E0520 chameleon.heel and 10 more (each with its fix under `problems` at the end)
+
+part shelf (reference): 90 x 120 x 18 mm (x -90..0, y -60..60, z -9..9), 194,400 mm³, 6 faces
+  board  box 90x120x18 at …      +194,400 mm³  [x -90..0, y -60..60, z -9..9]
+
+part chameleon (PLA, printed): 39.397 x 15 x 35.117 mm (x -12.317..27.08, y -15..0, z 25..60.117), 11,426 mm³, 18 faces
+  crest  cylinder d5 h8                                    FAILED (see problems)
+  pupil  cylinder d2.6 h6                                  FAILED (see problems)
+  mouth  stroke 4 points w1.2 h1                           FAILED (see problems)
+  grip   box 60x60x18.6                                    FAILED (see problems)
+  bed    box 200x20x260                                    FAILED (see problems)
+  (3 more features built; --detail chameleon lists them)
+
+checks
+  pass  single_solid(chameleon)  [C0101]
+  pass  min_wall(chameleon) >= 1.6  (min_wall(chameleon) is 14.706 mm, between `head.bottom` and `brow.face` near (21.5, -7.4, 55.6))  [C0201]
+  look  looks("front: a chameleon in profile, pointed casque and snout, big turret eye, crest of beads down the back, front foot on top of the shelf and back foot under it, tail wound two turns into a spiral")  (judge it in the picture: write what each view shows as `seen:`)  [C0105]
+  skip  safety_factor(chameleon) >= 2  (the line `fixed chameleon.grip.top` of case tug could not be read, so nothing is solved without it: see `problems`)  [C0303]
+note[N0112] outline: `chameleon` front fills 94% of its hull, 1.12 wide per tall, 1 notch (bottom 4% of the hull, 24% deep), 0 holes; right fills 100% of its … [more: --detail N0112]
+note[N0202] bill of materials: make chameleon (14.2 g PLA, 11.4 cm³); not made here shelf
+note[N0111] sharp outside edges running into the rounds on `chameleon`: 4 (3 curved [x -11.8..8.6, y 0, z 25.7..37.9] [x 18.4..27.1, y 0, z 25.7..58.8] [x … [more: --detail N0111]
+note[N0604] print: `chameleon` lies on its +y side (`print: +y`): 39.4 x 35.1 x 15 mm, 786.5 mm² on the bed; needs no support
+note[N0602] material: `chameleon` PLA 14.2 g solid, about 14.2 g printed, 4.75 m of filament (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case tug: 0 loads, 0 supports
+  case prise: 0 loads, 0 supports
+
+problems
+error[E0520] chameleon.body: could not rebuild face brow.face: open boundary at (-10.817, -14.122, 39.009)
+  --> design.weave:30:3
+   |  body  = add loft(circle(d: 14), circle(d: 21), circle(d: 23), circle(d: 16), circle(d: 9.4),
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the kernel lost track of two curves meeting almost tangentially at that point; change the size there a little (a fillet of 1.25 instead of 1.2) and build again
+   = kernel: union, build-subfaces (rebuild-face): brow.face (spline); pieces 3; at (-10.817, -14.122, 39.009)
+error[E0520] chameleon.tail: could not rebuild face brow.face: open boundary at (-10.817, -14.122, 39.009)
+  --> design.weave:32:3
+   |  tail  = add loft(circle(d: 9.2), circle(d: 8), circle(d: 6.6), circle(d: 5.2), circle(d: 3.8),
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the kernel lost track of two curves meeting almost tangentially at that point; change the size there a little (a fillet of 1.25 instead of 1.2) and build again
+   = kernel: union, build-subfaces (rebuild-face): brow.face (spline); pieces 3; at (-10.817, -14.122, 39.009)
+   = may only come from `chameleon.body` failing: fix that first, then look at this again
+error[E0520] chameleon.curl: could not rebuild face brow.face: open boundary at (-10.817, -14.122, 39.009)
+  --> design.weave:34:3
+   |  curl  = add sphere(d: 5.6) at {x: coil(turns)[1], y: -sink*2.6, z: coil(turns)[3]}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the kernel lost track of two curves meeting almost tangentially at that point; change the size there a little (a fillet of 1.25 instead of 1.2) and build again
+   = kernel: union, build-subfaces (rebuild-face): brow.face (spline); pieces 3; at (-10.817, -14.122, 39.009)
+   = may only come from `chameleon.body` failing: fix that first, then look at this again
+error[E0520] chameleon.crest: could not rebuild face brow.face: open boundary at (-10.817, -14.122, 39.009)
+  --> design.weave:35:3
+   |  crest = add cylinder(d: 5, h: 8) at [for i in 1..7: {x: [21.3, 23, 23.6, 23.4, 22.3, 20.6, 19.2][i], y: 0, z: 25 - 6.5*i}] along -y
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the kernel lost track of two curves meeting almost tangentially at that point; change the size there a little (a fillet of 1.25 instead of 1.2) and build again
+   = kernel: union, build-subfaces (rebuild-face): brow.face (spline); pieces 3; at (-10.817, -14.122, 39.009)
+   = may only come from `chameleon.body` failing: fix that first, then look at this again
+error[E0520] chameleon.arm: could not rebuild face brow.face: open boundary at (-10.817, -14.122, 39.009)
+  --> design.weave:36:3
+   |  arm   = add loft(circle(d: 13), circle(d: 10), circle(d: 9), circle(d: 9), circle(d: 7),
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the kernel lost track of two curves meeting almost tangentially at that point; change the size there a little (a fillet of 1.25 instead of 1.2) and build again
+   = kernel: union, build-subfaces (rebuild-face): brow.face (spline); pieces 3; at (-10.817, -14.122, 39.009)
+   = may only come from `chameleon.body` failing: fix that first, then look at this again
+error[E0520] chameleon.heel: could not rebuild face brow.face: open boundary at (-10.817, -14.122, 39.009)
+  --> design.weave:38:3
+   |  heel  = add ellipsoid(16, 9.6, h: 9) at {x: -8.6, y: -2.7, z: 12 + up}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the kernel lost track of two curves meeting almost tangentially at that point; change the size there a little (a fillet of 1.25 instead of 1.2) and build again
+   = kernel: union, build-subfaces (rebuild-face): brow.face (spline); pieces 3; at (-10.817, -14.122, 39.009)
+   = may only come from `chameleon.body` failing: fix that first, then look at this again
+error[E0520] chameleon.leg: could not rebuild face brow.face: open boundary at (-10.817, -14.122, 39.009)
+  --> design.weave:39:3
+   |  leg   = add loft(circle(d: 14), circle(d: 11), circle(d: 9), circle(d: 9), circle(d: 7),
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the kernel lost track of two curves meeting almost tangentially at that point; change the size there a little (a fillet of 1.25 instead of 1.2) and build again
+   = kernel: union, build-subfaces (rebuild-face): brow.face (spline); pieces 3; at (-10.817, -14.122, 39.009)
+   = may only come from `chameleon.body` failing: fix that first, then look at this again
+error[E0520] chameleon.toe: could not rebuild face brow.face: open boundary at (-10.817, -14.122, 39.009)
+  --> design.weave:41:3
+   |  toe   = add ellipsoid(16, 9.6, h: 9) at {x: -8.6, y: -2.7, z: -12 - up}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the kernel lost track of two curves meeting almost tangentially at that point; change the size there a little (a fillet of 1.25 instead of 1.2) and build again
+   = kernel: union, build-subfaces (rebuild-face): brow.face (spline); pieces 3; at (-10.817, -14.122, 39.009)
+   = may only come from `chameleon.body` failing: fix that first, then look at this again
+error[E0520] chameleon.tips: could not rebuild face brow.face: open boundary at (-10.817, -14.122, 39.009)
+  --> design.weave:42:3
+   |  tips  = add sphere(d: 7.6) at {x: -32, y: -2.2, z: 12 + up}, {x: -32, y: -2.2, z: -12 - up}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the kernel lost track of two curves meeting almost tangentially at that point; change the size there a little (a fillet of 1.25 instead of 1.2) and build again
+   = kernel: union, build-subfaces (rebuild-face): brow.face (spline); pieces 3; at (-10.817, -14.122, 39.009)
+   = may only come from `chameleon.body` failing: fix that first, then look at this again
+error[E0520] chameleon.eye: could not rebuild face brow.face: open boundary at (-10.817, -14.122, 39.009)
+  --> design.weave:43:3
+   |  eye   = add ellipsoid(14, 15, h: 14) at {x: 5, y: -13, z: 43 + up}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the kernel lost track of two curves meeting almost tangentially at that point; change the size there a little (a fillet of 1.25 instead of 1.2) and build again
+   = kernel: union, build-subfaces (rebuild-face): brow.face (spline); pieces 3; at (-10.817, -14.122, 39.009)
+   = may only come from `chameleon.body` failing: fix that first, then look at this again
+error[E0520] chameleon.ball: could not rebuild face brow.face: open boundary at (-10.817, -14.122, 39.009)
+  --> design.weave:44:3
+   |  ball  = add sphere(d: 7) at {x: 4.2, y: -18.6, z: 43.3 + up}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the kernel lost track of two curves meeting almost tangentially at that point; change the size there a little (a fillet of 1.25 instead of 1.2) and build again
+   = kernel: union, build-subfaces (rebuild-face): brow.face (spline); pieces 3; at (-10.817, -14.122, 39.009)
+   = may only come from `chameleon.body` failing: fix that first, then look at this again
+error[E0520] chameleon.pupil: could not rebuild face brow.face: open boundary at (-10.817, -14.122, 39.009)
+  --> design.weave:45:3
+   |  pupil = cut cylinder(d: 2.6, h: 6) at {x: 4.2, y: -21.2, z: 43.3 + up} along -y
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the kernel lost track of two curves meeting almost tangentially at that point; change the size there a little (a fillet of 1.25 instead of 1.2) and build again
+   = kernel: subtract, build-subfaces (rebuild-face): brow.face (spline); pieces 3; at (-10.817, -14.122, 39.009)
+   = may only come from `chameleon.body` failing: fix that first, then look at this again
+error[E0520] chameleon.mouth: could not rebuild face brow.face: open boundary at (-10.817, -14.122, 39.009)
+  --> design.weave:46:3
+   |  mouth = cut stroke([-16, 38.5 + up], spline([-6, 38 + up], [2, 34.2 + up]), [10, 34 + up], w: 1.2, h: 1) at {x: 0, y: -15, z: 0} along +y
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the kernel lost track of two curves meeting almost tangentially at that point; change the size there a little (a fillet of 1.25 instead of 1.2) and build again
+   = kernel: subtract, build-subfaces (rebuild-face): brow.face (spline); pieces 6; at (-10.817, -14.122, 39.009)
+   = may only come from `chameleon.body` failing: fix that first, then look at this again
+error[E0520] chameleon.grip: could not rebuild face brow.face: open boundary at (-10.817, -14.122, 39.009)
+  --> design.weave:47:3
+   |  grip  = cut box(60, 60, h: 2*g) at {x: -30, y: 0, z: -g}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the kernel lost track of two curves meeting almost tangentially at that point; change the size there a little (a fillet of 1.25 instead of 1.2) and build again
+   = kernel: subtract, build-subfaces (rebuild-face): brow.face (spline); pieces 3; at (-10.817, -14.122, 39.009)
+   = may only come from `chameleon.body` failing: fix that first, then look at this again
+error[E0520] chameleon.bed: could not rebuild face brow.face: open boundary at (-10.817, -14.122, 39.009)
+  --> design.weave:48:3
+   |  bed   = cut box(200, 20, h: 260) at {x: 0, y: 10, z: -130}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the kernel lost track of two curves meeting almost tangentially at that point; change the size there a little (a fillet of 1.25 instead of 1.2) and build again
+   = kernel: subtract, build-subfaces (rebuild-face): brow.face (spline); pieces 3; at (-10.817, -14.122, 39.009)
+   = may only come from `chameleon.body` failing: fix that first, then look at this again
+warning[W0553] this look has not been judged: nothing says what the pictures show against it
+  --> design.weave:52:7
+   = fix: render, look at each view, and write what it shows as `seen:` (`check looks("…", seen: "front: …; side: …")`), the plain shapes you see, not the goal again. Where they fall short of the goal, change the design first
+summarised: the full digest is 15968 characters, over the budget of 8000; shortened: long notes, warning excerpts, feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 15 errors, 1 warning; 2 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0520] chameleon.body; fix: the kernel lost track of two curves meeting almost tangentially at that point; change the size there a little (a fillet of 1.25 instead of 1.2) and build again; all of them, with fixes, under `problems` above
+wrote out.png (4 views, drawn on the CPU in 53 ms)
+Form (advisory) chameleon: 11.4 cm³ solid, 55.1% of axis-aligned box, volume centroid 47% up, largest planar face 787 mm². Approx. silhouette fill front/right/top 57/99/99%. Outline (the silhouette's shape): front fills 94% of its hull, 1.12 wide per tall, 2 notches (bottom 4% of the hull, 26% deep; top 1% of the hull, 25% deep), 0 holes; right fills 100% of its hull, 0.43 wide per tall, no notches, 0 holes; top fills 100% of its hull, 2.64 wide per tall, no notches, 0 holes.
+wrote b.png (1 view, drawn on the CPU in 238 ms)

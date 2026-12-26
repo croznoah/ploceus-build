@@ -25,7 +25,9 @@ use egui::{Align2, Color32, CornerRadius, CursorIcon, FontId, Galley, Id, Painte
 mod attachments;
 mod build;
 mod capture;
+mod install;
 mod list;
+mod replay;
 mod strength;
 use attachments::{Draft, Sent, Source, Upload};
 use build::Built;
@@ -266,7 +268,12 @@ pub struct ChatState {
 
 impl Default for ChatState {
     fn default() -> Self {
-        let fake = std::env::var_os("PLOCEUS_SCENE").is_some();
+        Self::new(std::env::var_os("PLOCEUS_SCENE").is_some())
+    }
+}
+
+impl ChatState {
+    fn new(fake: bool) -> Self {
         let providers = Providers::new(fake);
         // (A choice from before there were providers names a model of Claude's alone.)
         let saved = crate::access::choice().filter(|_| !fake);
@@ -599,6 +606,7 @@ impl ChatState {
         live.model = label;
         let chat = format!("{design}/{thread}");
         crate::agent_tools::works_with(&chat, label);
+        crate::browser_setup::new_message(&chat);
         live.stopping = false;
         live.queue.push(serde_json::json!({
             "type": "user",
@@ -647,6 +655,7 @@ impl ChatState {
             self.send_in(key.0, Some(key.1), text, Default::default(), now, file.as_deref());
             ctx.request_repaint();
         }
+        self.browser_answered(now);
         if self.fake || self.live.is_empty() {
             return;
         }
@@ -711,6 +720,22 @@ impl ChatState {
                 self.apply(key, ev, now);
             }
         }
+    }
+
+    /// An agent that ended its turn to ask for the browser goes on, once the user has said and it
+    /// is installed.
+    fn browser_answered(&mut self, now: f64) {
+        if self.run.is_some() {
+            return;
+        }
+        let Some((chat, has)) = crate::browser_setup::due() else { return };
+        let key = chat.split_once('/').and_then(|(d, t)| Some((d.parse().ok()?, t.parse().ok()?)));
+        if let Some(key) = key.filter(|&k| self.thread_mut(k).is_some()) {
+            let file = self.paths.get(&key.0).cloned().flatten();
+            let text = if has { "The browser is installed. Go on." } else { "Go on without the browser." };
+            self.send_in(key.0, Some(key.1), text.into(), Default::default(), now, file.as_deref());
+        }
+        crate::browser_setup::told(&chat, has);
     }
 
     fn thread_mut(&mut self, key: (u32, u64)) -> Option<&mut Thread> {
@@ -2590,6 +2615,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect, foot: f32) {
             }
         }
         match scene.as_deref() {
+            Some("editor-chat-browser") => install::scene(st, design, now),
             Some(s) if s.starts_with("editor-chat-build-") => build::scene(st, design, &s["editor-chat-build-".len()..], now),
             Some("editor-chat-run") => {
                 st.design(design).current = Some(1);
@@ -3038,6 +3064,9 @@ fn chat_body(st: &mut ChatState, ui: &mut Ui, body: Rect, design: u32, asks: &[(
             }
             let pos = pos2(x0, y);
             y += seg_row(st, ui, &ctx, &items, s, pos, cw);
+        }
+        if let Some(chat) = current {
+            y += install::row(st, ui, &ctx, &format!("{design}/{chat}"), pos2(x0, y), cw);
         }
         if let Some(born) = status_born {
             y += if segs.is_empty() { 0.0 } else { 14.0 };

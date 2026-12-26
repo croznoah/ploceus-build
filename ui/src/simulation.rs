@@ -404,6 +404,18 @@ impl SimulationState {
         sim.wanted = case.map(String::from);
     }
 
+    /// Whether what is on the model is of the build `of` (its revision), all there and still.
+    pub(crate) fn settled(&self, design: u32, of: &str) -> bool {
+        self.sims.get(&design).is_some_and(|s| s.built_of == of && s.study.result.is_some() && !s.study.busy() && !s.playing && s.fraction == 1.)
+    }
+
+    /// Have it bend and come back, over and over, from as far as it is bent now.
+    pub(crate) fn sway(&mut self, design: u32) {
+        if let Some(s) = self.sims.get_mut(&design) {
+            (s.playing, s.phase) = (true, 0.5);
+        }
+    }
+
     /// `PLOCEUS_ACT=check:strength` (or a group's name, `assume`, `case:<name>`, …), for screenshots.
     pub(crate) fn act(&mut self, design: u32, arg: &str) {
         let sim = self.sims.entry(design).or_default();

@@ -1,0 +1,18 @@
+design spigot_flat "Flat blank of the spigot: cut, bend the 8 tabs outwards, then roll with the tabs outside"
+use "design.weave"
+
+let mid_d = spigot_od - t                       // rolled on the middle of the sheet
+let strip = 3.14159*mid_d - 1                   // 1 mm open seam
+let pitch = 3.14159*mid_d/8
+let straight = spigot_len + foam - r + t - t    // edge in the duct to the start of the bend
+let arc = 3.14159/2*(r + 0.337*t)               // bend allowance, k = 0.337 as in the other patterns
+let tab_l = 76 - (mid_d/2 + rm)
+let hole_y = straight + arc + 69 - (mid_d/2 + rm)
+
+part blank material ss304 made: cut {
+  body = box(x: strip, y: straight, z: t) at {x: 0, y: straight/2, z: 0}
+  tabs = add box(x: 14, y: arc + tab_l + 2, z: t) at [for k in 0..7: {x: (k - 3.5)*pitch, y: straight - 2 + (arc + tab_l + 2)/2, z: 0}]
+  rv = cut hole(3.2x6 blind rivet) at [for k in 0..7: {x: (k - 3.5)*pitch, y: hole_y, z: t}] along -z through
+}
+check single_solid(blank)
+check makeable(blank)

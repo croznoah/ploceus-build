@@ -47,7 +47,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx, st: &mut AssembleState, ws: Rect, asks: &m
 fn grid(ui: &mut Ui, area: Rect, key: &str, n: usize, h: f32, mut each: impl FnMut(&mut Ui, usize, Rect)) {
     let cols = if area.width() >= 440.0 { 2 } else { 1 };
     // (Room for the shadows of the cards at the edge.)
-    let clip = area.expand2(vec2(EDGE * 0.75, 0.0));
+    let clip = area.expand2(vec2(EDGE * 0.75, 0.0)).with_min_y(area.top() - 2.0);
     let mut c = widgets::child(ui, clip, ("grid", key));
     c.style_mut().spacing.scroll.bar_outer_margin = 0.0;
     egui::ScrollArea::vertical().id_salt(("grid", key)).auto_shrink([false, false]).show(&mut c, |ui| {

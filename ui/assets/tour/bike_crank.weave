@@ -1,0 +1,17 @@
+design bike_crank "Bicycle crank arm"
+
+param deep = 16 mm in 16..40 "How deep the arm is where it meets the axle"
+let long = 170
+
+part crank material al6061 made: machined color "#aeb6c2" {
+  hub   = cylinder(d: 46, h: 20)
+  arm   = add polygon([0, -deep / 2], [long, -8], [long, 8], [0, deep / 2], h: 16) at {x: 0, y: 0, z: 0}
+  eye   = add cylinder(d: 32, h: 20) at {x: long, y: 0, z: 0}
+  axle  = cut hole(d: 22) on hub.top through
+  pedal = cut hole(d: 14) on eye.top through
+}
+
+fixed crank.axle
+load 1500 N at crank.eye.top toward +y "All of a rider's weight on one pedal"
+
+check safety_factor(crank) >= 1.5

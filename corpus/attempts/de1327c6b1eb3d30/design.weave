@@ -1,0 +1,58 @@
+design chameleon "Chameleon that hangs on a shelf edge, printed lying on its side"
+
+param shelf_t = 18 in 16..20 @user      // thickness of the shelf
+param play = 0.6 in 0.2..1 @user        // total slack between the feet and the shelf
+param sink = 0.6 in 0.5..0.7            // how far each round section sits above its cut-off flat
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PLA }
+mounted on wall
+
+// Drawn from the side: x = out from the shelf front, z = up, 0 = middle of the shelf.
+// y = 0 is the flat side that lies on the bed; the animal rises toward -y.
+let g = (shelf_t + play) / 2
+let up = g - 9.3                       // feet, legs and head follow the shelf thickness
+let turns = 2
+let cx = -10
+let cz = -57 - up
+let rad(t) = 24 - 9 * t                // spiral radius after t turns
+let coil(t) = [cx + rad(t) * cos(360*t), -sink * (4.4 - 1.25*t), cz - rad(t) * sin(360*t)]
+let back = [[14, -sink*7, 30 + up], [13.5, -sink*10.5, 14], [12.6, -sink*11.5, 0], [12.5, -sink*8, -20 - up], [13.8, -sink*4.8, -40 - up]]
+let tail_path = [for i in 0..18: if i == 0 then [13.9, -sink*4.6, cz + 9] else coil((i - 1) * turns / 17)]
+
+part shelf reference {
+  board = box(90, 120, h: shelf_t) at {x: -45, y: 0, z: -shelf_t/2}
+}
+
+part chameleon material PLA print: +y color "#5fae3c" {
+  head  = polygon([-13, 39 + up], spline([-6, 45 + up], [4, 50 + up], [13, 54 + up]), [26, 61 + up], spline([27, 48 + up], [23, 34 + up]), [18, 25 + up], [9, 25 + up], spline([3, 32 + up], [-6, 34 + up]), h: 15) at {x: 0, y: 0, z: 0} along -y
+  soft  = fillet head.edges(along: y) 1.5
+  brow  = fillet edges(head.top, [head, soft]) 4
+  body  = add loft(circle(d: 14), circle(d: 21), circle(d: 23), circle(d: 16), circle(d: 9.4),
+            along: path([14, -sink*7, 30 + up], [13.5, -sink*10.5, 14], [12.6, -sink*11.5, 0], [12.5, -sink*8, -20 - up], [13.9, -sink*5, cz + 5], smooth: true)) at {x: 0, y: 0, z: 0}
+  tail  = add loft(circle(d: 9.2), circle(d: 8), circle(d: 6.6), circle(d: 5.2), circle(d: 3.8),
+            along: path(tail_path, smooth: true)) at {x: 0, y: 0, z: 0}
+  curl  = add sphere(d: 5.6) at {x: coil(turns)[1], y: -sink*2.6, z: coil(turns)[3]}
+  crest = add cylinder(d: 5, h: 8) at [for i in 1..7: {x: [21.3, 23, 23.6, 23.4, 22.3, 20.6, 19.2][i], y: 0, z: 25 - 6.5*i}] along -y
+  arm   = add loft(circle(d: 13), circle(d: 10), circle(d: 9), circle(d: 9), circle(d: 7),
+            along: path([13, -5, 15 + up], [3, -4, 23.5 + up], [-7, -3, 22 + up], [-15, -2.7, 14.5 + up], [-22, -2.7, 12.2 + up], [-32, -2.2, 12 + up], smooth: true)) at {x: 0, y: 0, z: 0}
+  heel  = add ellipsoid(16, 9.6, h: 9) at {x: -8.6, y: -2.7, z: 12 + up}
+  leg   = add loft(circle(d: 14), circle(d: 11), circle(d: 9), circle(d: 9), circle(d: 7),
+            along: path([12, -5, -17 - up], [3, -4, -24.5 - up], [-7, -3, -22.5 - up], [-15, -2.7, -14.5 - up], [-22, -2.7, -12.2 - up], [-32, -2.2, -12 - up], smooth: true)) at {x: 0, y: 0, z: 0}
+  toe   = add ellipsoid(16, 9.6, h: 9) at {x: -8.6, y: -2.7, z: -12 - up}
+  tips  = add sphere(d: 7.6) at {x: -32, y: -2.2, z: 12 + up}, {x: -32, y: -2.2, z: -12 - up}
+  eye   = add ellipsoid(14, 15, h: 14) at {x: 5, y: -13, z: 43 + up}
+  ball  = add sphere(d: 7) at {x: 4.2, y: -18.6, z: 43.3 + up}
+  pupil = cut cylinder(d: 2.6, h: 6) at {x: 4.2, y: -21.2, z: 43.3 + up} along -y
+  mouth = cut stroke([-16, 38.5 + up], spline([-6, 38 + up], [2, 34.2 + up]), [10, 34 + up], w: 1.2, h: 1) at {x: 0, y: -15, z: 0} along +y
+  grip  = cut box(60, 60, h: 2*g) at {x: -30, y: 0, z: -g}
+  bed   = cut box(200, 20, h: 260) at {x: 0, y: 10, z: -130}
+}
+check single_solid(chameleon)
+check min_wall(chameleon) >= 1.6
+check looks("front: a chameleon in profile, pointed casque and snout, big turret eye, crest of beads down the back, front foot on top of the shelf and back foot under it, tail wound two turns into a spiral")
+
+// It is held by the soles; a 10 N (1 kg) tug down on the tail, and 10 N prising the feet apart.
+fixed chameleon.grip.top
+loadcase tug { load 10 N on chameleon.tail.side toward -z }
+loadcase prise { load 10 N on chameleon.grip.bottom toward -z }
+check safety_factor(chameleon) >= 2

@@ -36,6 +36,8 @@ pub struct CodeState {
     tree: Option<Tree>,
     /// Folders shown open in the tree.
     expanded: HashSet<PathBuf>,
+    /// Where the agent is writing, as a byte offset, and since when it has been there (the tour).
+    pub agent: Option<(usize, f64)>,
     /// An image file opened from the tree, decoded (None: it could not be read).
     image: Option<(PathBuf, Option<egui::TextureHandle>)>,
 }
@@ -181,7 +183,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let roomy_side = w >= SIDE_W + EDITOR_W;
     let side_on = st.side_open.unwrap_or(roomy_side);
     let roomy_files = w - if side_on && roomy_side { SIDE_W } else { 0.0 } >= TREE_W + EDITOR_W;
-    let files_on = st.files_open.unwrap_or(w >= SIDE_W + TREE_W + EDITOR_W);
+    let files_on = st.files_open.unwrap_or(w >= SIDE_W + TREE_W + EDITOR_W && !app.editor.tour);
     let fold = |salt: &str, on: bool| widgets::tween(&ctx, Id::NULL.with(("code-fold", salt)), if on { 1.0 } else { 0.0 }, 0.28, widgets::ease);
     let (fk, sk) = (fold("files", files_on), fold("side", side_on));
     let tree = Rect::from_min_size(pos2(whole.left() - TREE_W * (1.0 - fk), whole.top()), vec2(TREE_W, whole.height()));
@@ -350,13 +352,15 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         widgets::text(ui, &p, pos2(c.x, c.y + 4.0), Align2::CENTER_CENTER, "This file isn't text", sans(13.0, 600), t.text2);
         widgets::text(ui, &p, pos2(c.x, c.y + 24.0), Align2::CENTER_CENTER, &crate::files::size_label(size), sans(12.0, 400), t.muted);
     } else {
+        // (In the tour there is room over the first line to say who writes it.)
+        let (agent, over) = (st.agent, if app.editor.tour { 28.0 } else { 10.0 });
         let mut eui = widgets::child(ui, editor.shrink2(vec2(0.0, 1.0)), ("code-editor", id));
         let mut area = egui::ScrollArea::both().id_salt(("code-scroll", id, &shown_path)).auto_shrink([false, false]);
         if let Some(y) = scroll_to {
             area = area.vertical_scroll_offset(y);
         }
         area.show(&mut eui, |ui| {
-            ui.add_space(10.0);
+            ui.add_space(over);
             ui.horizontal_top(|ui| {
                 let n = shown.split('\n').count();
                 let digits = n.to_string().len().max(3);
@@ -391,6 +395,11 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
                         .layouter(&mut layouter),
                 );
                 changed = out.changed();
+                if let Some((at, since)) = agent {
+                    let g = layouter(ui, &*shown, f32::INFINITY);
+                    let ch = shown.char_indices().take_while(|(i, _)| *i < at).count();
+                    agent_cursor(ui, &t, g.pos_from_cursor(egui::text::CCursor::new(ch)).translate(out.rect.min.to_vec2()), now - since);
+                }
             });
             ui.add_space(24.0);
         });
@@ -461,6 +470,29 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
 }
 
 /// The ground of a panel that is over the editor: it has a shadow, and takes the pointer.
+/// The agent's own cursor, `idle` seconds after it last wrote: a bar with its name over it, which
+/// glides back up to what it changes.
+fn agent_cursor(ui: &Ui, t: &Theme, to: Rect, idle: f64) {
+    let id = ui.scope_id().with("agent-cursor");
+    let dt = ui.input(|i| i.stable_dt).min(0.05);
+    let was = ui.data(|d| d.get_temp::<egui::Pos2>(id)).unwrap_or(to.min);
+    let at = if to.top() < was.y - 0.3 { to.min + (was - to.min) * (-dt * 26.0).exp() } else { to.min };
+    ui.data_mut(|d| d.insert_temp(id, at));
+    ui.request_repaint();
+    let p = ui.painter();
+    // (It blinks once it has stopped.)
+    if idle < 0.5 || idle % 1.06 < 0.53 {
+        p.rect_filled(Rect::from_min_size(at - vec2(1.0, 3.0), vec2(3.0, to.height() + 6.0)), 1.5, t.accent);
+    }
+    let g = galley(ui, "Agent", sans(11.0, 620), t.on_accent);
+    let size = vec2(g.size().x + 14.0, 18.0);
+    let seen = ui.clip_rect();
+    let x = (at.x - 1.0).min(seen.right() - size.x - 8.0);
+    let r = Rect::from_min_size(pos2(x, (at.y - size.y - 5.0).max(seen.top() + 2.0)), size);
+    p.rect_filled(r, 4.0, t.accent);
+    put(p, r.center(), Align2::CENTER_CENTER, g);
+}
+
 fn over(ui: &mut Ui, t: &Theme, r: Rect, k: f32) {
     ui.interact(r, ui.scope_id().with("over"), Sense::click_and_drag());
     let mut p = ui.painter().clone();

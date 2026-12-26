@@ -190,6 +190,10 @@ pub enum Control<'a> {
     /// A switch, with a button before it when there is something to try.
     Switch(&'a mut bool, Option<(&'a str, &'a mut bool)>),
     Button(&'a str, &'a mut bool),
+    /// A button for what cannot be undone: pressed (the first), it asks again with the other label.
+    Sure([&'a str; 2], &'a mut bool, &'a mut bool),
+    /// Words only.
+    Text(&'a str),
     /// A button that opens a menu of these.
     Menu(&'a [String], &'a mut usize),
 }
@@ -198,6 +202,8 @@ pub enum Control<'a> {
 const FIELD: f32 = 200.0;
 
 pub struct Row<'a> {
+    /// Before the title, for a thing rather than a setting.
+    pub icon: Option<Icon>,
     pub title: &'a str,
     pub note: &'a str,
     pub control: Control<'a>,
@@ -243,6 +249,9 @@ impl Page {
     /// A card of rows: a title, a note under it, and a control on the right.
     pub fn rows(&mut self, ui: &mut Ui, rows: Vec<Row>) {
         const SIDE: f32 = 18.0;
+        // (As wide as the agents' marks in `providers::rows`.)
+        const MARK: f32 = 34.0;
+        let indent = |r: &Row| if r.icon.is_some() { MARK } else { 0.0 };
         let t = self.t;
         let measured: Vec<_> = rows
             .iter()
@@ -251,9 +260,12 @@ impl Page {
                     Control::Pick(opts, _) => widgets::segmented_width(ui, opts, true),
                     Control::Switch(_, extra) => widgets::TOGGLE.x + extra.as_ref().map_or(0.0, |(l, _)| preview(l).width(ui) + 10.0),
                     Control::Button(l, _) => Pill::new(l).height(32.0).width(ui),
+                    Control::Sure([l, _], false, _) => Pill::new(l).height(32.0).width(ui),
+                    Control::Sure([_, l], ..) => Pill::new(l).height(32.0).width(ui) + 8.0 + Pill::new("Cancel").ghost().height(32.0).width(ui),
+                    Control::Text(l) => galley(ui, *l, sans(13.0, 500), t.text2).size().x,
                     Control::Menu(..) => FIELD,
                 };
-                let note = (!r.note.is_empty()).then(|| galley_lh(ui, r.note, sans(12.5, 440), t.text2, (self.w - 2.0 * SIDE - control - 28.0).max(120.0), 18.0, 6));
+                let note = (!r.note.is_empty()).then(|| galley_lh(ui, r.note, sans(12.5, 440), t.text2, (self.w - 2.0 * SIDE - indent(r) - control - 28.0).max(120.0), 18.0, 6));
                 let h = 14.0 + 20.0 + note.as_ref().map_or(0.0, |g| 3.0 + g.size().y) + 14.0;
                 (note, h.max(56.0))
             })
@@ -268,9 +280,13 @@ impl Page {
             let cy = y + h / 2.0;
             let words = 20.0 + note.as_ref().map_or(0.0, |g| 3.0 + g.size().y);
             let ty = cy - words / 2.0;
-            put(&p, pos2(r.left() + SIDE, ty + 10.0), Align2::LEFT_CENTER, galley(ui, row.title, sans(14.0, 580), t.text));
+            let left = r.left() + SIDE + indent(&row);
+            if let Some(ic) = row.icon {
+                icons::paint(&p, ic, pos2(r.left() + SIDE + 10.0, cy), 20.0, t.text);
+            }
+            put(&p, pos2(left, ty + 10.0), Align2::LEFT_CENTER, galley(ui, row.title, sans(14.0, 580), t.text));
             if let Some(g) = note {
-                put(&p, pos2(r.left() + SIDE, ty + 23.0), Align2::LEFT_TOP, g);
+                put(&p, pos2(left, ty + 23.0), Align2::LEFT_TOP, g);
             }
             let right = pos2(r.right() - SIDE, cy);
             match row.control {
@@ -284,6 +300,16 @@ impl Page {
                     }
                 }
                 Control::Button(label, pressed) => *pressed = Pill::new(label).height(32.0).show_at(ui, right, Align2::RIGHT_CENTER).clicked(),
+                Control::Sure([l, _], asked @ false, _) => *asked = Pill::new(l).height(32.0).show_at(ui, right, Align2::RIGHT_CENTER).clicked(),
+                Control::Sure([_, l], asked, pressed) => {
+                    // (Cancel is where the first was, so that a double click does nothing.)
+                    let no = Pill::new("Cancel").ghost().height(32.0).show_at(ui, right, Align2::RIGHT_CENTER);
+                    *pressed = Pill::new(l).danger().height(32.0).show_at(ui, no.rect.left_center() - vec2(8.0, 0.0), Align2::RIGHT_CENTER).clicked();
+                    *asked = !no.clicked();
+                }
+                Control::Text(l) => {
+                    put(&p, right, Align2::RIGHT_CENTER, galley(ui, l, sans(13.0, 500), t.text2));
+                }
                 Control::Menu(opts, sel) => {
                     let mut c = widgets::child(ui, Align2::RIGHT_CENTER.anchor_size(right, vec2(FIELD, 34.0)), ("menu", row.title));
                     let shown = opts.get(*sel).map_or("", |s| s.as_str());

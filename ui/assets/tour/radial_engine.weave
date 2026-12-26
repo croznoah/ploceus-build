@@ -1,0 +1,51 @@
+design radial_engine "Five-cylinder radial engine, cut open"
+
+let r     = 10                    // crank pin from the middle: half the stroke
+let rod_l = 36
+let zc    = 74                    // the crankshaft's height
+let dir(i)   = 90 + 72 * (i - 1)  // each cylinder's angle, the first straight up
+let reach(i) = r * sin(dir(i)) + sqrt(rod_l * rod_l - r * r * cos(dir(i)) * cos(dir(i)))   // its piston pin
+let layer(i) = [-4.8, 0, 4.8, -2.4, 2.4][i]   // the rods lie one behind another on the pin
+
+part housing material al6061 color "#59616f" {
+  case    = cylinder(d: 74, h: 26) at {x: 0, y: 19, z: zc} along -y
+  leg     = add box(26, 14, h: 44) at {x: 0, y: 12, z: 0}
+  foot    = add rounded_box(96, 46, h: 6, r: 8) at {x: 0, y: 4, z: 0}
+  barrels = add cylinder(d: 26, h: 41) at [for i in 1..5: {x: 22 * cos(dir(i)), y: 0, z: zc + 22 * sin(dir(i))}] along outward
+  fins    = add cylinder(d: 34, h: 2) at [for i in 1..5, k in 0..3: {x: (43 + 5 * k) * cos(dir(i)), y: 0, z: zc + (43 + 5 * k) * sin(dir(i))}] along outward
+  bores   = cut cylinder(d: 18.6, h: 45) at [for i in 1..5: {x: 14 * cos(dir(i)), y: 0, z: zc + 14 * sin(dir(i))}] along outward
+  inside  = cut cylinder(d: 54, h: 26) at {x: 0, y: 13, z: zc} along -y
+  shaft   = cut hole(d: 8.4) at {x: 0, y: 30, z: zc} along -y through
+  window  = cut box(200, 40, h: 160) at {x: 0, y: -20, z: 6.5}
+}
+part crank material steel color "#e4572e" {
+  web   = cylinder(d: 30, h: 4) at {x: 0, y: 12, z: zc} along -y
+  shaft = add cylinder(d: 8, h: 16) at {x: 0, y: 11, z: zc} along +y
+  pin   = add cylinder(d: 5, h: 14.6) at {x: 0, y: 8, z: zc + r} along -y
+}
+for i in 1..5 {
+  part rod[i] material al6061 color "#f2b705" {
+    let c = {x: 0, y: layer(i) + 1, z: zc + r}
+    let e = {x: reach(i) * cos(dir(i)), y: layer(i) + 1, z: zc + reach(i) * sin(dir(i))}
+    let u = {x: (e.x - c.x) / rod_l, y: 0, z: (e.z - c.z) / rod_l}
+    big   = cylinder(d: 10, h: 2) at c along -y
+    small = add cylinder(d: 8, h: 2) at e along -y
+    beam  = add polygon([c.x - 2.5 * u.z, c.z + 2.5 * u.x], [e.x - 2.5 * u.z, e.z + 2.5 * u.x], [e.x + 2.5 * u.z, e.z - 2.5 * u.x], [c.x + 2.5 * u.z, c.z - 2.5 * u.x], h: 2) at {x: 0, y: layer(i) + 1, z: 0} along -y
+    eye   = cut hole(d: 5.3) at c along -y through
+    wrist = cut hole(d: 4.3) at e along -y through
+  }
+  part piston[i] material al6061 color "#d5d9e0" {
+    body = cylinder(d: 18, h: 14) at {x: (reach(i) - 5) * cos(dir(i)), y: 0, z: zc + (reach(i) - 5) * sin(dir(i))} along [cos(dir(i)), 0, sin(dir(i))]
+    cup  = cut hole(d: 14.4, depth: 10) on body.bottom
+    pin  = add cylinder(d: 4, h: 16) at {x: reach(i) * cos(dir(i)), y: 8, z: zc + reach(i) * sin(dir(i))} along -y
+  }
+}
+assembly {
+  crank hinge +y at {x: 0, y: 0, z: zc} continuous "Turn the crank"
+  for i in 1..5 {
+    rod[i] hinge +y at {x: 0, y: 0, z: zc + r} on crank
+    piston[i] slide [cos(dir(i)), 0, sin(dir(i))]
+    rod[i] hinge +y at {x: reach(i) * cos(dir(i)), y: 0, z: zc + reach(i) * sin(dir(i))} on piston[i]
+  }
+}
+accept W0577 "Each wrist pin is pressed in last, through its piston and rod"

@@ -1,0 +1,79 @@
+milling_fixture: Low profile double fixture: one M12 screw pulls a floating wedge that clamps two 80x50x20 blocks
+built in 952 ms, 10 parts, 2 errors, 0 warnings; 8 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0575 ratio (each with its fix under `problems` at the end)
+
+part base (aisi1045, machined): 220 x 104 x 40 mm (x -110..110, y -52..52, z 0..40), 654,777 mm³, 99 faces, keeps 1.2 ml of water standing after a rinse (12 mm deep), 5 holes or loops through
+  (14 features built; --detail base lists them)
+
+part wedge (aisi4140, machined): 36.163 x 60 x 20 mm (x -18.081..18.081, y -30..30, z 20..40), 31,535.3 mm³, 12 faces, 1 hole or loop through
+  (3 features built; --detail wedge lists them)
+
+part jaw1 (aisi4140, machined): 12.134 x 78 x 16.8 mm (x -27..-14.866, y -39..39, z 23.2..40), 10,390.2 mm³, 11 faces, stays on `base`, `wedge`, `work1` as modelled
+  (2 features built; --detail jaw1 lists them)
+
+part work1 (reference, al6061): 50 x 80 x 20 mm (x -77..-27, y -40..40, z 28..48), 80,000 mm³, 6 faces
+  body  box 50x80x20 at …       +80,000 mm³  [x -77..-27, y -40..40, z 28..48]
+
+part key1 (aisi1045, machined): 13.98 x 29.8 x 10 mm (x -38.49..-24.51, y -46.9..-17.1, z -5..5), 3,756 mm³, 12 faces, 1 hole or loop through
+  (2 features built; --detail key1 lists them)
+
+part jaw2 (aisi4140, machined): the same as `jaw1`, at x 14.87..27, y -39..39, z 23.2..40, stays on `base`, `wedge`, `work2` as modelled
+
+part work2 (reference, al6061): the same as `work1`, at x 27..77, y -40..40, z 28..48
+
+part key2 (aisi1045, machined): the same as `key1`, at x -38.49..-24.51, y 17.1..46.9, z -5..5
+
+part table (reference): 300 x 160 x 40 mm (x -150..150, y -80..80, z -40..0), 1,662,080 mm³, 38 faces
+  (3 features built; --detail table lists them)
+
+part tnuts (reference): 211 x 90 x 16 mm (x -105.5..105.5, y -45..45, z -22..-6), 19,903.2 mm³, 44 faces, 4 SEPARATE SOLIDS (not joined), 4 holes or loops through
+  (3 features built; --detail tnuts lists them)
+
+checks
+  pass  safety_factor(base) >= 2  (safety_factor(base) is 3.28 (against Steel 1045 (cold drawn) yield 510 MPa in the peak's direction; peak 156 MPa at (0, 5.1, 1), where `ease.face` meets `thread.bore`) in case main [FEA: 45,543 quadratic tets, 650 ms; fine FEA: the quick one would need more … [more: --detail all]
+  pass  deflection(base) <= 0.05 mm  (deflection(base) is 0.037 mm at (-1.3, -4.9, 15.7) in case main [FEA: 45,543 quadratic tets, 650 ms; fine FEA: the quick one would need more elements than it may take])  [C0301]
+  pass  single_solid(base, wedge, jaw1, jaw2)  [C0101]
+  pass  min_wall(wedge) >= 3  (min_wall(wedge) is 5.117 mm, between `body.side(4)` and `seat_c.side` near (-13, 0.2, 31))  [C0201]
+  pass  push >= 10000  (push is 13415.959)  [C0001]
+  pass  top(work1.body) - top(base) >= 5  (top(work1.body) - top(base) is 8 mm; top(work1.body) is 48 mm; top(base) is 40 mm)  [C0207]
+  pass  top(work1.body) - top(wedge) >= 5  (top(work1.body) - top(wedge) is 8 mm; top(work1.body) is 48 mm; top(wedge) is 40 mm)  [C0207]
+  pass  stroke * tn >= 0.8  (stroke * tn is 1.072)  [C0001]
+note[N0300] motion: `wedge` slide along +z, 0..4 mm: moves freely, hits nothing; nothing stops it at 4 mm: it slides on past it, so it stays at an end only if … [more: --detail N0300]
+note[N0200] screws: M5 through `key1.screw`: `table` sits over 1 of 1 (17.95 mm out), so drive them before it goes on (the same for `key2`)
+note[N0102] stands on `table` (z -5) on: `key1.body` within x -38.5..-24.5, y -46.9..-17.1; `key1.screw` within x -36.7..-26.3, y -37.2..-26.8; `key2.body` … [more: --detail N0102]
+note[N0201] hardware: 1x M12x25 socket head screw at `wedge.seat_c`: length not checked (`wedge.seat_c` is a plain d21 hole, much wider than an M12; cut it … [more: --detail N0201]
+note[N0201] hardware: 4x M12x45 socket head screw at `base.bolt_seat`: length not checked (`base.bolt_seat` is a plain d20 hole, much wider than an M12; cut it … [more: --detail N0201]
+note[N0201] hardware: 2x 8x20 dowel pin at `base.pins`: in a d8 hole 12 mm deep, so 8 mm of its 20 mm stands out of the face
+note[N0201] hardware: 2x M5x12 countersunk at `key1.screw`, `key2.screw`: 12 mm long, driven toward +z, from the face (head sunk in); thread 2 mm into `base`
+note[N0202] bill of materials: make base (5140 g Steel 1045 (cold drawn), 654.8 cm³), wedge (247.6 g Steel 4140 (pre-hardened), 31.5 cm³), jaw1 (81.6 g Steel … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `base`: 4 (4 along z [x 110, y -52, z 1..40] [x -110, y -52, z 1..40] [x 110, y 52, z 1..40] [x -110, y 52, z 1..40])
+note[N0110] gaps between parts: `base` to `wedge` 2.23 mm at the closest, near (-15.8, 30.8, 28.2); `base` touches `jaw1` in 2 places: [x -27..-14.9, y … [more: --detail N0110]
+note[N0101] hollows open to the top with nothing modelled in them: `base.bolt_seat` 20 x 20 x 14 mm x4. If one holds something, compare its real size with … [more: --detail N0101]
+note[N0760] making: `base`, machined, of Steel 1045 (cold drawn): held 2 ways up, cut from +z, -z; a cutter reaches every face, no sharp inside corners, 13 holes a drill makes, walls 0.8 mm or more
+note[N0760] making: `wedge`, machined, of Steel 4140 (pre-hardened): held 2 ways up, cut from -z, +z; a cutter reaches every face, no sharp inside corners, 1 hole a drill makes, walls 0.8 mm or more
+note[N0760] making: `jaw1`, machined, of Steel 4140 (pre-hardened): held 2 ways up, cut from +x, -x; a cutter reaches every face, no sharp inside corners, walls 0.8 mm or more
+note[N0760] making: `key1`, machined, of Steel 1045 (cold drawn): held 2 ways up, cut from -z, +z; a cutter reaches every face, no sharp inside corners, 1 hole a drill makes, walls 0.8 mm or more (the same for `key2`)
+note[N0760] making: `jaw2`, machined, of Steel 4140 (pre-hardened): held 2 ways up, cut from -x, +x; a cutter reaches every face, no sharp inside corners, walls 0.8 mm or more
+note[N0600] structural: `base` case main, FEA: 45,543 quadratic tets, 650 ms: deflection 0.0366 mm at (-1.3, -4.9, 15.7) toward (-0.01, -0.053, 0.999); stress … [more: --detail N0600]
+note[N0702] water: `base` fills with up to 45.84 ml in 7 basin(s), 10.53 ml stays after draining: basin 1 on `base.pins.floor`: 0.58 ml, 12 mm deep, lowest at … [more: --detail N0702]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 3 loads, 1 support; the loads add up to 12.5 kN toward +z
+    force 13.416 kN over base.stop_r.side(-x) (1,404 mm², 1 face) toward +x on `base`
+    force 13.416 kN over base.stop_l.side(+x) (1,404 mm², 1 face) toward -x on `base`
+    force 12.5 kN over base.thread (512.7 mm², 1 face) toward +z on `base`, along those walls, as a thread or glue pulls: a thing that pushes there sits on a floor or a shoulder, so name that face
+    fixed base.bolt_seat.floor on `base` (684.1 mm², 1 face, facing +z)
+
+problems
+error[E0575] `ratio` takes a plain number like -0.5 or 2, got a plain number
+  --> design.weave:81:39
+   |  jaw[1] slide +x follows wedge ratio tn
+   |                                      ^^
+error[E0575] `ratio` takes a plain number like -0.5 or 2, got a plain number
+  --> design.weave:82:39
+   |  jaw[2] slide -x follows wedge ratio tn
+   |                                      ^^
+summarised: the full digest is 11726 characters, over the budget of 8000; shortened: feature tables, long notes. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 0 warnings; 8 checks pass; first error[E0575] ratio; all of them, with fixes, under `problems` above
+wrote out.png (4 views, drawn on the CPU in 47 ms)

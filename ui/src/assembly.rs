@@ -247,6 +247,12 @@ impl AssemblyState {
         self.values.get(j.name).copied().unwrap_or(j.rest).clamp(lo, hi)
     }
 
+    /// How fast `joint` turns when it plays: the nearest there is to `rpm`.
+    pub fn at_speed(&mut self, joint: &str, rpm: f32) {
+        let k = SPEEDS.iter().position(|s| *s >= rpm).unwrap_or(SPEEDS.len() - 1);
+        self.speed.insert(joint.into(), k);
+    }
+
     /// Turn what is playing on by `dt` seconds. True while anything plays.
     fn step_play(&mut self, joints: &[Joint], dt: f32) -> bool {
         let mut any = false;

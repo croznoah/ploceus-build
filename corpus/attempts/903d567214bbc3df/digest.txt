@@ -1,0 +1,71 @@
+chameleon: Chameleon that hangs on a shelf edge, printed lying on its side
+built in 2546 ms, 2 parts, 2 errors, 2 warnings; 2 checks pass, 1 not run; 1 look to judge in the picture
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0641 chameleon.grip.top, E0641 chameleon.grip.bottom, W0598 chameleon.mouth, W0553 (each with its fix under `problems` at the end)
+
+part shelf (reference): 90 x 120 x 18 mm (x -90..0, y -60..60, z -9..9), 194,400 mm³, 6 faces
+  board  box 90x120x18 at …      +194,400 mm³  [x -90..0, y -60..60, z -9..9]
+
+part chameleon (PLA, printed): 62.88 x 21.85 x 141.804 mm (x -35.8..27.08, y -21.85..0, z -82.877..58.927), 42,108 mm³, 80 faces, stays on `shelf` as modelled and under the loads of case `tug`, settling 0.28 mm
+  head   polygon 11 points (7 smooth) h15 at … along -y     +11,835.3 mm³  [x -13..27.08, y -15..0, z 25..61]
+  soft   fillet 3.5 on 4 edges                                 −160.6 mm³
+  brow   fillet 3 on 8 edges (4 along `head`, 4 along `soft`)      −210.7 mm³
+  body   loft circle d14 to circle d21 to circle d23 to circle d16 to circle d9.4 (smooth) along spline path through 5 points (82.41 mm long) at …     +21,904.2 mm³  [x 0.7..24.13, y -18.41..5.56, z -52.28..30.01]
+  tail   loft circle d9.2 to circle d8 to circle d6.6 to circle d5.2 to circle d3.8 (smooth) along spline path through 19 points (198.31 mm long) at …      +6,875.3 mm³  [x -33.18..18.69, y -7.25..1.86, z -82.88..-36.48]
+  curl   sphere d5.6 at …                                       +64.3 mm³  [x -6.8..-1.2, y -4.36..1.24, z -59.8..-54.66]
+  crest  cylinder d5 h8 along -y x7                            +330.9 mm³  [x 20.38..26.1, y -8..0, z -22.01..21]
+  arm    loft circle d13 to circle d10 to circle d9 to circle d9 to circle d7 (smooth) along spline path through 6 points (52.3 mm long) at …, touches `body`; 0.97 mm short of `head` near (6.7, -3.2, 28)      +2,665.8 mm³  [x -32.26..8.18, y -9.74..1.86, z 7.78..28.7]
+  heel   ellipsoid 16x9.6x9 at …                               +543.5 mm³  [x -15.05..-0.6, y -7.5..2.1, z 7.5..16.37]
+  leg    loft circle d14 to circle d11 to circle d9 to circle d9 to circle d7 (smooth) along spline path through 6 points (51.33 mm long) at …      +2,618.6 mm³  [x -32.26..5.39, y -10.09..1.83, z -30.19..-7.76]
+  toe    ellipsoid 16x9.6x9 at …, touches `leg`; 1.88 mm short of `body` near (0.3, -3.4, -11.9)        +549.4 mm³  [x -15.06..-0.6, y -7.5..2.1, z -16.4..-7.5]
+  tips   sphere d7.6 x2                                        +239.5 mm³  [x -35.8..-30.56, y -6..1.6, z -15.8..15.8]
+  eye    ellipsoid 14x15x14 at …                               +480.7 mm³  [x -1.75..11.75, y -20.5..-11.38, z 36.25..49.99]
+  ball   sphere d7 at …                                         +39.1 mm³  [x 0.71..7.39, y -22.1..-18.88, z 39.98..46.73]
+  pupil  cylinder d2.6 h6 at … along -y                          −4.1 mm³  [x 2.9..5.5, y -21.85..-21.2, z 42..44.6]
+  mouth  stroke 4 points w1.2 h1 at … along +y                  −22.9 mm³  [x -10.56..10.01, y -15..-14, z 33.13..39.36]
+  grip   box 60x60x18.6 at …                                   −325.7 mm³  [x -34.67..-2.2, y -6.54..1.14, z -9.3..9.3]
+  bed    box 200x20x260 at …                                 −5,314.7 mm³  [x -35.8..27.08, y 0..5.56, z -82.88..58.93]
+
+checks
+  pass  single_solid(chameleon)  [C0101]
+  pass  min_wall(chameleon) >= 1.6  (min_wall(chameleon) is 3.056 mm, between `head.bottom` and `tail.side` near (-4.7, -1.5, -54.4))  [C0201]
+  look  looks("front: a chameleon in profile, pointed casque and snout, big turret eye, crest of beads down the back, front foot on top of the shelf and back foot under it, tail wound two turns into a spiral")  (judge it in the picture: write what each view shows as `seen:`)  [C0105]
+  skip  safety_factor(chameleon) >= 2  (the line `fixed chameleon.grip.top` of case tug could not be read, so nothing is solved without it: see `problems`)  [C0303]
+note[N0112] outline: `chameleon` front fills 62% of its hull, 0.45 wide per tall, 4 notches (bottom-left 12% of the hull, 39% deep; top-left 11% of the hull, 27% deep; top-left 5% of the hull, 17% deep; top-right 2% of the hull, 10% deep), 1 hole; right fills 83% of its hull, 0.15 wide per tall, 2 notches (top-left 8% of the hull, 25% deep; bottom 7% of the hull, 39% deep), 0 holes; top fills 85% of its hull, 2.88 … 
+note[N0202] bill of materials: make chameleon (52.2 g PLA, 42.1 cm³); not made here shelf
+note[N0111] sharp outside edges running into the rounds on `chameleon`: 10 (10 curved within [x -10.2..27.1, y -15..0, z 24.6..58.5])
+note[N0110] gaps between parts: `shelf` to `chameleon` 0.3 mm at the closest, near (-4, 0, 9.1)
+note[N0604] print: `chameleon` lies on its +y side (`print: +y`): 62.9 x 141.8 x 21.8 mm, 3723.5 mm² on the bed; needs no support
+note[N0602] material: `chameleon` PLA 52.2 g solid, about 52.2 g printed, 17.51 m of filament (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case tug: 1 load, 0 supports; the loads add up to 10 N toward -z
+    force 10 N over chameleon.tail.side (2,842.8 mm², 1 face) toward -z on `chameleon`, pressing on the side of it that way only, as what sits there does (nothing pulls on the far side)
+  case prise: 0 loads, 0 supports
+
+problems
+error[E0641] `chameleon.grip.top`: `chameleon.grip` has no face `top`
+  --> design.weave:55:7
+   |  fixed chameleon.grip.top
+   |        ^^^^^^^^^^^^^^^^^^
+   = fix: its faces are: chameleon.grip.floor, chameleon.grip.opening
+error[E0641] `chameleon.grip.bottom`: `chameleon.grip` has no face `bottom`
+  --> design.weave:57:31
+   |  loadcase prise { load 10 N on chameleon.grip.bottom toward -z }
+   |                                ^^^^^^^^^^^^^^^^^^^^^
+   = fix: its faces are: chameleon.grip.floor, chameleon.grip.opening
+warning[W0598] chameleon.mouth: `chameleon` has a sliver after `mouth`: head.top and mouth.side(1) meet almost tangentially or almost line up: the edge between them, near (-5.91, -15, 37.34), is only 4.5e-5 mm long (and 16 more like it)
+  --> design.weave:46:3
+   |  mouth = cut stroke([-16, 38.5 + up], spline([-6, 38 + up], [2, 34.2 + up]), [10, 34 + up], w: 1.2, h: 1) at {x: 0, y: -15, z: 0} along +y
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: two faces nearly line up or graze each other there: give them the same value so they meet exactly, or move one 0.05 mm or more so they clearly cross or clearly miss
+warning[W0553] this look has not been judged: nothing says what the pictures show against it
+  --> design.weave:52:7
+   |  check looks("front: a chameleon in profile, pointed casque and snout, big turret eye, crest of beads down the back, front foot on top of the shelf and back foot under it, tail wound two turns into a spiral")
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: render, look at each view, and write what it shows as `seen:` (`check looks("…", seen: "front: …; side: …")`), the plain shapes you see, not the goal again. Where they fall short of the goal, change the design first
+end: 2 errors, 2 warnings; 2 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0641] chameleon.grip.top; fix: its faces are: chameleon.grip.floor, chameleon.grip.opening; all of them, with fixes, under `problems` above
+wrote out.png (4 views, drawn on the CPU in 58 ms)
+Form (advisory) chameleon: 42.1 cm³ solid, 21.6% of axis-aligned box, volume centroid 58% up, largest planar face 3728 mm². Approx. silhouette fill front/right/top 49/61/60%. Outline (the silhouette's shape): front fills 63% of its hull, 0.44 wide per tall, 4 notches (bottom-left 18% of the hull, 43% deep; top-left 11% of the hull, 27% deep; top-left 5% of the hull, 17% deep; top-right 2% of the hull, 9% deep), 0 holes; right fills 84% of its hull, 0.15 wide per tall, 3 notches (top-left 8% of the hull, 32% deep; bottom 6% of the hull, 42% deep; top-left 1% of the hull, 8% deep), 0 holes; top fills 85% of its hull, 2.89 wide per tall, 2 notches (left 13% of the hull, 54% deep; bottom-right 1% of the hull, 15% deep), 0 holes.
+wrote b.png (1 view, drawn on the CPU in 143 ms)

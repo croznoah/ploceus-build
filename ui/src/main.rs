@@ -46,6 +46,7 @@ mod pages;
 mod providers;
 mod real;
 mod rename;
+mod reset;
 mod settings;
 mod slider;
 mod simulation;
@@ -69,10 +70,14 @@ fn main() {
     if args.iter().any(|a| a == "--tools-server") {
         std::process::exit(agent_tools::serve_headless());
     }
+    reset::finish();
     let icon = image::load_from_memory(include_bytes!("../assets/icon.png")).ok().map(|i| {
         let i = i.to_rgba8();
         egui::IconData { width: i.width(), height: i.height(), rgba: i.into_raw() }
     });
+    // Ploceus.app has its own (`mac/Ploceus.icon`), which macOS draws as it does everyone's; one
+    // set here would take its place for as long as the app runs. (An empty one sets none.)
+    let icon = if in_mac_app() { Some(egui::IconData::default()) } else { icon };
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("Ploceus")
         .with_app_id("ploceus-build")
@@ -101,6 +106,11 @@ fn main() {
         eprintln!("Error: {e:?}");
     }
     quit(ran.is_err() as i32)
+}
+
+/// Whether this runs from a macOS app, and not as a program by itself.
+fn in_mac_app() -> bool {
+    cfg!(target_os = "macos") && std::env::current_exe().is_ok_and(|e| e.parent().is_some_and(|d| d.ends_with("Contents/MacOS")))
 }
 
 /// Ends the process without the C library's exit handlers. Those take the graphics drivers

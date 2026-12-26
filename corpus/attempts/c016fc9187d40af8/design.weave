@@ -1,0 +1,100 @@
+design milling_fixture "Low profile double fixture: one M12 screw pulls a floating wedge that clamps two 80x50x20 blocks"
+
+// --- work and machine table
+param block_l = 80        // along the T-slots (y)
+param block_w = 50        // clamped across this
+param block_h = 20
+param pitch = 63          // T-slot pitch
+param slot_w = 14         // T-slot width
+// --- fixture
+param base_t = 28 in 24..40
+param base_d = 104        // y
+param grip = 12 in 8..15  // height of jaws and stops above the floor
+param angle = 15 in 12..25   // wedge flank from vertical
+param stroke = 4 in 2..5     // wedge lift to load blocks
+param torque = 30         // N m on the clamp screw
+
+let seat = base_t + 0.5                 // under the clamp screw head
+let half = 15                           // wedge half width at the seat
+let tn = tan(angle)
+let w_top = base_t + grip
+let w_bot = base_t - 8
+let jaw_x = 27                          // jaw face, blocks start here
+let stop_x = jaw_x + block_w
+let bolt_x = 1.5 * pitch
+let base_w = 2 * (bolt_x + 15.5)
+// screw pull and side push per block, friction 0.15 on every face
+let pull = torque * 1000 / (0.2 * 12)
+let push = pull / 2 * (1 / tan(angle + 8.53) - 0.15)
+let bolts_at = [for i in [-1, 1], j in [-1, 1]: {x: i * bolt_x, y: j * 34}]
+
+part base material aisi1045 made: machined {
+  plate  = box(base_w, base_d, h: base_t)
+  stop_r = add box(base_w/2 - stop_x, base_d, h: grip) at {x: (base_w/2 + stop_x)/2, y: 0, z: base_t}
+  stop_l = add box(base_w/2 - stop_x, base_d, h: grip) at {x: -(base_w/2 + stop_x)/2, y: 0, z: base_t}
+  well   = cut rounded_box(36, 66, h: 30, r: 5) at {x: 0, y: 0, z: w_bot - 3}
+  guide  = cut rounded_box(57, 16.2, h: 30, r: 3) at {x: 0, y: 0, z: base_t - 5}
+  thread = cut hole(M12 tap) on well.floor at {x: 0, y: 0} through
+  relief_r = cut box(2, base_d + 2, h: 5) at {x: stop_x - 1, y: 0, z: base_t - 1.5}
+  relief_l = cut box(2, base_d + 2, h: 5) at {x: 1 - stop_x, y: 0, z: base_t - 1.5}
+  bolt_seat = cut cylinder(d: 20, h: 30) at [for p in bolts_at: {x: p.x, y: p.y, z: w_top - 14}]
+  bolts  = cut cylinder(d: 13.5, h: 60) at [for p in bolts_at: {x: p.x, y: p.y, z: -5}]
+  pins   = cut hole(8x20 dowel pin, depth: 12) on plate.top at [[-(jaw_x + block_w/2), -(block_l/2 + 4)], [jaw_x + block_w/2, -(block_l/2 + 4)]]
+  key_seat = cut rounded_box(slot_w, 30, h: 5, r: 3) at [{x: -pitch/2, y: -32, z: 0}, {x: -pitch/2, y: 32, z: 0}]
+  key_tap  = cut hole(M5 tap, depth: 17) on plate.bottom at [[-pitch/2, -32], [-pitch/2, 32]]
+  ease   = chamfer plate.bottom.edges 1
+}
+
+part wedge material aisi4140 made: machined {
+  body = polygon([-(half + (w_bot - seat)*tn), w_bot], [half + (w_bot - seat)*tn, w_bot], [half + (w_top - seat)*tn, w_top], [-(half + (w_top - seat)*tn), w_top], h: 60) along -y at {x: 0, y: 30, z: 0}
+  seat_c = cut cylinder(d: 21, h: 30) at {x: 0, y: 0, z: seat}
+  float  = cut slot(15.5, 13.5, h: 40) at {x: 0, y: 0, z: w_bot - 5}
+}
+
+for i, s in [-1, 1] {
+  part jaw[i] material aisi4140 made: machined {
+    body = polygon([s*(half + (base_t - seat)*tn), base_t], [s*jaw_x, base_t], [s*jaw_x, w_top], [s*(half + (w_top - seat)*tn), w_top], h: block_l - 2) along -y at {x: 0, y: block_l/2 - 1, z: 0}
+    tongue = add box(7, 16, h: 4.8 + 1) at {x: s*21.5, y: 0, z: base_t - 4.8}
+  }
+  part work[i] material al6061 reference {
+    body = box(block_w, block_l, h: block_h) at {x: s*(jaw_x + block_w/2), y: 0, z: base_t}
+  }
+  part key[i] material aisi1045 made: machined {
+    body = rounded_box(slot_w - 0.02, 29.8, h: 10, r: 3.5) at {x: -pitch/2, y: s*32, z: -5}
+    screw = cut hole(M5 countersunk) on body.bottom through
+  }
+}
+
+part table reference {
+  body  = box(300, 160, h: 40) at {x: 0, y: 0, z: -40}
+  slots = cut box(slot_w, 170, h: 30) at [for k in -2..1: {x: (k + 0.5)*pitch, y: 0, z: -14}]
+  tees  = cut box(23, 170, h: 9) at [for k in -2..1: {x: (k + 0.5)*pitch, y: 0, z: -23}]
+}
+part tnuts reference {     // DIN 508 M12x14
+  neck = box(13.7, 22, h: 8) at [for p in bolts_at: {x: p.x, y: p.y, z: -14}]
+  foot = add box(22, 22, h: 8) at [for p in bolts_at: {x: p.x, y: p.y, z: -22}]
+  tap  = cut hole(M12 tap) on neck.top at bolts_at through
+}
+
+assembly {
+  wedge  slide +z range [0, stroke] "loosen the M12 screw"
+  jaw[1] slide +x follows wedge ratio tn
+  jaw[2] slide -x follows wedge ratio tn
+}
+hardware M12x25 socket head screw x1 at wedge.seat_c "clamp screw"
+hardware M12x45 socket head screw x4 at base.bolt_seat "table bolts"
+hardware 8x20 dowel pin x2 at base.pins "end stops"
+hardware M5x12 countersunk x2 at key[1].screw, key[2].screw "key screws"
+
+fixed base.bolt_seat.floor
+load push N on base.stop_r.side(-x) toward +x
+load push N on base.stop_l.side(+x) toward -x
+load pull N on base.thread toward +z
+check safety_factor(base) >= 2
+check deflection(base) <= 0.05 mm
+check single_solid(base, wedge, jaw[1], jaw[2])
+check min_wall(wedge) >= 3
+check push >= 10000
+check top(work[1].body) - top(base) >= 5
+check top(work[1].body) - top(wedge) >= 5
+check stroke * tn >= 0.8            // room at each block when open

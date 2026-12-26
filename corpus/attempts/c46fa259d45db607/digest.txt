@@ -1,0 +1,50 @@
+no4_tote: Replacement tote (rear handle) for a Stanley No. 4 bench plane; toe of the plane is +x
+built in 786 ms, 4 parts, 1 error, 0 warnings (2 accepted); 2 checks pass, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0904 tote.rim (each with its fix under `problems` at the end)
+checks
+  skip  safety_factor(tote) >= 3  (it is not a clean beam, plate or pressure vessel (it reaches 88.5 mm but is 42 mm deep: under 4 times its depth, too stubby for beam theory); and FEA did not run: FEA would need about 2,169,356 tetrahedra for `tote` even with its curved faces faceted coarser and a coarse start, more than mesh and solve in the 5 s fine budget: the small facets of `tote.palm.face` and `tote.bore.side` need elements about as small all along them; if what they do is not what is being checked, leave them out of it: `ignore: [bore]` in the check's brackets; or give them a larger radius; hand formulas only say it is at most 13.1 (the section through (41.7, 0, 40) (24 x 33.2 mm, 691 mm²) carries all the load past it to the supports: 3.43 MPa at (25.8, -3, 44.4) by beam bending, so its peak stress is at least that (safety factor at most 13.1)), so its strength is not proven)  [C0303]
+  pass  single_solid(tote)  [C0101]
+  pass  min_wall(tote) >= 2.4  (min_wall(tote) is 3.601 mm, between `body.bottom` and `boss.side` near (25.8, 10.2, 3))  [C0201]
+note[N0202] bill of materials: make tote (122.3 g PETG, 96.3 cm³); not made here bed, rod, nut
+note[N0111] sharp outside edges running into the rounds on `tote`: 7 (3 along y [x 82, y -3..3, z 3] [x 82, y -3..3, z 0] [x 0.5, y -3..3, z 0]; 2 curved [x 62.8..63.5, y -3..3, z 92.7..93.1] [x 72.9..73.7, y -3..3, z 88..88.3]; 2 along x [x 9.8..73, y 12, z 0] [x 9.8..73, y -12, z 0])
+note[N0110] gaps between parts: `tote` touches `bed` over x 0.5..82, y -12..12, z 0; `tote` to `rod` 0.4 mm at the closest, near (52.6, 0.6, 64); `tote` touches `nut` over x 61.1..71.2, y -5.6..5.6, z 83.7..88.5
+note[N0604] print: `tote` lies on its -y side (`print: -y`): 84.8 x 106.3 x 24 mm, 2214.1 mm² on the bed; needs support under 3 faces (1816 mm²): `palm.face` overhangs at 86 deg from upright (50 prints), 1714.2 mm² at [x 3.2..83.1, y -12..-8.9, z 0..104.1]; `boss.side` a d16.8 hole lying level: its top arc sags past 10 mm, 61.3 mm² at [x 19.9..32.7, y 5.1..8.4, z 0..4.5]; `seat.side` a d12 hole lying level: its top … [more: --detail N0604]
+note[N0602] material: `tote` PETG 122.3 g solid, about 122.3 g printed, 40.05 m of filament (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+note[N0600] structural: `tote` case main: not a clean beam, plate or pressure vessel (it reaches 88.5 mm but is 42 mm deep: under 4 times its depth, too stubby for beam theory), so no fast answer but a bound: the section through (41.7, 0, 40) (24 x 33.2 mm, 691 mm²) carries all the load past it to the supports: 3.43 MPa at (25.8, -3, 44.4) by beam bending, so its peak stress is at least that (safety factor at most … [more: --detail N0600]
+note[N0590] accepted W0751 `tote` ("side-lying puts the layers along the grip, where wooden totes snap; supports go under the lower roundover"): `tote` lying on its -y side needs support under 1714.2 mm²: `palm.face` overhangs at 86 deg from upright (50 prints), 1714.2 mm² at [x 3.2..83.1, y -12..-8.9, z 0..104.1]
+note[N0590] accepted W0753 `tote` ("covered bores with loose clearance; a little sag or support there is harmless"): `tote` lying on its -y side has round holes lying level that are too big to bridge: `boss.side` a d16.8 hole lying level: its top arc sags past 10 mm, 61.3 mm² at [x 19.9..32.7, y 5.1..8.4, z 0..4.5]; `seat.side` a d12 hole lying level: its top arc sags past 10 mm, 40.5 mm² at [x 62.4..72.2, y 4..6, z 84.4..92.3]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 1 support; the loads add up to 250 N toward +x
+    force 250 N over tote.seat.opening (52.3 mm², 1 face) toward +x on `tote`
+    fixed tote.sole.opening on `tote` (1,616.6 mm², 1 face, facing -z)
+
+problems
+error[E0904] tote.rim: a fillet running on smoothly from the edge between seat.side and palm.face to the edge between seat.side and body.side(3) is not built yet: the faces curve differently where they meet, near (63.50, 3.00, 92.71)
+  --> design.weave:40:16
+   |  rim = fillet edges(seat, [body, palm]) 0.8
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: `palm` already rounded an edge that runs into this corner: make `seat` before `palm` and round these edges together with `palm`'s (one fillet with both selections, or `fillet outside <size>` for every outside edge), or fillet these edges before `palm` (smaller sizes tried (0.6, 0.4, 0.25) do not build either)
+   = kernel: fillet, blend-trace (not-built): seat.side (cylinder), palm.face (spline), seat.side (cylinder), body.side(3) (spline); at (63.5, 3, 92.714)
+end: 1 error, 0 warnings; 2 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0904] tote.rim; fix: `palm` already rounded an edge that runs into this corner: make `seat` before `palm` and round these edges together with `palm`'s (one fillet with both selectio…; all of them, with fixes, under `problems` above
+== 20 90
+part tote (PETG, printed): 81.536 x 24 x 102.098 mm (x 0.464..82, y -12..12, z 0..102.098), 93,351.8 mm³, 25 faces, 1 hole or loop through
+error[E0904] tote.rim: a fillet running on smoothly from the edge between seat.side and palm.face to the edge between seat.side and body.side(3) is not built yet: the faces curve differently where they meet, near (53.57, 3.00, 90.93)
+end: 1 error, 0 warnings; 2 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0904] tote.rim; fix: `palm` already rounded an edge that runs into this corner: make `seat` before `palm` and round these edges together with `palm`'s (one fillet with both selectio…; all of them, with fixes, under `problems` above
+== 22 100
+part tote (PETG, printed): 82.606 x 24 x 111.317 mm (x 0.471..83.077, y -12..12, z 0..111.317), 99,688.9 mm³, 25 faces, 1 hole or loop through
+error[E0904] tote.rim: a fillet running on smoothly from the edge between seat.side and palm.face to the edge between seat.side and body.side(3) is not built yet: the faces curve differently where they meet, near (60.47, 3.00, 99.18)
+end: 1 error, 0 warnings; 2 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0904] tote.rim; fix: `palm` already rounded an edge that runs into this corner: make `seat` before `palm` and round these edges together with `palm`'s (one fillet with both selectio…; all of them, with fixes, under `problems` above
+== 28 95
+part tote (PETG, printed): 88.802 x 24 x 105.668 mm (x 0.481..89.284, y -12..12, z 0..105.668), 96,090.4 mm³, 25 faces, 1 hole or loop through
+error[E0904] tote.rim: a fillet running on smoothly from the edge between seat.side and body.side(3) to the edge between seat.side and palm.face is not built yet: the faces curve differently where they meet, near (68.30, -3.00, 90.62)
+end: 1 error, 0 warnings; 2 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0904] tote.rim; fix: `palm` already rounded an edge that runs into this corner: make `seat` before `palm` and round these edges together with `palm`'s (one fillet with both selectio…; all of them, with fixes, under `problems` above
+== 30 90
+part tote (PETG, printed): 88.86 x 24 x 100.782 mm (x 0.483..89.342, y -12..12, z 0..100.782), 92,720 mm³, 25 faces, 1 hole or loop through
+error[E0904] tote.rim: a fillet running on smoothly from the edge between seat.side and palm.face to the edge between seat.side and body.side(3) is not built yet: the faces curve differently where they meet, near (68.94, 3.00, 84.76)
+end: 1 error, 0 warnings; 2 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0904] tote.rim; fix: `palm` already rounded an edge that runs into this corner: make `seat` before `palm` and round these edges together with `palm`'s (one fillet with both selectio…; all of them, with fixes, under `problems` above
+== 30 105
+part tote (PETG, printed): 96.356 x 24 x 113.772 mm (x 0.485..96.841, y -12..12, z 0..113.772), 101,912 mm³, 25 faces, 1 hole or loop through
+error[E0904] tote.rim: too large for these edges, where 0.4 builds: a fillet running on smoothly from the edge between seat.side and palm.face to the edge between seat.side and body.side(3) is not built yet: the faces curve differently where they meet, near (76.44, 3.00, 97.75)
+end: 1 error, 0 warnings; 2 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0904] tote.rim; fix: `rim = fillet edges(seat, [body, palm]) 0.4` (tried: it builds): the largest of 0.6, 0.4, 0.25 that does. Or: `palm` already rounded an edge that runs into this…; all of them, with fixes, under `problems` above

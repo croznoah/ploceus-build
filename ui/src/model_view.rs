@@ -22,7 +22,8 @@ use crate::icons;
 use crate::slider;
 use crate::theme::{Theme, alpha, hex, mix, mono, sans};
 pub(crate) use deck::Mode;
-use deck::{Deck, EDGE, GAP, Slot, TOOLS};
+pub(crate) use deck::EDGE;
+use deck::{Deck, GAP, Slot, TOOLS};
 use fit::{Fit, Framer};
 use crate::viewer::{self, Camera, RenderOpts};
 use crate::widgets::{self, MenuItem, SegOpt, anim, cr, galley, galley_elide, lerp_color, put, theme};
@@ -96,6 +97,9 @@ pub struct ModelState {
     /// back to.
     alone: Vec<&'static str>,
     home: Option<(Vec3, f32)>,
+    /// What the design will take once it is all there, for the view not to go after it as it is
+    /// made (the tour).
+    pub grows: Option<(Vec3, Vec3)>,
     /// Designs framed with their parts in view (a file's first build refits).
     pub(crate) framed_parts: HashSet<u32>,
     pub(crate) unit: usize,
@@ -371,6 +375,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let (Some(rs), Some(renderer)) = (app.rs.clone(), app.renderer.as_mut()) else { return };
     let st = &mut app.editor.model;
     let (was, mode) = (st.deck.was, st.deck.mode);
+    st.deck.locked = app.editor.tour;
     st.deck.step(&ctx, now);
     let (parts_on, checks_on) = (mode == Mode::Parts, mode == Mode::Checks);
     // Checks is drawn over the model as the others show it: the one goes into the other.
@@ -446,7 +451,9 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let moves = widgets::anim(ui, ui.scope_id().with("deck-moves"), crate::assembly::moves(kind), 0.28);
     let slot = st.deck.slot(ui, ws, moves, !has_parts && !checks_on);
     let (free, settled) = (st.deck.free(ws, &slot, slot.open), st.deck.free(ws, &slot, if slot.on { 1.0 } else { 0.0 }));
-    let under = EDGE + TOOLS + GAP;
+    // (The tour's checks are without the tools: what is over them goes down to the foot.)
+    let bare = app.editor.tour && checks_on;
+    let under = EDGE + if bare { 0.0 } else { TOOLS + GAP };
     let low_to = if checks_on { st.low.max(under) } else { under + if st.section.is_some() { SECTION + 8.0 } else { 0.0 } };
     let low = widgets::tween(&ctx, ui.scope_id().with("deck-low"), low_to, 0.34, widgets::ease);
     // The room the model is in the middle of, and the one it will have.
@@ -489,7 +496,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let comparing = st.menu.at.comparing && parts_on;
     let shown = |r: &PartRow| !hidden.contains(r.name) && (alone.is_empty() || comparing || alone.contains(&r.name));
     let (clo, chi) = content_box(&rows, &target_offsets, |_| true);
-    let framer = Framer { build: real.as_deref(), rows: &rows, rotations: &rotations, offsets: &target_offsets, size: ws.size(), room: room_to, moving: motion.then(|| (st.assembly.values.clone(), kind)) };
+    let framer = Framer { build: real.as_deref(), rows: &rows, rotations: &rotations, offsets: &target_offsets, size: ws.size(), room: room_to, moving: motion.then(|| (st.assembly.values.clone(), kind)), grows: st.grows };
 
     let fits = st.fits.entry(project.id).or_default();
     let view = st.views.entry(project.id).or_default();
@@ -895,6 +902,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         status: doc_status.as_ref(),
         built,
         can_explode,
+        bare,
         mode,
         slot,
         free,
@@ -913,7 +921,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
             slot,
             free,
             settled,
-            foot: ws.bottom() - EDGE - TOOLS - GAP - (SECTION + 8.0) * sk,
+            foot: ws.bottom() - under - (SECTION + 8.0) * sk,
             base,
             cam: &mut cam,
             fits: &mut fits,
@@ -992,6 +1000,8 @@ struct Over<'a> {
     status: Option<&'a DocStatus>,
     built: bool,
     can_explode: bool,
+    /// There are no tools.
+    bare: bool,
     mode: Mode,
     slot: Slot,
     free: Rect,
@@ -1060,7 +1070,9 @@ fn over_view(app: &mut App, ui: &mut Ui, o: &Over) -> f32 {
         }
         let (mut bui, tf) = o.layer(ui, "toolbar", 0.4, vec2(0.0, 60.0));
         bui.multiply_opacity(1.0 - in_place);
-        bui.with_visual_transform(tf, |ui| toolbar(ui, o, st));
+        if !o.bare {
+            bui.with_visual_transform(tf, |ui| toolbar(ui, o, st));
+        }
         // The section's card is over the tools.
         let mut sui = widgets::child(ui, ws, "section-over");
         sui.multiply_opacity(1.0 - o.away);
@@ -1430,6 +1442,11 @@ fn toolbar(ui: &mut Ui, o: &Over, st: &mut ModelState) {
 /// How much of the view's top right corner it takes.
 const CUBE: f32 = 118.0;
 
+/// Where it is in a view.
+pub(crate) fn cube_at(ws: Rect) -> Rect {
+    Rect::from_min_size(pos2(ws.right() - EDGE - CUBE, ws.top() + EDGE), vec2(CUBE, 108.0))
+}
+
 /// The orbiting cube at the top right (`ViewCube.svelte`): CSS 3D faces,
 /// projected orthographically, labels drawn on each face.
 enum Cube {
@@ -1440,7 +1457,7 @@ enum Cube {
 }
 
 fn view_cube(ui: &mut Ui, t: &Theme, ws: Rect, view: &mut viewer::View) -> Cube {
-    let widget = Rect::from_min_size(pos2(ws.right() - EDGE - 118.0, ws.top() + EDGE), vec2(118.0, 108.0));
+    let widget = cube_at(ws);
     let c = widget.center();
     let cam = view.cam;
     // Cube rotation: rotateX(-pitch) rotateY(-(yaw + 90°)), CSS axes (y down, z to the viewer).

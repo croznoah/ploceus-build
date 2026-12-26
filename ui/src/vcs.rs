@@ -601,6 +601,34 @@ pub fn pull(folder: &Path, branch: &str) -> Result<()> {
     git(folder, &["merge", "--ff-only", &format!("refs/remotes/origin/{branch}")])
 }
 
+/// As if the origin had `branch` at version `id` (none: where it is here), for one that is only
+/// played (the tour's). Nothing goes over the network.
+pub fn play_origin(folder: &Path, branch: &str, id: Option<&str>) -> Result<()> {
+    let repo = open(folder)?;
+    let id = match id {
+        Some(id) => gix::ObjectId::from_hex(id.as_bytes()).map_err(err)?,
+        None => repo.head_id().map_err(err)?.detach(),
+    };
+    repo.reference(format!("refs/remotes/origin/{branch}"), id, gix::refs::transaction::PreviousValue::Any, "played").map_err(err)?;
+    Ok(())
+}
+
+/// Put `branch`, which the folder is on, at version `id` (none: where the origin was last known to
+/// have it), its files with it.
+pub fn play_to(folder: &Path, branch: &str, id: Option<&str>) -> Result<()> {
+    let repo = open(folder)?;
+    let id = match id {
+        Some(id) => gix::ObjectId::from_hex(id.as_bytes()).map_err(err)?,
+        None => repo.find_reference(format!("refs/remotes/origin/{branch}").as_str()).map_err(err)?.peel_to_id().map_err(err)?.detach(),
+    };
+    let tree = repo.find_commit(id).map_err(err)?.tree_id().map_err(err)?.detach();
+    let have = head_tree(&repo).and_then(|t| tree_files(&repo, t).ok()).unwrap_or_default();
+    put_files(&repo, folder, &have, &tree_files(&repo, tree)?)?;
+    repo.reference(format!("refs/heads/{branch}"), id, gix::refs::transaction::PreviousValue::Any, "played").map_err(err)?;
+    sync_index(&repo, tree);
+    Ok(())
+}
+
 /// A short name for an origin URL: `github.com/me/box` for
 /// `git@github.com:me/box.git` or `https://github.com/me/box.git`.
 pub fn origin_label(url: &str) -> String {
