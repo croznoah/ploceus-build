@@ -275,6 +275,30 @@ pub fn tween(ctx: &egui::Context, id: Id, target: f32, secs: f32, curve: fn(f32)
     tween_full(ctx, id, target, secs, 0.0, curve)
 }
 
+/// A figure with its unit on its way to a new one: "45.3 MPa" counts to "30.2 MPa". What is no
+/// figure, or is in another unit than the last, is just put there.
+pub fn counted(ctx: &egui::Context, id: Id, text: &str) -> String {
+    let end = text.find(|c: char| !(c.is_ascii_digit() || matches!(c, '.' | ',' | '-'))).unwrap_or(text.len());
+    let (number, unit) = text.split_at(end);
+    let Ok(to) = number.replace(',', "").parse::<f32>() else { return text.into() };
+    let now = tween(ctx, id.with(("counted", unit)), to, 0.4, ease);
+    if now == to {
+        return text.into();
+    }
+    let places = number.split_once('.').map_or(0, |x| x.1.len());
+    let said = format!("{now:.places$}");
+    let whole = said.find('.').unwrap_or(said.len());
+    let from = said.starts_with('-') as usize;
+    let mut out = String::new();
+    for (i, c) in said.char_indices() {
+        if i > from && i < whole && (whole - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out + unit
+}
+
 /// Jump a tween to `value` (CSS `transition: none` for this change).
 pub fn tween_set(ctx: &egui::Context, id: Id, value: f32) {
     ctx.data_mut(|d| {
@@ -354,6 +378,26 @@ pub fn scaled<R>(ui: &mut Ui, center: Pos2, s: f32, add: impl FnOnce(&mut Ui) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_figure_counts_to_its_next_value() {
+        let ctx = egui::Context::default();
+        let at = |time: f64, text: &str| {
+            let mut out = String::new();
+            let input = egui::RawInput { time: Some(time), ..Default::default() };
+            ctx.run_ui(input, |ui| out = counted(ui.ctx(), Id::unique("figure"), text)).textures_delta.clear();
+            out
+        };
+        assert_eq!(at(0., "1,477 MPa"), "1,477 MPa");
+        at(1., "998 MPa");
+        let mid = at(1.1, "998 MPa");
+        let n: f32 = mid.trim_end_matches(" MPa").replace(',', "").parse().unwrap();
+        assert!(n > 998. && n < 1477. && mid.contains(',') == (n >= 1000.), "{mid}");
+        assert_eq!(at(3., "998 MPa"), "998 MPa");
+        // Another unit is another figure, and words are only words.
+        assert_eq!((at(3.1, "2.6 mm"), at(3.2, "Not solved")), ("2.6 mm".into(), "Not solved".into()));
+    }
+
 
     #[test]
     fn ease_matches_chromium() {

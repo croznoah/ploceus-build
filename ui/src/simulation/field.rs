@@ -191,6 +191,10 @@ pub struct Field {
     pub(super) holds: Vec<f32>,
     #[serde(skip)]
     pub(super) wear: Option<Wear>,
+    #[serde(skip)]
+    pub(super) judged: Option<Judged>,
+    #[serde(skip)]
+    pub(super) held: Option<(usize, Vec<usize>)>,
     /// The parts a heat solve is of, the hottest first, as its places are (empty: a stress solve
     /// of one part).
     #[serde(skip)]
@@ -209,6 +213,40 @@ pub struct Field {
     pub told: Option<Arc<super::study::Told>>,
 }
 
+/// A piece of a sharp inside edge: its ends, and the two faces that meet there with the way each
+/// one looks.
+pub(super) struct Inside {
+    pub ends: [Vec3; 2],
+    pub faces: [u32; 2],
+    pub normals: [Vec3; 2],
+}
+
+/// Where two faces of a part meet at an inside angle, by more than 25 degrees.
+pub(super) fn inside_edges(part: &crate::real::Part) -> Vec<Inside> {
+    let bits = |p: Vec3| p.to_array().map(|x| (x + 0.).to_bits());
+    let mut by: HashMap<_, Vec<(usize, usize)>> = HashMap::new();
+    for (i, t) in part.tris.iter().enumerate() {
+        for k in 0..3 {
+            let (a, b) = (bits(t[k]), bits(t[(k + 1) % 3]));
+            by.entry((a.min(b), a.max(b))).or_default().push((i, k));
+        }
+    }
+    let inside = |v: &Vec<(usize, usize)>| {
+        let &[(i, k), (j, l)] = &v[..] else { return None };
+        if part.tri_face[i] == part.tri_face[j] {
+            return None;
+        }
+        let (t, u) = (part.tris[i], part.tris[j]);
+        let (a, b) = (t[k], t[(k + 1) % 3]);
+        // (By the faces' own slopes there: a round is smooth however few facets it has.)
+        let m = if u[l] == a { l } else { (l + 1) % 3 };
+        let turn = part.normals[i][k].dot(part.normals[j][m]);
+        let [flat, other] = [t, u].map(|t| (t[1] - t[0]).cross(t[2] - t[0]));
+        (turn < 25f32.to_radians().cos() && flat.dot(u[(l + 2) % 3] - a) > 0.).then(|| Inside { ends: [a, b], faces: [part.tri_face[i], part.tri_face[j]], normals: [flat, other].map(Vec3::normalize_or_zero) })
+    };
+    by.values().filter_map(inside).collect()
+}
+
 /// A part in a heat solve.
 #[derive(Clone, Debug)]
 pub struct Warm {
@@ -219,6 +257,14 @@ pub struct Warm {
     pub hides: Vec<&'static str>,
     /// Its triangles.
     pub(super) at: std::ops::Range<usize>,
+}
+
+/// What the build judges a part's strength by in one load: its highest stress off sharp inside
+/// edges, where a solve climbs as its mesh gets finer.
+pub(super) struct Judged {
+    stress: f32,
+    at: Vec3,
+    places: Vec<Peak>,
 }
 
 /// How much of its limit each node uses for one [`Lasting`], %.
@@ -255,6 +301,7 @@ impl Field {
         match (m, &self.wear) {
             (Metric::Wear, Some(w)) => &w.places,
             (Metric::Wear, None) => &[],
+            (Metric::Stress, _) if let Some(j) = &self.judged => &j.places,
             _ => self.places(),
         }
     }
@@ -326,6 +373,18 @@ impl Field {
     }
 
     /// How far a node has moved.
+    /// How far the surface has moved nearest to each of `points`, those of the `what`th mark.
+    /// (Found once: a mark stays where it is.)
+    pub fn moves_at(&mut self, what: usize, points: &[Vec3]) -> Vec<Vec3> {
+        if self.held.as_ref().is_none_or(|h| h.0 != what) {
+            let mut on: Vec<usize> = self.triangles.iter().flatten().map(|&i| i as usize).collect();
+            on.sort_unstable();
+            on.dedup();
+            let near = |p: &Vec3| on.iter().copied().min_by(|&a, &b| self.nodes[a].pos.distance_squared(*p).total_cmp(&self.nodes[b].pos.distance_squared(*p)));
+            self.held = Some((what, points.iter().filter_map(near).collect()));
+        }
+        self.held.iter().flat_map(|h| &h.1).map(|&i| self.move_of(i)).collect()
+    }
     pub fn move_of(&self, node: usize) -> Vec3 {
         self.nodes.get(node).map(|n| n.displacement).unwrap_or_default()
     }
@@ -359,13 +418,79 @@ impl Field {
         on.iter().enumerate().filter(move |(i, _)| !out.iter().any(|r| r.contains(i))).map(|x| x.1)
     }
 
+    /// The triangles drawn, moved as they are drawn.
+    pub(super) fn drawn(&self, m: Metric, scale: f32) -> impl Iterator<Item = [Vec3; 3]> {
+        self.seen(m).map(move |t| t.map(|i| self.nodes[i as usize].pos + self.nodes[i as usize].displacement * scale))
+    }
+
     /// The scale's ends: what is there, but for wear always none to all of the limit.
     pub fn scale(&self, m: Metric) -> (f32, f32) {
         match self.layer(m) {
             _ if m == Metric::Wear => (0., 100.),
             Some(l) => l.range,
+            None if let (Metric::Stress, Some(j)) = (m, &self.judged) => (self.range[0].0, j.stress),
             None => self.range[m.slot()],
         }
+    }
+
+    /// Tell its stress as the build judges the part: the colours end at what the safety factor is
+    /// of, and so does its worst place. The others are read off sharp inside edges too. Whether
+    /// that is news.
+    pub fn judge(&mut self, part: &crate::real::Part, a: &ploceus_eval::sim::StrengthAnswer) -> bool {
+        let (stress, at) = (a.stress as f32, Vec3::new(a.stress_at.x as f32, a.stress_at.y as f32, a.stress_at.z as f32));
+        if self.judged.as_ref().is_some_and(|j| (j.stress, j.at) == (stress, at)) || !(stress > 0. && at.is_finite()) {
+            return false;
+        }
+        let near = self.near_sharp(part);
+        let mut places = self.find_places(4, |i| if near[i] { 0. } else { self.nodes[i].values[0].min(stress) });
+        let on = self.triangles.iter().flatten().map(|&i| i as usize);
+        if let Some(node) = on.min_by(|&x, &y| self.nodes[x].pos.distance_squared(at).total_cmp(&self.nodes[y].pos.distance_squared(at))) {
+            let (lo, hi) = self.bounds();
+            places.retain(|p| p.at.distance(at) >= 0.2 * (hi - lo).length());
+            places.insert(0, Peak { node, at: self.nodes[node].pos, value: stress, normal: super::study::normal(self, node) });
+            places.truncate(4);
+        }
+        self.surfaces.retain(|s| s.0 != Metric::Stress);
+        self.judged = Some(Judged { stress, at, places });
+        true
+    }
+
+    /// The nodes within an element of a sharp inside edge of the part. (Right beside those it reads
+    /// as the bending there comes to by hand; from further off it reads too little.)
+    fn near_sharp(&self, part: &crate::real::Part) -> Vec<bool> {
+        let edges: Vec<[Vec3; 2]> = inside_edges(part).iter().map(|e| e.ends).collect();
+        let mut reach = vec![0f32; self.nodes.len()];
+        for t in &self.triangles {
+            for k in 0..3 {
+                let (a, b) = (t[k] as usize, t[(k + 1) % 3] as usize);
+                // (Each side of an element is two of these.)
+                let far = 2. * self.nodes[a].pos.distance(self.nodes[b].pos);
+                (reach[a], reach[b]) = (reach[a].max(far), reach[b].max(far));
+            }
+        }
+        let (lo, hi) = self.bounds();
+        let cell = (0.05 * (hi - lo).length()).max(1e-3);
+        let key = |p: Vec3| (p / cell).floor().as_ivec3();
+        let mut by: HashMap<glam::IVec3, Vec<usize>> = HashMap::new();
+        for (i, [a, b]) in edges.iter().enumerate() {
+            let steps = (a.distance(*b) / (0.5 * cell)).ceil().max(1.) as usize;
+            for s in 0..=steps {
+                let cells = by.entry(key(a.lerp(*b, s as f32 / steps as f32))).or_default();
+                if cells.last() != Some(&i) {
+                    cells.push(i);
+                }
+            }
+        }
+        let off = |p: Vec3, [a, b]: [Vec3; 2]| p.distance(a.lerp(b, ((p - a).dot(b - a) / (b - a).length_squared().max(1e-12)).clamp(0., 1.)));
+        self.nodes
+            .iter()
+            .zip(&reach)
+            .map(|(n, r)| {
+                let r = r.min(cell);
+                let at = key(n.pos);
+                r > 0. && (-1..=1).any(|x| (-1..=1).any(|y| (-1..=1).any(|z| by.get(&(at + glam::IVec3::new(x, y, z))).is_some_and(|c| c.iter().any(|&i| off(n.pos, edges[i]) < r)))))
+            })
+            .collect()
     }
 
     /// Whether [`Self::wear`] has been worked out.
@@ -748,13 +873,13 @@ impl Study {
     /// The heat solve of a build, coloured onto its parts. (Not kept in the archive: the build has
     /// it already.)
     /// With `course`, from when the heat goes on or off.
-    pub fn heat(&mut self, b: Arc<Build>, map: ploceus_eval::physics::HeatMap, course: Option<ploceus_eval::studies::Course>, ctx: egui::Context) {
+    pub fn heat(&mut self, b: Arc<Build>, map: ploceus_eval::physics::HeatMap, course: Option<(ploceus_eval::studies::Course, &'static str)>, ctx: egui::Context) {
         self.worker(ctx, move || {
             let mut field = Field::heat(&b, &map)?;
-            if let Some(c) = course {
+            if let Some((c, part)) = course {
                 let w = ploceus_eval::studies::warming(&map, c)?;
                 field.follow(&map, &w);
-                field.told = Some(Arc::new(study::over_time(&field, &map, &w, c)));
+                field.told = Some(Arc::new(study::over_time(&field, &map, &w, c, part)));
             }
             Ok(runs::Snapshot { run: runs::Run::of_heat(&b.revision, &map.case, &field), field, warning: None })
         });
@@ -811,6 +936,54 @@ mod tests {
         assert_eq!(f.sample(Metric::Stress, 2., origin, -Vec3::Z, None), Some((Vec3::new(0.25, 0.25, 0.), 0.75)));
         assert_eq!(f.sample(Metric::Stress, 2., origin, -Vec3::Z, Some((Vec3::Z, 1.))), None);
         assert_eq!(f.peak(0, 2.), Vec3::Y + 2. * Vec3::Z);
+    }
+
+    #[test]
+    fn stress_is_told_as_the_safety_factor_is() {
+        // Two arms on one plate, each with a sharp corner where a solve has no end.
+        let src = "design d \"d\"
+part rail material PETG {
+  plate = box(120, 6, h: 50) at {x: 0, y: 0, z: 0}
+  long  = add box(14, 8, h: 45) on plate.side(+y) at {x: -40, z: 30}
+  short = add box(14, 10, h: 30) on plate.side(+y) at {x: 40, z: 30}
+}
+fixed rail.plate.side(-y)
+loadcase light {
+  load 40 N on rail.long.top toward -z
+  load 40 N on rail.short.top toward -z
+}
+loadcase heavy {
+  load 60 N on rail.long.top toward -z
+  load 60 N on rail.short.top toward -z
+}
+check safety_factor(rail, case: light) >= 2
+check safety_factor(rail, case: heavy) >= 2
+";
+        let b = crate::real::build(src, std::path::Path::new("design.weave"));
+        let part = b.part("rail").unwrap();
+        assert!(!inside_edges(part).is_empty());
+        let mut limits = Vec::new();
+        for case in ["light", "heavy"] {
+            let a = answers::strength_of(&b, "rail", case).unwrap();
+            let mut f = Field::solve(b.analysis.as_deref().unwrap(), "rail", case, false).unwrap();
+            let raw = f.places()[0].value;
+            assert!(f.judge(part, a) && !f.judge(part, a));
+            let places = f.places_of(Metric::Stress);
+            assert_eq!((places[0].value, f.scale(Metric::Stress).1), (a.stress as f32, a.stress as f32));
+            assert!(raw > 1.2 * places[0].value, "{raw} {places:?}");
+            assert!(places.len() > 1 && places[1..].iter().all(|p| p.value <= places[0].value), "{places:?}");
+            // (The short arm bends as a beam does: force times its length, over its section.)
+            let force = if case == "light" { 40. } else { 60. };
+            let by_hand = force * 30. / (14. * 10f32.powi(2) / 6.);
+            assert!((places[1].value - by_hand).abs() < 0.15 * by_hand, "{by_hand} {places:?}");
+            limits.push(a.stress * a.safety);
+            // Each is told with its own load.
+            for p in &places[..2] {
+                assert_eq!(answers::pushed(&b, case, part, p.at), Some(format!("{force} N")), "{p:?}");
+            }
+        }
+        // What it may take is the material's: the same whatever the load.
+        assert!((limits[0] - limits[1]).abs() < 0.01 * limits[0], "{limits:?}");
     }
 
     #[test]

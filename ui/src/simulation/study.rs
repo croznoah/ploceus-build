@@ -178,8 +178,8 @@ pub fn offers(b: &Build, g: Group) -> Vec<Asked> {
 }
 
 /// What a page shows: as the check picked on it asks (`of`), the one that fails, or the first;
-/// without any, the `pick`th that fits the design.
-pub fn asked(b: &Build, a: &answers::Answer, of: Option<usize>, pick: usize, longer: bool) -> Option<Asked> {
+/// without any, the `pick`th that fits its part (`None`: any).
+pub fn asked(b: &Build, a: &answers::Answer, part: Option<&str>, of: Option<usize>, pick: usize, longer: bool) -> Option<Asked> {
     let m = b.analysis.as_deref()?;
     let by = |i: usize| {
         let s = m.studied.iter().find(|s| s.check == b.checks[i].text)?;
@@ -188,7 +188,7 @@ pub fn asked(b: &Build, a: &answers::Answer, of: Option<usize>, pick: usize, lon
     let bad = a.checks.iter().copied().filter(|&i| b.checks[i].pass == Some(false));
     let found = of.filter(|i| a.checks.contains(i)).into_iter().chain(bad).chain(a.checks.iter().copied()).find_map(by);
     found.or_else(|| {
-        let mut all = offers(b, a.group);
+        let mut all: Vec<Asked> = offers(b, a.group).into_iter().filter(|x| part.is_none_or(|p| p == x.part)).collect();
         let i = pick.min(all.len().checked_sub(1)?);
         let mut one = all.swap_remove(i);
         one.fine = longer;
@@ -279,7 +279,7 @@ fn whereabouts(b: &Build, part: &str, p: Vec3) -> String {
 }
 
 /// Outward from the surface at a node.
-fn normal(f: &Field, node: usize) -> Vec3 {
+pub(super) fn normal(f: &Field, node: usize) -> Vec3 {
     let n = f.triangles.iter().filter(|t| t.contains(&(node as u32))).map(|t| {
         let [a, b, c] = t.map(|i| f.nodes[i as usize].pos);
         (b - a).cross(c - a)
@@ -912,7 +912,7 @@ fn spares(b: &Build, m: &Model, src: &str, dir: Option<&std::path::Path>, a: &As
 // ---------------------------------------------------------------- heat over time
 
 /// How the parts of a heat solve warm up or cool down.
-pub fn over_time(f: &Field, map: &ploceus_eval::physics::HeatMap, w: &Warming, course: Course) -> Told {
+pub fn over_time(f: &Field, map: &ploceus_eval::physics::HeatMap, w: &Warming, course: Course, part: &str) -> Told {
     let cools = course == Course::Cools;
     let last = w.times.len() - 1;
     let of = |name: &str| w.steady.parts.iter().position(|p| p.name == name);
@@ -926,6 +926,7 @@ pub fn over_time(f: &Field, map: &ploceus_eval::physics::HeatMap, w: &Warming, c
         .places()
         .iter()
         .zip(&f.parts)
+        .filter(|(_, x)| part.is_empty() || x.name == part)
         .take(4)
         .filter_map(|(p, of_)| {
             let k = of(of_.name)?;
@@ -934,10 +935,12 @@ pub fn over_time(f: &Field, map: &ploceus_eval::physics::HeatMap, w: &Warming, c
             Some(Spot { name: runs::pretty(of_.name), value, share: (top - lo) / (hi - lo), at: p.at, normal: p.normal, node: None, hides: of_.hides.clone() })
         })
         .collect();
-    let first = f.parts.first().and_then(|p| of(p.name)).unwrap_or(0);
+    // (About the part asked for, else the hottest.)
+    let main = f.parts.iter().find(|p| p.name == part).or(f.parts.first());
+    let first = main.and_then(|p| of(p.name)).unwrap_or(0);
     let (from, to) = (w.max(first, 0), w.max(first, last));
     let near = most(first);
-    let name = f.parts.first().map_or("part".into(), |p| p.name.replace('_', " "));
+    let name = main.map_or("part".into(), |p| p.name.replace('_', " "));
     let whole = near.map_or("–".into(), time);
     let t = Told {
         title: match (cools, near) {
@@ -966,7 +969,7 @@ mod tests {
         let b = crate::real::build(src, std::path::Path::new("design.weave"));
         let reads: Vec<_> = b.checks.iter().map(|c| super::super::read(c, &b)).collect();
         let s = answers::summary(&b, &reads);
-        let a = asked(&b, s.get(g).expect("the page is offered"), check, 0, true).expect("something to study");
+        let a = asked(&b, s.get(g).expect("the page is offered"), None, check, 0, true).expect("something to study");
         let f = field(&b, src, None, &a).unwrap_or_else(|e| panic!("{g:?}: {e}"));
         (b, f)
     }
@@ -1070,7 +1073,7 @@ mod tests {
         let mut warm = Field::heat(&b, map).unwrap();
         let w = studies::warming(map, Course::Warms).unwrap();
         warm.follow(map, &w);
-        let t = over_time(&warm, map, &w, Course::Warms);
+        let t = over_time(&warm, map, &w, Course::Warms, "");
         assert!(t.stats[0].value > t.stats[1].value + 10., "it warms: {:?}", t.stats);
         assert!(t.notes.is_empty(), "{:?}", t.notes);
 

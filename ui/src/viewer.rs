@@ -1115,11 +1115,11 @@ impl Renderer {
         let bought_base = hl_base + MAX_HIGHLIGHTS + 2 * MAX_GLOWS;
         let bought_slot = |i: usize| ((bought_base + i.min(MAX_PARTS - 1)) as u64 * SLOT) as u32;
         if !o.bought.is_empty() {
-            for (i, gp) in model.parts.iter().enumerate().take(MAX_PARTS).filter(|(_, p)| o.bought.iter().any(|b| b.0 == p.name)) {
+            for (i, _) in model.parts.iter().enumerate().take(MAX_PARTS).filter(|(_, p)| o.bought.iter().any(|b| b.0 == p.name)) {
                 let mut u: Uniforms = bytemuck::pod_read_unaligned(&slots[(1 + SHADOW_TAPS + i) * SLOT as usize..][..std::mem::size_of::<Uniforms>()]);
                 u.tint = [0.0; 4];
-                // A part faded right out takes its hardware with it.
-                u.fade[0] = if part_opacity(o, gp.name) > 0.02 { 1.0 } else { 0.0 };
+                // (Its own is not seen through.)
+                u.fade[0] = 1.0;
                 put(&mut slots, bought_base + i, &u);
             }
         }
@@ -1282,7 +1282,8 @@ impl Renderer {
             // Bought parts: solid, however faint the part they are in.
             pass.set_pipeline(&self.mesh);
             for (host, s) in &o.bought {
-                let Some((i, _)) = model.parts.iter().enumerate().find(|(_, p)| p.name == *host && !o.hidden.contains(host)) else { continue };
+                // (A part faded out, or nearly, takes its hardware with it.)
+                let Some((i, _)) = model.parts.iter().enumerate().find(|(_, p)| p.name == *host && !o.hidden.contains(host) && part_opacity(o, &p.name) > 0.1) else { continue };
                 pass.set_bind_group(0, &self.bind, &[bought_slot(i)]);
                 pass.set_vertex_buffer(0, s.vertices.slice(..));
                 pass.draw(0..s.count, 0..1);

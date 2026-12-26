@@ -32,9 +32,6 @@ impl Run {
     pub fn holds_for(&self, revision: &str) -> bool {
         self.revision == revision && self.engine == ENGINE
     }
-    pub fn title(&self) -> String {
-        format!("{} · {} FEA", pretty(&self.case), if self.fine { "Fine" } else { "Standard" })
-    }
     fn path(&self, dir: &Path) -> PathBuf {
         dir.join(format!("{}.run", self.id))
     }
@@ -116,7 +113,11 @@ pub struct Snapshot {
 }
 impl Snapshot {
     pub fn solve(model: &ploceus_eval::Model, part: String, case: String, fine: bool, dir: &Path, revision: String) -> Result<Self, String> {
-        let field = Field::solve(model, &part, &case, fine)?;
+        // (A part too thin for the quick solve says so: only the finer one has its colours.)
+        let (field, fine) = match Field::solve(model, &part, &case, fine) {
+            Err(e) if !fine && e.contains("`fine: true`") => (Field::solve(model, &part, &case, true)?, true),
+            r => (r?, fine),
+        };
         let run = Run { id: now(), engine: ENGINE, revision, part, case, fine, peaks: field.range.map(|r| r.1) };
         let warning = run.save(dir, &field).err().map(|e| format!("Run could not be saved · {e}"));
         Ok(Self { field, run, warning })

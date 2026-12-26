@@ -57,7 +57,7 @@ pub enum Group {
 }
 
 impl Group {
-    /// In the order the list shows them, before the ones that need attention move up.
+    /// All of them (the list has an order of its own).
     pub const ALL: [Group; 18] = [
         Group::Strength,
         Group::Printability,
@@ -230,7 +230,7 @@ fn known(name: &str) -> Option<Group> {
 }
 
 /// The measure a check reads: the first call in it that is one (`min(gap(a, b), 2)` → `gap`).
-fn measure(text: &str) -> Option<&str> {
+pub fn measure(text: &str) -> Option<&str> {
     let mut start = 0;
     for (i, c) in text.char_indices() {
         if c == '(' && !text[start..i].is_empty() && !matches!(&text[start..i], "min" | "max" | "abs" | "round_down" | "round_up" | "sqrt" | "pow" | "if") {
@@ -288,6 +288,7 @@ pub fn of_making(code: &str) -> bool {
     warned(code) == Some(Group::Making)
 }
 
+#[derive(Clone)]
 pub struct Answer {
     pub group: Group,
     pub status: Status,
@@ -300,8 +301,6 @@ pub struct Answer {
     /// Indices into `Build::checks` and `Build::diags`.
     pub checks: Vec<usize>,
     pub warnings: Vec<usize>,
-    /// The headline leaves it to the checks to say what holds.
-    pub open: bool,
 }
 
 pub struct Summary {
@@ -317,14 +316,12 @@ impl Summary {
 }
 
 pub fn summary(b: &Build, reads: &[Read]) -> Summary {
-    let mut groups: Vec<Answer> = Group::ALL.iter().map(|&g| answer(g, b, reads)).filter(|a| !a.group.extra() || !a.checks.is_empty() || !a.warnings.is_empty() || a.group == Group::Making && !b.makings.is_empty() || a.group.studied() && !super::study::offers(b, a.group).is_empty())
+    let groups: Vec<Answer> = Group::ALL.iter().map(|&g| answer(g, b, reads)).filter(|a| !a.group.extra() || !a.checks.is_empty() || !a.warnings.is_empty() || a.group == Group::Making && !b.makings.is_empty() || a.group.studied() && !super::study::offers(b, a.group).is_empty())
         // (What has no moving parts has no motion to test.)
         .filter(|a| a.group != Group::Motion || !b.joints.is_empty() || !a.checks.is_empty() || !a.warnings.is_empty())
         // (Nothing here is printed, or nothing says it is.)
         .filter(|a| a.group != Group::Printability || (!b.prints.is_empty() || b.makings.is_empty()) && (b.parts.is_empty() || b.parts.iter().any(|p| !p.ours || p.of.is_some())))
         .collect();
-    // What fails comes first; the rest keep their places.
-    groups.sort_by_key(|a| a.status != Status::Fail);
     let strength = groups.iter().find(|a| a.group == Group::Strength);
     let count = |s: Status| groups.iter().filter(|a| a.status == s).count();
     let title = if b.errors > 0 {
@@ -387,7 +384,7 @@ fn answer(group: Group, b: &Build, reads: &[Read]) -> Answer {
         Status::Fail
     } else if checks.iter().any(|&i| unanswered(&b.checks[i])) {
         Status::Error
-    } else if !warnings.is_empty() {
+    } else if warnings.iter().any(|&i| !suggests(&b.diags[i])) {
         Status::Warning
     } else if checks.iter().any(|&i| b.checks[i].pass == Some(true)) {
         Status::Pass
@@ -461,14 +458,13 @@ fn answer(group: Group, b: &Build, reads: &[Read]) -> Answer {
             .into()
         };
     }
-    let mut open = false;
     if title.is_empty() {
         title = match status {
             Status::Measured | Status::NotTested if group == Group::Size => {
                 let made: Vec<_> = b.parts.iter().filter(|p| !p.reference).collect();
                 if made.is_empty() { "No size or weight limits yet".into() } else { whole(&made) }
             }
-            Status::Error => checks.iter().find(|&&i| unanswered(&b.checks[i])).map(|&i| why_not(&b.checks[i])).unwrap_or_default(),
+            Status::Error => checks.iter().find(|&&i| unanswered(&b.checks[i])).map(|&i| why_not(b, &b.checks[i])).unwrap_or_default(),
             Status::NotTested if !checks.is_empty() && checks.iter().all(|&i| b.checks[i].look) => "Does it look right?".into(),
             Status::NotTested if !checks.is_empty() => format!("{}: not measured yet", group.name()),
             Status::NotTested => format!("{} is not tested", group.name()),
@@ -477,15 +473,12 @@ fn answer(group: Group, b: &Build, reads: &[Read]) -> Answer {
             _ => match group.held() {
                 Some(held) if holding.iter().any(|&i| reading(&b.checks[i], &reads[i]).is_some()) => held.into(),
                 _ if lines.len() <= 2 => said(2),
-                _ => {
-                    open = true;
-                    format!("All {} checks passed", checks.len())
-                }
+                _ => format!("All {} checks passed", checks.len()),
             },
         };
     }
     let short = short(group, status, &title, &checks, &warnings, failed, b, reads).unwrap_or_else(|| line.clone());
-    Answer { group, status, title, line, short, checks, warnings, open }
+    Answer { group, status, title, line, short, checks, warnings }
 }
 
 /// A check that could not be worked out, with the reason in its detail. (A look is for eyes to
@@ -506,12 +499,30 @@ pub fn ran_out(why: &str) -> bool {
 }
 
 /// Why a check has no answer, in a few words.
-fn why_not(c: &Check) -> String {
+pub fn why_not(b: &Build, c: &Check) -> String {
     if out_of_time(c) {
         return "Ran out of time to solve it".into();
     }
+    if let Some(case) = c.detail.strip_prefix("load case `").filter(|d| d.contains("does not both load and hold")).and_then(|d| d.split('`').next()) {
+        let part = c.detail.rsplit('`').nth(1).unwrap_or_default();
+        let of = b.analysis.as_ref().and_then(|m| m.loads.iter().find(|c| c.name == case));
+        let pushed = of.is_some_and(|c| c.gravity.is_some() || c.loads.iter().any(|l| l.part == part));
+        let held = of.is_some_and(|c| c.supports.iter().any(|s| s.part == part));
+        let name = lower(&case_name(case));
+        let name = if name.contains("load") { name } else { format!("{name} load") };
+        return match (pushed, held) {
+            (false, true) => format!("Nothing pushes on it in the {name}"),
+            (true, false) => "Nothing holds it in place".into(),
+            _ => format!("Nothing pushes on it or holds it in the {name}"),
+        };
+    }
     match c.detail.split_once("no fatigue data for ").map(|(_, m)| m.split(": ").next().unwrap_or(m).trim()) {
-        Some(m) => format!("No fatigue curve for {m}"),
+        Some(m) => format!("There is no fatigue data for {}", lower(m)),
+        _ if c.detail.starts_with("nothing holds any of") => "Nothing holds them in place".into(),
+        _ if c.detail.starts_with("nothing holds") => "Nothing holds it in place".into(),
+        _ if c.detail.contains("is not welded to anything") => "It is not welded to anything".into(),
+        _ if c.detail.contains("touches no other part") => "It touches no other part".into(),
+        _ if c.detail.contains("past what solves in the build's budget") => "It is too detailed for the quick solve".into(),
         None => first_line(&c.detail),
     }
 }
@@ -519,7 +530,7 @@ fn why_not(c: &Check) -> String {
 /// The list's line for a group: the number or the place that decides it.
 fn short(g: Group, status: Status, title: &str, checks: &[usize], warnings: &[usize], failed: Option<usize>, b: &Build, reads: &[Read]) -> Option<String> {
     if status == Status::Error {
-        return checks.iter().find(|&&i| unanswered(&b.checks[i])).map(|&i| why_not(&b.checks[i]));
+        return checks.iter().find(|&&i| unanswered(&b.checks[i])).map(|&i| why_not(b, &b.checks[i]));
     }
     // (What a check measured is fine: what is not goes in its place.)
     let warned = || warnings.first().filter(|_| status == Status::Warning && failed.is_none()).map(|&i| warning(&b.diags[i]));
@@ -541,7 +552,7 @@ fn short(g: Group, status: Status, title: &str, checks: &[usize], warnings: &[us
             if b.diags.iter().any(|d| matches!(d.code.as_str(), "W0620" | "W0630")) {
                 return Some("Too big for the bed".into());
             }
-            let places = overhangs(b);
+            let places = overhangs(b, None);
             Some(match places.first() {
                 Some(p) if places.len() > 1 => format!("Support under the {} + {} more", lower(&p.name), places.len() - 1),
                 Some(p) => format!("Support under the {}", lower(&p.name)),
@@ -645,12 +656,13 @@ pub fn stressed(part: Option<&crate::real::Part>, f: &field::Field, m: field::Me
     found.iter().zip(names).map(spot).collect()
 }
 
-/// The hottest place of each part in a heat solve, the hottest part first.
-pub fn heated(f: &field::Field) -> Vec<Spot> {
+/// The hottest place of each part in a heat solve, the hottest part first. (`only`: of that part.)
+pub fn heated(f: &field::Field, only: Option<&str>) -> Vec<Spot> {
     let (low, top) = f.scale(field::Metric::Temperature);
     f.places()
         .iter()
         .zip(&f.parts)
+        .filter(|(_, of)| only.is_none_or(|n| n == of.name))
         .take(4)
         .map(|(p, of)| Spot {
             name: runs::pretty(of.name),
@@ -727,6 +739,12 @@ pub fn feature_at(part: &crate::real::Part, at: Vec3) -> Option<String> {
     (!face.feature.is_empty()).then(|| runs::pretty(&face.feature))
 }
 
+/// The point of a part's surface nearest to another, and the way out of it there.
+pub fn on_surface(part: &crate::real::Part, p: Vec3) -> Option<(Vec3, Vec3)> {
+    let near = part.tris.iter().map(|t| (nearest_on(*t, p), t)).min_by(|a, b| a.0.distance_squared(p).total_cmp(&b.0.distance_squared(p)))?;
+    Some((near.0, (near.1[1] - near.1[0]).cross(near.1[2] - near.1[0]).normalize_or(Vec3::Z)))
+}
+
 /// The face of a part nearest to a point.
 fn nearest_face(part: &crate::real::Part, at: Vec3) -> Option<u32> {
     let near = part.tris.iter().zip(&part.tri_face).map(|(t, f)| (nearest_on(*t, at).distance_squared(at), *f));
@@ -767,19 +785,19 @@ fn nearest_on([a, b, c]: [Vec3; 3], p: Vec3) -> Vec3 {
 }
 
 /// What it measured is how many times over something holds.
-fn ratio(name: &str) -> bool {
+pub fn ratio(name: &str) -> bool {
     matches!(name, "fatigue" | "safety_factor" | "buckling" | "bearing" | "heat_safety" | "assembly_safety" | "shake_safety" | "weld_safety" | "weld_fatigue")
 }
 
 /// What a check measured and what it is held against, in the same unit.
-struct Reading<'a> {
-    name: &'a str,
-    value: (f64, String),
-    limit: (f64, String),
-    less: bool,
+pub struct Reading<'a> {
+    pub name: &'a str,
+    pub value: (f64, String),
+    pub limit: (f64, String),
+    pub less: bool,
 }
 
-fn reading<'a>(c: &'a Check, r: &Read) -> Option<Reading<'a>> {
+pub fn reading<'a>(c: &'a Check, r: &Read) -> Option<Reading<'a>> {
     let name = measure(&c.text)?;
     let mut value = quantity(bare(r.value.as_deref()?))?;
     let (less, right) = limit(&c.text)?;
@@ -789,8 +807,8 @@ fn reading<'a>(c: &'a Check, r: &Read) -> Option<Reading<'a>> {
 }
 
 /// What it measured, without where or in what: "1.6 mm in `box`" is 1.6 mm.
-fn bare(v: &str) -> &str {
-    v.find(" in `").or(v.find(" from ")).map_or(v, |i| v[..i].trim())
+pub fn bare(v: &str) -> &str {
+    v.find(" in `").or(v.find(" from ")).or(v.find(" each way")).map_or(v, |i| v[..i].trim())
 }
 
 /// A bare limit is in the value's own unit, a value in the limit's; and a share of a whole is said
@@ -827,62 +845,52 @@ fn share(name: &str) -> bool {
     matches!(name, "resonance_gap" | "flex_strain" | "spare_material")
 }
 
-/// What a check measured, for a large figure.
-pub struct Measured {
-    pub name: String,
-    pub value: f32,
-    pub unit: String,
-    /// "Max. 60 g".
-    pub limit: String,
-}
-
-pub fn measured(c: &Check, r: &Read) -> Option<Measured> {
-    let Reading { name, value: v, limit: q, less } = reading(c, r)?;
-    let ratio = ratio(name) && v.1.is_empty();
-    let shown = if ratio { times(q.0) } else { shown(&q) };
-    let name = match name {
-        "fatigue" => "Fatigue factor".into(),
-        "natural_frequency" => "Rings at".into(),
-        "resonance_gap" => "Speed gap".into(),
-        "shake_distance" => "Moves, shaken".into(),
-        "shake_stress" => "Stress, shaken".into(),
-        "shake_safety" => "Safety factor, shaken".into(),
-        "heat_stress" => "Stress, hot".into(),
-        "heat_deflection" => "Bends, hot".into(),
-        "heat_safety" => "Safety factor, hot".into(),
-        "flex" => "Moves".into(),
-        "flex_strain" => "Stretched".into(),
-        "flex_force" => "Force it takes".into(),
-        "assembly_stress" => "Stress".into(),
-        "assembly_safety" => "Safety factor".into(),
-        "joint_gap" => "Joint opens".into(),
-        "weld_safety" => "Safety factor, welds".into(),
-        "weld_fatigue" => "Fatigue factor, welds".into(),
-        "spare_material" => "Not needed".into(),
-        "mass" => "Weight, solid".into(),
-        "printed_mass" => "Weight, printed".into(),
-        "min_wall" => "Thinnest wall".into(),
-        "tip_angle" => "Tips past".into(),
-        "drain_time" => "Drains in".into(),
-        "heating_time" => "Heats up in".into(),
-        "cooling_time" => "Cools down in".into(),
-        "air_rise" => "Air warms by".into(),
-        "drive_torque" => "Turns with".into(),
-        "drive_time" => "Moves in".into(),
-        "overhang_area" => "Needs support".into(),
-        "stackup" | "stackup_rss" => "Stacked gap".into(),
-        "flat_length" => "Length, laid flat".into(),
-        "flat_width" => "Width, laid flat".into(),
-        n => runs::pretty(n),
-    };
-    Some(Measured { name, value: v.0 as f32, unit: if ratio { "×".into() } else { v.1 }, limit: format!("{} {shown}", if less { "Max." } else { "Min." }) })
+/// What a check's figure is of: "Thinnest wall".
+pub fn label(name: &str) -> String {
+    match name {
+        "fatigue" => "Fatigue factor",
+        "natural_frequency" => "Rings at",
+        "resonance_gap" => "Speed gap",
+        "shake_distance" => "Moves, shaken",
+        "shake_stress" => "Stress, shaken",
+        "shake_safety" => "Safety factor, shaken",
+        "heat_stress" => "Stress, hot",
+        "heat_deflection" => "Bends, hot",
+        "heat_safety" => "Safety factor, hot",
+        "flex" => "Moves",
+        "flex_strain" => "Stretched",
+        "flex_force" => "Force it takes",
+        "assembly_stress" => "Stress",
+        "assembly_safety" => "Safety factor",
+        "joint_gap" => "Joint opens",
+        "weld_safety" => "Safety factor, welds",
+        "weld_fatigue" => "Fatigue factor, welds",
+        "spare_material" => "Not needed",
+        "mass" => "Weight, solid",
+        "printed_mass" => "Weight, printed",
+        "min_wall" => "Thinnest wall",
+        "tip_angle" => "Tips past",
+        "drain_time" => "Drains in",
+        "heating_time" => "Heats up in",
+        "cooling_time" => "Cools down in",
+        "air_rise" => "Air warms by",
+        "drive_torque" => "Turns with",
+        "drive_time" => "Moves in",
+        "overhang_area" => "Needs support",
+        "stackup" | "stackup_rss" => "Stacked gap",
+        "flat_length" => "Length, laid flat",
+        "flat_width" => "Width, laid flat",
+        n => return runs::pretty(n),
+    }
+    .into()
 }
 
 /// Where parts need support, the most first: one entry for each feature that hangs over nothing.
-pub fn overhangs(b: &Build) -> Vec<Spot> {
-    let several = b.prints.len() > 1;
+/// (`only`: of that part.)
+pub fn overhangs(b: &Build, only: Option<&str>) -> Vec<Spot> {
+    let several = b.prints.len() > 1 && only.is_none();
     let mut out: Vec<(f64, Spot)> = Vec::new();
-    for p in b.prints.iter().filter(|p| p.analysis.support > 0.5) {
+    for p in b.prints.iter().filter(|p| p.analysis.support > 0.5 && only.is_none_or(|n| n == p.part)) {
         for i in p.analysis.issues.iter().filter(|i| i.area > 0.) {
             let feature = runs::pretty(i.face.split(['.', '[']).next().unwrap_or_default());
             let name = if several { format!("{feature} of {}", p.part.replace('_', " ")) } else { feature };
@@ -910,7 +918,8 @@ pub fn overhangs(b: &Build) -> Vec<Spot> {
 }
 
 fn first_line(s: &str) -> String {
-    let s = s.replace('`', "");
+    // (What is in backquotes is a name of the design's: as a person would write it.)
+    let s: String = s.split('`').enumerate().map(|(i, x)| if i % 2 == 1 { x.replace('_', " ") } else { x.into() }).collect();
     let end = s.find([':', ';', '(']).unwrap_or(s.len());
     let mut s = s[..end].trim().to_string();
     if let Some(c) = s.get_mut(..1) {
@@ -975,7 +984,7 @@ pub fn figures(x: f64) -> String {
 
 /// The part of a load line that says how much: "2 kg" (else what it came to).
 pub fn amount(l: &ploceus_eval::loads::Load) -> String {
-    let written = super::source::load_ranges(&l.text).map(|(v, _)| l.text[v].trim().to_string()).filter(|s| s.starts_with(|c: char| c.is_ascii_digit() || c == '.'));
+    let written = super::source::amount(&l.text).map(|s| s.replace('*', "·")).filter(|s| s.starts_with(|c: char| c.is_ascii_digit() || c == '.'));
     written.unwrap_or_else(|| {
         format!(
             "{} {}",
@@ -992,7 +1001,7 @@ pub fn amount(l: &ploceus_eval::loads::Load) -> String {
 /// What pushes on `part` in a load case: "2 kg", "0.5 MPa of pressure", "its own weight".
 pub fn pushes(b: &Build, case: &str, part: &str) -> String {
     let Some(c) = b.analysis.as_ref().and_then(|m| m.loads.iter().find(|c| c.name == case)) else { return "its load".into() };
-    let loads: Vec<_> = c.loads.iter().filter(|l| l.part == part).collect();
+    let loads: Vec<_> = c.loads.iter().filter(|l| l.part == part && !l.of_height).collect();
     match loads.as_slice() {
         [] if c.gravity.is_some() => "its own weight".into(),
         [] => "its load".into(),
@@ -1001,8 +1010,49 @@ pub fn pushes(b: &Build, case: &str, part: &str) -> String {
             LoadKind::Pressure => format!("{} of pressure", amount(l)),
             LoadKind::Torque => format!("{} of twist", amount(l)),
         },
-        many => format!("its {} loads", many.len()),
+        many => total(many).unwrap_or_else(|| format!("its {} loads", many.len())),
     }
+}
+
+/// What several forces that push the same way come to, in the unit they are written in.
+fn total(loads: &[&ploceus_eval::loads::Load]) -> Option<String> {
+    let way = |l: &ploceus_eval::loads::Load| l.direction * l.magnitude.signum();
+    let first = way(loads.first()?);
+    if loads.iter().any(|l| l.kind != LoadKind::Force || l.moved.is_some() || way(l).dot(first) < 0.999) {
+        return None;
+    }
+    let written: Option<Vec<(f64, String)>> = loads.iter().map(|l| quantity(&amount(l))).collect();
+    Some(match written {
+        Some(all) if all.iter().all(|x| x.1 == all[0].1) => format!("{} {}", figures(all.iter().map(|x| x.0).sum()), all[0].1),
+        _ => format!("{} N", figures(loads.iter().map(|l| l.magnitude.abs()).sum())),
+    })
+}
+
+/// How much pushes on the feature at a place, where the part carries more than one load: "100 N".
+/// (A load over more than that feature is not of the place.)
+pub fn pushed(b: &Build, case: &str, part: &crate::real::Part, at: Vec3) -> Option<String> {
+    let c = b.analysis.as_ref()?.loads.iter().find(|c| c.name == case)?;
+    let all: Vec<_> = c.loads.iter().filter(|l| l.part == part.name && !l.of_height).collect();
+    if all.len() < 2 {
+        return None;
+    }
+    let of = |face: u32| part.faces.get(face as usize).map(|f| (f.feature.as_str(), f.instance)).filter(|f| !f.0.is_empty());
+    let here = of(nearest_face(part, at)?)?;
+    let on = |l: &ploceus_eval::loads::Load| match &l.faces {
+        Some(f) => f.face_of.iter().all(|&x| of(x as u32) == Some(here)),
+        None => nearest_face(part, Vec3::new(l.point.x as f32, l.point.y as f32, l.point.z as f32)).and_then(of) == Some(here),
+    };
+    match all.into_iter().filter(|l| on(l)).collect::<Vec<_>>().as_slice() {
+        [] => None,
+        [l] => Some(amount(l)),
+        many => Some(total(many).unwrap_or_else(|| format!("{} loads", many.len()))),
+    }
+}
+
+/// Whether a warning only says how a part could be stronger: a sharp inside corner. (Whether it
+/// holds is for its loads to say, and rounding the corner may not be what one that fails needs.)
+pub fn suggests(d: &crate::real::Diag) -> bool {
+    d.code == "W0644"
 }
 
 /// Below this, a margin is worth a warning: prints vary, and loads are guesses. (A design that
@@ -1027,19 +1077,9 @@ pub struct Case {
     pub most: Option<f64>,
 }
 
-/// How it takes the load, as a headline: "Holds 150 N". None: it fails on something that neither its
-/// strength nor its bending says.
-pub fn takes(c: &Case) -> Option<String> {
-    let weak = c.safety.is_some_and(|s| s < c.need.unwrap_or(1.));
-    let bends = c.moved.zip(c.most).is_some_and(|(m, most)| m > most);
-    Some(match c.status {
-        Status::Fail if weak => format!("Too weak for {}", c.amount),
-        Status::Fail if bends => format!("Bends too far under {}", c.amount),
-        Status::Fail | Status::Error => return None,
-        Status::Warning => format!("Only just holds {}", c.amount),
-        Status::NotTested => format!("Not solved yet for {}", c.amount),
-        Status::Pass | Status::Measured => format!("Holds {}", c.amount),
-    })
+/// The answer a part's safety factor in a load case is of.
+pub fn strength_of<'a>(b: &'a Build, part: &str, case: &str) -> Option<&'a ploceus_eval::sim::StrengthAnswer> {
+    b.strength.iter().find(|s| s.part == part && s.case == case)?.answer.as_ref()
 }
 
 /// Every load case of the build, in the order of `Build::strength`.
@@ -1053,9 +1093,11 @@ pub fn case(b: &Build, part: &str, case: &str, several: bool) -> Case {
     let name = case_name(case);
     let (need, most) = (asked(b, "safety_factor", part, case), asked(b, "deflection", part, case));
     let a = b.strength.iter().find(|s| s.part == part && s.case == case).and_then(|s| s.answer.as_ref());
-    let (safety, moved) = (a.map(|a| a.safety), a.map(|a| a.deflection));
+    // (A shape with no quick answer has the check's own.)
+    let own = if a.is_none() { answered(b, part, case) } else { None };
+    let (safety, moved) = (a.map(|a| a.safety).or(own.and_then(|o| o.1)), a.map(|a| a.deflection));
     let status = match safety {
-        None => Status::NotTested,
+        None => own.map_or(Status::NotTested, |o| if o.0 { Status::Pass } else { Status::Fail }),
         _ if fails(b, part, case) => Status::Fail,
         Some(f) if f < need.unwrap_or(1.) || moved.zip(most).is_some_and(|(m, most)| m > most) => Status::Fail,
         Some(f) if need.is_none() && f < THIN_MARGIN => Status::Warning,
@@ -1075,6 +1117,24 @@ pub fn case(b: &Build, part: &str, case: &str, several: bool) -> Case {
         moved,
         most,
     }
+}
+
+/// What the design's own check of a part's safety factor found in a load case: whether it passes,
+/// and the figure, which is of the case it did worst in.
+fn answered(b: &Build, part: &str, case: &str) -> Option<(bool, Option<f64>)> {
+    b.checks.iter().filter(|c| c.text.starts_with("safety_factor(")).find_map(|c| {
+        let args = c.text.strip_prefix("safety_factor(")?;
+        let args: Vec<_> = args[..args.find(')')?].split(',').map(str::trim).collect();
+        let asks = args.iter().find_map(|a| a.strip_prefix("case:")).map(str::trim);
+        if args.first() != Some(&part) || asks.is_some_and(|n| n != case) {
+            return None;
+        }
+        let pass = c.pass?;
+        let worst = asks.or_else(|| Some(c.detail.split_once(" in case ")?.1.split(|x: char| !(x.is_alphanumeric() || x == '_')).next()?));
+        let here = worst.is_none_or(|n| n == case);
+        // (One that fails says nothing of the loads it is better at.)
+        (pass || here).then(|| (pass, c.detail.split_once(" is ").and_then(|(_, r)| r.split([' ', ',', ';', '(']).next()?.parse().ok()).filter(|_| here)))
+    })
 }
 
 pub fn case_name(case: &str) -> String {
@@ -1278,16 +1338,6 @@ pub struct Unmade<'a> {
     pub times: usize,
 }
 
-impl Unmade<'_> {
-    /// "Gear cap ×2".
-    pub fn part(&self) -> String {
-        match self.parts {
-            1 => runs::pretty(&self.making.part),
-            n => format!("{} ×{n}", runs::pretty(&ploceus_eval::guide::stem(&self.making.part))),
-        }
-    }
-}
-
 /// What a shop would send back, one problem after another, once for parts that are alike.
 pub fn unmade(b: &Build) -> Vec<Unmade<'_>> {
     const SHOWN: usize = 8;
@@ -1314,9 +1364,14 @@ pub fn unmade(b: &Build) -> Vec<Unmade<'_>> {
     kinds.into_iter().flatten().take(SHOWN).collect()
 }
 
+/// What a shop would send one part back for.
+pub fn findings<'a>(b: &'a Build, part: &str) -> Vec<(&'a ploceus_eval::making::Making, &'a ploceus_eval::making::Finding)> {
+    b.makings.iter().filter(|m| m.part == part).flat_map(|m| m.found.iter().map(move |f| (m, f))).collect()
+}
+
 /// The same as places on the model, each with the part's faces it is about.
-pub fn unmade_spots(b: &Build) -> (Vec<Spot>, Vec<Lit>) {
-    unmade(b).into_iter().filter_map(|u| unmade_spot(b, u.making, u.finding)).unzip()
+pub fn unmade_spots(b: &Build, part: &str) -> (Vec<Spot>, Vec<Lit>) {
+    findings(b, part).into_iter().filter_map(|(m, f)| unmade_spot(b, m, f)).unzip()
 }
 
 /// Where one of them is.
@@ -1370,7 +1425,7 @@ fn making(b: &Build, status: &mut Status) -> (String, String) {
 }
 
 /// The room these take together: "150 × 180 × 90 mm".
-fn whole(parts: &[&crate::real::Part]) -> String {
+pub fn whole(parts: &[&crate::real::Part]) -> String {
     let (lo, hi) = parts.iter().fold((Vec3::MAX, Vec3::MIN), |(lo, hi), p| (lo.min(p.lo), hi.max(p.hi)));
     let d = hi - lo;
     format!("{} × {} × {} mm", figures(d.x as f64), figures(d.y as f64), figures(d.z as f64))
@@ -1381,7 +1436,6 @@ pub struct Heft {
     /// As printed, where all of it is; else as if it were solid.
     pub grams: f64,
     pub printed: bool,
-    pub solid: f64,
     /// Of filament.
     pub metres: f64,
 }
@@ -1390,24 +1444,28 @@ pub fn heft(b: &Build) -> Heft {
     let of = |name: &str| b.prints.iter().find(|p| p.part == name).and_then(|p| p.estimate.as_ref());
     let solid = b.grams();
     let printed = b.parts.iter().filter(|p| !p.reference && p.grams().is_some()).map(|p| Some(of(p.name)?.printed)).sum::<Option<f64>>().filter(|g| *g > 0.);
-    Heft { grams: printed.unwrap_or(solid), printed: printed.is_some(), solid, metres: b.prints.iter().filter_map(|p| Some(p.estimate.as_ref()?.length)).sum() }
+    Heft { grams: printed.unwrap_or(solid), printed: printed.is_some(), metres: b.prints.iter().filter_map(|p| Some(p.estimate.as_ref()?.length)).sum() }
 }
 
-/// What each part weighs, the heaviest first, those that are alike together: its name, how many,
-/// and the weight of one.
-pub fn weights(b: &Build) -> Vec<(String, usize, f64)> {
-    let mut out: Vec<(String, String, usize, f64)> = vec![];
-    for p in b.parts.iter().filter(|p| !p.reference) {
-        let Some(solid) = p.grams() else { continue };
-        let g = b.prints.iter().find(|x| x.part == p.name).and_then(|x| x.estimate.as_ref()).map_or(solid, |e| e.printed);
-        let stem = ploceus_eval::guide::stem(p.name);
-        match out.iter_mut().find(|x| x.0 == stem && figures(x.3) == figures(g)) {
-            Some(x) => (x.1, x.2) = (runs::pretty(&stem), x.2 + 1),
-            None => out.push((stem, runs::pretty(p.name), 1, g)),
-        }
+/// What one part weighs, as it is made.
+pub fn grams(b: &Build, p: &crate::real::Part) -> Option<f64> {
+    let solid = p.grams()?;
+    Some(b.prints.iter().find(|x| x.part == p.name).and_then(|x| x.estimate.as_ref()).map_or(solid, |e| e.printed))
+}
+
+/// What it all weighs and the room it takes: "59.6 kg, 789 × 1,070 × 548 mm".
+pub fn whole_size(b: &Build) -> String {
+    let made: Vec<_> = b.parts.iter().filter(|p| !p.reference).collect();
+    match (made.is_empty(), heft(b).grams) {
+        (true, _) => String::new(),
+        (_, g) if g > 0. => format!("{}, {}", weight(g), whole(&made)),
+        _ => whole(&made),
     }
-    out.sort_by(|a, b| b.3.total_cmp(&a.3));
-    out.into_iter().map(|(_, name, n, g)| (name, n, g)).collect()
+}
+
+/// A weight, in the unit that suits it.
+pub fn weight(g: f64) -> String {
+    if g >= 1000. { format!("{} kg", figures(g / 1000.)) } else { format!("{} g", figures(g)) }
 }
 
 fn size(b: &Build) -> String {
@@ -1425,7 +1483,7 @@ fn size(b: &Build) -> String {
 // ---------------------------------------------------------------- one check
 
 /// "70.664 g" → (70.664, "g"), with units written one way (`degC` → `°C`).
-fn quantity(s: &str) -> Option<(f64, String)> {
+pub fn quantity(s: &str) -> Option<(f64, String)> {
     let s = s.trim().trim_end_matches('.');
     let end = s.find(|c: char| !(c.is_ascii_digit() || matches!(c, '.' | '-' | ',' | '+'))).unwrap_or(s.len());
     let n = s[..end].replace(',', "").parse().ok()?;
@@ -1441,7 +1499,7 @@ fn quantity(s: &str) -> Option<(f64, String)> {
     (!unit.contains([' ', '/', '-', '+', '(']) || unit == "m³/h").then_some((n, unit))
 }
 
-fn shown((n, unit): &(f64, String)) -> String {
+pub fn shown((n, unit): &(f64, String)) -> String {
     match unit.as_str() {
         "" => figures(*n),
         "°" => format!("{}°", figures(*n)),
@@ -1451,7 +1509,7 @@ fn shown((n, unit): &(f64, String)) -> String {
 }
 
 /// The comparison a check makes: whether it wants less, and the right-hand side.
-fn limit(text: &str) -> Option<(bool, &str)> {
+pub fn limit(text: &str) -> Option<(bool, &str)> {
     let mut depth = 0i32;
     for (i, c) in text.char_indices() {
         match c {
@@ -1560,6 +1618,34 @@ fn verdict(name: &str) -> Option<[&'static str; 2]> {
     })
 }
 
+/// The same as a row: what it is of, and what it says when it passes and when it does not.
+pub fn brief_verdict(name: &str) -> Option<[&'static str; 3]> {
+    Some(match name {
+        "single_solid" => ["Body", "One piece", "Separate pieces"],
+        "fits_bed" => ["Printer bed", "Fits", "Too big"],
+        "printable" => ["Support", "None", "Does not print cleanly"],
+        "makeable" => ["Making it", "Can be made", "Cannot be made"],
+        "plugs_in" => ["Plug", "Fits", "Does not fit"],
+        "assembles" => ["Assembly", "Goes together", "Does not go together"],
+        "assembly_order" => ["Assembly order", "Works", "Does not work"],
+        "installs_over" => ["Putting it on", "Goes on", "Does not go on"],
+        "seated" => ["Seat", "Sits right", "Does not sit right"],
+        "latched" => ["Snap", "Catches", "Does not catch"],
+        "thermal_fit" => ["Hot and cold", "Still fits", "Does not fit"],
+        "keeps_shape" => ["Heat", "Keeps its shape", "Softens"],
+        "survives_drop" => ["Dropped", "Survives", "Breaks"],
+        "stays_upright" => ["Pushed", "Stays upright", "Tips over"],
+        "stays_put" => ["Standing", "Stays put", "Slides or tips"],
+        "lands" => ["Falling", "Lands right", "Gets stuck"],
+        "cycle" => ["Movement", "Moves freely", "Jams or hits"],
+        "sequence" => ["Its steps", "Nothing in the way", "Something in the way"],
+        "one_way" => ["One way only", "Holds", "Does not hold"],
+        "holds_at" => ["Let go", "Stays there", "Does not stay"],
+        "meshes" => ["Gears", "Mesh", "Do not mesh"],
+        _ => return None,
+    })
+}
+
 /// `material.softening - 15 K >= 50 degC`: the temperature and the room above it.
 fn softening(text: &str) -> Option<(String, Option<String>)> {
     if !text.contains(".softening") {
@@ -1578,7 +1664,7 @@ pub fn sentence(c: &Check, r: &Read) -> String {
             return "How it looks is for you to judge".into();
         }
         let name = measure(&c.text).map(runs::pretty).unwrap_or_else(|| c.text.clone());
-        return if unanswered(c) { format!("{name}: {}", lower(&why_not(c))) } else { format!("{name}: not measured yet") };
+        return if unanswered(c) { format!("{name}: {}", lower(&r.why)) } else { format!("{name}: not measured yet") };
     };
     let Some(name) = measure(&c.text) else {
         if let Some((hot, spare)) = softening(&c.text) {
@@ -1683,7 +1769,7 @@ fn factor(x: f64) -> String {
 }
 
 /// The two gears a check is about, by their parts, or by their features on one part.
-fn pair(text: &str) -> Option<[String; 2]> {
+pub fn pair(text: &str) -> Option<[String; 2]> {
     let args = text.trim().strip_prefix("meshes(")?;
     let mut of = args[..args.find(')')?].split(',').map(str::trim);
     let (a, b) = (of.next()?, of.next()?);
@@ -1756,6 +1842,7 @@ pub fn warning(d: &crate::real::Diag) -> String {
     let of = d.message.split('`').nth(1).unwrap_or_default();
     let of = runs::pretty(&of.replace(['.', '_'], " "));
     let says = match d.code.as_str() {
+        "W0740" if d.message.contains("nothing holds it") => "is not held in place",
         "W0540" => "gets stuck on its way",
         "W0541" => "comes loose",
         "W0516" => "may snap off",
@@ -1919,7 +2006,7 @@ mod tests {
         let views = views(&b.checks[looks.checks[0]]);
         assert_eq!(views.iter().map(|v| v.0.as_str()).collect::<Vec<_>>(), ["Front", "Side", "Top"]);
         // Its parts add up to what it weighs.
-        let all: f64 = weights(&b).iter().map(|(_, n, g)| *n as f64 * g).sum();
+        let all: f64 = b.parts.iter().filter(|p| !p.reference).filter_map(|p| grams(&b, p)).sum();
         assert!((all / heft(&b).grams - 1.).abs() < 0.01, "{all}");
     }
 
@@ -1931,7 +2018,7 @@ mod tests {
         let all: usize = b.makings.iter().map(|m| m.found.len()).sum();
         let found = unmade(&b);
         assert!(all > 1 && found.len() * 2 == all, "{all} found, {} said", found.len());
-        assert!(found.iter().all(|u| u.part() == "Cap ×2" && u.times == 2));
+        assert!(found.iter().all(|u| u.parts == 2 && u.times == 2));
     }
 
     #[test]
@@ -1939,13 +2026,7 @@ mod tests {
         let b = built(include_str!("../../../examples/optimize_hook.weave"));
         let hook = &cases(&b)[0];
         assert_eq!((hook.status, hook.safety.unwrap() > hook.need.unwrap()), (Status::Fail, true));
-        assert_ne!(takes(hook).as_deref(), Some("Too weak for 10 N"));
         assert_eq!(summed(&b).get(Group::Strength).unwrap().title, "Bends too far by 0.36 mm");
-        let of = |safety, moved, status| takes(&Case { part: "p".into(), case: "main".into(), name: "Main load".into(), amount: "10 N".into(), status, safety: Some(safety), need: Some(2.), moved: Some(moved), most: Some(1.) });
-        assert_eq!(of(1.5, 0.2, Status::Fail).unwrap(), "Too weak for 10 N");
-        assert_eq!(of(5., 1.4, Status::Fail).unwrap(), "Bends too far under 10 N");
-        assert_eq!(of(5., 0.2, Status::Pass).unwrap(), "Holds 10 N");
-        assert_eq!(of(5., 0.2, Status::Fail), None);
     }
 
     #[test]
@@ -1961,11 +2042,12 @@ mod tests {
     }
 
     #[test]
-    fn a_failure_leads() {
+    fn a_failure_is_the_headline_and_keeps_its_place() {
         let b = built(&BRACKET.replace("param reach = 60", "param reach = 110"));
         let s = summed(&b);
         assert_eq!(s.title, "Too heavy by 10.7 g");
-        assert_eq!((s.groups[0].group, s.groups[0].line.as_str()), (Group::Size, "Weighs 70.7 g, over the 60 g limit"));
+        assert_eq!(s.get(Group::Size).unwrap().line, "Weighs 70.7 g, over the 60 g limit");
+        assert_eq!(s.groups[0].group, Group::Strength);
         assert!(s.sub.starts_with("1 check fails, 2 pass"), "{}", s.sub);
     }
 
@@ -2001,6 +2083,9 @@ loadcase heavy_pull { load 12 N at hook.arm.top toward -z }
         let free = of("");
         assert_eq!((free[0].0.as_str(), free[0].1.as_str(), free[0].4), ("Coat", "3 N", Status::Pass));
         assert_eq!((free[1].0.as_str(), free[1].1.as_str()), ("Heavy pull", "12 N"));
+        // Several are added up where they push the same way.
+        let many = |second: &str| cases(&built(&format!("{HOOK}loadcase both {{\n  load 3 N at hook.arm.top toward -z\n  {second}\n}}\n"))).pop().unwrap().amount;
+        assert_eq!((many("load 12 N at hook.plate.top toward -z"), many("load 12 N at hook.plate.top toward +y")), ("15 N".into(), "2 loads".into()));
         // The same margins, held to what the design writes.
         let strict = of("check safety_factor(hook, case: coat) >= 50\ncheck deflection(hook) <= 100 mm\ncheck deflection(hook, at: hook.arm.top) <= 90 mm\n");
         assert_eq!((strict[0].2, strict[0].3, strict[0].4), (Some(50.), Some(100.), Status::Fail));
@@ -2020,11 +2105,22 @@ loadcase heavy_pull { load 12 N at hook.arm.top toward -z }
     }
 
     #[test]
+    fn a_check_that_could_not_run_says_what_is_missing() {
+        let why = |b: &Build| b.checks.iter().filter(|c| c.pass.is_none()).map(|c| why_not(b, c)).collect::<Vec<_>>();
+        let two = "part peg material PLA { a = box(10, 10, h: 30) at {x: 60, y: 0, z: 0} }\npart nut material PLA { a = box(10, 10, h: 30) at {x: 90, y: 0, z: 0} }\n";
+        let load = "loadcase daily {\n  load 5 N on nut.a.top toward -z\n}\n";
+        let ask = "check safety_factor(peg, case: daily) >= 2\n";
+        assert_eq!(why(&built(&format!("{two}fixed peg.a.bottom\n{load}{ask}"))), ["Nothing pushes on it in the daily load"]);
+        assert_eq!(why(&built(&format!("{two}{}{}", load.replace("nut", "peg"), ask))), ["Nothing holds it in place"]);
+        assert_eq!(why(&built(&format!("{two}check natural_frequency(peg) >= 50 Hz\n"))), ["Nothing holds it in place"]);
+    }
+
+    #[test]
     fn a_check_with_no_data_is_an_error_that_says_why() {
         let b = built(&format!("{}check fatigue(hook, cycles: 10000) >= 1\n", HOOK.replace("part hook material PLA {", "part hook material glass {")));
         let s = summed(&b);
         let a = s.get(Group::Fatigue).unwrap();
-        assert_eq!((a.status, a.short.as_str()), (Status::Error, "No fatigue curve for Glass"));
+        assert_eq!((a.status, a.short.as_str()), (Status::Error, "There is no fatigue data for glass"));
         // With data it says how it does.
         let s = summed(&built(&format!("{HOOK}check fatigue(hook, cycles: 10000) >= 1\n")));
         let a = s.get(Group::Fatigue).unwrap();
@@ -2078,7 +2174,7 @@ loadcase heavy_pull { load 12 N at hook.arm.top toward -z }
         let hottest = map.result.parts.iter().map(|p| p.max_c).fold(f64::MIN, f64::max);
         let (lo, hi) = f.scale(field::Metric::Temperature);
         assert!((hi as f64 - hottest).abs() < 0.01 && lo as f64 >= map.ambient - 0.5, "{lo} to {hi}, {hottest} at most, {} round it", map.ambient);
-        let spots = heated(&f);
+        let spots = heated(&f, None);
         assert!(spots.len() <= 4 && spots[0].share == 1. && spots.windows(2).all(|w| w[0].share >= w[1].share));
         // The chip is inside: the case round it is seen through, what is bought is not.
         assert_eq!((f.parts[0].name, f.parts[0].hides.contains(&"case"), f.parts[0].hides.contains(&"sink")), ("board", true, false));

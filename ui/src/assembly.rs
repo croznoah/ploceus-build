@@ -19,7 +19,7 @@ use crate::data::ModelKind;
 use crate::icons;
 use crate::slider;
 use crate::theme::{alpha, mono, sans};
-use crate::model_view::deck::{self, Mode, Slot};
+use crate::model_view::deck::{Mode, Slot};
 use crate::model_view::menu::pretty;
 use crate::widgets::{self, cr, galley, galley_elide, lerp_color, put, theme};
 
@@ -515,11 +515,17 @@ impl Draw<'_> {
     }
 }
 
+/// Of `damper_rod (moving against damper_body)`: what is run into, and what runs into it where that
+/// is not the joint's own part.
+pub fn who_hits(other: &str) -> (&str, Option<&str>) {
+    other.split_once(" (").map_or((other, None), |(w, m)| (w, m.trim_end_matches(')').rsplit(' ').next()))
+}
+
 /// What to say of the clashes: whom it runs into, and where if it stops.
 fn warnings(j: &Joint) -> Vec<String> {
     let mut out: Vec<(String, Vec<String>)> = vec![];
     for c in &j.clashes {
-        let (who, moving) = c.other.split_once(" (").map_or((c.other.as_str(), None), |(w, m)| (w, m.trim_end_matches(')').rsplit(' ').next()));
+        let (who, moving) = who_hits(&c.other);
         let text = match moving {
             Some(m) => format!("{} hits {}", pretty(m), pretty(who)),
             None => format!("Hits {}", pretty(who)),
@@ -577,7 +583,7 @@ pub fn show(app: &mut App, ui: &mut Ui, slot: &Slot) -> Option<&'static str> {
 
     let moved = joints.iter().any(|j| st.value(j) != j.rest || st.playing.get(j.name) == Some(&true));
     let unfold = slot.open;
-    let body_h = st.full.min((slot.room - deck::HEAD).max(60.0));
+    let body_h = st.full.min(slot.most());
     let card = slot.card(body_h);
     let w = card.width();
     let face = deck.face(ui, &t, Mode::Motion, slot, card);

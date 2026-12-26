@@ -52,6 +52,14 @@ impl Cell {
         self.ink = Some(ink);
         self
     }
+    #[cfg(test)]
+    pub fn value(&self) -> &str {
+        &self.value
+    }
+    #[cfg(test)]
+    pub fn under(&self) -> &str {
+        &self.sub
+    }
     /// What it is, when pointed at.
     pub fn tip(mut self, tip: impl Into<String>) -> Self {
         self.tip = tip.into();

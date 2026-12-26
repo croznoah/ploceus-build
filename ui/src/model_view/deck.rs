@@ -31,6 +31,9 @@ pub(crate) const TOOLS: f32 = PILL;
 pub(crate) const GAP: f32 = 10.0;
 /// How long the card takes to become another.
 const TURN: f32 = 0.34;
+/// How much of the view's height what is in the card may take, on every mode and page: the rest
+/// scrolls.
+const TALL: f32 = 0.68;
 
 /// Too narrow for the card beside the model: it lies over it.
 pub(crate) fn narrow(ws: Rect) -> bool {
@@ -84,6 +87,11 @@ impl Slot {
     /// The card with a body `body` high.
     pub fn card(&self, body: f32) -> Rect {
         Rect::from_min_size(self.at, vec2(self.pill + (self.width - self.pill) * self.open, self.head() + body * self.open))
+    }
+
+    /// The most the card's body may be high.
+    pub fn most(&self) -> f32 {
+        (self.room * TALL).min(self.room - HEAD).max(60.0)
     }
 
     pub fn head(&self) -> f32 {

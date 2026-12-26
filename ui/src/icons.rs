@@ -183,6 +183,11 @@ pub const SCREW: &str = r##"<g transform="translate(-1.94 1.94) rotate(45 12 12)
 pub const SCREENSHOT: &str = r##"<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M18 15v6"/><path d="M15 18h6"/>"##;
 
 /// Lucide `redo-2`: the mirror of `UNDO2`.
+pub const ARROW_DOWN_LEFT: &str = r##"<path d="M17 7 7 17"/><path d="M17 17H7V7"/>"##;
+pub const ARROW_DOWN_RIGHT: &str = r##"<path d="m7 7 10 10"/><path d="M17 7v10H7"/>"##;
+/// Lucide `move`: every way at once.
+pub const ARROWS_OUT: &str = r##"<path d="M12 2v20"/><path d="m15 19-3 3-3-3"/><path d="m19 9 3 3-3 3"/><path d="M2 12h20"/><path d="m5 9-3 3 3 3"/><path d="m9 5 3-3 3 3"/>"##;
+pub const ARROW_UP_LEFT: &str = r##"<path d="M7 17V7h10"/><path d="M17 17 7 7"/>"##;
 pub const REDO2: &str = r##"<path d="m15 14 5-5-5-5"/><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5 5.5 5.5 0 0 0 9.5 20H13"/>"##;
 
 /// Lucide `panel-right`: the mirror of `PANEL_LEFT`.
@@ -197,7 +202,8 @@ pub const POINTER: &str = r##"<path d="M4.037 4.688a.495.495 0 0 1 .651-.651l16 
 pub const CROSSHAIR: &str = r##"<circle cx="12" cy="12" r="8"/><path d="M22 12h-6"/><path d="M8 12H2"/><path d="M12 8V2"/><path d="M12 22v-6"/>"##;
 pub const THERMOMETER: &str = r##"<path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z"/>"##;
 pub const DROPLET: &str = r##"<path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/>"##;
-pub const CODE: &str = r##"<path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/>"##;
+/// The lines inside a print.
+pub const INFILL: &str = r##"<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 14 14 3"/><path d="M10 21 21 10"/><path d="m3 10 11 11"/><path d="m10 3 11 11"/>"##;
 pub const STRENGTH: &str = r##"<path d="M8 12h8"/><path d="M8 6v12"/><path d="M16 6v12"/><path d="M4 9v6"/><path d="M20 9v6"/>"##;
 pub const CLEARANCE: &str = r##"<path d="M3 5v14"/><path d="M21 5v14"/><path d="M7 12h10"/><path d="m10 9-3 3 3 3"/><path d="m14 9 3 3-3 3"/>"##;
 pub const VIBRATION: &str = r##"<path d="m2 8 2 2-2 2 2 2-2 2"/><path d="m22 8-2 2 2 2-2 2 2 2"/><rect width="8" height="14" x="8" y="5" rx="1"/>"##;

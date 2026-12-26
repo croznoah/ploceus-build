@@ -128,6 +128,11 @@ impl EditorState {
     pub fn models_mut(&mut self) -> impl Iterator<Item = (Option<u32>, &mut model_view::ModelState)> {
         std::iter::once((self.for_design, &mut self.model)).chain(self.stash.iter_mut().map(|(id, v)| (Some(*id), &mut v.model)))
     }
+
+    /// Every design's Checks.
+    pub fn checks_mut(&mut self) -> impl Iterator<Item = &mut simulation::SimulationState> {
+        std::iter::once(&mut self.simulation).chain(self.stash.values_mut().map(|v| &mut v.simulation))
+    }
 }
 
 impl Default for EditorState {

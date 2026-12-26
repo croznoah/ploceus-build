@@ -1360,7 +1360,7 @@ fn toolbar(ui: &mut Ui, o: &Over, st: &mut ModelState) {
     let lead = (widgets::segmented_width(ui, &LAYOUTS, true) + 3.0) * sk;
     let cut = st.section.is_some();
     let tools = [
-        Tool { icon: icons::GRID3_X3, on: checks && st.mesh && st.legend <= 0.0, tip: if st.mesh { "Hide mesh" } else { "Show mesh" }, k: show("mesh", checks) },
+        Tool { icon: icons::GRID3_X3, on: checks && st.mesh, tip: if st.mesh { "Hide mesh" } else { "Show mesh" }, k: show("mesh", checks) },
         Tool { icon: icons::SCISSORS, on: cut, tip: if cut { "Remove section" } else { "Section view" }, k: 1.0 },
         Tool { icon: icons::FIT, on: false, tip: "Fit in view", k: 1.0 },
     ];

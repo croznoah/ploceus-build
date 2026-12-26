@@ -13,12 +13,11 @@ use egui::{Align2, Color32, CursorIcon, Id, Pos2, Rect, Response, Sense, Stroke,
 
 use ploceus_eval::material::Made;
 
-use super::deck::{self, BACK, Deck, HEAD, Mode, Slot};
+use super::deck::{self, BACK, Deck, Mode, Slot};
 use super::measure::{Measurement, badge};
 use super::reveal::Target;
 use super::{ORANGE, PartRow, UNITS, length_text};
 use crate::american::american;
-use crate::assemble::plan::Way;
 use crate::cells::{self, Cell};
 use crate::data::{ModelKind, Project};
 use crate::icons;
@@ -218,11 +217,6 @@ fn figure(x: f64) -> String {
     if x < 10.0 { format!("{x:.1}") } else { format!("{x:.0}") }
 }
 
-fn upper(s: &str) -> String {
-    let mut c = s.chars();
-    c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect())
-}
-
 /// How a part is made, as a label.
 pub(crate) fn made_title(m: Made) -> &'static str {
     match m {
@@ -233,6 +227,34 @@ pub(crate) fn made_title(m: Made) -> &'static str {
         Made::Moulded => "Molded",
         Made::Cast => "Cast",
     }
+}
+
+/// What a part is made of: its material with how it lies on the bed or is made, and of a printed
+/// one how full it is. (The same on its page here and under what a check assumes.)
+pub(crate) fn made_of(b: &Build, part: &Part, t: &Theme) -> Vec<Cell> {
+    let Some(of) = part.of else { return vec![Cell::new("Not set").icon(icons::LAYERS).sub("Material").ink(t.warn)] };
+    // "Aluminum 6061-T6". (The temper, "(cold drawn)", on hover.)
+    let whole = if of.row.name.contains('_') { pretty(of.row.name) } else { american(of.row.name).into_owned() };
+    let name = whole.split(" (").next().unwrap_or(&whole);
+    let print = b.prints.iter().find(|p| p.part == part.name);
+    let making = b.makings.iter().find(|m| m.part == part.name);
+    let made = made_title(part.made.unwrap_or(of.made));
+    let takes = match making {
+        Some(m) if m.made == Made::Machined && !m.setups.is_empty() => format!("{} setup{}", m.setups.len(), if m.setups.len() == 1 { "" } else { "s" }),
+        Some(m) => american(m.takes.split(',').next().unwrap_or_default()).into_owned(),
+        None => String::new(),
+    };
+    let how = if takes.is_empty() { made.to_string() } else { format!("{made}, {takes}") };
+    let lies = print.map(|p| pretty(crate::simulation::lies(p)));
+    let mut out = vec![Cell::new(name).icon(icons::LAYERS).sub(lies.unwrap_or(made.into())).tip(format!("Material: {whole}\n{how}"))];
+    // (Not of one with a lattice of its own.)
+    let lattice = b.model.as_ref().is_some_and(|m| m.parts.iter().any(|p| p.name == part.name && ploceus_eval::infill::has_core(p)));
+    if print.is_some() && !lattice {
+        let c = Cell::new(format!("{}", (b.machine.infill * 1000.0).round() / 10.0)).unit("%").icon(icons::INFILL);
+        let given = b.machine.given.contains(&"infill");
+        out.push(if given { c.sub("Infill") } else { c.sub("Infill, assumed").tip("The design doesn't say its infill, so it is taken as solid") });
+    }
+    out
 }
 
 /// "nuts_front" → "Nuts front".
@@ -314,8 +336,7 @@ pub(super) fn show(ui: &mut Ui, v: &Shown, slot: &Slot, deck: &mut Deck, menu: &
     if slide >= 1.0 {
         menu.from = None;
     }
-    // A part's page may take the view's whole height; the list keeps to two thirds of it.
-    let most = if depth == 0 { slot.room * 0.68 } else { slot.room - HEAD };
+    let most = slot.most();
     // (The measurement's part of it as it is now, for the card to grow with it, not after it.)
     if depth == 1 {
         let page = Page { v, id: id.with(("page", depth)), live: true, place: &place, fold: slot, target: None, asks: vec![] };
@@ -790,31 +811,16 @@ impl Page<'_> {
         widgets::hline(ui.painter(), r.left() + 1.0, r.right() - 1.0, r.bottom() - 0.5, t.line);
     }
 
-    /// What the part is made of and how, side by side under `at`. Returns their height (none for a part that is only there for reference).
+    /// What the part is made of, as Checks has it, and its weight, under `at`. Returns their height (none for a part that is only there for reference).
     fn specs(&mut self, ui: &mut Ui, at: Pos2, width: f32) -> f32 {
         let t = self.v.t;
         let Some((b, part)) = self.place.part.and_then(|p| self.v.build.and_then(|b| Some((b, b.part(p)?)))).filter(|(_, p)| p.ours) else { return 0.0 };
-        let row = part.of.map(|of| of.row);
-        // "Aluminum 6061-T6", and what that is under it. (The temper, "(cold drawn)", on hover.)
-        let whole = row.map(|m| if m.name.contains('_') { pretty(m.name) } else { american(m.name).into_owned() });
-        let name = whole.as_deref().map(|n| n.split(" (").next().unwrap_or(n));
+        let mut cells = made_of(b, part, t);
         let print = b.prints.iter().find(|p| p.part == part.name);
-        let grams = print.and_then(|p| p.estimate.as_ref().map(|e| e.printed)).or(part.grams());
-        let weight = grams.map(|g| if g < 1000.0 { format!("{} g", figure(g)) } else { format!("{} kg", figure(g / 1000.0)) });
-        let made = part.made.or(part.of.map(|of| of.made));
-        let how = match (b.makings.iter().find(|m| m.part == part.name), print) {
-            (Some(m), _) if m.made == Made::Machined && !m.setups.is_empty() => format!("{} setup{}", m.setups.len(), if m.setups.len() == 1 { "" } else { "s" }),
-            (Some(m), _) => upper(&american(m.takes.split(',').next().unwrap_or_default())),
-            (None, Some(_)) if made.is_none() => String::new(),
-            (None, Some(_)) if b.machine.infill > 0.999 => "Solid".into(),
-            (None, Some(_)) => format!("{:.0}% infill", b.machine.infill * 100.0),
-            _ => String::new(),
-        };
-        let missing = |c: Cell, set: bool| if set { c } else { c.ink(ORANGE) };
-        let cells = [
-            missing(Cell::new(name.unwrap_or("Not set")).icon(icons::LAYERS).sub(weight.unwrap_or_default()).tip(whole.as_ref().map_or("Material".into(), |n| format!("Material: {n}"))), name.is_some()),
-            missing(Cell::new(made.map_or("Not set", made_title)).icon(made.map_or(icons::WRENCH, |m| Way::of(m).icon())).sub(how).tip("How it is made"), made.is_some()),
-        ];
+        if let Some(g) = print.and_then(|p| p.estimate.as_ref().map(|e| e.printed)).or(part.grams()) {
+            let (n, unit) = if g < 1000.0 { (g, "g") } else { (g / 1000.0, "kg") };
+            cells.push(Cell::new(figure(n)).unit(unit).icon(icons::WEIGHT).sub("Weight"));
+        }
         let w = width - 32.0;
         let laid = cells::lay(ui, w, &cells);
         cells::paint(ui, at + vec2(16.0, 2.0), w, &cells, &laid, t);
@@ -1164,5 +1170,18 @@ mod tests {
         }
         let holes = super::super::faces_of(part, "holes");
         assert_eq!(face_labels(part, &holes), ["Bore 1", "Bore 2"]);
+    }
+
+    #[test]
+    fn a_part_says_what_it_is_made_of_and_how_full_it_is() {
+        let of = |printer: &str, material: &str| {
+            let src = format!("printer {{ nozzle: 0.4 mm{printer} }}\npart block{material} {{\n  b = box(20, 20, h: 40)\n}}\n");
+            let b = crate::real::build(&src, std::path::Path::new("design.weave"));
+            made_of(&b, b.part("block").unwrap(), &Theme::light()).iter().map(|c| format!("{} | {}", c.value(), c.under())).collect::<Vec<_>>()
+        };
+        assert_eq!(of(", infill: 20, walls: 3", " material PETG"), ["PETG | As modeled", "20 | Infill"]);
+        assert_eq!(of("", " material PETG"), ["PETG | As modeled", "100 | Infill, assumed"]);
+        assert_eq!(of(", infill: 100", " material PETG"), ["PETG | As modeled", "100 | Infill"]);
+        assert_eq!(of("", " material al6061"), ["Aluminum 6061-T6 | Machined"]);
     }
 }
