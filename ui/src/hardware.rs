@@ -268,7 +268,7 @@ pub fn rows(b: &crate::real::Build) -> Vec<Row> {
             let n = nth.entry(&l.words).or_default();
             *n += 1;
             let name = l.title.as_deref().map_or_else(|| crate::model_view::pretty(&l.words), |t| american(t).into_owned());
-            let own = l.title.as_ref().is_none_or(|t| *t == l.words);
+            let own = l.title.is_none() || l.named;
             let (short, spec) = if own { own_name(&name) } else { name_and_size(&name) };
             let drawn: Vec<&'static str> = l.drawn.iter().map(|p| crate::real::intern(p)).collect();
             let one = drawn[..if l.each { drawn.len().min(1) } else { drawn.len() }].to_vec();
@@ -365,7 +365,7 @@ pub fn bought(b: &crate::real::Build) -> Vec<Row> {
     out
 }
 
-/// A name the design gives a thing (or the catalogue's title of one it draws) in two, its words kept in their order: "V-slot 2040, cut to
+/// A name the design gives a thing in two, its words kept in their order: "V-slot 2040, cut to
 /// 500 mm" is a "V-slot 2040", "cut to 500 mm", and "Bearing spacer 8 x 10 x 7 mm" a "Bearing
 /// spacer".
 fn own_name(name: &str) -> (String, String) {

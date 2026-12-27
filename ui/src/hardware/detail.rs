@@ -117,8 +117,8 @@ pub fn sizes(row: &Row, unit: usize) -> Vec<Cell> {
 /// What else the design says of it: its voltage, what it carries.
 pub fn specs(row: &Row) -> Vec<Cell> {
     let one = |(name, v): &(String, String)| {
-        // ("12 V": the figure, and its unit smaller.)
-        let (number, unit) = v.split_once(' ').filter(|(n, u)| n.parse::<f64>().is_ok() && u.len() < 8).unwrap_or((v, ""));
+        // ("12 V": the figure, and its unit smaller. "12 to 24 V" is as it is.)
+        let (number, unit) = v.split_once(' ').filter(|(n, u)| n.parse::<f64>().is_ok() && u.len() < 8 && !u.contains(' ')).unwrap_or((v, ""));
         let text = pretty(name);
         Cell::new(number).unit(unit).icon(spec_icon(&text)).tip(if text.len() > 16 { text.as_str() } else { "" }).sub(text)
     };

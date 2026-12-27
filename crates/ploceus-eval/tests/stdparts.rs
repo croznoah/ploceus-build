@@ -337,7 +337,7 @@ fn case(board: &str, l: f64, w: f64, above: f64, post_d: f64, gap: f64, openings
         "param floor_t = 2".into(),
         "param post_h = 4".into(),
         "let lift = floor_t + post_h".into(),
-        "part brd reference {".into(),
+        "part brd bought {".into(),
         format!("  board = std.{board} at {{x: 0, y: 0, z: lift}}"),
         "}".into(),
         "part case material PETG {".into(),

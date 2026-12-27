@@ -52,6 +52,8 @@ pub struct Line {
     pub each: bool,
     /// Its name in the catalogue with its size; none when the catalogue does not have it.
     pub title: Option<String>,
+    /// That title is what the design calls it, not the catalogue's.
+    pub named: bool,
     /// The words did not say which kind, so this is the usual one.
     pub assumed: bool,
     pub kind: String,
@@ -1426,6 +1428,7 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
             // (Named by the design: that is what to order, not the catalogue's part it is drawn as.)
             if named {
                 l.title = Some(words.clone());
+                l.named = true;
             }
             bought_line(&mut bom, l.title.as_deref().unwrap_or(&words));
             model.hardware.push(l);
@@ -1652,6 +1655,7 @@ pub(crate) fn line(th: &Thing, span: Span, count: u32, what: &str, note: &Option
         drawn: Vec::new(),
         each: false,
         title: it.map(Bought::label),
+        named: false,
         assumed: it.is_some_and(|i| i.assumed),
         kind: it.map(|i| i.entry.kind.clone()).unwrap_or_default(),
         dims: it.map(Bought::dims).unwrap_or_default(),
