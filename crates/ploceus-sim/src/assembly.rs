@@ -823,11 +823,14 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Assembly
 
     // Where they meet.
     let mut points: Vec<Point> = Vec::new();
+    // Of each joint: 1, or -1 where its second part is the one held against its first.
+    let mut ways: Vec<f64> = Vec::new();
     for (j, joint) in joints.iter().enumerate() {
         let (a, b) = joint.parts;
         // (The finer of the two is held against the other.)
         let mean = |m: &Model| m.mesh.boundary.iter().map(|f| fea::face_area_normal(f, &m.mesh.nodes).0).sum::<f64>() / m.mesh.boundary.len() as f64;
         let (a, b) = if mean(models[a]) <= mean(models[b]) { (a, b) } else { (b, a) };
+        ways.push(if a == joint.parts.0 { 1.0 } else { -1.0 });
         let k = FIRM * stiff[a].min(stiff[b]);
         let mut found = across(j, models[a], models[b], (from[a], from[b]), k, if joint.glued { opts.reach.min(GLUED) } else { opts.reach }, deadline).map_err(|_| out_of_time("finding where the parts meet"))?;
         if !joint.glued {
@@ -1209,7 +1212,7 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Assembly
                     push[k] += press * p.n[k] * p.area;
                     sideways[k] += side[k] * p.area;
                 });
-                r.spots.push(Spot { at: p.at, gap, press, area: p.area, push: std::array::from_fn(|k| (press * p.n[k] + side[k]) * p.area) });
+                r.spots.push(Spot { at: p.at, gap, press, area: p.area, push: std::array::from_fn(|k| ways[j] * (press * p.n[k] + side[k]) * p.area) });
             }
             r.shear = norm(sideways);
             // (How hard, as a patch of the joint carries it: at one point it hangs on how the two meshes meet.)

@@ -229,3 +229,19 @@ fn a_part_put_aside_holds_nothing_up() {
     assert!(one.refinements <= all.refinements && one.settled, "{} {}", one.refinements, all.refinements);
     assert!(one.change.unwrap() <= all.change.unwrap().max(0.05));
 }
+
+/// What the second part pushes the first with is that, whichever of the two has the finer mesh. Told
+/// the other way round on every other mesh, what goes through a weld never settled.
+#[test]
+fn a_joint_says_which_way_it_is_pushed_on_any_mesh() {
+    for (fine, coarse) in [(3.0, 4.0), (4.0, 3.0)] {
+        let mut a = body([0.0; 3], [10.0, 10.0, 10.0], 0.0, fine);
+        let mut b = body([0.0, 0.0, 10.0], [10.0, 10.0, 20.0], 0.0, coarse);
+        a.supports.push(Support::fixed("floor", at(&a, |q| q[2] == 0.0)));
+        b.loads.push(Load::force("top", at(&b, |q| q[2] == 20.0), [40.0, 0.0, -230.0]));
+        let r = solve(&[a, b], &[Joint { glued: true, ..touching(0.0) }], &[], &AssemblyOptions { forces: true, ..opts() }).unwrap();
+        let push = r.joints[0].spots.iter().fold([0.0; 3], |p, s| std::array::from_fn(|k| p[k] + s.push[k]));
+        assert!((push[0] - 40.0).abs() < 0.5 && (push[2] + 230.0).abs() < 0.5, "{fine} {coarse}: {push:?}");
+        assert!(r.settled && r.refinements < 4, "{fine} {coarse}: {:?} after {}", r.change, r.refinements);
+    }
+}

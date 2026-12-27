@@ -90,9 +90,9 @@ Open `examples/loaded_bracket.weave` from the repository root and switch the Mod
 (Strength, Fatigue, Printability, Fit & clearance, Size & weight, Heat, Heat stress,
 Parts together, Flexing, Vibration, Material to spare, Stability, Water, Motion, and
 Other when the design has such checks), what needs
-attention first. Each is **Failed**, **Error** (a check that has no answer, and
-why), **Warning**, **Passed**, **Measured** (known, with nothing to hold it to)
-or **Not tested**. `simulation/answers.rs` sorts every check and warning into its
+attention first. Each is **Failed**, **Warning**, **Passed**, **Measured** (known, with
+nothing to hold it to) or **Not tested** (nothing asks for it, or the check could not run,
+and why). `simulation/answers.rs` sorts every check and warning into its
 row and words the answers. Its test fails when a check in `ploceus_eval::codes`
 has no row.
 
@@ -102,12 +102,11 @@ largest displacement beside what the design's checks ask for, and the places mos
 stressed, named after the feature they are on. The model is coloured by a 3D solve
 run on a worker, with the load, what holds it, and the place picked marked over it
 (`simulation/viewport.rs`). The scale under it switches between stress and
-displacement, goes to the peak, and plays the bending. Under **Assumptions** the
-load, the face it pushes on and the face that holds the part are edited in place:
-click one, then type or click a face on the model. The safety factor comes from the
-build (`Model::strength`), which can use a formula; **Simulation details** has the
-3D solve's own figures, why the two differ, **Run finer solve** and **Compare
-runs**. **Export** writes a Markdown report in the design's `exports` folder.
+displacement, goes to the peak, and plays the bending. Under **Assumptions** are the
+load, the face it pushes on and the face that holds the part, to read and to hide in the
+view. The safety factor comes from the
+build (`Model::strength`), which can use a formula; **Simulation details** has how
+the 3D solve was made and what it noted. **Export** writes a Markdown report in the design's `exports` folder.
 **Printability** turns the model to show what needs support.
 
 **Fatigue** and **Heat** colour the model too (`simulation/field.rs`). Fatigue takes the
@@ -357,13 +356,12 @@ Other hooks:
   (and the window size), and `PLOCEUS_EXIT_MS=<ms>` closes the window.
 - Extra `PLOCEUS_ACT` actions: `maximize` (the window), `blank` (a design with no file yet), `wrote:design.weave` (as if the agent wrote it one), `wait:ms` (what follows comes that much later).
 - `tab:simulation` then `check:<page>` opens a page of Checks (`strength`, `print`), `check:case:<name>` a load case, and
-  `cases`, `assume`, `details`, `untested`, `checks`, `weights`, `fold`, `metric`, `moved` or `add` what is on it (`check:assume`), `open:2` what is behind the third check.
-  `run` runs all its simulated checks.
+  `assume`, `details`, `checks`, `all`, `fold`, `metric`, `moved` or `add` what is on it (`check:assume`), `part:arm` or `first` the page of a part (`check:part:arm`), `go:2` clicks the locator of the third place listed, `mark:2` its row, `hide:1` hides the second load or support under Assumptions, `open:2` what is behind the third check.
   For a study: `warming`, `cooling`, `left`, `spot:2` (the third place), `at:0.6` (so far through), `of:1` (the second check).
   `chat:strength` puts a chat about what the design holds beside it, with its own solved numbers; `chat:again` the one
   after it was made to hold.
 - `PLOCEUS_AGENTS=none` (or `all`) has no agent signed in (or Codex too) in a scene.
-- `PLOCEUS_SHOT_MS=17000,17100` takes a picture at each of those milliseconds after launch, as `out-0.png`, `out-1.png`: motion seen in one run. With `PLOCEUS_SHOT_BUSY=1` it does not wait for a build to finish: how building looks.
+- `PLOCEUS_SHOT_MS=17000,17100` takes a picture at each of those milliseconds after launch, as `out-0.png`, `out-1.png`: motion seen in one run. With `PLOCEUS_SHOT_BUSY=1` it does not wait for a build to finish: how building looks. `PLOCEUS_SHOT_AFTER=5` waits that many seconds after it: what Checks works out from it.
 - `PLOCEUS_WINDOW=1036x660` takes the screenshot in a window of that size.
 - `assembly:setup` or a group (`assembly:printed`, `cut`, `bent`, `machined`, `moulded`, `cast`, `hardware`) opens that page of Assembly;
   `assembly:bed=2` a bed, `:glide=0.4` stopped that far on its way open, `:top` from above, `:color=1` all in one colour, `:part=3` a part's window (then `:sheet=2` its drawing opened up, that near, `:page=2`, `:drawing` in a narrow window, `:turn=60`, `:formats` the Export menu), `:export` what an export writes, `:write` writes it,

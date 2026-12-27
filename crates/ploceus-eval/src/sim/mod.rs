@@ -402,6 +402,7 @@ impl<'a> Sim<'a> {
         let Some(b) = self.root(ev, i, case).filter(|b| b.stress > a.stress) else { return a };
         a.stress = b.stress;
         a.stress_at = b.at;
+        a.stress_dir = b.dir;
         let sf = b.yield_ / b.stress;
         if sf < a.safety {
             a.safety = sf;

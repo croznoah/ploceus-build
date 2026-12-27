@@ -76,7 +76,7 @@ pub fn name(design: Option<&(String, Option<String>)>, path: &Path) -> String {
 
 fn run(format: &str, src: &str, path: &Path) -> Result<String, String> {
     let dir = path.parent().unwrap_or(Path::new("."));
-    let model = ploceus_eval::evaluate_in(src, Some(dir));
+    let model = crate::real::parts_of(src, Some(dir));
     let errors = model.errors();
     if errors > 0 {
         return Err(format!("Not exported: the build has {errors} error{}, so what failed would be missing. Fix it first.", if errors == 1 { "" } else { "s" }));

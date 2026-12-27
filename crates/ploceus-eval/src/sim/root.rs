@@ -25,7 +25,8 @@ pub(crate) struct Bound {
     pub size: String,
     /// Yield along the part's length there (MPa).
     pub yield_: f64,
-    /// Which way it is pulled there, in what it is made of.
+    /// Which way it is pulled there, and what way that is in what it is made of.
+    pub dir: Vec3,
     pub way: &'static str,
 }
 
@@ -172,6 +173,7 @@ fn along(mesh: &Mesh, mat: &SimMat, sups: &[&[Vec3; 3]], pf: &[super::beam::PF],
                     format!("{} x {} mm, {} mm²", g(w), g(sl.depth_along((r.dcos(), r.dsin()))), g(sl.full))
                 },
                 yield_: mat.yield_along(e),
+                dir: e,
                 way: mat.way(e),
             });
         }

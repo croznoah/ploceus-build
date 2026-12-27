@@ -148,6 +148,8 @@ struct Shot {
     path: String,
     /// How many of the pictures were asked for.
     requested: usize,
+    /// When a build was last running.
+    built: f64,
     done: std::sync::Arc<std::sync::atomic::AtomicUsize>,
 }
 
@@ -203,7 +205,7 @@ impl App {
         crate::browser_setup::start(ctx);
         crate::browser_engine::engine().set_context(ctx);
         let mut app = Self {
-            shot: std::env::var("PLOCEUS_SHOT").ok().map(|path| Shot { path, requested: 0, done: Default::default() }),
+            shot: std::env::var("PLOCEUS_SHOT").ok().map(|path| Shot { path, requested: 0, built: 0.0, done: Default::default() }),
             acts: std::env::var("PLOCEUS_ACT").map(|a| a.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()).unwrap_or_default(),
             started: ctx.input(|i| i.time),
             input: parse_input(),
@@ -668,6 +670,11 @@ impl App {
         if let Some(rs) = &rs {
             for (_, m) in self.editor.models_mut() {
                 m.forget(kind, rs);
+            }
+            // (A design built again keeps its pictures until the new ones are made.)
+            let open: Vec<u32> = self.projects.iter().filter(|p| p.model != kind).map(|p| p.id).collect();
+            for c in self.editor.checks_mut() {
+                c.forget(kind, &open, rs);
             }
         }
     }
@@ -1528,14 +1535,19 @@ impl eframe::App for App {
             // `PLOCEUS_SHOT_DELAY=s` waits longer (a page loading in the Browser tab),
             // `PLOCEUS_SHOT_MS` holds the shot (for scripted input; with several times,
             // `out-0.png`, `out-1.png`, … are taken at each in one run), and it waits for
-            // any `.weave` build still running (not with `PLOCEUS_SHOT_BUSY`: how that looks).
+            // any `.weave` build still running (not with `PLOCEUS_SHOT_BUSY`: how that looks),
+            // and `PLOCEUS_SHOT_AFTER=s` after it for what is worked out from what it built.
             let wait = std::env::var("PLOCEUS_SHOT_DELAY").ok().and_then(|v| v.parse().ok()).unwrap_or(1.4);
             let holds: Vec<f64> = std::env::var("PLOCEUS_SHOT_MS").ok().map(|v| v.split(',').filter_map(|x| x.trim().parse::<f64>().ok()).map(|ms| ms / 1000.0).collect()).unwrap_or_default();
             let hold = holds.get(shot.requested).copied().unwrap_or(0.0);
             let elapsed = ctx.input(|i| i.time) - self.started;
             let settled = (elapsed > wait || (widgets::freeze().is_some() && wait <= 1.4)) && elapsed >= hold;
             let building = std::env::var_os("PLOCEUS_SHOT_BUSY").is_none() && self.docs.values().any(|d| d.building().is_some() || d.latest.is_none());
-            if self.frame > 40 && settled && !building && self.vt_pending.is_none() && shot.requested < holds.len().max(1) {
+            let after = std::env::var("PLOCEUS_SHOT_AFTER").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
+            if building {
+                shot.built = elapsed;
+            }
+            if self.frame > 40 && settled && !building && elapsed >= shot.built + after && self.vt_pending.is_none() && shot.requested < holds.len().max(1) {
                 let path = if holds.len() > 1 { shot.path.replace(".png", &format!("-{}.png", shot.requested)) } else { shot.path.clone() };
                 shot.requested += 1;
                 let done = shot.done.clone();

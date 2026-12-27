@@ -31,9 +31,6 @@ impl Run {
     pub fn holds_for(&self, revision: &str) -> bool {
         self.revision == revision && self.engine == ENGINE
     }
-    pub fn title(&self) -> String {
-        format!("{} · FEA", pretty(&self.case))
-    }
     fn path(&self, dir: &Path) -> PathBuf {
         dir.join(format!("{}.run", self.id))
     }

@@ -42,6 +42,7 @@ mod lucide;
 mod model_view;
 mod models;
 mod momentum;
+mod moving;
 mod prefs;
 mod pages;
 mod providers;

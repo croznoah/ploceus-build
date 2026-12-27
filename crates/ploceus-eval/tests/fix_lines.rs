@@ -5,7 +5,7 @@
 //! are and broken on purpose (a fillet too large, a face name misspelt).
 
 use ploceus_eval::fixes::{self, BUILDS};
-use ploceus_eval::{Model, evaluate_in};
+use ploceus_eval::{Model, asked, evaluate_in};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -46,7 +46,8 @@ fn check_fixes(name: &str, src: &str, dir: Option<&Path>, m: &Model) -> usize {
             let applied = fixes::apply_offered(m, d, src, &code).unwrap_or_else(|| panic!("{name}: {}: cannot apply its fix `{code}`", d.code));
             let (_, pd) = ploceus_lang::parser::parse(&applied);
             assert!(pd.is_empty(), "{name}: {}: `{code}` does not parse: {:?}", d.code, pd.first().map(|x| &x.message));
-            let trial = evaluate_in(&applied, dir);
+            // (As the kernel tries it: that it builds, not what its simulated checks come to.)
+            let trial = asked::with(asked::Run::known(), || evaluate_in(&applied, dir));
             assert_eq!(fixes::outcome(m, d, &trial), fixes::Outcome::Builds, "{name}: {} `{code}` was offered as building but does not:\n{}", d.code, trial.diags.iter().map(|x| format!("{} {}", x.code, x.message)).collect::<Vec<_>>().join("\n"));
             ok += 1;
         }

@@ -3896,6 +3896,7 @@ dependencies = [
  "ploceus-kernel",
  "ploceus-lang",
  "ploceus-render",
+ "ploceus-sim",
  "resvg",
  "serde",
  "serde_json",

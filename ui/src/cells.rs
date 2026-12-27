@@ -35,6 +35,7 @@ impl Cell {
         self
     }
     /// What it is, over the value.
+    #[cfg(test)]
     pub fn label(mut self, label: impl Into<String>) -> Self {
         self.label = label.into();
         self
@@ -51,6 +52,14 @@ impl Cell {
     pub fn ink(mut self, ink: Color32) -> Self {
         self.ink = Some(ink);
         self
+    }
+    #[cfg(test)]
+    pub fn value(&self) -> &str {
+        &self.value
+    }
+    #[cfg(test)]
+    pub fn under(&self) -> &str {
+        &self.sub
     }
     /// What it is, when pointed at.
     pub fn tip(mut self, tip: impl Into<String>) -> Self {

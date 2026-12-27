@@ -508,11 +508,11 @@ impl Asked<'_, '_> {
             let more = |value, dim, detail| Found { value, dim, detail, case: String::new(), ask: Ask::Bends, off: None };
             let or_all = |x: f64| if gave { f64::INFINITY } else { x };
             Ok(match self.name {
-                "flex" => more(or_all(r.max_displacement.value), Dim::LENGTH, format!(" at {}{pushed}; stretched {}% at most, {takes}{gives}{}{tier}", at(r.max_displacement.at), g(100.0 * strain), self.fix(or_all(r.max_displacement.value), |_| "make it thicker where it bends (it bends as 1/thickness³) or shorter".into()))),
+                "flex" => more(or_all(r.max_displacement.value), Dim::LENGTH, format!(" at {}{pushed}; stretched {}% at most, {takes}{gives}{}{tier}", at(r.max_displacement.at), g(100.0 * strain), self.fix(or_all(r.max_displacement.value), |l| format!("make it {} where it bends (it bends as 1/thickness³) or {}", if self.less || l < r.max_displacement.value { "thicker" } else { "thinner" }, if self.less || l < r.max_displacement.value { "shorter" } else { "longer" })))),
                 "flex_strain" => more(or_all(strain), Dim::NONE, format!(" ({}% at {}; {takes}){pushed}{gives}{}{tier}", g(100.0 * strain), pt(b.stretched.1), self.fix(or_all(strain), |_| "make the bending arm longer or thinner, or round its root".into()))),
                 // (Asked to hold at least so much: what it held up to where it gave way.)
                 _ if gave && self.limit.is_some() && !self.less => more(force, Dim::FORCE, format!("{pushed}; stretched {}% at most, {takes}{gives}{tier}", g(100.0 * strain))),
-                _ => more(or_all(force), Dim::FORCE, format!("{pushed}; stretched {}% at most, {takes}{gives}{}{tier}", g(100.0 * strain), self.fix(or_all(force), |l| format!("make the arm about {}× as thick (force goes as thickness³), or longer", g((l / force).dcbrt()))))),
+                _ => more(or_all(force), Dim::FORCE, format!("{pushed}; stretched {}% at most, {takes}{gives}{}{tier}", g(100.0 * strain), self.fix(or_all(force), |l| format!("make the arm about {}× as thick (force goes as thickness³), or {}", g((l / force).dcbrt()), if l > force { "shorter" } else { "longer" })))),
             })
         })
     }

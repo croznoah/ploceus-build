@@ -10,6 +10,7 @@ pub(crate) mod fit;
 pub(crate) mod measure;
 pub(crate) mod menu;
 mod reveal;
+mod traced;
 
 use std::collections::{HashMap, HashSet};
 
@@ -66,6 +67,8 @@ pub struct ModelState {
     /// 0 assembled, 1 exploded
     pub layout: usize,
     pub section: Option<Section>,
+    /// Motion does without the ways its parts go.
+    pub no_paths: bool,
     /// Parts, Motion or Checks, and the card of the one picked.
     pub deck: Deck,
     /// Its joints or its exploded parts are on their way somewhere.
@@ -266,6 +269,10 @@ pub fn act(app: &mut App, ctx: &egui::Context, name: &str, arg: &str) {
             }
         }
         "back" => st.menu.escape(now),
+        "more" => st.menu.open_more(),
+        "made" => st.menu.open_made(),
+        // `card:Area`: as clicking that card of what is measured.
+        "card" => st.menu.pick_card(arg),
         "compare" => st.menu.go(Place { comparing: true, ..st.menu.at.clone() }, now),
         "search" => st.menu.search = Some(arg.to_string()),
         "section" => st.section = if st.section.is_some() { None } else { Some(Section::default()) },
@@ -283,6 +290,8 @@ pub fn act(app: &mut App, ctx: &egui::Context, name: &str, arg: &str) {
                 st.assembly.values.insert(j.to_string(), v.parse().unwrap_or(0.0));
             }
         }
+        // `hit:door`: what its warning there says, in Checks.
+        "hit" => st.assembly.wants_hit = Some(arg.into()),
         // `moves:axle`: with the parts it moves folded out.
         "moves" => {
             (app.editor.tab, st.deck.mode) = ("model", Mode::Motion);
@@ -750,6 +759,31 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     }
     st.lit.retain(|(what, k)| *k > 0.0 || light.iter().any(|l| l.0 == *what));
     let (mut tints, mut glows, mut outlines) = (vec![], vec![], vec![]);
+    // The card of a measurement that is on: the surface stands back for it, and an area comes over it.
+    let shows = st.menu.on_model(now);
+    let shows_k = |id: &str, on: bool| widgets::tween(&ctx, ui.scope_id().with(id), if on && depth == 1 { 1.0 } else { 0.0 }, 0.18, widgets::ease);
+    let area = shows_k("area-lit", shows.0 == Some(traced::Show::Area));
+    let aside = shows_k("area-aside", shows.0.is_some());
+    // (The edge that is traced is all of it that counts: not round the holes in it.)
+    let edge = shows_k("edge-traced", shows.0 == Some(traced::Show::Perimeter));
+    // Each is drawn on; one left half way goes from there.
+    let (is, was, since, held) = shows;
+    let drawn_on = (is.map_or(1.0, |_| widgets::play(&ctx, since, 0.0, DRAWN, widgets::cubic_in_out)), widgets::cubic_in_out((held as f32 / DRAWN).min(1.0)));
+    let sweep = (area > 0.0).then(|| {
+        let run = if is == Some(traced::Show::Area) {
+            drawn_on.0
+        } else if was == Some(traced::Show::Area) {
+            drawn_on.1
+        } else {
+            1.0
+        };
+        // From the lower left of the view to its upper right.
+        let ahead = (view.cam.target - view.cam.eye()).normalize_or_zero();
+        let right = ahead.cross(Vec3::Z).try_normalize().unwrap_or(Vec3::X);
+        let way = (right + right.cross(ahead) * 0.6).normalize();
+        let at = if run < 1.0 { st.pick_cache.get(&kind).and_then(|p| reach(p, &st.lit, real.as_deref(), &offsets, &rotations, way)).map_or(FAR, |(lo, hi)| lo + (hi - lo) * run) } else { FAR };
+        (lerp_color(PEACH, ORANGE, 0.7), area, way, at)
+    });
     // (Faces over the features they are in. The newest last: there is room for a few at once.)
     let mut order: Vec<&(Target, f32)> = st.lit.iter().collect();
     order.sort_by_key(|(what, _)| what.face.is_some());
@@ -766,8 +800,8 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
                 }
             }
             Some(faces) => {
-                outlines.push((what.part, faces.clone(), ORANGE, *k));
-                glows.push((what.part, faces, PEACH, 0.85 * k));
+                outlines.push((what.part, faces.clone(), ORANGE, k * (1.0 - 0.6 * aside * (1.0 - area)) * (1.0 - edge)));
+                glows.push((what.part, faces, PEACH, 0.85 * (1.0 - 0.65 * aside) * k));
             }
         }
     }
@@ -790,6 +824,8 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         }
         st.spot = Some((line, false));
     }
+    // (What is seen through, or not there, hides nothing.)
+    let clear: Vec<&'static str> = opacity.iter().filter(|o| o.1 < 0.6).map(|o| o.0).chain(hidden.iter().copied()).collect();
     let o = RenderOpts {
         bought,
         background: Some(t.viewer),
@@ -803,6 +839,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         opacity,
         tints,
         glows,
+        sweep,
         outlines,
         pixels: ctx.pixels_per_point(),
         ..Default::default()
@@ -885,7 +922,21 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     if let (Some(k), Some((_, m))) = (dims, &st.measure_cache) {
         let explode_of = |n: &str| explode_now.iter().find(|o| o.0 == n).map_or(Vec3::ZERO, |o| o.1);
         let k = k * dims_at.map_or(1.0, |at| widgets::play(&ctx, at, 0.0, 0.2, widgets::ease));
-        draw_measure(ui, &t, ws, &cam, m, &explode_of, st.unit, k * here);
+        let turn = widgets::play(&ctx, since, 0.0, 0.18, widgets::ease);
+        if turn < 1.0 {
+            draw_measure(ui, &t, ws, &cam, m, &explode_of, st.unit, k * here * (1.0 - turn), was, if was.is_some() { drawn_on.1 } else { 1.0 });
+        }
+        draw_measure(ui, &t, ws, &cam, m, &explode_of, st.unit, k * here * turn, is, drawn_on.0);
+    }
+
+    // Where its parts go in Motion, and where they run into each other.
+    if weight > 0.0 && let Some(b) = &real {
+        let k = widgets::tween(&ctx, ui.scope_id().with("paths"), if st.no_paths { 0.0 } else { 1.0 }, 0.2, widgets::ease);
+        let on = |v: Vec3| cam.project(v, ws.size()).map(|q| q + ws.min.to_vec2()).filter(|_| clip.is_none_or(|(n, d)| n.dot(v) <= d));
+        let mut p = ui.painter().with_clip_rect(ws.intersect(ui.clip_rect()));
+        p.multiply_opacity(weight * here);
+        let solid = |p: &crate::real::Part| !p.reference && !clear.contains(&p.name);
+        crate::assembly::draw(&p, &t, &on, b, &st.assembly, (cam.eye(), clip, &solid), k);
     }
 
     // ------------------------------------------------ cursor
@@ -1258,6 +1309,27 @@ fn lit_faces(build: Option<&crate::real::Build>, what: &Target) -> Option<Vec<u3
     }
 }
 
+/// How long a measurement takes to be drawn on.
+const DRAWN: f32 = 0.6;
+/// Past everything.
+const FAR: f32 = 1e9;
+
+/// How far the lit faces reach along `way`, from and to.
+fn reach(picks: &[PickPart], lit: &[(Target, f32)], build: Option<&crate::real::Build>, offsets: &[(&'static str, Vec3)], rotations: &[(&'static str, glam::Quat)], way: Vec3) -> Option<(f32, f32)> {
+    let mut to: Option<(f32, f32)> = None;
+    for (what, _) in lit {
+        let (Some(p), Some(faces)) = (picks.iter().find(|p| p.name == what.part), lit_faces(build, what)) else { continue };
+        let rot = rotations.iter().find(|r| r.0 == p.name).map_or(glam::Quat::IDENTITY, |r| r.1);
+        let off = offsets.iter().find(|o| o.0 == p.name).map_or(0.0, |o| o.1.dot(way));
+        let along = rot.inverse() * way;
+        for v in p.tris.iter().zip(&p.face).filter(|(_, f)| faces.contains(f)).flat_map(|(t, _)| t) {
+            let d = v.dot(along) + off;
+            to = Some(to.map_or((d, d), |(lo, hi)| (lo.min(d), hi.max(d))));
+        }
+    }
+    to
+}
+
 /// A part's triangles for picking and measuring, each mapped to its B-rep face.
 pub(crate) struct PickPart {
     pub name: &'static str,
@@ -1360,9 +1432,10 @@ fn toolbar(ui: &mut Ui, o: &Over, st: &mut ModelState) {
     let lead = (widgets::segmented_width(ui, &LAYOUTS, true) + 3.0) * sk;
     let cut = st.section.is_some();
     let tools = [
-        Tool { icon: icons::GRID3_X3, on: checks && st.mesh && st.legend <= 0.0, tip: if st.mesh { "Hide mesh" } else { "Show mesh" }, k: show("mesh", checks) },
+        Tool { icon: icons::GRID3_X3, on: checks && st.mesh, tip: if st.mesh { "Hide mesh" } else { "Show mesh" }, k: show("mesh", checks) },
         Tool { icon: icons::SCISSORS, on: cut, tip: if cut { "Remove section" } else { "Section view" }, k: 1.0 },
         Tool { icon: icons::FIT, on: false, tip: "Fit in view", k: 1.0 },
+        Tool { icon: icons::PATH, on: !st.no_paths, tip: if st.no_paths { "Show paths" } else { "Hide paths" }, k: show("paths", o.mode == Mode::Motion) },
     ];
     let w = lead + 3.0 + tools.iter().map(|x| 31.0 * x.k).sum::<f32>();
     let y = o.ws.bottom() - EDGE - TOOLS;
@@ -1417,6 +1490,7 @@ fn toolbar(ui: &mut Ui, o: &Over, st: &mut ModelState) {
     }
     match clicked {
         Some(0) => st.press.0 = true,
+        Some(3) => st.no_paths = !st.no_paths,
         Some(1) => st.section = if cut { None } else { Some(Section::default()) },
         Some(_) if checks => st.press.1 = true,
         Some(_) => {
@@ -1763,16 +1837,6 @@ fn thousands(v: f64, dec: usize) -> String {
     format!("{}{out}{frac}", if v < 0.0 { "-" } else { "" })
 }
 
-/// A direction as an axis when it is one (`+Z`), else its components.
-fn direction(n: Vec3) -> String {
-    for (i, a) in ["X", "Y", "Z"].iter().enumerate() {
-        if n[i].abs() > 0.9999 {
-            return format!("{}{a}", if n[i] > 0.0 { "+" } else { "-" });
-        }
-    }
-    format!("({:.2}, {:.2}, {:.2})", n.x, n.y, n.z)
-}
-
 /// The pill in the foot of an empty view: "Blank canvas" until there is something in it, and
 /// "Building…" while that builds, the one turning into the other. It stands where the tools will,
 /// which take over from it (and show themselves when it builds again). How much of it there is
@@ -1841,6 +1905,20 @@ fn conflict_card(ui: &mut Ui, t: &Theme, ws: Rect, top: f32) -> (f32, bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lit_faces_reach_as_far_as_they_are_moved_and_turned() {
+        // Of a part's two faces, the one that is lit, on its side and set apart from the rest.
+        let tri = |x: f32| [Vec3::new(x, 0.0, 0.0), Vec3::new(x + 4.0, 0.0, 0.0), Vec3::new(x, 3.0, 0.0)];
+        let picks = [PickPart { name: "plate", reference: false, tris: vec![tri(0.0), tri(50.0)], face: vec![0, 1] }];
+        let lit = [(Target { face: Some(0), ..Target::part("plate") }, 1.0)];
+        let up = [("plate", Vec3::new(0.0, 0.0, 10.0))];
+        let turned = [("plate", glam::Quat::from_rotation_x(std::f32::consts::FRAC_PI_2))];
+        assert_eq!(reach(&picks, &lit, None, &[], &[], Vec3::X), Some((0.0, 4.0)));
+        let (lo, hi) = reach(&picks, &lit, None, &up, &turned, Vec3::Z).unwrap();
+        assert!((lo - 10.0).abs() < 1e-4 && (hi - 13.0).abs() < 1e-4, "{lo} {hi}");
+        assert_eq!(reach(&picks, &[], None, &[], &[], Vec3::X), None);
+    }
 
     #[test]
     fn the_toolbar_clears_what_is_beside_it() {

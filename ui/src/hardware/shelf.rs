@@ -177,7 +177,7 @@ pub fn color_of(feature: &str, look: &[(String, String)]) -> Color32 {
 
 /// Build a design's one part, its faces coloured by what each feature is made of.
 fn build(design: &str, look: &[(String, String)]) -> Option<Model> {
-    let model = ploceus_eval::evaluate_in(design, None);
+    let model = crate::real::parts_of(design, None);
     if model.errors() > 0 {
         return None;
     }

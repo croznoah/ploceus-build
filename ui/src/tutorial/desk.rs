@@ -323,7 +323,7 @@ impl Desk {
         });
         for page in match stop {
             Stop::Strength => &["strength"][..],
-            Stop::Heat => &["heat", "warming"],
+            Stop::Heat => &["heat", "part:sink", "warming"],
             Stop::Shake => &["vibration"],
             _ => &[],
         } {

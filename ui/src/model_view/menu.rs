@@ -9,39 +9,45 @@
 
 use std::collections::{HashMap, HashSet};
 
-use egui::{Align2, Color32, CursorIcon, Id, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+use egui::{Align2, Color32, CornerRadius, CursorIcon, Id, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
 use ploceus_eval::material::Made;
 
-use super::deck::{self, BACK, Deck, HEAD, Mode, Slot};
-use super::measure::{Measurement, badge};
+use super::deck::{self, BACK, Deck, Mode, Slot};
+use super::measure::{Fact, Measurement, badge};
+use super::traced::Show;
 use super::reveal::Target;
 use super::{ORANGE, PartRow, UNITS, length_text};
 use crate::american::american;
-use crate::assemble::plan::Way;
 use crate::cells::{self, Cell};
 use crate::data::{ModelKind, Project};
 use crate::icons;
 use crate::real::{Build, Part};
-use crate::theme::{Theme, alpha, mono, sans};
+use crate::theme::{Theme, alpha, mix, mono, sans};
 use crate::viewer;
 use crate::widgets::{self, cr, galley, galley_elide, lerp_color, put};
 
 /// A part in the list, a feature found under it, and a feature on its part's page.
 const ROW: f32 = 42.0;
 const SUB: f32 = 28.0;
-const FEATURE: f32 = 36.0;
+const FEATURE: f32 = 38.0;
 /// The part's name and size on its page.
 const INFO: f32 = 66.0;
 /// What to click, while nothing is measured.
 const HINT: f32 = 48.0;
-/// What is measured, its value, a line of details, and the button to compare.
-const FACE: f32 = 34.0;
-const VALUE: f32 = 44.0;
-const DETAIL: f32 = 25.0;
-const COMPARE: f32 = 42.0;
-/// The least of the features to leave in sight under a measurement that stays put.
-const LEAST: f32 = 120.0;
+/// What is measured: the line over it, its name and the second one's, a card, the link to the rest
+/// of them, and the button to measure to another side.
+const HEAD: f32 = 38.0;
+const FACE: f32 = 32.0;
+const SECOND: f32 = 44.0;
+const CARD: f32 = 60.0;
+const GAP: f32 = 9.0;
+/// Or the line that says there is nothing to measure.
+const NONE: f32 = 20.0;
+const MORE: f32 = 38.0;
+const COMPARE: f32 = 46.0;
+/// The line that opens what the part is made from.
+const LINE: f32 = 42.0;
 /// How long a page takes to slide across.
 const SLIDE: f32 = 0.34;
 /// What the parts, the hardware and the references are headed by.
@@ -119,6 +125,13 @@ impl Place {
     }
 }
 
+/// A piece of the part's page.
+#[derive(Clone, Copy, PartialEq)]
+enum Seek {
+    Measured,
+    Made,
+}
+
 #[derive(Default)]
 pub(super) struct Menu {
     pub at: Place,
@@ -128,8 +141,13 @@ pub(super) struct Menu {
     pub search: Option<String>,
     /// How far its field is open.
     pub searching: f32,
-    /// Bring the measured feature's row into view.
-    seek: bool,
+    /// What to bring into view: something else is measured, or there is more of it, or what the part
+    /// is made from was opened. With when that began, once it has.
+    seek: Option<(Seek, Option<f64>)>,
+    /// What the part is made from is shown.
+    made: bool,
+    /// All that is measured is shown, not only what comes first.
+    more: bool,
     scroll: [f32; 2],
     /// Where the features' room began, to keep the rows still as what is above them grows.
     rows_top: Option<f32>,
@@ -140,6 +158,11 @@ pub(super) struct Menu {
     shown: f32,
     /// What was last measured, for it to fade out.
     measured: Option<(Place, Measurement)>,
+    /// The card the pointer is on, or was, and when it left it; the one picked, to stay on the model; and
+    /// what the model shows of them, what it did before that, and since when.
+    over: Option<(Show, Option<f64>)>,
+    picked: Option<Show>,
+    seen: (Option<Show>, Option<Show>, f64, f64),
     /// What was just copied, and when.
     copied: Option<(String, f64)>,
     /// Where the menu was last clicked: what slides under the pointer there as the card changes is
@@ -161,11 +184,40 @@ impl Menu {
                 self.scroll[is] = 0.0;
             }
             self.rows_top = None;
-            self.seek = to.feature.is_some();
-        } else if to.feature != self.at.feature {
-            self.seek = to.feature.is_some();
+        }
+        self.seek = to.measuring().then_some((Seek::Measured, None));
+        if to.faces != self.at.faces || to.feature != self.at.feature {
+            (self.over, self.picked, self.more) = (None, None, false);
         }
         self.at = to;
+    }
+
+    /// The measurement the model shows by itself, what it showed before, since when, and how
+    /// long it had shown that one.
+    pub fn on_model(&mut self, now: f64) -> (Option<Show>, Option<Show>, f64, f64) {
+        // (From one card to the next there is a gap to cross.)
+        let to = self.over.filter(|o| o.1.is_none_or(|at| now - at < CROSS)).map(|o| o.0).or(self.picked);
+        if to != self.seen.0 {
+            self.seen = (to, self.seen.0, now, now - self.seen.2);
+        }
+        self.seen
+    }
+
+    /// As clicking the card called `name`. (For screenshots.)
+    pub fn pick_card(&mut self, name: &str) {
+        let all = self.measured.as_ref().map(|m| m.1.facts(0));
+        self.picked = all.and_then(|(a, b)| a.into_iter().chain(b).find(|f| f.name.starts_with(name))).map(|f| f.show);
+    }
+
+    /// As clicking "Made from". (For screenshots.)
+    pub fn open_made(&mut self) {
+        self.made = !self.made;
+        self.seek = self.made.then_some((Seek::Made, None));
+    }
+
+    /// As clicking "See more". (For screenshots.)
+    pub fn open_more(&mut self) {
+        (self.more, self.seek) = (true, Some((Seek::Measured, None)));
     }
 
     /// `Esc`: the search closes, or one step back.
@@ -218,11 +270,6 @@ fn figure(x: f64) -> String {
     if x < 10.0 { format!("{x:.1}") } else { format!("{x:.0}") }
 }
 
-fn upper(s: &str) -> String {
-    let mut c = s.chars();
-    c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect())
-}
-
 /// How a part is made, as a label.
 pub(crate) fn made_title(m: Made) -> &'static str {
     match m {
@@ -235,6 +282,34 @@ pub(crate) fn made_title(m: Made) -> &'static str {
     }
 }
 
+/// What a part is made of: its material with how it lies on the bed or is made, and of a printed
+/// one how full it is. (The same on its page here and under what a check assumes.)
+pub(crate) fn made_of(b: &Build, part: &Part, t: &Theme) -> Vec<Cell> {
+    let Some(of) = part.of else { return vec![Cell::new("Not set").icon(icons::LAYERS).sub("Material").ink(t.warn)] };
+    // "Aluminum 6061-T6". (The temper, "(cold drawn)", on hover.)
+    let whole = if of.row.name.contains('_') { pretty(of.row.name) } else { american(of.row.name).into_owned() };
+    let name = whole.split(" (").next().unwrap_or(&whole);
+    let print = b.prints.iter().find(|p| p.part == part.name);
+    let making = b.makings.iter().find(|m| m.part == part.name);
+    let made = made_title(part.made.unwrap_or(of.made));
+    let takes = match making {
+        Some(m) if m.made == Made::Machined && !m.setups.is_empty() => format!("{} setup{}", m.setups.len(), if m.setups.len() == 1 { "" } else { "s" }),
+        Some(m) => american(m.takes.split(',').next().unwrap_or_default()).into_owned(),
+        None => String::new(),
+    };
+    let how = if takes.is_empty() { made.to_string() } else { format!("{made}, {takes}") };
+    let lies = print.map(|p| pretty(crate::simulation::lies(p)));
+    let mut out = vec![Cell::new(name).icon(icons::LAYERS).sub(lies.unwrap_or(made.into())).tip(format!("Material: {whole}\n{how}"))];
+    // (Not of one with a lattice of its own.)
+    let lattice = b.model.as_ref().is_some_and(|m| m.parts.iter().any(|p| p.name == part.name && ploceus_eval::infill::has_core(p)));
+    if print.is_some() && !lattice {
+        let c = Cell::new(format!("{}", (b.machine.infill * 1000.0).round() / 10.0)).unit("%").icon(icons::INFILL);
+        let given = b.machine.given.contains(&"infill");
+        out.push(if given { c.sub("Infill") } else { c.sub("Infill, assumed").tip("The design doesn't say its infill, so it is taken as solid") });
+    }
+    out
+}
+
 /// "nuts_front" → "Nuts front".
 pub(crate) fn pretty(s: &str) -> String {
     let s = s.replace('_', " ");
@@ -242,11 +317,22 @@ pub(crate) fn pretty(s: &str) -> String {
     c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
 }
 
-/// A face's role as words: `side(-y)` → "Side −Y", `bore` → "Bore".
+/// A face's role as words: `side(-y)` → "Front", `bore` → "Bore".
 fn role(r: &str) -> String {
     let (name, which) = r.split_once('(').map_or((r, ""), |(n, w)| (n, w.trim_end_matches(')')));
     let which = which.to_uppercase().replace('-', "−");
-    if which.is_empty() { pretty(name) } else { format!("{} {which}", pretty(name)) }
+    let side = match which.as_str() {
+        "−Y" => "front",
+        "+Y" => "back",
+        "−X" => "left",
+        "+X" => "right",
+        "+Z" => "top",
+        "−Z" => "bottom",
+        "" => return pretty(name),
+        _ => return format!("{} {which}", pretty(name)),
+    };
+    // ("Front end", but only "Front" of a side.)
+    if name == "side" { pretty(side) } else { format!("{} {}", pretty(side), name.replace('_', " ")) }
 }
 
 /// What to call each of `faces` beside each other: its role, with its number in a pattern, and one
@@ -314,8 +400,7 @@ pub(super) fn show(ui: &mut Ui, v: &Shown, slot: &Slot, deck: &mut Deck, menu: &
     if slide >= 1.0 {
         menu.from = None;
     }
-    // A part's page may take the view's whole height; the list keeps to two thirds of it.
-    let most = if depth == 0 { slot.room * 0.68 } else { slot.room - HEAD };
+    let most = slot.most();
     // (The measurement's part of it as it is now, for the card to grow with it, not after it.)
     if depth == 1 {
         let page = Page { v, id: id.with(("page", depth)), live: true, place: &place, fold: slot, target: None, asks: vec![] };
@@ -369,7 +454,7 @@ pub(super) fn show(ui: &mut Ui, v: &Shown, slot: &Slot, deck: &mut Deck, menu: &
                     None => place.part.map_or("All parts", |p| v.rows.iter().find(|x| x.name == p).map_or(p, |x| x.label.as_str())),
                 };
                 let room = line.with_max_x(line.right() - if lot.is_some() { 90.0 } else { 0.0 });
-                if deck::back(&mut lui, v.t, room, name, "All parts (Esc)", false, live) {
+                if deck::back(&mut lui, v.t, room, name, None, "All parts (Esc)", false, live) {
                     page.asks.push(Ask::Go(Place::default()));
                 }
                 if let Some((row, k)) = lot {
@@ -504,57 +589,68 @@ impl Page<'_> {
     /// The page under the top line: its whole height, of which `view` shows a part.
     fn body(&mut self, ui: &mut Ui, view: Rect, menu: &mut Menu) -> f32 {
         let d = self.place.depth();
-        // The part's name, and what is measured of it, stay as its features scroll under them
-        // (in a low window only the name does).
-        let mut fixed = 0.0;
-        let mut above = 0.0;
-        if d == 1 {
-            self.info(ui, Rect::from_min_size(view.min, vec2(view.width(), INFO)));
-            let top = INFO + self.specs(ui, pos2(view.left(), view.top() + INFO), view.width());
-            fixed = top;
-            let h = self.measured_height(ui, menu);
-            menu.measured_h = h;
-            if view.height() - top - h >= LEAST.min(menu.heights[1] - top - h) {
-                let r = Rect::from_min_size(pos2(view.left(), view.top() + top), vec2(view.width(), h));
-                self.measured(ui, r, menu);
-                fixed += h;
-            } else {
-                above = h;
-            }
-        }
-        let list = Rect::from_min_max(pos2(view.left(), view.top() + fixed), view.max);
-        let full = menu.heights[d] - fixed;
-        if self.live && d == 1 {
-            // Rows pushed down by the measurement stay where they are, scrolled as far.
-            let top = list.top() + above;
-            if let Some(was) = menu.rows_top.replace(top) {
-                menu.scroll[1] += top - was;
-            }
-        }
-        if self.live && ui.rect_contains_pointer(list) {
+        let most = (menu.heights[d] - view.height()).max(0.0);
+        if self.live && ui.rect_contains_pointer(view) {
             let by = ui.input(|i| i.smooth_scroll_delta.y);
             if by != 0.0 {
                 menu.scroll[d] -= by;
-                menu.seek = false;
+                menu.seek = None;
             }
         }
         // (`view` is what the page will have once the card has grown to it.)
         if self.live {
-            menu.scroll[d] = menu.scroll[d].clamp(0.0, (full - list.height()).max(0.0));
+            menu.scroll[d] = menu.scroll[d].clamp(0.0, most);
         }
-        let mut lui = within(ui, list, "scroll", 1.0);
-        let top = list.top() - menu.scroll[d];
-        if above > 0.0 {
-            let r = Rect::from_min_size(pos2(view.left(), top), vec2(view.width(), above));
-            self.measured(&mut lui, r, menu);
-        }
-        let tall = if d == 0 { self.list(&mut lui, list, top, menu) } else { self.part(&mut lui, list, top + above, menu) };
+        let mut lui = within(ui, view, "scroll", 1.0);
+        let top = view.top() - menu.scroll[d];
+        let tall = if d == 0 { self.list(&mut lui, view, top, menu) } else { self.part(&mut lui, view, top, menu) };
         // More of it below: what is there goes out into the card's foot.
-        let below = top + above + tall - list.bottom();
+        let below = top + tall - view.bottom();
         if below > 1.0 {
-            deck::fade(&lui, list.shrink2(vec2(16.0, 0.0)), (below / 24.0).min(1.0), self.v.t);
+            deck::fade(&lui, view.shrink2(vec2(16.0, 0.0)), (below / 24.0).min(1.0), self.v.t);
         }
-        fixed + above + tall
+        tall
+    }
+
+    /// A part's page, from `top` down: the part, what is measured of it, and what it is made from. All
+    /// of it scrolls, as a page of Checks does.
+    fn part(&mut self, ui: &mut Ui, view: Rect, top: f32, menu: &mut Menu) -> f32 {
+        self.info(ui, Rect::from_min_size(pos2(view.left(), top), vec2(view.width(), INFO)));
+        let from = INFO + self.specs(ui, pos2(view.left(), top + INFO), view.width());
+        let h = self.measured_height(ui, menu);
+        menu.measured_h = h;
+        self.measured(ui, Rect::from_min_size(pos2(view.left(), top + from), vec2(view.width(), h)), menu);
+        let made = self.made_from(ui, view, top + from + h, menu);
+        let tall = from + h + made;
+        if !self.live {
+            return tall;
+        }
+        // (What is brought into view may still be growing.)
+        let now = ui.input(|i| i.time);
+        // The rows pushed down by what is measured stay under the pointer, for as long as what is
+        // measured stays in sight.
+        let rows = from + h + LINE;
+        if let Some(was) = menu.rows_top.replace(rows)
+            && ui.rect_contains_pointer(view.with_min_y(top + was).intersect(view))
+        {
+            let at = menu.scroll[1];
+            menu.scroll[1] = (at + rows - was).min(at.max(from));
+        }
+        if let Some((seek, at)) = &mut menu.seek {
+            let (seek, since) = (*seek, now - *at.get_or_insert(now));
+            let (a, b) = match seek {
+                Seek::Measured => (from, from + h),
+                Seek::Made => (from + h, tall),
+            };
+            let by = into_view(menu.scroll[1], (a, b), view.height()) - menu.scroll[1];
+            menu.scroll[1] += by * 0.3;
+            if by.abs() < 0.5 && since > SLIDE as f64 {
+                menu.seek = None;
+            } else {
+                ui.ctx().request_repaint();
+            }
+        }
+        tall
     }
 
     /// The part's own picture.
@@ -781,40 +877,30 @@ impl Page<'_> {
         let (x, w) = (r.left() + 72.0, eye.x - 13.0 - 6.0 - r.left() - 72.0);
         let size = row.dims.map(|d| if self.v.unit == 0 { super::fmt(d).trim_end_matches(".0").to_string() } else { length_text(d, self.v.unit) }).join(" × ");
         let size = format!("{size} {}", UNITS[self.v.unit].0);
-        let y = r.center().y - if row.reference { 9.0 } else { 0.0 };
+        let under = if row.reference { "Reference".to_string() } else { self.weight().unwrap_or_default() };
+        let y = r.center().y - if under.is_empty() { 0.0 } else { 9.0 };
         put(ui.painter(), pos2(x, y), Align2::LEFT_CENTER, galley_elide(ui, &size, sans(15.0, 600), alpha(t.text, fade), w));
-        if row.reference {
-            put(ui.painter(), pos2(x, y + 19.0), Align2::LEFT_CENTER, galley_elide(ui, "Reference", sans(12.0, 500), alpha(t.text2, fade), w));
+        if !under.is_empty() {
+            put(ui.painter(), pos2(x, y + 19.0), Align2::LEFT_CENTER, galley_elide(ui, &under, sans(12.0, 500), alpha(t.text2, fade), w));
         }
         self.eye(ui, eye, &[row.name]);
         widgets::hline(ui.painter(), r.left() + 1.0, r.right() - 1.0, r.bottom() - 0.5, t.line);
     }
 
-    /// What the part is made of and how, side by side under `at`. Returns their height (none for a part that is only there for reference).
+    /// What the part weighs: "27 g".
+    fn weight(&self) -> Option<String> {
+        let b = self.v.build?;
+        let part = b.part(self.place.part?).filter(|p| p.ours)?;
+        let print = b.prints.iter().find(|p| p.part == part.name);
+        let g = print.and_then(|p| p.estimate.as_ref().map(|e| e.printed)).or(part.grams())?;
+        Some(if g < 1000.0 { format!("{} g", figure(g)) } else { format!("{} kg", figure(g / 1000.0)) })
+    }
+
+    /// What the part is made of, as Checks has it, under `at`. Returns their height (none for a part that is only there for reference).
     fn specs(&mut self, ui: &mut Ui, at: Pos2, width: f32) -> f32 {
         let t = self.v.t;
         let Some((b, part)) = self.place.part.and_then(|p| self.v.build.and_then(|b| Some((b, b.part(p)?)))).filter(|(_, p)| p.ours) else { return 0.0 };
-        let row = part.of.map(|of| of.row);
-        // "Aluminum 6061-T6", and what that is under it. (The temper, "(cold drawn)", on hover.)
-        let whole = row.map(|m| if m.name.contains('_') { pretty(m.name) } else { american(m.name).into_owned() });
-        let name = whole.as_deref().map(|n| n.split(" (").next().unwrap_or(n));
-        let print = b.prints.iter().find(|p| p.part == part.name);
-        let grams = print.and_then(|p| p.estimate.as_ref().map(|e| e.printed)).or(part.grams());
-        let weight = grams.map(|g| if g < 1000.0 { format!("{} g", figure(g)) } else { format!("{} kg", figure(g / 1000.0)) });
-        let made = part.made.or(part.of.map(|of| of.made));
-        let how = match (b.makings.iter().find(|m| m.part == part.name), print) {
-            (Some(m), _) if m.made == Made::Machined && !m.setups.is_empty() => format!("{} setup{}", m.setups.len(), if m.setups.len() == 1 { "" } else { "s" }),
-            (Some(m), _) => upper(&american(m.takes.split(',').next().unwrap_or_default())),
-            (None, Some(_)) if made.is_none() => String::new(),
-            (None, Some(_)) if b.machine.infill > 0.999 => "Solid".into(),
-            (None, Some(_)) => format!("{:.0}% infill", b.machine.infill * 100.0),
-            _ => String::new(),
-        };
-        let missing = |c: Cell, set: bool| if set { c } else { c.ink(ORANGE) };
-        let cells = [
-            missing(Cell::new(name.unwrap_or("Not set")).icon(icons::LAYERS).sub(weight.unwrap_or_default()).tip(whole.as_ref().map_or("Material".into(), |n| format!("Material: {n}"))), name.is_some()),
-            missing(Cell::new(made.map_or("Not set", made_title)).icon(made.map_or(icons::WRENCH, |m| Way::of(m).icon())).sub(how).tip("How it is made"), made.is_some()),
-        ];
+        let cells = made_of(b, part, t);
         let w = width - 32.0;
         let laid = cells::lay(ui, w, &cells);
         cells::paint(ui, at + vec2(16.0, 2.0), w, &cells, &laid, t);
@@ -823,16 +909,40 @@ impl Page<'_> {
         h
     }
 
-    /// The part's features: one clicked is measured, one pointed at lights up on the model.
-    fn part(&mut self, ui: &mut Ui, view: Rect, top: f32, menu: &mut Menu) -> f32 {
+    /// The part's features, under a line that opens them: one clicked is measured, one pointed at
+    /// lights up on the model. Returns how tall it is.
+    fn made_from(&mut self, ui: &mut Ui, view: Rect, top: f32, menu: &mut Menu) -> f32 {
         let (v, t, id) = (self.v, self.v.t, self.id);
-        let (Some(name), Some(part)) = (self.place.part, self.place.part.and_then(|p| v.build?.part(p))) else { return 12.0 };
-        let (left, right) = (view.left() + 8.0, view.right() - 8.0);
-        let mut y = top + 8.0;
-        if part.features.is_empty() {
-            put(ui.painter(), pos2(left + 10.0, y + 14.0), Align2::LEFT_CENTER, galley(ui, "One solid, with no features of its own", sans(12.5, 500), t.muted));
-            y += 28.0;
+        let Some((name, part)) = self.place.part.and_then(|p| Some((p, v.build?.part(p)?))).filter(|(_, p)| !p.features.is_empty()) else { return 0.0 };
+        let (left, right) = (view.left() + 14.0, view.right() - 14.0);
+        let n = part.features.len();
+        let line = Rect::from_min_max(pos2(left, top), pos2(right, top + LINE));
+        widgets::hline(ui.painter(), view.left() + 1.0, view.right() - 1.0, top - 0.5, t.line);
+        let resp = self.press(ui, line, id.with("made"));
+        let hv = widgets::hover_css(ui, &resp);
+        let turn = widgets::anim(ui, id.with("made-turn"), menu.made, 0.26);
+        put(ui.painter(), line.left_center(), Align2::LEFT_CENTER, galley(ui, "Made from", sans(13.0, 500), lerp_color(t.text2, t.text, hv.max(turn))));
+        icons::paint_rotated(ui.painter(), icons::CHEVRON_DOWN, line.right_center() - vec2(7.0, 0.0), 14.0, lerp_color(t.text2, t.text, hv), turn * std::f32::consts::PI);
+        // (One that did not build is not to be missed.)
+        let bad = part.features.iter().filter(|f| f.status == "failed").count();
+        if bad > 0 {
+            put(ui.painter(), line.right_center() - vec2(22.0, 0.0), Align2::RIGHT_CENTER, galley(ui, format!("{bad} failed"), sans(11.5, 500), alpha(t.warn, 1.0 - turn)));
         }
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Made from"));
+        if resp.clicked() {
+            menu.open_made();
+        }
+        let open = widgets::tween(ui.ctx(), id.with("made-open"), if menu.made { 1.0 } else { 0.0 }, 0.3, widgets::ease);
+        let full = 2.0 + FEATURE * n as f32 + 14.0;
+        let tall = LINE + full * open;
+        if open <= 0.0 {
+            return tall;
+        }
+        let mut rui = within(ui, Rect::from_min_max(pos2(view.left(), line.bottom()), pos2(view.right(), top + tall)), "made", open);
+        let ui = &mut rui;
+        let mut y = line.bottom() + 2.0;
+        let all = Rect::from_min_size(pos2(left, y), vec2(right - left, FEATURE * n as f32));
+        ui.painter().rect_filled(all, cr(14.0), t.surface);
         for (i, f) in part.features.iter().enumerate() {
             let rr = Rect::from_min_max(pos2(left, y), pos2(right, y + FEATURE));
             let on = self.place.feature.as_ref() == Some(&f.name);
@@ -841,8 +951,11 @@ impl Page<'_> {
             let mine = v.lit.is_some_and(|l| l.part == name && l.feature.as_ref() == Some(&f.name));
             let hv = widgets::anim_with(ui, resp.id.with("bg"), (resp.hovered() || mine) && !on, 0.15, widgets::css_ease);
             let p = ui.painter().clone();
-            p.rect_filled(rr, cr(12.0), alpha(t.accent_bg, hv));
-            p.rect_filled(rr, cr(12.0), alpha(ORANGE, if t.dark { 0.17 } else { 0.12 } * k));
+            let (first, last) = (if i == 0 { 13 } else { 0 }, if i + 1 == n { 13 } else { 0 });
+            p.rect_filled(rr.shrink2(vec2(1.0, 0.0)), CornerRadius { nw: first, ne: first, sw: last, se: last }, alpha(t.bg2, k.max(0.5 * hv)));
+            if i > 0 {
+                widgets::hline(&p, rr.left() + 1.0, rr.right() - 1.0, rr.top(), t.line);
+            }
             if resp.hovered() {
                 self.target = Some(Target { feature: Some(f.name.clone()), ..Target::part(name) });
             }
@@ -852,27 +965,16 @@ impl Page<'_> {
                 self.asks.push(Ask::Go(Place { feature: (!off).then(|| f.name.clone()), ..Place::part(name) }));
             }
             let cy = rr.center().y;
-            widgets::text(ui, &p, pos2(rr.left() + 24.0, cy), Align2::RIGHT_CENTER, &(i + 1).to_string(), mono(11.0, 500), lerp_color(t.muted, ORANGE, k));
             let status = if f.status.is_empty() { None } else { Some(galley(ui, f.status.split(':').next().unwrap_or(""), sans(11.5, 500), t.warn)) };
             let sw = status.as_ref().map_or(0.0, |g| g.size().x + 8.0);
             if let Some(g) = status {
                 put(&p, pos2(rr.right() - 12.0, cy), Align2::RIGHT_CENTER, g);
             }
-            put(&p, pos2(rr.left() + 38.0, cy), Align2::LEFT_CENTER, galley_elide(ui, &pretty(&f.name), sans(13.5, 560), t.text, rr.width() - 38.0 - 12.0 - sw));
-            if on && self.live && menu.seek {
-                // Measured from elsewhere, or under the measurement: bring it into view.
-                let (above, below) = (view.top() + 6.0 - rr.top(), rr.bottom() + 6.0 - view.bottom());
-                let by = if above > 0.0 { -above } else { below.max(0.0) };
-                menu.scroll[1] += by * 0.3;
-                if by.abs() < 0.5 && menu.from.is_none() && k >= 1.0 {
-                    menu.seek = false;
-                } else {
-                    ui.ctx().request_repaint();
-                }
-            }
-            y = rr.bottom() + 2.0;
+            put(&p, pos2(rr.left() + 12.0, cy), Align2::LEFT_CENTER, galley_elide(ui, &pretty(&f.name), sans(13.0, 500), t.text, rr.width() - 24.0 - sw));
+            y = rr.bottom();
         }
-        y + 6.0 - top
+        ui.painter().rect_stroke(all, cr(14.0), Stroke::new(1.0, t.line), StrokeKind::Inside);
+        tall
     }
 
     // ------------------------------------------------------------ what is measured
@@ -884,15 +986,14 @@ impl Page<'_> {
         let Some(f) = part.faces.get(face as usize) else { return String::new() };
         let all = super::faces_of(part, &f.feature);
         let own = all.iter().position(|x| *x == face).map(|i| face_labels(part, &all).swap_remove(i)).unwrap_or_else(|| role(&f.role));
-        let mut out = vec![];
-        if Some(name) != place.part {
-            out.push(pretty(name));
-        }
-        if !f.feature.is_empty() {
-            out.push(pretty(&f.feature));
-        }
-        out.push(own);
-        out.join(" › ")
+        let low = |s: &str| s.replace('_', " ");
+        let of = match f.feature.as_str() {
+            "" => own,
+            // (The only side it has.)
+            f if all.len() == 1 => pretty(f),
+            f => format!("{own} of the {}", low(f)),
+        };
+        if Some(name) == place.part { of } else { format!("{of}, {}", low(name)) }
     }
 
     /// What this page has measured, or had, on its way out.
@@ -900,112 +1001,194 @@ impl Page<'_> {
         menu.measured.clone().filter(|(p, _)| p.part == self.place.part)
     }
 
-    /// The lines under the value: what else was measured, and what the language calls the face
-    /// (what an edit or a message to the agent would).
-    fn lines(&self, (place, m): &(Place, Measurement)) -> Vec<(&'static str, String)> {
-        let mut out = m.details(self.v.unit);
-        if let [(part, face)] = place.faces[..]
-            && let Some(p) = self.v.build.and_then(|b| b.part(part)).filter(|p| (face as usize) < p.faces.len())
-        {
-            out.push(("Name", p.face_name(face)));
+    /// A card's value and how it is lined up: as large as fits half the row, or else a row of its own.
+    fn fitted(&self, ui: &Ui, value: &str, wide: f32) -> (std::sync::Arc<egui::Galley>, bool) {
+        let half = (wide - GAP) / 2.0 - 24.0;
+        let at = |size: f32| galley(ui, value, sans(size, 600), self.v.t.text);
+        let g = at(15.0);
+        if g.size().x <= half {
+            return (g, false);
         }
-        out
+        let small = at((15.0 * half / g.size().x * 2.0).floor() / 2.0);
+        if small.size().x <= half && small.size().x >= 0.8 * g.size().x { (small, false) } else { (galley_elide(ui, value, sans(15.0, 600), self.v.t.text, wide - 24.0), true) }
+    }
+
+    /// Where each card goes, from the top left of them all: two to a row, and one too long for that
+    /// in a row of its own.
+    fn laid(&self, ui: &Ui, facts: &[Fact], wide: f32) -> Vec<Rect> {
+        let half = (wide - GAP) / 2.0;
+        let (mut y, mut second) = (0.0, false);
+        facts
+            .iter()
+            .map(|f| {
+                let whole = self.fitted(ui, &f.value, wide).1;
+                if whole && second {
+                    (y, second) = (y + CARD + GAP, false);
+                }
+                let r = Rect::from_min_size(pos2(if second { half + GAP } else { 0.0 }, y), vec2(if whole { wide } else { half }, CARD));
+                if whole || second {
+                    y += CARD + GAP;
+                }
+                second = !whole && !second;
+                r
+            })
+            .collect()
+    }
+
+    /// The cards there are of `m`, and whether there are more to see: of those the long ones come
+    /// last, to leave no gaps.
+    fn facts(&self, ui: &Ui, m: &Measurement, menu: &Menu, wide: f32) -> (Vec<Fact>, bool) {
+        let (mut all, mut more) = m.facts(self.v.unit);
+        if !menu.more {
+            return (all, !more.is_empty());
+        }
+        more.sort_by_key(|f| self.fitted(ui, &f.value, wide).1);
+        all.append(&mut more);
+        (all, false)
     }
 
     /// How far each piece of the measurement is there: all of it, the second face, the button to
-    /// compare, and the height of the lines.
-    fn measured_parts(&self, ui: &Ui, menu: &Menu) -> (f32, f32, f32, f32) {
+    /// compare, and the height of the cards, of the link to the rest of them.
+    fn measured_parts(&self, ui: &Ui, menu: &Menu) -> Parts {
         let ctx = ui.ctx();
         let id = self.id.with(("measured", self.place.part));
         let last = self.last(menu);
         let k = widgets::anim(ui, id, self.place.measuring() && last.is_some(), 0.26);
-        let Some(last) = last else { return (0.0, 0.0, 0.0, 0.0) };
+        let Some(last) = last else { return Parts::default() };
         let (two, comparing) = (last.0.faces.len() == 2, last.0.comparing);
-        let second = widgets::anim(ui, id.with("second"), two || comparing, 0.24);
-        let compare = widgets::anim(ui, id.with("compare"), last.0.faces.len() == 1 && !comparing, 0.24);
-        let lines = widgets::tween(ctx, id.with("lines"), self.lines(&last).len() as f32 * DETAIL, 0.24, widgets::ease);
-        (k, second, compare, lines)
+        let wide = self.fold.width - 28.0;
+        let (facts, more) = self.facts(ui, &last.1, menu, wide);
+        let tall = self.laid(ui, &facts, wide).last().map(|r| r.bottom());
+        let ease = |salt: &str, to: f32| widgets::tween(ctx, id.with(salt), to, 0.24, widgets::ease);
+        Parts {
+            k,
+            second: widgets::anim(ui, id.with("second"), two || comparing, 0.24),
+            compare: widgets::anim(ui, id.with("compare"), last.0.faces.len() == 1 && !comparing, 0.24),
+            cards: ease("cards", tall.unwrap_or(NONE)),
+            // (Without it the cards still stand clear of what is under them.)
+            more: ease("more", if more { MORE } else { 8.0 }),
+        }
     }
 
     fn measured_height(&self, ui: &Ui, menu: &Menu) -> f32 {
-        let (k, second, compare, lines) = self.measured_parts(ui, menu);
-        let full = 6.0 + FACE * (1.0 + second) + VALUE + lines + 8.0 + COMPARE * compare;
-        HINT + (full - HINT) * k
+        let p = self.measured_parts(ui, menu);
+        let full = HEAD + FACE + SECOND * p.second + 6.0 + p.cards + p.more + COMPARE * p.compare + 8.0;
+        HINT + (full - HINT) * p.k
     }
 
-    /// What is measured, in `r` under the part: the feature or the faces, the one value, and all
-    /// else there is to say. With nothing measured, what to click for it.
+    /// What is measured, in `r` under the part: the feature or the faces, what to read first of it
+    /// as cards, and all else there is to say. With nothing measured, what to click for it.
     fn measured(&mut self, ui: &mut Ui, r: Rect, menu: &mut Menu) {
         let t = self.v.t;
         let ctx = ui.ctx().clone();
         let now = ui.input(|i| i.time);
-        let (k, second, compare, lines_h) = self.measured_parts(ui, menu);
+        let parts = self.measured_parts(ui, menu);
+        let k = parts.k;
         let left = r.left() + 14.0;
         if k < 1.0 {
             let hint = within(ui, r, "hint", (1.0 - 2.5 * k).max(0.0));
             let cy = r.top() + HINT / 2.0;
-            icons::paint(hint.painter(), icons::RULER, pos2(left + 10.0, cy), 15.0, ORANGE);
-            put(hint.painter(), pos2(left + 28.0, cy), Align2::LEFT_CENTER, galley(&hint, "Click a part or side to measure", sans(13.0, 500), t.muted));
+            icons::paint(hint.painter(), icons::RULER, pos2(left + 7.5, cy), 15.0, ORANGE);
+            put(hint.painter(), pos2(left + 24.0, cy), Align2::LEFT_CENTER, galley(&hint, "Click a part or side to measure", sans(13.0, 500), t.muted));
         }
+        // (The unit stays, at the end of the first line of either.)
+        let line = r.top() + HINT / 2.0 + (21.0 - HINT / 2.0) * k;
         if let Some(last) = self.last(menu).filter(|_| k > 0.0) {
             let mut mui = within(ui, r, "measured", ((k - 0.25) / 0.75).max(0.0));
+            put(mui.painter(), pos2(left, line), Align2::LEFT_CENTER, galley(&mui, "Measured", sans(12.5, 500), t.text2));
             // (On its way out it takes no clicks.)
             let live = self.live;
             self.live &= self.place.measuring();
-            self.values(&mut mui, r, &last, (second, compare, lines_h), menu, now);
+            self.values(&mut mui, r, &last, &parts, menu, now);
             self.live = live;
         }
-        // The unit stays, at the end of the first line of either.
-        self.unit(ui, r.right() - 8.0, r.top() + HINT / 2.0 + (6.0 + FACE / 2.0 - HINT / 2.0) * k);
-        widgets::hline(ui.painter(), r.left() + 1.0, r.right() - 1.0, r.bottom() - 0.5, t.line);
+        self.unit(ui, r.right() - 8.0, line);
         if self.live && self.place.comparing {
             ctx.request_repaint();
         }
     }
 
-    fn values(&mut self, ui: &mut Ui, r: Rect, last: &(Place, Measurement), (second, compare, lines_h): (f32, f32, f32), menu: &mut Menu, now: f64) {
-        let (v, t, id) = (self.v, self.v.t, self.id);
-        let ctx = ui.ctx().clone();
+    fn values(&mut self, ui: &mut Ui, r: Rect, last: &(Place, Measurement), parts: &Parts, menu: &mut Menu, now: f64) {
+        let (t, id) = (self.v.t, self.id);
         let (left, right) = (r.left() + 14.0, r.right() - 14.0);
-        let (place, m) = last;
+        let place = &last.0;
+        let y = r.top() + HEAD;
+        self.titles(ui, r.with_min_y(y), place, parts.second, now);
+        let mut y = y + FACE + SECOND * parts.second + 6.0;
+
+        let (facts, more) = self.facts(ui, &last.1, menu, right - left);
+        if facts.is_empty() {
+            put(ui.painter(), pos2(left, y + NONE / 2.0 - 4.0), Align2::LEFT_CENTER, galley_elide(ui, "It left no side of its own", sans(12.5, 500), t.muted, right - left));
+        }
+        let mut cui = within(ui, Rect::from_min_max(pos2(r.left(), y), pos2(r.right(), y + parts.cards)), "cards", 1.0);
+        self.cards(&mut cui, (left, right), y, &facts, menu, now);
+        y += parts.cards;
+
+        if more {
+            // (As Checks has it for the rest of a list.)
+            let mui = within(ui, Rect::from_min_max(pos2(r.left(), y), pos2(r.right(), y + parts.more)), "more", ((parts.more - 8.0) / (MORE - 8.0)).clamp(0.0, 1.0));
+            let g = galley(&mui, "See more", sans(12.5, 600), t.text);
+            let at = Rect::from_min_size(pos2(left, y + MORE / 2.0 + 1.0 - g.size().y / 2.0), g.size());
+            let resp = self.press(&mui, at.expand2(vec2(6.0, 8.0)), id.with("more"));
+            put(mui.painter(), at.min, Align2::LEFT_TOP, g);
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, "See more"));
+            if resp.clicked() {
+                menu.open_more();
+            }
+        }
+        y += parts.more;
+
+        if parts.compare > 0.0 {
+            let mut cui = within(ui, Rect::from_min_max(pos2(r.left(), y), r.max), "compare", parts.compare);
+            let r = Rect::from_min_max(pos2(left, y + 6.0), pos2(right, y + 40.0));
+            let hit = widgets::Pill::new("Measure to another side").icon(icons::PLUS).show_in(&mut cui, r).clicked();
+            if hit && self.live && place.faces.len() == 1 && !place.comparing {
+                self.asks.push(Ask::Go(Place { comparing: true, ..place.clone() }));
+            }
+        }
+    }
+
+    /// What is measured by name, at the top of `r`: a feature, a side, or the two sides one under
+    /// the other, with a line from number to number.
+    fn titles(&mut self, ui: &mut Ui, r: Rect, place: &Place, second: f32, now: f64) {
+        let (v, t) = (self.v, self.v.t);
+        let (left, right) = (r.left() + 14.0, r.right() - 14.0);
         let pair = place.faces.len() == 2;
-        // The crosses, left of the unit.
-        let cross = r.right() - 8.0 - self.unit_width(ui) - 2.0 - 13.0;
-        let mut y = r.top() + 6.0;
+        let cy = [r.top() + FACE / 2.0, r.top() + FACE / 2.0 + SECOND];
         for i in 0..2 {
             let k = if i == 0 { 1.0 } else { second };
             if k <= 0.0 {
                 continue;
             }
-            let mut rui = within(ui, Rect::from_min_max(pos2(r.left(), y), pos2(r.right(), y + FACE * k)), ("measured", i), k);
-            let ui_ = &mut rui;
-            let cy = y + FACE / 2.0;
-            let c = pos2(left + 9.0, cy);
-            let x = left + 28.0;
-            y += FACE * k;
+            let (cy, c) = (cy[i], pos2(left + 9.0, cy[i]));
+            let clip = if i == 0 { r.with_max_y(r.top() + FACE) } else { Rect::from_min_max(pos2(r.left(), r.top() + FACE), pos2(r.right(), r.top() + FACE + SECOND * k)) };
+            let mut rui = within(ui, clip, ("measured", i), k);
+            let ui = &mut rui;
+            let mut x = left + 28.0;
             let title = match (&place.feature, i) {
                 (Some(f), 0) if place.faces.is_empty() => {
-                    icons::paint(ui_.painter(), icons::RULER, pos2(left + 10.0, cy), 15.0, ORANGE);
+                    x = left;
                     pretty(f)
                 }
                 _ if i < place.faces.len() => {
-                    badge(ui_, ui_.painter(), c, i, false);
+                    badge(ui, ui.painter(), c, i, false);
                     self.face_title(place, i)
                 }
                 _ if place.comparing => {
                     // Its number, waiting: a ring that breathes.
                     let beat = (now as f32 * 3.0).sin() * 0.5 + 0.5;
-                    ui_.painter().circle(c, 8.5, alpha(ORANGE, 0.08 + 0.14 * beat), Stroke::new(1.2, ORANGE));
-                    put(ui_.painter(), c, Align2::CENTER_CENTER, galley(ui_, "2", sans(10.5, 700), ORANGE));
-                    put(ui_.painter(), pos2(x, cy), Align2::LEFT_CENTER, galley(ui_, "Click another side", sans(13.0, 500), t.muted));
+                    ui.painter().circle(c, 8.5, alpha(ORANGE, 0.08 + 0.14 * beat), Stroke::new(1.2, ORANGE));
+                    put(ui.painter(), c, Align2::CENTER_CENTER, galley(ui, "2", sans(10.5, 700), ORANGE));
+                    put(ui.painter(), pos2(x, cy), Align2::LEFT_CENTER, galley(ui, "Click another side", sans(13.0, 500), t.muted));
                     String::new()
                 }
                 // (Dropped, and sliding shut.)
                 _ => continue,
             };
-            put(ui_.painter(), pos2(x, cy), Align2::LEFT_CENTER, galley_elide(ui_, &title, sans(13.5, 600), t.text, cross - 13.0 - 6.0 - x));
-            let tip = if i == 0 && !pair { "Clear (Esc)" } else if pair { "Drop this side" } else { "Stop comparing (Esc)" };
-            if self.button(ui_, pos2(cross, cy), ("drop", i), icons::X, 13.0, 0.0, tip) {
+            let cross = right - 7.0;
+            put(ui.painter(), pos2(x, cy), Align2::LEFT_CENTER, galley_elide(ui, &title, sans(13.5, 600), t.text, cross - 13.0 - 6.0 - x));
+            let tip = if i == 0 && !pair { "Clear (Esc)" } else if pair { "Drop this side" } else { "Cancel (Esc)" };
+            if self.button(ui, pos2(cross, cy), ("drop", i), icons::X, 13.0, 0.0, tip) {
                 let to = match (i, place.faces.as_slice()) {
                     (0, [_, b]) => v.build.map(|build| Place::face(build, b.0, b.1)).unwrap_or_default(),
                     (1, [a, ..]) => Place { faces: vec![*a], comparing: false, ..place.clone() },
@@ -1014,92 +1197,80 @@ impl Page<'_> {
                 self.asks.push(Ask::Go(to));
             }
         }
-
-        // The value, as large as fits. It fades in as it changes.
-        if let Some((what, number, sign)) = m.headline(v.unit) {
-            let fresh = widgets::appeared(&ctx, id.with(("value", what, &number, &sign)), true).map_or(1.0, |at| widgets::play(&ctx, at, 0.0, 0.18, widgets::ease));
-            let mut p = ui.painter().clone();
-            p.multiply_opacity(fresh);
-            let base = y + 32.0;
-            let sign_g = galley(ui, &sign, sans(14.5, 500), t.text2);
-            let what_g = galley(ui, what, sans(12.0, 500), t.muted);
-            let room = right - 26.0 - left - sign_g.size().x - what_g.size().x - 20.0;
-            let mut size = 27.0;
-            let mut g = galley(ui, &number, sans(size, 650), t.text);
-            if g.size().x > room {
-                size = (size * room / g.size().x).floor().max(13.0);
-                g = galley(ui, &number, sans(size, 650), t.text);
-            }
-            let n = put(&p, pos2(left - 1.0, base + size * 0.23), Align2::LEFT_BOTTOM, g);
-            let u = put(&p, pos2(n.right() + 5.0, base + 2.0), Align2::LEFT_BOTTOM, sign_g);
-            put(&p, pos2(u.right() + 9.0, base + 1.0), Align2::LEFT_BOTTOM, what_g);
-            let text = format!("{number} {sign}");
-            if self.copy_button(ui, pos2(right - 7.0, y + 21.0), menu, &text, now) {
-                menu.copied = Some((text, now));
-            }
-        } else {
-            put(ui.painter(), pos2(left, y + VALUE / 2.0 - 2.0), Align2::LEFT_CENTER, galley_elide(ui, "It left no side of its own", sans(12.5, 500), t.muted, right - left));
-        }
-        y += VALUE;
-
-        let mut dui = within(ui, Rect::from_min_max(pos2(r.left(), y), pos2(r.right(), y + lines_h)), "lines", 1.0);
-        self.details(&mut dui, (left, right), y, self.lines(last), menu, now);
-        y += lines_h + 8.0;
-
-        if compare > 0.0 {
-            let mut cui = within(ui, Rect::from_min_max(pos2(r.left(), y - 4.0), r.max), "compare", compare);
-            let r = Rect::from_min_max(pos2(left, y - 2.0), pos2(right, y + 30.0));
-            let resp = self.press(&cui, r, id.with("compare"));
-            let hv = widgets::hover_css(&cui, &resp);
-            let down = widgets::anim(&cui, id.with("compare-press"), resp.is_pointer_button_down_on(), 0.16);
-            widgets::scaled(&mut cui, r.center(), 1.0 - 0.02 * down, |ui| {
-                let p = ui.painter();
-                widgets::shadows(p, r, cr(10.0), &t.shadow_sm());
-                p.rect(r, cr(10.0), lerp_color(t.surface, t.bg2, hv), Stroke::new(1.0, t.line2), StrokeKind::Inside);
-                let g = galley(ui, "Compare to another side", sans(12.5, 600), t.text);
-                let x = r.center().x - (g.size().x + 19.0) / 2.0;
-                icons::paint(p, icons::PLUS, pos2(x + 6.5, r.center().y), 13.0, t.text);
-                put(p, pos2(x + 19.0, r.center().y), Align2::LEFT_CENTER, g);
-            });
-            if resp.clicked() && place.faces.len() == 1 && !place.comparing {
-                self.asks.push(Ask::Go(Place { comparing: true, ..place.clone() }));
-            }
+        // From one number to the other, touching neither.
+        let (a, b) = (cy[0] + 14.0, cy[1] - 14.0);
+        let b = a + (b - a) * second;
+        if b > a + 1.0 {
+            let line = Rect::from_min_max(pos2(left + 8.0, a), pos2(left + 10.0, b));
+            ui.painter().rect_filled(line, cr(1.0), alpha(ORANGE, 0.55 * second));
         }
     }
 
-    /// Lines of a label and a value, from `y` down. A value clicked is copied.
-    fn details(&mut self, ui: &mut Ui, (left, right): (f32, f32), mut y: f32, lines: Vec<(&'static str, String)>, menu: &mut Menu, now: f64) {
+    /// Measurements as cards, from `top` down: a number has a button to copy it.
+    fn cards(&mut self, ui: &mut Ui, (left, right): (f32, f32), top: f32, facts: &[Fact], menu: &mut Menu, now: f64) {
         let t = self.v.t;
-        for (i, (label, value)) in lines.into_iter().enumerate() {
-            let cy = y + DETAIL / 2.0;
-            let l = put(ui.painter(), pos2(left, cy), Align2::LEFT_CENTER, galley(ui, label, sans(12.0, 500), t.muted));
-            let done = menu.copied.as_ref().is_some_and(|c| c.0 == value && now - c.1 < COPIED);
-            let g = galley_elide(ui, if done { "Copied" } else { &value }, mono(11.5, 500), if done { t.ok } else { t.text }, right - l.right() - 12.0);
-            let vr = Rect::from_min_size(pos2(right - g.size().x, cy - g.size().y / 2.0), g.size());
-            let resp = self.press(ui, vr.expand2(vec2(5.0, 4.0)), self.id.with(("detail", i))).on_hover_text("Copy");
+        let wide = right - left;
+        for (i, (f, r)) in facts.iter().zip(self.laid(ui, facts, wide)).enumerate() {
+            let r = r.translate(vec2(left, top));
+            // (Pointed at, the model shows it; clicked, it stays.)
+            let resp = self.press(ui, r, self.id.with(("card", f.show)));
             let hv = widgets::hover_css(ui, &resp);
-            ui.painter().rect_filled(vr.expand2(vec2(5.0, 3.0)), cr(6.0), alpha(t.accent_bg, hv));
-            put(ui.painter(), vr.min, Align2::LEFT_TOP, g);
-            if resp.clicked() {
-                ui.ctx().copy_text(value.clone());
-                menu.copied = Some((value, now));
+            let on = widgets::anim(ui, resp.id.with("on"), menu.picked == Some(f.show), 0.2);
+            if self.live && ui.rect_contains_pointer(r) && resp.contains_pointer() {
+                menu.over = Some((f.show, None));
+            } else if menu.over == Some((f.show, None)) {
+                menu.over = Some((f.show, Some(now)));
+                ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(CROSS + 0.01));
             }
-            y += DETAIL;
+            if resp.clicked() {
+                menu.picked = if menu.picked == Some(f.show) { None } else { Some(f.show) };
+            }
+            let line = lerp_color(lerp_color(t.line, mix(t.muted, 0.6, t.line2), hv), t.text, on);
+            ui.painter().rect(r, cr(14.0), t.surface, Stroke::new(1.0 + 0.75 * on, line), StrokeKind::Inside);
+            resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, menu.picked == Some(f.show), format!("{}: {}", f.name, f.value)));
+            put(ui.painter(), pos2(r.left() + 12.0, r.top() + 19.0), Align2::LEFT_CENTER, galley_elide(ui, f.name, sans(13.0, 500), t.text2, r.width() - 24.0 - if f.number { 20.0 } else { 0.0 }));
+            // (It fades in as it changes.)
+            let fresh = widgets::appeared(ui.ctx(), self.id.with(("value", i, &f.value)), true).map_or(1.0, |at| widgets::play(ui.ctx(), at, 0.0, 0.18, widgets::ease));
+            let mut p = ui.painter().clone();
+            p.multiply_opacity(fresh);
+            put(&p, pos2(r.left() + 12.0, r.top() + 40.0), Align2::LEFT_CENTER, self.fitted(ui, &f.value, wide).0);
+            if f.number && self.copy_button(ui, pos2(r.right() - 18.0, r.top() + 19.0), i, menu, &f.value, now) {
+                menu.copied = Some((f.value.clone(), now));
+            }
         }
     }
 
     /// Copy `text`; the icon is a tick for a moment after.
-    fn copy_button(&self, ui: &mut Ui, c: Pos2, menu: &Menu, text: &str, now: f64) -> bool {
+    fn copy_button(&self, ui: &mut Ui, c: Pos2, salt: impl std::hash::Hash + std::fmt::Debug, menu: &Menu, text: &str, now: f64) -> bool {
         let since = menu.copied.as_ref().filter(|x| x.0 == text).map(|x| now - x.1).filter(|s| *s < COPIED);
         if let Some(s) = since {
             ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(COPIED - s));
         }
-        let hit = self.button(ui, c, "copy", if since.is_some() { icons::CHECK } else { icons::COPY }, 14.0, 0.0, "Copy");
+        let hit = self.button(ui, c, ("copy", salt), if since.is_some() { icons::CHECK } else { icons::COPY }, 13.0, 0.0, "Copy");
         if hit {
             ui.ctx().copy_text(text.to_string());
         }
         hit
     }
+}
+
+/// How far to scroll from `at` for `a` to `b` to show in a view `tall` high: no further than that
+/// takes, and with its start in sight if there is not the room for all of it.
+fn into_view(at: f32, (a, b): (f32, f32), tall: f32) -> f32 {
+    at.max(b - tall).min(a).max(0.0)
+}
+
+/// How long the model keeps to a card the pointer has left, on its way to the next.
+const CROSS: f64 = 0.12;
+
+/// How far each piece of what is measured is there, and how tall.
+#[derive(Clone, Copy, Default)]
+struct Parts {
+    k: f32,
+    second: f32,
+    compare: f32,
+    cards: f32,
+    more: f32,
 }
 
 /// How long a copied value says so.
@@ -1119,7 +1290,7 @@ mod tests {
 
     #[test]
     fn roles_read_as_words() {
-        assert_eq!(role("side(-y)"), "Side −Y");
+        assert_eq!((role("side(-y)"), role("end(+x)")), ("Front".into(), "Right end".into()));
         assert_eq!(role("corner(+x-y)"), "Corner +X−Y");
         assert_eq!(role("side(3)"), "Side 3");
         assert_eq!(role("bore"), "Bore");
@@ -1152,6 +1323,33 @@ mod tests {
     }
 
     #[test]
+    fn a_page_scrolls_no_further_than_it_takes() {
+        // In sight already: it stays. Under the foot, over the top, and taller than the view.
+        assert_eq!(into_view(50.0, (100.0, 200.0), 400.0), 50.0);
+        assert_eq!(into_view(0.0, (350.0, 500.0), 400.0), 100.0);
+        assert_eq!(into_view(300.0, (100.0, 200.0), 400.0), 100.0);
+        assert_eq!(into_view(0.0, (150.0, 700.0), 400.0), 150.0);
+        // What it is made from is folded away until it is asked for.
+        assert!(!Menu::default().made);
+    }
+
+    #[test]
+    fn the_model_shows_the_card_pointed_at_then_the_one_picked() {
+        let mut m = Menu { picked: Some(Show::Area), ..Menu::default() };
+        assert_eq!(m.on_model(1.0).0, Some(Show::Area));
+        m.over = Some((Show::Size, None));
+        assert_eq!(m.on_model(2.0), (Some(Show::Size), Some(Show::Area), 2.0, 1.0));
+        // For as long as the pointer rests there, and on its way to the next.
+        assert_eq!(m.on_model(9.0).0, Some(Show::Size));
+        m.over = Some((Show::Size, Some(9.0)));
+        assert_eq!(m.on_model(9.05).0, Some(Show::Size));
+        assert_eq!(m.on_model(9.2).0, Some(Show::Area));
+        // Another feature begins with nothing picked.
+        m.go(Place { feature: Some("body".into()), ..Place::part("plate") }, 10.0);
+        assert_eq!(m.on_model(10.0).0, None);
+    }
+
+    #[test]
     fn faces_of_a_feature_all_read_differently() {
         let b = build(TWO);
         let part = b.part("plate").unwrap();
@@ -1164,5 +1362,18 @@ mod tests {
         }
         let holes = super::super::faces_of(part, "holes");
         assert_eq!(face_labels(part, &holes), ["Bore 1", "Bore 2"]);
+    }
+
+    #[test]
+    fn a_part_says_what_it_is_made_of_and_how_full_it_is() {
+        let of = |printer: &str, material: &str| {
+            let src = format!("printer {{ nozzle: 0.4 mm{printer} }}\npart block{material} {{\n  b = box(20, 20, h: 40)\n}}\n");
+            let b = crate::real::build(&src, std::path::Path::new("design.weave"));
+            made_of(&b, b.part("block").unwrap(), &Theme::light()).iter().map(|c| format!("{} | {}", c.value(), c.under())).collect::<Vec<_>>()
+        };
+        assert_eq!(of(", infill: 20, walls: 3", " material PETG"), ["PETG | As modeled", "20 | Infill"]);
+        assert_eq!(of("", " material PETG"), ["PETG | As modeled", "100 | Infill, assumed"]);
+        assert_eq!(of(", infill: 100", " material PETG"), ["PETG | As modeled", "100 | Infill"]);
+        assert_eq!(of("", " material al6061"), ["Aluminum 6061-T6 | Machined"]);
     }
 }

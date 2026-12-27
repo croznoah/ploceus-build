@@ -1,4 +1,5 @@
-//! The slider, the same wherever one is: a track with round ends, filled in the accent up to a hollow knob.
+//! The slider, the same wherever one is: a white knob on a track with round ends, filled in the accent
+//! up to it, or in the colours of what is best and what is past that.
 //! The pointer says what pressing does: a hand on the track (it goes there), an open grip on the
 //! knob, a closed one while it is held, wherever the pointer goes meanwhile.
 
@@ -9,16 +10,24 @@ use crate::widgets;
 
 /// The knob's radius: the track's ends are this far in from the slider's.
 pub const KNOB: f32 = 8.0;
-const TRACK: f32 = 5.0;
+const TRACK: f32 = 6.0;
+/// Of a stretch it had better not be in.
+pub const AMBER: Color32 = crate::theme::hex(0xe9b53c);
 
 /// What else a slider shows.
 #[derive(Default)]
 pub struct Look<'a> {
-    /// The fill and the knob, where not the accent.
+    /// The fill, where not the accent.
     pub color: Option<Color32>,
     /// Stretches of the track to mark, from and to (0..1), and in what.
     pub marks: &'a [(f32, f32)],
     pub mark: Color32,
+    /// Where it is best left at (0..1): a line there, and the track's colour up to it and past it.
+    pub best: Option<(f32, Color32, Color32)>,
+    /// Where it starts from (0..1), and the colour of what is not marked: the marks and what is free
+    /// between them are then each in their colour, full from there to the knob, with a line where a
+    /// mark is first come to.
+    pub free: Option<(f32, Color32)>,
 }
 
 /// A slider in `rect`, over the whole of its height, at `at` (0..1): set, and so `changed`, for as
@@ -54,29 +63,70 @@ pub fn show(ui: &mut Ui, rect: Rect, id: Id, at: &mut f32, look: &Look<'_>) -> R
     let halo = widgets::anim_with(ui, id.with("halo"), over || held, 0.15, widgets::css_ease);
 
     let p = ui.painter();
-    let ink = look.color.unwrap_or(t.accent);
+    let marked = look.marks.iter().any(|(a, b)| (*a - 1e-3..=*b + 1e-3).contains(at));
+    let ink = look.color.unwrap_or(match look.free {
+        Some((_, free)) => widgets::tween_color(ui.ctx(), id.with("ink"), if marked { look.mark } else { free }, 0.15, widgets::css_ease),
+        None => t.accent,
+    });
     let x = place(*at);
-    // To the middle of the knob's line, which is at its edge.
-    let round = KNOB - 1.0 + 0.5 * near + 0.5 * taken;
-    if halo > 0.0 {
-        p.circle_filled(pos2(x, cy), round + 6.0 * halo, alpha(ink, (0.09 + 0.07 * taken) * halo));
-    }
-    // The track is round at its own ends, and goes up to the knob.
-    let bar = |x0: f32, x1: f32, c: Color32| {
-        if x1 - x0 > 0.5 {
-            let end = |at_end: bool| if at_end { (TRACK / 2.0).ceil() as u8 } else { 0 };
-            let (l, r) = (end(x0 <= rect.left() + 0.5), end(x1 >= rect.right() - 0.5));
-            p.rect_filled(Rect::from_min_max(pos2(x0, cy - TRACK / 2.0), pos2(x1, cy + TRACK / 2.0)), CornerRadius { nw: l, sw: l, ne: r, se: r }, c);
-        }
+    let track = Rect::from_min_max(pos2(rect.left(), cy - TRACK / 2.0), pos2(rect.right(), cy + TRACK / 2.0));
+    let filled = track.with_max_x(x.max(rect.left() + TRACK));
+    // (A stretch of it in its own colour, under the one track's round ends.)
+    let bar = |of: Rect, x0: f32, x1: f32, c: Color32| {
+        let clip = p.clip_rect().intersect(Rect::from_x_y_ranges(x0..=x1, egui::Rangef::EVERYTHING));
+        p.with_clip_rect(clip).rect_filled(of, TRACK / 2.0, c);
     };
-    bar(rect.left(), x - round, ink);
-    bar(x + round, rect.right(), t.line2);
-    for (a, b) in look.marks {
-        let (a, b) = (place(*a), place(*b).max(place(*a) + 4.0));
-        bar(a, b.min(x - round), look.mark);
-        bar(a.max(x + round), b, look.mark);
+    if let Some((home, free)) = look.free {
+        let mut edges = vec![(track.left(), track.right(), free)];
+        for (a, b) in look.marks {
+            let from = if *a <= 0.0 { track.left() } else { place(*a) };
+            let to = if *b >= 1.0 { track.right() } else { place(*b).max(from + 4.0) };
+            edges.push((from, to, look.mark));
+        }
+        let (a, b) = (place(home).min(x), place(home).max(x));
+        // (From an end it is full from the track's own end.)
+        let (a, b) = (if home <= 0.0 { track.left() } else { a }, if home >= 1.0 { track.right() } else { b });
+        // (What is marked covers what is not: all of it faint, and then what was gone through.)
+        for (x0, x1, c) in &edges {
+            bar(track, *x0, *x1, widgets::lerp_color(t.surface, *c, 0.35));
+        }
+        for (x0, x1, c) in &edges {
+            if x0.max(a) < x1.min(b) {
+                bar(track, x0.max(a), x1.min(b), *c);
+            }
+        }
+        for (m, n) in look.marks {
+            let first = if *n < home { *n } else { *m };
+            if first > 0.0 && first < 1.0 && !(*m..=*n).contains(&home) {
+                p.rect_filled(Rect::from_center_size(pos2(place(first), cy), egui::vec2(2.0, 16.0)), 1.0, t.text);
+            }
+        }
+    } else if let Some((best, to, past)) = look.best {
+        let mid = place(best);
+        for (x0, x1, c) in [(track.left(), mid, to), (mid, track.right(), past)] {
+            bar(track, x0, x1, widgets::lerp_color(t.surface, c, 0.25));
+            bar(filled, x0, x1, c);
+        }
+        p.rect_filled(Rect::from_center_size(pos2(mid, cy), egui::vec2(2.0, 16.0)), 1.0, t.text);
+    } else {
+        p.rect_filled(track, TRACK / 2.0, t.line2);
+        p.rect_filled(filled, TRACK / 2.0, ink);
     }
-    p.circle(pos2(x, cy), round, t.surface, Stroke::new(2.0 + taken, ink));
+    for (a, b) in look.marks.iter().filter(|_| look.free.is_none()) {
+        // (From an end of the range it is from the track's own end.)
+        let from = if *a <= 0.0 { track.left() } else { place(*a) };
+        let to = if *b >= 1.0 { track.right() } else { place(*b).max(from + 4.0) };
+        bar(track, from, to, look.mark);
+    }
+    let round = KNOB + 0.5 * near + 0.5 * taken;
+    if halo > 0.0 {
+        p.circle_filled(pos2(x, cy), round + 5.0 * halo, alpha(ink, (0.07 + 0.05 * taken) * halo));
+    }
+    let knob = Rect::from_center_size(pos2(x, cy), egui::Vec2::splat(2.0 * round));
+    let soft = [egui::Shadow { offset: [0, 1], blur: 5, spread: 0, color: Color32::from_black_alpha(70) }];
+    widgets::shadows(p, knob, CornerRadius::same(round as u8), &soft);
+    // (White on white it needs an edge.)
+    p.circle(knob.center(), round, Color32::WHITE, Stroke::new(1.0, if t.dark { t.surface } else { Color32::from_black_alpha(36) }));
     resp
 }
 

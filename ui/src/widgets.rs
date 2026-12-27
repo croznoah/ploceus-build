@@ -275,6 +275,30 @@ pub fn tween(ctx: &egui::Context, id: Id, target: f32, secs: f32, curve: fn(f32)
     tween_full(ctx, id, target, secs, 0.0, curve)
 }
 
+/// A figure with its unit on its way to a new one: "45.3 MPa" counts to "30.2 MPa". What is no
+/// figure, or is in another unit than the last, is just put there.
+pub fn counted(ctx: &egui::Context, id: Id, text: &str) -> String {
+    let end = text.find(|c: char| !(c.is_ascii_digit() || matches!(c, '.' | ',' | '-'))).unwrap_or(text.len());
+    let (number, unit) = text.split_at(end);
+    let Ok(to) = number.replace(',', "").parse::<f32>() else { return text.into() };
+    let now = tween(ctx, id.with(("counted", unit)), to, 0.4, ease);
+    if now == to {
+        return text.into();
+    }
+    let places = number.split_once('.').map_or(0, |x| x.1.len());
+    let said = format!("{now:.places$}");
+    let whole = said.find('.').unwrap_or(said.len());
+    let from = said.starts_with('-') as usize;
+    let mut out = String::new();
+    for (i, c) in said.char_indices() {
+        if i > from && i < whole && (whole - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out + unit
+}
+
 /// Jump a tween to `value` (CSS `transition: none` for this change).
 pub fn tween_set(ctx: &egui::Context, id: Id, value: f32) {
     ctx.data_mut(|d| {
@@ -291,6 +315,30 @@ pub fn hover_css(ui: &Ui, resp: &Response) -> f32 {
 }
 
 /// 0→1 as `on` turns true, over `secs` with `--ease` (and back the same way).
+/// A text and how far in it is, as it changes: one that says another thing fades over from the one
+/// before, one that only has other figures takes its place (for those to count).
+pub fn swapped(ctx: &egui::Context, id: Id, text: &str) -> (String, f32) {
+    const OUT: f64 = 0.12;
+    const IN: f64 = 0.22;
+    let kind = |s: &str| s.chars().filter(|c| !c.is_ascii_digit() && !matches!(c, '.' | ',')).collect::<String>();
+    let now = ctx.input(|i| i.time);
+    let (was, since) = ctx.data_mut(|d| {
+        let (is, was, since) = d.get_temp_mut_or_insert_with(id.with("swapped"), || (text.to_string(), String::new(), f64::NEG_INFINITY));
+        if is != text {
+            if kind(is) != kind(text) {
+                (*was, *since) = (is.clone(), now);
+            }
+            *is = text.into();
+        }
+        (was.clone(), *since)
+    });
+    let gone = now - since;
+    if gone < OUT + IN {
+        ctx.request_repaint();
+    }
+    if gone < OUT { (was, 1. - (gone / OUT) as f32) } else { (text.into(), ease(((gone - OUT) / IN).min(1.) as f32)) }
+}
+
 pub fn anim(ui: &Ui, id: Id, on: bool, secs: f32) -> f32 {
     tween(ui.ctx(), id, if on { 1.0 } else { 0.0 }, secs, ease)
 }
@@ -354,6 +402,26 @@ pub fn scaled<R>(ui: &mut Ui, center: Pos2, s: f32, add: impl FnOnce(&mut Ui) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_figure_counts_to_its_next_value() {
+        let ctx = egui::Context::default();
+        let at = |time: f64, text: &str| {
+            let mut out = String::new();
+            let input = egui::RawInput { time: Some(time), ..Default::default() };
+            ctx.run_ui(input, |ui| out = counted(ui.ctx(), Id::unique("figure"), text)).textures_delta.clear();
+            out
+        };
+        assert_eq!(at(0., "1,477 MPa"), "1,477 MPa");
+        at(1., "998 MPa");
+        let mid = at(1.1, "998 MPa");
+        let n: f32 = mid.trim_end_matches(" MPa").replace(',', "").parse().unwrap();
+        assert!(n > 998. && n < 1477. && mid.contains(',') == (n >= 1000.), "{mid}");
+        assert_eq!(at(3., "998 MPa"), "998 MPa");
+        // Another unit is another figure, and words are only words.
+        assert_eq!((at(3.1, "2.6 mm"), at(3.2, "Not solved")), ("2.6 mm".into(), "Not solved".into()));
+    }
+
 
     #[test]
     fn ease_matches_chromium() {

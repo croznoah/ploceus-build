@@ -31,6 +31,9 @@ pub(crate) const TOOLS: f32 = PILL;
 pub(crate) const GAP: f32 = 10.0;
 /// How long the card takes to become another.
 const TURN: f32 = 0.34;
+/// How much of the view's height what is in the card may take, on every mode and page: the rest
+/// scrolls.
+const TALL: f32 = 0.68;
 
 /// Too narrow for the card beside the model: it lies over it.
 pub(crate) fn narrow(ws: Rect) -> bool {
@@ -84,6 +87,11 @@ impl Slot {
     /// The card with a body `body` high.
     pub fn card(&self, body: f32) -> Rect {
         Rect::from_min_size(self.at, vec2(self.pill + (self.width - self.pill) * self.open, self.head() + body * self.open))
+    }
+
+    /// The most the card's body may be high.
+    pub fn most(&self) -> f32 {
+        (self.room * TALL).min(self.room - HEAD).max(60.0)
     }
 
     pub fn head(&self) -> f32 {
@@ -271,15 +279,24 @@ fn modes(moves: f32) -> [SegOpt<'static>; 3] {
 /// The way back from a page within a mode, at the left of the line under the top one. It says
 /// where one is; where it goes is its `tip`. `quiet`: the page under it has a headline of its own,
 /// which this gives way to. True when clicked.
-pub(crate) fn back(ui: &mut Ui, t: &Theme, line: Rect, name: &str, tip: &str, quiet: bool, live: bool) -> bool {
+/// `of`: what that is a page of, after it.
+pub(crate) fn back(ui: &mut Ui, t: &Theme, line: Rect, name: &str, of: Option<&str>, tip: &str, quiet: bool, live: bool) -> bool {
     let (font, ink) = if quiet { (crate::theme::sans(13.0, 500), t.text2) } else { (crate::theme::sans(14.0, 650), t.text) };
-    let g = widgets::galley_elide(ui, name, font, ink, line.width() - 62.0);
-    let r = Rect::from_min_size(pos2(line.left() + 8.0, line.center().y - 13.0), vec2(g.size().x + 38.0, 28.0));
+    // (A long name gives way to it.)
+    const RULE: f32 = 17.0;
+    let of = of.map(|o| widgets::galley(ui, o, font.clone(), t.muted));
+    let more = of.as_ref().map_or(0.0, |o| o.size().x + RULE);
+    let g = widgets::galley_elide(ui, name, font, ink, line.width() - 62.0 - more);
+    let r = Rect::from_min_size(pos2(line.left() + 8.0, line.center().y - 13.0), vec2(g.size().x + more + 38.0, 28.0));
     let resp = ui.interact(r, ui.scope_id().with("deck-back"), if live { Sense::click() } else { Sense::hover() });
     let lit = widgets::hover_css(ui, &resp);
     ui.painter().rect_filled(r, cr(14.0), crate::theme::alpha(t.bg2, lit));
-    icons::paint(ui.painter(), icons::CHEVRON_LEFT, pos2(r.left() + 14.0 - 1.5 * lit, r.center().y), 15.0, ink);
-    widgets::put(ui.painter(), pos2(r.left() + 25.0, r.center().y), Align2::LEFT_CENTER, g);
+    icons::paint(ui.painter(), icons::CHEVRON_LEFT, pos2(r.left() + 14.0, r.center().y), 15.0, ink);
+    let end = widgets::put(ui.painter(), pos2(r.left() + 25.0, r.center().y), Align2::LEFT_CENTER, g).right();
+    if let Some(o) = of {
+        ui.painter().vline((end + RULE / 2.0).round() + 0.5, (r.center().y - 6.0)..=(r.center().y + 6.0), Stroke::new(1.0, t.line2));
+        widgets::put(ui.painter(), pos2(end + RULE, r.center().y), Align2::LEFT_CENTER, o);
+    }
     let resp = resp.on_hover_text(tip);
     live && resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
