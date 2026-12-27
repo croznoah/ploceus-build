@@ -348,15 +348,14 @@ impl Cutter {
 
     /// What the card that is on says, drawn on the model.
     #[allow(clippy::too_many_arguments)]
-    pub fn draw(&mut self, ui: &Ui, t: &Theme, ws: Rect, cam: &Camera, unit: usize, show: f32, now: f64) {
+    pub fn draw(&mut self, ui: &Ui, t: &Theme, ws: Rect, cam: &Camera, unit: usize, now: f64) {
         let all = self.facts(unit);
         if let Some(name) = self.wants.take() {
             self.cards.picked = all.iter().find(|f| f.1.starts_with(&name)).map(|f| f.0);
         }
         let (is, was, since, held) = self.cards.at(now);
         let Some((key, c)) = &mut self.cut else { return };
-        let mut p = ui.painter().with_clip_rect(ws.intersect(ui.clip_rect()));
-        p.multiply_opacity(show);
+        let p = ui.painter().with_clip_rect(ws.intersect(ui.clip_rect()));
         let to = |v: Vec3| cam.project(v, ws.size()).map(|q| q + ws.min.to_vec2());
         let turn = widgets::play(ui.ctx(), since, 0.0, 0.18, widgets::ease);
         let run = is.map_or(1.0, |_| widgets::play(ui.ctx(), since, 0.0, DRAWN, widgets::cubic_in_out));

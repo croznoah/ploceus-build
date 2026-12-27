@@ -183,7 +183,7 @@ pub const SCREW: &str = r##"<g transform="translate(-1.94 1.94) rotate(45 12 12)
 pub const IMPORT: &str = r##"<path d="M12 3v12"/><path d="m8 11 4 4 4-4"/><path d="M8 5H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-4"/>"##;
 
 /// Lucide `scan` with its bottom-right corner swapped for a plus: capture an area of the viewport.
-pub const SCREENSHOT: &str = r##"<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M18 15v6"/><path d="M15 18h6"/>"##;
+pub const SCREENSHOT: &str = r##"<path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/>"##;
 
 /// Lucide `redo-2`: the mirror of `UNDO2`.
 pub const ARROW_DOWN_LEFT: &str = r##"<path d="M17 7 7 17"/><path d="M17 17H7V7"/>"##;
@@ -240,8 +240,7 @@ pub const WEIGHT: &str = r##"<circle cx="12" cy="5" r="3"/><path d="M6.5 8a2 2 0
 
 // Lucide's `square-split-horizontal` and `chevrons-left-right` (ISC).
 /// All of it in view: a full screen's corners, and what is in the middle of them. (The dot is
-/// solid, by a line as wide as it is: a ring in them goes to a place, and a plus takes a
-/// screenshot.)
+/// solid, by a line as wide as it is: a ring in them goes to a place.)
 pub const FIT: &str = r##"<path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/><circle cx="12" cy="12" r="1.3" stroke-width="2.6"/>"##;
 pub const SQUARE_SPLIT: &str = r##"<path d="M8 19H5c-1 0-2-1-2-2V7c0-1 1-2 2-2h3"/><path d="M16 5h3c1 0 2 1 2 2v10c0 1-1 2-2 2h-3"/><path d="M12 4v16"/>"##;
 pub const CHEVRONS_LEFT_RIGHT: &str = r##"<path d="m9 7-5 5 5 5"/><path d="m15 7 5 5-5 5"/>"##;

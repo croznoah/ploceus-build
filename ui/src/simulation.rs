@@ -732,8 +732,6 @@ pub(crate) struct Stage<'a> {
     pub k: f32,
     /// How far the parts are from where they are built.
     pub apart: f32,
-    /// How far what is over the view has left it, for a screenshot.
-    pub away: f32,
     /// How far what is on its card has gone to the side, for what is on a tool's; whether one is
     /// out, and all of the card is that one's.
     pub shift: f32,
@@ -973,18 +971,16 @@ pub(crate) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
     }
     sim.past = past;
     let y = between(app, ui);
-    if stage.live && stage.away < 1. {
+    if stage.live {
         let mut wui = widgets::child(ui, rect, "checks-waits");
-        wui.multiply_opacity(1. - stage.away);
         viewport::waits(&mut wui, stage.free.center().x, y, sim, &t);
     }
     let doc = &app.docs[&id];
     let mut cui = widgets::child(ui, rect, "checks-over");
-    cui.multiply_opacity(1. - stage.away);
     if stage.aside {
         crate::model_view::inert(&mut cui);
     }
-    if stage.away < 1. && !stage.gone {
+    if !stage.gone {
         if stage.shift != 0. {
             cui.set_clip_rect(rect.intersect(ui.clip_rect()).translate(vec2(-stage.shift, 0.)));
         }

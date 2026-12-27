@@ -337,8 +337,8 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
             *stage.cam = sim.view.cam;
         }
     }
-    // The marks are not in a screenshot, nor on parts that are still on their way.
-    ui.multiply_opacity(near * (1. - stage.away));
+    // The marks are not on parts that are still on their way.
+    ui.multiply_opacity(near);
     let painter = ui.painter().clone();
     let project = |p: Vec3| sim.view.cam.project(p, rect.size()).map(|s| rect.min + s.to_vec2()).filter(|_| clip.is_none_or(|(n, d)| n.dot(p) <= d));
     // The size whose card is pointed at, of the part the page is about or of all that is made.

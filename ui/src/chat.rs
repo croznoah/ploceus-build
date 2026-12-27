@@ -200,8 +200,8 @@ pub struct ChatState {
     /// sees Esc, so "Esc stops Ploceus" asks about the frame before.
     had_focus: bool,
     picker: Option<Picker>,
-    /// The plus button's card is open.
-    attach: bool,
+    /// A screenshot was attached just now: the chat is to be seen, if it was put away.
+    pub(crate) shot: bool,
     run: Option<Run>,
     /// Expanded disclosures (work, tool groups, actions, thinking, checks).
     open: HashSet<String>,
@@ -299,7 +299,7 @@ impl ChatState {
             drafts: HashMap::new(),
             had_focus: false,
             picker: None,
-            attach: false,
+            shot: false,
             run: None,
             open: HashSet::new(),
             next_id: 1000,
@@ -3176,9 +3176,10 @@ fn empty_state(st: &mut ChatState, ui: &mut Ui, body: Rect, asks: &[(&'static st
     let left = body.left() + 25.0;
     let para = lh(ui, "Describe a part, or share a link to one.", sans(14.5, 400), t.text2, body.right() - 25.0 - left, 21.75);
     let below = if bare { 6.0 + para.size().y + 8.0 } else { 16.0 + ROW * asks.len() as f32 };
-    // Clear of the plus button's card, except where there is too little room.
+    // A little above the composer, except where there is too little room.
+    const ABOVE: f32 = 69.0;
     let low = body.bottom() - 12.0 - below - HEAD;
-    let mut y = (low - ATTACH_H).max(low.min(body.top() + 24.0));
+    let mut y = (low - ABOVE).max(low.min(body.top() + 24.0));
     let head = if bare { "What are we building?" } else { "How can I help?" };
     put(&p, pos2(left, y + HEAD / 2.0 + rise), Align2::LEFT_CENTER, galley_ls(ui, head, sans(22.0, 650), t.text, -0.4 / 22.0));
     y += HEAD;
@@ -4254,15 +4255,13 @@ pub fn composer_height(app: &App, ui: &Ui, width: f32) -> f32 {
 }
 
 /// The composer in the foot of the side card, filling `rect`: a rounded box with the text, and
-/// under it plus, the model and send. Plus slides a card up
-/// from behind the box, which squares its top corners to meet it.
+/// under it plus, the model and send. Plus opens the system's file picker.
 pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
     let t = theme(ui.ctx());
     let Some(design) = app.active else { return };
     let now = now(ui.ctx());
     let kind = app.current().map(|p| p.model).unwrap_or(crate::data::ModelKind::Empty);
-    // Capture is available for designs with a rendered model.
-    let can_capture = !crate::data::parts(kind).is_empty();
+    let has_model_shown = !crate::data::parts(kind).is_empty();
     let scene = app.editor.scene.clone();
     let file = app.current().and_then(|p| p.file.clone());
     let st = &mut app.editor.chat;
@@ -4281,9 +4280,7 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
     }
     let working = crate::prefs::get().while_working;
     let queues = working == WhileWorking::Queue;
-    let placeholder = if st.capturing() {
-        "Esc to cancel the screenshot"
-    } else if steering && queues {
+    let placeholder = if steering && queues {
         "Queue the next message"
     } else if steering {
         "Steer Ploceus: it reads this at its next step"
@@ -4291,7 +4288,7 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
         "Wait for Ploceus to finish in the other chat"
     } else if !has_timeline {
         // (One that is still building or does not build has something in it too.)
-        let begun = can_capture || app.docs.get(&design).is_some_and(|d| d.latest.as_ref().is_none_or(|b| b.errors > 0));
+        let begun = has_model_shown || app.docs.get(&design).is_some_and(|d| d.latest.as_ref().is_none_or(|b| b.errors > 0));
         if begun { "Ask or describe a change" } else { "Describe a part or paste a link" }
     } else {
         "Ask or describe a change"
@@ -4308,16 +4305,8 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
     for s in sh.iter_mut() {
         s.color = alpha(s.color, 0.6 + 0.4 * lift);
     }
-    // How far the plus button's card is up.
-    st.attach &= !steering && !st.capturing();
-    let rise = tb(ui, id.with("attach-card"), st.attach, 0.28, EASE).clamp(0.0, 1.0);
-    let card = Rect::from_min_max(pos2(boxr.left(), boxr.top() - ATTACH_H * rise), pos2(boxr.right(), boxr.top() + BOX_R));
-    let box_r = CornerRadius { nw: (BOX_R * (1.0 - rise)).round() as u8, ne: (BOX_R * (1.0 - rise)).round() as u8, ..cr(BOX_R) };
+    let box_r = cr(BOX_R);
     widgets::shadows(&p, boxr, box_r, &sh);
-    if rise > 0.0 {
-        // (Its foot, behind the box's corners while they turn; the rest is drawn over the chat.)
-        p.with_clip_rect(p.clip_rect().intersect(boxr)).rect(card, corners(true, false, BOX_R as u8), t.surface, Stroke::new(1.0, border), StrokeKind::Inside);
-    }
     p.rect(boxr, box_r, t.surface, Stroke::new(1.0, border), StrokeKind::Inside);
     // A click on the box's empty space focuses the text.
     let card_resp = ui.interact(boxr, id.with("card"), Sense::click());
@@ -4504,40 +4493,33 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
     }
 
     // The rest of the row: plus, and the model with its effort.
-    let ghost = |ui: &mut Ui, c: Pos2, size: f32, salt: &str, enabled: bool, active: bool| -> (egui::Response, Color32, Color32) {
+    let ghost = |ui: &mut Ui, c: Pos2, size: f32, salt: &str, enabled: bool| -> (egui::Response, Color32, Color32) {
         let r = Rect::from_center_size(c, vec2(size, size));
         let resp = ui.interact(r, id.with(salt), if enabled { Sense::click() } else { Sense::hover() });
         if enabled && resp.hovered() {
             ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
         }
-        let bg = tc(ui, resp.id.with("bg"), if active { t.accent } else if enabled && resp.hovered() { t.bg3 } else { alpha(t.bg3, 0.0) }, 0.18, EASE);
-        let fg = tc(ui, resp.id.with("fg"), if active { t.on_accent } else if !enabled { t.muted } else if resp.hovered() { t.text } else { t.text2 }, 0.18, EASE);
+        let bg = tc(ui, resp.id.with("bg"), if enabled && resp.hovered() { t.bg3 } else { alpha(t.bg3, 0.0) }, 0.18, EASE);
+        let fg = tc(ui, resp.id.with("fg"), if !enabled { t.muted } else if resp.hovered() { t.text } else { t.text2 }, 0.18, EASE);
         (resp, bg, fg)
     };
 
-    // Plus, at the left: opens the card, and turns into a
-    // cross that closes it (or leaves the screenshot being taken).
+    // Plus, at the left: opens the file picker.
     let plus = pos2(boxr.left() + 1.0 + BOX_PAD + SEND / 2.0, cy);
-    let capturing = st.capturing();
-    let lit = st.attach || capturing;
-    let (add, bg, fg) = ghost(ui, plus, PICK, "attach", !steering && !pending, lit);
+    let (add, bg, fg) = ghost(ui, plus, PICK, "attach", !steering && !pending);
     p.circle_filled(plus, PICK / 2.0, mix(t.bg3, 0.4, t.surface));
     p.circle_filled(plus, PICK / 2.0, bg);
-    let turn = tween(ui.ctx(), id.with("attach-turn"), if lit { 1.0 } else { 0.0 }, 0.3, 0.0, SPRING);
     if pending {
         widgets::spinner(ui, plus, 16., t.muted);
     } else {
-        icons::paint_rotated(&p, icons::PLUS, plus, 16., fg, turn * std::f32::consts::FRAC_PI_4);
+        icons::paint(&p, icons::PLUS, plus, 16., fg);
     }
     let plus_r = add.rect;
-    let add = if st.attach { add } else { add.on_hover_text(if capturing { "Cancel screenshot" } else if steering { "Add files after this turn" } else { "Add files or a screenshot" }) };
+    let add = add.on_hover_text(if steering { "Add files after this turn" } else { "Add files" });
     if add.clicked() {
-        if capturing {
-            st.leave_capture(now);
-        } else {
-            st.attach = !st.attach;
-            st.picker = None;
-        }
+        st.picker = None;
+        st.drafts.entry(key).or_default().load(ui.ctx(), None);
+        ui.ctx().memory_mut(|m| m.request_focus(id));
     }
 
     // Model and effort: "Sonnet 5.5  Medium", one quiet button.
@@ -4602,7 +4584,6 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
                 pk.tab = x.rsplit('-').next().and_then(|n| n.parse().ok()).unwrap_or(0);
                 st.picker = Some(pk);
             }
-            Some("menu-attach") => st.attach = true,
             _ => {}
         }
     }
@@ -4620,105 +4601,12 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
         }
     }
 
-    if rise > 0.0 {
-        match attach_card(ui.ctx(), &t, card, boxr.top(), rise, border, plus_r, st.attach, can_capture) {
-            Some(Attach::Files) => {
-                st.attach = false;
-                st.drafts.entry(key).or_default().load(ui.ctx(), None);
-                ui.ctx().memory_mut(|m| m.request_focus(id));
-            }
-            Some(Attach::Screenshot) => {
-                st.attach = false;
-                st.capture = Some(capture::Capture::begin(key, now));
-                app.editor.tab = "model";
-                ui.ctx().memory_mut(|m| m.surrender_focus(id));
-            }
-            Some(Attach::Close { write }) => {
-                st.attach = false;
-                if write {
-                    ui.ctx().memory_mut(|m| m.request_focus(id));
-                }
-            }
-            None => {}
-        }
-    }
     if st.picker.is_some() {
         picker_popup(st, ui.ctx(), &t, now, trig, rect);
     }
     for n in notes {
         app.notify(n);
     }
-}
-
-/// The plus button's card holds its options side by side, each a card of its own this tall,
-/// with this much room around and between them.
-const ATTACH_TILE: f32 = 48.0;
-const ATTACH_PAD: f32 = 10.0;
-const ATTACH_H: f32 = 1.0 + ATTACH_PAD + ATTACH_TILE + ATTACH_PAD;
-
-enum Attach {
-    Files,
-    Screenshot,
-    /// `write`: back to the text.
-    Close { write: bool },
-}
-
-/// What the plus button offers, on a card that rises (`rise`, 0..1) from behind the composer's
-/// box, whose top is at `seam`. `border` is the box's, so the two read as one. Esc, or a press
-/// anywhere but here and on `plus`, closes it.
-#[allow(clippy::too_many_arguments)]
-fn attach_card(ctx: &egui::Context, t: &Theme, card: Rect, seam: f32, rise: f32, border: Color32, plus: Rect, open: bool, can_capture: bool) -> Option<Attach> {
-    let seen = Rect::from_min_max(card.min, pos2(card.right(), seam));
-    let mut out = None;
-    egui::Area::new(gid("attach-card")).order(egui::Order::Foreground).fixed_pos(seen.min).constrain(false).show(ctx, |ui| {
-        ui.allocate_rect(seen, Sense::click());
-        let screen = ctx.content_rect();
-        ui.set_clip_rect(Rect::from_min_max(screen.min, pos2(screen.right(), seam)));
-        let p = ui.painter().clone();
-        let round = corners(true, false, BOX_R as u8);
-        widgets::shadows(&p, card, round, &t.shadow_sm());
-        p.rect(card, round, t.surface, Stroke::new(1.0, border), StrokeKind::Inside);
-        let tiles = [
-            (icons::UPLOAD, "Upload files", true, Attach::Files),
-            (icons::SCREENSHOT, "Screenshot", can_capture, Attach::Screenshot),
-        ];
-        let w = (card.width() - 2.0 - 3.0 * ATTACH_PAD) / 2.0;
-        const ICON: f32 = 18.0;
-        const GAP: f32 = 9.0;
-        // (Both labels are set smaller in a narrow chat, for the longer to fit.)
-        let wide = tiles.iter().map(|x| widgets::text_width(ui, x.1, sans(PROSE, PROSE_WEIGHT))).fold(1.0, f32::max);
-        let size = PROSE * ((w - 16.0 - ICON - GAP) / wide).min(1.0);
-        for (n, (icon, label, enabled, pick)) in tiles.into_iter().enumerate() {
-            let at = pos2(card.left() + 1.0 + ATTACH_PAD + (w + ATTACH_PAD) * n as f32, card.top() + 1.0 + ATTACH_PAD);
-            let r = Rect::from_min_size(at, vec2(w, ATTACH_TILE));
-            let resp = ui.interact(r, gid(("attach-tile", n)), if open && enabled { Sense::click() } else { Sense::hover() });
-            let resp = if enabled { resp.on_hover_cursor(CursorIcon::PointingHand) } else { resp.on_hover_text("There is no model to capture yet") };
-            let h = tb(ui, resp.id.with("hover"), open && enabled && resp.hovered(), 0.16, EASE);
-            let press = tween(ui.ctx(), resp.id.with("press"), if resp.is_pointer_button_down_on() && enabled { 0.97 } else { 1.0 }, 0.25, 0.0, SPRING);
-            let m = mark(ui);
-            let mut tp = p.clone();
-            tp.multiply_opacity(rise);
-            tp.rect(r, cr(8.0), lerp_color(t.bg1, t.bg2, h), Stroke::new(1.0, lerp_color(t.line, t.line2, h)), StrokeKind::Inside);
-            let (ink, fg) = if enabled { (lerp_color(t.text2, t.text, h), t.text) } else { (t.muted, t.muted) };
-            // The icon and its label, centred as one.
-            let text = galley(ui, label, sans(size, PROSE_WEIGHT), fg);
-            let x = r.center().x - (ICON + GAP + text.size().x) / 2.0;
-            paint(&tp, icon, pos2(x + ICON / 2.0, r.center().y), ICON, ink);
-            put(&tp, pos2(x + ICON + GAP, r.center().y), Align2::LEFT_CENTER, text);
-            transform_since(ui, m, r.center(), press, egui::Vec2::ZERO);
-            if resp.clicked() {
-                out = Some(pick);
-            }
-        }
-    });
-    if open && out.is_none() {
-        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
-            out = Some(Attach::Close { write: true });
-        } else if ctx.input(|i| i.pointer.any_pressed()) && ctx.pointer_interact_pos().is_some_and(|q| !seen.contains(q) && !plus.contains(q)) {
-            out = Some(Attach::Close { write: false });
-        }
-    }
-    out
 }
 
 // ---------------------------------------------------------------- ModelPicker.svelte
