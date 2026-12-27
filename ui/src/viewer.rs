@@ -195,7 +195,7 @@ fn clipped(p: vec3<f32>) -> bool {
 
 @fragment fn fs_shadow(i: MOut) -> @location(0) vec4<f32> {
     let a = u.jitter.z;
-    return vec4<f32>(vec3<f32>(0.0168, 0.0137, 0.0395) * a, a);
+    return vec4<f32>(u.tint.rgb * a, a);
 }
 
 // A part's shadow on the bed under it: the part laid flat, moved `u.jitter.xy` mm, at a depth of its
@@ -774,6 +774,10 @@ pub struct RenderOpts {
     pub hidden: Vec<&'static str>,
     /// Drop shadow (thumbnails): offset y and blur in px.
     pub shadow: Option<(f32, f32)>,
+    /// How dark that is, 0..1.
+    pub shadow_dark: f32,
+    /// Its colour (linear).
+    pub shadow_ink: [f32; 3],
     /// Section plane: normal and offset (keep the side where dot(p, n) <= d).
     pub clip: Option<(Vec3, f32)>,
     /// Per-part translations (print layout, exploded view, joint poses).
@@ -814,6 +818,8 @@ impl Default for RenderOpts {
             edges: true,
             hidden: vec![],
             shadow: None,
+            shadow_dark: 0.14,
+            shadow_ink: [0.0168, 0.0137, 0.0395],
             clip: None,
             offsets: vec![],
             rotations: vec![],
@@ -1118,13 +1124,14 @@ impl Renderer {
         }
         put(&mut slots, 0, &surface);
         if let Some((dy, blur)) = o.shadow {
-            // A soft silhouette: jittered copies on a disc, together ~14% opaque.
-            let a = 1.0 - (1.0f32 - 0.14).powf(1.0 / SHADOW_TAPS as f32);
+            // A soft silhouette: jittered copies on a disc, together `shadow_dark` opaque.
+            let a = 1.0 - (1.0 - o.shadow_dark).powf(1.0 / SHADOW_TAPS as f32);
             for i in 0..SHADOW_TAPS {
                 let ang = i as f32 * 2.399963;
                 let r = blur * 0.55 * ((i as f32 + 0.5) / SHADOW_TAPS as f32).sqrt();
                 let mut u = base;
                 u.jitter = [ang.cos() * r, dy + ang.sin() * r, a, 0.0];
+                u.tint = [o.shadow_ink[0], o.shadow_ink[1], o.shadow_ink[2], 0.0];
                 put(&mut slots, i + 1, &u);
             }
         }

@@ -1,37 +1,43 @@
 //! The Model tab (`ModelView.svelte` + `ViewCube.svelte`): the 3D viewport with
-//! its floating toolbar (assembled or exploded, section), view cube, and the switch between
+//! its floating toolbar, view cube, and the switch between
 //! the design's parts (`menu.rs`), what moves (`assembly.rs`) and its checks (`simulation.rs`),
 //! each in the same card (`deck.rs`). The camera, the section and the parts hidden are the same
 //! in all three; what each has open is as it was left. Clicking a part opens its page in the menu, with the other parts out of
-//! the way; clicking one of its features there, or a side of it here, measures that.
+//! the way; clicking one of its features there, or a side of it here, measures that. The
+//! exploded view, the section and the ruler (`tools.rs`, `ruler.rs`) each have a card of their own
+//! in the place of theirs, and what a measurement is of is turned to (`peek.rs`).
 
 pub(crate) mod deck;
+pub(crate) mod figure;
 pub(crate) mod fit;
 pub(crate) mod measure;
 pub(crate) mod menu;
+mod peek;
 mod reveal;
+mod ruler;
+mod tools;
 mod traced;
 
 use std::collections::{HashMap, HashSet};
 
-use egui::{Align2, Color32, CursorIcon, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui, pos2, vec2};
+use egui::{Align2, Color32, CursorIcon, Pos2, Rect, Sense, Shape, Stroke, Ui, pos2, vec2};
 use glam::{Vec3, vec3};
 
 use crate::app::App;
 use crate::data::{self, ModelKind};
 use crate::icons;
-use crate::slider;
-use crate::theme::{Theme, alpha, hex, mix, mono, sans};
+use crate::theme::{Theme, alpha, hex, mix, sans};
 pub(crate) use deck::Mode;
 pub(crate) use deck::EDGE;
 use deck::{Deck, GAP, Slot, TOOLS};
 use fit::{Fit, Framer};
 use crate::viewer::{self, Camera, RenderOpts};
-use crate::widgets::{self, MenuItem, SegOpt, anim, cr, galley, galley_elide, lerp_color, put, theme};
+use crate::widgets::{self, MenuItem, anim, cr, galley, galley_elide, lerp_color, put, theme};
 use measure::{MeasureKey, Measurement, draw_measure, measure, measure_feature};
 use menu::{Ask, Menu, Place};
 pub(crate) use menu::pretty;
 use reveal::{Look, Target};
+pub(crate) use tools::{Aid, Apart};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Section {
@@ -66,6 +72,15 @@ pub(crate) const PEACH: Color32 = hex(0xffb88a);
 pub struct ModelState {
     /// 0 assembled, 1 exploded
     pub layout: usize,
+    /// How it is exploded, and how it was as the view was last framed for that.
+    apart: Apart,
+    pulled: Apart,
+    /// The tools with a card of their own.
+    pub(crate) kit: tools::Kit,
+    cutter: tools::Cutter,
+    /// The view is turned to what is pointed at, and what may be in front of it.
+    peek: peek::Peek,
+    solids: peek::Solids,
     pub section: Option<Section>,
     /// Motion does without the ways its parts go.
     pub no_paths: bool,
@@ -91,8 +106,9 @@ pub struct ModelState {
     press: (bool, bool),
     pub assembly: crate::assembly::AssemblyState,
     menu: Menu,
+    ruler: ruler::Ruler,
     hidden: HashMap<u32, HashSet<&'static str>>,
-    /// What the menu's feature or faces measure, and what it was worked out for.
+    /// What the menu's feature or face measures, and what it was worked out for.
     measure_cache: Option<(MeasureKey, Measurement)>,
     /// The part and face under the pointer.
     hovered: Option<(&'static str, u32)>,
@@ -134,8 +150,6 @@ pub struct ModelState {
     lots: Option<(ModelKind, Vec<(String, Vec<&'static str>)>)>,
     /// A `hardware` line shown by itself, the parts round it faint (and still to be framed).
     spot: Option<(usize, bool)>,
-    /// The section as it was last shown, for the card's outro.
-    section_last: Option<Section>,
 }
 
 /// What a reveal depends on: another build, layout, set of shown parts or side seen needs another.
@@ -160,6 +174,50 @@ fn faces_of(part: &crate::real::Part, feature: &str) -> Vec<u32> {
 }
 
 impl ModelState {
+    /// Take a tool out, or put it away if it is. Another that is out goes first; each starts anew.
+    fn tool(&mut self, a: Aid, now: f64) {
+        let was = self.kit.out;
+        self.put_away();
+        if was == Some(a) {
+            return;
+        }
+        self.kit.out = Some(a);
+        // (The parts come apart on Parts only, and all of them; and the colours of Checks are of a
+        // shape that is bent, or cut: the ruler has the design as it is.)
+        let mode = self.deck.mode;
+        if a == Aid::Explode && mode != Mode::Parts || a == Aid::Ruler && mode == Mode::Checks {
+            self.kit.back = Some(mode);
+            self.deck.mode = Mode::Parts;
+        }
+        match a {
+            Aid::Explode => {
+                (self.layout, self.apart) = (1, Apart::default());
+                self.menu.go(Place::default(), now);
+            }
+            Aid::Section => self.section = Some(Section::default()),
+            Aid::Ruler => {}
+        }
+        self.ruler.turn(a == Aid::Ruler);
+    }
+
+    /// The tool that is out goes, back to the page it was taken out over.
+    fn put_away(&mut self) {
+        self.deck.mode = self.kit.back.unwrap_or(self.deck.mode);
+        self.to_page();
+    }
+
+    /// The page that is on has its card again, and the model is as it was without the tool.
+    fn to_page(&mut self) {
+        match self.kit.out {
+            Some(Aid::Explode) => self.layout = 0,
+            Some(Aid::Section) => self.section = None,
+            _ => {}
+        }
+        (self.kit.out, self.kit.back) = (None, None);
+        self.ruler.turn(false);
+        self.cutter.cards.clear();
+    }
+
     /// The view of `design`, once its camera has stopped moving.
     pub fn at_rest(&self, design: u32) -> Option<&crate::viewer::View> {
         self.views.get(&design).filter(|v| v.still() && !self.travels(design))
@@ -185,11 +243,26 @@ impl ModelState {
         }
     }
 
+    /// Go to a part's page, from wherever the card is. (Where that is kept to, it stays.)
+    pub fn open_part(&mut self, ws: Rect, part: &'static str, now: f64) {
+        if self.deck.locked {
+            return;
+        }
+        self.to_page();
+        self.deck.mode = Mode::Parts;
+        self.deck.set_open(ws, true);
+        self.menu.go(Place::part(part), now);
+    }
+
     /// A file was rebuilt: the menu stays where it is as far as the new build has the same
     /// part, feature and faces.
     pub fn rebuilt(&mut self, old: ModelKind, new: ModelKind) {
         self.measure_cache = None;
         self.spot = None;
+        match crate::real::get(new) {
+            Some(b) => self.ruler.rebuilt(&b),
+            None => self.ruler = Default::default(),
+        }
         let (Some(a), Some(b)) = (crate::real::get(old), crate::real::get(new)) else {
             self.menu.at = Place::default();
             return;
@@ -200,8 +273,7 @@ impl ModelState {
             np.faces.iter().position(|g| g.feature == f.feature && g.role == f.role && g.instance == f.instance).map(|i| i as u32)
         };
         let at = &mut self.menu.at;
-        at.faces = at.faces.iter().filter_map(|&(part, face)| map(part, face).map(|f| (part, f))).collect();
-        at.comparing &= at.faces.len() == 1;
+        at.face = at.part.zip(at.face).and_then(|(part, face)| map(part, face));
         match at.part.and_then(|p| b.part(p)) {
             Some(p) => at.feature = at.feature.take().filter(|f| p.feature(f).is_some()),
             None => *at = Place::default(),
@@ -256,26 +328,49 @@ pub fn act(app: &mut App, ctx: &egui::Context, name: &str, arg: &str) {
     let st = &mut app.editor.model;
     match name {
         // `part:lid`, `part:lid.screws`: that part's page, with a feature measured.
-        // `face:lid.3`, `face:lid.3+box.0`: what that face measures, or the two.
+        // `face:lid.3`: what that face measures.
         "part" => {
             let (part, feature) = arg.split_once('.').map_or((arg, None), |(p, f)| (p, Some(f.to_string())));
             st.menu.go(Place { feature, ..Place::part(crate::real::intern(part)) }, now);
         }
         "face" => {
-            let faces: Vec<(&'static str, u32)> = arg.split('+').filter_map(|x| x.rsplit_once('.')).filter_map(|(p, f)| Some((crate::real::intern(p), f.parse().ok()?))).collect();
+            let face = arg.rsplit_once('.').and_then(|(p, f)| Some((crate::real::intern(p), f.parse().ok()?)));
             let kind = app.projects.iter().find(|p| p.id == id).map(|p| p.model);
-            if let (Some(&(part, face)), Some(b)) = (faces.first(), kind.and_then(crate::real::get)) {
-                st.menu.go(Place { faces, ..Place::face(&b, part, face) }, now);
+            if let (Some((part, face)), Some(b)) = (face, kind.and_then(crate::real::get)) {
+                st.menu.go(Place::face(&b, part, face), now);
             }
         }
+        // `ruler`: take it out, or put it away. `point:0.4x0.3`: a click with it that far across the
+        // view and down it, `aim:0.4x0.3`: the pointer there; `edges`: it picks edges, or points
+        // again. `figure:Angle`: as clicking that card, `figure:@end`: down to the last.
+        "ruler" => st.kit.press = Some(Aid::Ruler),
+        // `swap:0.4`: a tool's card that far on its way there, and no further.
+        "swap" => st.kit.still = arg.parse().ok(),
+        // `apart:1.5.2`: exploded that far, and which way. `cut:0.12`: the section along X, and where.
+        "apart" => {
+            let (far, way) = arg.rsplit_once('.').unwrap_or((arg, "0"));
+            st.apart = Apart { far: far.parse().unwrap_or(1.0), way: way.parse().unwrap_or(0) };
+        }
+        "cut" => {
+            let (axis, at) = arg.split_once('.').unwrap_or((arg, ""));
+            st.section = Some(Section { axis: axis.parse().unwrap_or(2), at: at.parse().unwrap_or(f32::NAN), flip: false });
+        }
+        "edges" => st.ruler.edges = !st.ruler.edges,
+        "point" | "aim" => {
+            let at = arg.split_once('x').and_then(|(x, y)| Some((x.parse().ok()?, y.parse().ok()?)));
+            if name == "aim" { st.ruler.held = at } else { st.ruler.clicks.extend(at) }
+        }
+        "undo" => st.ruler.undo(),
+        "redo" => st.ruler.redo(),
+        "figure" if st.kit.out == Some(Aid::Section) => st.cutter.wants = Some(arg.to_string()),
+        "figure" => st.ruler.wants = Some(arg.to_string()),
         "back" => st.menu.escape(now),
         "more" => st.menu.open_more(),
         "made" => st.menu.open_made(),
         // `card:Area`: as clicking that card of what is measured.
         "card" => st.menu.pick_card(arg),
-        "compare" => st.menu.go(Place { comparing: true, ..st.menu.at.clone() }, now),
         "search" => st.menu.search = Some(arg.to_string()),
-        "section" => st.section = if st.section.is_some() { None } else { Some(Section::default()) },
+        "section" => st.kit.press = Some(Aid::Section),
         "parts" => st.deck.unfold(),
         "layout" => st.layout = 1 - st.layout,
         // `hover:lid`, `hover:box.cavity`: as pointing at that row of the parts menu.
@@ -302,7 +397,7 @@ pub fn act(app: &mut App, ctx: &egui::Context, name: &str, arg: &str) {
             (app.editor.tab, st.deck.mode) = ("model", Mode::Motion);
             st.assembly.playing.insert(arg.to_string(), true);
         }
-        "explode" => st.layout = 1,
+        "explode" => st.kit.press = Some(Aid::Explode),
         "cube" => {
             if let Some(v) = st.views.get(&id) {
                 let mut to = v.cam;
@@ -386,9 +481,30 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     crate::assembly::step(app, &ctx, motion);
     let (Some(rs), Some(renderer)) = (app.rs.clone(), app.renderer.as_mut()) else { return };
     let st = &mut app.editor.model;
-    let (was, mode) = (st.deck.was, st.deck.mode);
     // (Of one still being written, or in its first build, there is only this to see.)
     st.deck.locked = app.editor.tour || !built;
+    if let Some(a) = st.kit.press.take().filter(|_| !st.deck.locked) {
+        st.tool(a, now);
+    }
+    // (Another page was opened over it, or the design is built anew from nothing.)
+    if match st.kit.out {
+        None => false,
+        Some(_) if st.deck.locked => true,
+        Some(Aid::Ruler) => st.deck.mode == Mode::Checks,
+        Some(Aid::Explode) => st.deck.mode != Mode::Parts || st.layout == 0,
+        Some(Aid::Section) => st.section.is_none(),
+    } {
+        st.to_page();
+    }
+    // (A tool may have gone to another page just now.)
+    let motion = st.deck.mode == Mode::Motion;
+    let aiding = st.kit.out.is_some();
+    let ruling = st.kit.out == Some(Aid::Ruler);
+    if aiding {
+        // (The card is not there to point at anything.)
+        (st.listed, st.menu.line) = (None, None);
+    }
+    let (was, mode) = (st.deck.was, st.deck.mode);
     st.deck.step(&ctx, now);
     let (parts_on, checks_on) = (mode == Mode::Parts, mode == Mode::Checks);
     // Checks is drawn over the model as the others show it: the one goes into the other.
@@ -439,7 +555,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         .collect();
     let has_parts = !rows.is_empty();
     let printed = rows.iter().filter(|r| !r.reference).count();
-    if has_parts && !st.menu.at.parts().iter().all(|p| rows.iter().any(|r| r.name == *p)) {
+    if has_parts && st.menu.at.part.is_some_and(|p| !rows.iter().any(|r| r.name == p)) {
         st.menu.at = Place::default();
     }
     // Parts to pull apart in the exploded view.
@@ -454,7 +570,29 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     // The cards and tools over the view leave for a screenshot, by the edge each is at.
     let away = app.editor.away;
     let here = 1.0 - away;
-    if !typing && has_parts && parts_on && !menu_up && ui.input(|i| i.key_pressed(egui::Key::Escape) && !i.modifiers.any()) {
+    let key = |k: egui::Key| !typing && has_parts && !menu_up && ui.input(|i| i.key_pressed(k) && !i.modifiers.any());
+    if aiding && !ruling {
+        if key(egui::Key::Escape) {
+            st.put_away();
+            ctx.request_repaint();
+        }
+    } else if ruling {
+        let esc = key(egui::Key::Escape);
+        if esc || key(egui::Key::Backspace) || key(egui::Key::Delete) {
+            if !st.ruler.less() && esc {
+                st.put_away();
+            }
+            ctx.request_repaint();
+        }
+        let (undo, redo) = ui.input(|i| {
+            let (z, y) = (i.key_pressed(egui::Key::Z), i.key_pressed(egui::Key::Y));
+            (i.modifiers.command && z && !i.modifiers.shift, i.modifiers.command && (z && i.modifiers.shift || y))
+        });
+        if (undo || redo) && !typing && has_parts && !menu_up {
+            if undo { st.ruler.undo() } else { st.ruler.redo() }
+            ctx.request_repaint();
+        }
+    } else if parts_on && key(egui::Key::Escape) {
         st.menu.escape(now);
     }
 
@@ -463,11 +601,18 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     // of what the card leaves, over the scale of Checks.
     let moves = widgets::anim(ui, ui.scope_id().with("deck-moves"), crate::assembly::moves(kind), 0.28);
     let slot = st.deck.slot(ui, ws, moves, !has_parts && !checks_on);
-    let (free, settled) = (st.deck.free(ws, &slot, slot.open), st.deck.free(ws, &slot, if slot.on { 1.0 } else { 0.0 }));
+    // The page's card turns into the tool's, and back: its shape flows from the one to the other
+    // while what is on it changes over, all of it from the first frame.
+    st.kit.step(ui);
+    let (turned, swapped) = (st.kit.turned, st.kit.there());
+    let shift = -32.0 * turned;
+    st.deck.swap = ((turned > 0.0 || st.kit.shape != 0.0) && !swapped).then(|| deck::Swap { shape: st.kit.shape, fade: turned, to: st.kit.at(&slot), shift, on: aiding });
+    let rk = widgets::tween(&ctx, ui.scope_id().with("ruler-out"), if ruling { 1.0 } else { 0.0 }, 0.3, widgets::ease);
+    let (free, settled) = (st.deck.free(ws, &slot, slot.open.max(st.kit.k)), st.deck.free(ws, &slot, if slot.on || aiding { 1.0 } else { 0.0 }));
     // (The tour's checks are without the tools: what is over them goes down to the foot.)
     let bare = app.editor.tour && checks_on;
     let under = EDGE + if bare { 0.0 } else { TOOLS + GAP };
-    let low_to = if checks_on { st.low.max(under) } else { under + if st.section.is_some() { SECTION + 8.0 } else { 0.0 } };
+    let low_to = if checks_on { st.low.max(under) } else { under };
     let low = widgets::tween(&ctx, ui.scope_id().with("deck-low"), low_to, 0.34, widgets::ease);
     // The room the model is in the middle of, and the one it will have.
     let room = deck::room(free, low).translate(-ws.min.to_vec2());
@@ -483,7 +628,9 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     // Parts only: they come back together for the others, and are as they were left after.
     let layout = if parts_on { st.layout } else { 0 };
     let ek = widgets::tween(&ctx, ui.scope_id().with(("explode", project.id)), if layout == 1 { 1.0 } else { 0.0 }, 0.65, widgets::cubic_in_out);
-    let explode_now = explode_offsets(&rows, ek);
+    let far = widgets::tween(&ctx, ui.scope_id().with("explode-far"), st.apart.far, 0.12, widgets::ease);
+    let ways = std::array::from_fn(|i| widgets::tween(&ctx, ui.scope_id().with(("explode-way", i)), if st.apart.way == i { 1.0 } else { 0.0 }, 0.45, widgets::cubic_in_out));
+    let explode_now = explode_offsets(&rows, ek * far, ways);
     st.moving = [(weight, motion), (ek, layout == 1), (checks_k, checks_on)].iter().any(|(k, on)| *k != if *on { 1.0 } else { 0.0 });
     // Joint poses from the motion card: a rotation per moved part, its translation added to the offset.
     let poses = crate::assembly::poses(&st.assembly, kind, weight);
@@ -498,16 +645,15 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     };
     let offsets = add_poses(explode_now.clone());
     // Where the parts are headed, for framing, the section's span and the view cube.
-    let target_offsets = add_poses(explode_offsets(&rows, if layout == 1 { 1.0 } else { 0.0 }));
+    let target_offsets = add_poses(explode_offsets(&rows, if layout == 1 { st.apart.far } else { 0.0 }, std::array::from_fn(|i| if st.apart.way == i { 1.0 } else { 0.0 })));
     // Measurements are of the design as assembled (posed, not pulled apart).
     let pose_offsets = add_poses(vec![]);
     let rotations: Vec<(&'static str, glam::Quat)> = poses.iter().map(|(n, q, _)| (*n, *q)).collect();
-    // The part the menu is on is shown alone, with the one it is compared to: the rest fade
-    // out, and back in, thin, while a face to compare to is picked.
-    let alone: Vec<&'static str> = if !parts_on || rows.len() < 2 { vec![] } else { st.menu.at.parts() };
+    // The part the menu is on is shown alone: the rest fade
+    // out.
+    let alone: Vec<&'static str> = if !parts_on || rows.len() < 2 { vec![] } else { st.menu.at.part.into_iter().collect() };
     let alone = if alone.iter().any(|p| hidden.contains(p)) { vec![] } else { alone };
-    let comparing = st.menu.at.comparing && parts_on;
-    let shown = |r: &PartRow| !hidden.contains(r.name) && (alone.is_empty() || comparing || alone.contains(&r.name));
+    let shown = |r: &PartRow| !hidden.contains(r.name) && (alone.is_empty() || alone.contains(&r.name));
     let (clo, chi) = content_box(&rows, &target_offsets, |_| true);
     let framer = Framer { build: real.as_deref(), rows: &rows, rotations: &rotations, offsets: &target_offsets, size: ws.size(), room: room_to, moving: motion.then(|| (st.assembly.values.clone(), kind)), grows: st.grows };
 
@@ -551,6 +697,19 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         st.framed_for.insert(project.id, layout);
         st.home = None;
     }
+    // Pulled further apart, or another way, they are kept in view if they were.
+    if st.pulled != st.apart {
+        let other = st.pulled.way != st.apart.way;
+        st.pulled = st.apart;
+        let at = st.glide.get(&project.id).map_or(view.cam, |g| g.1);
+        if has_parts && layout == 1 && alone.is_empty() && let Some(to) = fit::follow(fits, &at, framer.all(&at)) {
+            match st.glide.get_mut(&project.id) {
+                Some(g) => g.1 = to,
+                None if other => _ = st.glide.insert(project.id, (view.cam, to, now)),
+                None => view.cam = to,
+            }
+        }
+    }
     // A part shown alone is framed too, from the side it is seen from; going back to all of
     // them, so is what was in view before.
     if st.alone != alone && has_parts {
@@ -584,7 +743,8 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
                 st.before_motion = Some(at);
                 Some(fit::add(fits, framer.all(&at)))
             }
-            Some(before) if !motion && fits.iter().any(|f| f.reach && f.shows(&at)) => Some(before),
+            // (Exploded it was framed for that just now.)
+            Some(before) if !motion && layout == 0 && fits.iter().any(|f| f.reach && f.shows(&at)) => Some(before),
             _ => None,
         };
         if let Some(to) = to {
@@ -612,7 +772,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         fit::keep(fits, &mut g.1, ws.size(), room_to);
         *g
     }) {
-        let k = (widgets::elapsed(&ctx, start) / GLIDE).clamp(0.0, 1.0);
+        let k = (widgets::elapsed(&ctx, start) / if st.peek.brisk(start) { peek::BRISK } else { GLIDE }).clamp(0.0, 1.0);
         view.stop_tween();
         view.cam = glide_at(&from, &to, k);
         if k >= 1.0 {
@@ -630,9 +790,11 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let span = st.cut.filter(|_| checks_on).unwrap_or((clo, chi));
     let section_span = st.section.map(|s| (span.0[s.axis], span.1[s.axis]));
     if let (Some(s), Some((lo, hi))) = (st.section.as_mut(), section_span) {
-        if s.at.is_nan() {
-            s.at = ((lo + hi) / 2.0 * 100.0).round() / 100.0;
+        // (Or it is of another shape than this.)
+        if !(lo..=hi).contains(&s.at) && lo < hi {
+            s.at = if s.at.is_nan() { ((lo + hi) / 2.0 * 100.0).round() / 100.0 } else { s.at.clamp(lo, hi) };
         }
+        st.cutter.last = Some(*s);
     }
     let clip = st.section.map(|s| {
         let mut n = Vec3::ZERO;
@@ -646,12 +808,12 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     st.pick_cache.entry(kind).or_insert_with(|| pick_parts(kind));
     let pointed = st.held.clone().or_else(|| st.listed.clone()).filter(|p| rows.iter().any(|r| r.name == p.part && shown(r)));
     let over = st.hovered.filter(|(p, _)| rows.iter().any(|r| r.name == *p && shown(r)));
-    let depth = if parts_on { st.menu.at.depth() } else { 0 };
+    let depth = if parts_on && !aiding { st.menu.at.depth() } else { 0 };
     // What the menu is on stays in sight while the pointer is elsewhere. (Its own part turns
     // see-through only if it hides it whole: the edges of a hole show where it is.)
     let on: Vec<Target> = match &st.menu.at {
-        _ if !parts_on => vec![],
-        at if !at.faces.is_empty() => at.faces.iter().map(|&(part, face)| Target { face: Some(face), ..Target::part(part) }).collect(),
+        _ if !parts_on || aiding => vec![],
+        Place { part: Some(part), face: Some(face), .. } => vec![Target { face: Some(*face), ..Target::part(part) }],
         Place { part: Some(part), feature: Some(f), .. } => vec![Target { feature: Some(f.clone()), ..Target::part(part) }],
         _ => vec![],
     };
@@ -716,7 +878,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         ease(v, if through { 0.2 } else { 1.0 });
         // The parts not shown alone go, and come back, with the camera's glide.
         let aside = !alone.is_empty() && !alone.contains(&r.name);
-        let there: f32 = if aside && comparing { 0.22 } else if aside { 0.0 } else { 1.0 };
+        let there: f32 = if aside { 0.0 } else { 1.0 };
         let there = if st.spot.is_some() { there.min(0.16) } else { there };
         let v = *v * widgets::tween(&ctx, ui.scope_id().with(("aside", project.id, r.name)), there, 0.36, widgets::cubic_in_out);
         // (One the agent has just written comes in.)
@@ -760,7 +922,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     st.lit.retain(|(what, k)| *k > 0.0 || light.iter().any(|l| l.0 == *what));
     let (mut tints, mut glows, mut outlines) = (vec![], vec![], vec![]);
     // The card of a measurement that is on: the surface stands back for it, and an area comes over it.
-    let shows = st.menu.on_model(now);
+    let shows = st.menu.cards.at(now);
     let shows_k = |id: &str, on: bool| widgets::tween(&ctx, ui.scope_id().with(id), if on && depth == 1 { 1.0 } else { 0.0 }, 0.18, widgets::ease);
     let area = shows_k("area-lit", shows.0 == Some(traced::Show::Area));
     let aside = shows_k("area-aside", shows.0.is_some());
@@ -878,37 +1040,44 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     // ------------------------------------------------ picking and measuring
     // What is under the pointer (not while orbiting).
     let picks = &st.pick_cache[&kind];
-    let hit = resp.hover_pos().filter(|_| !resp.dragged() && parts_on).and_then(|pos| {
+    let there = |n: &str| rows.iter().any(|r| r.name == n && shown(r));
+    let hit = resp.hover_pos().filter(|_| !resp.dragged() && parts_on && !ruling).and_then(|pos| {
         let (o, d) = cam.ray(pos - ws.min.to_vec2(), ws.size());
-        // (Of the parts left thin while comparing, only what shows past the ones in view.)
-        let behind = |n: &str| !alone.is_empty() && !alone.contains(&n);
-        pick(picks, &offsets, &rotations, |n| rows.iter().any(|r| r.name == n && shown(r)), behind, clip, o, d).map(|(part, face, _)| (part, face))
+        pick(picks, &offsets, &rotations, there, |_| false, clip, o, d).map(|(part, face, _)| (part, face))
     });
     if st.hovered != hit {
         st.hovered = hit;
         ctx.request_repaint();
     }
     // A click opens the part, then measures its sides; on nothing, it goes back.
+    let mut opened = false;
     if resp.clicked()
         && parts_on
+        && !ruling
         && let Some(b) = real.as_deref()
     {
         let to = st.menu.at.clicked(b, hit);
+        // (From a tool's card to the page of what was clicked.)
         if hit.is_some() {
+            opened = aiding;
             st.deck.set_open(ws, true);
         }
-        st.menu.go(to, now);
+        if hit.is_some() || !aiding {
+            st.menu.go(to, now);
+        }
     }
     let mut measurement = None;
     let at = &st.menu.at;
     // The whole feature, when none of its faces is picked.
-    let feature = at.part.zip(at.feature.clone()).filter(|_| at.faces.is_empty());
-    if parts_on && (!at.faces.is_empty() || feature.is_some()) {
-        let key = MeasureKey::new(kind, &at.faces, feature.clone(), &rotations, &pose_offsets);
+    let feature = at.part.zip(at.feature.clone()).filter(|_| at.face.is_none());
+    let face = at.part.zip(at.face);
+    if parts_on && !aiding && (face.is_some() || feature.is_some()) {
+        let key = MeasureKey::new(kind, face, feature.clone(), &rotations, &pose_offsets);
         if st.measure_cache.as_ref().is_none_or(|(k, _)| *k != key) {
-            let m = match &feature {
-                Some((part, f)) => real.as_deref().and_then(|b| measure_feature(picks, b, part, &faces_of(b.part(part)?, f), &rotations, &pose_offsets)).unwrap_or_default(),
-                None => measure(picks, real.as_deref(), &at.faces, &rotations, &pose_offsets),
+            let m = match (face, &feature) {
+                (Some(face), _) => measure(picks, real.as_deref(), face, &rotations, &pose_offsets),
+                (_, Some((part, f))) => real.as_deref().and_then(|b| measure_feature(picks, b, part, &faces_of(b.part(part)?, f), &rotations, &pose_offsets)).unwrap_or_default(),
+                _ => Measurement::default(),
             };
             st.measure_cache = Some((key, m));
         }
@@ -916,8 +1085,8 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     }
     // Its dimensions fade in on the model with each new measurement, and out with the last.
     // (Not where the part itself is hidden.)
-    let drawn = measurement.is_some() && !st.menu.at.parts().iter().any(|p| hidden.contains(p));
-    let dims_at = widgets::appeared(&ctx, ui.scope_id().with(("dims", &st.menu.at.faces, &feature)), drawn);
+    let drawn = measurement.is_some() && !st.menu.at.part.is_some_and(|p| hidden.contains(p));
+    let dims_at = widgets::appeared(&ctx, ui.scope_id().with(("dims", face, &feature)), drawn);
     let dims = widgets::transition(&ctx, ui.scope_id().with("dims"), drawn, 0.18, widgets::cubic_out);
     if let (Some(k), Some((_, m))) = (dims, &st.measure_cache) {
         let explode_of = |n: &str| explode_now.iter().find(|o| o.0 == n).map_or(Vec3::ZERO, |o| o.1);
@@ -927,6 +1096,51 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
             draw_measure(ui, &t, ws, &cam, m, &explode_of, st.unit, k * here * (1.0 - turn), was, if was.is_some() { drawn_on.1 } else { 1.0 });
         }
         draw_measure(ui, &t, ws, &cam, m, &explode_of, st.unit, k * here * turn, is, drawn_on.0);
+    }
+
+    // The ruler: where its next point would go, the points it has, and what is between them.
+    let place = |n: &str| {
+        let of = |l: &[(&'static str, Vec3)]| l.iter().find(|o| o.0 == n).map_or(Vec3::ZERO, |o| o.1);
+        (rotations.iter().find(|r| r.0 == n).map_or(glam::Quat::IDENTITY, |r| r.1), of(&pose_offsets), of(&offsets))
+    };
+    if ruling {
+        let sight = ruler::Sight { picks, cam: &cam, size: ws.size(), offsets: &offsets, rotations: &rotations, clip, shown: &there };
+        st.ruler.aim(kind, real.as_deref(), &sight, resp.hover_pos().filter(|_| !resp.dragged()).map(|p| p - ws.min.to_vec2()));
+        if resp.clicked() {
+            st.ruler.add(&sight);
+        }
+    }
+    let trail = if rk > 0.0 { st.ruler.trail(real.as_deref(), &place) } else { Default::default() };
+    if rk > 0.0 {
+        st.ruler.draw(ui, &t, ws, &cam, &trail, &place, st.unit, rk * here, now);
+    }
+
+    // The section: what it lays open. (Checks has its own shape of things.)
+    let there_now: Vec<(&PickPart, glam::Quat, Vec3)> = picks.iter().filter(|p| there(p.name)).map(|p| { let (q, _, off) = place(p.name); (p, q, off) }).collect();
+    if let Some(s) = st.section.filter(|_| st.kit.out == Some(Aid::Section) && !checks_on) {
+        let made: Vec<_> = there_now.iter().filter(|p| !p.0.reference).copied().collect();
+        st.cutter.work(kind, s, &made);
+        st.cutter.draw(ui, &t, ws, &cam, st.unit, here, now);
+    } else if st.kit.come(Aid::Section) <= 0.0 || checks_on {
+        st.cutter.none();
+    }
+    // What is pointed at is turned to.
+    let mut sight: Option<(u64, peek::Sight)> = {
+        use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
+        let named = |of: &dyn Fn(&BuildHasherDefault<DefaultHasher>) -> u64| of(&BuildHasherDefault::default());
+        match st.kit.out {
+            Some(Aid::Ruler) => st.ruler.cards.at(now).0.and_then(|w| Some((named(&|h| h.hash_one((0, w))), trail.sight(w)?))),
+            Some(Aid::Section) => st.cutter.cards.at(now).0.and_then(|_| Some((1, st.cutter.sight()?))),
+            None if drawn && parts_on => is.zip(measurement.as_ref()).and_then(|(w, m)| {
+                let off = |n: &str| target_offsets.iter().find(|o| o.0 == n).map_or(Vec3::ZERO, |o| o.1) - pose_offsets.iter().find(|o| o.0 == n).map_or(Vec3::ZERO, |o| o.1);
+                Some((named(&|h| h.hash_one((2, w, &st.menu.at.part, &feature, face))), m.sight(w, &off)?))
+            }),
+            _ => None,
+        }
+    };
+
+    if opened {
+        st.to_page();
     }
 
     // Where its parts go in Motion, and where they run into each other.
@@ -946,6 +1160,8 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     if resp.dragged() || resp.is_pointer_button_down_on() {
         ctx.set_cursor_icon(CursorIcon::Grabbing);
     } else if checks_on {
+    } else if resp.hovered() && ruling && st.ruler.aims() {
+        ctx.set_cursor_icon(CursorIcon::Crosshair);
     } else if resp.hovered() && hit.is_some() {
         ctx.set_cursor_icon(CursorIcon::PointingHand);
     } else if resp.hovered() {
@@ -954,13 +1170,14 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
 
     // ------------------------------------------------ over it
     let st = &mut app.editor.model;
-    let sk = widgets::tween(&ctx, ui.scope_id().with("section-up"), if st.section.is_some() { 1.0 } else { 0.0 }, 0.24, widgets::ease);
     let o = Over {
         t: &t,
         ws,
         now,
         mounted,
         away,
+        gone: if swapped { 1.0 } else { away },
+        shift,
         project: &project,
         real: real.as_deref(),
         rows: &rows,
@@ -972,7 +1189,6 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         mode,
         slot,
         free,
-        span,
         framer: &framer,
         lit: over.as_ref(),
         measured: measurement.as_ref(),
@@ -987,7 +1203,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
             slot,
             free,
             settled,
-            foot: ws.bottom() - under - (SECTION + 8.0) * sk,
+            foot: ws.bottom() - under,
             base,
             cam: &mut cam,
             fits: &mut fits,
@@ -997,6 +1213,10 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
             k: checks_k,
             apart: ek.max(weight),
             away,
+            shift,
+            aside: aiding,
+            gone: swapped,
+            look: None,
             low,
             legend: st.legend,
             cut: None,
@@ -1012,6 +1232,11 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
             y
         });
         let (legend, takes, cut, mesh) = (stage.legend, stage.takes(), stage.cut, stage.mesh);
+        if let Some((way, lo, hi)) = stage.look.filter(|_| !aiding) {
+            let mut n = Vec3::ZERO;
+            n[way] = 1.0;
+            sight = Some((3 + way as u64, peek::Sight::span(lo, hi, peek::From::Across(n))));
+        }
         let st = &mut app.editor.model;
         if checks_on {
             (st.legend, st.low, st.cut, st.mesh) = (legend, takes, cut, mesh);
@@ -1034,12 +1259,80 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     if let Some(gone) = leaving.filter(|m| *m != Mode::Checks) {
         card(app, ui, &o, gone);
     }
-    if (built || has_parts) && away < 1.0 {
+    if (built || has_parts) && o.gone < 1.0 {
         // (It leaves as the card under it does.)
-        let (mut cui, tf) = o.layer(ui, "deck-top", 0.24, vec2(if checks_on { 0.0 } else { -400.0 }, 0.0));
+        let (mut cui, tf) = o.layer_gone(ui, "deck-top", 0.24, vec2(if checks_on { 0.0 } else { -400.0 }, 0.0), o.gone);
+        let tf = o.aside(ui, &mut cui, tf);
+        if aiding {
+            inert(&mut cui);
+        }
         let deck = &mut app.editor.model.deck;
         let covered = if parts_on { app.editor.model.menu.searching * slot.open } else { 0.0 };
         cui.with_visual_transform(tf, |ui| deck.top(ui, &t, ws, &slot, moves, !has_parts && !checks_on, covered));
+    }
+    if turned > 0.0 && has_parts && away < 1.0 {
+        let (mut cui, tf) = o.layer_gone(ui, "tool-card", 0.24, vec2(-400.0, 0.0), away);
+        let st = &mut app.editor.model;
+        let (mut out, mut menu) = (false, None);
+        cui.with_visual_transform(tf, |ui| {
+            let (r, clip) = tools::ground(ui, &t, &st.kit, &slot, st.deck.shown);
+            for a in Aid::ALL {
+                let come = st.kit.come(a);
+                if come <= 0.0 {
+                    continue;
+                }
+                let v = tools::Shown { t: &t, unit: st.unit, live: st.kit.out == Some(a), come, r, clip, most: slot.most() };
+                let did = match a {
+                    Aid::Explode => st.apart.card(ui, &v),
+                    Aid::Section => {
+                        // (Put away, it goes as it was.)
+                        let mut s = st.section.or(st.cutter.last).unwrap_or_default();
+                        let did = st.cutter.card(ui, &v, &mut s, span);
+                        if v.live {
+                            st.section = Some(s);
+                        }
+                        did
+                    }
+                    Aid::Ruler => st.ruler.card(ui, &v, &trail),
+                };
+                if v.live {
+                    (out, menu) = (did.out, did.units);
+                    if st.kit.wants[a as usize] != did.tall {
+                        st.kit.wants[a as usize] = did.tall;
+                        ctx.request_repaint();
+                    }
+                }
+            }
+        });
+        if out {
+            st.put_away();
+            ctx.request_repaint();
+        }
+        if let Some(pos) = menu {
+            units(app, &ctx, pos);
+        }
+    }
+    // The view goes to what is pointed at, and back.
+    let st = &mut app.editor.model;
+    let cam = st.views.get(&project.id).map_or(cam, |v| v.cam);
+    st.solids.ready(kind);
+    let glide = st.glide.get(&project.id).copied();
+    let key = sight.as_ref().map(|s| s.0);
+    let solids = &mut st.solids;
+    let to = st.peek.step(&ctx, now, key, &cam, glide, |cam, home| {
+        let s = &sight.as_ref()?.1;
+        let picks = st.pick_cache.get(&kind)?;
+        let parts: Vec<(&PickPart, glam::Quat, Vec3)> = picks.iter().filter(|p| !clear.contains(&p.name) && rows.iter().any(|r| r.name == p.name && !r.reference && shown(r))).map(|p| {
+            let off = target_offsets.iter().find(|o| o.0 == p.name).map_or(Vec3::ZERO, |o| o.1);
+            (p, rotations.iter().find(|o| o.0 == p.name).map_or(glam::Quat::IDENTITY, |o| o.1), off)
+        }).collect();
+        let dir = s.best(cam.dir(), home.dist, |at, eye| solids.cover(&parts, clip, at, eye));
+        let side = Camera::from_dir(dir);
+        let side = Camera { yaw: side.yaw, pitch: side.pitch, ..*home };
+        Some(Fit::new(s.pts.clone(), &side, ws.size(), room_to, 0.15, peek::nearest(home)).cam)
+    });
+    if let Some(g) = to {
+        st.glide.insert(project.id, g);
     }
     let st = &mut app.editor.model;
     if deck::narrow(ws) && checks_on && st.deck.is_open(ws) && !typing && !menu_up && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
@@ -1057,8 +1350,12 @@ struct Over<'a> {
     now: f64,
     /// When the editor came up: the tools rise with it.
     mounted: f64,
-    /// How far it all has left the view, for a screenshot.
+    /// How far it all has left the view, for a screenshot; and the page's card, for that or for
+    /// a tool's.
     away: f32,
+    gone: f32,
+    /// How far what is on it has gone aside, for what is on a tool's.
+    shift: f32,
     project: &'a crate::data::Project,
     real: Option<&'a crate::real::Build>,
     rows: &'a [PartRow],
@@ -1071,8 +1368,6 @@ struct Over<'a> {
     mode: Mode,
     slot: Slot,
     free: Rect,
-    /// What a section cuts, and all of the design.
-    span: (Vec3, Vec3),
     framer: &'a Framer<'a>,
     lit: Option<&'a Target>,
     measured: Option<&'a Measurement>,
@@ -1082,11 +1377,25 @@ impl Over<'_> {
     /// A layer over the view that rises as the editor mounts, and leaves for a screenshot `by`
     /// that far (and no further over what is beside the view).
     fn layer(&self, ui: &mut Ui, salt: &str, dur: f32, by: egui::Vec2) -> (Ui, egui::emath::TSTransform) {
+        self.layer_gone(ui, salt, dur, by, self.away)
+    }
+
+    /// A layer of the page's card, as far aside as what is on it goes.
+    fn aside(&self, ui: &Ui, c: &mut Ui, tf: egui::emath::TSTransform) -> egui::emath::TSTransform {
+        let to = tf.translation + vec2(self.shift, 0.0);
+        if self.shift != 0.0 {
+            c.set_clip_rect(self.ws.intersect(ui.clip_rect()).translate(-to));
+        }
+        egui::emath::TSTransform::from_translation(to)
+    }
+
+    /// The same, `gone` that far.
+    fn layer_gone(&self, ui: &mut Ui, salt: &str, dur: f32, by: egui::Vec2, gone: f32) -> (Ui, egui::emath::TSTransform) {
         let k = widgets::play(ui.ctx(), self.mounted, 0.0, dur, widgets::ease);
         let mut c = ui.new_child(egui::UiBuilder::new().max_rect(self.ws).id_salt(salt));
-        c.multiply_opacity(k * (1.0 - self.away));
-        let to = vec2(0.0, 8.0 * (1.0 - k)) + by * self.away;
-        if self.away > 0.0 {
+        c.multiply_opacity(k * (1.0 - gone));
+        let to = vec2(0.0, 8.0 * (1.0 - k)) + by * gone;
+        if gone > 0.0 {
             c.set_clip_rect(self.ws.intersect(ui.clip_rect()).translate(-to));
         }
         (c, egui::emath::TSTransform::from_translation(to))
@@ -1108,12 +1417,12 @@ fn over_view(app: &mut App, ui: &mut Ui, o: &Over) -> f32 {
     let in_place = hui.with_visual_transform(tf, |ui| canvas_pill(ui, o, has_parts)).inner;
     // (In a narrow view the folded card is there.)
     if slim && o.built {
-        y += TOOLS + GAP;
+        y += widgets::SWITCH + GAP;
     }
     if has_parts {
         let (mut cui, tf) = o.layer(ui, "deck-cube", 0.4, vec2(0.0, -190.0));
         // Under the folded card where that reaches it.
-        let drop = if slim && o.slot.card(0.0).right() + GAP > ws.right() - EDGE - CUBE { TOOLS + GAP } else { 0.0 };
+        let drop = if slim && o.slot.card(0.0).right() + GAP > ws.right() - EDGE - CUBE { widgets::SWITCH + GAP } else { 0.0 };
         let st = &mut app.editor.model;
         let turned = cui.with_visual_transform(tf, |ui| view_cube(ui, t, ws.with_min_y(ws.top() + drop), st.views.get_mut(&id).unwrap())).inner;
         match turned {
@@ -1139,10 +1448,6 @@ fn over_view(app: &mut App, ui: &mut Ui, o: &Over) -> f32 {
         if !o.bare {
             bui.with_visual_transform(tf, |ui| toolbar(ui, o, st));
         }
-        // The section's card is over the tools.
-        let mut sui = widgets::child(ui, ws, "section-over");
-        sui.multiply_opacity(1.0 - o.away);
-        section_overlay(&mut sui, t, o.free, ws.bottom() - EDGE - TOOLS - 8.0 - SECTION, &mut st.section, &mut st.section_last, o.span);
     }
     // What changed on disk, beside the card and the cube.
     if o.status.is_some_and(|d| d.conflict) {
@@ -1167,13 +1472,21 @@ fn over_view(app: &mut App, ui: &mut Ui, o: &Over) -> f32 {
     y
 }
 
+/// It takes no pointer, and looks as it did.
+pub(crate) fn inert(ui: &mut Ui) {
+    let was = ui.opacity();
+    ui.disable();
+    ui.set_opacity(was);
+}
+
 /// The card on Parts or on Motion (Checks draws its own).
 fn card(app: &mut App, ui: &mut Ui, o: &Over, mode: Mode) {
-    let live = mode == o.mode;
-    if o.away >= 1.0 {
+    let live = mode == o.mode && app.editor.model.kit.out.is_none();
+    if o.gone >= 1.0 {
         return;
     }
-    let (mut cui, tf) = o.layer(ui, "deck-card", 0.24, vec2(-400.0, 0.0));
+    let (mut cui, tf) = o.layer_gone(ui, "deck-card", 0.24, vec2(-400.0, 0.0), o.gone);
+    let tf = o.aside(ui, &mut cui, tf);
     let mut open = false;
     let mut on = None;
     let (mut asks, mut custom, mut details) = (vec![], None, None);
@@ -1194,13 +1507,13 @@ fn card(app: &mut App, ui: &mut Ui, o: &Over, mode: Mode) {
                 unit: st.unit,
             };
             if !live {
-                cui.disable();
+                inert(&mut cui);
             }
             (on, asks) = cui.with_visual_transform(tf, |ui| menu::show(ui, &shown, &o.slot, &mut st.deck, &mut st.menu)).inner;
         }
         Mode::Motion => {
             if !live {
-                cui.disable();
+                inert(&mut cui);
             }
             // A part pointed at lights up, as in the parts menu.
             on = cui.with_visual_transform(tf, |ui| crate::assembly::show(app, ui, &o.slot)).inner.map(Target::part);
@@ -1236,11 +1549,7 @@ fn card(app: &mut App, ui: &mut Ui, o: &Over, mode: Mode) {
                 }
             }
             Ask::Details(key) => details = Some(key),
-            Ask::Unit(pos) => {
-                let unit = st.unit;
-                let items = UNITS.iter().enumerate().map(|(i, u)| MenuItem::plain(format!("{} ({})", u.1, u.0)).checked(i == unit)).collect();
-                custom = Some(("length-unit", items, pos));
-            }
+            Ask::Unit(pos) => custom = Some(pos),
             Ask::Open => open = true,
         }
     }
@@ -1251,19 +1560,29 @@ fn card(app: &mut App, ui: &mut Ui, o: &Over, mode: Mode) {
     if let Some(key) = details {
         crate::hardware::open_row(app, key);
     }
-    if let Some((key, items, pos)) = custom {
-        app.open_custom_menu(ui.ctx(), key, items, pos, false);
+    if let Some(pos) = custom {
+        units(app, ui.ctx(), pos);
     }
+}
+
+/// The menu of the units lengths can be in, at `pos`.
+fn units(app: &mut App, ctx: &egui::Context, pos: Pos2) {
+    let unit = app.editor.model.unit;
+    let items = UNITS.iter().enumerate().map(|(i, u)| MenuItem::plain(format!("{} ({})", u.1, u.0)).checked(i == unit)).collect();
+    app.open_custom_menu(ctx, "length-unit", items, pos, false);
 }
 
 /// How far apart the exploded view pulls the parts, as a share of the
 /// assembly's diagonal.
 const EXPLODE: f32 = 0.27;
+/// How much further the first and last go when all of them are in one line.
+const LINED: f32 = 1.8;
 
-/// The exploded view, `k` of the way there (0 assembled, 1 exploded): each
-/// printed part moves out from the middle of the assembly, along the line
-/// from the middle to its own centre. References stay where they are.
-fn explode_offsets(rows: &[PartRow], k: f32) -> Vec<(&'static str, Vec3)> {
+/// The exploded view, `k` of the way there (0 assembled, 1 exploded): each printed part moves out
+/// from the middle of the assembly, along the line from the middle to its own centre; or along X, Y
+/// or Z, one after another as they are along that. `ways` is how much of each of the four.
+/// References stay where they are.
+fn explode_offsets(rows: &[PartRow], k: f32, ways: [f32; 4]) -> Vec<(&'static str, Vec3)> {
     let printed: Vec<&PartRow> = rows.iter().filter(|r| !r.reference).collect();
     if printed.len() < 2 || k <= 0.0 {
         return vec![];
@@ -1275,13 +1594,27 @@ fn explode_offsets(rows: &[PartRow], k: f32) -> Vec<(&'static str, Vec3)> {
     }
     let center = (lo + hi) / 2.0;
     let diag = (hi - lo).length();
+    // Where each stands along X, Y or Z, of all the places there are: -1 to 1.
+    let lined = |axis: usize| -> Vec<f32> {
+        let at = |r: &PartRow| (r.lo[axis] + r.hi[axis]) / 2.0;
+        let mut all: Vec<f32> = printed.iter().map(|r| at(r)).collect();
+        all.sort_by(f32::total_cmp);
+        // (Side by side they stay so.)
+        all.dedup_by(|a, b| *a - *b < 0.01 * diag);
+        let last = (all.len() - 1).max(1) as f32;
+        let one = all.len() == 1;
+        printed.iter().map(|r| if one { 0.0 } else { (all.partition_point(|v| *v <= at(r) + 1e-3).max(1) - 1) as f32 / last * 2.0 - 1.0 }).collect()
+    };
+    let along: [Vec<f32>; 3] = std::array::from_fn(|i| if ways[i + 1] > 0.0 { lined(i) } else { vec![0.0; printed.len()] });
     printed
         .iter()
-        .map(|r| {
+        .enumerate()
+        .map(|(i, r)| {
             let c = (r.lo + r.hi) / 2.0;
             let d = c - center;
             // A part sitting in the middle goes up out of the others.
             let d = if d.length() < 1.0 { Vec3::Z } else { d.normalize() };
+            let d = d * ways[0] + vec3(along[0][i] * ways[1], along[1][i] * ways[2], along[2][i] * ways[3]) * LINED;
             (r.name, d * k * diag * EXPLODE)
         })
         .collect()
@@ -1407,91 +1740,119 @@ fn between(ws: Rect, left: f32, right: f32, w: f32) -> Option<f32> {
     (lo <= hi).then(|| ws.center().x.clamp(lo, hi))
 }
 
-const LAYOUTS: [SegOpt; 2] = [SegOpt::label("Assembled"), SegOpt::label("Exploded")];
-
-/// The height of the section's card, over the tools.
-const SECTION: f32 = 44.0;
-
-/// A tool of the view: its icon, whether it is on, what it does, and how much of it shows.
+/// A tool of the view: its icon, whether it is on, what it does, whether there is anything for it to do, and how much of it shows.
 struct Tool {
     icon: &'static str,
     on: bool,
+    off: bool,
     tip: &'static str,
     k: f32,
 }
 
-/// One pill at the foot of the view: assembled or exploded, on Parts and for designs of more than
-/// one part, then what is there on all three: the section, and all of it in view.
-/// Checks has its mesh as well. What comes and goes grows and shrinks its place.
+/// How large a tool is, and from one to the next.
+const TOOL: f32 = 36.0;
+const STEP: f32 = TOOL + 4.0;
+/// The room of the line before the one that fits the view.
+const RULE: f32 = 13.0;
+
+/// One pill at the foot of the view: the exploded view, the section and the ruler, each with a card
+/// of its own, and after a line all of it in view. They are always in the same place; what is only
+/// on one page, the paths on Motion and the mesh on Checks, comes at their left.
 fn toolbar(ui: &mut Ui, o: &Over, st: &mut ModelState) {
     let t = o.t;
     let ctx = ui.ctx().clone();
     let show = |salt: &str, on: bool| widgets::tween(&ctx, egui::Id::NULL.with(("deck-tool", salt)), if on { 1.0 } else { 0.0 }, 0.3, widgets::ease);
     let (parts, checks) = (o.mode == Mode::Parts, o.mode == Mode::Checks);
-    let sk = show("layout", parts && o.can_explode);
-    let lead = (widgets::segmented_width(ui, &LAYOUTS, true) + 3.0) * sk;
-    let cut = st.section.is_some();
+    let out = |a: Aid| st.kit.out == Some(a);
+    // (Where the card is not to change, they do what they do by themselves.)
+    let bare = st.deck.locked;
+    let (cut, apart) = (st.section.is_some(), parts && st.layout == 1);
+    let one = Tool { icon: "", on: false, off: false, tip: "", k: 1.0 };
     let tools = [
-        Tool { icon: icons::GRID3_X3, on: checks && st.mesh, tip: if st.mesh { "Hide mesh" } else { "Show mesh" }, k: show("mesh", checks) },
-        Tool { icon: icons::SCISSORS, on: cut, tip: if cut { "Remove section" } else { "Section view" }, k: 1.0 },
-        Tool { icon: icons::FIT, on: false, tip: "Fit in view", k: 1.0 },
-        Tool { icon: icons::PATH, on: !st.no_paths, tip: if st.no_paths { "Show paths" } else { "Hide paths" }, k: show("paths", o.mode == Mode::Motion) },
+        Tool { icon: icons::GRID3_X3, on: checks && st.mesh, tip: if st.mesh { "Hide mesh" } else { "Show mesh" }, k: show("mesh", checks), ..one },
+        Tool { icon: icons::PATH, on: !st.no_paths, tip: if st.no_paths { "Show paths" } else { "Hide paths" }, k: show("paths", o.mode == Mode::Motion), ..one },
+        Tool { icon: icons::EXPLODED, on: out(Aid::Explode) || bare && apart, off: !o.can_explode, tip: if !o.can_explode { "There is only one part" } else if out(Aid::Explode) || bare && apart { "Put back together" } else { "Explode" }, ..one },
+        Tool { icon: icons::SCISSORS, on: out(Aid::Section) || bare && cut, tip: if out(Aid::Section) || bare && cut { "Remove section" } else { "Section" }, ..one },
+        Tool { icon: icons::RULER, on: out(Aid::Ruler), tip: if out(Aid::Ruler) { "Put the ruler away" } else { "Measure" }, k: show("ruler", !bare), ..one },
+        Tool { icon: icons::FIT, tip: "Fit in view", ..one },
     ];
-    let w = lead + 3.0 + tools.iter().map(|x| 31.0 * x.k).sum::<f32>();
+    // (The first two are of a page.)
+    const OWN: usize = 2;
+    let last = tools.len() - 1;
+    let w = 4.0 + RULE + tools.iter().map(|x| STEP * x.k).sum::<f32>();
     let y = o.ws.bottom() - EDGE - TOOLS;
-    let x = (o.free.center().x - w / 2.0).min(o.ws.right() - EDGE - w).max(o.ws.left() + EDGE);
-    // While what is there builds again the pill grows at its left for a spinner, and the tools
-    // stay where they are. (A quick build goes by without one.)
+    // Its right end stays where it is from page to page: the widest of them is in the middle.
+    let most = w - tools[..OWN].iter().map(|x| STEP * x.k).sum::<f32>() + STEP;
+    let x = (o.free.center().x + most / 2.0).min(o.ws.right() - EDGE) - w;
+    let x = x.max(o.ws.left() + EDGE);
+    // While what is there builds again the pill grows at its left to say so, before a line, and the
+    // tools stay where they are. (A quick build goes by without one.)
     const WAIT: f64 = 0.25;
-    const ROOM: f32 = 26.0;
+    const SAID: f32 = 34.0;
+    let said = galley(ui, "Building…", sans(12.5, 500), t.text2);
+    let grown = SAID + said.size().x + 10.0 + RULE - 4.0;
     let since = o.status.and_then(|d| d.building).map(|at| ui.input(|i| i.time) - at);
     if let Some(s) = since.filter(|s| *s <= WAIT) {
         ctx.request_repaint_after(std::time::Duration::from_secs_f64(WAIT + 0.01 - s));
     }
     let b = widgets::tween(&ctx, egui::Id::NULL.with(("tools-building", o.project.id)), if since.is_some_and(|s| s > WAIT) { 1.0 } else { 0.0 }, 0.3, widgets::ease);
-    let x = x.max(o.ws.left() + EDGE + ROOM * b);
+    let x = x.max(o.ws.left() + EDGE + grown * b);
     let pill = Rect::from_min_size(pos2(x, y), vec2(w, TOOLS));
-    let whole = pill.with_min_x(x - ROOM * b);
+    let whole = pill.with_min_x(x - grown * b);
     let p = ui.painter().clone();
     cover(ui, whole, "tools");
     widgets::tools_ground(&p, t, whole);
     if b > 0.0 {
-        let at = Rect::from_center_size(pos2(pill.left() - ROOM + 17.0, pill.center().y), vec2(20.0, 20.0));
-        ui.interact(at, ui.scope_id().with("building"), Sense::hover()).on_hover_text("Building…");
-        widgets::spinner(ui, at.center(), 14.0 * (0.5 + 0.5 * b), alpha(t.text2, b * b));
+        // (It comes out from behind the tools' own end.)
+        let mut bui = menu::within(ui, whole, "building", b * b);
+        let ui = &mut bui;
+        let (from, cy) = (pill.left() - grown * b, pill.center().y);
+        widgets::spinner(ui, pos2(from + 20.0, cy), 14.0 * (0.5 + 0.5 * b), t.text2);
+        put(ui.painter(), pos2(from + SAID, cy), Align2::LEFT_CENTER, said);
+        let line = from + grown - 1.0;
+        ui.painter().line_segment([pos2(line, cy - 10.0), pos2(line, cy + 10.0)], Stroke::new(1.0, t.line2));
     }
-    let mut x = pill.left() + lead + 3.0;
+    let mut x = pill.left() + 4.0;
     let cy = pill.center().y;
     let mut clicked = None;
     for (i, tool) in tools.iter().enumerate() {
+        if i == last {
+            let at = x + (RULE - 4.0) / 2.0;
+            p.line_segment([pos2(at, cy - 10.0), pos2(at, cy + 10.0)], Stroke::new(1.0, t.line2));
+            x += RULE;
+        }
         if tool.k <= 0.0 {
             continue;
         }
-        let r = Rect::from_min_size(pos2(x + 28.0 * (tool.k - 1.0) / 2.0, cy - 14.0), vec2(28.0, 28.0));
+        let r = Rect::from_min_size(pos2(x + TOOL * (tool.k - 1.0) / 2.0, cy - TOOL / 2.0), vec2(TOOL, TOOL));
         let id = ui.scope_id().with(("tool", i));
-        let sense = if tool.k < 1.0 { Sense::hover() } else { Sense::click() };
-        let resp = ui.interact(r, id, sense).on_hover_cursor(CursorIcon::PointingHand).on_hover_text(tool.tip);
-        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tool.tip));
+        let can = tool.k >= 1.0 && !tool.off;
+        let resp = ui.interact(r, id, if can { Sense::click() } else { Sense::hover() }).on_hover_text(tool.tip);
+        let resp = if can { resp.on_hover_cursor(CursorIcon::PointingHand) } else { resp };
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, !tool.off, tool.tip));
         // `.tool { transition: color 150ms, background-color 150ms, scale 160ms var(--ease) }`,
         // `:active { scale: .9 }`.
-        let bg = if tool.on { t.accent } else if resp.hovered() { t.bg2 } else { alpha(t.bg2, 0.0) };
+        let lit = resp.hovered() && !tool.off;
+        let bg = if tool.on { t.accent } else if lit { t.bg2 } else { alpha(t.bg2, 0.0) };
         let bg = widgets::tween_color(ui.ctx(), id.with("bg"), bg, 0.15, widgets::css_ease);
-        let fg = if tool.on { t.on_accent } else if resp.hovered() { t.text } else { t.text2 };
+        let fg = if tool.on { t.on_accent } else if tool.off { alpha(t.text2, 0.35) } else if lit { t.text } else { t.text2 };
         let fg = widgets::tween_color(ui.ctx(), id.with("fg"), fg, 0.15, widgets::css_ease);
         let press = anim(ui, id.with("press"), resp.is_pointer_button_down_on(), 0.16);
         widgets::scaled(ui, r.center(), (1.0 - 0.1 * press) * (0.6 + 0.4 * tool.k), |ui| {
-            ui.painter().rect_filled(r, cr(14.0), alpha(bg, tool.k));
-            icons::paint(ui.painter(), tool.icon, r.center(), 15.0, alpha(fg, tool.k * tool.k));
+            ui.painter().rect_filled(r, cr(TOOL / 2.0), alpha(bg, tool.k));
+            icons::paint(ui.painter(), tool.icon, r.center(), 18.0, alpha(fg, tool.k * tool.k));
         });
         if resp.clicked() {
             clicked = Some(i);
         }
-        x += 31.0 * tool.k;
+        x += STEP * tool.k;
     }
     match clicked {
         Some(0) => st.press.0 = true,
-        Some(3) => st.no_paths = !st.no_paths,
-        Some(1) => st.section = if cut { None } else { Some(Section::default()) },
+        Some(1) => st.no_paths = !st.no_paths,
+        Some(2) if bare => st.layout = 1 - st.layout,
+        Some(3) if bare => st.section = if cut { None } else { Some(Section::default()) },
+        Some(i @ 2..=4) => st.kit.press = Some(Aid::ALL[i - 2]),
         Some(_) if checks => st.press.1 = true,
         Some(_) => {
             let id = o.project.id;
@@ -1503,26 +1864,6 @@ fn toolbar(ui: &mut Ui, o: &Over, st: &mut ModelState) {
     }
     if clicked.is_some() {
         ctx.request_repaint();
-    }
-    // The control's thumb slides over (and the parts glide) as it changes; it goes with Parts,
-    // and for a design of one part.
-    if sk > 0.0 {
-        let on = parts && o.can_explode;
-        let mut layout = st.layout;
-        let mut sui = ui.new_child(egui::UiBuilder::new().max_rect(ui.max_rect()).id_salt("layout-seg-ui"));
-        sui.multiply_opacity(sk);
-        if !on {
-            sui.disable();
-        }
-        if sk < 1.0 {
-            sui.set_clip_rect(pill.with_max_x(pill.left() + lead).intersect(ui.clip_rect()));
-        }
-        let x = pill.left() + lead - 2.0;
-        sui.painter().line_segment([pos2(x, cy - 8.0), pos2(x, cy + 8.0)], Stroke::new(1.0, t.line2));
-        widgets::segmented_with(&mut sui, pill.min, Align2::LEFT_TOP, "layout", &LAYOUTS, &mut layout, true, true);
-        if on {
-            st.layout = layout;
-        }
     }
 }
 
@@ -1726,99 +2067,6 @@ fn done_pill(ui: &mut Ui, t: &Theme, right: f32, cy: f32, label: &str, salt: &st
     ui.painter().rect_filled(r, cr(15.0), lerp_color(t.accent, t.accent_hover, h));
     put(ui.painter(), r.center(), Align2::CENTER_CENTER, g);
     resp.clicked()
-}
-
-/// The section card centred over the view at `top`, flying in from 5px up and
-/// back out (`fly` 180ms cubicOut) with the state it had. `last` keeps that
-/// state for the outro; `(lo, hi)` is what the cut spans.
-fn section_overlay(ui: &mut Ui, t: &Theme, ws: Rect, top: f32, section: &mut Option<Section>, last: &mut Option<Section>, (lo, hi): (Vec3, Vec3)) {
-    if let Some(s) = section.as_mut() {
-        if s.at.is_nan() && lo.is_finite() && hi.is_finite() {
-            s.at = ((lo[s.axis] + hi[s.axis]) / 2.0 * 100.0).round() / 100.0;
-        }
-        *last = Some(*s);
-    }
-    let ctx = ui.ctx().clone();
-    let k = widgets::transition(&ctx, ui.scope_id().with("section"), section.is_some(), 0.18, widgets::cubic_out);
-    let (Some(k), Some(was)) = (k, *last) else { return };
-    let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(ui.max_rect()).id_salt("section"));
-    cui.multiply_opacity(k);
-    let tf = egui::emath::TSTransform::from_translation(vec2(0.0, -5.0 * (1.0 - k)));
-    let span = (lo[was.axis], hi[was.axis]);
-    if section.is_some() {
-        cui.with_visual_transform(tf, |ui| section_card(ui, t, ws, top, section, span));
-    } else {
-        // Flying out: the card as it was, its controls inert.
-        let mut gone = Some(was);
-        cui.with_visual_transform(tf, |ui| section_card(ui, t, ws, top, &mut gone, span));
-    }
-}
-
-fn section_card(ui: &mut Ui, t: &Theme, ws: Rect, top: f32, section: &mut Option<Section>, (lo, hi): (f32, f32)) {
-    let Some(mut s) = *section else { return };
-    let at_text = format!("{} mm", mm(s.at));
-    let at_w = widgets::text_width(ui, &at_text, mono(11.5, 500));
-    let seg_w = 3.0 * 26.0 + 8.0;
-    let w = 4.0 + seg_w + 8.0 + 150.0 + 8.0 + at_w + 8.0 + 28.0 + 2.0 + 28.0 + 8.0;
-    let r = Rect::from_min_size(pos2(ws.center().x - w / 2.0, top), vec2(w, SECTION));
-    let p = ui.painter().clone();
-    // `.section-card`: backdrop-filter blur(14px).
-    widgets::card_blur(&p, r, 22.0, t.raised, Some(t.line), &t.shadow(), 14.0);
-    cover(ui, r, "section");
-    let cy = r.center().y;
-    // X / Y / Z: a small segmented with 26px square options.
-    let seg = Rect::from_min_size(pos2(r.left() + 5.0, cy - 17.0), vec2(seg_w, 34.0));
-    p.rect(seg, cr(17.0), t.track(), Stroke::new(1.0, t.line), StrokeKind::Inside);
-    let tx = widgets::tween(ui.ctx(), ui.scope_id().with("sec-axis"), s.axis as f32, 0.32, widgets::ease);
-    let thumb = Rect::from_min_size(pos2(seg.left() + 4.0 + tx * 26.0, seg.top() + 4.0), vec2(26.0, 26.0));
-    widgets::shadows(&p, thumb, cr(13.0), &t.shadow_sm());
-    p.rect(thumb, cr(13.0), t.thumb(), Stroke::new(1.0, t.line2), StrokeKind::Inside);
-    for (i, l) in ["X", "Y", "Z"].iter().enumerate() {
-        let br = Rect::from_min_size(pos2(seg.left() + 4.0 + i as f32 * 26.0, seg.top() + 4.0), vec2(26.0, 26.0));
-        let resp = ui.interact(br, ui.scope_id().with(("sec-ax", i)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
-        let on = i == s.axis;
-        let fg = if on || resp.hovered() { t.text } else { mix(t.text2, 0.5, t.muted) };
-        widgets::text(ui, &p, br.center(), Align2::CENTER_CENTER, l, sans(12.5, 560), fg);
-        if resp.clicked() && !on {
-            s.axis = i;
-            s.at = f32::NAN;
-        }
-    }
-    // Slider.
-    let sl = Rect::from_min_size(pos2(seg.right() + 8.0, cy - 10.0), vec2(150.0, 20.0));
-    let mut k = if hi > lo && !s.at.is_nan() { ((s.at - lo) / (hi - lo)).clamp(0.0, 1.0) } else { 0.5 };
-    if slider::show(ui, sl, ui.scope_id().with("sec-slider"), &mut k, &Default::default()).changed() {
-        let step = 0.05f32.max((hi - lo) / 400.0);
-        s.at = ((lo + k * (hi - lo)) / step).round() * step;
-    }
-    widgets::text(ui, &p, pos2(sl.right() + 8.0, cy), Align2::LEFT_CENTER, &at_text, mono(11.5, 500), t.muted);
-    // Flip and remove.
-    let fx = sl.right() + 8.0 + at_w + 8.0 + 14.0;
-    for (i, (ic, tip)) in [(icons::FLIP_VERTICAL2, "Keep the other side"), (icons::X, "Remove section")].iter().enumerate() {
-        let c = pos2(fx + i as f32 * 30.0, cy);
-        let br = Rect::from_center_size(c, vec2(28.0, 28.0));
-        let resp = ui.interact(br, ui.scope_id().with(("sec-btn", i)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand).on_hover_text(*tip);
-        let h = widgets::hover_css(ui, &resp);
-        // The cross is on a faint round of its own, stronger under the pointer.
-        p.rect_filled(br, cr(14.0), if i == 0 { alpha(t.bg2, h) } else { alpha(t.text, 0.07 + 0.05 * h) });
-        let fg = lerp_color(t.text2, t.text, h);
-        if i == 0 {
-            // `.section-card .tool svg { transition: rotate 220ms var(--ease) }`.
-            let rot = widgets::tween(ui.ctx(), ui.scope_id().with("flip-rot"), if s.flip { 1.0 } else { 0.0 }, 0.22, widgets::ease);
-            icons::paint_rotated(&p, *ic, c, 14.0, fg, rot * std::f32::consts::PI);
-        } else {
-            icons::paint(&p, *ic, c, 14.0, fg);
-        }
-        if resp.clicked() {
-            if i == 0 {
-                s.flip = !s.flip;
-            } else {
-                *section = None;
-                return;
-            }
-        }
-    }
-    *section = Some(s);
 }
 
 // ---------------------------------------------------------------- real files

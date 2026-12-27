@@ -1,5 +1,5 @@
 //! The Model tab's card while it is on Motion: the design's joints. (The exploded view is
-//! the Assembled / Exploded switch in the model's toolbar.)
+//! a tool in the model's toolbar.)
 //!
 //! Laid out as the parts menu is, in the same card (`model_view/deck.rs`). One card for each joint nothing else moves
 //! (`ploceus_eval::drive::Input`), with what moves with it: a wheel that drives gears, a cam and

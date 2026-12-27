@@ -1,8 +1,6 @@
-//! What the parts menu (`menu.rs`) measures. One face gives its area, perimeter, size, and the
-//! diameter of a round one; two give the distance between them (along the normal when they are
-//! parallel, between axes for holes and shafts, else the shortest), the angle between them, and
-//! how far apart their centres are. A whole feature gives its size, or the diameter its holes or
-//! shafts share. Values are of the design as assembled (joints posed), drawn where the parts are
+//! What the parts menu (`menu.rs`) measures. A face gives its area, perimeter, size, and the
+//! diameter of a round one. A whole feature gives its size, or the diameter its holes or
+//! shafts share. (From one place to another the ruler measures: `ruler.rs`.) Values are of the design as assembled (joints posed), drawn where the parts are
 //! on screen.
 
 use std::collections::{HashMap, HashSet};
@@ -11,6 +9,7 @@ use std::sync::Arc;
 use egui::{Align2, Color32, Pos2, Rect, Stroke, StrokeKind, Ui, pos2, vec2};
 use glam::{Quat, Vec3};
 
+use super::peek::{From, Sight};
 use super::traced::{self, Shell, Show};
 use super::{ORANGE, PickPart, UNITS, length_text, thousands, trimmed};
 use crate::data::ModelKind;
@@ -18,17 +17,17 @@ use crate::theme::{Theme, alpha, mono, sans};
 use crate::viewer::Camera;
 use crate::widgets::{self, cr, galley, put};
 
-/// What a measurement was worked out for: the design, the faces, and the poses.
+/// What a measurement was worked out for: the design, the face, and the poses.
 #[derive(Clone, PartialEq)]
 pub(crate) struct MeasureKey {
     kind: ModelKind,
-    faces: Vec<(&'static str, u32)>,
+    face: Option<(&'static str, u32)>,
     feature: Option<(&'static str, String)>,
     poses: Vec<u32>,
 }
 
 impl MeasureKey {
-    pub(crate) fn new(kind: ModelKind, faces: &[(&'static str, u32)], feature: Option<(&'static str, String)>, rotations: &[(&'static str, Quat)], offsets: &[(&'static str, Vec3)]) -> Self {
+    pub(crate) fn new(kind: ModelKind, face: Option<(&'static str, u32)>, feature: Option<(&'static str, String)>, rotations: &[(&'static str, Quat)], offsets: &[(&'static str, Vec3)]) -> Self {
         let mut poses = vec![];
         for (_, q) in rotations {
             poses.extend(q.to_array().map(f32::to_bits));
@@ -36,7 +35,7 @@ impl MeasureKey {
         for (_, o) in offsets {
             poses.extend(o.to_array().map(f32::to_bits));
         }
-        Self { kind, faces: faces.to_vec(), feature, poses }
+        Self { kind, face, feature, poses }
     }
 }
 
@@ -93,23 +92,6 @@ pub(crate) struct Whole {
     pub one: Option<FaceGeo>,
 }
 
-/// Between two faces.
-#[derive(Clone)]
-pub(crate) struct Pair {
-    /// Parallel flat faces: the distance along their normal.
-    pub gap: Option<f32>,
-    /// Flat faces that are not parallel: the angle between their normals, degrees.
-    pub angle: Option<f32>,
-    /// Holes and shafts: between their axes (parallel), or an axis and a flat face.
-    pub axis_dist: Option<f32>,
-    /// The shortest distance and where it runs.
-    pub min: (f32, Vec3, Vec3),
-    /// From the first face's centre to the second's.
-    pub delta: Vec3,
-    /// The dimension line drawn on the model: from the first face to the second.
-    pub dim: (Vec3, Vec3),
-}
-
 /// Something measured, in words: what it is, and how much.
 #[derive(Clone, PartialEq, Debug)]
 pub(crate) struct Fact {
@@ -123,24 +105,18 @@ pub(crate) struct Fact {
 
 #[derive(Clone, Default)]
 pub(crate) struct Measurement {
-    pub faces: Vec<FaceGeo>,
-    pub pair: Option<Pair>,
+    pub face: Option<FaceGeo>,
     pub whole: Option<Whole>,
-    /// Of one face: how much what it is a side of comes to, mm³, and the shape of that.
+    /// Of a face: how much what it is a side of comes to, mm³, and the shape of that.
     pub solid: Option<(f32, Arc<Shell>)>,
 }
 
 impl Measurement {
-    /// How far apart two faces are, as the model has it on the line between them.
-    fn apart(&self, unit: usize) -> Option<String> {
-        self.pair.as_ref().map(|p| format!("{} {}", length_text(p.gap.or(p.axis_dist).unwrap_or(p.min.0), unit), UNITS[unit].0))
-    }
-
     /// The one face measured, or the one a whole feature comes down to.
     fn one(&self) -> Option<&FaceGeo> {
         match &self.whole {
             Some(w) => w.one.as_ref(),
-            None => self.faces.first(),
+            None => self.face.as_ref(),
         }
     }
 
@@ -151,32 +127,6 @@ impl Measurement {
         let len = |d: f32| format!("{} {sym}", length_text(d, unit));
         let size = |d: &[f32]| format!("{} {sym}", d.iter().map(|d| length_text(*d, unit)).collect::<Vec<_>>().join(" × "));
         let mut out: Vec<Fact> = vec![];
-        if let ([a, b], Some(p)) = (self.faces.as_slice(), &self.pair) {
-            let touch = p.min.0 < 5e-3;
-            let between = match (p.gap, p.axis_dist) {
-                (Some(g), _) => number("Apart", Show::Apart, len(g)),
-                // (From an axis, not from the side of the hole.)
-                (_, Some(d)) => number(if a.axis.is_some() && b.axis.is_some() { "Between centers" } else { "To the center" }, Show::Apart, len(d)),
-                _ if touch => Fact { name: "Apart", value: "They touch".into(), number: false, show: Show::Apart },
-                _ => number("Apart", Show::Apart, len(p.min.0)),
-            };
-            let centers = p.delta.length();
-            out.push(number("Center to center", Show::Centers, len(centers)));
-            // (Two holes side by side: from axis to axis is the same again.)
-            if !(a.axis.is_some() && b.axis.is_some() && p.axis_dist.is_some_and(|d| (d - centers).abs() < 5e-3)) {
-                out.push(between);
-            }
-            let nearest = (p.gap.or(p.axis_dist).is_some_and(|d| (d - p.min.0).abs() > 5e-3)).then(|| number("Nearest", Show::Nearest, len(p.min.0)));
-            match p.angle {
-                Some(a) => out.push(number("Angle", Show::Angle, format!("{}°", trimmed(format!("{a:.2}"))))),
-                None if p.gap.is_some() => out.push(Fact { name: "Angle", value: "Parallel".into(), number: false, show: Show::Angle }),
-                None => {}
-            }
-            out.extend(nearest);
-            out.push(number("Offset X, Y, Z", Show::Offset, format!("{} {sym}", p.delta.to_array().map(|d| length_text(d, unit)).join(", "))));
-            let rest = out.split_off(2);
-            return (out, rest);
-        }
         let volume = self.whole.as_ref().and_then(|w| Some(number(if w.count > 1 { "Total volume" } else { "Volume" }, Show::Volume, volume_text(w.volume?, unit))));
         let volume = volume.or(self.solid.as_ref().map(|s| number("Volume", Show::Volume, volume_text(s.0, unit))));
         let many = self.whole.as_ref().filter(|w| w.count > 1);
@@ -234,6 +184,52 @@ impl Measurement {
     }
 }
 
+impl Measurement {
+    /// What there is to see of what one card says, for the view to turn to; `off`: how far its part
+    /// is from where it was measured.
+    pub(super) fn sight(&self, what: Show, off: &dyn Fn(&str) -> Vec3) -> Option<Sight> {
+        let whole = self.whole.as_ref();
+        let e = off(whole.map(|w| w.part).or(self.face.as_ref().map(|f| f.part))?);
+        let ring = |c: Vec3, n: Vec3, r: f32| {
+            let u = n.any_orthonormal_vector();
+            let v = n.cross(u);
+            (0..16).map(|i| { let (s, k) = (i as f32 / 16.0 * std::f32::consts::TAU).sin_cos(); c + e + (u * k + v * s) * r }).collect::<Vec<_>>()
+        };
+        let filled = |s: &Shell| { let (lo, hi) = s.points().fold((Vec3::MAX, Vec3::MIN), |(lo, hi), v| (lo.min(v), hi.max(v))); (lo.x <= hi.x).then(|| Sight::span(lo + e, hi + e, From::Any)) };
+        if let (Some(f), true) = (self.one(), matches!(what, Show::Area | Show::Perimeter | Show::Diameter | Show::Radius | Show::Length | Show::Size)) {
+            let rim: Vec<Vec3> = f.outline.iter().flatten().map(|v| *v + e).collect();
+            return match (what, f.disc.zip(f.normal), f.axis, f.radius) {
+                (Show::Diameter, Some((r, n)), ..) => Sight::new(ring(f.centroid, n, r), From::Front(n)),
+                (Show::Length, _, Some((c, d)), r) => {
+                    let (t0, t1) = f.axis_span?;
+                    let mut pts = ring(c + d * t0, d, r.unwrap_or(0.0));
+                    pts.extend(ring(c + d * t1, d, r.unwrap_or(0.0)));
+                    Sight::new(pts, From::Across(d))
+                }
+                (Show::Diameter | Show::Radius, _, Some((c, d)), Some(r)) => Sight::new(ring(c, d, r), From::Along(d)),
+                // (Of a round side: at the middle of a rounded corner, or all along it.)
+                _ => Sight::new(rim, match (f.normal, f.axis) {
+                    (Some(n), _) => From::Front(n),
+                    (_, Some((c, d))) if f.arc => {
+                        let out = f.centroid - c;
+                        let out = (out - d * out.dot(d)).normalize_or_zero();
+                        From::Front(if f.hollow { -out } else { out })
+                    }
+                    (_, Some((_, d))) if !f.hollow => From::Across(d),
+                    _ => From::Any,
+                }),
+            };
+        }
+        match (what, whole) {
+            (Show::Volume, _) => filled(whole.map(|w| &w.shell).or(self.solid.as_ref().map(|s| &s.1))?),
+            (Show::Count, Some(w)) => Sight::of(w.places.iter().map(|v| *v + e).collect()),
+            (Show::Size, Some(w)) if w.each.is_some() => Some(Sight::span(w.first.0 + e, w.first.1 + e, From::Any)),
+            (_, Some(w)) => Some(Sight::span(w.lo + e, w.hi + e, From::Any)),
+            _ => None,
+        }
+    }
+}
+
 impl FaceGeo {
     /// The radius of a hole, a shaft or a ball: what one asks of it first.
     fn bore(&self) -> Option<f32> {
@@ -249,47 +245,34 @@ fn area_number(a: f32, unit: usize) -> String {
     trimmed(format!("{:.*}", dec + 1, a / (scale * scale)))
 }
 
-fn area_text(a: f32, unit: usize) -> String {
+pub(super) fn area_text(a: f32, unit: usize) -> String {
     format!("{} {}²", area_number(a, unit), UNITS[unit].0)
 }
 
-fn volume_text(v: f32, unit: usize) -> String {
+pub(super) fn volume_text(v: f32, unit: usize) -> String {
     let (sym, _, scale, dec) = UNITS[unit];
     let n = if sym == "mm" { trimmed(thousands(v as f64, if v >= 100.0 { 1 } else { 2 })) } else { trimmed(format!("{:.*}", dec + if scale > 100.0 { 4 } else { 0 }, v / scale.powi(3))) };
     format!("{n} {sym}³")
 }
 
-/// Measure the picked faces.
-pub(crate) fn measure(picks: &[PickPart], real: Option<&crate::real::Build>, sel: &[(&'static str, u32)], rotations: &[(&'static str, Quat)], offsets: &[(&'static str, Vec3)]) -> Measurement {
-    let mut faces = vec![];
-    let mut meshes = vec![];
-    for &(part, face) in sel {
-        let Some(pp) = picks.iter().find(|p| p.name == part) else { continue };
-        let rot = rotations.iter().find(|x| x.0 == part).map(|x| x.1).unwrap_or(Quat::IDENTITY);
-        let off = offsets.iter().find(|x| x.0 == part).map(|x| x.1).unwrap_or(Vec3::ZERO);
-        let rp = real.and_then(|b| b.part(part));
-        if let Some((g, mesh)) = face_geo(pp, face, rot, off, rp) {
-            faces.push(g);
-            meshes.push(mesh);
-        }
-    }
-    let pair = (faces.len() == 2).then(|| pair(&faces[0], &faces[1], &meshes[0], &meshes[1]));
+/// Measure the face picked.
+pub(crate) fn measure(picks: &[PickPart], real: Option<&crate::real::Build>, (part, face): (&'static str, u32), rotations: &[(&'static str, Quat)], offsets: &[(&'static str, Vec3)]) -> Measurement {
+    let Some(pp) = picks.iter().find(|p| p.name == part) else { return Measurement::default() };
+    let rot = rotations.iter().find(|x| x.0 == part).map_or(Quat::IDENTITY, |x| x.1);
+    let off = offsets.iter().find(|x| x.0 == part).map_or(Vec3::ZERO, |x| x.1);
+    let rp = real.and_then(|b| b.part(part));
+    let geo = face_geo(pp, face, rot, off, rp);
     // (A rounded corner is of nothing by itself.)
-    let solid = match (sel, faces.as_slice()) {
-        (&[(part, face)], [f]) if !f.arc => (|| {
-            let (pp, rp) = (picks.iter().find(|p| p.name == part)?, real?.part(part)?);
-            let rot = rotations.iter().find(|x| x.0 == part).map_or(Quat::IDENTITY, |x| x.1);
-            let off = offsets.iter().find(|x| x.0 == part).map_or(Vec3::ZERO, |x| x.1);
-            let me = rp.faces.get(face as usize)?;
-            let made = || rp.faces.iter().enumerate().filter(|(_, f)| f.feature == me.feature);
-            // (Of a pattern, the one it is of.)
-            let of: HashSet<u32> = made().filter(|(_, f)| f.instance == me.instance).map(|(i, _)| i as u32).collect();
-            let many = made().map(|(_, f)| f.instance).collect::<HashSet<_>>().len();
-            solid(pp, rp, &of, &me.feature, 1.0 / many as f32, |v| rot * v + off)
-        })(),
-        _ => None,
-    };
-    Measurement { faces, pair, whole: None, solid }
+    let solid = geo.as_ref().filter(|f| !f.arc).and_then(|_| {
+        let rp = rp?;
+        let me = rp.faces.get(face as usize)?;
+        let made = || rp.faces.iter().enumerate().filter(|(_, f)| f.feature == me.feature);
+        // (Of a pattern, the one it is of.)
+        let of: HashSet<u32> = made().filter(|(_, f)| f.instance == me.instance).map(|(i, _)| i as u32).collect();
+        let many = made().map(|(_, f)| f.instance).collect::<HashSet<_>>().len();
+        solid(pp, rp, &of, &me.feature, 1.0 / many as f32, |v| rot * v + off)
+    });
+    Measurement { face: geo, whole: None, solid }
 }
 
 /// What is left of what the feature `name` made, of which `of` are the faces and `share` the part of
@@ -343,7 +326,7 @@ pub(crate) fn measure_feature(picks: &[PickPart], real: &crate::real::Build, par
     let made: Vec<&crate::real::Face> = faces.iter().filter_map(|&f| rp.faces.get(f as usize)).collect();
     let first = made.first()?;
     let alike = first.surface == "cylinder" && made.iter().all(|f| f.surface == first.surface && matches!((f.radius, first.radius), (Some(a), Some(b)) if (a - b).abs() < 1e-4));
-    let one = if alike || made.len() == 1 { face_geo(pp, faces[0], rot, off, Some(rp)).map(|g| g.0) } else { None };
+    let one = if alike || made.len() == 1 { face_geo(pp, faces[0], rot, off, Some(rp)) } else { None };
     // (A pattern numbers what it makes; corners rounded together are counted one by one.)
     let instances = made.iter().map(|f| f.instance).collect::<HashSet<_>>().len();
     let count = if instances == 1 && one.as_ref().is_some_and(|o| o.arc) { made.len() } else { instances };
@@ -374,7 +357,7 @@ pub(crate) fn measure_feature(picks: &[PickPart], real: &crate::real::Build, par
             "cylinder" => f.radius == made[i].radius,
             s => matches!(s, "plane" | "cone"),
         });
-        let g = face_geo(pp, faces[i], rot, off, Some(rp)).filter(|_| same)?.0;
+        let g = face_geo(pp, faces[i], rot, off, Some(rp)).filter(|_| same)?;
         let (size, (_, d), r) = (if count == 1 { hi - lo } else { each? }, g.axis?, g.radius?);
         let along = (0..3).find(|&i| d[i].abs() > 0.9999)?;
         (0..3).all(|i| i == along || (size[i] - 2.0 * r).abs() < 0.04 * r).then_some(g)
@@ -386,7 +369,7 @@ pub(crate) fn measure_feature(picks: &[PickPart], real: &crate::real::Build, par
     let places = if own.len() == count {
         own.iter().map(|o| (o.1.0 + o.1.1) / 2.0).collect()
     } else {
-        faces.iter().filter_map(|&f| face_geo(pp, f, rot, off, Some(rp))).map(|g| g.0.centroid).collect()
+        faces.iter().filter_map(|&f| face_geo(pp, f, rot, off, Some(rp))).map(|g| g.centroid).collect()
     };
     let solid = solid(pp, rp, &of, &first.feature, 1.0, |v| rot * v + off);
     let (volume, shell) = (solid.as_ref().map(|s| s.0), solid.map(|s| s.1).unwrap_or_default());
@@ -394,13 +377,7 @@ pub(crate) fn measure_feature(picks: &[PickPart], real: &crate::real::Build, par
     Some(Measurement { whole: Some(Whole { part, lo, hi, area, count, each, first, places, volume, shell, ball, one }), ..Default::default() })
 }
 
-/// A face's triangles and the edges round its outline.
-struct Mesh {
-    tris: Vec<[Vec3; 3]>,
-    outline: Vec<[Vec3; 2]>,
-}
-
-fn face_geo(pp: &PickPart, face: u32, rot: Quat, off: Vec3, real: Option<&crate::real::Part>) -> Option<(FaceGeo, Mesh)> {
+fn face_geo(pp: &PickPart, face: u32, rot: Quat, off: Vec3, real: Option<&crate::real::Part>) -> Option<FaceGeo> {
     let tris: Vec<[Vec3; 3]> = pp.tris.iter().zip(&pp.face).filter(|(_, f)| **f == face).map(|(t, _)| t.map(|v| rot * v + off)).collect();
     if tris.is_empty() {
         return None;
@@ -502,7 +479,7 @@ fn face_geo(pp: &PickPart, face: u32, rot: Quat, off: Vec3, real: Option<&crate:
     let area = rf.map(|f| f.area as f32).unwrap_or(area);
     // (A hole's side looks in at its axis.)
     let hollow = axis.is_some_and(|(p, d)| normals.iter().map(|(n, c)| n.dot(*c - p - d * (*c - p).dot(d))).sum::<f32>() < 0.0);
-    Some((FaceGeo { part: pp.name, surface, area, perimeter, centroid, normal, radius, axis, rect, axis_span, disc, arc, hollow, outline: Arc::new(rim) }, Mesh { tris, outline }))
+    Some(FaceGeo { part: pp.name, surface, area, perimeter, centroid, normal, radius, axis, rect, axis_span, disc, arc, hollow, outline: Arc::new(rim) })
 }
 
 /// The radius of a flat face with a round rim about `c`: the outermost of its outline is as far
@@ -525,80 +502,8 @@ fn disc(outline: &[[Vec3; 2]], c: Vec3, n: Vec3) -> Option<f32> {
     (r > 1e-3 && seen.iter().all(|s| *s)).then_some(r)
 }
 
-fn pair(a: &FaceGeo, b: &FaceGeo, ma: &Mesh, mb: &Mesh) -> Pair {
-    let min = min_distance(ma, mb);
-    let delta = b.centroid - a.centroid;
-    let mut out = Pair { gap: None, angle: None, axis_dist: None, min, delta, dim: (min.1, min.2) };
-    match (a.normal, b.normal, a.axis, b.axis) {
-        (Some(n1), Some(n2), _, _) => {
-            let c = n1.dot(n2).clamp(-1.0, 1.0);
-            if c.abs() > 0.9999 {
-                let g = delta.dot(n1);
-                out.gap = Some(g.abs());
-                // Square across, midway between the two faces' centres.
-                let m = (a.centroid + b.centroid) / 2.0;
-                let on_a = m - n1 * (m - a.centroid).dot(n1);
-                out.dim = (on_a, on_a + n1 * g);
-            } else {
-                out.angle = Some(c.acos().to_degrees());
-            }
-        }
-        // Two holes or shafts side by side.
-        (_, _, Some((p1, d1)), Some((p2, d2))) if d1.dot(d2).abs() > 0.9999 => {
-            let q = p2 + d2 * (p1 - p2).dot(d2);
-            out.axis_dist = Some(p1.distance(q));
-            out.dim = (p1, q);
-        }
-        (_, _, Some((_, d1)), Some((_, d2))) => out.angle = Some(d1.dot(d2).abs().clamp(-1.0, 1.0).acos().to_degrees()),
-        // A hole and a flat face along it.
-        (Some(n), None, None, Some((p, d))) if n.dot(d).abs() < 1e-3 => {
-            let g = (p - a.centroid).dot(n);
-            out.axis_dist = Some(g.abs());
-            out.dim = (p - n * g, p);
-        }
-        (None, Some(n), Some((p, d)), None) if n.dot(d).abs() < 1e-3 => {
-            let g = (p - b.centroid).dot(n);
-            out.axis_dist = Some(g.abs());
-            out.dim = (p, p - n * g);
-        }
-        _ => {}
-    }
-    out
-}
-
-/// The shortest distance between two faces: every corner of one against the
-/// triangles of the other, and the outlines against each other.
-fn min_distance(a: &Mesh, b: &Mesh) -> (f32, Vec3, Vec3) {
-    let mut best = (f32::MAX, Vec3::ZERO, Vec3::ZERO);
-    let verts = |m: &Mesh| {
-        let mut seen = HashSet::new();
-        m.tris.iter().flatten().copied().filter(|v| seen.insert(v.to_array().map(f32::to_bits))).collect::<Vec<Vec3>>()
-    };
-    for (from, to, flip) in [(a, b, false), (b, a, true)] {
-        for v in verts(from) {
-            for t in &to.tris {
-                let q = closest_on_tri(v, t);
-                let d = v.distance(q);
-                if d < best.0 {
-                    best = if flip { (d, q, v) } else { (d, v, q) };
-                }
-            }
-        }
-    }
-    for e in &a.outline {
-        for f in &b.outline {
-            let (p, q) = closest_segments(e[0], e[1], f[0], f[1]);
-            let d = p.distance(q);
-            if d < best.0 {
-                best = (d, p, q);
-            }
-        }
-    }
-    best
-}
-
 /// The point of triangle `t` closest to `p` (Ericson, Real-Time Collision Detection 5.1.5).
-fn closest_on_tri(p: Vec3, t: &[Vec3; 3]) -> Vec3 {
+pub(super) fn closest_on_tri(p: Vec3, t: &[Vec3; 3]) -> Vec3 {
     let [a, b, c] = *t;
     let (ab, ac, ap) = (b - a, c - a, p - a);
     let (d1, d2) = (ab.dot(ap), ac.dot(ap));
@@ -631,48 +536,10 @@ fn closest_on_tri(p: Vec3, t: &[Vec3; 3]) -> Vec3 {
     a + ab * (vb * denom) + ac * (vc * denom)
 }
 
-/// The closest points of segments p1–q1 and p2–q2 (Ericson 5.1.9).
-fn closest_segments(p1: Vec3, q1: Vec3, p2: Vec3, q2: Vec3) -> (Vec3, Vec3) {
-    let (d1, d2, r) = (q1 - p1, q2 - p2, p1 - p2);
-    let (a, e, f) = (d1.dot(d1), d2.dot(d2), d2.dot(r));
-    let (s, t);
-    if a <= 1e-12 && e <= 1e-12 {
-        return (p1, p2);
-    }
-    if a <= 1e-12 {
-        s = 0.0;
-        t = (f / e).clamp(0.0, 1.0);
-    } else {
-        let c = d1.dot(r);
-        if e <= 1e-12 {
-            t = 0.0;
-            s = (-c / a).clamp(0.0, 1.0);
-        } else {
-            let b = d1.dot(d2);
-            let denom = a * e - b * b;
-            let s0 = if denom.abs() > 1e-12 { ((b * f - c * e) / denom).clamp(0.0, 1.0) } else { 0.0 };
-            let t0 = (b * s0 + f) / e;
-            if t0 < 0.0 {
-                t = 0.0;
-                s = (-c / a).clamp(0.0, 1.0);
-            } else if t0 > 1.0 {
-                t = 1.0;
-                s = ((b - c) / a).clamp(0.0, 1.0);
-            } else {
-                t = t0;
-                s = s0;
-            }
-        }
-    }
-    (p1 + d1 * s, p2 + d2 * t)
-}
-
 // ---------------------------------------------------------------- on the model
 
-/// The picked faces' numbers on the model, and what they measure, drawn as
-/// dimensions are in CAD (SolidWorks' Measure): between two faces a dimension
-/// line with arrows and extension lines back to the faces, the value on it;
-/// on one face, dimensions spanning it (its two sides, across a round one, or a
+/// What is measured, drawn on the model as dimensions are in CAD (SolidWorks' Measure):
+/// on a face, dimensions spanning it (its two sides, across a round one, or a
 /// cylinder's diameter and length), and on a whole feature its box's three. `show` is how much of it
 /// all is there yet. With `on` it is only what that card measures, `run` of the way along.
 #[allow(clippy::too_many_arguments)]
@@ -681,50 +548,13 @@ pub(crate) fn draw_measure(ui: &Ui, t: &Theme, ws: Rect, cam: &Camera, m: &Measu
     p.multiply_opacity(show);
     let to = |v: Vec3| cam.project(v, ws.size()).map(|q| q + ws.min.to_vec2());
     let len = |d: f32| format!("{} {}", length_text(d, unit), UNITS[unit].0);
-    let label = m.apart(unit).unwrap_or_default();
-    let dims = Dims { ui, t, p: &p, tags: Default::default(), run };
-    // (Of two sides, from one's middle to the other's.)
-    let on = on.or(m.pair.as_ref().map(|_| Show::Centers));
+    let dims = Dims::new(ui, t, &p, run);
     let has = |s: Show| on.is_none_or(|o| o == s);
     if let Some(what) = on {
         let (first, more) = m.facts(unit);
         if let Some(f) = first.iter().chain(&more).find(|f| f.show == what) {
-            traced::draw(&dims, cam, &to, m, explode_of, (what, &f.value), run, &len);
+            traced::draw(&dims, cam, &to, m, explode_of, (what, &f.value), run);
         }
-    }
-    // A dimension's ends that a face's marker would cover, and which way is out.
-    let mut ends: Vec<(Pos2, egui::Vec2)> = vec![];
-    if let Some(pair) = m.pair.as_ref().filter(|_| has(Show::Apart)) {
-        let (ea, eb) = (explode_of(m.faces[0].part), explode_of(m.faces[1].part));
-        let (a3, b3) = (pair.dim.0 + ea, pair.dim.1 + eb);
-        if let (Some(a), Some(b)) = (to(a3), to(b3)) {
-            // Extension lines from where the faces are (their centres) to the dimension's ends.
-            let anchors = [m.faces[0].centroid + ea, m.faces[1].centroid + eb];
-            let exts = [(anchors[0], a3), (anchors[1], b3)].map(|(f, d)| (f.distance(d) > 1e-3).then(|| to(f)).flatten());
-            for (e, end) in exts.iter().zip([a, b]) {
-                if let Some(e) = e {
-                    dims.extension(*e, end);
-                }
-            }
-            let headline = pair.gap.or(pair.axis_dist).unwrap_or(pair.min.0);
-            if headline > 1e-4 {
-                dims.dimension(a, b, &label);
-                let u = (b - a).normalized();
-                ends.extend([(a, -u), (b, u)]);
-            } else {
-                // Touching: no length to draw, the value at the contact.
-                dims.tag(a - vec2(0.0, 18.0), &label);
-            }
-        }
-    }
-    if m.pair.is_some()
-        && on == Some(Show::Centers)
-        && let [a, b] = m.faces.as_slice()
-        && let (Some(a), Some(b)) = (to(a.centroid + explode_of(a.part)), to(b.centroid + explode_of(b.part)))
-        && a.distance(b) > 1.0
-    {
-        let u = (b - a).normalized();
-        ends.extend([(a, -u), (b, u)]);
     }
     if let Some(w) = m.whole.as_ref().filter(|w| w.one.is_none()) {
         let e = explode_of(w.part);
@@ -742,7 +572,7 @@ pub(crate) fn draw_measure(ui: &Ui, t: &Theme, ws: Rect, cam: &Camera, m: &Measu
             let (lo, hi) = if on == Some(Show::Overall) || w.each.is_none() { (w.lo, w.hi) } else { w.first };
             dims.size(cam, &to, lo + e, hi + e, &len);
         }
-    } else if let Some(f) = m.one().filter(|_| m.pair.is_none()) {
+    } else if let Some(f) = m.one() {
         let e = explode_of(f.part);
         // A round face: its radius and the way it looks.
         let round = f.disc.zip(f.normal);
@@ -829,19 +659,20 @@ pub(crate) fn draw_measure(ui: &Ui, t: &Theme, ws: Rect, cam: &Camera, m: &Measu
             _ => {}
         }
     }
-    for (i, f) in m.faces.iter().enumerate() {
-        let Some(mut q) = to(f.centroid + explode_of(f.part)) else { continue };
-        // On a dimension's end: step past its arrow, so the arrow shows.
-        if let Some((e, out)) = ends.iter().find(|(e, _)| e.distance(q) < 18.0) {
-            q = *e + *out * 18.0;
-        }
-        let r = clear_of(Rect::from_center_size(q, vec2(22.0, 22.0)), &dims.tags.borrow());
-        badge(ui, &p, r.center(), i, true);
-    }
 }
 
-/// A measured face's number, as the menu and the model both show it.
-pub(crate) fn badge(ui: &Ui, p: &egui::Painter, at: Pos2, i: usize, ring: bool) {
+/// How far a design or a part goes along one of its ways, drawn as its box's side there; `run` of
+/// the way along.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn draw_side(ui: &Ui, t: &Theme, ws: Rect, cam: &Camera, (lo, hi): (Vec3, Vec3), way: usize, value: &str, show: f32, run: f32) {
+    let mut p = ui.painter().with_clip_rect(ws.intersect(ui.clip_rect()));
+    p.multiply_opacity(show);
+    let to = |v: Vec3| cam.project(v, ws.size()).map(|q| q + ws.min.to_vec2());
+    Dims::new(ui, t, &p, run).side(cam, &to, lo, hi, way, value, 8.0);
+}
+
+/// A number on the model, and on what lists it.
+pub(super) fn badge(ui: &Ui, p: &egui::Painter, at: Pos2, i: usize, ring: bool) {
     badge_in(ui, p, at, i, ring, 1.0);
 }
 
@@ -864,7 +695,7 @@ pub(super) struct Dims<'a> {
 }
 
 /// `r` moved the shortest way off `taken`, with a small gap.
-fn clear_of(mut r: Rect, taken: &[Rect]) -> Rect {
+pub(super) fn clear_of(mut r: Rect, taken: &[Rect]) -> Rect {
     const GAP: f32 = 3.0;
     // (Off one may be onto the next: a few goes, then it stays where it got to.)
     for _ in 0..4 {
@@ -875,7 +706,27 @@ fn clear_of(mut r: Rect, taken: &[Rect]) -> Rect {
     r
 }
 
-impl Dims<'_> {
+impl<'a> Dims<'a> {
+    pub fn new(ui: &'a Ui, t: &'a Theme, p: &'a egui::Painter, run: f32) -> Self {
+        Self { ui, t, p, tags: Default::default(), run }
+    }
+
+    /// `r`, clear of the values.
+    pub fn clear(&self, r: Rect) -> Rect {
+        clear_of(r, &self.tags.borrow())
+    }
+
+    /// Where the values are.
+    pub fn tags(&self) -> Vec<Rect> {
+        self.tags.borrow().clone()
+    }
+
+    /// A line through all of these.
+    pub fn run_through(&self, on: Vec<Pos2>, w: f32) {
+        self.p.line(on.clone(), Stroke::new(w + 2.0, alpha(self.t.viewer, 0.8)));
+        self.p.line(on, Stroke::new(w, ORANGE));
+    }
+
     pub fn line(&self, a: Pos2, b: Pos2, w: f32) {
         self.p.line_segment([a, b], Stroke::new(w + 2.0, alpha(self.t.viewer, 0.8)));
         self.p.line_segment([a, b], Stroke::new(w, ORANGE));
@@ -891,7 +742,7 @@ impl Dims<'_> {
 
     /// An extension line from the geometry at `from` out to a dimension's end at
     /// `to`, running a little past it, with a small gap at the geometry.
-    fn extension(&self, from: Pos2, to: Pos2) {
+    pub fn extension(&self, from: Pos2, to: Pos2) {
         let d = to - from;
         if d.length() < 4.0 {
             return;
@@ -931,8 +782,6 @@ impl Dims<'_> {
             return;
         }
         let u = d / l;
-        let g = galley(self.ui, text, mono(11.5, 600), Color32::WHITE);
-        let tag_w = g.size().x + 16.0;
         if l >= 26.0 {
             // (From one arrow, the other goes off with the end of the line.)
             let b = a + u * (18.0 + (l - 18.0) * run);
@@ -945,9 +794,16 @@ impl Dims<'_> {
             self.arrow(a, u);
             self.arrow(b, -u);
         }
-        let mid = a + d / 2.0;
-        // The value sits on the line when the line is long enough to hold it
-        // clear of the arrows; beside it otherwise.
+        self.value(a, b, out, text);
+    }
+
+    /// The value of the line from `a` to `b`: on it when it is long enough to hold it clear of its
+    /// ends; beside it otherwise, on the side `out` if that is given.
+    pub fn value(&self, a: Pos2, b: Pos2, out: Option<egui::Vec2>, text: &str) {
+        let d = b - a;
+        let (l, mid) = (d.length(), a + d / 2.0);
+        let u = d.normalized();
+        let tag_w = galley(self.ui, text, mono(11.5, 600), Color32::WHITE).size().x + 16.0;
         let along = (u.x * tag_w).abs() + (u.y * 22.0).abs();
         if l > along + 24.0 {
             self.tag(mid, text);
@@ -979,29 +835,36 @@ impl Dims<'_> {
         self.set_out(a, b, n * 22.0, text);
     }
 
-    /// A box's three sides, each along an edge of its outline on screen: the one lower left.
+    /// A box's three sides.
     fn size(&self, cam: &Camera, to: &dyn Fn(Vec3) -> Option<Pos2>, lo: Vec3, hi: Vec3, len: &dyn Fn(f32) -> String) {
+        for i in 0..3 {
+            // Too small on screen to hold a dimension: the card has it.
+            self.side(cam, to, lo, hi, i, &len(hi[i] - lo[i]), 40.0);
+        }
+    }
+
+    /// A box's side `i`, along an edge of its outline on screen: the one lower left. Not where that
+    /// is shorter there than `least`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn side(&self, cam: &Camera, to: &dyn Fn(Vec3) -> Option<Pos2>, lo: Vec3, hi: Vec3, i: usize, value: &str, least: f32) {
         let Some(centre) = to((lo + hi) / 2.0) else { return };
         let eye = cam.eye();
         // Whether the box's side at the low or high end of axis `i` looks at the eye.
         let seen = |i: usize, high: bool| if high { eye[i] > hi[i] } else { eye[i] < lo[i] };
-        for i in 0..3 {
-            let (j, k) = ((i + 1) % 3, (i + 2) % 3);
-            let edges = [(false, false), (false, true), (true, false), (true, true)].map(|(hj, hk)| {
-                let mut a = lo;
-                a[j] = if hj { hi[j] } else { lo[j] };
-                a[k] = if hk { hi[k] } else { lo[k] };
-                let mut b = a;
-                b[i] = hi[i];
-                // On the outline, one of the two sides it joins is seen and the other is not.
-                Some((seen(j, hj) != seen(k, hk), to(a)?, to(b)?))
-            });
-            let low = |q: &(bool, Pos2, Pos2)| (q.1.y + q.2.y) - (q.1.x + q.2.x) * 0.5;
-            let pick = edges.iter().flatten().max_by(|a, b| a.0.cmp(&b.0).then(low(a).total_cmp(&low(b))));
-            // Too small on screen to hold a dimension: the card has it.
-            if let Some(&(_, a, b)) = pick.filter(|(_, a, b)| a.distance(*b) >= 40.0) {
-                self.offset_dimension(a, b, centre, &len(hi[i] - lo[i]));
-            }
+        let (j, k) = ((i + 1) % 3, (i + 2) % 3);
+        let edges = [(false, false), (false, true), (true, false), (true, true)].map(|(hj, hk)| {
+            let mut a = lo;
+            a[j] = if hj { hi[j] } else { lo[j] };
+            a[k] = if hk { hi[k] } else { lo[k] };
+            let mut b = a;
+            b[i] = hi[i];
+            // On the outline, one of the two sides it joins is seen and the other is not.
+            Some((seen(j, hj) != seen(k, hk), to(a)?, to(b)?))
+        });
+        let low = |q: &(bool, Pos2, Pos2)| (q.1.y + q.2.y) - (q.1.x + q.2.x) * 0.5;
+        let pick = edges.iter().flatten().max_by(|a, b| a.0.cmp(&b.0).then(low(a).total_cmp(&low(b))));
+        if let Some(&(_, a, b)) = pick.filter(|(_, a, b)| a.distance(*b) >= least) {
+            self.offset_dimension(a, b, centre, value);
         }
     }
 
@@ -1038,28 +901,17 @@ mod tests {
         assert!(near(closest_on_tri(vec3(2.0, 2.0, 5.0), &t), vec3(2.0, 2.0, 0.0)), "{}", closest_on_tri(vec3(2.0, 2.0, 5.0), &t));
         assert!(near(closest_on_tri(vec3(-3.0, -3.0, 0.0), &t), vec3(0.0, 0.0, 0.0)));
         assert!(near(closest_on_tri(vec3(8.0, 8.0, 0.0), &t), vec3(5.0, 5.0, 0.0)));
-        let (p, q) = closest_segments(vec3(0.0, 0.0, 0.0), vec3(10.0, 0.0, 0.0), vec3(5.0, -5.0, 3.0), vec3(5.0, 5.0, 3.0));
-        assert!(p.distance(vec3(5.0, 0.0, 0.0)) < 1e-5 && q.distance(vec3(5.0, 0.0, 3.0)) < 1e-5);
     }
 
     #[test]
-    fn faces_and_the_gap_between_them() {
-        let mut tris = square(20.0, 10.0, 0.0);
-        tris.extend(square(20.0, 10.0, 7.5));
-        let picks = [PickPart { name: "plate", reference: false, face: vec![0, 0, 1, 1], tris }];
-        let m = measure(&picks, None, &[("plate", 0)], &[], &[]);
-        let f = &m.faces[0];
+    fn a_flat_face_has_a_size() {
+        let picks = [PickPart { name: "plate", reference: false, face: vec![0; 2], tris: square(20.0, 10.0, 0.0) }];
+        let m = measure(&picks, None, ("plate", 0), &[], &[]);
+        let f = m.face.as_ref().unwrap();
         assert!((f.area - 200.0).abs() < 1e-3 && (f.perimeter - 60.0).abs() < 1e-3);
         assert_eq!((f.surface.as_str(), f.disc), ("Plane", None));
         assert_eq!(said(&m, 0), "Size 20 × 10 mm, Area 200 mm² | Perimeter 60 mm");
         assert_eq!(said(&m, 1), "Size 2 × 1 cm, Area 2 cm² | Perimeter 6 cm");
-        let m = measure(&picks, None, &[("plate", 0), ("plate", 1)], &[], &[]);
-        assert_eq!(said(&m, 0), "Center to center 7.5 mm, Apart 7.5 mm | Angle Parallel, Offset X, Y, Z 0, 0, 7.5 mm");
-        // (A word is not there to copy.)
-        assert_eq!(m.facts(0).1.iter().map(|f| f.number).collect::<Vec<_>>(), [false, true]);
-        assert_eq!(m.apart(0).as_deref(), Some("7.5 mm"));
-        let p = m.pair.unwrap();
-        assert!((p.gap.unwrap() - 7.5).abs() < 1e-4 && (p.min.0 - 7.5).abs() < 1e-4);
     }
 
     #[test]
@@ -1071,12 +923,12 @@ mod tests {
         };
         let tris: Vec<[Vec3; 3]> = (0..48).flat_map(|i| [[at(2.0, i), at(5.5, i), at(5.5, i + 1)], [at(2.0, i), at(5.5, i + 1), at(2.0, i + 1)]]).collect();
         let picks = [PickPart { name: "washer", reference: false, face: vec![0; tris.len()], tris }];
-        let m = measure(&picks, None, &[("washer", 0)], &[], &[]);
-        assert!((m.faces[0].disc.unwrap() - 5.5).abs() < 1e-3);
+        let m = measure(&picks, None, ("washer", 0), &[], &[]);
+        assert!((m.face.as_ref().unwrap().disc.unwrap() - 5.5).abs() < 1e-3);
         assert!(said(&m, 0).starts_with("Diameter 11 mm, Area "), "{}", said(&m, 0));
         let square = square(10.0, 10.0, 0.0);
         let picks = [PickPart { name: "tile", reference: false, face: vec![0; 2], tris: square }];
-        assert_eq!(measure(&picks, None, &[("tile", 0)], &[], &[]).faces[0].disc, None);
+        assert_eq!(measure(&picks, None, ("tile", 0), &[], &[]).face.unwrap().disc, None);
     }
 
     #[test]
@@ -1121,7 +973,7 @@ mod tests {
         let picks = [PickPart { name: "plate", reference: false, face: p.tri_face.clone(), tris: p.tris.clone() }];
         let side = |feature: &str, role: &str| {
             let i = p.faces.iter().position(|f| f.feature == feature && f.role.starts_with(role)).unwrap_or_else(|| panic!("{:?}", p.faces.iter().map(|f| (&f.feature, &f.role)).collect::<Vec<_>>()));
-            measure(&picks, Some(&b), &[("plate", i as u32)], &[], &[])
+            measure(&picks, Some(&b), ("plate", i as u32), &[], &[])
         };
         let near = |m: &Measurement, v: f32| {
             let got = m.solid.as_ref().unwrap().0;
@@ -1132,10 +984,6 @@ mod tests {
         assert!(said(&top, 0).contains("Perimeter 120 mm") && said(&top, 0).contains("Volume "), "{}", said(&top, 0));
         near(&top, 4000.0 - 3.0 * std::f32::consts::PI * 4.0 * 5.0);
         near(&side("boss", "top"), std::f32::consts::PI * (25.0 - 4.0) * 10.0);
-        // Two holes side by side are as far apart as their centers: that is said once.
-        let holes: Vec<(&'static str, u32)> = p.faces.iter().enumerate().filter(|(_, f)| f.feature == "holes").map(|(i, _)| ("plate", i as u32)).collect();
-        let two = said(&measure(&picks, Some(&b), &holes, &[], &[]), 0);
-        assert!(two.starts_with("Center to center 28 mm, ") && !two.contains("Between centers"), "{two}");
         // Of a hole, that one.
         near(&side("holes", ""), std::f32::consts::PI * 4.0 * 5.0);
     }

@@ -1015,7 +1015,7 @@ pub fn tools_ground(p: &Painter, t: &Theme, r: Rect) {
     p.rect_filled(r, cr(round), t.raised);
 }
 
-/// A switch over a view, on a pill of its own: as the tools at its foot look.
+/// A switch over a view, on a pill of its own.
 pub fn switch(ui: &mut Ui, pos: Pos2, align: Align2, id_salt: &str, opts: &[SegOpt], selected: &mut usize) -> Rect {
     let r = align.anchor_size(pos, vec2(segmented_width(ui, opts, true), SWITCH));
     ui.interact(r, ui.scope_id().with(("switch", id_salt)), Sense::click_and_drag());
@@ -1023,7 +1023,7 @@ pub fn switch(ui: &mut Ui, pos: Pos2, align: Align2, id_salt: &str, opts: &[SegO
     segmented_with(ui, r.min, Align2::LEFT_TOP, id_salt, opts, selected, true, true)
 }
 
-/// The height of a switch over a view, and of the tools there.
+/// The height of a switch over a view.
 pub const SWITCH: f32 = 34.0;
 
 /// Whether option `i` of the switch drawn as `id_salt` was clicked, the one it is on too.

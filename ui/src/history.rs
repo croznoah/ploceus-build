@@ -633,10 +633,10 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         }
         // All of it in view again, in the pill the Model tab has its tools in.
         let st = &mut app.editor.history;
-        let at = if stacked { pos2(free.right() - 16.0 - 17.0, free.bottom() - 16.0 - 17.0) } else { pos2(free.center().x, free.bottom() - deck::EDGE - 17.0) };
+        let at = if stacked { free.max - egui::Vec2::splat(deck::EDGE + deck::TOOLS / 2.0) } else { pos2(free.center().x, free.bottom() - deck::EDGE - deck::TOOLS / 2.0) };
         let pill = Rect::from_center_size(at, egui::Vec2::splat(deck::TOOLS));
         widgets::tools_ground(ui.painter(), &t, pill);
-        let again = widgets::IconBtn::new(icons::FIT).size(28.0).icon_size(15.0).show(ui, at, "history-fit").on_hover_text("Fit in view").clicked();
+        let again = widgets::IconBtn::new(icons::FIT).size(36.0).icon_size(18.0).show(ui, at, "history-fit").on_hover_text("Fit in view").clicked();
         let mut refit = again.then_some(st.view.cam);
         // View cube, top right of the view.
         let c = pos2(free.right() - 16.0 - 59.0, free.top() + 16.0 + 54.0);

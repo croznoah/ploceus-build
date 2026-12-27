@@ -2,7 +2,7 @@
 //! for each check and its parts that slide in over it (`parts.rs`). Its buttons stay at
 //! the foot; what is between scrolls when it has to. Edits are queued
 //! until the borrowed build has been drawn.
-use super::answers::{self, Answer, Group, Status};
+use super::answers::{self, Group, Status};
 use super::tested;
 use super::tested::How;
 use super::*;
@@ -212,9 +212,9 @@ fn asks(sim: &Sim, frame: &Frame<'_>, g: Group, part: Option<&str>) -> (&'static
     if !f.lacks.is_empty() {
         return ("Ask the agent about this", format!("Would a {what} check make sense for {title}? The app says: {} If it would help, tell me what it needs before you add it.", f.lacks));
     }
-    if f.untested || g == Group::Looks {
-        let (word, prompt) = g.ask();
-        return (if f.untested { "Ask the agent to add this check" } else { word }, format!("{prompt} for {title}. Ask me first for anything you need to know."));
+    if f.untested {
+        let (_, prompt) = g.ask();
+        return ("Ask the agent to add this check", format!("{prompt} for {title}. Ask me first for anything you need to know."));
     }
     let Some(a) = frame.summary.get(g) else { return ("Ask the agent about this", String::new()) };
     let Some(p) = part.and_then(|p| f.part(p)) else {
@@ -297,19 +297,6 @@ pub(super) fn mark(s: Status) -> &'static str {
         Status::Fail | Status::Error => icons::CIRCLE_X,
         Status::Warning => icons::TRIANGLE_ALERT,
         Status::NotTested => icons::CIRCLE_HELP,
-    }
-}
-
-/// How it should look, from each side, for eyes to hold it against.
-pub(super) fn looks(ui: &mut Ui, t: &Theme, b: &Build, a: &Answer) {
-    ui.add_space(8.);
-    for (from, what) in a.checks.iter().flat_map(|&i| answers::views(&b.checks[i])) {
-        if !from.is_empty() {
-            ui.label(RichText::new(from).font(sans(12.5, 500)).color(t.text2));
-            ui.add_space(3.);
-        }
-        ui.add(egui::Label::new(RichText::new(what).font(sans(13., 450)).color(t.text)).wrap());
-        ui.add_space(14.);
     }
 }
 

@@ -5,19 +5,7 @@ use super::*;
 // ---------------------------------------------------------------- adding tests
 
 pub(super) fn push_test(ui: &mut Ui, t: &Theme, sim: &mut Sim, b: &Build, actions: &mut Actions) {
-    let opening = !sim.form.open;
     form(ui, t, &mut sim.form, b, &mut actions.write);
-    if opening
-        && sim.form.open
-        && let Some((i, face)) = sim.probe
-        && let Some(p) = b.parts.get(i)
-        && !p.reference
-        && let Some(f) = p.faces.get(face as usize)
-        && !f.feature.is_empty()
-    {
-        sim.form.part = p.name.into();
-        sim.form.at = format!("{}.{}", p.name, f.feature);
-    }
 }
 
 /// "Add a push test" (does it come loose, not does it break): part, load, where and which way it pushes, and the limit, written

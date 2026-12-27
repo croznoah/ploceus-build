@@ -87,6 +87,14 @@ pub(crate) fn add(fits: &mut Vec<Fit>, fit: Fit) -> Camera {
     cam
 }
 
+/// If `cam` is as it was fitted, it goes on to `fit`: what it is of has moved.
+pub(crate) fn follow(fits: &mut [Fit], cam: &Camera, fit: Fit) -> Option<Camera> {
+    let own = fits.iter_mut().rev().find(|f| f.shows(cam))?;
+    let to = fit.cam;
+    *own = fit;
+    Some(to)
+}
+
 /// Whether `cam` is as it was fitted.
 pub(crate) fn fitted(fits: &[Fit], cam: &Camera) -> bool {
     fits.iter().any(|f| f.shows(cam))

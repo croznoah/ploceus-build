@@ -218,7 +218,7 @@ pub fn of_part(b: &Build, reads: &[Read], a: &Answer, part: &str) -> Answer {
         Status::Fail
     } else if warnings.iter().any(|&i| !answers::suggests(&b.diags[i])) {
         Status::Warning
-    } else if any(|c| c.pass.is_none() && !c.look) {
+    } else if any(|c| c.pass.is_none()) {
         Status::Error
     } else if any(|c| c.pass == Some(true)) {
         Status::Pass
@@ -670,9 +670,7 @@ fn row(b: &Build, c: &Check, r: &Read, i: usize) -> Row {
     let label = name.map_or_else(|| answers::name(c, r), answers::label);
     let mut row = Row { name: label, value: String::new(), how: How::Plain, bar: None, words: String::new(), brief: String::new(), more: c.detail.clone(), says: String::new(), pick: Pick::Check(i) };
     let Some(pass) = c.pass else {
-        (row.value, row.how) = if c.look {
-            ("For you to judge".into(), How::Plain)
-        } else if c.waits {
+        (row.value, row.how) = if c.waits {
             ("Not solved".into(), How::Unsolved)
         } else if answers::unproven(c) {
             row.words = answers::why_not(b, c);
@@ -756,7 +754,7 @@ fn checked(b: &Build, reads: &[Read], a: &Answer, said: &[usize], by: &mut By) {
             // (Which gear is which part's is by the order they are named in.)
             let mine = arguments(&c.text).first().is_some_and(|x| x.split('.').next() == Some(part));
             row.name = format!("With {}", lower(&gear[mine as usize]));
-        } else if of.iter().filter(same).count() > 1 && !c.look {
+        } else if of.iter().filter(same).count() > 1 {
             title = std::mem::replace(&mut row.name, given.unwrap_or_else(|| match kind {
                 Some("moves") => "Nothing on it".into(),
                 _ if c.text.contains('.') => answers::subject(c, &reads[i]).split(" of ").next().unwrap_or_default().to_string(),
@@ -1809,7 +1807,7 @@ check min_wall(thick) >= 1 mm
     #[test]
     fn the_list_says_in_words_what_is_wrong() {
         let part = |name: &str, text: &str, value: &str| {
-            let c = crate::real::Check { text: text.into(), pass: Some(false), detail: String::new(), look: false, waits: false, with: vec![] };
+            let c = crate::real::Check { text: text.into(), pass: Some(false), detail: String::new(), waits: false, with: vec![] };
             let r = Read { part: None, value: Some(value.into()), load: None, at: None, why: String::new() };
             answers::wrong(&c, &r, name).unwrap_or_default()
         };

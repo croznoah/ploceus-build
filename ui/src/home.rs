@@ -1,6 +1,6 @@
-//! Home: the start page. The logo, the app's name and a line about it, with Open design
-//! and New design under them and a drawing of parts beside them; then the designs opened
-//! recently (remembered between runs), and Tutorial and Settings at the foot.
+//! Home: the start page. Down its middle the logo in 3D, the app's name, a line about it,
+//! and New, Open and Import; then the designs opened recently (remembered between runs), and
+//! Tour and Settings at the foot.
 
 use std::path::{Path, PathBuf};
 
@@ -34,6 +34,8 @@ pub struct HomeState {
     ppp: f32,
     /// The recent design whose menu was opened last.
     menu_for: Option<PathBuf>,
+    /// The logo over the name.
+    mark: crate::mark::Mark,
 }
 
 enum RecentThumb {
@@ -214,9 +216,10 @@ const SHOWN: usize = 6;
 const ROW: f32 = 70.0;
 /// From a row's left edge to its text, past the thumbnail.
 const ROW_TEXT: f32 = 68.0;
-/// The drawing beside the name: its size, and how far it reaches past the column's right edge.
-const ART: egui::Vec2 = vec2(330.0, 260.0);
-const ART_OUT: f32 = 29.0;
+/// How high the logo, the name and the actions are together.
+const TOP: f32 = 310.0;
+/// The logo's place, a square with room for it to turn in: the logo is about 116 wide in it.
+const MARK: f32 = 133.0;
 /// The menu of a recent design.
 const ROW_MENU: &str = "home-row";
 
@@ -237,8 +240,8 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     // `rise`: the column fades in and settles 8px, 0.5s --ease.
     let q = widgets::play(ui.ctx(), start, 0.0, 0.5, widgets::ease);
     let col_w = COL.min(full.width() - 48.0);
-    // The drawing, the Recent line, and the links at the foot; the list takes what is left.
-    let (head, foot) = (ART.y + 37.0, 45.0);
+    // The logo, name and actions, the Recent line, and the links at the foot; the list takes what is left.
+    let (head, foot) = (TOP + 37.0, 45.0);
     let around = head + 8.0 + foot;
     let fit = ((full.height() - 40.0 - around) / ROW).floor().max(1.0) as usize;
     let rows = recent.len().min(SHOWN).min(fit);
@@ -250,22 +253,28 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     let ui = &mut ui;
     let p = ui.painter().clone();
 
-    // ------------------------------------------------ name, actions and drawing
-    art(&p, Rect::from_min_size(pos2(left + col_w + ART_OUT - ART.x, top), ART), t.dark);
-    let logo = Rect::from_min_size(pos2(left, top + 52.0), vec2(44.0, 44.0));
-    icons::logo(&p, logo, t.dark);
-    put(&p, pos2(logo.right() + 15.0, logo.center().y), Align2::LEFT_CENTER, galley(ui, "Ploceus Build", sans(33.0, 700), t.h_ink));
-    put(&p, pos2(left, top + 121.0), Align2::LEFT_CENTER, galley(ui, "Design real parts by describing them", sans(17.0, 500), t.h_muted));
-    let y = top + 157.0;
-    let new = button(ui, &t, pos2(left, y), "home-new", icons::PLUS, "New design", true);
+    // ------------------------------------------------ logo, name and actions
+    let mid = left + col_w / 2.0;
+    let seen = app.tutorial.is_none() && app.settings.is_none();
+    if let (Some(renderer), Some(rs)) = (app.renderer.as_mut(), app.rs.as_ref()) {
+        app.home.mark.show(ui, renderer, rs, pos2(mid, top + 56.0), MARK, &t, seen);
+    }
+    put(&p, pos2(mid, top + 158.0), Align2::CENTER_CENTER, galley(ui, "Ploceus Build", sans(36.0, 560), t.h_ink));
+    put(&p, pos2(mid, top + 193.0), Align2::CENTER_CENTER, galley(ui, "Design real parts by describing them", sans(16.0, 400), t.h_muted));
+    let all = ["New", "Open", "Import"].map(|l| button_size(ui, l).x).iter().sum::<f32>() + 2.0 * 10.0;
+    let (x, y) = ((mid - all / 2.0).round(), top + 222.0);
+    let new = button(ui, &t, pos2(x, y), "home-new", icons::PLUS, "New", true);
     if new.clicked() {
         pick_file(app, true);
     }
-    if button(ui, &t, pos2(new.rect.right() + 10.0, y), "home-open", icons::FOLDER_OPEN, "Open design…", false).clicked() {
+    let open = button(ui, &t, pos2(new.rect.right() + 10.0, y), "home-open", icons::FOLDER_OPEN, "Open", false);
+    if open.clicked() {
         pick_file(app, false);
     }
+    // TODO: it does nothing yet.
+    button(ui, &t, pos2(open.rect.right() + 10.0, y), "home-import", icons::IMPORT, "Import", false);
 
-    let mut y = top + ART.y;
+    let mut y = top + TOP;
 
     // ------------------------------------------------ recent
     put(&p, pos2(left, y + 11.0), Align2::LEFT_CENTER, widgets::caps(ui, "Recent designs", &t));
@@ -273,7 +282,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         save(&[]);
         app.home.recent = Some(vec![]);
     }
-    y = y - ART.y + head;
+    y = y - TOP + head;
     let card = Rect::from_min_size(pos2(left, y), vec2(col_w, list_h));
     // The window's own colour, with the picked tab's border and a shadow that stays close:
     // `t.shadow()` with less than half its blur and drop.
@@ -342,32 +351,6 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         save(&list);
         app.home.recent = Some(list);
     }
-}
-
-/// The drawing beside the name (`assets/home-art.svg`), its metal and lines in the theme's greys.
-fn art(p: &egui::Painter, rect: Rect, dark: bool) {
-    const FILE: &str = include_str!("../assets/home-art.svg");
-    // Name, light, dark. The gear is the logo's yellow in both.
-    const COLOURS: [(&str, &str, &str); 11] = [
-        ("top0", "#fcfdfe", "#666c78"),
-        ("top1", "#e2e6ee", "#484d57"),
-        ("side0", "#eef1f6", "#5d636f"),
-        ("side1", "#c3c9d4", "#3c4049"),
-        ("side2", "#98a1b1", "#292c33"),
-        ("edge", "#858c9a", "#949ba8"),
-        ("gold", "#a86c00", "#8a5800"),
-        ("rule", "#a9b0bf", "#6f7682"),
-        ("grid", "#e2e5ec", "#383a3f"),
-        ("shade", "#aeb6c6", "#000000"),
-        ("socket", "#4f5766", "#17191d"),
-    ];
-    fn doc(dark: bool) -> String {
-        COLOURS.iter().fold(FILE.to_string(), |d, (name, l, k)| d.replace(&format!("var(--{name})"), if dark { k } else { l }))
-    }
-    thread_local! {
-        static DOCS: (String, String) = (doc(false), doc(true));
-    }
-    DOCS.with(|(l, d)| icons::paint_svg(p, if dark { "home-art-dark" } else { "home-art" }, if dark { d } else { l }, rect, Color32::WHITE));
 }
 
 enum RowAct {
@@ -440,11 +423,16 @@ fn tilde(d: &Path) -> String {
     }
 }
 
+/// How big a `button` with these words is.
+fn button_size(ui: &Ui, label: &str) -> egui::Vec2 {
+    vec2(20.0 + 17.0 + 10.0 + widgets::text_width(ui, label, sans(14.5, 600)) + 20.0, 42.0)
+}
+
 /// A pill button with its left top corner at `at`: the main one filled with the accent, the
 /// other quiet with a hairline.
 fn button(ui: &mut Ui, t: &Theme, at: egui::Pos2, salt: &str, ic: &'static str, label: &str, main: bool) -> egui::Response {
     let g = galley(ui, label, sans(14.5, 600), if main { t.on_accent } else { t.h_ink });
-    let r = Rect::from_min_size(at, vec2(20.0 + 17.0 + 10.0 + g.size().x + 20.0, 42.0));
+    let r = Rect::from_min_size(at, button_size(ui, label));
     let resp = ui.interact(r, ui.scope_id().with(salt), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
     let h = anim(ui, resp.id.with("hover"), resp.hovered(), 0.15);
@@ -495,7 +483,7 @@ if (panel.runModal != 1) throw 'cancelled';
 panel.URL.path.js;
 ";
 
-/// Open design… (`save` false) or New design (`save` true, asking for the new
+/// Open (`save` false) or New (`save` true, asking for the new
 /// design's folder: its name and where it goes): the system's file picker where there is one (zenity or kdialog on
 /// Linux, the Finder on macOS), else the typed-path prompt for opening and a new
 /// design in Ploceus's own folder for saving. The picker runs on its own thread;

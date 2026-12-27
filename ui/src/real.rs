@@ -120,15 +120,6 @@ impl Part {
         self.of.map(|o| self.volume * o.row.density / 1000.0)
     }
 
-    /// How the language refers to a face: `part.feature.role`.
-    pub fn face_name(&self, face: u32) -> String {
-        match self.faces.get(face as usize) {
-            Some(f) if !f.feature.is_empty() => format!("{}.{}.{}", self.name, f.feature, f.role),
-            Some(f) => format!("{}.{}", self.name, f.role),
-            None => self.name.to_string(),
-        }
-    }
-
     pub fn feature(&self, name: &str) -> Option<&Feature> {
         self.features.iter().find(|f| f.name == name)
     }
@@ -152,8 +143,6 @@ pub struct Check {
     pub text: String,
     pub pass: Option<bool>,
     pub detail: String,
-    /// How it is to look: for eyes to judge, not for the build.
-    pub look: bool,
     /// It is simulated, and that was not done for the design as it is.
     pub waits: bool,
     /// The parts of a list in it (`with: [arm, lid]`), which the build says as "…".
@@ -449,7 +438,8 @@ fn prepared(model: ploceus_eval::Model, src: &str, path: Option<&Path>, t0: Inst
         checks: {
             let withs = withs(src);
             let with = |t: &str| withs.iter().find(|w| w.0 == unspaced(t)).map(|w| w.1.clone()).unwrap_or_default();
-            model.checks.iter().map(|c| Check { text: c.text.clone(), pass: c.pass, detail: said(&c.detail), look: c.look.is_some(), waits: c.waits(), with: with(&c.text) }).collect()
+            // (How it is to look is the agent's to judge: nothing is measured.)
+            model.checks.iter().filter(|c| c.look.is_none()).map(|c| Check { text: c.text.clone(), pass: c.pass, detail: said(&c.detail), waits: c.waits(), with: with(&c.text) }).collect()
         },
         notes,
         digest,
