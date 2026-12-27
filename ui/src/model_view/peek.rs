@@ -108,7 +108,7 @@ impl Sight {
         for d in ways {
             let open = some.iter().filter(|p| !covered(**p, mid + d * far)).count() as f32 / some.len().max(1) as f32;
             let turn = d.dot(now).clamp(-1.0, 1.0).acos();
-            let score = self.good(d) + 0.9 * open - 0.3 * turn - if d.z < -0.1 && now.z >= -0.1 { 0.3 } else { 0.0 };
+            let score = self.good(d) + 1.2 * open - 0.3 * turn - if d.z < -0.1 && now.z >= -0.1 { 0.3 } else { 0.0 };
             if score > best.0 {
                 best = (score, d);
             }

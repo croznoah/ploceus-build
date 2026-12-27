@@ -29,7 +29,8 @@ pub enum Item {
     /// (`x{n}`: `count` is 0, and a clause `count` says it.)
     /// `hardware "Air shock 190x45" x1 as [body, shaft] @"https://…"`: the parts that are the
     /// bought thing, and where it is sold.
-    Hardware { words: Vec<String>, custom: bool, count: u32, clauses: Vec<Clause>, note: Option<String>, source: Option<String>, span: Span },
+    /// `specs {voltage: "12 V"}`: what else is known of it.
+    Hardware { words: Vec<String>, custom: bool, count: u32, clauses: Vec<Clause>, note: Option<String>, source: Option<String>, specs: Vec<Spec>, span: Span },
     /// `weld arm to base fillet 4 mm`, `weld a to b butt checked`: how two parts that touch are
     /// joined (`size`: a fillet's leg), all round where they meet or only by the faces `on` names.
     Weld { a: Expr, b: Expr, kind: Ident, size: Option<Expr>, checked: bool, on: Option<Expr>, span: Span },
@@ -85,11 +86,21 @@ pub struct Param {
     pub span: Span,
 }
 
+/// One thing known of something bought: "holding torque", "0.4 N m".
+#[derive(Clone, Debug, PartialEq)]
+pub struct Spec {
+    pub name: String,
+    pub value: String,
+    pub span: Span,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Part {
     pub name: Ident,
     /// `reference`, `material PLA`, `print: flipped`
     pub modifiers: Vec<(Ident, Option<Ident>)>,
+    /// `specs {voltage: "12 V", load: 40 kg}`: of something bought, what else is known of it.
+    pub specs: Vec<Spec>,
     pub features: Vec<Feature>,
     pub span: Span,
 }

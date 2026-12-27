@@ -29,7 +29,7 @@ pub enum BomKind {
     Made,
     /// Bought hardware.
     Bought,
-    /// A reference part: it exists already or is bought, and is not made here.
+    /// A reference part: it is not part of the design.
     Reference,
 }
 
@@ -42,11 +42,14 @@ pub struct Line {
     /// As written: `608 bearing`.
     pub words: String,
     pub note: Option<String>,
-    /// The reference part that stands for it (`part m reference { m = std.nema17() }`), when it
-    /// is not a hardware line.
+    /// The catalogue part drawn in the design that it is (`part m bought { m = std.nema17() }`),
+    /// when it is not a hardware line.
     pub part: Option<String>,
-    /// The parts drawn in the design that are the thing bought (`as [body, shaft]`).
+    /// The parts drawn in the design that are the thing bought (`as [body, shaft]`), or each of
+    /// them one (`bought`, not from the catalogue: [`Line::each`]).
     pub drawn: Vec<String>,
+    /// Each part drawn is one of what is bought (four wheels), not a piece of it.
+    pub each: bool,
     /// Its name in the catalogue with its size; none when the catalogue does not have it.
     pub title: Option<String>,
     /// The words did not say which kind, so this is the usual one.
@@ -56,6 +59,8 @@ pub struct Line {
     pub dims: Vec<(String, f64)>,
     /// Where those come from.
     pub source: Option<String>,
+    /// What else the design says of it, as written: ("voltage", "12 V").
+    pub specs: Vec<(String, String)>,
     /// A design that builds it, to draw it, and what its features are made of.
     pub design: Option<String>,
     pub look: Vec<(String, String)>,
@@ -122,7 +127,8 @@ pub fn csv(model: &Model) -> String {
                 }
             }
             None => {
-                let dims = crate::catalog::spec(&l.dims, ", ");
+                let told = l.specs.iter().map(|(k, v)| format!("{k} {v}"));
+                let dims = Some(crate::catalog::spec(&l.dims, ", ")).filter(|d| !d.is_empty()).into_iter().chain(told).collect::<Vec<_>>().join(", ");
                 rows.push((l.count, name, dims, l.source.clone().unwrap_or_default(), used));
             }
         }
@@ -631,7 +637,7 @@ fn stack(ev: &Ev, start: Vec3, side: Vec3, dir: Vec3) -> Option<(f64, Vec<String
 
 pub(crate) fn check(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<BomLine> {
     let bom = check_lines(ev, file, model);
-    let mut lines = part_lines(ev, model);
+    let mut lines = part_lines(ev);
     lines.extend(bom);
     lines
 }
@@ -669,7 +675,7 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
     // Nuts and washers put on bolts (`nut: lock`): lines of their own, after all that are written.
     let mut put_on: Vec<Line> = Vec::new();
     for item in &file.items {
-        let Item::Hardware { words, custom, count, clauses, note, source, span } = item else { continue };
+        let Item::Hardware { words, custom, count, clauses, note, source, specs, span } = item else { continue };
         let what = words.join(" ");
         // `x{n}`: worked out.
         let sum = match clauses.iter().find(|c| c.kw.name == "count").and_then(|c| c.value.as_ref()) {
@@ -692,6 +698,7 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
         let th = thing(words, *custom, &own);
         let mut l = line(&th, *span, *count, &what, note);
         l.source = source.clone().or(l.source);
+        l.specs = said_specs(ev, specs);
         l.drawn = stands_for(ev, clauses);
         let is_drawn = !l.drawn.is_empty();
         model.hardware.push(l);
@@ -1149,7 +1156,7 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
                 // Reference parts (like std.nema17()) often model threaded holes at the nominal
                 // screw diameter `d`, so `0.45 * d` stays inside the air bore. Check just outside
                 // `d` (`0.5 * d + 0.03`, matching `screws:`) when all 4 sides meet material.
-                if n <= 1e-6 && q.reference && k != pi {
+                if n <= 1e-6 && q.given && k != pi {
                     let mut all_hit = true;
                     let mut min_bite = f64::INFINITY;
                     let mut max_end = 0.0f64;
@@ -1268,7 +1275,7 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
                 ev.parts.iter().find(|p| p.name == n).filter(|p| p.material.is_some()).and_then(crate::material::of).is_some_and(|o| o.row.class.is_metal())
             };
             // (A bought part's own holes are tapped by its maker, as deep as they are.)
-            let bought = |n: &str| ev.parts.iter().any(|p| p.name == n && p.reference && p.material.is_none());
+            let bought = |n: &str| ev.parts.iter().any(|p| p.name == n && p.given && p.material.is_none());
             let in_metal = bites.iter().any(|(n, l)| (metal(n) || bought(n)) && *l >= 0.6 * d);
             if let Some((x, l)) = &insert {
                 text += &format!(", {} mm of it past the mouth of the insert in `{}`", trim(r1(l.max(0.0))), x.path);
@@ -1351,26 +1358,55 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
     }
     close(model, open);
     model.hardware.extend(put_on);
-    // Reference parts that are catalogue things are bought too, unless a line buys them: one that
-    // puts the same thing where the part is drawn, or says only how many.
+    // Parts that are `bought` are bought too, unless a line buys them: one that puts the same thing
+    // where the part is drawn, or says only how many.
     let mut told: Vec<(String, Vec<Vec3>, u32)> = Vec::new();
-    for l in &model.hardware[mark..] {
-        let (Some(t), None) = (&l.title, &l.part) else { continue };
+    for l in model.hardware[mark..].iter().filter(|l| l.part.is_none() && l.drawn.is_empty()) {
+        let t = l.title.as_ref().unwrap_or(&l.words);
         let at: Vec<Vec3> = l.placed.iter().map(|(_, f)| f.origin).collect();
         let more = l.count.saturating_sub(at.len() as u32);
         told.push((t.clone(), at, more));
     }
     let linked: Vec<String> = model.hardware[mark..].iter().flat_map(|l| l.drawn.iter().cloned()).collect();
+    let like = crate::guide::alike(&ev.parts);
+    let sets = in_pieces(ev, file);
+    // Those not from the catalogue, by the first part like each.
+    let mut own_things: Vec<(usize, Line)> = Vec::new();
     for item in &file.items {
         let Item::Part(p) = item else { continue };
+        let Some(i) = ev.part_index.get(&p.name.name).copied().filter(|&i| ev.parts.get(i).is_some_and(|p| p.bought)) else { continue };
+        let said = |w: &str| p.modifiers.iter().find(|(k, _)| k.name == w).and_then(|(_, v)| v.as_ref()).map(|v| v.name.clone());
+        let (mut product, page) = (said("bought"), said("page"));
+        let specs = said_specs(ev, &p.specs);
+        // (Its page and specs are those of the line that buys it.)
         if linked.contains(&p.name.name) {
+            if let Some(l) = model.hardware[mark..].iter_mut().find(|l| l.drawn.contains(&p.name.name)) {
+                add_told(l, page, specs);
+            }
             continue;
         }
-        let Some(it) = crate::stdparts::bought(ev, p, &own).filter(|_| p.modifiers.iter().any(|(k, _)| k.name == "reference")) else { continue };
-        let title = it.label();
-        let room = ev.part_index.get(&p.name.name).and_then(|&i| ev.parts.get(i)?.body.as_ref()?.bounds());
+        // (`bought "Extrusion 2040, {rail} mm long"`: its size, as in any text.)
+        if let Some(t) = product.as_mut().filter(|t| t.contains('{')) {
+            match ev.words(t, p.name.span) {
+                Ok(w) => *t = w,
+                Err(e) => ev.diags.push(Diag::error("E0316", e, p.name.span)),
+            }
+        }
+        let it = crate::stdparts::bought(ev, p, &own);
+        let title = it.as_ref().map(Bought::label);
+        let named = product.is_some();
+        let words = product.or_else(|| title.clone()).unwrap_or_else(|| crate::guide::stem(&p.name.name));
+        let room = ev.parts[i].body.as_ref().and_then(|b| b.bounds());
         let here = |q: &Vec3| room.is_none_or(|(lo, hi)| (0..3).all(|k| q[k] >= lo[k] - 2.0 && q[k] <= hi[k] + 2.0));
-        let mut same = told.iter_mut().filter(|t| t.0 == title);
+        // (Drawn by hand where a line puts it: `part nuts_front bought` at the nuts of `M3 hex_nut`.)
+        let stands_in = |l: &Line| {
+            let nuts = l.nuts.iter().flat_map(|n| n.1.iter());
+            crate::guide::named_for(&p.name.name, &l.kind) && l.placed.iter().any(|(_, f)| here(&f.origin)) || crate::guide::named_for(&p.name.name, "nut") && { nuts }.any(|(_, f)| here(&f.origin))
+        };
+        if it.is_none() && model.hardware[mark..].iter().any(stands_in) {
+            continue;
+        }
+        let mut same = told.iter_mut().filter(|t| Some(&t.0) == title.as_ref() || t.0.eq_ignore_ascii_case(&words));
         if same.any(|(_, at, more)| {
             if let Some(k) = at.iter().position(here) {
                 at.swap_remove(k);
@@ -1382,17 +1418,146 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
         }) {
             continue;
         }
-        let th = Thing { item: Ok(it), screw: None, nut: None, insert: None };
-        let mut l = line(&th, p.name.span, 1, &title, &None);
-        l.part = Some(p.name.name.clone());
+        if let Some(it) = it {
+            let th = Thing { item: Ok(it), screw: None, nut: None, insert: None };
+            let mut l = line(&th, p.name.span, 1, &words, &None);
+            (l.source, l.specs) = (page.or(l.source), specs);
+            l.part = Some(p.name.name.clone());
+            // (Named by the design: that is what to order, not the catalogue's part it is drawn as.)
+            if named {
+                l.title = Some(words.clone());
+            }
+            bought_line(&mut bom, l.title.as_deref().unwrap_or(&words));
+            model.hardware.push(l);
+            continue;
+        }
+        // (One thing drawn in pieces is bought once, with its first piece.)
+        let set = sets.iter().find(|s| s.contains(&p.name.name));
+        if let Some(s) = set {
+            // (Its page and its specs are on any of them.)
+            if s[0] != p.name.name {
+                if let Some(l) = model.hardware[mark..].iter_mut().find(|l| l.drawn == *s) {
+                    add_told(l, page, specs);
+                }
+            } else {
+                let none = Thing { item: Err(Miss::Kind(Vec::new())), screw: None, nut: None, insert: None };
+                let mut l = line(&none, p.name.span, 1, &words, &None);
+                (l.source, l.specs, l.drawn) = (page, specs, s.clone());
+                let all = s.iter().filter_map(|n| ev.parts.bounds(*ev.part_index.get(n)?));
+                l.dims = own_size(all.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1))));
+                bought_line(&mut bom, &words);
+                model.hardware.push(l);
+            }
+            continue;
+        }
+        // (Two of one product are that also where they are drawn differently: a left and a right wheel.)
+        if let Some((_, l)) = own_things.iter_mut().find(|(j, l)| (named || *j == like[i]) && l.words == words) {
+            l.count += 1;
+            l.drawn.push(p.name.name.clone());
+            add_told(l, page, specs);
+            continue;
+        }
+        let none = Thing { item: Err(Miss::Kind(Vec::new())), screw: None, nut: None, insert: None };
+        let mut l = line(&none, p.name.span, 1, &words, &None);
+        (l.source, l.specs, l.drawn, l.each) = (page, specs, vec![p.name.name.clone()], true);
+        // (Its own size, longest first: an axle is bought by its length.)
+        l.dims = own_size(room);
+        own_things.push((like[i], l));
+    }
+    // (Two sizes of one name are told apart by the parts' own names.)
+    let names: Vec<String> = own_things.iter().map(|t| t.1.words.clone()).collect();
+    for (_, mut l) in own_things {
+        if names.iter().filter(|n| **n == l.words).count() > 1 {
+            l.words = l.drawn[0].clone();
+        }
+        bom.push(BomLine { count: l.count, what: l.words.clone(), kind: BomKind::Bought });
         model.hardware.push(l);
     }
     bom
 }
 
+/// How long, wide and high what is drawn is, longest first.
+fn own_size(room: Option<(Vec3, Vec3)>) -> Vec<(String, f64)> {
+    let Some((lo, hi)) = room else { return Vec::new() };
+    let mut d = [hi.x - lo.x, hi.y - lo.y, hi.z - lo.z];
+    d.sort_by(|a, b| b.total_cmp(a));
+    ["length", "width", "height"].iter().zip(d).map(|(k, v)| (k.to_string(), r1(v))).collect()
+}
+
+/// What a line or a part says of what is bought, with the sizes in it worked out
+/// (`travel: "{travel} mm"`), as in any text.
+fn said_specs(ev: &mut Ev, specs: &[ploceus_lang::ast::Spec]) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for s in specs {
+        let value = if s.value.contains('{') { ev.words(&s.value, s.span) } else { Ok(s.value.clone()) };
+        match value {
+            Ok(v) => out.push((s.name.clone(), v)),
+            Err(e) => ev.diags.push(Diag::error("E0316", e, s.span)),
+        }
+    }
+    out
+}
+
+/// What another part of the same product says of it that is not known yet.
+fn add_told(l: &mut Line, page: Option<String>, specs: Vec<(String, String)>) {
+    l.source = l.source.take().or(page);
+    for s in specs {
+        if !l.specs.iter().any(|t| t.0.eq_ignore_ascii_case(&s.0)) {
+            l.specs.push(s);
+        }
+    }
+}
+
+/// One more of `what` to buy.
+fn bought_line(bom: &mut Vec<BomLine>, what: &str) {
+    match bom.iter_mut().find(|b| b.kind == BomKind::Bought && b.what == what) {
+        Some(b) => b.count += 1,
+        None => bom.push(BomLine { count: 1, what: what.to_string(), kind: BomKind::Bought }),
+    }
+}
+
+/// The things bought that are drawn in pieces: `bought` parts of one product name, no two alike,
+/// that touch (a shock's body, rod and spring). The same name on parts that stand apart, or are
+/// alike, is as many of it.
+pub(crate) fn in_pieces(ev: &Ev, file: &File) -> Vec<Vec<String>> {
+    let mut of: Vec<(&str, usize)> = Vec::new();
+    for item in &file.items {
+        let Item::Part(p) = item else { continue };
+        let Some((_, Some(name))) = p.modifiers.iter().find(|(k, _)| k.name == "bought") else { continue };
+        let at = ev.part_index.get(&p.name.name).copied();
+        of.extend(at.filter(|&i| ev.parts.get(i).is_some_and(|p| p.bought && p.body.is_some())).map(|i| (name.name.as_str(), i)));
+    }
+    if of.len() < 2 {
+        return Vec::new();
+    }
+    let like = crate::guide::alike(&ev.parts);
+    let room: Vec<Option<(Vec3, Vec3)>> = of.iter().map(|&(_, i)| ev.parts.bounds(i)).collect();
+    let near = |a: usize, b: usize| room[a].zip(room[b]).is_some_and(|(a, b)| crate::box_gap(&a, &b) < 0.5);
+    let mut left: Vec<usize> = (0..of.len()).collect();
+    let mut out = Vec::new();
+    while !left.is_empty() {
+        let mut set = vec![left.remove(0)];
+        let mut k = 0;
+        while k < set.len() {
+            let (more, rest) = left.iter().partition(|&&j| of[j].0 == of[set[k]].0 && near(set[k], j));
+            left = rest;
+            set.extend::<Vec<usize>>(more);
+            k += 1;
+        }
+        set.sort_unstable();
+        let mut kinds: Vec<usize> = set.iter().map(|&j| like[of[j].1]).collect();
+        kinds.sort_unstable();
+        kinds.dedup();
+        if set.len() > 1 && kinds.len() == set.len() {
+            out.push(set.iter().map(|&j| ev.parts[of[j].1].name.clone()).collect());
+        }
+    }
+    out
+}
+
 /// The parts that are one thing bought, where there are several: they hold each other, and how
 /// they fit and move inside it is its maker's business.
-pub(crate) fn one_thing(file: &File) -> Vec<Vec<String>> {
+pub(crate) fn one_thing(ev: &Ev, file: &File) -> Vec<Vec<String>> {
     let name = |e: &Expr| if let ExprKind::Name(n) = &e.kind { Some(n.clone()) } else { None };
     file.items
         .iter()
@@ -1400,6 +1565,7 @@ pub(crate) fn one_thing(file: &File) -> Vec<Vec<String>> {
         .flat_map(|c| c.iter().filter(|c| c.kw.name == "as"))
         .filter_map(|c| if let ExprKind::List(l) = &c.value.as_ref()?.kind { Some(l.iter().filter_map(name).collect::<Vec<_>>()) } else { None })
         .filter(|l| l.len() > 1)
+        .chain(in_pieces(ev, file))
         .collect()
 }
 
@@ -1407,11 +1573,12 @@ pub(crate) fn one_thing(file: &File) -> Vec<Vec<String>> {
 fn stands_for(ev: &mut Ev, clauses: &[ploceus_lang::ast::Clause]) -> Vec<String> {
     let mut out = Vec::new();
     for c in clauses.iter().filter(|c| c.kw.name == "as") {
+        let mut wrong: Vec<(String, bool, ploceus_lang::Span)> = Vec::new();
         let named = match &c.value {
             Some(Expr { kind: ExprKind::List(l), .. }) => l.iter().collect(),
             Some(e) => vec![e],
             None => {
-                ev.diags.push(Diag::error("E0586", "`as` names the reference parts that are the bought thing, like `as shock`; got nothing", c.kw.span));
+                ev.diags.push(Diag::error("E0586", "`as` names the `bought` parts that are the thing, like `as shock`; got nothing", c.kw.span));
                 continue;
             }
         };
@@ -1419,7 +1586,7 @@ fn stands_for(ev: &mut Ev, clauses: &[ploceus_lang::ast::Clause]) -> Vec<String>
             let i = match ev.eval(e, None, false) {
                 Ok(Value::Part(i)) => i,
                 Ok(v) => {
-                    ev.diags.push(Diag::error("E0586", format!("`as` names the reference parts that are the bought thing, like `as shock`; got {}", v.describe()), e.span));
+                    ev.diags.push(Diag::error("E0586", format!("`as` names the `bought` parts that are the thing, like `as shock`; got {}", v.describe()), e.span));
                     continue;
                 }
                 Err(Fail::D(d)) => {
@@ -1429,13 +1596,28 @@ fn stands_for(ev: &mut Ev, clauses: &[ploceus_lang::ast::Clause]) -> Vec<String>
                 Err(_) => continue,
             };
             let p = &ev.parts[i];
-            if !p.reference {
-                let d = Diag::error("E0586", format!("`as` names the reference parts that are the bought thing, like `as shock`; got `{}`, which is made here", p.name), e.span);
-                let fix = format!("write `part {} reference … {{`: it is bought, so it is not made, printed or checked for how it is made; it still moves, fits and weighs", p.name);
-                ev.diags.push(d.fix(fix));
+            if !p.bought {
+                wrong.push((p.name.clone(), p.given, e.span));
             } else if !out.contains(&p.name) {
                 out.push(p.name.clone());
             }
+        }
+        // (Said once for all of a kind: four wheels are one line to change.)
+        for given in [true, false] {
+            let of: Vec<_> = wrong.iter().filter(|w| w.1 == given).collect();
+            let Some((first, _, span)) = of.first() else { continue };
+            let list = of.iter().map(|w| format!("`{}`", w.0)).collect::<Vec<_>>().join(", ");
+            let is = match (given, of.len()) {
+                (true, 1) => "which is only a `reference`: not part of the design",
+                (true, _) => "which are each only a `reference`: not part of the design",
+                (false, 1) => "which is made here",
+                (false, _) => "which are made here",
+            };
+            let more = if of.len() > 1 { ", and the others the same" } else { "" };
+            ev.diags.push(
+                Diag::error("E0586", format!("`as` names the `bought` parts that are the thing, like `as shock`; got {list}, {is}"), *span)
+                    .fix(format!("write `part {first} bought … {{`{more}: then it is not made, printed or checked for how it is made; it still moves, fits and weighs")),
+            );
         }
     }
     out
@@ -1468,11 +1650,13 @@ pub(crate) fn line(th: &Thing, span: Span, count: u32, what: &str, note: &Option
         note: note.clone(),
         part: None,
         drawn: Vec::new(),
+        each: false,
         title: it.map(Bought::label),
         assumed: it.is_some_and(|i| i.assumed),
         kind: it.map(|i| i.entry.kind.clone()).unwrap_or_default(),
         dims: it.map(Bought::dims).unwrap_or_default(),
         source: it.and_then(|i| i.source().map(str::to_string)),
+        specs: Vec::new(),
         design: it.map(Bought::design),
         look: it.map(|i| i.entry.look()).unwrap_or_default(),
         at: Vec::new(),
@@ -1574,7 +1758,7 @@ pub(crate) fn weight_asked(file: &File) -> bool {
 
 /// About what a bought thing of a kind weighs for its size as drawn, g/cm³: motors, bearings and
 /// batteries by their makers' weights over their outside sizes.
-fn density(kind: &str) -> f64 {
+pub fn density(kind: &str) -> f64 {
     match kind {
         "screw" | "shoulder_screw" | "set_screw" | "wood_screw" | "nut" | "square_nut" | "t_nut" | "washer" | "pin" | "rivet" | "rod" | "rail" | "spring" | "collar" | "shaft" => 7.85,
         "insert" | "lead_nut" | "standoff" | "nozzle" => 8.4,
@@ -1589,7 +1773,7 @@ fn density(kind: &str) -> f64 {
 }
 
 /// What the bought things weigh, and where, by the part each is in: from the solids that draw
-/// them. One that a reference part stands for weighs as that part.
+/// them. One that is drawn as a part weighs as that.
 pub(crate) fn weighed(model: &Model) -> Vec<(String, crate::material::Weight)> {
     let mut out = Vec::new();
     for l in model.hardware.iter().filter(|l| l.part.is_none()) {
@@ -1815,15 +1999,15 @@ fn seats(ev: &mut Ev, it: &Bought, what: &str, places: &[(usize, String, Vec<Fra
 }
 
 /// The parts, as lines of the bill of materials.
-pub(crate) fn part_lines(ev: &Ev, model: &Model) -> Vec<BomLine> {
+pub(crate) fn part_lines(ev: &Ev) -> Vec<BomLine> {
     let mut lines: Vec<BomLine> = Vec::new();
     for p in &ev.parts {
-        // (One that a line buys is there as that.)
-        if p.body.is_none() || model.hardware.iter().any(|l| l.drawn.contains(&p.name)) {
+        // (What is bought has lines of its own.)
+        if p.body.is_none() || p.bought {
             continue;
         }
         // (A `fixed` part that nothing says the material of is there already: a tank, a bench.)
-        if p.reference || p.fixed && p.material.is_none() {
+        if p.given || p.fixed && p.material.is_none() {
             lines.push(BomLine { count: 1, what: p.name.clone(), kind: BomKind::Reference });
         } else {
             let v = p.mass_props().map_or(0.0, |m| m.volume) / 1000.0;
@@ -1852,7 +2036,7 @@ pub(crate) fn note(lines: &[BomLine]) -> Option<crate::Note> {
         s += &format!("; buy {}", bought.join(", "));
     }
     if !refs.is_empty() {
-        s += &format!("; not made here {}", refs.join(", "));
+        s += &format!("; not part of it: {}", refs.join(", "));
     }
     Some(crate::Note::new("N0202", s))
 }

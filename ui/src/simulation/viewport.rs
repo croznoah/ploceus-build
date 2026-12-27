@@ -547,7 +547,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
             if !sim.picking() {
                 clicked = Some(part.name).filter(|n| Some(*n) != one);
             } else if let Some(f) = part.faces.get(face as usize)
-                && !part.reference
+                && part.made_here()
                 && !f.feature.is_empty()
             {
                 sim.form.part = part.name.into();

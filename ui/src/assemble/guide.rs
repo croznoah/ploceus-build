@@ -283,8 +283,11 @@ fn there(cx: &Cx, i: usize) -> Vec<&'static str> {
     s.before.iter().copied().chain(s.pieces.iter().map(|p| p.item)).map(|it| kit_name(&cx.s.plan, it)).collect()
 }
 
+/// All but these, and what they go on: the table is there, faint, once the clamp's jaw is.
 fn hidden(cx: &Cx, seen: &[&'static str]) -> Vec<&'static str> {
-    cx.s.kit.build.parts.iter().map(|p| p.name).filter(|n| !seen.contains(n)).collect()
+    let parts = &cx.s.kit.build.parts;
+    let near = |p: &crate::real::Part| parts.iter().any(|q| seen.contains(&q.name) && p.lo.cmple(q.hi + 1.0).all() && q.lo.cmple(p.hi + 1.0).all());
+    parts.iter().filter(|p| !seen.contains(&p.name) && !(p.reference && near(p))).map(|p| p.name).collect()
 }
 
 fn tints(cx: &Cx) -> Vec<(&'static str, Color32, f32)> {
@@ -462,7 +465,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx, st: &mut AssembleState, ws: Rect, edges: b
     if resp.hovered() || resp.dragged() {
         ui.ctx().set_cursor_icon(if resp.dragged() { CursorIcon::Grabbing } else { CursorIcon::Grab });
     }
-    let mut o = RenderOpts { background: Some(t.viewer), dark: t.dark, edges, hidden: hidden(cx, &names), tints: tints(cx), opaque_refs: true, ..Default::default() };
+    let mut o = RenderOpts { background: Some(t.viewer), dark: t.dark, edges, hidden: hidden(cx, &names), tints: tints(cx), ..Default::default() };
     if !g.done && q < 1.0 {
         for (name, turn, way) in ways_in(cx, g.step) {
             let k = beats.get(turn).map_or(1.0, |b| ((q * length(s) - b.turned) / (b.end - b.turned)).clamp(0.0, 1.0));

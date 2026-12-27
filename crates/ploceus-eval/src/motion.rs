@@ -1112,7 +1112,7 @@ pub(crate) fn first_hits(ev: &Ev, soft: &[&str], frames: &[Vec<Frame>]) -> Vec<H
                 let (at, home) = (seen_from(&frames[i][k], &frames[j][k]), seen_from(&frames[i][0], &frames[j][0]));
                 at.origin.distance(home.origin) > 1e-7 || at.x.distance(home.x) + at.y.distance(home.y) > 1e-9
             });
-            if solids[i].is_some() && solids[j].is_some() && moves && !(ev.parts[i].reference && ev.parts[j].reference) {
+            if solids[i].is_some() && solids[j].is_some() && moves && !(ev.parts[i].given && ev.parts[j].given) {
                 asked.push((i, j));
             }
         }
@@ -1271,22 +1271,22 @@ fn first_met(mover: Swept, still: Swept, poses: &[Frame]) -> Option<usize> {
 /// itself as modelled (a hinge laid out as it prints), or something modelled is lower.
 fn below(ev: &Ev, j: &Joint, moved: &[String], vals: &[f64], pose: &(dyn Fn(f64) -> Frame + Sync)) -> Option<(String, String)> {
     const NEAR: f64 = 0.5;
-    if ev.mounted || ev.lowest_made().abs() > 0.05 {
+    if ev.mounted || ev.lowest().abs() > 0.05 {
         return None;
     }
     let moves = |p: &str| p == j.part || j.carries.iter().any(|c| c == p) || moved.iter().any(|m| m == p);
     let low = |k: usize| ev.parts.bounds(k).map_or(f64::INFINITY, |b| b.0.z);
     let mut stands = false;
     for (k, p) in ev.parts.iter().enumerate() {
-        if p.reference && low(k) < -NEAR {
+        if p.outside() && low(k) < -NEAR {
             return None;
         }
-        stands |= !p.reference && !moves(&p.name) && low(k) < 0.05;
+        stands |= !p.outside() && !moves(&p.name) && low(k) < 0.05;
     }
     if !stands {
         return None;
     }
-    let mine: Vec<usize> = (0..ev.parts.len()).filter(|&k| (ev.parts[k].name == j.part || j.carries.contains(&ev.parts[k].name)) && !ev.parts[k].reference).collect();
+    let mine: Vec<usize> = (0..ev.parts.len()).filter(|&k| (ev.parts[k].name == j.part || j.carries.contains(&ev.parts[k].name)) && !ev.parts[k].given).collect();
     if mine.is_empty() || mine.iter().any(|&k| low(k) < NEAR) {
         return None;
     }
@@ -1355,7 +1355,7 @@ fn some_of(from: usize, to: usize) -> impl Iterator<Item = usize> {
 /// Whether what a part runs into is only the shaft it is on: a bought motor is one still body,
 /// but its shaft is what turns the part.
 fn own_shaft(ev: &Ev, j: &Joint, other: &str, at: &str) -> bool {
-    let Some(pm) = ev.part_index.get(other).map(|&k| &ev.parts[k]).filter(|p| p.reference && j.turns()) else { return false };
+    let Some(pm) = ev.part_index.get(other).map(|&k| &ev.parts[k]).filter(|p| p.given && j.turns()) else { return false };
     let is_shaft = |f: &str| f.contains("shaft") || f.contains("spline");
     let axis = j.axis.normalized();
     let on_axis = |p: Vec3| {
@@ -1807,8 +1807,8 @@ const FINE: f64 = 0.375;
 fn wheels_note(ev: &Ev, joints: &[Joint]) -> Option<crate::Note> {
     let low = |i: usize| ev.parts.bounds(i).map(|x| x.0.z);
     let turning: Vec<&str> = joints.iter().filter(|j| j.kind == JointKind::Hinge && j.axis.z.abs() < 0.1).map(|j| j.part.as_str()).collect();
-    // (Bought wheels are drawn as `reference` parts, and it stands on them all the same.)
-    let floor = turning.iter().filter_map(|n| ev.part_index.get(*n).and_then(|&i| low(i))).fold(ev.lowest_made(), f64::min);
+    // (Wheels said to be only `reference` parts: it stands on them all the same.)
+    let floor = turning.iter().filter_map(|n| ev.part_index.get(*n).and_then(|&i| low(i))).fold(ev.lowest(), f64::min);
     if !floor.is_finite() {
         return None;
     }
@@ -1817,7 +1817,7 @@ fn wheels_note(ev: &Ev, joints: &[Joint]) -> Option<crate::Note> {
         return None;
     }
     let jointed: Vec<&str> = joints.iter().map(|j| j.part.as_str()).collect();
-    let dragging: Vec<String> = ev.parts.iter().enumerate().filter(|(_, p)| !p.reference && !jointed.contains(&p.name.as_str())).filter(|(i, _)| low(*i).is_some_and(|z| z <= floor + 0.3)).map(|(_, p)| format!("`{}`", p.name)).collect();
+    let dragging: Vec<String> = ev.parts.iter().enumerate().filter(|(_, p)| !p.outside() && !jointed.contains(&p.name.as_str())).filter(|(i, _)| low(*i).is_some_and(|z| z <= floor + 0.3)).map(|(_, p)| format!("`{}`", p.name)).collect();
     if dragging.is_empty() {
         return Some(crate::Note::new("N0306", format!("wheels: {} turn on level axes and carry it on the floor (z = {}); nothing else reaches it", wheels.iter().map(|w| format!("`{w}`")).collect::<Vec<_>>().join(", "), trim(r2(floor)))));
     }
@@ -1910,7 +1910,7 @@ fn ends_together(ev: &Ev, file: &ploceus_lang::ast::File, joints: &[Joint], soli
             for j in i + 1..n {
                 let (a, b) = (&ev.parts[i], &ev.parts[j]);
                 let still = at[i] == at[j];
-                if still || (a.reference && b.reference) || soft.iter().any(|s| *s == a.name || *s == b.name) || !meet(&at, i, j) || meet(&home, i, j) || alone.iter().any(|p| meet(p, i, j)) {
+                if still || (a.given && b.given) || soft.iter().any(|s| *s == a.name || *s == b.name) || !meet(&at, i, j) || meet(&home, i, j) || alone.iter().any(|p| meet(p, i, j)) {
                     continue;
                 }
                 pairs.push((i, j));
@@ -2506,7 +2506,7 @@ fn along(ev: &mut Ev, model: &mut Model, joints: &[Joint], loops: &[crate::loops
                 let k = *ev.part_index.get(name)?;
                 let ((lo, hi), (a, b)) = (ev.parts.bounds(k)?, ev.parts.bounds(pi)?);
                 let q = &ev.parts[k];
-                (q.reference && !q.fixed && lo.x > a.x && hi.x < b.x && lo.y > a.y && hi.y < b.y && lo.z > a.z && lo.z < b.z && !joints.iter().any(|x| x.part == name)).then_some(())
+                (q.given && !q.fixed && lo.x > a.x && hi.x < b.x && lo.y > a.y && hi.y < b.y && lo.z > a.z && lo.z < b.z && !joints.iter().any(|x| x.part == name)).then_some(())
             };
             if (from_start || lies_in().is_some()) && fix_for.is_none() && through.is_none() && !name.contains('(') && !follower_names.iter().any(|f| f == name) {
                 fix_for = Some(name.to_string());
@@ -3039,7 +3039,7 @@ pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> 
     let mut pairs: Vec<Near> = Vec::new();
     for i in 0..n {
         for j in i + 1..n {
-            if ev.parts[i].reference && ev.parts[j].reference {
+            if ev.parts[i].given && ev.parts[j].given {
                 continue;
             }
             let (Some(a), Some(b)) = (&ev.parts[i].body, &ev.parts[j].body) else { continue };
@@ -3093,7 +3093,7 @@ pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> 
             tries.iter().for_each(|d| {
                 h.of(d);
             });
-            pairs.push(Near { i, j, a, b, ba, bb, tries, key: h.end(), bought: ev.parts[i].reference || ev.parts[j].reference, rigid: [ev.parts[i].reference, ev.parts[j].reference] });
+            pairs.push(Near { i, j, a, b, ba, bb, tries, key: h.end(), bought: ev.parts[i].given || ev.parts[j].given, rigid: [ev.parts[i].given, ev.parts[j].given] });
         }
     }
     for (f, k) in left_out {
@@ -3115,7 +3115,7 @@ pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> 
                 continue;
             }
             // A screw drawn at its full diameter in the thread cut for it comes out by turning.
-            let turns = |p: &crate::PartModel| p.reference || p.threads.iter().any(|t| !t.internal && !t.real);
+            let turns = |p: &crate::PartModel| p.given || p.threads.iter().any(|t| !t.internal && !t.real);
             if (turns(&ev.parts[i]) || turns(&ev.parts[j]))
                 && ploceus_kernel::boolean(a, b, ploceus_kernel::BoolOp::Intersect).is_ok_and(|c| !c.faces.is_empty() && crate::seals::only_threads(&c, [&ev.parts[i], &ev.parts[j]]))
             {
@@ -3189,7 +3189,7 @@ pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> 
             let (lo, hi) = ((0..3).map(|k| ba.0[k].max(bb.0[k])).collect::<Vec<_>>(), (0..3).map(|k| ba.1[k].min(bb.1[k])).collect::<Vec<_>>());
             // Locked parts can only be printed together, assembled: say what of that print
             // fails as modelled (z up, the lowest point of the pair on the bed).
-            let bought = [i, j].into_iter().find(|&k| ev.parts[k].reference).map(|k| ev.parts[k].name.clone());
+            let bought = [i, j].into_iter().find(|&k| ev.parts[k].given).map(|k| ev.parts[k].name.clone());
             // (Water, soil: poured in, not put in.)
             if bought.as_deref().is_some_and(poured) {
                 continue;

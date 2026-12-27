@@ -308,6 +308,8 @@ struct Part {
     solid: bool,
     /// Sizes from a catalogue, and where those are from: what a bought part has for a drawing.
     sizes: Vec<Cell>,
+    /// What else the design says of it.
+    specs: Vec<Cell>,
     from: Option<(Cell, Option<String>)>,
     unit: usize,
     main: Main,
@@ -346,6 +348,7 @@ fn made(ctx: &Context, d: &mut Dialog, cx: &mut Cx, w: Way, lots: &[Lot], i: usi
         wrong,
         solid: true,
         sizes: vec![],
+        specs: vec![],
         from: None,
         unit: 0,
         main,
@@ -404,6 +407,7 @@ fn bought(app: &mut App, ctx: &Context, d: &mut Dialog, key: &str) -> bool {
         wrong: detail::problems(&row).into_iter().map(|(error, title, fix)| Trouble { error, title, says: String::new(), fix }).collect(),
         solid: thing.any(),
         sizes: detail::sizes(&row, unit),
+        specs: detail::specs(&row),
         from: detail::from(&row),
         unit,
         main: if row.placed { Main::Locate } else { Main::None },
@@ -455,6 +459,7 @@ fn bought(app: &mut App, ctx: &Context, d: &mut Dialog, key: &str) -> bool {
 /// What a list of sizes takes, laid out.
 struct Listed {
     sizes: cells::Laid,
+    specs: cells::Laid,
     from: Option<cells::Laid>,
     height: f32,
 }
@@ -471,7 +476,7 @@ const TITLE: f32 = 28.0;
 fn part_window(ctx: &Context, d: &mut Dialog, t: &Theme, x: Part, mut sheets: Option<&mut Sheets>, solid: &mut dyn FnMut(&mut Ui, &mut Dialog, Rect)) -> Done {
     let now = ctx.input(|i| i.time);
     let bare = sheets.as_ref().is_none_or(|s| s.none());
-    let listed = !x.sizes.is_empty() || x.from.is_some();
+    let listed = !x.sizes.is_empty() || !x.specs.is_empty() || x.from.is_some();
 
     // Beside its drawing or its sizes, or in a narrow window the one or the other, or one over
     // the other.
@@ -494,8 +499,9 @@ fn part_window(ctx: &Context, d: &mut Dialog, t: &Theme, x: Part, mut sheets: Op
             let list = listed.then(|| {
                 let sizes = cells::lay(ui, sheet_w, &x.sizes);
                 let from = x.from.as_ref().map(|f| cells::lay(ui, sheet_w - LINK, std::slice::from_ref(&f.0)));
-                let height = if x.sizes.is_empty() { 0.0 } else { TITLE + sizes.height } + from.as_ref().map_or(0.0, |f| 16.0 + TITLE + f.height);
-                Listed { sizes, from, height }
+                let specs = cells::lay(ui, sheet_w, &x.specs);
+                let height = if x.sizes.is_empty() { 0.0 } else { TITLE + sizes.height } + if x.specs.is_empty() { 0.0 } else { TITLE + specs.height + if x.sizes.is_empty() { 0.0 } else { 16.0 } } + from.as_ref().map_or(0.0, |f| 16.0 + TITLE + f.height);
+                Listed { sizes, specs, from, height }
             });
             let cards = x.wrong.iter().map(|x| {
                 // (All of it, where there is nothing under it to say the rest.)
@@ -700,12 +706,21 @@ fn sizes(ui: &mut Ui, at: Pos2, w: f32, x: &Part, laid: &Listed, t: &Theme) -> O
         cells::paint(ui, pos2(at.x, y + TITLE), w, &x.sizes, &laid.sizes, t);
         y += TITLE + laid.sizes.height;
     }
-    if let (Some((cell, url)), Some(laid)) = (&x.from, &laid.from) {
+    if !x.specs.is_empty() {
         if !x.sizes.is_empty() {
+            widgets::hline(ui.painter(), at.x, at.x + w, y, t.line);
+            y += 16.0;
+        }
+        title(ui, y, "Specs");
+        cells::paint(ui, pos2(at.x, y + TITLE), w, &x.specs, &laid.specs, t);
+        y += TITLE + laid.specs.height;
+    }
+    if let (Some((cell, url)), Some(laid)) = (&x.from, &laid.from) {
+        if !x.sizes.is_empty() || !x.specs.is_empty() {
             widgets::hline(ui.painter(), at.x, at.x + w, y, t.line);
         }
         y += 16.0;
-        title(ui, y, "Sizes from");
+        title(ui, y, "From");
         let card = cells::paint(ui, pos2(at.x, y + TITLE), w - LINK, std::slice::from_ref(cell), laid, t)[0].with_max_x(at.x + w);
         if let Some(u) = url {
             icons::paint(ui.painter(), icons::ARROW_UP_RIGHT, pos2(card.right() - 8.0, card.center().y), 14.0, t.muted);

@@ -848,7 +848,7 @@ fn off_the_end(m: &Solid, obs: &[&Solid], path: &[Move], refs: &[&PartModel]) ->
             && let Some(a) = (0..3).find(|&a| d[a].abs() > 1.0 - 1e-6)
         {
             let now = m.posed_box(&next);
-            for o in obs.iter().filter(|o| o.endless.is_none() && refs.iter().any(|r| r.name == o.name && (r.reference || r.fixed))) {
+            for o in obs.iter().filter(|o| o.endless.is_none() && refs.iter().any(|r| r.name == o.name && (r.outside() || r.fixed))) {
                 let along = o.axes.iter().any(|(_, ax)| ax.try_normalized().is_some_and(|ax| ax[a].abs() > 1.0 - 1e-6));
                 // Around it: across the axis the part spans the reference (a ring on a rod, a
                 // comb on a bundle), not a part inside it (a clip in a short sleeve).
@@ -876,9 +876,9 @@ pub(crate) fn read_endless(ev: &mut Ev, p: &ploceus_lang::ast::Part, pm: &PartMo
         );
         return;
     };
-    if !pm.reference && !pm.fixed {
+    if !pm.outside() && !pm.fixed {
         ev.diags.push(
-            ploceus_lang::Diag::error("E0585", format!("`{name}` is endless, but it is a made part: only a reference (or fixed) part stands for something that goes on past the model"), k.span)
+            ploceus_lang::Diag::error("E0585", format!("`{name}` is endless, but it is part of the design: only a reference (or fixed) part stands for something that goes on past the model"), k.span)
                 .path(name.clone())
                 .fix(format!("`part {name} reference endless: {} {{`", AXES[a])),
         );

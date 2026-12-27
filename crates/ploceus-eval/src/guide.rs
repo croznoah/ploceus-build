@@ -85,7 +85,7 @@ pub fn alike(parts: &[PartModel]) -> Vec<usize> {
             (0..i)
                 .find(|&j| {
                     let (p, q, a, b) = (&parts[i], &parts[j], &of[i], &of[j]);
-                    a.0 == b.0 && near(a.1, b.1) && near(a.2, b.2) && a.3 == b.3 && p.reference == q.reference && p.material == q.material && p.color == q.color && p.of.as_ref().map(|o| o.made) == q.of.as_ref().map(|o| o.made)
+                    a.0 == b.0 && near(a.1, b.1) && near(a.2, b.2) && a.3 == b.3 && p.given == q.given && p.bought == q.bought && p.material == q.material && p.color == q.color && p.of.as_ref().map(|o| o.made) == q.of.as_ref().map(|o| o.made)
                 })
                 .unwrap_or(i)
         })
@@ -215,7 +215,7 @@ impl Work<'_> {
 fn through(parts: &[PartModel], solids: &[Option<Solid>], fr: &Frame, d: f64, l: f64) -> Vec<usize> {
     let mut out: Vec<(f64, usize)> = vec![];
     for (i, p) in parts.iter().enumerate() {
-        let Some(b) = &p.body else { continue };
+        let Some(b) = p.body.as_ref().filter(|_| solids[i].is_some()) else { continue };
         let met = (0..4).filter_map(|k| {
             let a = std::f64::consts::FRAC_PI_2 * k as f64 + 0.3;
             let o = fr.origin + (fr.x * a.dcos() + fr.y * a.dsin()) * (0.5 * d + 0.35) + fr.z * 0.05;
@@ -238,7 +238,8 @@ fn through(parts: &[PartModel], solids: &[Option<Solid>], fr: &Frame, d: f64, l:
 /// The design as a guide. `budget_ms` is how long to look for an order (in the planner's work).
 pub fn guide(model: &Model, budget_ms: f64) -> Guide {
     let parts = &model.parts;
-    let solids: Vec<Option<Solid>> = ploceus_kernel::par::map(&(0..parts.len()).collect::<Vec<_>>(), |&i| Solid::new(&parts[i]));
+    // (The table it clamps to is not put together: it has no solid here.)
+    let solids: Vec<Option<Solid>> = ploceus_kernel::par::map(&(0..parts.len()).collect::<Vec<_>>(), |&i| if parts[i].outside() { None } else { Solid::new(&parts[i]) });
     let built: Vec<usize> = (0..parts.len()).filter(|&i| solids[i].is_some()).collect();
     if built.is_empty() {
         return Guide::default();
@@ -261,9 +262,9 @@ pub fn guide(model: &Model, budget_ms: f64) -> Guide {
     };
     // What does not move holds the rest.
     let still = |i: usize| !model.joints.iter().any(|j| j.part == parts[i].name || j.carries.contains(&parts[i].name));
-    let on: Vec<usize> = built.iter().copied().filter(|&i| still(i) && !parts[i].reference).collect();
+    let on: Vec<usize> = built.iter().copied().filter(|&i| still(i) && !parts[i].given).collect();
     let on = if on.is_empty() { built.clone() } else { on };
-    let first = |of: &[usize]| of.iter().copied().filter(|&i| !parts[i].reference).max_by(|&a, &b| solids[a].as_ref().map_or(0.0, size).total_cmp(&solids[b].as_ref().map_or(0.0, size)));
+    let first = |of: &[usize]| of.iter().copied().filter(|&i| !parts[i].given).max_by(|&a, &b| solids[a].as_ref().map_or(0.0, size).total_cmp(&solids[b].as_ref().map_or(0.0, size)));
     let base = if built.iter().any(|&i| parts[i].fixed) { None } else { middle(&w, &on).or_else(|| first(&built)) };
     let found = order(parts, &solids, base, budget_ms, Some(&near));
     let (steps, mut start, stuck) = match found.done {
@@ -571,7 +572,7 @@ fn size(s: &Solid) -> f64 {
 
 /// The part the most others touch, if it is a big one: the body a machine is built on.
 fn middle(w: &Work, of: &[usize]) -> Option<usize> {
-    let made: Vec<usize> = of.iter().copied().filter(|&i| !w.model.parts[i].reference).collect();
+    let made: Vec<usize> = of.iter().copied().filter(|&i| !w.model.parts[i].given).collect();
     let most = made.iter().map(|&i| w.solids[i].as_ref().map_or(0.0, size)).fold(0.0, f64::max);
     let held = |i: usize| of.iter().filter(|&&j| j != i && w.touch.get(&(i.min(j), i.max(j))) == Some(&true)).count();
     made.iter().copied().filter(|&i| w.solids[i].as_ref().map_or(0.0, size) > 0.2 * most).max_by_key(|&i| (held(i), (w.solids[i].as_ref().map_or(0.0, size) / most * 1000.0) as u64))
@@ -611,7 +612,7 @@ fn bought(model: &Model, solids: &[Option<Solid>], screws: &[Screws], own: &[boo
         let (d, long) = (dim("diameter").unwrap_or(3.0), dim("length").unwrap_or(0.0));
         let is_nut = l.kind == "nut";
         for (k, (part, fr)) in l.placed.iter().enumerate() {
-            let host = parts.iter().position(|p| p.name == *part);
+            let host = parts.iter().position(|p| p.name == *part).filter(|&i| solids[i].is_some());
             let mut after: Vec<usize> = host.into_iter().collect();
             // A screw: all that it goes through and bites into.
             if l.kind == "screw" {
@@ -632,7 +633,7 @@ fn bought(model: &Model, solids: &[Option<Solid>], screws: &[Screws], own: &[boo
             if model.hardware.iter().any(|h| h.kind == "nut" && h.placed.iter().any(|(p, f)| p == part && (f.origin - fr.origin).length() < 3.0)) {
                 continue;
             }
-            let host: Vec<usize> = parts.iter().position(|p| p.name == *part).into_iter().collect();
+            let host: Vec<usize> = parts.iter().position(|p| p.name == *part).filter(|&i| solids[i].is_some()).into_iter().collect();
             out.push(Buy { item: Item::Nut(li, k), from: fr.z, into: host.clone(), after: host, rank: 1, rides: None });
         }
     }
@@ -684,14 +685,20 @@ fn round(s: &Solid, o: Vec3, fr: &Frame, reach: f64) -> usize {
         .count()
 }
 
-/// Reference parts drawn in the place of what a line buys (`part nuts_front reference` where
+/// Whether a part's name says it is a thing of this kind: `nuts_front` a nut.
+pub(crate) fn named_for(part: &str, kind: &str) -> bool {
+    let (name, kind) = (stem(part).to_ascii_lowercase(), kind.replace('_', " "));
+    [plural(&kind), kind].iter().any(|k| name.strip_suffix(k.as_str()).is_some_and(|r| r.is_empty() || r.ends_with(' ')))
+}
+
+/// `bought` parts drawn in the place of what a line buys (`part nuts_front bought` where
 /// `hardware M3 hex_nut` puts its nuts), with what is bought there: that goes in in its stead, the
 /// way it does.
 fn stand_ins(model: &Model, solids: &[Option<Solid>], bought: &mut Vec<Buy>) -> HashMap<usize, Vec<(Item, Vec<usize>)>> {
     let mut out: HashMap<usize, Vec<(Item, Vec<usize>)>> = HashMap::new();
-    for (i, p) in model.parts.iter().enumerate().filter(|(_, p)| p.reference) {
+    for (i, p) in model.parts.iter().enumerate().filter(|(_, p)| p.bought) {
         let Some(s) = &solids[i] else { continue };
-        let name = stem(&p.name).to_ascii_lowercase();
+        let name = &p.name;
         bought.retain(|b| {
             let (kind, at) = match b.item {
                 Item::Bought(l, k) => (model.hardware[l].kind.as_str(), model.hardware[l].placed[k].1.origin),
@@ -701,8 +708,7 @@ fn stand_ins(model: &Model, solids: &[Option<Solid>], bought: &mut Vec<Buy>) -> 
                 },
                 Item::Part(_) => return true,
             };
-            let kind = kind.replace('_', " ");
-            let called = name == kind || name == plural(&kind) || name.ends_with(&format!(" {kind}")) || name.ends_with(&format!(" {}", plural(&kind)));
+            let called = named_for(name, kind);
             let e = 1.0;
             let there = at.x > s.lo.x - e && at.x < s.hi.x + e && at.y > s.lo.y - e && at.y < s.hi.y + e && at.z > s.lo.z - e && at.z < s.hi.z + e;
             if called && there {

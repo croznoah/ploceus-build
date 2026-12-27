@@ -576,7 +576,7 @@ impl Resolver<'_> {
     fn point(&mut self, q: Vec3, span: Span) -> Result<Spot, Option<Diag>> {
         let mut best: Option<(f64, usize, Vec3)> = None;
         for i in 0..self.ev.parts.len() {
-            if self.ev.parts[i].reference || self.only.is_some_and(|k| k != i) {
+            if self.ev.parts[i].given || self.only.is_some_and(|k| k != i) {
                 continue;
             }
             let Some(m) = self.mesh(i) else { continue };
@@ -1057,7 +1057,7 @@ fn resolve_line(r: &mut Resolver, l: &LoadLine) -> Result<Resolved, Vec<Diag>> {
                 }
             };
             let mut parts = Vec::new();
-            for p in r.ev.parts.iter().filter(|p| !p.reference && p.body.is_some()) {
+            for p in r.ev.parts.iter().filter(|p| !p.given && p.body.is_some()) {
                 if let (Some((m, mat, _)), Some(mp)) = (crate::matprops::mass(p), p.mass_props()) {
                     // (As it prints: with its walls and infill.)
                     let w = crate::material::weight_of(p).zip(crate::material::mass_of(p)).map(|(w, (g, _))| (w.grams / g, w.at));

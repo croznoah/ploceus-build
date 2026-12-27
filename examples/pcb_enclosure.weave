@@ -51,7 +51,7 @@ let vent_dz = (vent_lo + vent_hi)/2 - box_h/2
 
 // ── Parts: each line is one named feature. Faces created by a feature are named after it. ──
 
-part pcb reference {
+part pcb bought {
   board  = plate(pcb_l, pcb_w, t: 1.6) at {x: 0, y: 0, z: lift}
   mount  = cut hole(M3 clearance) on board.top at corners(pcb_l - 8, pcb_w - 8) through
   parts  = add block(pcb_l - 10, pcb_w - 10, h: comp_h - 1.6) on board.top
@@ -82,12 +82,12 @@ part box material PLA {
   foot   = chamfer body.bottom.edges 0.6
 }
 
-part nuts_front reference material steel {   // M3 nuts (ISO 4032) in the -y traps, pulled up against the roof
+part nuts_front bought material steel {   // M3 nuts (ISO 4032) in the -y traps, pulled up against the roof
   hexes  = hex(af: 5.5, h: 2.4) on [box.nuts[1].floor, box.nuts[2].floor] spin 30
   thread = cut hole(M3 tap) on hexes.top through
 }
 
-part nuts_back reference material steel {    // and in the +y traps (two parts: each pair slides out its own way)
+part nuts_back bought material steel {    // and in the +y traps (two parts: each pair slides out its own way)
   hexes  = hex(af: 5.5, h: 2.4) on [box.nuts[3].floor, box.nuts[4].floor] spin 30
   thread = cut hole(M3 tap) on hexes.top through
 }

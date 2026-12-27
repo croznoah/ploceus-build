@@ -365,7 +365,7 @@ fn fix(b: &Build, part: &str, i: usize, kind: &str, held_to: Option<((f64, bool)
 
 /// The part that sheds little heat for being bare metal.
 fn bare_metal<'a>(b: &Build, s: &'a ThermalSetup) -> Option<&'a str> {
-    s.parts.iter().find(|p| p.emissivity < 0.5 && b.part(&p.name).is_some_and(|p| !p.reference)).map(|p| p.name.as_str())
+    s.parts.iter().find(|p| p.emissivity < 0.5 && b.part(&p.name).is_some_and(|p| p.made_here())).map(|p| p.name.as_str())
 }
 
 // ---------------------------------------------------------------- what it assumes, how it was solved
@@ -448,7 +448,7 @@ fn assumptions(ui: &mut Ui, t: &Theme, frame: &Frame<'_>, map: &HeatMap, place: 
     }
     let of = b.part(part);
     // (Taken as a circuit board without its copper.)
-    let board = of.is_some_and(|p| p.reference && p.of.is_none());
+    let board = of.is_some_and(|p| !p.made_here() && p.of.is_none());
     let mut made = if board { vec![Cell::new("Bare board").icon(icons::LAYERS).sub("Material, assumed")] } else { of.map(|p| menu::made_of(b, p, t)).unwrap_or_default() };
     if let Some(p) = mine {
         made.push(Cell::new(figures(p.k)).unit("W/m·K").icon(icons::THERMOMETER).sub("Conducts heat"));

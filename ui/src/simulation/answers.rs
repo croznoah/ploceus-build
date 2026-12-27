@@ -1509,9 +1509,11 @@ pub struct Heft {
 
 pub fn heft(b: &Build) -> Heft {
     let of = |name: &str| b.prints.iter().find(|p| p.part == name).and_then(|p| p.estimate.as_ref());
+    // (What is bought weighs what it does, however the rest is made.)
+    let bought = b.parts.iter().filter(|p| p.bought).filter_map(crate::real::Part::grams).fold(0.0, |a, g| a + g);
     let solid = b.grams();
-    let printed = b.parts.iter().filter(|p| !p.reference && p.grams().is_some()).map(|p| Some(of(p.name)?.printed)).sum::<Option<f64>>().filter(|g| *g > 0.);
-    Heft { grams: printed.unwrap_or(solid), printed: printed.is_some(), metres: b.prints.iter().filter_map(|p| Some(p.estimate.as_ref()?.length)).sum() }
+    let printed = b.parts.iter().filter(|p| p.made_here() && p.grams().is_some()).map(|p| Some(of(p.name)?.printed)).sum::<Option<f64>>().filter(|g| *g > 0.);
+    Heft { grams: printed.map_or(solid, |g| g + bought), printed: printed.is_some(), metres: b.prints.iter().filter_map(|p| Some(p.estimate.as_ref()?.length)).sum() }
 }
 
 /// What one part weighs, as it is made.
@@ -1560,7 +1562,7 @@ pub fn measures(b: &Build) -> Measures {
     if h.printed && h.metres > 0. {
         all.push(("Filament", format!("{} m", figures(h.metres))));
     } else {
-        all.push(volume(made.iter().map(|p| p.volume).sum()));
+        all.push(volume(made.iter().filter(|p| p.made_here()).map(|p| p.volume).sum()));
     }
     vec![all, sides(&made)]
 }

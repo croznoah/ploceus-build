@@ -169,7 +169,7 @@ pub(crate) fn said(file: &File) -> Vec<Option<(String, Option<crate::material::M
     let mut out = Vec::new();
     for i in &file.items {
         let Item::Part(q) = i else { continue };
-        if q.modifiers.iter().any(|(k, _)| matches!(k.name.as_str(), "reference" | "fixed")) {
+        if q.modifiers.iter().any(|(k, _)| matches!(k.name.as_str(), "reference" | "bought" | "fixed")) {
             continue;
         }
         let of = q.modifiers.iter().find(|(k, _)| k.name == "material").and_then(|(_, v)| v.as_ref()).map(|v| (v.name.clone(), crate::material::said(q).0));
@@ -321,7 +321,7 @@ pub(crate) fn read(ev: &Ev, file: &File) -> (Printer, Vec<Diag>) {
 pub(crate) fn bed_fit(ev: &Ev, file: &File, p: &Printer) -> Vec<Diag> {
     let assumed = !p.given.contains(&"bed");
     let mut out = Vec::new();
-    for (i, pm) in ev.parts.iter().enumerate().filter(|(_, x)| !x.reference && !x.fixed && crate::material::is_printed(x)) {
+    for (i, pm) in ev.parts.iter().enumerate().filter(|(_, x)| !x.given && !x.fixed && crate::material::is_printed(x)) {
         let Some((lo, hi)) = ev.parts.bounds(i) else { continue };
         let d = hi - lo;
         let part = file.items.iter().find_map(|i| if let Item::Part(q) = i && q.name.name == pm.name { Some(q) } else { None });

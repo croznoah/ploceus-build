@@ -426,6 +426,7 @@ struct PartRow {
     name: &'static str,
     label: String,
     reference: bool,
+    bought: bool,
     lo: Vec3,
     hi: Vec3,
     dims: [f32; 3],
@@ -551,6 +552,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
                 same,
                 label: pretty(name),
                 reference: *reference,
+                bought: real.as_ref().and_then(|b| b.part(name)).is_some_and(|p| p.bought),
                 lo: *lo,
                 hi: *hi,
                 dims: d.map(|d| d.dims).unwrap_or((*hi - *lo).to_array()),
@@ -1584,7 +1586,7 @@ const EXPLODE: f32 = 0.27;
 /// How much further the first and last go when all of them are in one line.
 const LINED: f32 = 1.8;
 
-/// The exploded view, `k` of the way there (0 assembled, 1 exploded): each printed part moves out
+/// The exploded view, `k` of the way there (0 assembled, 1 exploded): each part of it moves out
 /// from the middle of the assembly, along the line from the middle to its own centre; or along X, Y
 /// or Z, one after another as they are along that. `ways` is how much of each of the four.
 /// References stay where they are.

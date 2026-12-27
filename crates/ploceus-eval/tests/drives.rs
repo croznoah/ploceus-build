@@ -232,7 +232,7 @@ fn what_is_fixed_to_a_fixed_part_turns_with_the_shaft() {
 #[test]
 fn a_gear_on_a_motors_own_shaft_does_not_run_into_the_motor() {
     let m = evaluate(
-        "part motor reference {\n  body = std.tt_motor(\"TT\")\n}\npart g material PLA {\n  t = gear(teeth: 16, module: 1.5, h: 5) at {z: 19.5}\n  hole = cut box(5.7, 3.9, h: 30) at {z: 10}\n}\nassembly {\n  g hinge +z continuous\n}\n",
+        "part motor bought {\n  body = std.tt_motor(\"TT\")\n}\npart g material PLA {\n  t = gear(teeth: 16, module: 1.5, h: 5) at {z: 19.5}\n  hole = cut box(5.7, 3.9, h: 30) at {z: 10}\n}\nassembly {\n  g hinge +z continuous\n}\n",
     );
     assert!(!has(&m, "W0570"), "{:#?}", msgs(&m));
     assert!(note(&m, "N0300").contains("hits nothing"), "{}", note(&m, "N0300"));

@@ -150,7 +150,7 @@ pub(crate) struct Holding {
 pub(crate) fn sloped_holds(ev: &Ev, model: &Model, a: usize, other: &ploceus_kernel::Body) -> Vec<Holding> {
     let pm = &ev.parts[a];
     let mut out = Vec::new();
-    if pm.reference {
+    if pm.given {
         return out;
     }
     for f in pm.features.iter().filter(|f| f.status == crate::Status::Ok) {
@@ -192,7 +192,7 @@ fn repeated(material: &Material, up: Vec3, along: Vec3) -> f64 {
 pub(crate) fn facts(ev: &mut Ev, file: &File, model: &Model) -> Vec<crate::Note> {
     let mut notes: Vec<crate::Note> = Vec::new();
     let mut warns = Vec::new();
-    for pm in ev.parts.iter().filter(|p| !p.reference) {
+    for pm in ev.parts.iter().filter(|p| !p.given) {
         for f in pm.features.iter().filter(|f| f.status == crate::Status::Ok) {
             let Some(h) = Hook::parse(&f.summary) else { continue };
             let Some(fi) = pm.feats.iter().find(|x| x.name == f.name) else { continue };

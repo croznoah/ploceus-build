@@ -91,13 +91,13 @@ pub fn digest(m: &Model, src: &str, file: &str) -> String {
         if let Some(f) = m.part_file(i) {
             tags.push(format!("from {f}"));
         }
-        if p.reference {
-            tags.push("reference".to_string());
+        if p.given {
+            tags.push(if p.bought { "bought" } else { "reference" }.to_string());
         }
         if let Some(mat) = &p.material {
             tags.push(mat.clone());
             // (How it is made, where it is not printed or the design says so.)
-            if let Some(o) = p.of.filter(|o| !p.reference && (p.made.is_some() || o.made != crate::material::Made::Printed)) {
+            if let Some(o) = p.of.filter(|o| !p.given && (p.made.is_some() || o.made != crate::material::Made::Printed)) {
                 tags.push(o.made.word().to_string());
             }
         }
@@ -389,11 +389,12 @@ pub fn json(m: &Model) -> String {
                 .collect();
             let from = m.part_file(i).map(|f| format!(",\"file\":{}", s(f))).unwrap_or_default();
             format!(
-                "{{\"name\":{}{from},\"reference\":{},\"material\":{},\"made\":{},{},\"features\":[{}]}}",
+                "{{\"name\":{}{from},\"reference\":{},\"bought\":{},\"material\":{},\"made\":{},{},\"features\":[{}]}}",
                 s(&p.name),
-                p.reference,
+                p.outside(),
+                p.bought,
                 p.material.as_deref().map_or("null".into(), s),
-                crate::material::of(p).filter(|_| !p.reference).map_or("null".into(), |o| s(o.made.word())),
+                crate::material::of(p).filter(|_| !p.given).map_or("null".into(), |o| s(o.made.word())),
                 geo,
                 feats.join(",")
             )

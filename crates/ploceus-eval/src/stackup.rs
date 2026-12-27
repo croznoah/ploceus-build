@@ -68,7 +68,7 @@ struct Term {
 /// The tolerance of a length `len` of part `pm` along `n` (± mm), and how it was made up.
 fn tolerance(pm: &PartModel, len: f64, n: Vec3, base: Option<f64>) -> (f64, String) {
     let pr = crate::printer::current();
-    if pm.reference || pm.fixed {
+    if pm.given || pm.fixed {
         let t = base.unwrap_or(0.1);
         return (t, format!("±{} bought", trim(r3(t))));
     }

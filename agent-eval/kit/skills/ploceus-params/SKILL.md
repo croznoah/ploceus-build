@@ -54,9 +54,9 @@ Measures for `check` lines (each prints its value, pass or fail):
   Both follow the part slowly, step by step: no speed, no bounce, no tumbling. It slides wherever friction cannot hold it, tips over edges and falls, and stops where it is held (a die stops on any flat stretch, so slope the path all the way to where it should end up; a die turning over a baffle's tip needs a gap wider than its diagonal, 1.4 times its size). Not modelled: strength and bending (parts are rigid), springs and snap fits, glue (screws are modelled: a screw through a part's hole into another part, or from another part into its tapped hole, holds it as a pin with a head; the detail names them), and the friction of a jammed fit beyond the simple friction cone. Model parts touching or apart, not overlapping: an overlap of more than 0.15 mm is reported instead of a value.
 
   Every build also does this by itself, with what is modelled:
-  - A `reference` part touching nothing, with something under it (a die in the top of a tower, a coin over a slot, a phone above its slot), is dropped. A `drops:` note says where it comes to rest and what it touched on the way. If it was let go inside a made part (walls all round it) and stops still inside it, walls rising past it, that is warning W0540: the die never comes out.
+  - A `bought` or `reference` part touching nothing, with something under it (a die in the top of a tower, a coin over a slot, a phone above its slot), is dropped. A `drops:` note says where it comes to rest and what it touched on the way. If it was let go inside a made part (walls all round it) and stops still inside it, walls rising past it, that is warning W0540: the die never comes out.
   - To have it *placed* where it comes to rest, write `dropped` on it: `part phone reference dropped { … }`, modelled close to where and how it will rest, touching nothing, after the parts it lands on: the drop only settles it, so start it in the pose it should end in. The build lets it fall and moves it there (a `dropped:` note says how far it fell and turned and what it rests on), and every check after it (`tip_angle(stand, with: phone)`, overlaps, gaps) sees it at rest. Read the note: it names what it rests on and how low its lowest point went; check that against where you meant it to go. Use it instead of working out a leaning phone's exact position by hand.
-  - A made part held up by another part (a hook on a board, a shelf on pins, a caddy straddling a rim, a knob on a shaft) is let go with the `reference` parts resting on it as loads, their weight from their volume and material (solid PLA if they name none, so a box standing for headphones weighs as much as solid plastic: give it `material` or a size close to the real weight). Its part line says what it `stays on` (when that is a reference part, or it carries one), or W0541 says it comes loose and how. Parts joined by screws (a screw hole whose screw bites into the other part, or into nothing modelled: a wall) and parts in an `assembly` joint are left where they are.
+  - A made part held up by another part (a hook on a board, a shelf on pins, a caddy straddling a rim, a knob on a shaft) is let go with the `bought` and `reference` parts resting on it as loads, their weight from their volume and material (solid PLA if they name none, so a box standing for headphones weighs as much as solid plastic: give it `material` or a size close to the real weight). Its part line says what it `stays on` (when that is one of these, or it carries one), or W0541 says it comes loose and how. Parts joined by screws (a screw hole whose screw bites into the other part, or into nothing modelled: a wall) and parts in an `assembly` joint are left where they are.
 
 Turn every measurable item of your requirements list into one of these, so an edit that breaks one shows as a FAIL line.
 
@@ -192,14 +192,28 @@ part pinion material POM {
 }
 ```
 
-### Reference parts: the things your design holds
+### Parts you do not make: `bought` and `reference`
 
-`part board reference { … }` models a bought object (a circuit board, a phone, an SD card, a battery, a shaft) at its real size, where it sits in the assembly. It is drawn in renders as a gray see-through ghost and checked for collisions, but it is not one of the parts you make (`--stl` skips it). Give it what your design must fit around: mounting holes, connectors, buttons. Make a connector as long as the plug or cable that goes into it, so it reaches through the wall and an opening that is missing or misplaced shows up as a collision.
+Is it still there when the finished thing is picked up and carried away?
+
+| | `bought`: yes | `reference`: no |
+|---|---|---|
+| What | wheels, axles, shocks, springs, motors, bearings, batteries, the board inside its case | the table a clamp grips, the wall a hook hangs on, the pipe a clip goes round, the phone in its stand |
+| Drawn | solid, in its own colours | a gray see-through ghost |
+| Bought, weighed, a step in the assembly | yes | never |
+| Made (`--stl`, printing checks) | no | no |
+
+```
+part motor bought "Gearmotor, 37 mm" @"https://example.com/motor" specs {voltage: 12 V} material steel { … }   // name, page and specs: what to order
+part table reference fixed { … }
+```
+
+A wheel or a suspension that is not in the catalogue is still `bought`, never `reference`. W0555 says when a `reference` reads as part of the design. Both are checked for collisions. Draw what is bought so that it is recognized (`ploceus-parts` has a wheel). Model a part at its real size, where it sits in the assembly, with what your design must fit around: mounting holes, connectors, buttons. Make a connector as long as the plug or cable that goes into it, so it reaches through the wall and an opening that is missing or misplaced shows up as a collision.
 
 ```
 let floor = 2
 let standoff = 5
-part pi reference {
+part pi bought {
   pcb   = box(85, 56, h: 1.6) at {x: 0, y: 0, z: floor + standoff}
   holes = cut hole(d: 2.7) on pcb.top at {x: -42.5 + 3.5, y: -24.5}, {x: -42.5 + 61.5, y: -24.5}, {x: -42.5 + 3.5, y: 24.5}, {x: -42.5 + 61.5, y: 24.5} through
 }

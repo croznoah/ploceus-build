@@ -108,7 +108,7 @@ fn sketch(source: &str) -> String {
 pub fn board(models: &[ploceus_eval::Model]) -> Vec<u8> {
     let cols: Vec<_> = models
         .iter()
-        .map(|m| m.parts.iter().filter(|p| !p.reference).filter_map(|p| Some(Part { name: &p.name, body: p.body.as_ref()?, reference: false, color: Part::rgb(p.color.as_deref()), bought: false })).collect())
+        .map(|m| m.parts.iter().filter(|p| !p.given).filter_map(|p| Some(Part { name: &p.name, body: p.body.as_ref()?, reference: false, color: Part::rgb(p.color.as_deref()), bought: false })).collect())
         .collect();
     crate::view::board(&cols).to_png()
 }
@@ -145,7 +145,7 @@ mod tests {
     fn catalog_builds_cleanly() {
         for &(name, _, src) in STUDIES {
             let m = ploceus_eval::evaluate(src);
-            assert!(m.diags.is_empty() && m.parts.iter().filter(|p| !p.reference).count() == 1 && m.checks.iter().all(|c| c.pass == Some(true) || c.look.is_some()), "{}", ploceus_eval::digest(&m, src, name));
+            assert!(m.diags.is_empty() && m.parts.iter().filter(|p| !p.given).count() == 1 && m.checks.iter().all(|c| c.pass == Some(true) || c.look.is_some()), "{}", ploceus_eval::digest(&m, src, name));
         }
         assert!(references("cute cat planter")[0].contains("part sprout"));
         assert!(references("cat phone stand")[0].contains("part kitten"));

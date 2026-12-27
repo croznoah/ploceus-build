@@ -116,7 +116,7 @@ impl Group {
 /// Every one a page can show with the design as it is, with no check that asks for it.
 pub fn offers(b: &Build, g: Group) -> Vec<Asked> {
     let Some(m) = b.analysis.as_deref() else { return Vec::new() };
-    let own = |name: &str| b.part(name).filter(|p| !p.reference);
+    let own = |name: &str| b.part(name).filter(|p| p.made_here());
     // Each part in the first case that holds it, and where asked loads it too.
     let held = |loaded: bool| {
         let mut out: Vec<(&'static str, &Case)> = Vec::new();
@@ -153,7 +153,7 @@ pub fn offers(b: &Build, g: Group) -> Vec<Asked> {
             for c in m.loads.iter().filter(|c| !c.supports.is_empty()) {
                 for l in &c.loads {
                     let Some(p) = own(&l.part) else { continue };
-                    if b.parts.iter().any(|q| q.name != p.name && !q.reference && near(p, q)) && !out.iter().any(|a| a.case == c.name) {
+                    if b.parts.iter().any(|q| q.name != p.name && q.made_here() && near(p, q)) && !out.iter().any(|a| a.case == c.name) {
                         out.push(ask((p.name, c), Ask::Holds { glued: Glued::None, tight: None, between: None }));
                     }
                 }

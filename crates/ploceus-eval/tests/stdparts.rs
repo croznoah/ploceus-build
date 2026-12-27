@@ -10,9 +10,9 @@ fn rendered(m: &Model, src: &str) -> String {
     m.diags.iter().map(|d| d.render(src, "t.weave")).collect()
 }
 
-/// Build `part x reference { body = std.<call> }` with no problems at all.
+/// Build `part x bought { body = std.<call> }` with no problems at all.
 fn part(call: &str) -> Model {
-    let src = format!("part x reference {{\n  body = std.{call}\n}}\n");
+    let src = format!("part x bought {{\n  body = std.{call}\n}}\n");
     let m = evaluate(&src);
     assert!(m.diags.is_empty(), "std.{call}:\n{}", rendered(&m, &src));
     m
@@ -301,7 +301,7 @@ fn fasteners() {
 #[test]
 fn placed_parts_move_with_their_features() {
     // A motor hung under a plate, spun: its holes are where the plate's holes go.
-    let src = "part motor reference {\n  m = std.nema17() at {x: 10, y: 20, z: 0} spin 90\n}\npart plate material PLA {\n  body  = box(60, 60, h: 4) at {x: 10, y: 20, z: -6}\n  pilot = cut hole(d: 22.4) on body.top at {x: 10, y: 20} through\n  holes = cut hole(M3 clearance) on body.top at motor.holes through\n}\n";
+    let src = "part motor bought {\n  m = std.nema17() at {x: 10, y: 20, z: 0} spin 90\n}\npart plate material PLA {\n  body  = box(60, 60, h: 4) at {x: 10, y: 20, z: -6}\n  pilot = cut hole(d: 22.4) on body.top at {x: 10, y: 20} through\n  holes = cut hole(M3 clearance) on body.top at motor.holes through\n}\n";
     let m = evaluate(src);
     assert!(m.diags.is_empty(), "{}", rendered(&m, src));
     let plate = &m.parts[1];
@@ -310,7 +310,7 @@ fn placed_parts_move_with_their_features() {
     close((lo.y + hi.y) / 2.0, 20.0);
     close(hi.x - lo.x - 3.4, 31.0);
     // A board stood on a wall: its top faces out of the wall.
-    let src = "part wall material PLA {\n  body = box(100, 4, h: 70)\n}\npart pi reference {\n  board = std.raspberry_pi_4b(pcb_t: 1.4) on wall.body.side(-y) at {x: 0, z: 35}\n}\n";
+    let src = "part wall material PLA {\n  body = box(100, 4, h: 70)\n}\npart pi bought {\n  board = std.raspberry_pi_4b(pcb_t: 1.4) on wall.body.side(-y) at {x: 0, z: 35}\n}\n";
     let m = evaluate(src);
     assert!(m.diags.is_empty(), "{}", rendered(&m, src));
     let (lo, hi) = m.parts[1].body.as_ref().unwrap().bounds().unwrap();
@@ -320,11 +320,11 @@ fn placed_parts_move_with_their_features() {
 
 #[test]
 fn mistakes_are_explained() {
-    let m = evaluate("part pi reference {\n  board = std.raspberry_pi_4b()\n}\n");
+    let m = evaluate("part pi bought {\n  board = std.raspberry_pi_4b()\n}\n");
     assert!(m.diags.iter().any(|d| d.code == "E0582" && d.message.contains("pcb_t")), "{:?}", m.diags);
-    let m = evaluate("part pi reference {\n  board = std.raspbery_pi_4b(pcb_t: 1.4)\n}\n");
+    let m = evaluate("part pi bought {\n  board = std.raspbery_pi_4b(pcb_t: 1.4)\n}\n");
     assert!(m.diags.iter().any(|d| d.code == "E0582" && d.fix.as_deref().is_some_and(|f| f.contains("raspberry_pi_4b"))), "{:?}", m.diags);
-    let m = evaluate("part n reference {\n  body = std.hex_nut(M7)\n}\n");
+    let m = evaluate("part n bought {\n  body = std.hex_nut(M7)\n}\n");
     assert!(m.diags.iter().any(|d| d.code == "E0582" && d.fix.as_deref().is_some_and(|f| f.contains("M2.5"))), "{:?}", m.diags);
     let m = evaluate("part a material PLA {\n  body = box(10, 10, h: 2)\n  x = add std.hex_nut(M3) on body.top\n}\n");
     assert!(m.errors() > 0);

@@ -15,7 +15,7 @@ let ends = corners(bl + 2*side - 10, iy - 10)   // lid screws
 
 printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG }
 
-part board reference {
+part board bought {
   pcb  = box(bl, bw, h: 1.6) at {x: 0, y: 0, z: wall + lift}
   chip = add box(15, 15, h: 2.4) on pcb.top at {x: -5, y: 5}
   usb  = add box(x: 9, y: 7.4, z: 3.2) on pcb.top at {x: -31, y: -bw/2 + 3.7}
@@ -24,11 +24,11 @@ part board reference {
   usb_in  = cut port(9, 3.2) on usb.side(-y)
   hdmi_in = cut port(15, 6) on hdmi.side(-y)
 }
-part sink reference material aluminium {      // a metal: heat spreads through it
+part sink bought material aluminium {      // a metal: heat spreads through it
   base = box(26, 26, h: 10) at {x: -5, y: 5, z: wall + lift + 1.6 + 2.4}
   fins = cut box(2.5, 28, h: 8) at row(5, 5) + {x: -5, y: 5, z: wall + lift + 1.6 + 2.4 + 2}
 }
-part fan reference {
+part fan bought {
   frame = box(40, 40, h: 10) at {x: 0, y: 0, z: top - 10}
   bore  = cut cylinder(d: 37, h: 12) at {x: 0, y: 0, z: top - 11}
   holes = cut hole(d: 3.4) on frame.top at corners(32, 32) through

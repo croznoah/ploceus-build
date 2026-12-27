@@ -82,7 +82,7 @@ fn a_set_screw_goes_in_until_it_presses() {
 
 #[test]
 fn a_screw_in_its_own_thread_is_no_collision() {
-    let with = |tap: &str| format!("part hub material \"Aluminium 6061-T6\" {{\n  b = box(30, 30, h: 20)\n  t = cut hole({tap} tap, depth: 14) on b.top at {{x: 0, y: 0}}\n}}\npart screw reference {{ s = std.set_screw(\"M5\", l: 10) at {{x: 0, y: 0, z: 19}} along +z }}\n");
+    let with = |tap: &str| format!("part hub material \"Aluminium 6061-T6\" {{\n  b = box(30, 30, h: 20)\n  t = cut hole({tap} tap, depth: 14) on b.top at {{x: 0, y: 0}}\n}}\npart screw bought {{ s = std.set_screw(\"M5\", l: 10) at {{x: 0, y: 0, z: 19}} along +z }}\n");
     let (m, said) = built(&with("M5").replace("along +z", "along -z"));
     assert!(!has(&m, "W0520"), "{said}");
     let (m, said) = built(&with("M4").replace("along +z", "along -z"));

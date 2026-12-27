@@ -307,8 +307,8 @@ fn write_files(model: &ploceus_eval::Model, args: &[String], o: &mut String, ew:
         for p in &model.parts {
             let Some(b) = &p.body else { continue };
             // Reference parts stand for things that already exist: not printed.
-            if p.reference {
-                let _ = writeln!(o, "skipped {} (reference part, not printed)", p.name);
+            if p.given {
+                let _ = writeln!(o, "skipped {} ({} part, not printed)", p.name, if p.bought { "bought" } else { "reference" });
                 continue;
             }
             // A lattice or gyroid core is carried in the mesh (the solid keeps the outside).
@@ -666,7 +666,7 @@ fn command(mut args: Vec<String>, o: &mut String, ew: &mut String) -> ExitCode {
                     },
                 };
                 if jargs.iter().any(|a| a == "--review") {
-                    let parts: Vec<_> = model.parts.iter().filter_map(|p| Some(view::Part { name: &p.name, body: p.body.as_ref()?, reference: p.reference, color: view::Part::rgb(p.color.as_deref()), bought: false })).collect();
+                    let parts: Vec<_> = model.parts.iter().filter_map(|p| Some(view::Part { name: &p.name, body: p.body.as_ref()?, reference: p.outside(), color: view::Part::rgb(p.color.as_deref()), bought: p.bought })).collect();
                     if parts.is_empty() {
                         return ExitCode::FAILURE;
                     }
@@ -714,8 +714,8 @@ fn command(mut args: Vec<String>, o: &mut String, ew: &mut String) -> ExitCode {
                     .parts
                     .iter()
                     .zip(&posed)
-                    .filter(|(p, _)| only.as_ref().map_or(style == view::Style::Engineering || !p.reference, |o| *o == p.name))
-                    .filter_map(|(p, moved)| moved.as_ref().or(p.body.as_ref()).map(|b| view::Part { name: p.name.as_str(), body: b, reference: p.reference, color: view::Part::rgb(p.color.as_deref()), bought: false }))
+                    .filter(|(p, _)| only.as_ref().map_or(style == view::Style::Engineering || !p.outside(), |o| *o == p.name))
+                    .filter_map(|(p, moved)| moved.as_ref().or(p.body.as_ref()).map(|b| view::Part { name: p.name.as_str(), body: b, reference: p.outside(), color: view::Part::rgb(p.color.as_deref()), bought: p.bought }))
                     .collect();
                 if parts.is_empty() {
                     let _ = writeln!(ew, "{}", only.as_ref().map_or("nothing to render".to_string(), |p| no_such_part(&model, p)));
@@ -1003,7 +1003,7 @@ SYNTAX
     const STD: &str = "\
 STANDARD LIBRARY (std.*)
   Invoke inside a part block:
-    part motor reference { m = std.nema17() at {x: 0, y: 0, z: 0} along -z }
+    part motor bought { m = std.nema17() at {x: 0, y: 0, z: 0} along -z }
 
   Bought parts, 7,000 sizes from their makers' sheets: screws, inserts, pins, bearings, magnets,
   rails, profiles, springs, motors, servos, fans, batteries, switches, displays, boards, connectors.
@@ -1013,7 +1013,7 @@ STANDARD LIBRARY (std.*)
   The same words in a design:
     seat = cut hole(608 bearing) on plate.top     // the size and depth it needs; also hex(M5 nut), cutout(IEC inlet)
     hardware 608 bearing x1 at body.seat          // to buy, checked against its hole
-    part motor reference { m = std.dc_motor(\"RS-540RH/SH\") }     // the thing itself: std.<entry>(\"size\")
+    part motor bought { m = std.dc_motor(\"RS-540RH/SH\") }     // the thing itself: std.<entry>(\"size\")
   Boards and devices:
     std.raspberry_pi_4b(pcb_t) / std.raspberry_pi_5(pcb_t) / std.raspberry_pi_zero_2_w(pcb_t)
     std.raspberry_pi_pico() / std.arduino_uno_r3(pcb_t) / std.arduino_nano() / std.pcb(w, d, t: 1.6)
@@ -1167,9 +1167,9 @@ EVERYDAY FEATURES
         "printing" | "print" | "fits" => ploceus_eval::printing::DOC,
         _ => concat!(
             "PLOCEUS QUICK REFERENCE (`ploceus docs syntax|std|assembly|checks|sims|materials|tolerances|printing|params|freeform|features|mechanisms|edit|cli|codes|colours`; `ploceus docs topics` lists them)\n\n",
-            "SYNTAX\n  design name \"desc\"\n  param p = 2.4 in 1.6..5 @user\n  let x = 2 * p\n  part p [reference] [fixed] [material PETG] [color \"galaxy black\"|\"#e8823a\"] [print: flipped] [dropped] { feat = [add|cut] shape(...) [on face] [at pt|row|grid|circle|corners|around] [through [wall|<len>]] }\n  shapes: box, rounded_box, plate, rounded_plate, cylinder, tube, sphere, cone, hex, slot, pocket, hole, port, gear, polygon(..., spline(...)), revolve, loft, sweep(prof, along: path(..., r:)), fillet, chamfer, shell\n  note: `on <face> at {x, y}` uses world coordinates on that face plane.\n\n",
+            "SYNTAX\n  design name \"desc\"\n  param p = 2.4 in 1.6..5 @user\n  let x = 2 * p\n  part p [bought|reference] [fixed] [material PETG] [color \"galaxy black\"|\"#e8823a\"] [print: flipped] [dropped] { feat = [add|cut] shape(...) [on face] [at pt|row|grid|circle|corners|around] [through [wall|<len>]] }\n  shapes: box, rounded_box, plate, rounded_plate, cylinder, tube, sphere, cone, hex, slot, pocket, hole, port, gear, polygon(..., spline(...)), revolve, loft, sweep(prof, along: path(..., r:)), fillet, chamfer, shell\n  note: `on <face> at {x, y}` uses world coordinates on that face plane.\n\n",
             "STD LIBRARY\n  `ploceus hardware [words]` searches 7,000 sizes of bought parts and prints how to write each: cut hole(608 bearing), hex(M5 nut), cutout(IEC inlet); hardware 608 bearing x1 at body.seat; m = std.nema17(length: 40), std.raspberry_pi_4b(pcb_t: 1.4), std.phone(w: 75, h: 160, t: 9)\n\n",
-            "ASSEMBLY & HARDWARE\n  assembly {\n    lid slide +z range [0, 40]\n    pinion hinge +z at {x: 0, y: 0, z: 11} continuous   // round and round; stops: range [0, 90]\n    cradle hinge +x at {x: 0, y: 0, z: 36} range [-45, 45] on pinion\n    wheel gear pinion   // driven (also belt, cam, follows pinion ratio -0.5)\n    rod hinge +z at {x: 52, y: 0} on wheel\n    slider slide +x range [-12, 12]\n    rod hinge +z at {x: 90, y: 0} on slider   // a second line closes a linkage; the wheel drives it\n    fan with lid\n  }\n  hardware M3x12 countersunk x4 at lid.screws   // or list: at [a.h1, b.h2]; into a nut trap: nut: base.trap\n\n",
+            "BOUGHT OR REFERENCE\n  still there when the finished thing is carried away (a wheel, a motor, a shock): part motor bought \"Gearmotor, 37 mm\" @\"page\" specs {voltage: 12 V} { … }: solid, weighed, bought, a step in the assembly\n  not (the table it clamps to, the phone it holds): part table reference { … }: a ghost, none of these\n\nASSEMBLY & HARDWARE\n  assembly {\n    lid slide +z range [0, 40]\n    pinion hinge +z at {x: 0, y: 0, z: 11} continuous   // round and round; stops: range [0, 90]\n    cradle hinge +x at {x: 0, y: 0, z: 36} range [-45, 45] on pinion\n    wheel gear pinion   // driven (also belt, cam, follows pinion ratio -0.5)\n    rod hinge +z at {x: 52, y: 0} on wheel\n    slider slide +x range [-12, 12]\n    rod hinge +z at {x: 90, y: 0} on slider   // a second line closes a linkage; the wheel drives it\n    fan with lid\n  }\n  hardware M3x12 countersunk x4 at lid.screws   // or list: at [a.h1, b.h2]; into a nut trap: nut: base.trap\n\n",
             "CHECKS\n  single_solid, min_wall, fits_bed, gap(a[.feat], b[.feat]), width/depth/height/top/bottom/volume, tip_angle, visible, plugs_in, moves, lands\n\n",
             "CLI\n  build [--look] [--stl] [--step] [--3mf] [--json] | check | render [--style engineering|studio|silhouette] [--view iso|iso-back|front|back|left|right|top|bottom] [--azimuth deg] [--elevation deg] [--section x=0] [--apart] [--pose p=val] | drawing [--sheet A4|A3] [--png] | sweep | optimize | probe | docs\n"
         ),

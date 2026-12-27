@@ -156,11 +156,11 @@ pub fn run(model: &Model, args: &[String], o: &mut String, ew: &mut String) -> R
         let Some(b) = &p.body else { continue };
         let colour = match &p.color {
             Some(c) => hex(c).unwrap_or(DEFAULT),
-            None if p.reference => GRAY,
+            None if p.given => GRAY,
             None => DEFAULT,
         };
-        if p.reference && !with_ref {
-            let _ = writeln!(o, "skipped {} (reference part; --with-reference includes it)", p.name);
+        if p.given && !with_ref {
+            let _ = writeln!(o, "skipped {} ({} part; --with-reference includes it)", p.name, if p.bought { "bought" } else { "reference" });
             continue;
         }
         parts.push((i, p.name.as_str(), b, colour));
@@ -201,7 +201,7 @@ pub fn run(model: &Model, args: &[String], o: &mut String, ew: &mut String) -> R
         for (&(i, name, body, colour), mesh) in parts.iter().zip(meshes) {
             let solids = model.parts[i].topology().map_or(1, |t| t.solids);
             // Reference parts are not printed: only checked as meshes.
-            let single = if model.parts[i].reference { Ok(None) } else { crate::gate::single_ok(name, solids, allow) };
+            let single = if model.parts[i].given { Ok(None) } else { crate::gate::single_ok(name, solids, allow) };
             match single.and_then(|w| crate::gate::mesh_ok(name, body, &mesh, allow).map(|v| w.or(v))) {
                 Ok(w) => {
                     if let Some(w) = w {
@@ -220,7 +220,7 @@ pub fn run(model: &Model, args: &[String], o: &mut String, ew: &mut String) -> R
             return Ok(true);
         }
         // Reference parts stay where they are modelled; so does everything with --as-modelled.
-        let laid: Vec<OnPlate> = if as_modelled || ok.iter().any(|(i, _, _)| model.parts[*i].reference) {
+        let laid: Vec<OnPlate> = if as_modelled || ok.iter().any(|(i, _, _)| model.parts[*i].given) {
             if !as_modelled {
                 let _ = writeln!(o, "reference parts included: parts written where they are modelled, not laid out on the bed");
             }

@@ -798,7 +798,7 @@ pub(crate) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
             b.parts
                 .iter()
                 .filter(move |p| {
-                    !p.reference
+                    p.made_here()
                         && c.supports.iter().any(|s| s.part == p.name)
                         && (c.loads.iter().any(|l| l.part == p.name) || c.gravity.as_ref().is_some_and(|g| g.parts.iter().any(|x| x.0 == p.name)))
                 })

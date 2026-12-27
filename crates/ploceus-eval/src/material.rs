@@ -81,7 +81,7 @@ pub fn of(pm: &PartModel) -> Option<Of> {
     }
     match crate::printer::material() {
         Some(name) => settle(&name, pm.made, true),
-        None if pm.reference || pm.fixed => settle("PLA", pm.made, true).map(|o| Of { assumed: true, ..o }),
+        None if pm.given || pm.fixed => settle("PLA", pm.made, true).map(|o| Of { assumed: true, ..o }),
         None => None,
     }
 }
@@ -95,7 +95,7 @@ pub(crate) fn untold(pm: &PartModel) -> String {
 }
 
 /// E0622: every made part is of a material, its own or the printer's, and one Ploceus knows.
-/// W0622: something only there for reference names one Ploceus does not know.
+/// W0622: something bought or only there for reference names one Ploceus does not know.
 pub(crate) fn demand(ev: &mut Ev, file: &File) {
     let mut none: Vec<&Ident> = Vec::new();
     let mut diags = Vec::new();
@@ -104,14 +104,14 @@ pub(crate) fn demand(ev: &mut Ev, file: &File) {
         if let Some(m) = q.modifiers.iter().find(|(k, _)| k.name == "material").and_then(|(_, v)| v.as_ref()) {
             if lookup(&m.name).is_none() {
                 // (A mug that is only there for reference may be of anything.)
-                let only_there = q.modifiers.iter().any(|(k, _)| matches!(k.name.as_str(), "reference" | "fixed"));
+                let only_there = q.modifiers.iter().any(|(k, _)| matches!(k.name.as_str(), "reference" | "bought" | "fixed"));
                 let mut d = unknown(&m.name, m.span, if only_there { "W0622" } else { "E0622" });
                 if only_there {
                     d.severity = ploceus_lang::Severity::Warning;
                 }
                 diags.push(d);
             }
-        } else if ev.parts.iter().any(|p| p.name == q.name.name && !p.reference && !p.fixed && p.material.is_none()) {
+        } else if ev.parts.iter().any(|p| p.name == q.name.name && !p.given && !p.fixed && p.material.is_none()) {
             none.push(&q.name);
         }
     }
@@ -173,7 +173,7 @@ pub fn weight_of(part: &PartModel) -> Option<Weight> {
     {
         return Some(Weight { grams: grams * (1.0 - c.void_volume / v.max(1e-9)).clamp(0.0, 1.0), at, material });
     }
-    if part.reference || part.weighs.is_some() || !is_printed(part) {
+    if part.given || part.weighs.is_some() || !is_printed(part) {
         return Some(solid);
     }
     Some(crate::printing::shell_of(part).map_or(solid, |s| Weight { grams: grams * s.share, at: s.at, material }))

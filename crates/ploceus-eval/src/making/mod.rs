@@ -55,7 +55,7 @@ pub struct Making {
 /// Look `pm` over; `None` for a printed part, one bought in, or one that did not build.
 pub fn of(pm: &PartModel) -> Option<Making> {
     let o = crate::material::of(pm)?;
-    if pm.reference || pm.fixed || o.made == Made::Printed {
+    if pm.given || pm.fixed || o.made == Made::Printed {
         return None;
     }
     let b = pm.body.as_ref()?;
@@ -269,7 +269,7 @@ pub(crate) fn check(ev: &Ev, parts: &[&PartModel]) -> (bool, String) {
             Some(m) if m.found.is_empty() => good.push(format!("`{}` can be {}: {}", pm.name, how(m.made), m.takes)),
             Some(m) => bad.push(format!("`{}`, {}: {}", pm.name, how(m.made), m.found.iter().map(|f| f.says.as_str()).collect::<Vec<_>>().join("; "))),
             None if pm.body.is_none() => bad.push(format!("`{}` did not build", pm.name)),
-            None => bad.push(format!("`{}` is not looked over: it is {}, so taken as there already (take that word off the part to have it judged)", pm.name, if pm.fixed { "`fixed`" } else { "a `reference`" })),
+            None => bad.push(format!("`{}` is not looked over: it is {}, so taken as there already (take that word off the part to have it judged)", pm.name, if pm.fixed { "`fixed`" } else if pm.bought { "`bought`" } else { "a `reference`" })),
         }
     }
     if bad.is_empty() { (true, good.join(", ")) } else { (false, bad.join("; ")) }

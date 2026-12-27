@@ -5,13 +5,14 @@ description: The catalogue of bought parts in Ploceus, 7,000 sizes from their ma
 
 # Bought parts
 
-A standard part is a whole `reference` part made by one line: `<name> = std.<part>(…)`. Its
+A standard part is a whole `bought` part made by one line: `<name> = std.<part>(…)` (a phone the
+design holds is a `reference`). Its
 holes and connectors are named features, used like your own (`at pi.holes`,
 `on case.body.side(-y) at pi.usb_c`). Every size comes from the maker's drawing or the standard,
 cited in the library's source next to the part.
 
 ```
-part pi reference {
+part pi bought {
   board = std.raspberry_pi_4b(pcb_t: 1.4) at {x: 0, y: 0, z: 6}
 }
 ```
@@ -42,13 +43,13 @@ part plate material al6061 {
   trap = cut hex(M5 nut) on body.top at {x: 30, y: 0}
   inlet = cut cutout(IEC inlet) on body.top at {x: 30, y: -25} through   // the panel opening it needs
 }
-part motor reference { m = std.stepper_motor("ST4118L1804") at {x: 0, y: 0, z: 36} }
+part motor bought { m = std.stepper_motor("ST4118L1804") at {x: 0, y: 0, z: 36} }
 hardware 608 bearing x1 at plate.seat                              // to buy, and checked against its hole
 hardware 6x3 magnet x1 at plate.mag
 hardware M5 nut x1 at plate.trap
 ```
 
-`std.<entry>("size", setting: …)` is the part itself, for a `reference` part; `ploceus hardware <words>` prints the call. Its features are the entry's own (`ploceus hardware --weave <words>` shows it alone). Parts are at their sheet's nominal or largest size, without threads. W0588 and W0589 are a hole that is wrong for its part, W0587 words the catalogue does not have: quote a thing of your own (`hardware "felt pad" x4`).
+`std.<entry>("size", setting: …)` is the part itself, for a `bought` part; `ploceus hardware <words>` prints the call. Its features are the entry's own (`ploceus hardware --weave <words>` shows it alone). Parts are at their sheet's nominal or largest size, without threads. W0588 and W0589 are a hole that is wrong for its part, W0587 words the catalogue does not have: quote a thing of your own (`hardware "felt pad" x4`).
 
 ## Boards
 
@@ -112,7 +113,7 @@ Your own device's sizes (measure it); the library adds its USB-C socket as a `po
 ## Using a part's holes and connectors
 
 ```
-part pi reference {
+part pi bought {
   board = std.raspberry_pi_4b(pcb_t: 1.4) at {x: 0, y: 0, z: 6}
 }
 part case material PETG {
@@ -127,19 +128,44 @@ part case material PETG {
 
 ## Bought parts the catalogue does not have
 
-Model it as `reference` parts, as many as it has pieces that move or matter, and list it with its name and size in quotes, the parts that are it, and the page its sizes are from:
+Model it as a `bought` part: its product name, its page, its specs, and a shape that is recognized as that product. It is what the user orders and sees, so a disc is not a wheel:
+
+```
+param d = 80 @"https://example.com/wheel" "Wheel diameter"
+param w = 24 @"https://example.com/wheel" "Wheel width"
+part tire bought "Rubber wheel, 80 mm" @"https://example.com/wheel" specs {"load rating": 40 kg, hardness: "60 Shore A"} material rubber color "#222222" {
+  ring    = tube(d: d, id: 0.68*d, h: w) at {x: 0, y: w/2, z: d/2} along -y
+  tread   = cut tube(d: d + 2, id: d - 4, h: 2) at {x: 0, y: 1, z: d/2} along -y
+  edges   = fillet ring.edges 2
+}
+part hub bought "Rubber wheel, 80 mm" material abs color "#c8ccd2" {      // the same product, in its other colour
+  disc    = cylinder(d: 0.68*d, h: w - 4) at {x: 0, y: w/2 - 2, z: d/2} along -y
+  dish    = cut tube(d: 0.6*d, id: 0.28*d, h: 6) on disc.top
+  windows = cut hole(d: 0.13*d) on disc.top at circle(5, d: 0.44*d) through
+  bore    = cut hole(d: 8) on disc.top through
+}
+```
+
+- Two `bought` parts that touch and carry one name are one thing to buy; its page and specs go on either.
+- The page (`@"https://…"`) is one you opened or were given, never one from memory: without it leave `@` out, and say in your reply that the part still needs one.
+- `specs {name: value, "longer name": value}`: a number and its unit as they are, anything else in quotes (`supply: "12 to 24 V"`, `travel: "{travel} mm"`). What decides whether it is the right one to order (voltage, current, torque, load, travel, thread, hardness), from its page, not guessed, and not the sizes already drawn. Nothing is worked out from them: its weight is `weighs 300 g`, a load is a `load` line. They go on a `hardware` line too: `hardware "Gas spring, 300 N" x2 specs {force: 300 N} @"https://…"`.
+- Enough shape is a handful of features: the outline, the parts that look different, the rounded edges, the holes and shafts it is mounted by. No lettering, no threads.
+
+Every `bought` part is on the list to buy by itself, with its picture, link and specs; copies that are alike are one line with their count. Without a name the part's own name is used (`wheel`). Which parts are `bought` and which `reference` is in `ploceus-params`.
+
+One thing that is drawn as several parts, because its pieces move or are of different materials, is listed once:
 
 ```
 part mount material al6061 made: machined {
   base = box(60, 40, h: 10)
 }
-part shock_body reference material al6061 { body = cylinder(d: 40, h: 90) on mount.base.top }
-part shaft reference material steel { rod = cylinder(d: 10, h: 100) at {z: 60} }
+part shock_body bought material al6061 { body = cylinder(d: 40, h: 90) on mount.base.top }
+part shaft bought material steel { rod = cylinder(d: 10, h: 100) at {z: 60} }
 assembly { shaft slide +z range [0, 20] }
 hardware "Air shock, 190x45 mm" x1 as [shock_body, shaft] @"https://example.com/shock"
 ```
 
-It is then one item to buy, with its picture and link, and no longer "not made here". `as` takes one part or several; they count as held together, and how they run inside each other is not checked. The count is how many to buy (`x4 as tyre` with one of them drawn). `at mount.holes` can be on the line too. List only what the user has to buy for this design, not the phone or bike it is for.
+`as` takes one `bought` part or several; they count as held together, and how they run inside each other is not checked. The count is how many to buy (`x4 as tyre` with one of them drawn). `at mount.holes` can be on the line too. The phone or bike the design is for is not bought for it: that is a `reference`.
 
 A thing that comes in several sizes, or whose hole you want by name, goes in the design as a `catalog`: a component with a table of sizes. Copy the numbers from its datasheet and name the sheet; write `none` for one it does not give.
 
@@ -159,6 +185,6 @@ part panel material al6061 {
   body = box(60, 40, h: 8)
   seat = cut hole(large volume knob) on body.top
 }
-part k reference { cap = knob(large) at {x: 0, y: 0, z: 8} }
+part k bought { cap = knob(large) at {x: 0, y: 0, z: 8} }
 hardware large volume knob x1 at panel.seat
 ```

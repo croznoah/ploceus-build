@@ -215,7 +215,7 @@ fn a_buried_head_is_told() {
 fn pins_and_fittings_are_no_faults() {
     let m = built("part socket material pla {\n  t = tube(od: 36, id: 28, h: 60)\n  pin = cut hole(d: 5.1) at {x: 0, y: -30, z: 30} along +y through\n}\npart spigot material pla {\n  s = cylinder(d: 27.7, h: 60)\n  pin = cut hole(d: 5.1) at {x: 0, y: -30, z: 30} along +y through\n}\nhardware 5x36 dowel pin x1 at spigot.pin\n");
     assert!(at(&m, "W0731").is_empty(), "{:#?}", m.diags);
-    let m = built("part b material al6082 {\n  b = box(30, 30, h: 30)\n  f = cut hole(PC6-01 push fitting) at {x: 0, y: -15, z: 15} along +y\n  g = cut hole(G1/4x13 bsp thread) on b.top\n}\npart fit reference { seat = std.push_fitting(\"PC6-01\") at {x: 0, y: -15, z: 15} along -y }\npart plug reference { b = std.pipe_thread_g(\"G1/4\", l: 13) at {x: 0, y: 0, z: 17} }\n");
+    let m = built("part b material al6082 {\n  b = box(30, 30, h: 30)\n  f = cut hole(PC6-01 push fitting) at {x: 0, y: -15, z: 15} along +y\n  g = cut hole(G1/4x13 bsp thread) on b.top\n}\npart fit bought { seat = std.push_fitting(\"PC6-01\") at {x: 0, y: -15, z: 15} along -y }\npart plug bought { b = std.pipe_thread_g(\"G1/4\", l: 13) at {x: 0, y: 0, z: 17} }\n");
     assert!(at(&m, "W0520").is_empty() && at(&m, "W0585").is_empty(), "{:#?}", m.diags);
 }
 

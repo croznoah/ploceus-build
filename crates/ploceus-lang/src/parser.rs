@@ -498,9 +498,9 @@ impl Parser {
                 self.closed = Some(p.name.name.clone());
                 Item::Part(p)
             }
-            // `reference phone { … }` is `part phone reference { … }`.
-            "reference" if matches!(self.peek2(), Tok::Ident(_)) => {
-                let kw = Ident { name: "reference".into(), span: self.span() };
+            // `reference phone { … }` is `part phone reference { … }`, and so with `bought`.
+            w @ ("reference" | "bought") if matches!(self.peek2(), Tok::Ident(_)) => {
+                let kw = Ident { name: w.into(), span: self.span() };
                 let mut p = self.part()?;
                 p.modifiers.insert(0, (kw, None));
                 Item::Part(p)
@@ -567,7 +567,7 @@ impl Parser {
                 } else if let Some(s) = suggest(other, ITEM_WORDS.iter().copied()) {
                     d = d.fix(format!("did you mean `{s}`?"));
                 } else {
-                    d = d.fix(format!("items start with one of: {} (a bought object: `part phone reference {{ … }}`)", ITEM_WORDS.iter().filter(|w| !UNBUILT.contains(w)).copied().collect::<Vec<_>>().join(", ")));
+                    d = d.fix(format!("items start with one of: {} (a part you buy: `part wheel bought {{ … }}`; what the design is for or goes on: `part phone reference {{ … }}`)", ITEM_WORDS.iter().filter(|w| !UNBUILT.contains(w)).copied().collect::<Vec<_>>().join(", ")));
                 }
                 return Err(d);
             }
@@ -650,10 +650,12 @@ impl Parser {
         let start = self.bump().span;
         let name = self.ident("a part name")?;
         let mut modifiers = Vec::new();
-        if let Err(d) = self.modifiers(&name, &mut modifiers) {
+        let (mut specs, depth) = (Vec::new(), self.depth);
+        if let Err(d) = self.modifiers(&name, &mut modifiers, &mut specs) {
             // A slip in the part's first line: its features are still read, so that one problem
             // is not followed by one for every line of the part.
-            let open = (self.pos..self.t.len()).take_while(|&k| !matches!(self.t[k].tok, Tok::Newline { .. } | Tok::Eof)).find(|&k| self.t[k].tok == Tok::Sym("{"));
+            self.depth = depth;
+            let open = self.features_open();
             let Some(k) = open else { return Err(d) };
             self.diags.push(d);
             self.pos = k;
@@ -661,16 +663,17 @@ impl Parser {
         self.part_name = name.name.clone();
         let features = self.feature_block();
         self.part_name.clear();
-        Ok(Part { name, modifiers, features: features?, span: start.to(self.prev_span()) })
+        Ok(Part { name, modifiers, specs, features: features?, span: start.to(self.prev_span()) })
     }
 
     /// What stands between a part's name and its `{`.
-    fn modifiers(&mut self, name: &Ident, modifiers: &mut Vec<(Ident, Option<Ident>)>) -> PResult<()> {
+    fn modifiers(&mut self, name: &Ident, modifiers: &mut Vec<(Ident, Option<Ident>)>, specs: &mut Vec<Spec>) -> PResult<()> {
+        let mut told = None;
         while !self.is_sym("{") {
             if self.is_sym("=") {
                 let eq = self.bump().span;
                 return Err(Diag::error("E0101", "a part's features go inside `{ … }`, not after `=`", eq)
-                    .fix(format!("write `part {} reference {{ body = std.nema17() at … }}`", name.name)));
+                    .fix(format!("write `part {} bought {{ body = std.nema17() at … }}`", name.name)));
             }
             if self.is_sym("[") {
                 let at = self.bump().span;
@@ -685,14 +688,37 @@ impl Parser {
                 return Err(self.unexpected("`{` to start the part's features").fix(format!("a material is one word, with no `-` in it: `material {whole}` (`ploceus docs materials` lists them)")));
             }
             let key = self.ident("`{` to start the part's features")?;
+            // `specs {voltage: "12 V"}`: what else is known of what is bought.
+            if key.name == "specs" {
+                specs.extend(self.specs()?);
+                told = Some(key.span);
+                continue;
+            }
             // `part lid flipped`: printed upside down.
             if key.name == "flipped" {
                 modifiers.push((Ident { name: "print".into(), span: key.span }, Some(Ident { name: "+z".into(), span: key.span })));
                 continue;
             }
-            if !matches!(key.name.as_str(), "reference" | "fixed" | "material" | "made" | "grain" | "print" | "dropped" | "soft" | "color" | "colour" | "endless" | "weighs") {
+            if !matches!(key.name.as_str(), "reference" | "bought" | "fixed" | "material" | "made" | "grain" | "print" | "dropped" | "soft" | "color" | "colour" | "endless" | "weighs") {
                 return Err(Diag::error("E0108", format!("`{}` is not something a part can be", key.name), key.span)
-                    .fix("after the part's name come only `reference` (a bought object), `fixed` (immovable world geometry like a desk or wall), `material al6061`, `made: machined` (or sheet, cut, moulded, cast, printed), `grain: x` (wood), `print: -y` (the side on the bed, when not its bottom) and `dropped` (moved to where it comes to rest), `soft` (it gives way where others press into it: a rubber tube, a gasket, a spring arm) and `color \"#e8823a\"` (how it is drawn) and `endless: y` (a reference that goes on past the model along y, like a cable bundle or a rail): `part phone reference dropped {`, `part box material PETG color \"#e8823a\" {`"));
+                    .fix("after the part's name come only `bought` (part of the design, but bought: a wheel, a motor, a shock), `specs {voltage: \"12 V\"}` (what else is known of one that is bought), `reference` (not part of the design: the table it clamps to, the phone it holds), `fixed` (immovable world geometry like a desk or wall), `material al6061`, `made: machined` (or sheet, cut, moulded, cast, printed), `grain: x` (wood), `print: -y` (the side on the bed, when not its bottom) and `dropped` (moved to where it comes to rest), `soft` (it gives way where others press into it: a rubber tube, a gasket, a spring arm) and `color \"#e8823a\"` (how it is drawn) and `endless: y` (a reference that goes on past the model along y, like a cable bundle or a rail): `part phone reference dropped {`, `part box material PETG color \"#e8823a\" {`"));
+            }
+            // Part of the design or not: it is one of the two.
+            if let Some((was, _)) = modifiers.iter().find(|(k, _)| matches!((k.name.as_str(), key.name.as_str()), ("bought", "reference") | ("reference", "bought"))) {
+                return Err(Diag::error("E0108", format!("`{}` is `{}` and `{}`: it is one or the other", name.name, was.name, key.name), key.span)
+                    .fix("`bought` if it is still there when the finished thing is picked up and carried away (a wheel, a motor, a shock); `reference` if it is not (a table, a wall, the phone in its stand)"));
+            }
+            // `bought "Air shock, 190x45 mm" @"https://…"`: what to buy, and its page.
+            if key.name == "bought" {
+                let at = self.span();
+                let name = self.opt_str().map(|s| Ident { name: s, span: at.to(self.prev_span()) });
+                let named = name.is_some();
+                modifiers.push((key, name));
+                let at = self.span();
+                if named && let Some(page) = self.opt_source()? {
+                    modifiers.push((Ident { name: "page".into(), span: at }, Some(Ident { name: page, span: at.to(self.prev_span()) })));
+                }
+                continue;
             }
             let value = if matches!(key.name.as_str(), "color" | "colour") {
                 // `color "#e8823a"`: how the part is drawn (and exported). Parts without one
@@ -714,7 +740,7 @@ impl Parser {
                 modifiers.push((key, Some(Ident { name: hex, span: at })));
                 continue;
             } else if key.name == "weighs" {
-                // `part tv reference weighs 9 kg`: what the real one weighs. (Kept in grams.)
+                // `part pump bought weighs 9 kg`: what the real one weighs. (Kept in grams.)
                 self.eat_sym(":");
                 let at = self.span();
                 // `weighs pack`, `weighs (n * 45) g`: a value of the design, worked out with them.
@@ -736,7 +762,7 @@ impl Parser {
                     _ => None,
                 };
                 let Some(grams) = grams else {
-                    return Err(Diag::error("E0108", "`weighs` takes a weight with its unit", at).fix(format!("`part {} reference weighs 9 kg {{` (g, kg, lb or oz)", name.name)));
+                    return Err(Diag::error("E0108", "`weighs` takes a weight with its unit", at).fix(format!("`part {} bought weighs 9 kg {{` (g, kg, lb or oz)", name.name)));
                 };
                 self.bump();
                 modifiers.push((key, Some(Ident { name: format!("{grams}"), span: at })));
@@ -797,7 +823,81 @@ impl Parser {
             };
             modifiers.push((key, value));
         }
+        if let Some(at) = told.filter(|_| !modifiers.iter().any(|(k, _)| k.name == "bought")) {
+            return Err(Diag::error("E0108", format!("`specs` are of something bought, and `{}` is not", name.name), at)
+                .fix(format!("`part {} bought \"its product name\" specs {{…}} {{` if it is bought; leave `specs` out if it is not", name.name)));
+        }
         Ok(())
+    }
+
+    /// The `{` that opens the features of a part whose first line went wrong: not the one of its
+    /// `specs`, in which it may have.
+    fn features_open(&self) -> Option<usize> {
+        let word = |k: usize| matches!(&self.t[k].tok, Tok::Ident(w) if w == "specs");
+        let of_specs = |k: usize| k > 0 && (word(k - 1) || k > 1 && self.t[k - 1].tok == Tok::Sym(":") && word(k - 2));
+        let start = (0..self.pos).rev().find(|&k| matches!(&self.t[k].tok, Tok::Ident(w) if w == "part"))?;
+        let mut deep = 0;
+        for k in start..self.t.len() {
+            match &self.t[k].tok {
+                Tok::Sym("{") if deep == 0 && !of_specs(k) => return (k >= self.pos).then_some(k),
+                Tok::Sym("{") => deep += 1,
+                Tok::Sym("}") if deep == 0 => return None,
+                Tok::Sym("}") => deep -= 1,
+                Tok::Newline { .. } if deep == 0 => return None,
+                Tok::Eof => return None,
+                _ => {}
+            }
+        }
+        None
+    }
+
+    /// `{voltage: "12 V", "holding torque": "0.4 N m", load: 40 kg}`, after `specs`.
+    fn specs(&mut self) -> PResult<Vec<Spec>> {
+        self.eat_sym(":");
+        if !self.is_sym("{") {
+            return Err(self.unexpected("`{` after `specs`").fix("`specs {voltage: \"12 V\", \"holding torque\": \"0.4 N m\"}`"));
+        }
+        self.bump();
+        self.depth += 1;
+        let mut out: Vec<Spec> = Vec::new();
+        while !self.is_sym("}") {
+            let at = self.span();
+            let name = match self.opt_str() {
+                Some(s) => s.trim().to_string(),
+                None => self.ident("what is known, like `voltage` or `\"holding torque\"`")?.name.replace('_', " "),
+            };
+            if self.is_sym("=") {
+                return Err(self.unexpected("`:` after what is known").fix("`specs` has braces of its own, before the part's: `part motor bought specs {voltage: 12 V} { can = … }`"));
+            }
+            self.expect_sym(":", "after what is known")?;
+            let mut value = match self.peek().clone() {
+                Tok::Str(s) => s.trim().to_string(),
+                Tok::Num(x, None) => format!("{x}"),
+                Tok::Num(x, Some(u)) => format!("{x} {u}"),
+                _ => return Err(self.unexpected("its value").fix(format!("a number with its unit, or words in quotes: `specs {{{name}: \"12 V\"}}`"))),
+            };
+            let words = !matches!(self.peek(), Tok::Str(_));
+            self.bump();
+            // (`12 V`, `0.4 N m`, `60 Shore A`: a unit can be one that nothing is worked out in.)
+            while words && let Tok::Ident(u) = self.peek().clone() {
+                value += &format!(" {u}");
+                self.bump();
+            }
+            if !self.is_sym(",") && !self.is_sym("}") {
+                return Err(self.unexpected("`,` or `}` after the value").fix("a value that is more than a number and its unit goes in quotes: `specs {supply: \"12 to 24 V\"}`"));
+            }
+            if name.is_empty() || value.is_empty() || out.iter().any(|s| s.name.eq_ignore_ascii_case(&name)) {
+                let what = if name.is_empty() || value.is_empty() { "a spec has a name and a value".to_string() } else { format!("`{name}` is in these specs twice") };
+                return Err(Diag::error("E0108", what, at.to(self.prev_span())).fix("give each once, with what it is: `specs {voltage: \"12 V\"}`; leave out what is not known"));
+            }
+            out.push(Spec { name, value, span: at.to(self.prev_span()) });
+            if !self.eat_sym(",") {
+                break;
+            }
+        }
+        self.depth -= 1;
+        self.expect_sym("}", "to close the specs")?;
+        Ok(out)
     }
 
     /// `sketch name { [name =] expr … }`: one definition or constraint per line.
@@ -1221,6 +1321,10 @@ impl Parser {
     fn clauses(&mut self) -> PResult<Vec<Clause>> {
         let mut out = Vec::new();
         while let Tok::Ident(w) = self.peek().clone() {
+            // (Of a `hardware` line, after its clauses.)
+            if self.in_hardware && w == "specs" {
+                break;
+            }
             if !self.is_clause_word(&w) {
                 let span = self.span();
                 let mut d = Diag::error("E0106", format!("`{w}` is not a clause"), span);
@@ -1397,9 +1501,9 @@ impl Parser {
         } else {
             None
         };
-        // `material al6061`, `reference`: for each part that does not say what it is itself.
+        // `material al6061`, `bought`, `reference`: for each part that does not say what it is itself.
         let mut modifiers = Vec::new();
-        while self.is_word("material") || self.is_word("reference") {
+        while self.is_word("material") || self.is_word("reference") || self.is_word("bought") {
             let key = self.ident("material")?;
             let value = if key.name == "material" {
                 self.eat_sym(":");
@@ -1850,8 +1954,12 @@ impl Parser {
         let mut clauses = clauses?;
         clauses.extend(sum);
         // (The note and the source are last, but what comes after them can only be one thing.)
-        let (mut note, mut source) = (None, None);
+        let (mut note, mut source, mut specs) = (None, None, Vec::new());
         while !self.at_line_end() {
+            if self.eat_word("specs") {
+                specs.extend(self.specs()?);
+                continue;
+            }
             if note.is_none() && matches!(self.peek(), Tok::Str(_)) {
                 note = self.opt_str();
             } else if source.is_none() && self.is_sym("@") {
@@ -1867,7 +1975,7 @@ impl Parser {
                 clauses.extend(more);
             }
         }
-        Ok(Item::Hardware { words, custom: is_custom, count, clauses, note, source, span: start.to(self.prev_span()) })
+        Ok(Item::Hardware { words, custom: is_custom, count, clauses, note, source, specs, span: start.to(self.prev_span()) })
     }
 
     // ---- expressions ----

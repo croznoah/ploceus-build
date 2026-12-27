@@ -18,12 +18,12 @@ param wall = 2.4 in 1.6..5
 let outer = size(pcb_l + 2*wall, 40)
 let holes = corners(outer.x - 6, outer.y - 6)
 
-part board reference {                    // real bought object (ghost, not printed)
+part board bought {                       // bought, and part of the design: drawn solid, weighed, on the list to buy, a step in the assembly
   pcb = box(40, 30, h: 1.6) at {x: 0, y: 0, z: 6}
   plug = add box(9, 7, h: 3.2) on pcb.top at {x: 0, y: -11.5}
   usb = cut port(9, 3.2) on plug.side(-y)
 }
-part body material PETG {                 // modifiers: made: machined|sheet|cut|moulded|cast|printed (materials by name: `ploceus docs materials`) | reference | weighs 9 kg (a bought thing; or a param: `weighs pack`) | fixed | dropped | soft | print: -y (that side down on the bed)|flipped | color "#rrggbb"
+part body material PETG {                 // modifiers: made: machined|sheet|cut|moulded|cast|printed (materials by name: `ploceus docs materials`) | bought "product name" @"page" specs {voltage: 12 V, "stall torque": "1.2 N m"} (still there when the finished thing is carried away: a wheel, a motor, a shock) | reference (is not: the table it clamps to, the phone it holds; a gray ghost, never bought, weighed or assembled) | weighs 9 kg (a bought thing; or a param: `weighs pack`) | fixed | dropped | soft | print: -y (that side down on the bed)|flipped | color "#rrggbb"
   base   = rounded_box(outer, h: 20, r: 4)
   cavity = cut pocket(inset: wall, depth: 18, r: 2) on base.top
   bosses = add cylinder(d: 6, h: 4) on cavity.floor at holes
@@ -44,7 +44,7 @@ assembly {
 }
 hardware M3x12 countersunk x4 at lid.screws "lid bolts"
 hardware M8x50 hex bolt x1 at lug.hole nut: lock washer: both
-hardware "Air shock, 190x45 mm" x1 as [shock_body, shaft] @"https://…"   // bought, not in the catalogue: the `reference` parts that are it, and its page
+hardware "Air shock, 190x45 mm" x1 as [shock_body, shaft] @"https://…"   // one thing to buy drawn as several `bought` parts
 check single_solid(body)
 check min_wall(body) >= 1.6
 ```
@@ -83,7 +83,8 @@ check min_wall(body) >= 1.6
   - **Heat:** electronics, a lamp, a hot car or a sunny window: `heat 1 W in board`, `ambient 35 degC` (or `ambient car`), `fan 40 mm on case.back toward -y`, then `check temperature(board) <= 70 degC` and `check keeps_shape(case)`. A part that is loaded while warm: `check heat_safety(mount) >= 2`. Vents: `check air_rise(case) <= 25 K`.
 
 # Guidance
-- Model oriented as used (`+z` up). Derive sizes from `param`s and real-world dimensions of what it fits (`reference` parts and `port` sockets for powered/charged devices).
+- Model oriented as used (`+z` up). Derive sizes from `param`s and real-world dimensions of what it fits (`bought` and `reference` parts and `port` sockets for powered/charged devices).
+- A `bought` part the catalogue lacks is a real product the user will order. Give its name, its page (one you opened or were given, never from memory; without one leave `@` out and say so in the reply) and the specs that decide which to order. Draw it so that it is recognized: a wheel is a tire with tread and rounded edges round a dished hub with holes and a bore, not a disc. One product in two colours is two touching `bought` parts of the same name.
 - Check usability: clearances (0.2–0.3 mm/side sliding), wall >= 1.6 mm, straight screwdriver/plug/cable paths, finger room, clean lead-ins/chamfers, closed load/strap paths, stability, travel stops (verify sliding parts stay engaged and inside the body at full travel!), and appearance for consumer/styled objects.
 - Test what the object must survive, without being asked: add the strength lines above to every part that carries weight and the heat lines to every enclosure with powered electronics. Take the load from the request, else assume a realistic one (what it holds, plus a person leaning or pulling on it if they can reach it) and say so in your reply. Skip them where nothing pushes or heats the part. If one fails, change the design, not the limit. Strength numbers assume solid plastic unless `printer { … infill: 15, walls: 2 }` says how it is printed: give the slicer's figures when you know them (the walls then carry nearly all of the load), else ask for a margin of 2 or more and say that sparse infill is weaker.
 - Always build, resolve errors and warnings without removing anything the request asked for, and inspect views (use `--section` for hollows and for screws: hardware placed `at` its holes is drawn in steel, its nuts too, `--pose` for moving parts, `--style studio` for sculpted forms) before replying.

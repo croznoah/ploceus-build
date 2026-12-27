@@ -130,7 +130,7 @@ pub(crate) fn check(cx: &Cx, name: &str, args: &[ploceus_lang::ast::Arg]) -> Res
 /// The `water:` facts: every part that keeps water after a rinse, basin by basin.
 pub(crate) fn facts(cx: &Cx) -> Vec<String> {
     let mut out = Vec::new();
-    let all: Vec<_> = cx.ev.parts.iter().enumerate().filter(|(_, p)| !p.reference && p.water.is_some() && p.body.is_some()).filter_map(|(i, _)| Some((i, cx.mesh(i)?, on_counter(cx, i)))).collect();
+    let all: Vec<_> = cx.ev.parts.iter().enumerate().filter(|(_, p)| !p.given && p.water.is_some() && p.body.is_some()).filter_map(|(i, _)| Some((i, cx.mesh(i)?, on_counter(cx, i)))).collect();
     let each: Vec<(&ploceus_kernel::Mesh, bool)> = all.iter().map(|x| (&*x.1, x.2)).collect();
     let found = ploceus_kernel::par::map(&each, |(m, on)| analyse_at(m, *on, facts_cell(m)));
     for (&(i, ..), r) in all.iter().zip(&found) {

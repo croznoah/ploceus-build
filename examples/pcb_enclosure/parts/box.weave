@@ -39,12 +39,12 @@ part box material PLA {
   foot   = chamfer body.bottom.edges 0.6
 }
 
-part nuts_front reference material steel {   // M3 nuts (ISO 4032) in the -y traps, pulled up against the roof
+part nuts_front bought material steel {   // M3 nuts (ISO 4032) in the -y traps, pulled up against the roof
   hexes  = hex(af: 5.5, h: 2.4) on [box.nuts[1].floor, box.nuts[2].floor] spin 30
   thread = cut hole(M3 tap) on hexes.top through
 }
 
-part nuts_back reference material steel {    // and in the +y traps (two parts: each pair slides out its own way)
+part nuts_back bought material steel {    // and in the +y traps (two parts: each pair slides out its own way)
   hexes  = hex(af: 5.5, h: 2.4) on [box.nuts[3].floor, box.nuts[4].floor] spin 30
   thread = cut hole(M3 tap) on hexes.top through
 }

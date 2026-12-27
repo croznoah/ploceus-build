@@ -203,9 +203,9 @@ impl Order {
     /// The design as one solid model, every part where it goes, and the drawings of all that is made.
     fn whole(&self, out: &mut Files) -> Result<(), String> {
         let model = self.build.model.as_ref().ok_or("The design has not built yet")?;
-        // (Those there for reference stand for things that exist already.)
+        // (What it goes on or is for is not part of it.)
         let parts: Vec<StepPart> =
-            model.parts.iter().filter(|p| !p.reference).filter_map(|p| Some(StepPart { name: &p.name, body: p.body.as_ref()?, colour: Some(self.color(&p.name)) })).collect();
+            model.parts.iter().filter(|p| !p.outside()).filter_map(|p| Some(StepPart { name: &p.name, body: p.body.as_ref()?, colour: Some(self.color(&p.name)) })).collect();
         if parts.is_empty() {
             return Ok(());
         }
@@ -466,7 +466,7 @@ mod tests {
         assert!(files.iter().all(|f| !f.1.is_empty()));
         // The whole model has every part that built, each once.
         let step = String::from_utf8_lossy(&files.iter().find(|f| f.0 == "Assembly.step").unwrap().1).into_owned();
-        let made = o.build.model.as_ref().unwrap().parts.iter().filter(|p| !p.reference && p.body.is_some()).count();
+        let made = o.build.model.as_ref().unwrap().parts.iter().filter(|p| !p.outside() && p.body.is_some()).count();
         assert_eq!(step.matches("MANIFOLD_SOLID_BREP(").count().max(step.matches("BREP_WITH_VOIDS(").count()), made);
         let list = o.list();
         assert!(list.contains("Sheet cut,4,Leg,Birch plywood · 5 mm,"), "{list}");

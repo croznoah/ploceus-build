@@ -231,7 +231,7 @@ fn a_rigid_plug_must_turn_the_corners_of_a_closed_passage() {
 // ------------------------------------------------------------------ 6.11 connector library
 
 fn part(call: &str) -> Model {
-    let src = format!("part x reference {{\n  body = std.{call}\n}}\n");
+    let src = format!("part x bought {{\n  body = std.{call}\n}}\n");
     let m = evaluate(&src);
     assert!(m.diags.is_empty(), "std.{call}: {:?}", msgs(&m));
     m

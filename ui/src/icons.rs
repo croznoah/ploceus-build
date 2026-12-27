@@ -216,6 +216,7 @@ pub const EXPLODED: &str = r##"<path d="m12 1.5 6.5 3-6.5 3-6.5-3z"/><path d="m1
 pub const PATH: &str = r##"<circle cx="19" cy="5" r="2"/><circle cx="5" cy="19" r="2"/><path d="M5 17A12 12 0 0 1 17 5"/>"##;
 pub const POINTER: &str = r##"<path d="M4.037 4.688a.495.495 0 0 1 .651-.651l16 6.5a.5.5 0 0 1-.063.947l-6.124 1.58a2 2 0 0 0-1.438 1.435l-1.579 6.126a.5.5 0 0 1-.947.063z"/>"##;
 pub const CROSSHAIR: &str = r##"<circle cx="12" cy="12" r="8"/><path d="M22 12h-6"/><path d="M8 12H2"/><path d="M12 8V2"/><path d="M12 22v-6"/>"##;
+pub const ZAP: &str = r##"<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>"##;
 pub const THERMOMETER: &str = r##"<path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z"/>"##;
 pub const DROPLET: &str = r##"<path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/>"##;
 /// The lines inside a print.

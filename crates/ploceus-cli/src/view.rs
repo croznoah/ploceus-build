@@ -12,7 +12,7 @@ use ploceus_kernel::{Body, FaceId, MeshParams, tessellate};
 use ploceus_render::Frame;
 
 const PALETTE: [[f32; 3]; 5] = [[0.36, 0.55, 0.80], [0.85, 0.55, 0.30], [0.45, 0.72, 0.45], [0.75, 0.45, 0.70], [0.30, 0.64, 0.64]];
-/// Reference parts (bought or existing objects the design fits around) are drawn as a gray
+/// Reference parts (what the design goes on or is for, not part of it) are drawn as a gray
 /// see-through ghost, so the printed parts read first and what is inside them still shows.
 const GHOST: [f32; 3] = [0.60, 0.63, 0.67];
 const GHOST_ALPHA: f32 = 0.30;
@@ -1108,7 +1108,7 @@ mod tests {
     #[test]
     fn reference_parts_are_ghosts_and_skip_the_palette() {
         let m = ploceus_eval::evaluate("reference shaft {\n  s = cylinder(d: 6, h: 20)\n}\npart knob material PLA {\n  k = cylinder(d: 30, h: 15)\n}\npart cap material PLA {\n  c = cylinder(d: 10, h: 5) on knob.k.top\n}\n");
-        let parts: Vec<Part> = m.parts.iter().map(|p| Part { name: &p.name, body: p.body.as_ref().unwrap(), reference: p.reference, color: Part::rgb(p.color.as_deref()), bought: false }).collect();
+        let parts: Vec<Part> = m.parts.iter().map(|p| Part { name: &p.name, body: p.body.as_ref().unwrap(), reference: p.outside(), color: Part::rgb(p.color.as_deref()), bought: p.bought }).collect();
         assert_eq!(colour_names(&parts), ["GRAY GHOST", "BLUE", "ORANGE"]);
         // Alone, a reference part is drawn solid.
         assert_eq!(colour_names(&parts[..1]), ["BLUE"]);
@@ -1165,7 +1165,7 @@ mod tests {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/pcb_enclosure.weave");
         let src = std::fs::read_to_string(&path).unwrap();
         let m = ploceus_eval::evaluate_in(&src, path.parent());
-        let parts: Vec<Part> = m.parts.iter().filter_map(|p| Some(Part { name: &p.name, body: p.body.as_ref()?, reference: p.reference, color: Part::rgb(p.color.as_deref()), bought: false })).collect();
+        let parts: Vec<Part> = m.parts.iter().filter_map(|p| Some(Part { name: &p.name, body: p.body.as_ref()?, reference: p.outside(), color: Part::rgb(p.color.as_deref()), bought: p.bought })).collect();
         let sheet = [View::Iso, View::Front, View::Right, View::Top];
         let mut cut = opts(Style::Engineering);
         cut.section = Some(Section { axis: 1, at: 0.0, above: false });
@@ -1191,7 +1191,7 @@ mod tests {
     fn filament_colours_are_drawn_and_named() {
         let m = ploceus_eval::evaluate("part a material PLA color \"signal red\" {\n  b = box(30, 20, h: 10)\n}\npart b material PLA {\n  c = box(10, 10, h: 10) at {x: 40, y: 0, z: 0}\n}\n");
         assert_eq!(m.errors(), 0);
-        let parts: Vec<Part> = m.parts.iter().map(|p| Part { name: &p.name, body: p.body.as_ref().unwrap(), reference: p.reference, color: Part::rgb(p.color.as_deref()), bought: false }).collect();
+        let parts: Vec<Part> = m.parts.iter().map(|p| Part { name: &p.name, body: p.body.as_ref().unwrap(), reference: p.outside(), color: Part::rgb(p.color.as_deref()), bought: p.bought }).collect();
         assert_eq!(colour_names(&parts), ["SIGNAL RED", "ORANGE"]);
         for style in [Style::Engineering, Style::Studio] {
             let img = render(&parts, &[View::Front], &opts(style));
@@ -1203,7 +1203,7 @@ mod tests {
     #[test]
     fn studio_shot_reads_a_dark_filament_and_casts_a_shadow() {
         let m = ploceus_eval::evaluate("part a material PLA color \"galaxy black\" {\n  b = rounded_box(size(40, 30), h: 20, r: 6)\n}\n");
-        let parts: Vec<Part> = m.parts.iter().map(|p| Part { name: &p.name, body: p.body.as_ref().unwrap(), reference: p.reference, color: Part::rgb(p.color.as_deref()), bought: false }).collect();
+        let parts: Vec<Part> = m.parts.iter().map(|p| Part { name: &p.name, body: p.body.as_ref().unwrap(), reference: p.outside(), color: Part::rgb(p.color.as_deref()), bought: p.bought }).collect();
         let img = render(&parts, &[View::Iso], &opts(Style::Studio));
         let lum = |c: [f32; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
         // The part: dark but not a black hole, its faces told apart.

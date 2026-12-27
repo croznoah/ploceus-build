@@ -121,9 +121,9 @@ part phone reference {
   usb    = cut port(9, 3.2) on body.side(-y)
   camera = add cylinder(d: 14, h: 4) at {x: 0, y: 0, z: 9}
 }
-part lock_y reference { screw = std.thumb_screw("M4", length: 25) at {x: -57.5, y: 0, z: 2} along -x }
-part lock_x reference { screw = std.thumb_screw("M4", length: 20) at {x: 0, y: 52.5, z: 8} along +y }
-part lock_clamp reference { screw = std.thumb_screw("M4", length: 16) at {x: sx, y: 0, z: 23.4} }
+part lock_y bought { screw = std.thumb_screw("M4", length: 25) at {x: -57.5, y: 0, z: 2} along -x }
+part lock_x bought { screw = std.thumb_screw("M4", length: 20) at {x: 0, y: 52.5, z: 8} along +y }
+part lock_clamp bought { screw = std.thumb_screw("M4", length: 16) at {x: sx, y: 0, z: 23.4} }
 
 assembly {
   ring hinge +z at {x: 0, y: 0} range [0, (rmax - rf) / k] "turn the ring: anticlockwise from the phone side opens the jaws"

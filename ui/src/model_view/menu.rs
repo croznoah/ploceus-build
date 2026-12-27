@@ -22,6 +22,7 @@ use super::{ORANGE, PartRow, UNITS, length_text};
 use crate::american::american;
 use crate::cells::{self, Cell};
 use crate::data::{ModelKind, Project};
+use crate::hardware::detail;
 use crate::icons;
 use crate::real::{Build, Part};
 use crate::theme::{Theme, alpha, mono, sans};
@@ -52,6 +53,8 @@ const FOOT: f32 = 66.0;
 /// What the parts, the hardware and the references are headed by.
 const SEP: f32 = 34.0;
 const PARTS: &str = "Parts";
+/// How many specs of a bought part its page has: all of them are in its window.
+const SPECS: usize = 6;
 
 /// Where the menu is.
 #[derive(Clone, Default, PartialEq, Debug)]
@@ -473,13 +476,6 @@ pub(super) fn show(ui: &mut Ui, v: &Shown, slot: &Slot, deck: &mut Deck, menu: &
     (target.filter(|_| menu.still.is_none()), asks)
 }
 
-impl Shown<'_> {
-    /// A reference part that is bought: it is listed as hardware.
-    fn buys(&self, row: &PartRow) -> bool {
-        self.hardware.iter().any(|(h, _)| h.parts.contains(&row.name))
-    }
-}
-
 /// One page of the card, drawn once a frame (twice while two slide past each other).
 struct Page<'a> {
     v: &'a Shown<'a>,
@@ -577,6 +573,7 @@ impl Page<'_> {
     fn part(&mut self, ui: &mut Ui, view: Rect, top: f32, menu: &mut Menu) -> f32 {
         self.info(ui, Rect::from_min_size(pos2(view.left(), top), vec2(view.width(), INFO)));
         let from = INFO + self.specs(ui, pos2(view.left(), top + INFO), view.width());
+        let from = from + self.product(ui, pos2(view.left(), top + from), view.width());
         let h = self.measured_height(ui, menu);
         menu.measured_h = h;
         self.measured(ui, Rect::from_min_size(pos2(view.left(), top + from), vec2(view.width(), h)), menu);
@@ -740,7 +737,7 @@ impl Page<'_> {
         let hit = |s: &str| s.to_lowercase().contains(&query);
         let (left, right) = (view.left() + 8.0, view.right() - 8.0);
         let mut y = top + 6.0;
-        let rows: Vec<&PartRow> = v.rows.iter().filter(|r| !r.reference).chain(v.rows.iter().filter(|r| r.reference && !v.buys(r))).filter(|r| !r.same.is_empty()).collect();
+        let rows: Vec<&PartRow> = v.rows.iter().filter(|r| !r.reference && !r.bought).chain(v.rows.iter().filter(|r| r.reference)).filter(|r| !r.same.is_empty()).collect();
         // What the search leaves, by part and by feature.
         let found: Vec<(bool, Vec<bool>)> = rows.iter().map(|r| (hit(&r.lot) || r.same.iter().any(|p| hit(&pretty(p))), r.features.iter().map(|f| hit(&pretty(f))).collect())).collect();
         let kept: Vec<bool> = found.iter().map(|(part, features)| *part || features.contains(&true)).collect();
@@ -856,7 +853,7 @@ impl Page<'_> {
         let (x, w) = (r.left() + 72.0, eye.x - 13.0 - 6.0 - r.left() - 72.0);
         let size = row.dims.map(|d| if self.v.unit == 0 { super::fmt(d).trim_end_matches(".0").to_string() } else { length_text(d, self.v.unit) }).join(" × ");
         let size = format!("{size} {}", UNITS[self.v.unit].0);
-        let under = if row.reference { "Reference".to_string() } else { self.weight().unwrap_or_default() };
+        let under = if row.reference { "Reference".to_string() } else if row.bought { ["Bought".to_string()].into_iter().chain(self.weight()).collect::<Vec<_>>().join(" · ") } else { self.weight().unwrap_or_default() };
         let y = r.center().y - if under.is_empty() { 0.0 } else { 9.0 };
         put(ui.painter(), pos2(x, y), Align2::LEFT_CENTER, galley_elide(ui, &size, sans(15.0, 600), alpha(t.text, fade), w));
         if !under.is_empty() {
@@ -869,7 +866,7 @@ impl Page<'_> {
     /// What the part weighs: "27 g".
     fn weight(&self) -> Option<String> {
         let b = self.v.build?;
-        let part = b.part(self.place.part?).filter(|p| p.ours)?;
+        let part = b.part(self.place.part?).filter(|p| p.ours || p.bought)?;
         let print = b.prints.iter().find(|p| p.part == part.name);
         let g = print.and_then(|p| p.estimate.as_ref().map(|e| e.printed)).or(part.grams())?;
         Some(if g < 1000.0 { format!("{} g", figure(g)) } else { format!("{} kg", figure(g / 1000.0)) })
@@ -886,6 +883,60 @@ impl Page<'_> {
         let h = laid.height + 4.0;
         widgets::hline(ui.painter(), at.x + 1.0, at.x + width - 1.0, at.y + h - 0.5, t.line);
         h
+    }
+
+    /// What is known of one that is bought, under `at`: its specs, or its sizes from the
+    /// catalogue, and the product, which opens its page. Returns their height.
+    fn product(&mut self, ui: &mut Ui, at: Pos2, width: f32) -> f32 {
+        let (v, t) = (self.v, self.v.t);
+        let Some(row) = self.place.part.and_then(|p| v.hardware.iter().map(|(r, _)| r).find(|r| r.parts.contains(&p))) else { return 0.0 };
+        let mut cells = detail::specs(row);
+        // (The longest list is the catalogue's: the rest of it is in its window.)
+        let sizes = if detail::catalogued(row) { detail::sizes(row, v.unit) } else { vec![] };
+        let more = cells.len() + sizes.len() > SPECS;
+        cells.extend(sizes);
+        cells.truncate(SPECS);
+        let (x, w) = (at.x + 16.0, width - 32.0);
+        let mut y = at.y;
+        if !cells.is_empty() {
+            let laid = cells::lay(ui, w, &cells);
+            cells::paint(ui, pos2(x, y + 2.0), w, &cells, &laid, t);
+            y += laid.height + 4.0;
+        }
+        if more {
+            let g = galley(ui, "See more", sans(12.5, 600), t.text);
+            let r = Rect::from_min_size(pos2(at.x + 14.0, y + 2.0), g.size());
+            let resp = self.press(ui, r.expand2(vec2(6.0, 8.0)), self.id.with("all-specs"));
+            put(ui.painter(), r.min, Align2::LEFT_TOP, g);
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, "See more"));
+            if resp.clicked() {
+                self.asks.push(Ask::Details(row.key));
+            }
+            y = r.bottom() + 14.0;
+        }
+        if let Some((cell, url)) = detail::product(row) {
+            if y > at.y {
+                widgets::hline(ui.painter(), at.x + 1.0, at.x + width - 1.0, y - 0.5, t.line);
+            }
+            let room = if url.is_some() { w - 24.0 } else { w };
+            let laid = cells::lay(ui, room, std::slice::from_ref(&cell));
+            let card = Rect::from_min_size(pos2(at.x, y), vec2(width, laid.height + 4.0));
+            let resp = url.map(|u| (self.press(ui, card, self.id.with("product")), u));
+            let hv = resp.as_ref().map_or(0.0, |(r, _)| widgets::hover_css(ui, r));
+            ui.painter().rect_filled(card.shrink2(vec2(6.0, 4.0)), cr(11.0), alpha(t.accent_bg, hv));
+            cells::paint(ui, pos2(x, y + 2.0), room, std::slice::from_ref(&cell), &laid, t);
+            if let Some((resp, u)) = resp {
+                icons::paint(ui.painter(), icons::ARROW_UP_RIGHT, pos2(at.x + width - 21.0, card.center().y), 14.0, lerp_color(t.muted, t.text, hv));
+                if resp.on_hover_text(&u).clicked() {
+                    ui.ctx().open_url(egui::OpenUrl::new_tab(u));
+                }
+            }
+            y = card.bottom();
+        }
+        if y > at.y {
+            widgets::hline(ui.painter(), at.x + 1.0, at.x + width - 1.0, y - 0.5, t.line);
+        }
+        y - at.y
     }
 
     /// The part's features, under a line that opens them: one clicked is measured, one pointed at

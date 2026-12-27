@@ -270,7 +270,7 @@ fn grow(g: &Grid, set: &[bool], r: usize, dilate: bool) -> Vec<bool> {
 /// still an enclosure, with that opening one vent. `stand_in`: reference parts that fill what they
 /// stand in (a display in its window, a socket in its hole).
 fn geometry(cx: &Cx, stand_in: &[usize], plugs: &[(Vec3, Vec3)], close: f64) -> Option<Geometry> {
-    let made: Vec<usize> = (0..cx.ev.parts.len()).filter(|&i| !cx.ev.parts[i].reference && cx.ev.parts[i].body.is_some()).collect();
+    let made: Vec<usize> = (0..cx.ev.parts.len()).filter(|&i| !cx.ev.parts[i].given && cx.ev.parts[i].body.is_some()).collect();
     if made.is_empty() {
         return None;
     }
@@ -673,7 +673,7 @@ fn fan_plugs(cx: &Cx, c: &Climate, geo: &Geometry) -> Vec<(Vec3, Vec3)> {
         let grow = v3(1.5, 1.5, 1.5) * geo.cell + n * 4.0;
         plugs.push((f.lo - grow, f.hi + grow));
     }
-    for p in cx.ev.parts.iter().filter(|p| p.reference && named_fan(&p.name)) {
+    for p in cx.ev.parts.iter().filter(|p| p.given && named_fan(&p.name)) {
         let Some((l, h)) = p.body.as_ref().and_then(|b| b.bounds()) else { continue };
         let g = v3(3.0, 3.0, 3.0);
         if vents().any(|v| inside(v.at, l - g, h + g)) {
@@ -737,7 +737,7 @@ fn stand_ins(cx: &Cx, c: &Climate) -> Vec<usize> {
     (0..cx.ev.parts.len())
         .filter(|&i| {
             let p = &cx.ev.parts[i];
-            p.reference && !named_fan(&p.name) && !["grille", "filter"].iter().any(|w| p.name.to_ascii_lowercase().contains(w)) && p.body.as_ref().and_then(|b| b.bounds()).is_some_and(|(l, h)| !blows(l, h))
+            p.given && !named_fan(&p.name) && !["grille", "filter"].iter().any(|w| p.name.to_ascii_lowercase().contains(w)) && p.body.as_ref().and_then(|b| b.bounds()).is_some_and(|(l, h)| !blows(l, h))
         })
         .collect()
 }
@@ -770,7 +770,7 @@ fn solve(cx: &Cx, c: &Climate) -> Res<AirRun> {
     let mut loose: Vec<String> = Vec::new();
     // Reference parts named like a fan, over an opening, that no `fan` line says how they blow.
     for (i, p) in cx.ev.parts.iter().enumerate() {
-        if !p.reference || !named_fan(&p.name) {
+        if !p.given || !named_fan(&p.name) {
             continue;
         }
         let Some((l, h)) = p.body.as_ref().and_then(|b| b.bounds()) else { continue };
@@ -955,7 +955,7 @@ fn solve(cx: &Cx, c: &Climate) -> Res<AirRun> {
         }
     }
     for name in loose {
-        notes.push(format!("reference part `{name}` is not counted as a fan, as no opening is on its axis beside it: say where it blows, `fan 40 mm on <faces of the opening> toward <dir>`"));
+        notes.push(format!("`{name}` is not counted as a fan, as no opening is on its axis beside it: say where it blows, `fan 40 mm on <faces of the opening> toward <dir>`"));
     }
     for (k, f) in fans.iter().enumerate() {
         if !placed[k] {

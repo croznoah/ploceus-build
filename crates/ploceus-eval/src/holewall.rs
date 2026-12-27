@@ -61,7 +61,7 @@ pub(crate) fn check(ev: &mut Ev, file: &File, model: &Model, bolts: &[(Vec3, Vec
     }
     let mut found: Vec<Diag> = Vec::new();
     for pm in &ev.parts {
-        if pm.reference {
+        if pm.given {
             continue;
         }
         let Some(b) = pm.body.as_ref() else { continue };

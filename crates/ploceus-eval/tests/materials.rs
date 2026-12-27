@@ -148,7 +148,7 @@ fn an_include_says_what_a_files_parts_are_of() {
     std::fs::write(dir.join("two.weave"), "part a {\n  b = box(10, 10, h: 10)\n}\npart b material steel {\n  b = box(10, 10, h: 10) at {x: 30}\n}\n").unwrap();
     let of = |line: &str| {
         let m = ploceus_eval::evaluate_in(line, Some(&dir));
-        (m.errors(), m.parts.iter().map(|p| (p.name.clone(), p.reference, p.of.map(|o| o.row.name))).collect::<Vec<_>>())
+        (m.errors(), m.parts.iter().map(|p| (p.name.clone(), p.given, p.of.map(|o| o.row.name))).collect::<Vec<_>>())
     };
     let steel = ploceus_eval::material::lookup("steel").unwrap().name;
     assert_eq!(of("include \"two.weave\" as x\n").0, 1);

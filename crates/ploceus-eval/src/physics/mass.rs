@@ -102,7 +102,7 @@ pub(crate) fn heavy_solids(cx: &Cx, file: &File) {
         })
         .collect();
     for (i, p) in cx.ev.parts.iter().enumerate() {
-        if p.reference || p.body.is_none() {
+        if p.given || p.body.is_none() {
             continue;
         }
         // (Solid, as modelled.)

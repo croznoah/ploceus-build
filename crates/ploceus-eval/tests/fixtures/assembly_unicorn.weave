@@ -166,11 +166,11 @@ catalog safety_eye "Safety eye" @"measured" {
   flat = intersect cylinder(d: d + 2, h: d) at {x: 0, y: 0, z: post_l}
   post = add cylinder(d: d, h: post_l) at {x: 0, y: 0, z: 0}
 }
-part motor reference { n20 = std.gear_motor_n20("N20-HPCB") at {x: 0, y: -(face - 2.8), z: gear_z} along +y }
-part axle_left  reference { b = std.hex_head_bolt("M4", l: 70) at {x: -hip_x, y: wheel_y + wheel_t, z: axle_z} along +y }
-part axle_right reference { b = std.hex_head_bolt("M4", l: 70) at {x: hip_x, y: wheel_y + wheel_t, z: axle_z} along +y }
-part locknut_left  reference { n = std.lock_nut("M4") at {x: -hip_x, y: -(wheel_y + wheel_t), z: axle_z} along -y }
-part locknut_right reference { n = std.lock_nut("M4") at {x: hip_x, y: -(wheel_y + wheel_t), z: axle_z} along -y }
+part motor bought { n20 = std.gear_motor_n20("N20-HPCB") at {x: 0, y: -(face - 2.8), z: gear_z} along +y }
+part axle_left  bought { b = std.hex_head_bolt("M4", l: 70) at {x: -hip_x, y: wheel_y + wheel_t, z: axle_z} along +y }
+part axle_right bought { b = std.hex_head_bolt("M4", l: 70) at {x: hip_x, y: wheel_y + wheel_t, z: axle_z} along +y }
+part locknut_left  bought { n = std.lock_nut("M4") at {x: -hip_x, y: -(wheel_y + wheel_t), z: axle_z} along -y }
+part locknut_right bought { n = std.lock_nut("M4") at {x: hip_x, y: -(wheel_y + wheel_t), z: axle_z} along -y }
 hardware 6 mm safety eye x2 at [body.eye_f, body.eye_b]
 
 check meshes(drive_gear.g, side_gear_left.g)

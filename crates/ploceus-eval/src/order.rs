@@ -66,13 +66,13 @@ fn driver_blocked(fr: &Frame, d: f64, present: &[&Solid]) -> Option<(String, f64
 }
 
 /// The part a screw at `fr` bites into: the first other part along its axis below the head.
-fn bites(parts: &[PartModel], own: usize, fr: &Frame, d: f64) -> Option<usize> {
+fn bites(parts: &[PartModel], solids: &[Option<Solid>], own: usize, fr: &Frame, d: f64) -> Option<usize> {
     let mut best: Option<(f64, usize)> = None;
     for k in 0..4 {
         let a = std::f64::consts::FRAC_PI_2 * k as f64 + 0.3;
         let o = fr.origin + (fr.x * a.dcos() + fr.y * a.dsin()) * (0.5 * d + 0.03);
         for (i, q) in parts.iter().enumerate() {
-            if i == own {
+            if i == own || solids[i].is_none() {
                 continue;
             }
             let Some(b) = &q.body else { continue };
@@ -402,7 +402,7 @@ impl Work<'_> {
                         if way.dot(d) > 0.999
                             // (One shut in a sealed hollow comes out through no wall, however thin it is.)
                             && !solids[j].as_ref().zip(solids[i].as_ref()).is_some_and(|(o, m)| o.sealed_around(m.centre))
-                            && let Some((k, strain)) = crate::motion::gives(a, b, [parts[i].reference, parts[j].reference]) =>
+                            && let Some((k, strain)) = crate::motion::gives(a, b, [parts[i].given, parts[j].given]) =>
                     {
                         let takes = bends_once(&parts[[i, j][k]]);
                         if strain > takes {
@@ -462,7 +462,7 @@ impl Work<'_> {
 /// that goes in it).
 fn largest(parts: &[PartModel], of: &[usize]) -> Option<usize> {
     let vol = |i: usize| parts[i].mass_props().map_or(0.0, |m| m.volume);
-    let made: Vec<usize> = of.iter().copied().filter(|&i| !parts[i].reference).collect();
+    let made: Vec<usize> = of.iter().copied().filter(|&i| !parts[i].given).collect();
     let pool = if made.is_empty() { of } else { &made };
     pool.iter().copied().max_by(|&a, &b| vol(a).total_cmp(&vol(b)))
 }
@@ -484,16 +484,17 @@ pub(crate) struct Order {
     pub done: Apart,
 }
 
-/// Take the design apart, down to `first` (none: its largest made part, or what is fixed).
+/// Take the design apart, down to `first` (none: its largest made part, or what is fixed). A part
+/// with no solid given is left out.
 pub(crate) fn order(all: &[PartModel], solids: &[Option<Solid>], first: Option<usize>, budget: f64, near: Option<&dyn Fn(usize, usize) -> u8>) -> Order {
-    let parts: Vec<usize> = (0..all.len()).filter(|&i| all[i].body.is_some()).collect();
+    let parts: Vec<usize> = (0..all.len()).filter(|&i| solids[i].is_some()).collect();
     // The screws, grouped by the hole feature they go through.
     let mut screws: Vec<Screws> = Vec::new();
     for &i in &parts {
         for (feat, size, d, frames) in &all[i].screws {
             let mut into: Vec<usize> = Vec::new();
             for fr in frames {
-                if let Some(j) = bites(all, i, fr, *d)
+                if let Some(j) = bites(all, solids, i, fr, *d)
                     && !into.contains(&j)
                 {
                     into.push(j);

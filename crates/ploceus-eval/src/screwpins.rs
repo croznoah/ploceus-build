@@ -175,7 +175,7 @@ pub(crate) fn pins(ev: &Ev, moving: &str) -> Vec<Pins> {
                     continue;
                 }
                 // A bought part's hole that no screw from the design reaches holds nothing.
-                if q.reference && bitten.is_none() {
+                if q.given && bitten.is_none() {
                     continue;
                 }
                 involved = true;

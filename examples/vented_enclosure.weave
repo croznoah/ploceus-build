@@ -23,7 +23,7 @@ part lid material PETG {
   plate = box(80, 60, h: 2.5) at {x: 0, y: 0, z: height}
 }
 
-part board reference {
+part board bought {
   pcb = box(50, 40, h: 1.6) at {x: 0, y: 0, z: wall + 6}
 }
 

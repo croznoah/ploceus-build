@@ -396,7 +396,7 @@ fn solve(cx: &Cx, case: &str, c: &Climate) -> Res<HeatRun> {
         let mut emissivity = 0.9;
         // (What it holds, J/(m3 K); a circuit board's when not said.)
         let mut holds = 2.0e6;
-        let k = if p.reference && p.material.is_none() {
+        let k = if p.given && p.material.is_none() {
             ref_assumed.push(format!("`{}`", p.name));
             0.3
         } else {
@@ -404,7 +404,7 @@ fn solve(cx: &Cx, case: &str, c: &Climate) -> Res<HeatRun> {
             if guessed {
                 assumed.push(format!("`{}` is PLA", p.name));
             }
-            if !p.reference {
+            if !p.given {
                 core = crate::printing::core_of(p);
             }
             holds = holds_of(p)?;
@@ -429,7 +429,7 @@ fn solve(cx: &Cx, case: &str, c: &Climate) -> Res<HeatRun> {
     setup.still = true;
     setup.contact = DRY;
     for (a, b, joint, text) in &c.contacts {
-        let at = |p: usize| index.iter().position(|&i| i == p).ok_or_else(|| format!("`{text}`: `{}` is not in the heat solve (a fixed reference part)", cx.ev.parts[p].name));
+        let at = |p: usize| index.iter().position(|&i| i == p).ok_or_else(|| format!("`{text}`: `{}` is not in the heat solve (a fixed part)", cx.ev.parts[p].name));
         setup.joints.push((at(*a)?, at(*b)?, *joint));
     }
     if setup.parts.len() > 1 {
@@ -443,7 +443,7 @@ fn solve(cx: &Cx, case: &str, c: &Climate) -> Res<HeatRun> {
         assumed.push(format!("bare metal, which radiates next to nothing (painted or anodised it runs cooler: `material black from al6061 {{ finish: anodised }}`): {}", bare.join(", ")));
     }
     for s in &c.sources {
-        let part = index.iter().position(|&i| i == s.part).ok_or_else(|| format!("`{}` puts heat into `{}`, which is not in the heat solve (a fixed reference part)", s.text, cx.ev.parts[s.part].name))?;
+        let part = index.iter().position(|&i| i == s.part).ok_or_else(|| format!("`{}` puts heat into `{}`, which is not in the heat solve (a fixed part)", s.text, cx.ev.parts[s.part].name))?;
         setup.sources.push(HeatSource { name: s.text.clone(), part, watts: s.watts, region: s.region });
     }
     for h in &c.held {
@@ -707,7 +707,7 @@ pub(crate) fn facts(cx: &Cx) -> Vec<String> {
                 // Each made part against its material's softening point, unloaded.
                 for (k, &i) in h.parts.iter().enumerate() {
                     let p = &cx.ev.parts[i];
-                    if p.reference {
+                    if p.given {
                         continue;
                     }
                     let Ok((m, _)) = super::thermal_material(cx, i) else { continue };

@@ -327,7 +327,7 @@ impl Phases {
                             crate::checks::thin_walls(&mut ev, file);
                         } else if phase == Phase::Uses {
                             let (_, meshes) = crate::checks::use_notes(&mut ev);
-                            for (i, m) in meshes.iter().enumerate().filter(|(i, _)| !ev.parts[*i].reference && !ev.parts[*i].fixed) {
+                            for (i, m) in meshes.iter().enumerate().filter(|(i, _)| !ev.parts[*i].given && !ev.parts[*i].fixed) {
                                 crate::printing::part_print(&ev.parts[i], &[], m.as_ref());
                             }
                         } else {

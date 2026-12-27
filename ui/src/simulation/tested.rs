@@ -575,7 +575,7 @@ pub(super) fn about(b: &Build, d: &crate::real::Diag) -> &'static str {
 
 /// What is about no part by name: the one there is, or all of them.
 fn whole(b: &Build) -> &'static str {
-    let mut ours = b.parts.iter().filter(|p| !p.reference);
+    let mut ours = b.parts.iter().filter(|p| p.made_here());
     match (ours.next(), ours.next()) {
         (Some(p), None) => p.name,
         _ => "",

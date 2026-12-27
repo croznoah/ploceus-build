@@ -645,7 +645,7 @@ class Session:
             return [text(f"{self.file} did not build cleanly. Fix and verify before finishing.\n{(r.stdout + r.stderr)[-2000:]}")]
         errs = data.get("errors", 0)
         warns = data.get("warnings", 0)
-        parts = [p for p in data.get("parts", []) if not p.get("reference")]
+        parts = [p for p in data.get("parts", []) if not p.get("reference") and not p.get("bought")]
         failed = [c.get("text", "") for c in data.get("checks", []) if c.get("pass") is False]
         # (A simulated check nobody ran says nothing yet: it may fail.)
         waits = [c.get("text", "") for c in data.get("checks", []) if c.get("waits")]

@@ -20,7 +20,7 @@ part box material PETG {
   big   = add standoff(12, d: 10) on body.side(-x) at {z: 15}  // values in order, or by name
 }
 
-part board reference {                                           // what the posts hold
+part board bought {                                              // what the posts hold
   pcb   = box(70, 50, h: 1.6) at {x: 0, y: 0, z: 8}
   holes = cut hole(d: 3.2) on pcb.top at corners(60, 40) through
 }

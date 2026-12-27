@@ -601,7 +601,7 @@ fn brace(ev: &mut Ev, i: usize, pp: &PartPrint, issue: &analyse::Issue, s: &Sett
 /// are the parts' meshes (as `checks::use_notes` made them), in `ev.parts` order.
 pub(crate) fn finish(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Option<Mesh>]) {
     let p = model.printer.clone();
-    let printed: Vec<usize> = (0..ev.parts.len()).filter(|&i| !ev.parts[i].reference && !ev.parts[i].fixed && ev.parts[i].body.is_some() && crate::material::is_printed(&ev.parts[i])).collect();
+    let printed: Vec<usize> = (0..ev.parts.len()).filter(|&i| !ev.parts[i].given && !ev.parts[i].fixed && ev.parts[i].body.is_some() && crate::material::is_printed(&ev.parts[i])).collect();
     // (One after another: the analyses are kept on this thread, for the checks that read them.)
     let prints: Vec<(usize, PartPrint)> = printed.into_iter().filter_map(|i| Some((i, part_print(&ev.parts[i], &model.loads, meshes.get(i).and_then(|m| m.as_ref()))?))).collect();
     // A problem kept with an `accept` line is not read for its fix: none is tried out.

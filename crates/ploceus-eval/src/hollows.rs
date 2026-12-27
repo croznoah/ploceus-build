@@ -19,7 +19,7 @@ pub(crate) fn find(ev: &Ev, file: &File, src: &str, moving: &[String]) -> Vec<St
     let all: Vec<(String, Box3)> = ev.parts.iter().enumerate().filter_map(|(i, p)| Some((p.name.clone(), ev.parts.bounds(i)?))).collect();
     let checks = check_texts(ev, file, src);
     let mut empty: Vec<String> = Vec::new();
-    for pm in ev.parts.iter().filter(|p| !p.reference) {
+    for pm in ev.parts.iter().filter(|p| !p.given) {
         let refs: Vec<Box3> = all.iter().filter(|(n, _)| *n != pm.name).map(|x| x.1).collect();
         let mut prev: Option<f64> = None;
         for f in &pm.features {

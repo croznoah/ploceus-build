@@ -73,8 +73,8 @@ part flap material "Birch plywood" made: cut { board = box(200, l, h: t) at {x: 
 
 // Each leaf lies on its own board, both over the same line: the pin's.
 for i, s in [-1, 1] {
-  part pin_leaf[i] reference { h = std.hinge_pin_leaf("50x50") on shelf.board.bottom at {x: 0, y: s * l/3} spin 180 }
-  part turning_leaf[i] reference { h = std.hinge_leaf("50x50") on flap.board.bottom at {x: 0, y: s * l/3} }
+  part pin_leaf[i] bought { h = std.hinge_pin_leaf("50x50") on shelf.board.bottom at {x: 0, y: s * l/3} spin 180 }
+  part turning_leaf[i] bought { h = std.hinge_leaf("50x50") on flap.board.bottom at {x: 0, y: s * l/3} }
   hardware 5x12 wood screw x4 at pin_leaf[i].h.holes, turning_leaf[i].h.holes
 }
 assembly {
@@ -113,7 +113,7 @@ assembly {
 - A driven part can have stops of its own: `bar gear pinion range [-10, 40]`. They limit what drives it: a `continuous` pinion then only goes as far as the rack does, and a written range that asks for more is W0721 with the range that fits.
 - Do not give each part of a train its own hinge and range: a second free joint is a second thing to move by hand, and nothing keeps the two in step. A driven part's line may still say its axis: `wheel hinge +z at {x: 30} gear pinion`.
 - A part fixed to a turning one (a wheel on its axle, a crank on a gear) is `with` it, also through another: `crank with shaft`, `knob with crank`. Name whichever part has the teeth, `on` or `gear`: with `wheel with shaft`, `pinion gear wheel` follows the shaft.
-- A bought motor (`std.…`, `reference`) stands still, its own shaft included: hinge the part on that shaft `continuous` about the shaft's axis. The shaft inside its bore is not reported as a collision.
+- A `bought` motor (`std.…`) stands still, its own shaft included: hinge the part on that shaft `continuous` about the shaft's axis. The shaft inside its bore is not reported as a collision.
 - What stops and goes (a Geneva wheel, an indexing table) follows in steps: `wheel hinge +z at {x: c, y: 0} follows crank steps [[0, 0], [135, 0], [225, 90], [360, 90]]`: pairs of the crank's angle (rising, within 0..360) and where the wheel is then (degrees; mm for a slide), straight in between; it stays put before the first pair and after the last, and the next turn goes on from there. The build turns both and says where they run into each other. Where a pin moves the wheel in a slot the motion is not straight: give a pair every 5° from the geometry. For a Geneva of n slots, centres c apart, pin circle r = c * sin(180 / n), the pin at the far side (-r, 0) as built and a slot at 180 / n to either side of the line of centres (4 slots: 45°): `let at_pin(a) = -180 / n - atan2(r * sin(a), c - r * cos(a))`, then `steps [for k in -9..9: [180 + 5 * k, at_pin(5 * k)]]` (4 slots: the pin is in from 135° to 225°).
 - A ratchet: write a hinge for the wheel and one for the pawl, then `check one_way(pawl, wheel)` (Ratchets, in ploceus-mechanisms). It says which way the wheel is held, and writes the `follows wheel steps […]` that lifts the pawl over each tooth, so the motion check turns both.
 
@@ -282,7 +282,7 @@ part holder material PETG {
 # A bought part from a STEP file
 
 ```
-part board reference {
+part board bought {
   body = import("pi4.step")                     // the maker's model, next to the design
 }
 part case material PETG {
@@ -291,7 +291,7 @@ part case material PETG {
 }
 ```
 
-`import("file.step")` reads the solids of a STEP file (AP203, AP214, AP242; millimetres, inches or metres) where the file puts them; `at`, `spin` and `on` move it like any shape. Pick its faces by where they look: `body.facing(+z)`, `body.facing(-x)`; `body.facing(+z)[2]` is the second of several, in the order the build lists them. Use it for reference parts (fits, overlaps, gaps), or `cut` it to make room. Files from SolidWorks, Fusion 360, Onshape and FreeCAD read as they are, assemblies placed and colours kept. When the reader had to mend the file (gaps joined, faces turned over, seams added to round faces written without one, splines above degree 7 refitted, a dome split into pieces, a surface model read as a solid, open surfaces left out) the digest says what and by how much (W0614); check the part measures right. A file Ploceus cannot read is refused with the entity it does not know (E0611), a file of open surfaces with E0612, and one whose edges miss their corners by more than about 0.02 mm (0.06 mm on long edges) with E0613: export it again as a solid, or model the part's outline with boxes.
+`import("file.step")` reads the solids of a STEP file (AP203, AP214, AP242; millimetres, inches or metres) where the file puts them; `at`, `spin` and `on` move it like any shape. Pick its faces by where they look: `body.facing(+z)`, `body.facing(-x)`; `body.facing(+z)[2]` is the second of several, in the order the build lists them. Use it for bought parts (fits, overlaps, gaps), or `cut` it to make room. Files from SolidWorks, Fusion 360, Onshape and FreeCAD read as they are, assemblies placed and colours kept. When the reader had to mend the file (gaps joined, faces turned over, seams added to round faces written without one, splines above degree 7 refitted, a dome split into pieces, a surface model read as a solid, open surfaces left out) the digest says what and by how much (W0614); check the part measures right. A file Ploceus cannot read is refused with the entity it does not know (E0611), a file of open surfaces with E0612, and one whose edges miss their corners by more than about 0.02 mm (0.06 mm on long edges) with E0613: export it again as a solid, or model the part's outline with boxes.
 
 An assembly (a file of several solids) comes in as parts, one for each solid, with `include`:
 
@@ -302,7 +302,7 @@ assembly {
 }
 ```
 
-Each part has the name and colour the file gives it (copies numbered `_1`, `_2`), where the file puts it, and the material written here (or write `reference` for a bought thing); the build's digest lists them. They are parts like any other: joints move them, other parts sit on them and are checked against them. How they fit each other is taken from the file (N0309): exact-size bolts in holes are not reported as locked. To change one, write it as a part of its own instead: `part jaw material PETG { body = import("gripper.step", solid: 2) … }`, its number from the digest (`solid 2 of 7`), then `cut`, `add` and the rest. A plain `import("gripper.step")` of such a file is all of it as one shape, for a bought thing that only takes up room; its solids touch, so expect E0598 where they run into each other.
+Each part has the name and colour the file gives it (copies numbered `_1`, `_2`), where the file puts it, and the material written here (or write `bought` for a thing you do not make); the build's digest lists them. They are parts like any other: joints move them, other parts sit on them and are checked against them. How they fit each other is taken from the file (N0309): exact-size bolts in holes are not reported as locked. To change one, write it as a part of its own instead: `part jaw material PETG { body = import("gripper.step", solid: 2) … }`, its number from the digest (`solid 2 of 7`), then `cut`, `add` and the rest. A plain `import("gripper.step")` of such a file is all of it as one shape, for a bought thing that only takes up room; its solids touch, so expect E0598 where they run into each other.
 
 # Welded parts
 
@@ -333,7 +333,7 @@ Words first (size `M3x12` = M3, 12 mm long; then the kind), then the count `x4` 
 - words the catalogue does not have (W0587). `ploceus hardware <words>` searches its 7,000 sizes; a thing of your own goes in quotes;
 - a cut that breaks into the wall of a hole a bolt, screw or hinge goes through (W0731).
 
-The digest ends with `bill of materials: make … ; buy … ; not made here …`; `ploceus build design.weave --bom parts.csv` writes it as a table.
+The digest ends with `bill of materials: make … ; buy … ; not part of it: …`; every `bought` part is on it by itself, a `reference` never. `ploceus build design.weave --bom parts.csv` writes it as a table.
 
 # Mirrored copies
 

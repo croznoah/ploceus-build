@@ -1220,8 +1220,8 @@ impl<'a> Job<'a> {
         }
         all.extend(marks.standards());
         all.extend(more);
-        if self.part.reference {
-            all.push("REFERENCE PART: NOT MANUFACTURED FROM THIS DRAWING".into());
+        if self.part.given {
+            all.push(format!("{} PART: NOT MANUFACTURED FROM THIS DRAWING", if self.part.bought { "BOUGHT" } else { "REFERENCE" }));
         }
         // (Small print is no use to who has to read it.)
         let room = |n: &[String]| wrapped(n, 1, 1.6, self.paper.title.x0 - self.paper.frame.x0 - 6.0).len() as f64 * 1.6 * 1.55 <= 20.8;

@@ -164,7 +164,7 @@ pub fn classify(m: &Model, meshes: bool) -> Outcome {
     if let Some(d) = errs.first() {
         return out(Status::Refused, describe(d));
     }
-    let made: Vec<&ploceus_eval::PartModel> = m.parts.iter().filter(|p| !p.reference && p.body.is_some()).collect();
+    let made: Vec<&ploceus_eval::PartModel> = m.parts.iter().filter(|p| !p.given && p.body.is_some()).collect();
     if made.is_empty() {
         return out(Status::Empty, "no error, and no made part has a body".into());
     }
@@ -187,7 +187,7 @@ pub const PARTS_TAG: &str = "PLOCEUS-CLASSIFY-PARTS";
 /// (`--parts`): what the sequence fuzz compares between equivalent builds.
 pub fn parts_line(m: &Model) -> String {
     let mut s = String::from(PARTS_TAG);
-    for p in m.parts.iter().filter(|p| !p.reference) {
+    for p in m.parts.iter().filter(|p| !p.given) {
         let Some(b) = &p.body else { continue };
         let mp = ploceus_kernel::mass_props(b);
         let (v, e, f, _, _) = b.counts();

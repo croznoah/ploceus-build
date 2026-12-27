@@ -24,7 +24,7 @@ part plate material PETG color "#e6e1d5" {
   screws  = cut hole(M2.5 clearance) on body.top at corners4 through
 }
 for i in 1..9 {
-  part switch[i] reference color "#8e3b46" {
+  part switch[i] bought color "#8e3b46" {
     s = std.key_switch("PG1350") at {x: keys[i].x, y: keys[i].y, z: top}
   }
 }
@@ -38,15 +38,15 @@ part enter material PETG color "#e4572e" {
   body = rounded_box(17, 17, h: 3.4, r: 2.4) at {x: keys[9].x, y: keys[9].y, z: top + 5.8}
   dish = cut sphere(d: 60) at {x: keys[9].x, y: keys[9].y, z: top + 38.2}
 }
-part encoder reference { e = std.rotary_encoder("PEC11R-1N") at {x: 21, y: 30.5, z: top - 2.5} }
+part encoder bought { e = std.rotary_encoder("PEC11R-1N") at {x: 21, y: 30.5, z: top - 2.5} }
 part knob material PETG color "#f2b705" {
   body = cylinder(d: 22, h: 14) at {x: 21, y: 30.5, z: top + 5}
   grip = cut knurl(pitch: 2, depth: 0.6) on body.side
   bore = cut hole(d: 6.2, depth: 13) on body.bottom
   foot = chamfer edges(body.bottom, bore) 0.4
 }
-part screen reference { s = std.oled_display("OLED-1.3-128x64-938") at {x: -12, y: 30.5, z: top - 5.7} }
-part brain reference { b = std.raspberry_pi_pico() at {x: -16, y: 27.5, z: 3.4} }
+part screen bought { s = std.oled_display("OLED-1.3-128x64-938") at {x: -12, y: 30.5, z: top - 5.7} }
+part brain bought { b = std.raspberry_pi_pico() at {x: -16, y: 27.5, z: 3.4} }
 
 hardware PG1350 key switch x9 at plate.windows
 hardware M2.5x8 socket x4 at plate.screws

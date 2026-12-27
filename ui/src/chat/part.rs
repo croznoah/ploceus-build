@@ -92,7 +92,9 @@ pub(super) fn about(b: &Build, part: &str, src: &str, file: &str) -> String {
     let mut facts = vec![];
     if let Some(p) = b.part(part) {
         if p.reference {
-            facts.push("a reference: it stands for something that is there or bought, and is not made".to_string());
+            facts.push("a reference: not part of the design, but what it goes on or is for".to_string());
+        } else if p.bought {
+            facts.push("bought: part of the design, and not made".to_string());
         } else if let Some(of) = p.of {
             facts.push(format!("{}, {}", of.row.name, crate::model_view::menu::made_title(p.made.unwrap_or(of.made))));
         }

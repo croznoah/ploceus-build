@@ -23,7 +23,7 @@ part knuckle material PLA print: -x {
   foot = chamfer edges(k.bottom, k) 0.4
 }
 
-part pin reference material steel {
+part pin bought material steel {
   p = cylinder(d: 3, h: 15) at {x: 30, y: 29, z: 34} along +x
 }
 

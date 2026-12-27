@@ -11,7 +11,7 @@ pub(super) fn push_test(ui: &mut Ui, t: &Theme, sim: &mut Sim, b: &Build, action
 /// "Add a push test" (does it come loose, not does it break): part, load, where and which way it pushes, and the limit, written
 /// as a `check moves(…)` line.
 fn form(ui: &mut Ui, t: &Theme, f: &mut Form, b: &Build, write: &mut Option<String>) {
-    let parts: Vec<&str> = b.parts.iter().filter(|p| !p.reference).map(|p| p.name).collect();
+    let parts: Vec<&str> = b.parts.iter().filter(|p| p.made_here()).map(|p| p.name).collect();
     if parts.is_empty() {
         return;
     }

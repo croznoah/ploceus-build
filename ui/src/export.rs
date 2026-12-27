@@ -81,11 +81,11 @@ fn run(format: &str, src: &str, path: &Path) -> Result<String, String> {
     if errors > 0 {
         return Err(format!("Not exported: the build has {errors} error{}, so what failed would be missing. Fix it first.", if errors == 1 { "" } else { "s" }));
     }
-    // Reference parts stand for things that already exist: not printed, not exported.
+    // Bought and reference parts are not made: not printed, not exported.
     let parts: Vec<(&str, &ploceus_kernel::Body, [f64; 3])> = model
         .parts
         .iter()
-        .filter(|p| !p.reference)
+        .filter(|p| !p.given)
         .filter_map(|p| Some((p.name.as_str(), p.body.as_ref()?, p.color.as_deref().and_then(hex).unwrap_or(DEFAULT))))
         .collect();
     if parts.is_empty() {

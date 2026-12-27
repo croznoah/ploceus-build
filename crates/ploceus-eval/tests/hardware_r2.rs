@@ -185,8 +185,8 @@ fn a_cut_into_a_pivot_wall_is_warned_whichever_comes_first_but_not_a_mouth_or_a_
     assert!(!has(&m, "W0731"), "{:#?}", msgs(&m));
 }
 
-/// A shock put together from three reference parts, bought as one.
-const SHOCK: &str = "param eye = 8\npart mount material al6061 made: machined {\n  b = box(40, 30, h: 10)\n  h = cut hole(d: eye + 0.2) through on b.top\n}\npart shock_body reference material al6061 { body = cylinder(d: 40, h: 90) at {z: 10} }\npart shaft reference material steel { rod = cylinder(d: 10, h: 100) at {z: 60} }\npart spring reference material steel { coil = tube(od: 54, id: 44, h: 80) at {z: 15} }\nassembly { shaft slide +z range [0, 20] }\n";
+/// A shock put together from three bought parts, bought as one.
+const SHOCK: &str = "param eye = 8\npart mount material al6061 made: machined {\n  b = box(40, 30, h: 10)\n  h = cut hole(d: eye + 0.2) through on b.top\n}\npart shock_body bought material al6061 { body = cylinder(d: 40, h: 90) at {z: 10} }\npart shaft bought material steel { rod = cylinder(d: 10, h: 100) at {z: 60} }\npart spring bought material steel { coil = tube(od: 54, id: 44, h: 80) at {z: 15} }\nassembly { shaft slide +z range [0, 20] }\n";
 
 #[test]
 fn parts_drawn_can_be_one_thing_to_buy() {
@@ -197,9 +197,9 @@ fn parts_drawn_can_be_one_thing_to_buy() {
     let bom = note(&m, "bill of materials");
     assert!(bom.ends_with("; buy Air shock, 190x45 mm (rear)"), "{bom}");
     assert!(ploceus_eval::hardware::csv(&m).contains("buy,1,\"Air shock, 190x45 mm\",,https://example.com/shock,rear\n"));
-    // Without the link they are three things of nobody's, and what each does by itself is told.
+    // Without the line they are three things to buy, and what each does by itself is told.
     let m = evaluate(SHOCK);
-    assert!(note(&m, "bill of materials").ends_with("; not made here shock_body, shaft, spring"));
+    assert!(note(&m, "bill of materials").ends_with("; buy shock body, shaft, spring"), "{}", note(&m, "bill of materials"));
     assert!(has(&m, "W0570") && has(&m, "W0548"), "{:?}", msgs(&m));
 }
 
@@ -210,8 +210,58 @@ fn what_is_bought_is_not_made_here() {
         assert!(m.diags.iter().any(|d| d.code == "E0586" && d.message.ends_with(got)), "{as_}: {:?}", msgs(&m));
     }
     // A thing of the catalogue drawn by hand is bought once, by its line.
-    let m = evaluate(&format!("{SHOCK}part b reference {{ race = std.bearing(608) at {{x: 100}} }}\nhardware 608 bearing x2 as b\n"));
-    assert_eq!(m.hardware.iter().map(|l| (l.count, l.drawn.len())).collect::<Vec<_>>(), [(2, 1)], "{:?}", msgs(&m));
+    let m = evaluate(&format!("{SHOCK}part b bought {{ race = std.bearing(608) at {{x: 100}} }}\nhardware 608 bearing x2 as b\n"));
+    assert_eq!(m.hardware.iter().filter(|l| l.words.contains("608")).map(|l| (l.count, l.drawn.len())).collect::<Vec<_>>(), [(2, 1)], "{:?}", msgs(&m));
+}
+
+#[test]
+fn what_is_bought_is_on_the_list_and_what_is_a_reference_is_not() {
+    const DECK: &str = "part deck material PETG {\n  body = box(160, 80, h: 12) at {x: 0, y: 0, z: 34}\n}\n";
+    let wheels = "for i in 1..2 {\n  part wheel[i] bought \"Rubber wheel, 80 mm\" @\"https://example.com/wheel\" material rubber { tyre = cylinder(d: 80, h: 16) at {x: 0, y: if i == 1 then 57 else -41, z: 40} along -y }\n}\n";
+    let m = evaluate(&format!("{DECK}{wheels}part axle bought material steel {{ rod = cylinder(d: 8, h: 124) at {{x: 0, y: 62, z: 10}} along -y }}\npart table reference {{ top = box(300, 300, h: 20) at {{z: -20}} }}\n"));
+    let bom = note(&m, "bill of materials");
+    assert!(bom.ends_with("; buy 2x Rubber wheel, 80 mm, axle; not part of it: table"), "{bom}");
+    let l = &m.hardware[0];
+    assert_eq!((l.count, l.each, l.source.as_deref()), (2, true, Some("https://example.com/wheel")));
+    assert!(m.parts.iter().all(|p| p.given == (p.name != "deck") && p.outside() == (p.name == "table")));
+    // The guide puts the wheels on, and never the table, also where that is `fixed`.
+    let m = evaluate(&format!("{DECK}{wheels}part table reference fixed {{ top = box(300, 300, h: 20) at {{z: -20}} }}\n"));
+    let g = ploceus_eval::guide::guide(&m, 1000.0);
+    let mut put: Vec<&str> = g.stages.iter().flat_map(|s| &s.pieces).filter_map(|p| if let ploceus_eval::guide::Item::Part(i) = p.item { Some(m.parts[i].name.as_str()) } else { None }).collect();
+    put.sort();
+    assert_eq!(put, ["deck", "wheel1", "wheel2"]);
+}
+
+#[test]
+fn a_bought_part_goes_by_the_name_the_design_gives_it() {
+    // Drawn as a thing of the catalogue, it is still what the design says to order.
+    let m = evaluate("param rail = 200\npart b material PETG { b = box(60, 60, h: 5) at {x: 200} }\npart rail_1 bought \"Extrusion 2020, cut to {rail} mm\" { p = std.v_slot(\"2020\", length: rail) }\n");
+    assert!(note(&m, "bill of materials").ends_with("; buy Extrusion 2020, cut to 200 mm"), "{:?}", msgs(&m));
+    assert_eq!(m.hardware[0].title.as_deref(), Some("Extrusion 2020, cut to 200 mm"));
+    let m = evaluate("part a bought \"Rod, {nothing} mm\" { b = cylinder(d: 5, h: 50) }\npart b material PETG { b = box(60, 60, h: 5) at {x: 200} }\n");
+    assert!(m.diags.iter().any(|d| d.code == "E0316"), "{:?}", msgs(&m));
+}
+
+#[test]
+fn a_bought_spring_is_not_the_printers_plastic() {
+    let of = |is: &str| evaluate(&format!("part b material PETG {{ b = box(60, 60, h: 5) at {{x: 200}} }}\npart coil {is} {{ wire = spring(d: 20, wire: 2, turns: 6, l: 60) }}\n"));
+    let told = |m: &ploceus_eval::Model| m.notes.iter().any(|n| n.contains("springs:"));
+    assert!(told(&of("material PETG")) && told(&of("bought material PETG")) && !told(&of("bought")));
+}
+
+#[test]
+fn four_wheels_that_are_references_are_one_error() {
+    let m = evaluate("part deck material PETG { b = box(160, 80, h: 12) at {z: 60} }\nfor i in 1..4 {\n  part wheel[i] reference { t = cylinder(d: 40, h: 10) at {x: 60*i} }\n}\nhardware \"Wheel\" x4 as [wheel1, wheel2, wheel3, wheel4]\n");
+    let e: Vec<_> = m.diags.iter().filter(|d| d.code == "E0586").collect();
+    assert!(e.len() == 1 && e[0].message.contains("`wheel1`, `wheel2`, `wheel3`, `wheel4`, which are each only a `reference`"), "{:?}", msgs(&m));
+}
+
+#[test]
+fn a_reference_is_not_what_a_line_buys() {
+    let m = evaluate(&format!("{SHOCK}part rod reference {{ r = cylinder(d: 5, h: 20) at {{x: 200}} }}\nhardware \"Rod\" x1 as rod\n"));
+    assert!(m.diags.iter().any(|d| d.code == "E0586" && d.message.contains("only a `reference`")), "{:?}", msgs(&m));
+    let m = evaluate("part a bought reference { b = box(5, 5, h: 5) }\n");
+    assert!(m.diags.iter().any(|d| d.code == "E0108" && d.message.contains("one or the other")), "{:?}", msgs(&m));
 }
 
 #[test]
@@ -223,7 +273,7 @@ fn shapes_are_there_before_the_checks() {
     let whole = ploceus_eval::progress::evaluate_showing(&src, None, move |m| *to.borrow_mut() = Some(m));
     let early = early.take().expect("the shapes");
     assert_eq!((early.parts.len(), early.checks.len(), early.hardware.len()), (4, 0, 0));
-    assert_eq!((whole.parts.len(), whole.checks.len(), whole.hardware.len()), (4, 1, 1));
+    assert_eq!((whole.parts.len(), whole.checks.len(), whole.hardware.len()), (4, 1, 3));
     let shapes = ploceus_eval::progress::shapes(&src, None);
     assert!(shapes.checks.is_empty() && shapes.notes.iter().all(|n| !n.starts_with("motion")));
     for (a, b) in whole.parts.iter().zip(early.parts.iter().zip(&shapes.parts)) {
@@ -232,4 +282,62 @@ fn shapes_are_there_before_the_checks() {
     }
     // And they are not taken for the whole design by the next build of it.
     assert_eq!(evaluate(&src).checks.len(), 1);
+}
+
+#[test]
+fn a_product_drawn_in_pieces_is_bought_once() {
+    // Two shocks of three pieces each, and four wheels, two of them drawn the other way round.
+    let src = "part deck material PETG {\n  body = box(160, 80, h: 12)\n}\nfor i in 1..2 {\n  let x = -200 + 100*i\n  part body[i] bought \"Coil-over shock\" { b = cylinder(d: 10, h: 30) at {x: x, y: 80} }\n  part rod[i] bought \"Coil-over shock\" { b = cylinder(d: 3, h: 20) at {x: x, y: 80, z: 30} }\n  part coil[i] bought \"Coil-over shock\" { b = tube(od: 16, id: 12, h: 30) at {x: x, y: 80, z: 12} }\n  part left[i] bought \"Wheel, 40 mm\" { t = cylinder(d: 40, h: 16) at {x: x, y: -80} }\n  part right[i] bought \"Wheel, 40 mm\" { t = cylinder(d: 40, h: 16) at {x: x, y: -160}\n    c = cut hole(d: 5) through on t.top }\n}\n";
+    let m = evaluate(src);
+    assert!(m.errors() == 0, "{:?}", msgs(&m));
+    let bom = note(&m, "bill of materials");
+    assert!(bom.contains("; buy ") && bom.contains("2x Coil-over shock") && bom.contains("4x Wheel, 40 mm") && !bom.contains("rod1"), "{bom}");
+    let shocks: Vec<_> = m.hardware.iter().filter(|l| l.words == "Coil-over shock").map(|l| (l.count, l.drawn.len(), l.each)).collect();
+    assert_eq!(shocks, [(1, 3, false), (1, 3, false)]);
+}
+
+#[test]
+fn a_bought_part_screwed_on_through_its_own_holes_stays() {
+    let src = |screws: &str| format!("part shelf material plywood made: cut {{\n  board = box(200, 200, h: 18) at {{z: 160}}\n  h = cut hole(d: 5) on board.top at {{x: -80, y: -80}} through\n}}\npart leg material pine made: cut {{\n  b = box(40, 40, h: 160) at {{x: -80, y: -80}}\n  p = cut hole(d: 3, depth: 40) on b.top\n}}\npart castor bought material steel {{ plate = std.castor(\"LH-VSTH-80K\") at {{x: 40, y: 40, z: 40}} }}\nhardware 5x50 wood screw x1 at shelf.h\n{screws}");
+    let falls = |m: &ploceus_eval::Model| m.notes.iter().any(|n| n.starts_with("drops: `castor`"));
+    let m = evaluate(&src(""));
+    assert!(m.errors() == 0, "{:?}", msgs(&m));
+    assert!(falls(&m), "{:?}", m.notes);
+    let m = evaluate(&src("hardware 6x20 wood screw x4 at castor.plate.holes\n"));
+    assert!(m.errors() == 0 && !falls(&m), "{:?} {:?}", msgs(&m), m.notes);
+}
+
+#[test]
+fn the_screws_in_a_part_are_not_called_its_bought_parts() {
+    let m = evaluate("part base material PETG {\n  b = box(60, 60, h: 20)\n  h = cut hole(d: 4.3, depth: 15) on b.top\n}\npart cam bought \"Webcam\" weighs 100 g { b = box(30, 30, h: 30) at {z: 20} }\nhardware M5x12 socket head screw x1 at base.h\ncheck tip_angle(base, with: cam) >= 5\n");
+    let c = check(&m, "tip_angle");
+    assert!(c.pass == Some(true) && c.detail.contains("g of screws and other hardware") && !c.detail.contains("bought"), "{} {:?}", c.detail, msgs(&m));
+}
+
+#[test]
+fn what_is_bought_says_its_page_and_specs() {
+    let m = evaluate("param travel = 40\npart deck material PETG { b = box(60, 60, h: 6) }\npart motor bought \"Gearmotor\" @\"https://example.com/m\" specs {voltage: 12 V, \"stall torque\": \"1.2 N m\", travel: \"{travel} mm\"} { b = box(20, 20, h: 20) on deck.b.top }\nhardware \"Felt pad\" x4 specs {glue: \"3M\"} @\"https://example.com/f\"\n");
+    assert!(!m.diags.iter().any(|d| d.code.starts_with('E')), "{:?}", msgs(&m));
+    let of = |w: &str| m.hardware.iter().find(|l| l.words == w).unwrap_or_else(|| panic!("no {w}"));
+    let said = |k: &str, v: &str| (k.to_string(), v.to_string());
+    assert_eq!(of("Gearmotor").specs, [said("voltage", "12 V"), said("stall torque", "1.2 N m"), said("travel", "40 mm")]);
+    assert_eq!(of("Gearmotor").source.as_deref(), Some("https://example.com/m"));
+    assert_eq!((of("Felt pad").specs.clone(), of("Felt pad").source.as_deref()), (vec![said("glue", "3M")], Some("https://example.com/f")));
+    assert!(ploceus_eval::hardware::csv(&m).contains("voltage 12 V, stall torque 1.2 N m"), "{}", ploceus_eval::hardware::csv(&m));
+}
+
+#[test]
+fn a_wheel_in_two_colours_is_one_thing_with_all_that_is_said_of_it() {
+    let m = evaluate("part tyre bought \"Wheel, 80 mm\" material rubber { r = tube(d: 80, id: 54, h: 24) }\npart hub bought \"Wheel, 80 mm\" @\"https://example.com/w\" specs {bore: 8 mm} material abs { c = cylinder(d: 54, h: 24) }\n");
+    assert_eq!(m.hardware.len(), 1, "{:?}", m.hardware);
+    let l = &m.hardware[0];
+    assert_eq!((l.count, l.drawn.len(), l.source.as_deref(), l.specs.len()), (1, 2, Some("https://example.com/w"), 1));
+    assert_eq!(l.dims.iter().map(|d| d.1).collect::<Vec<_>>(), [80.0, 80.0, 24.0]);
+}
+
+#[test]
+fn a_line_that_buys_parts_has_what_they_say() {
+    let m = evaluate("part can bought material steel specs {voltage: 12 V} { c = cylinder(d: 20, h: 30) }\npart shaft bought material steel { c = cylinder(d: 4, h: 10) on can.c.top }\nhardware \"Gearmotor\" x1 as [can, shaft] specs {speed: 300 rpm} @\"https://example.com/m\"\n");
+    assert_eq!(m.hardware.len(), 1, "{:?} {:?}", m.hardware, msgs(&m));
+    assert_eq!(m.hardware[0].specs.iter().map(|s| s.0.as_str()).collect::<Vec<_>>(), ["speed", "voltage"]);
 }

@@ -147,7 +147,7 @@ design <name> "<title>"
 param <name> = <value> [in <lo>..<hi>] [@<source>] ["doc"]   // tunable, shown in Parameters panel
 let   <name> = <expr>                                        // derived value
 
-part <name> [reference] [material X] [made: machined] [print: …] {
+part <name> [bought | reference] [material X] [made: machined] [print: …] {
   <feature> = <op>(…) [placement] [modifiers]                // one feature per line
 }
 
@@ -194,7 +194,7 @@ The same tags drive **picking in the viewer**. When the user clicks a face, the 
 
 ### 4.4 Example and measured size
 
-[examples/pcb_enclosure.weave](../examples/pcb_enclosure.weave) is the benchmarked PCB enclosure (box, lid, reference PCB, assembly, hardware, checks). Comments are stripped from both before counting.
+[examples/pcb_enclosure.weave](../examples/pcb_enclosure.weave) is the benchmarked PCB enclosure (box, lid, bought PCB, assembly, hardware, checks). Comments are stripped from both before counting.
 
 | | build123d Python (old) | Ploceus language (draft) | Ratio |
 |---|---:|---:|---:|
