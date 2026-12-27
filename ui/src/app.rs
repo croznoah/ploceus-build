@@ -359,8 +359,8 @@ impl App {
                     }
                 }
                 match s {
-                    "model-section" => e.model.section = Some(Default::default()),
-                    "model-explode" => e.model.layout = 1,
+                    "model-section" => e.model.kit.press = Some(crate::model_view::Aid::Section),
+                    "model-explode" => e.model.kit.press = Some(crate::model_view::Aid::Explode),
                     "editor-threads" => e.chat.list = true,
                     _ => {}
                 }

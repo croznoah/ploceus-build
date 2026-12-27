@@ -81,11 +81,11 @@ fn run(format: &str, src: &str, path: &Path) -> Result<String, String> {
     if errors > 0 {
         return Err(format!("Not exported: the build has {errors} error{}, so what failed would be missing. Fix it first.", if errors == 1 { "" } else { "s" }));
     }
-    // Reference parts stand for things that already exist: not printed, not exported.
+    // Bought and reference parts are not made: not printed, not exported.
     let parts: Vec<(&str, &ploceus_kernel::Body, [f64; 3])> = model
         .parts
         .iter()
-        .filter(|p| !p.reference)
+        .filter(|p| !p.given)
         .filter_map(|p| Some((p.name.as_str(), p.body.as_ref()?, p.color.as_deref().and_then(hex).unwrap_or(DEFAULT))))
         .collect();
     if parts.is_empty() {
@@ -156,6 +156,21 @@ fn run(format: &str, src: &str, path: &Path) -> Result<String, String> {
 }
 
 /// `#rrggbb` as sRGB in 0..1.
+/// One part of a build as a file: exact, or where that can't be written as triangles. What such a
+/// file's name ends with, and what is in it.
+pub(crate) fn part_file(model: &ploceus_eval::Model, part: &str) -> Result<(&'static str, Vec<u8>), String> {
+    let p = model.parts.iter().find(|p| p.name == part);
+    let Some((p, body)) = p.and_then(|p| Some((p, p.body.as_ref()?))) else { return Err(format!("{} was not built", part.replace('_', " "))) };
+    let mut out = vec![];
+    let colour = Some(p.color.as_deref().and_then(hex).unwrap_or(DEFAULT));
+    if write_step(part, &[StepPart { name: part, body, colour }], &mut out).is_ok() {
+        return Ok(("step", out));
+    }
+    out.clear();
+    ploceus_kernel::stl::write_stl(&tessellate_clean(body, &MeshParams::default()), part, &mut out).map_err(|e| format!("Couldn't attach {} — {e}", part.replace('_', " ")))?;
+    Ok(("stl", out))
+}
+
 fn hex(c: &str) -> Option<[f64; 3]> {
     let v = u32::from_str_radix(c.trim_start_matches('#'), 16).ok()?;
     Some([(v >> 16) & 0xff, (v >> 8) & 0xff, v & 0xff].map(|b| b as f64 / 255.0))

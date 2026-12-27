@@ -179,8 +179,11 @@ pub const BED_TOP: &str = r##"<rect x="3" y="3" width="18" height="18" rx="2"/><
 /// `ScrewIcon.svelte`: a screw at 45° on Lucide's grid, for what is bought.
 pub const SCREW: &str = r##"<g transform="translate(-1.94 1.94) rotate(45 12 12)"><rect x="7" y="1" width="10" height="5" rx="1.2"/><path d="M9.5 6v12.5l2.5 4 2.5-4V6"/><path d="M9.5 11.5l5-2.2"/><path d="M9.5 16l5-2.2"/></g>"##;
 
+/// Lucide `import`: an arrow down into a tray.
+pub const IMPORT: &str = r##"<path d="M12 3v12"/><path d="m8 11 4 4 4-4"/><path d="M8 5H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-4"/>"##;
+
 /// Lucide `scan` with its bottom-right corner swapped for a plus: capture an area of the viewport.
-pub const SCREENSHOT: &str = r##"<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M18 15v6"/><path d="M15 18h6"/>"##;
+pub const SCREENSHOT: &str = r##"<path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/>"##;
 
 /// Lucide `redo-2`: the mirror of `UNDO2`.
 pub const ARROW_DOWN_LEFT: &str = r##"<path d="M17 7 7 17"/><path d="M17 17H7V7"/>"##;
@@ -198,10 +201,22 @@ pub const PRINTER_3D: &str = r##"<path d="M2 21h20"/><path d="M5 21V3h14v18"/><p
 
 /// The Checks tab's (Lucide, but for `STRENGTH`, `CLEARANCE`, `FATIGUE` and `FLEX`, drawn in its manner).
 pub const FOCUS: &str = r##"<circle cx="12" cy="12" r="3"/><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/>"##;
+/// What the ruler measures, drawn in Lucide's manner.
+pub const AREA: &str = r##"<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 13 13 3"/><path d="M4 20 20 4"/><path d="M11 21 21 11"/>"##;
+pub const PERIMETER: &str = r##"<path d="M5 3a2 2 0 0 0-2 2"/><path d="M19 3a2 2 0 0 1 2 2"/><path d="M21 19a2 2 0 0 1-2 2"/><path d="M5 21a2 2 0 0 1-2-2"/><path d="M9 3h1"/><path d="M9 21h1"/><path d="M14 3h1"/><path d="M14 21h1"/><path d="M3 9v1"/><path d="M21 9v1"/><path d="M3 14v1"/><path d="M21 14v1"/>"##;
+pub const AROUND: &str = r##"<circle cx="12" cy="12" r="9.5" stroke-dasharray="3.4 4.06"/>"##;
+pub const THICKNESS: &str = r##"<path d="M4 3h16"/><path d="M4 21h16"/><path d="M12 7.5v9"/><path d="m9.5 10 2.5-2.5 2.5 2.5"/><path d="m9.5 14 2.5 2.5 2.5-2.5"/>"##;
+pub const RADIUS: &str = r##"<circle cx="12" cy="12" r="9.5"/><path d="M12 12h9.5"/><circle cx="12" cy="12" r="1"/>"##;
+pub const CENTERS: &str = r##"<circle cx="5" cy="12" r="3"/><circle cx="19" cy="12" r="3"/><path d="M8 12h8"/>"##;
+pub const ENDS: &str = r##"<circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="5" r="2.5"/><path d="M6.8 17.2 17.2 6.8"/>"##;
+pub const MOVE_DIAGONAL: &str = r##"<path d="M12 5h7v7"/><path d="M12 19H5v-7"/><path d="M5 19 19 5"/>"##;
+/// A box with its lid lifted off.
+pub const EXPLODED: &str = r##"<path d="m12 1.5 6.5 3-6.5 3-6.5-3z"/><path d="m12 10.5 6.5 3v6l-6.5 3-6.5-3v-6z"/><path d="m5.5 13.5 6.5 3 6.5-3"/><path d="M12 16.5v6"/>"##;
 /// (Lucide's spline.)
 pub const PATH: &str = r##"<circle cx="19" cy="5" r="2"/><circle cx="5" cy="19" r="2"/><path d="M5 17A12 12 0 0 1 17 5"/>"##;
 pub const POINTER: &str = r##"<path d="M4.037 4.688a.495.495 0 0 1 .651-.651l16 6.5a.5.5 0 0 1-.063.947l-6.124 1.58a2 2 0 0 0-1.438 1.435l-1.579 6.126a.5.5 0 0 1-.947.063z"/>"##;
 pub const CROSSHAIR: &str = r##"<circle cx="12" cy="12" r="8"/><path d="M22 12h-6"/><path d="M8 12H2"/><path d="M12 8V2"/><path d="M12 22v-6"/>"##;
+pub const ZAP: &str = r##"<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>"##;
 pub const THERMOMETER: &str = r##"<path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z"/>"##;
 pub const DROPLET: &str = r##"<path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/>"##;
 /// The lines inside a print.
@@ -226,8 +241,7 @@ pub const WEIGHT: &str = r##"<circle cx="12" cy="5" r="3"/><path d="M6.5 8a2 2 0
 
 // Lucide's `square-split-horizontal` and `chevrons-left-right` (ISC).
 /// All of it in view: a full screen's corners, and what is in the middle of them. (The dot is
-/// solid, by a line as wide as it is: a ring in them goes to a place, and a plus takes a
-/// screenshot.)
+/// solid, by a line as wide as it is: a ring in them goes to a place.)
 pub const FIT: &str = r##"<path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/><circle cx="12" cy="12" r="1.3" stroke-width="2.6"/>"##;
 pub const SQUARE_SPLIT: &str = r##"<path d="M8 19H5c-1 0-2-1-2-2V7c0-1 1-2 2-2h3"/><path d="M16 5h3c1 0 2 1 2 2v10c0 1-1 2-2 2h-3"/><path d="M12 4v16"/>"##;
 pub const CHEVRONS_LEFT_RIGHT: &str = r##"<path d="m9 7-5 5 5 5"/><path d="m15 7 5 5-5 5"/>"##;

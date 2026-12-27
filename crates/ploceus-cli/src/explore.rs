@@ -21,7 +21,7 @@ use std::{fmt::Write, path::Path};
 
 pub fn valid(m: &ploceus_eval::Model) -> bool {
     m.diags.is_empty()
-        && m.parts.iter().any(|p| !p.reference && p.body.is_some())
+        && m.parts.iter().any(|p| !p.given && p.body.is_some())
         && m.checks.iter().all(|c| c.look.is_some() || c.pass == Some(true))
 }
 
@@ -295,7 +295,7 @@ impl Run<'_> {
 
     fn sample(&self, values: &[f64], m: &ploceus_eval::Model, full: bool) -> Sample {
         let objective = match self.objective {
-            Objective::Volume => m.parts.iter().filter(|p| !p.reference).filter_map(|p| p.mass_props()).map(|m| m.volume).sum(),
+            Objective::Volume => m.parts.iter().filter(|p| !p.given).filter_map(|p| p.mass_props()).map(|m| m.volume).sum(),
             Objective::Mass => {
                 let printed: Vec<f64> = m.prints.iter().filter_map(|p| p.estimate.as_ref().map(|e| e.printed)).collect();
                 if printed.is_empty() { f64::NAN } else { printed.iter().sum() }

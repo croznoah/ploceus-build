@@ -120,7 +120,7 @@ fn one(it: &Item, all: bool) -> String {
     // (Its first line has a name the entry leaves free, and it builds: it is built here.)
     let design = it.design();
     if let Some(line) = design.lines().find(|l| l.contains(&format!("std.{}", it.call()))) {
-        let _ = writeln!(o, "  model it:  part it reference {{ {} }}", line.trim());
+        let _ = writeln!(o, "  model it:  part it bought {{ {} }}", line.trim());
     }
     let m = ploceus_eval::evaluate(&design);
     if let (0, Some(p)) = (m.errors(), m.parts.first()) {

@@ -52,13 +52,12 @@ pub enum Group {
     Stability,
     Water,
     Motion,
-    Looks,
     Other,
 }
 
 impl Group {
     /// All of them (the list has an order of its own).
-    pub const ALL: [Group; 18] = [
+    pub const ALL: [Group; 17] = [
         Group::Strength,
         Group::Printability,
         Group::Making,
@@ -75,7 +74,6 @@ impl Group {
         Group::Stability,
         Group::Water,
         Group::Motion,
-        Group::Looks,
         Group::Other,
     ];
 
@@ -97,7 +95,6 @@ impl Group {
             Group::Stability => "Stability",
             Group::Water => "Water",
             Group::Motion => "Motion",
-            Group::Looks => "Looks",
             Group::Other => "Other checks",
         }
     }
@@ -120,14 +117,13 @@ impl Group {
             Group::Stability => icons::SCALE,
             Group::Water => icons::DROPLET,
             Group::Motion => icons::MOVE3D,
-            Group::Looks => icons::EYE,
             Group::Other => icons::LIST_CHECKS,
         }
     }
 
     /// Listed only when the design has something in it.
     fn extra(self) -> bool {
-        matches!(self, Group::Fatigue | Group::Fit | Group::Looks | Group::Other | Group::Making) || self.studied()
+        matches!(self, Group::Fatigue | Group::Fit | Group::Other | Group::Making) || self.studied()
     }
 
     /// What it comes to when all of it holds and there are figures to show for it.
@@ -167,7 +163,6 @@ impl Group {
             Group::Stability => "This checks whether a part tips over, slides or comes loose. A part fixed to a wall may not need it.",
             Group::Water => "This checks whether a part holds water or drains.",
             Group::Motion => "This checks hinges, slides and other moving parts for collisions.",
-            Group::Looks => "This holds what the design looks like against what was asked for.",
             Group::Other => "Checks this design defines for itself.",
         }
     }
@@ -191,7 +186,6 @@ impl Group {
             Group::Stability => ("Add a stability check", "Check whether this can tip over, slide or come loose"),
             Group::Water => ("Add a water check", "Check whether this holds water or drains"),
             Group::Motion => ("Add a motion check", "Check the moving parts for collisions over their whole range"),
-            Group::Looks => ("Ask if it looks right", "Look at the design from every side and compare it with what its look checks describe"),
             Group::Other => ("Ask about these checks", "Explain these checks"),
         }
     }
@@ -222,7 +216,7 @@ pub const MEASURES: &[(Group, &[&str])] = &[
     (Group::Stability, &["tip_angle", "stays_upright", "stays_put", "lands", "moves"]),
     (Group::Water, &["water_held", "water_left", "drain_time"]),
     (Group::Motion, &["cycle", "sequence", "holds_at", "one_way", "drive_torque", "drive_time", "wear", "meshes"]),
-    (Group::Looks, &["looks", "visible"]),
+    (Group::Other, &["visible"]),
 ];
 
 fn known(name: &str) -> Option<Group> {
@@ -471,7 +465,6 @@ fn answer(group: Group, b: &Build, reads: &[Read]) -> Answer {
                 if made.is_empty() { "No size or weight limits yet".into() } else { whole(&made) }
             }
             Status::Error => checks.iter().find(|&&i| unanswered(&b.checks[i])).map(|&i| why_not(b, &b.checks[i])).unwrap_or_default(),
-            Status::NotTested if !checks.is_empty() && checks.iter().all(|&i| b.checks[i].look) => "Does it look right?".into(),
             Status::NotTested if waiting > 0 => not_run(waiting, checks.len()),
             Status::NotTested if !checks.is_empty() => format!("{}: not measured yet", group.name()),
             Status::NotTested => format!("{} is not tested", group.name()),
@@ -488,10 +481,9 @@ fn answer(group: Group, b: &Build, reads: &[Read]) -> Answer {
     Answer { group, status, title, line, short, checks, warnings }
 }
 
-/// A check that could not be worked out, with the reason in its detail. (A look is for eyes to
-/// judge: nothing went wrong with it.)
+/// A check that could not be worked out, with the reason in its detail.
 fn unanswered(c: &Check) -> bool {
-    c.pass.is_none() && !c.look && !c.waits && !c.detail.trim().is_empty()
+    c.pass.is_none() && !c.waits && !c.detail.trim().is_empty()
 }
 
 /// Begins what is said of a check whose answer is too near its limit, or too rough, to go by.
@@ -657,7 +649,6 @@ fn short(g: Group, status: Status, title: &str, checks: &[usize], warnings: &[us
             let said = [before, &shown(&v), after].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" ");
             Some(format!("{said} · {} {bound}", shown(&q)))
         }
-        Group::Looks if status == Status::NotTested => Some("For you to judge".into()),
         // (How many mesh is on the page: "Gears mesh, moves freely".)
         Group::Motion => warned().or_else(|| {
             let (_, rest) = title.split_once(" gear pairs mesh").filter(|(n, rest)| n.len() < 3 && !rest.is_empty())?;
@@ -1530,9 +1521,11 @@ pub struct Heft {
 
 pub fn heft(b: &Build) -> Heft {
     let of = |name: &str| b.prints.iter().find(|p| p.part == name).and_then(|p| p.estimate.as_ref());
+    // (What is bought weighs what it does, however the rest is made.)
+    let bought = b.parts.iter().filter(|p| p.bought).filter_map(crate::real::Part::grams).fold(0.0, |a, g| a + g);
     let solid = b.grams();
-    let printed = b.parts.iter().filter(|p| !p.reference && p.grams().is_some()).map(|p| Some(of(p.name)?.printed)).sum::<Option<f64>>().filter(|g| *g > 0.);
-    Heft { grams: printed.unwrap_or(solid), printed: printed.is_some(), metres: b.prints.iter().filter_map(|p| Some(p.estimate.as_ref()?.length)).sum() }
+    let printed = b.parts.iter().filter(|p| p.made_here() && p.grams().is_some()).map(|p| Some(of(p.name)?.printed)).sum::<Option<f64>>().filter(|g| *g > 0.);
+    Heft { grams: printed.map_or(solid, |g| g + bought), printed: printed.is_some(), metres: b.prints.iter().filter_map(|p| Some(p.estimate.as_ref()?.length)).sum() }
 }
 
 /// What one part weighs, as it is made.
@@ -1549,6 +1542,55 @@ pub fn whole_size(b: &Build) -> String {
         (_, g) if g > 0. => format!("{}, {}", weight(g), whole(&made)),
         _ => whole(&made),
     }
+}
+
+/// Figures by name, in rows.
+pub type Measures = Vec<Vec<(&'static str, String)>>;
+
+/// What a size each way is called.
+pub const SIDES: [&str; 3] = ["Width", "Depth", "Height"];
+
+/// How far these go each way.
+pub fn sides(parts: &[&crate::real::Part]) -> Vec<(&'static str, String)> {
+    let (lo, hi) = parts.iter().fold((Vec3::MAX, Vec3::MIN), |(lo, hi), p| (lo.min(p.lo), hi.max(p.hi)));
+    SIDES.into_iter().zip((hi - lo).to_array()).map(|(n, d)| (n, format!("{} mm", figures(d as f64)))).collect()
+}
+
+fn volume(mm3: f64) -> (&'static str, String) {
+    ("Volume", if mm3 < 1000. { format!("{} mm³", figures(mm3)) } else { format!("{} cm³", figures(mm3 / 1000.)) })
+}
+
+/// What it all weighs and is made with, and the room it takes.
+pub fn measures(b: &Build) -> Measures {
+    let made: Vec<_> = b.parts.iter().filter(|p| !p.reference).collect();
+    if made.is_empty() {
+        return vec![];
+    }
+    let h = heft(b);
+    let mut all = vec![];
+    if h.grams > 0. {
+        all.push(("Weight", weight(h.grams)));
+    }
+    if h.printed && h.metres > 0. {
+        all.push(("Filament", format!("{} m", figures(h.metres))));
+    } else {
+        all.push(volume(made.iter().filter(|p| p.made_here()).map(|p| p.volume).sum()));
+    }
+    vec![all, sides(&made)]
+}
+
+/// The same of one part of several, with how much of the weight it is.
+pub fn measures_of(b: &Build, part: &crate::real::Part) -> Measures {
+    let mut out = vec![];
+    if let Some(g) = grams(b, part) {
+        let total: f64 = b.parts.iter().filter(|p| !p.reference).filter_map(|p| grams(b, p)).sum();
+        let share = if total > 0. { 100. * g / total } else { 0. };
+        out.push(vec![("Weight", weight(g)), ("Share of total", if share < 1. { "Under 1%".into() } else { format!("{share:.0}%") })]);
+    }
+    out.push(sides(&[part]));
+    let length = b.prints.iter().find(|p| p.part == part.name).and_then(|p| p.estimate.as_ref()).map(|e| e.length).filter(|l| *l > 0.);
+    out.push(length.map(|l| ("Filament", format!("{} m", figures(l)))).into_iter().chain([volume(part.volume)]).collect());
+    out
 }
 
 /// A weight, in the unit that suits it.
@@ -1706,7 +1748,6 @@ fn verdict(name: &str) -> Option<[&'static str; 2]> {
         "one_way" => ["Turns one way and holds the other", "Does not hold one way only"],
         "holds_at" => ["Stays where you leave it", "Does not stay where you leave it"],
         "meshes" => ["The gears mesh", "The gears do not mesh"],
-        "looks" => ["Looks right", "Does not look right"],
         _ => return None,
     })
 }
@@ -1753,9 +1794,6 @@ fn softening(text: &str) -> Option<(String, Option<String>)> {
 /// One check as a sentence: what it measured, and against what.
 pub fn sentence(c: &Check, r: &Read) -> String {
     let Some(pass) = c.pass else {
-        if c.look {
-            return "How it looks is for you to judge".into();
-        }
         let name = measure(&c.text).map(runs::pretty).unwrap_or_else(|| c.text.clone());
         return if unanswered(c) { format!("{name}: {}", lower(&r.why)) } else { format!("{name}: not measured yet") };
     };
@@ -1915,19 +1953,6 @@ pub fn subject(c: &Check, r: &Read) -> String {
         Some((part, f)) => format!("{} of {}", runs::pretty(&f.replace('.', " ")), part.replace('_', " ")),
         None => runs::pretty(first),
     }
-}
-
-/// How a look check says it should look: from where, and what is seen from there.
-pub fn views(c: &Check) -> Vec<(String, String)> {
-    let Some(said) = c.text.split_once("looks(\"").and_then(|(_, r)| r.split('"').next()) else { return vec![] };
-    said.split(';')
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(|s| match s.split_once(':') {
-            Some((from, what)) if from.len() < 24 => (runs::pretty(from.trim()), runs::pretty(what.trim())),
-            _ => (String::new(), runs::pretty(s)),
-        })
-        .collect()
 }
 
 /// A warning of the build in a few words. (All it says is written for the agent.)
@@ -2093,6 +2118,10 @@ mod tests {
         let mut n = 0;
         for (code, what) in ploceus_eval::codes::CODES.iter().filter(|(c, _)| c.starts_with('C') && !matches!(*c, "C0001" | "C0999")) {
             let name = what.split(':').next().unwrap();
+            // (Not among the checks the app shows: nothing measures it.)
+            if name == "looks" {
+                continue;
+            }
             assert!(known(name).is_some(), "{code} `{name}` has no group");
             assert!(words(name).is_some() != verdict(name).is_some(), "`{name}` needs a sentence, of one kind");
             n += 1;
@@ -2160,10 +2189,8 @@ mod tests {
         b.checks[a.checks[1]].pass = Some(false);
         let lines: Vec<_> = told(&b, &reads, &a.checks, false).into_iter().map(|l| l.text).collect();
         assert_eq!(lines, ["3 gear pairs mesh", "Mid gear does not mesh with axle gear front", "Moves freely"]);
-        // How it looks is said by the design, from each side.
-        let looks = summary(&b, &reads).groups.into_iter().find(|a| a.group == Group::Looks).unwrap();
-        let views = views(&b.checks[looks.checks[0]]);
-        assert_eq!(views.iter().map(|v| v.0.as_str()).collect::<Vec<_>>(), ["Front", "Side", "Top"]);
+        // How it is to look is not one: nothing measures it.
+        assert!(b.checks.iter().all(|c| measure(&c.text) != Some("looks")));
         // Its parts add up to what it weighs.
         let all: f64 = b.parts.iter().filter(|p| !p.reference).filter_map(|p| grams(&b, p)).sum();
         assert!((all / heft(&b).grams - 1.).abs() < 0.01, "{all}");
@@ -2191,7 +2218,7 @@ mod tests {
     #[test]
     fn checks_say_their_values_with_units_that_match() {
         let of = |text: &str, detail: &str| {
-            let c = Check { text: text.into(), pass: Some(true), detail: detail.into(), look: false, waits: false, with: vec![] };
+            let c = Check { text: text.into(), pass: Some(true), detail: detail.into(), waits: false, with: vec![] };
             sentence(&c, &read(&c, &Build::crashed(String::new())))
         };
         assert_eq!(of("wall >= 1.6", "wall is 2"), "Wall is 2 (needs 1.6)");
@@ -2309,7 +2336,7 @@ loadcase heavy_pull { load 12 N at hook.arm.top toward -z }
         assert_eq!(place("bracket.arm.side(+z)", "bracket"), "Top of the arm");
         assert_eq!(place("hook.tip", "hook"), "The tip");
         let b = Build::crashed(String::new());
-        let c = Check { text: "stress(hook) <= hook.material.yield / 2".into(), pass: Some(true), detail: "stress(hook) is 14.9 MPa at (2.5, 5, 13) in case main".into(), look: false, waits: false, with: vec![] };
+        let c = Check { text: "stress(hook) <= hook.material.yield / 2".into(), pass: Some(true), detail: "stress(hook) is 14.9 MPa at (2.5, 5, 13) in case main".into(), waits: false, with: vec![] };
         assert_eq!(sentence(&c, &read(&c, &b)), "Stress of 14.9 MPa, within its limit");
     }
 

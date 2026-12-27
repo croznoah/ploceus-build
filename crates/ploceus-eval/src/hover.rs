@@ -34,7 +34,7 @@ pub(crate) fn hovering(ev: &Ev, boxes: &[Option<(Vec3, Vec3)>], meshes: &[Option
         .filter(|&j| {
             let Some(bj) = boxes[j] else { return false };
             let pm = &ev.parts[j];
-            !pm.reference
+            !pm.given
                 && !pm.fixed
                 && !fastened(&pm.name)
                 && (0..n).any(|k| k != j && !floating.contains(&k) && boxes[k].is_some_and(|bk| bk.0.x < bj.1.x && bk.1.x > bj.0.x && bk.0.y < bj.1.y && bk.1.y > bj.0.y && bk.0.z < bj.0.z))

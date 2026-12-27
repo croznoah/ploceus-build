@@ -175,7 +175,7 @@ impl Plan {
     pub fn group(&self, w: Way) -> Option<&Group> {
         self.groups.iter().find(|g| g.way == w)
     }
-    /// The lot a thing in the guide is one of (none: a part only there for reference).
+    /// The lot a thing in the guide is one of (none: a desk or wall drawn as `fixed`).
     pub fn lot(&self, it: Item) -> Option<(Way, &Lot)> {
         let bought = |line: usize, nut: bool| self.group(Way::Hardware)?.lots.iter().find(|l| l.row.as_ref().is_some_and(|r| r.nut == nut && r.lines.contains(&line))).map(|l| (Way::Hardware, l));
         match it {
@@ -434,17 +434,10 @@ pub fn kit(ctx: &egui::Context, b: &Build) -> Kit {
     let mut parts: Vec<Part> = vec![];
     let mut made = vec![];
     for p in &b.parts {
-        let mut q = p.clone();
         if p.ours {
             made.push(p.name);
-        } else if let Some(h) = b.hardware.iter().find(|h| h.line.part.as_deref() == Some(p.name)) {
-            // A bought part is solid here, in its own colours.
-            q.reference = false;
-            q.look = q.faces.iter().map(|f| shelf::color_of(&f.feature, &h.line.look)).collect();
-        } else if b.hardware.iter().any(|h| h.line.drawn.iter().any(|d| d == p.name)) {
-            q = p.solid();
         }
-        parts.push(q);
+        parts.push(p.clone());
     }
     let mut waiting = false;
     let v = |p: ploceus_geom::Vec3| vec3(p.x as f32, p.y as f32, p.z as f32);
@@ -485,7 +478,7 @@ fn loose(m: &shelf::Model) -> Part {
         faces.push(Face { feature: String::new(), role: String::new(), instance: 0, merged: vec![], area: 0.0, plane: None, surface: "", radius: None });
         look.push(mat.srgb);
     }
-    Part { name: "", reference: false, ours: false, of: None, material: None, made: None, color: None, look, tris, normals, tri_face, face_ranges, faces, edges: vec![], edge_faces: vec![], lo: m.lo, hi: m.hi, volume: 0.0, weighs: None, features: vec![] }
+    Part { name: "", reference: false, bought: true, ours: false, said: None, of: None, material: None, made: None, color: None, look, tris, normals, tri_face, face_ranges, faces, edges: vec![], edge_faces: vec![], lo: m.lo, hi: m.hi, volume: 0.0, weighs: None, features: vec![] }
 }
 
 /// The points of a part furthest out in a view from `dir`, to frame it by.

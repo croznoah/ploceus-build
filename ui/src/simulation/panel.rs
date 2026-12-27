@@ -2,7 +2,7 @@
 //! for each check and its parts that slide in over it (`parts.rs`). Its buttons stay at
 //! the foot; what is between scrolls when it has to. Edits are queued
 //! until the borrowed build has been drawn.
-use super::answers::{self, Answer, Group, Status};
+use super::answers::{self, Group, Status};
 use super::tested;
 use super::tested::How;
 use super::*;
@@ -13,7 +13,7 @@ use egui::StrokeKind;
 
 const FOOT: f32 = 66.;
 /// From the card's edge to what is in it.
-pub(super) const PAD: f32 = 19.;
+pub(super) const PAD: f32 = 14.;
 /// How long a page takes to slide in, and how far it comes.
 const SLIDE: f32 = 0.34;
 const TRAVEL: f32 = 36.;
@@ -164,7 +164,7 @@ pub(super) fn show(ui: &mut Ui, at: &Place, deck: &mut Deck, sim: &mut Sim, t: &
 
 /// The buttons at the card's foot.
 fn buttons(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, page: Page, foot: Rect, actions: &mut Actions) {
-    let row = Rect::from_center_size(foot.center(), vec2(foot.width() - 2. * (PAD - 1.), 36.));
+    let row = Rect::from_center_size(foot.center(), vec2(foot.width() - 36., 36.));
     match page {
         Page::List => {
             if widgets::Pill::new("Export report").icon(icons::DOWNLOAD).height(36.).show_in(ui, row).clicked() {
@@ -212,9 +212,9 @@ fn asks(sim: &Sim, frame: &Frame<'_>, g: Group, part: Option<&str>) -> (&'static
     if !f.lacks.is_empty() {
         return ("Ask the agent about this", format!("Would a {what} check make sense for {title}? The app says: {} If it would help, tell me what it needs before you add it.", f.lacks));
     }
-    if f.untested || g == Group::Looks {
-        let (word, prompt) = g.ask();
-        return (if f.untested { "Ask the agent to add this check" } else { word }, format!("{prompt} for {title}. Ask me first for anything you need to know."));
+    if f.untested {
+        let (_, prompt) = g.ask();
+        return ("Ask the agent to add this check", format!("{prompt} for {title}. Ask me first for anything you need to know."));
     }
     let Some(a) = frame.summary.get(g) else { return ("Ask the agent about this", String::new()) };
     let Some(p) = part.and_then(|p| f.part(p)) else {
@@ -297,19 +297,6 @@ pub(super) fn mark(s: Status) -> &'static str {
         Status::Fail | Status::Error => icons::CIRCLE_X,
         Status::Warning => icons::TRIANGLE_ALERT,
         Status::NotTested => icons::CIRCLE_HELP,
-    }
-}
-
-/// How it should look, from each side, for eyes to hold it against.
-pub(super) fn looks(ui: &mut Ui, t: &Theme, b: &Build, a: &Answer) {
-    ui.add_space(8.);
-    for (from, what) in a.checks.iter().flat_map(|&i| answers::views(&b.checks[i])) {
-        if !from.is_empty() {
-            ui.label(RichText::new(from).font(sans(12.5, 500)).color(t.text2));
-            ui.add_space(3.);
-        }
-        ui.add(egui::Label::new(RichText::new(what).font(sans(13., 450)).color(t.text)).wrap());
-        ui.add_space(14.);
     }
 }
 
@@ -601,9 +588,9 @@ pub(super) fn todo(fix: &str) -> String {
 /// A small heading over rows, with how many there are.
 pub(super) fn caption(ui: &mut Ui, t: &Theme, text: &str, count: Option<usize>) -> Rect {
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.), Sense::hover());
-    let said = ui.painter().text(r.left_center(), Align2::LEFT_CENTER, text, sans(12.5, 500), t.text2);
+    let said = ui.painter().text(r.left_center(), Align2::LEFT_CENTER, text, sans(12., 620), t.text2);
     if let Some(n) = count {
-        ui.painter().text(pos2(said.right() + 7., r.center().y), Align2::LEFT_CENTER, n, sans(12.5, 500), t.muted);
+        ui.painter().text(pos2(said.right() + 6., r.center().y), Align2::LEFT_CENTER, n, sans(12., 500), t.muted);
     }
     r
 }

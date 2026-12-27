@@ -183,3 +183,17 @@ fn numbers_lead_a_phrase_only_in_a_hole() {
     assert_eq!(shape("hole(6x3 magnet)"), ExprKind::Words(vec!["6x3".into(), "magnet".into()]));
     assert_eq!(shape("hole(d: 3 mm)"), ExprKind::Num { value: 3.0, unit: Some("mm".into()) });
 }
+
+#[test]
+fn specs_are_of_what_is_bought_and_a_slip_in_them_is_one_error() {
+    let after = "part z material PETG { b = box(9, 9, h: 9) }\n";
+    let one = |line: &str, says: &str| {
+        let e = errors(&format!("{line}\n{after}"));
+        assert!(e.len() == 1 && e[0].contains(says), "{line}: {e:?}");
+    };
+    assert!(errors(&format!("part m bought specs {{\n  voltage: 12 V, speed: 300 rpm,\n  \"stall torque\": \"1.2 N m\"\n}} material steel {{ b = box(9, 9, h: 9) }}\n{after}")).is_empty());
+    one("part m material PETG specs {voltage: 12 V} { b = box(9, 9, h: 9) }", "`specs` are of something bought");
+    one("part m bought specs {voltage: twelve} { b = box(9, 9, h: 9) }", "words in quotes");
+    one("part m bought specs {a: 1, A: 2} { b = box(9, 9, h: 9) }", "twice");
+    one("part m bought specs { b = box(9, 9, h: 9) }", "braces of its own");
+}

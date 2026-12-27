@@ -50,9 +50,14 @@ pub struct Feature {
 #[derive(Clone)]
 pub struct Part {
     pub name: &'static str,
+    /// Not part of the design: what it goes on or is for (a table, the phone in its stand).
     pub reference: bool,
-    /// It is made here, so it has a material: not a reference, nor a fixed desk or wall.
+    /// Part of the design, and bought.
+    pub bought: bool,
+    /// It is made here, so it has a material: not bought, nor a reference or a fixed desk or wall.
     pub ours: bool,
+    /// What a bought part weighs, grams, where its line or the catalogue has it.
+    pub said: Option<f64>,
     /// What it is made of and how, and which of the two its first line says.
     pub of: Option<ploceus_eval::material::Of>,
     pub material: Option<String>,
@@ -115,18 +120,14 @@ impl Part {
         })
     }
 
-    /// Its weight solid, in what it is made of.
-    pub fn grams(&self) -> Option<f64> {
-        self.of.map(|o| self.volume * o.row.density / 1000.0)
+    /// It is part of the design, and made here.
+    pub fn made_here(&self) -> bool {
+        !self.reference && !self.bought
     }
 
-    /// How the language refers to a face: `part.feature.role`.
-    pub fn face_name(&self, face: u32) -> String {
-        match self.faces.get(face as usize) {
-            Some(f) if !f.feature.is_empty() => format!("{}.{}.{}", self.name, f.feature, f.role),
-            Some(f) => format!("{}.{}", self.name, f.role),
-            None => self.name.to_string(),
-        }
+    /// Its weight solid, in what it is made of.
+    pub fn grams(&self) -> Option<f64> {
+        self.said.or(self.of.map(|o| self.volume * o.row.density / 1000.0))
     }
 
     pub fn feature(&self, name: &str) -> Option<&Feature> {
@@ -152,8 +153,6 @@ pub struct Check {
     pub text: String,
     pub pass: Option<bool>,
     pub detail: String,
-    /// How it is to look: for eyes to judge, not for the build.
-    pub look: bool,
     /// It is simulated, and that was not done for the design as it is.
     pub waits: bool,
     /// The parts of a list in it (`with: [arm, lid]`), which the build says as "…".
@@ -398,7 +397,7 @@ fn prepared(model: ploceus_eval::Model, src: &str, path: Option<&Path>, t0: Inst
     // size on screen: a small part in a big assembly is small on screen too.
     let scene = model.parts.iter().filter_map(|pm| pm.body.as_ref()?.bounds()).reduce(|(a, b), (c, d)| (a.min(c), b.max(d))).map_or(100.0, |(lo, hi)| (hi - lo).length());
     let parts = model.parts.iter().filter_map(|pm| pm.body.as_ref().map(|b| part(pm, b, scene))).collect::<Vec<_>>();
-    let parts = parts.into_iter().map(|p| with_printer(p, &model.printer)).collect();
+    let parts: Vec<Part> = parts.into_iter().map(|p| if p.bought { p } else { with_printer(p, &model.printer) }).collect();
     // (What the design itself calls things is as it wrote it.)
     let mut named: std::collections::HashSet<String> = model.loads.iter().map(|l| l.name.clone()).collect();
     for p in &model.parts {
@@ -434,6 +433,7 @@ fn prepared(model: ploceus_eval::Model, src: &str, path: Option<&Path>, t0: Inst
     texts.extend(model.sources.files.iter().enumerate().map(|(i, f)| (Some(i), f.text.as_str())));
     let notes: Vec<String> = model.notes.iter().map(|n| said(&n.text)).collect();
     let hardware = hardware_lines(&model, src, &diags);
+    let parts = as_bought(parts, &hardware);
     let mut revision = sha1_smol::Sha1::new();
     for (_, text) in texts {
         revision.update(&(text.len() as u64).to_le_bytes());
@@ -449,7 +449,8 @@ fn prepared(model: ploceus_eval::Model, src: &str, path: Option<&Path>, t0: Inst
         checks: {
             let withs = withs(src);
             let with = |t: &str| withs.iter().find(|w| w.0 == unspaced(t)).map(|w| w.1.clone()).unwrap_or_default();
-            model.checks.iter().map(|c| Check { text: c.text.clone(), pass: c.pass, detail: said(&c.detail), look: c.look.is_some(), waits: c.waits(), with: with(&c.text) }).collect()
+            // (How it is to look is the agent's to judge: nothing is measured.)
+            model.checks.iter().filter(|c| c.look.is_none()).map(|c| Check { text: c.text.clone(), pass: c.pass, detail: said(&c.detail), waits: c.waits(), with: with(&c.text) }).collect()
         },
         notes,
         digest,
@@ -502,6 +503,23 @@ fn load_cases(model: &ploceus_eval::Model) -> Vec<LoadCase> {
 fn trim_num(x: f64) -> String {
     let s = format!("{x:.2}");
     s.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+/// Bought parts in their own colours: what the catalogue says each face is made of, or the
+/// material of the part.
+fn as_bought(parts: Vec<Part>, hardware: &[Hardware]) -> Vec<Part> {
+    let own = |mut p: Part| {
+        if let Some(h) = hardware.iter().find(|h| h.line.part.as_deref() == Some(p.name)) {
+            if p.color.is_none() {
+                p.look = p.faces.iter().map(|f| crate::hardware::shelf::color_of(&f.feature, &h.line.look)).collect();
+            }
+            if p.of.is_none() {
+                p.said = p.said.or(Some(p.volume / 1000.0 * ploceus_eval::hardware::density(&h.line.kind)));
+            }
+        }
+        p.solid()
+    };
+    parts.into_iter().map(|p| if p.bought { own(p) } else { p }).collect()
 }
 
 /// The design's bought things, where their lines are and the problems reported on them.
@@ -685,8 +703,10 @@ fn part(pm: &ploceus_eval::PartModel, body: &ploceus_kernel::Body, scene_mm: f64
         .collect();
     Part {
         name: intern(&pm.name),
-        reference: pm.reference,
-        ours: !pm.reference && !pm.fixed,
+        reference: pm.outside(),
+        bought: pm.bought,
+        ours: !pm.given && !pm.fixed,
+        said: pm.weighs.filter(|_| pm.bought),
         of: pm.of,
         material: pm.material.clone(),
         made: pm.made,
@@ -720,8 +740,6 @@ pub fn bought(design: &str, look: &[(String, String)]) -> Option<Build> {
     let body = pm.body.as_ref()?;
     let (lo, hi) = body.bounds()?;
     let mut p = part(pm, body, (hi - lo).length());
-    // (The catalogue's designs are references, which are drawn see-through.)
-    p.reference = false;
     p.look = p.faces.iter().map(|f| crate::hardware::shelf::color_of(&f.feature, look)).collect();
     Some(Build { parts: vec![p], ..Build::empty() })
 }

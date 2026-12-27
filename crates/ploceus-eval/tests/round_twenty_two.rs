@@ -109,7 +109,7 @@ fn an_order_not_found_in_time() {
 /// A bought hinge in two leaves, each on its own board, and the board turned about the drawn pin.
 #[test]
 fn a_bought_hinge_turns() {
-    let m = built("let r = 5\npart shelf material \"Birch plywood\" made: cut fixed { board = box(200, 200, h: 15) at {x: -100.5, y: 0, z: 0} }\npart flap material \"Birch plywood\" made: cut { board = box(200, 200, h: 15) at {x: 100.5, y: 0, z: 0} }\npart pin_leaf reference { h = std.hinge_pin_leaf(\"50x50\") on shelf.board.bottom at {x: 0, y: 0} spin 180 }\npart leaf reference { h = std.hinge_leaf(\"50x50\") on flap.board.bottom at {x: 0, y: 0} }\nhardware 5x12 wood screw x4 at pin_leaf.h.holes, leaf.h.holes\nassembly {\n  flap hinge pin_leaf.h.pin range [0, 170]\n  leaf with flap\n}\n");
+    let m = built("let r = 5\npart shelf material \"Birch plywood\" made: cut fixed { board = box(200, 200, h: 15) at {x: -100.5, y: 0, z: 0} }\npart flap material \"Birch plywood\" made: cut { board = box(200, 200, h: 15) at {x: 100.5, y: 0, z: 0} }\npart pin_leaf bought { h = std.hinge_pin_leaf(\"50x50\") on shelf.board.bottom at {x: 0, y: 0} spin 180 }\npart leaf bought { h = std.hinge_leaf(\"50x50\") on flap.board.bottom at {x: 0, y: 0} }\nhardware 5x12 wood screw x4 at pin_leaf.h.holes, leaf.h.holes\nassembly {\n  flap hinge pin_leaf.h.pin range [0, 170]\n  leaf with flap\n}\n");
     assert_eq!((warned(&m, "W0570"), warned(&m, "W0520")), (0, 0), "{:#?}", m.diags);
     assert!(m.notes.iter().any(|n| n.code == "N0300" && n.text.contains("moves freely")), "{:#?}", m.notes);
 }

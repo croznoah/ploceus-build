@@ -285,11 +285,11 @@ fn ring(ev: &crate::Ev, it: &Bought, words: &str, pi: usize, feat: &str, g: &Gro
     let design = match &g.way {
         Way::Face(p) => {
             let list = |q: &[[f64; 2]]| q.iter().map(|v| format!("[{:.3}, {:.3}]", v[0], v[1])).collect::<Vec<_>>().join(", ");
-            format!("part item reference {{\n  body = polygon({}, h: {h:.3})\n  mid = cut polygon({}, h: {:.3}) at {{x: 0, y: 0, z: -1}}\n}}\n", list(&middle(p, wide)), list(p), h + 2.0)
+            format!("part item bought {{\n  body = polygon({}, h: {h:.3})\n  mid = cut polygon({}, h: {:.3}) at {{x: 0, y: 0, z: -1}}\n}}\n", list(&middle(p, wide)), list(p), h + 2.0)
         }
         Way::Round { r, out } => {
             let (a, c) = if *out { (*r, r + h) } else { (r - h, *r) };
-            format!("part item reference {{\n  body = tube(od: {:.3}, id: {:.3}, h: {wide:.3}) at {{x: 0, y: 0, z: {:.3}}}\n}}\n", 2.0 * c, 2.0 * a, -wide / 2.0)
+            format!("part item bought {{\n  body = tube(od: {:.3}, id: {:.3}, h: {wide:.3}) at {{x: 0, y: 0, z: {:.3}}}\n}}\n", 2.0 * c, 2.0 * a, -wide / 2.0)
         }
     };
     Some(Seal { said, diags, design, at: g.at })

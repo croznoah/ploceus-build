@@ -199,7 +199,7 @@ def main():
             print(f"SKIP {d}: no JSON ({p.stderr.strip()[:100]})")
             skipped += 1
             continue
-        expect = [(pt["name"], pt["volume"], pt.get("solids", 1)) for pt in model["parts"] if not pt["reference"] and pt.get("volume") is not None]
+        expect = [(pt["name"], pt["volume"], pt.get("solids", 1)) for pt in model["parts"] if not (pt["reference"] or pt.get("bought")) and pt.get("volume") is not None]
         if not expect or not os.path.exists(step):
             print(f"SKIP {d}: nothing exported ({p.stderr.strip()[:100]})")
             skipped += 1

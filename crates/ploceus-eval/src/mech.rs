@@ -1095,6 +1095,10 @@ fn undercut_teeth(g: &GearSpec) -> f64 {
 
 fn spring_facts(pm: &PartModel, r: &MechRec, sp: &SpringSpec, out: &mut Vec<crate::Note>, diags: &mut Vec<Diag>) {
     let path = format!("{}.{}", pm.name, r.feature);
+    // (A bought spring's rate is its maker's; of no material said, it is not the printer's plastic.)
+    if pm.given && pm.material.is_none() {
+        return;
+    }
     let Some(mat) = material(pm) else { return };
     let e = mat.e_xy;
     let g_mod = mat.g_xy();

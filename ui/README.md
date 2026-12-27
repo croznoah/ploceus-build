@@ -328,7 +328,7 @@ Scenes: `drive-list`, `drive-menu`, `drive-sort`, `drive-starred`, `settings`, `
 `editor-gearbox` (opens the first two `PLOCEUS_OPEN` designs), `editor-new`, `editor-new-nochat`,
 `panel-assembly`, `panel-motion`, `panel-simulation`, `panel-browser`, `panel-code` (or `panel-files`),
 `model-section`,
-`model-explode`, `menu-model-picker[-<tab>]`, `menu-attach`, `tutorial[-<stop, from 0>]`,
+`model-explode`, `menu-model-picker[-<tab>]`, `tutorial[-<stop, from 0>]`,
 `rename`, `rename-exit`. Editor scenes open the designs given in `PLOCEUS_OPEN`
 (design 1 is the first; a scene containing `enclosure` opens the first three);
 with none, the app stays on Home. There are no sample designs.

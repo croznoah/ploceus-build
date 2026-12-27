@@ -45,6 +45,7 @@ pub mod material;
 mod sketch;
 mod text;
 mod validate;
+mod given;
 pub mod guide;
 pub mod hardware;
 pub mod motion;
@@ -218,7 +219,10 @@ pub struct ParamReport {
 #[derive(Clone)]
 pub struct PartModel {
     pub name: String,
-    pub reference: bool,
+    /// Not made here: `bought`, or there already (`reference`).
+    pub given: bool,
+    /// Bought, and part of the design: a wheel, a motor, a shock ([`PartModel::outside`]).
+    pub bought: bool,
     pub fixed: bool,
     pub material: Option<String>,
     /// How the design says it is made (`made: machined`, or `print:`), and which way its grain
@@ -267,6 +271,12 @@ pub struct PartModel {
 }
 
 impl PartModel {
+    /// Not part of the design, only what it is for or goes on: a table, a wall, the phone in its
+    /// stand.
+    pub fn outside(&self) -> bool {
+        self.given && !self.bought
+    }
+
     /// The part before its first line.
     pub(crate) fn empty(p: &ploceus_lang::ast::Part) -> PartModel {
         let said = |w: &str| p.modifiers.iter().find(|(k, _)| k.name == w);
@@ -275,7 +285,8 @@ impl PartModel {
         let (made, grain) = material::said(p);
         PartModel {
             name: p.name.name.clone(),
-            reference: said("reference").is_some(),
+            given: said("reference").is_some() || said("bought").is_some(),
+            bought: said("bought").is_some(),
             fixed: said("fixed").is_some(),
             of: material.as_ref().and_then(|m| material::settle(m, made, false)),
             material,
@@ -813,7 +824,7 @@ pub fn reads_loads(check: &ploceus_lang::ast::Expr) -> bool {
 /// Made parts that name no material are made of the printer's (`printer { material: … }`).
 pub(crate) fn printer_material(ev: &mut Ev, model: &Model) {
     if let Some(m) = &model.printer.material {
-        for p in ev.parts.iter_mut().filter(|p| !p.reference && !p.fixed && p.material.is_none()) {
+        for p in ev.parts.iter_mut().filter(|p| !p.given && !p.fixed && p.material.is_none()) {
             p.of = material::settle(m, p.made, true);
             p.material = Some(m.clone());
         }
@@ -852,7 +863,7 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
     let (pairs, clashes) = if go(Phase::Overlaps) { overlaps(ev, file) } else { (0, 0) };
     lap("phase: overlaps");
     progress::keep(ev, model, true);
-    ev.one_thing = hardware::one_thing(file);
+    ev.one_thing = hardware::one_thing(ev, file);
     let joints = scoped(ev, file, units, motion::joints);
     // A part's second joint line closes a loop: the loop's parts are traced together.
     let (mut joints, closing) = loops::split(joints);
@@ -908,6 +919,7 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
     model.notes.extend(uses);
     lap("phase: use notes");
     progress::keep(ev, model, true);
+    given::unsaid(ev, file, &joints);
     model.joints = joints;
     let mut screwed = screw_paths(ev, file, model);
     // (Welded parts stay together too.)
@@ -937,7 +949,7 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
         hardware::check(ev, file, model)
     } else {
         let mut bought = scoped(ev, file, units, |ev, f| hardware::check_lines(ev, f, model));
-        let mut all = hardware::part_lines(ev, model);
+        let mut all = hardware::part_lines(ev);
         all.append(&mut bought);
         all
     };
@@ -978,7 +990,7 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
     }
     model.bom = bom;
     // Say what was checked, so a clean build is not read as "the design works".
-    let has_ref = ev.parts.iter().any(|p| p.reference);
+    let has_ref = ev.parts.iter().any(|p| p.given);
     // Validation reported what it found (E0598, W0598): the note then says so, not "valid".
     let invalid = ev.diags.iter().any(|d| d.code == "E0598");
     let slivers = ev.diags.iter().any(|d| d.code == "W0598");
@@ -994,7 +1006,7 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
         checked.push(format!("{moving} joint{} through {} range of motion", if moving == 1 { "" } else { "s" }, if moving == 1 { "its" } else { "their" }));
     }
     let thin = if ev.diags.iter().any(|d| d.code == "W0530") { ": not everywhere, see W0530" } else { "" };
-    let made = |printed: bool| ev.parts.iter().any(|p| !p.reference && !p.fixed && p.body.is_some() && material::is_printed(p) == printed);
+    let made = |printed: bool| ev.parts.iter().any(|p| !p.given && !p.fixed && p.body.is_some() && material::is_printed(p) == printed);
     let (any_printed, any_made) = (made(true), made(false));
     if any_printed || !any_made {
         checked.push(format!("walls at least {} mm thick{thin}", ploceus_lang::units::trim(model.printer.min_wall())));
@@ -1007,17 +1019,17 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
         checked.push("whether the parts that are not printed can be made the way they say (tool reach, inside corners, bends, draft, walls)".to_string());
     }
     if let_go > 0 {
-        checked.push(format!("{let_go} part{} let go where modelled (held parts with what rests on them, dropped reference parts)", if let_go == 1 { "" } else { "s" }));
+        checked.push(format!("{let_go} part{} let go where modelled (held parts with what rests on them, dropped bought and reference parts)", if let_go == 1 { "" } else { "s" }));
     }
     // Strength: solved for the load cases written (`sim`), not for loads nobody wrote.
     let loaded = file.items.iter().any(|i| matches!(i, Item::Loads { .. }));
     let strength = if loaded { "strength beyond the load cases written" } else { "strength (write what pushes on it and what holds it, `load` and `fixed` lines: the build solves them)" };
     let mut not = vec![strength, if any_printed || !any_made { "slicing and print time (the slicer's job)" } else { "tool paths, cost and the shop's own limits" }, "whether it does its job (write measurable needs as `check` lines; render it and look)"];
     if !has_ref {
-        not.insert(0, "fit to anything not modelled (add the phone, board or shaft as a `reference` part)");
+        not.insert(0, "fit to anything not modelled (add the board or shaft as a `bought` part, the phone or table as a `reference`)");
     }
     // A part someone rounded: which outside edges are still sharp, so a missed corner shows.
-    for pm in ev.parts.iter().filter(|p| !p.reference) {
+    for pm in ev.parts.iter().filter(|p| !p.given) {
         let rounded = pm.features.iter().any(|f| matches!(f.status, Status::Ok) && (f.summary.starts_with("fillet") || f.summary.starts_with("chamfer")));
         let Some(b) = &pm.body else { continue };
         if !rounded {
@@ -1099,7 +1111,7 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
         let n = empty.len();
         empty.truncate(6);
         model.notes.push(Note::new("N0101", format!(
-            "hollows open to the top with nothing modelled in them: {}{}. If one holds something, compare its real size with these, or model it there as a `reference` part so the build checks the fit",
+            "hollows open to the top with nothing modelled in them: {}{}. If one holds something, compare its real size with these, or model it there (`part it bought {{`, or `reference` where it is not part of the design) so the build checks the fit",
             empty.join(", "),
             if n > 6 { format!(" and {} more", n - 6) } else { String::new() }
         )));
@@ -1132,10 +1144,10 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
         lifted(ev, model);
     }
     lap("phase: physics");
-    if (any_printed || model.printer.written) && ev.parts.iter().any(|p| p.body.is_some() && !p.reference) {
+    if (any_printed || model.printer.written) && ev.parts.iter().any(|p| p.body.is_some() && !p.given) {
         // Parts that all name their own material: the printer's is not used.
         let mut own: Vec<&str> = Vec::new();
-        let all = ev.parts.iter().filter(|p| p.body.is_some() && !p.reference).all(|p| p.material.as_deref().inspect(|m| if !own.contains(m) { own.push(m) }).is_some());
+        let all = ev.parts.iter().filter(|p| p.body.is_some() && !p.given).all(|p| p.material.as_deref().inspect(|m| if !own.contains(m) { own.push(m) }).is_some());
         let text = if all && model.printer.material.is_none() { model.printer.summary_with(&own.join(", ")) } else { model.printer.summary() };
         model.notes.push(Note::new("N0103", text));
     }
@@ -1159,7 +1171,7 @@ fn gaps(ev: &Ev) -> Vec<String> {
     let mesh = |k: usize| meshes[k].get_or_init(|| ev.parts[k].body.as_ref().map(|b| ploceus_kernel::tessellate(b, &params))).as_ref();
     // The box of every part in a pair (a part on its own, or with only other reference parts
     // when it is one, is not looked at).
-    let paired: Vec<usize> = (0..n).filter(|&k| ev.parts[k].body.is_some() && (0..n).any(|j| j != k && !(ev.parts[k].reference && ev.parts[j].reference))).collect();
+    let paired: Vec<usize> = (0..n).filter(|&k| ev.parts[k].body.is_some() && (0..n).any(|j| j != k && !(ev.parts[k].given && ev.parts[j].given))).collect();
     let mut boxes: Vec<Option<(Vec3, Vec3)>> = vec![None; n];
     for (&k, b) in paired.iter().zip(cache::memo_all(&paired, |&k| reads::Fp::new("mesh box").key(ev.parts.body(k)).end(), |&k| mesh(k).and_then(mesh_box))) {
         boxes[k] = b;
@@ -1169,7 +1181,7 @@ fn gaps(ev: &Ev) -> Vec<String> {
     let mut pairs: Vec<(usize, usize, f64)> = Vec::new();
     for i in 0..n {
         for j in i + 1..n {
-            if ev.parts[i].reference && ev.parts[j].reference {
+            if ev.parts[i].given && ev.parts[j].given {
                 continue;
             }
             let (Some(ba), Some(bb)) = (boxes[i], boxes[j]) else { continue };
@@ -1987,7 +1999,7 @@ impl Ev {
         let (w, h, reach) = pm.port_size(feat)?;
         let fi = pm.feats.iter().find(|f| f.name == feat)?;
         // The table the design stands on (its lowest made point) is in the way too.
-        let table = self.lowest_made();
+        let table = self.lowest();
         let mut out = Vec::new();
         for inst in &fi.instances {
             let f = &inst.frame;
@@ -2003,7 +2015,7 @@ impl Ev {
                             out.push((inst.number, t, "the table".to_string()));
                             break 'out;
                         }
-                        for o in self.parts.iter().filter(|o| !o.reference && o.name != pm.name) {
+                        for o in self.parts.iter().filter(|o| !o.given && o.name != pm.name) {
                             if let Some(b) = o.body.as_ref()
                                 && inside_body(b, q)
                             {
@@ -2046,13 +2058,13 @@ impl Ev {
         format!("; it needs {} clear{line}", span.join(", "))
     }
 
-    /// The lowest level any made part reaches: the table it stands on. Infinite when there is
-    /// none (`mounted on wall`).
-    fn lowest_made(&self) -> f64 {
-        if self.mounted {
+    /// The lowest level the design reaches: the table it stands on. Infinite when there is
+    /// none (`mounted on wall`, or nothing here is made: a lone part from the catalogue).
+    fn lowest(&self) -> f64 {
+        if self.mounted || self.parts.iter().all(|p| p.given) {
             return f64::INFINITY;
         }
-        (0..self.parts.len()).filter(|&i| !self.parts[i].reference).filter_map(|i| self.parts.bounds(i)).map(|b| b.0.z).fold(f64::INFINITY, f64::min)
+        (0..self.parts.len()).filter(|&i| !self.parts[i].outside()).filter_map(|i| self.parts.bounds(i)).map(|b| b.0.z).fold(f64::INFINITY, f64::min)
     }
 
     /// `ray_hits` at part `i`.
@@ -2062,24 +2074,24 @@ impl Ev {
     }
 }
 
-/// What the design stands on the table with: the features of made parts at its lowest point.
+/// What the design stands on the table with: the features of its parts at its lowest point.
 /// Said when more than one feature touches, so a toy whose body rests on the floor beside its
 /// wheels, or a stand rocking on two feet and a screw head, shows it.
 fn on_the_table(ev: &mut Ev, file: &File) -> Option<Note> {
-    let made: Vec<(usize, &PartModel)> = ev.parts.iter().enumerate().filter(|(_, p)| !p.reference && p.body.is_some()).collect();
-    let ground = ev.lowest_made();
+    let own: Vec<(usize, &PartModel)> = ev.parts.iter().enumerate().filter(|(_, p)| !p.outside() && p.body.is_some()).collect();
+    let ground = ev.lowest();
     if !ground.is_finite() {
         return None;
     }
     // (A stand on a modelled counter, with a hook down over its edge: the counter's top.)
-    let ground = ev.parts.iter().enumerate().filter(|(_, p)| p.reference && p.fixed).filter_map(|(i, _)| ev.parts.bounds(i)).find(|(a, b)| {
+    let ground = ev.parts.iter().enumerate().filter(|(_, p)| p.outside() && p.fixed).filter_map(|(i, _)| ev.parts.bounds(i)).find(|(a, b)| {
         b.z > ground + 1.0 && (0..ev.parts.len()).any(|i| ev.parts.bounds(i).is_some_and(|(lo, hi)| (lo.z - b.z).abs() < 0.3 && lo.x < b.x && hi.x > a.x && lo.y < b.y && hi.y > a.y))
     }).map_or(ground, |(_, b)| b.z);
     // (part.feature, copies, x/y extent of its contact)
     let mut touch: Vec<(String, std::collections::BTreeSet<u32>, Vec3, Vec3)> = Vec::new();
     // Each copy's contact: (part, feature, copy) -> extent.
     let mut each: Vec<((String, String, u32), Vec3, Vec3)> = Vec::new();
-    for (i, p) in &made {
+    for (i, p) in &own {
         let b = p.body.as_ref().unwrap();
         if ev.parts.bounds(*i).is_none_or(|(lo, _)| (lo.z - ground).abs() > 0.3) {
             continue;
@@ -2152,7 +2164,7 @@ fn on_the_table(ev: &mut Ev, file: &File) -> Option<Note> {
         .collect();
     // (A guide on a stone, a clip on a shelf: what it stands on is modelled, and lower.)
     let (lo, hi) = touch.iter().fold((touch[0].2, touch[0].3), |b, t| (b.0.min(t.2), b.1.max(t.3)));
-    let under = ev.parts.iter().enumerate().filter(|(_, p)| p.reference).filter_map(|(i, p)| Some((p, ev.parts.bounds(i)?))).find(|(_, (a, b))| a.z < ground - 0.1 && b.z > ground - 0.1 && a.x < hi.x && b.x > lo.x && a.y < hi.y && b.y > lo.y);
+    let under = ev.parts.iter().enumerate().filter(|(_, p)| p.outside()).filter_map(|(i, p)| Some((p, ev.parts.bounds(i)?))).find(|(_, (a, b))| a.z < ground - 0.1 && b.z > ground - 0.1 && a.x < hi.x && b.x > lo.x && a.y < hi.y && b.y > lo.y);
     let on = under.map_or("the table".to_string(), |(p, _)| format!("`{}`", p.name));
     Some(Note::new("N0102", format!("stands on {on} (z {}) on: {}", r(ground), list.join("; "))))
 }
@@ -2168,15 +2180,16 @@ fn cable_route(ev: &Ev, start: Vec3, turn: &mut Option<plugturn::Turn>) -> Optio
     const H: f64 = 2.0;
     const CABLE: f64 = 2.0;
     const PLUG: f64 = 4.5;
-    let made: Vec<(&Body, (Vec3, Vec3))> = ev.parts.iter().enumerate().filter(|(_, p)| !p.reference).filter_map(|(i, p)| Some((p.body.as_ref()?, ev.parts.bounds(i)?))).collect();
-    if made.is_empty() {
+    let own: Vec<(&Body, (Vec3, Vec3))> = ev.parts.iter().enumerate().filter(|(_, p)| !p.outside()).filter_map(|(i, p)| Some((p.body.as_ref()?, ev.parts.bounds(i)?))).collect();
+    // (Nothing made here: a lone port, on no table.)
+    if ev.parts.iter().all(|p| p.given) {
         return None;
     }
-    let table = made.iter().map(|m| m.1.0.z).fold(f64::INFINITY, f64::min);
+    let table = own.iter().map(|m| m.1.0.z).fold(f64::INFINITY, f64::min);
     // (Mounted on a wall: well below it is open too.)
     let table = if ev.mounted { table - 60.0 } else { table };
     let (mut lo, mut hi) = (start, start);
-    for m in &made {
+    for m in &own {
         lo = lo.min(m.1.0);
         hi = hi.max(m.1.1);
     }
@@ -2189,7 +2202,7 @@ fn cable_route(ev: &Ev, start: Vec3, turn: &mut Option<plugturn::Turn>) -> Optio
     // Tested on meshes (exact faces are slow for a body of many rounds), each part once.
     let mesh = |b: &Body| checks::Bvh::new(ploceus_kernel::tessellate(b, &ploceus_kernel::MeshParams { chord_tol: 0.05, max_angle: 0.3 }));
     let all: Vec<(checks::Bvh, (Vec3, Vec3))> = ev.parts.iter().enumerate().filter_map(|(i, p)| Some((mesh(p.body.as_ref()?), ev.parts.bounds(i)?))).collect();
-    let made_m: Vec<checks::Bvh> = made.iter().map(|(b, _)| mesh(b)).collect();
+    let own_m: Vec<checks::Bvh> = own.iter().map(|(b, _)| mesh(b)).collect();
     let (d1, d2) = (v3(0.31, 0.57, 0.76).normalized(), v3(-0.62, 0.23, -0.75).normalized());
     let solid = |q: Vec3| {
         all.iter().any(|(m, (l, h))| q.x > l.x && q.y > l.y && q.z > l.z && q.x < h.x && q.y < h.y && q.z < h.z && m.count_hits(q, d1, 1e-6) % 2 == 1 && m.count_hits(q, d2, 1e-6) % 2 == 1)
@@ -2249,7 +2262,7 @@ fn cable_route(ev: &Ev, start: Vec3, turn: &mut Option<plugturn::Turn>) -> Optio
     }
     // Closed round: no way out square to the path, in any of the four directions, past every
     // made part (the table aside: it is lifted to lay a cable in from below).
-    let escapes = |q: Vec3, d: Vec3| !made_m.iter().any(|m| m.first_hit(q, d, 1e-6).is_some());
+    let escapes = |q: Vec3, d: Vec3| !own_m.iter().any(|m| m.first_hit(q, d, 1e-6).is_some());
     let (mut run, mut worst, mut worst_at) = (0usize, 0usize, start);
     for w in 1..path.len().saturating_sub(1) {
         let d = [path[w + 1][0] - path[w - 1][0], path[w + 1][1] - path[w - 1][1], path[w + 1][2] - path[w - 1][2]];
@@ -2315,7 +2328,7 @@ fn port_reach(ev: &mut Ev, file: &File) -> Vec<Note> {
                         let mut h = reads::Fp::new("cable route");
                         h.of(&end).int(ev.mounted as usize);
                         (0..ev.parts.len()).for_each(|i| {
-                            h.key(ev.parts.body(i)).int(ev.parts[i].reference as usize);
+                            h.key(ev.parts.body(i)).int(ev.parts[i].given as usize);
                         });
                         h.end()
                     };
@@ -2385,7 +2398,7 @@ fn lift_out(ev: &mut Ev, file: &File) {
     const PINCH: f64 = 10.0;
     let span_of = |n: &str| file.items.iter().find_map(|i| if let Item::Part(p) = i && p.name.name == n { Some(p.name.span) } else { None }).unwrap_or_default();
     let mut warns: Vec<Diag> = Vec::new();
-    for (ri, r) in ev.parts.iter().enumerate().filter(|(_, p)| p.reference) {
+    for (ri, r) in ev.parts.iter().enumerate().filter(|(_, p)| p.given) {
         let Some((lo, hi)) = ev.parts.bounds(ri) else { continue };
         // Held by screws through its mounting holes: it comes out by unscrewing.
         if r.feats.iter().any(|f| f.name.contains("hole") || f.name.contains("mount")) {
@@ -2393,14 +2406,14 @@ fn lift_out(ev: &mut Ev, file: &File) {
         }
         // Screwed in by its own thread (a plug, a hose fitting): the same.
         let tapped = |p: &PartModel| p.features.iter().any(|f| f.summary.starts_with("hole d") && [" tap)", " tap, printed)", "(Pipe thread", "(Push-in"].iter().any(|w| f.summary.contains(w)));
-        if ev.parts.iter().filter(|p| !p.reference && tapped(p)).any(|p| {
+        if ev.parts.iter().filter(|p| !p.given && tapped(p)).any(|p| {
             let (Some(a), Some(b)) = (&r.body, &p.body) else { return false };
             ploceus_kernel::boolean(a, b, ploceus_kernel::BoolOp::Intersect).is_ok_and(|c| !c.faces.is_empty() && seals::only_threads(&c, [r, p]))
         }) {
             continue;
         }
         let c = ploceus_geom::v3((lo.x + hi.x) / 2.0, (lo.y + hi.y) / 2.0, hi.z - 1.0);
-        let made: Vec<(usize, &PartModel)> = ev.parts.iter().enumerate().filter(|(_, p)| !p.reference && p.body.is_some()).collect();
+        let made: Vec<(usize, &PartModel)> = ev.parts.iter().enumerate().filter(|(_, p)| !p.given && p.body.is_some()).collect();
         let up = |b: &Body, q: Vec3| ploceus_kernel::ray_hits(b, q, Vec3::Z).iter().any(|(t, _)| *t > 1e-6);
         if made.iter().any(|(_, p)| up(p.body.as_ref().unwrap(), ploceus_geom::v3(c.x, c.y, hi.z + 0.1))) {
             continue;
@@ -2475,12 +2488,12 @@ fn feat_span(file: &File, part: &str, feat: &str) -> ploceus_lang::Span {
 /// (no groove out to an edge): the table shuts it. A cable through it is crushed under the
 /// part, water through it cannot drain.
 fn floor_openings(ev: &mut Ev, file: &File) {
-    let floor = ev.lowest_made();
+    let floor = ev.lowest();
     if !floor.is_finite() {
         return;
     }
     let mut warns: Vec<Diag> = Vec::new();
-    for (i, pm) in ev.parts.iter().enumerate().filter(|(_, p)| !p.reference) {
+    for (i, pm) in ev.parts.iter().enumerate().filter(|(_, p)| !p.given) {
         let Some(b) = pm.body.as_ref() else { continue };
         if ev.parts.bounds(i).is_none_or(|bb| bb.0.z > floor + 0.05) {
             continue;
@@ -2502,7 +2515,7 @@ fn floor_openings(ev: &mut Ev, file: &File) {
                 // It leads to a bought object (a cable route up to a phone's port): something
                 // has to come out of it at the floor. A part reaching down through it is what it
                 // is for (a shaft through a bore).
-                let refs: Vec<_> = ev.parts.iter().enumerate().filter(|(_, o)| o.reference).filter_map(|(i, o)| Some((o.body.as_ref()?, ev.parts.bounds(i)?))).collect();
+                let refs: Vec<_> = ev.parts.iter().enumerate().filter(|(_, o)| o.given).filter_map(|(i, o)| Some((o.body.as_ref()?, ev.parts.bounds(i)?))).collect();
                 let near = |(a, z): &(Vec3, Vec3)| a.x <= hi.x + 2.0 && z.x >= lo.x - 2.0 && a.y <= hi.y + 2.0 && z.y >= lo.y - 2.0 && a.z <= hi.z + 2.0 && z.z >= lo.z - 2.0;
                 if !refs.iter().any(|(_, bb)| near(bb)) || refs.iter().any(|(_, bb)| bb.0.z <= floor + 1.0 && near(bb)) {
                     continue;
@@ -2527,7 +2540,7 @@ fn floor_openings(ev: &mut Ev, file: &File) {
             warns.push(
                 Diag::warning(
                     "W0543",
-                    format!("`{}`{which} runs from the underside `{}` stands on up to a reference part, and at the floor it is walled in all round: the table shuts it, so a cable through it is crushed under the part", r.name, pm.name),
+                    format!("`{}`{which} runs from the underside `{}` stands on up to a part that is not made here, and at the floor it is walled in all round: the table shuts it, so a cable through it is crushed under the part", r.name, pm.name),
                     feat_span(file, &pm.name, &r.name),
                 )
                 .path(format!("{}.{}", pm.name, r.name))
@@ -2551,7 +2564,7 @@ fn blocked_openings(ev: &mut Ev, file: &File) {
     }).collect();
     for pm in ev.parts.iter() {
         let Some(b) = pm.body.as_ref() else { continue };
-        if pm.reference {
+        if pm.given {
             continue;
         }
         for r in &pm.features {
@@ -2588,7 +2601,7 @@ fn blocked_openings(ev: &mut Ev, file: &File) {
                     // A bought or modelled-for-fit part behind an opening is what the opening is
                     // for (a board's socket behind its port, the rod a set screw presses, the
                     // cables in a clip's mouth); a made part there (a saucer under a drain) blocks it.
-                    if other.name == pm.name || other.reference {
+                    if other.name == pm.name || other.given {
                         continue;
                     }
                     // It reaches into the opening (a motor's boss in its hole, a peg in its
@@ -2712,7 +2725,7 @@ fn screw_paths(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<(String, Stri
           // A bought part's through hole takes a screw from either end (a drawer front's holes,
           // screwed from behind into the pull): try both, keep the end that bites into the design.
           let mut cands: Vec<(Vec<Frame>, &str)> = vec![(frames0.clone(), "")];
-          if pm.reference {
+          if pm.given {
               let back: Vec<Frame> = frames0
                   .iter()
                   .filter_map(|fr| {
@@ -2790,7 +2803,7 @@ fn screw_paths(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<(String, Stri
                 best
             });
             // A bought part's holes matter only where a screw through them reaches the design.
-            if pm.reference && hits.iter().all(|(_, p)| ev.parts.iter().any(|q| q.name == *p && q.reference)) {
+            if pm.given && hits.iter().all(|(_, p)| ev.parts.iter().any(|q| q.name == *p && q.given)) {
                 continue;
             }
             let t = |x: f64| ploceus_lang::units::trim(x);
@@ -2839,7 +2852,7 @@ fn screw_paths(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<(String, Stri
                     warns.push(
                         Diag::warning("W0525", format!("the heads of the {size} screws through `{}.{feat}` are sunk into the {way} face, the one that `rests` on a wall or a table: once it is up, no screwdriver reaches them, and the screws point away from the wall", pm.name), span_of(&pm.name))
                             .path(format!("{}.{feat}", pm.name))
-                            .fix("cut the hole on the opposite face, the one a screwdriver reaches; if they do go in from there into something not modelled, model it as a `reference` part or `accept` this"),
+                            .fix("cut the hole on the opposite face, the one a screwdriver reaches; if they do go in from there into something not modelled, model it (`bought`, or `reference`) or `accept` this"),
                     );
                 }
                 // Where the screw finally leaves the part, a nut, a head or the wall it screws
@@ -3077,7 +3090,7 @@ fn overlaps(ev: &mut Ev, file: &File) -> (usize, usize) {
     for i in 0..n {
         for j in i + 1..n {
             // Bought objects touching each other are not this design's business.
-            if ev.parts[i].reference && ev.parts[j].reference {
+            if ev.parts[i].given && ev.parts[j].given {
                 continue;
             }
             pairs += 1;
@@ -3111,7 +3124,7 @@ fn overlaps(ev: &mut Ev, file: &File) -> (usize, usize) {
         }
         let common = ploceus_kernel::boolean(parts[i].body.as_ref()?, parts[j].body.as_ref()?, ploceus_kernel::BoolOp::Intersect).ok()?;
         // A screw drawn at its full diameter in its own tapped hole is where it belongs.
-        let threaded = |p: &PartModel| p.reference || p.threads.iter().any(|t| !t.internal && !t.real);
+        let threaded = |p: &PartModel| p.given || p.threads.iter().any(|t| !t.internal && !t.real);
         if (threaded(&parts[i]) || threaded(&parts[j])) && seals::only_threads(&common, [&parts[i], &parts[j]]) {
             return None;
         }

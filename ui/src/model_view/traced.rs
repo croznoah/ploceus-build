@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use egui::{Mesh, Pos2, Stroke, epaint, pos2, vec2};
 use glam::{Vec2, Vec3};
 
-use super::measure::{Dims, FaceGeo, Measurement, Pair, badge_in};
+use super::measure::{Dims, Measurement, badge_in};
 use super::{ORANGE, PEACH};
 use crate::theme::alpha;
 use crate::viewer::Camera;
@@ -24,11 +24,6 @@ pub(crate) enum Show {
     Length,
     Count,
     Volume,
-    Apart,
-    Nearest,
-    Angle,
-    Centers,
-    Offset,
 }
 
 type Key = (i64, i64, i64);
@@ -73,7 +68,7 @@ fn through(a: Vec3, b: Vec3, (n, d): Plane) -> Option<Vec3> {
 }
 
 /// Where a triangle is cut by a plane, if it is.
-fn cut(t: &[Vec3; 3], at: Plane) -> Option<[Vec3; 2]> {
+pub(super) fn cut(t: &[Vec3; 3], at: Plane) -> Option<[Vec3; 2]> {
     let mut on = (0..3).filter_map(|i| through(t[i], t[(i + 1) % 3], at));
     Some([on.next()?, on.next()?])
 }
@@ -150,7 +145,7 @@ fn pieces(tris: Vec<([Vec3; 3], u32)>) -> Vec<Vec<([Vec3; 3], u32)>> {
 
 /// What closed outlines hold, less the holes in them, as pieces with four corners: all that is
 /// between one height of their corners and the next.
-fn held(lines: &[[Vec2; 2]]) -> Vec<[Vec2; 4]> {
+pub(super) fn held(lines: &[[Vec2; 2]]) -> Vec<[Vec2; 4]> {
     let mut ys: Vec<f32> = lines.iter().flatten().map(|p| p.y).collect();
     ys.sort_by(f32::total_cmp);
     ys.dedup_by(|a, b| (*a - *b).abs() < 1e-4);
@@ -245,13 +240,13 @@ impl Shell {
         Self::new(all.into_iter())
     }
 
-    fn points(&self) -> impl Iterator<Item = Vec3> {
+    pub(super) fn points(&self) -> impl Iterator<Item = Vec3> {
         self.tris.iter().flat_map(|t| t.0)
     }
 
     /// Filled in as seen from `cam`, over all that is in front of it; from the bottom up, `run` of
     /// the way.
-    fn draw(&self, dims: &Dims, cam: &Camera, to: &dyn Fn(Vec3) -> Option<Pos2>, off: Vec3, run: f32) {
+    pub(super) fn draw(&self, dims: &Dims, cam: &Camera, to: &dyn Fn(Vec3) -> Option<Pos2>, off: Vec3, run: f32) {
         let eye = cam.eye() - off;
         let front = |p: Vec3, n: Vec3| n.dot(eye - p) > 0.0;
         // (Only what looks this way: each point is painted once.)
@@ -309,26 +304,22 @@ impl Shell {
 }
 
 /// `m` with only what `what` measures. `run` is how far along it is, as it is drawn on.
-pub(super) fn draw(dims: &Dims, cam: &Camera, to: &dyn Fn(Vec3) -> Option<Pos2>, m: &Measurement, off: &dyn Fn(&str) -> Vec3, (what, value): (Show, &str), run: f32, len: &dyn Fn(f32) -> String) {
-    if let ([a, b], Some(pair)) = (m.faces.as_slice(), &m.pair) {
-        between(dims, to, (a, b), pair, (off(a.part), off(b.part)), (what, value), run, len);
-        return;
-    }
+pub(super) fn draw(dims: &Dims, cam: &Camera, to: &dyn Fn(Vec3) -> Option<Pos2>, m: &Measurement, off: &dyn Fn(&str) -> Vec3, (what, value): (Show, &str), run: f32) {
     let whole = m.whole.as_ref();
-    let Some(part) = whole.map(|w| w.part).or(m.faces.first().map(|f| f.part)) else { return };
+    let Some(part) = whole.map(|w| w.part).or(m.face.as_ref().map(|f| f.part)) else { return };
     let e = off(part);
     match what {
         Show::Area => {
             // (The surface itself is lit, as part of the model.)
-            let at = m.faces.first().map(|f| f.centroid).or(whole.map(|w| w.places.first().copied().filter(|_| w.count > 1).unwrap_or((w.lo + w.hi) / 2.0)));
-            let mut on: Vec<Vec3> = m.faces.first().map_or(vec![], |f| f.outline.iter().flatten().copied().collect());
+            let at = m.face.as_ref().map(|f| f.centroid).or(whole.map(|w| w.places.first().copied().filter(|_| w.count > 1).unwrap_or((w.lo + w.hi) / 2.0)));
+            let mut on: Vec<Vec3> = m.face.as_ref().map_or(vec![], |f| f.outline.iter().flatten().copied().collect());
             on.extend(whole.filter(|w| w.count == 1).iter().flat_map(|w| w.shell.points()));
             if let Some(q) = at.and_then(|c| to(c + e)) {
                 beside(dims, q, on.into_iter().filter_map(|v| to(v + e)), value);
             }
         }
         Show::Perimeter => {
-            let Some(f) = m.faces.first() else { return };
+            let Some(f) = m.face.as_ref() else { return };
             let mut low: Option<Pos2> = None;
             for r in runs(&f.outline) {
                 let full: f32 = r.windows(2).map(|w| w[0].distance(w[1])).sum();
@@ -385,7 +376,7 @@ pub(super) fn draw(dims: &Dims, cam: &Camera, to: &dyn Fn(Vec3) -> Option<Pos2>,
 
 /// How far along the `i`th of `n` is when all of them are `run` of the way, each taking as long as
 /// `over` of them take to start.
-fn turn(run: f32, i: usize, n: usize, over: f32) -> f32 {
+pub(super) fn turn(run: f32, i: usize, n: usize, over: f32) -> f32 {
     ((run * (n as f32 - 1.0 + over) - i as f32) / over).clamp(0.0, 1.0)
 }
 
@@ -396,67 +387,9 @@ fn beside(dims: &Dims, at: Pos2, on: impl Iterator<Item = Pos2>, value: &str) {
     dims.tag(if roomy || !r.is_finite() { at } else { pos2(r.center().x, r.top() - 20.0) }, value);
 }
 
-fn between(dims: &Dims, to: &dyn Fn(Vec3) -> Option<Pos2>, (a, b): (&FaceGeo, &FaceGeo), pair: &Pair, (ea, eb): (Vec3, Vec3), (what, value): (Show, &str), run: f32, len: &dyn Fn(f32) -> String) {
-    let line = |x: Vec3, y: Vec3, text: &str, run: f32| {
-        if let (Some(x), Some(y)) = (to(x), to(y)) {
-            dims.dimension_run(x, y, text, run);
-        }
-    };
-    let (ca, cb) = (a.centroid + ea, b.centroid + eb);
-    match what {
-        Show::Nearest => line(pair.min.1 + ea, pair.min.2 + eb, value, run),
-        Show::Centers => line(ca, cb, value, run),
-        Show::Offset => {
-            // From one to the other, along each axis in turn.
-            let n = (0..3).filter(|i| pair.delta[*i].abs() > 5e-3).count();
-            let (mut at, mut k) = (ca, 0);
-            for (i, name) in ["X", "Y", "Z"].into_iter().enumerate() {
-                let mut next = at;
-                next[i] = cb[i];
-                if pair.delta[i].abs() > 5e-3 {
-                    let run = turn(run, k, n, 1.0);
-                    if run > 0.0 {
-                        line(at, next, &format!("{name} {}", len(pair.delta[i])), run);
-                    }
-                    k += 1;
-                }
-                at = next;
-            }
-        }
-        Show::Angle => match (a.normal, b.normal, a.axis, b.axis, pair.angle) {
-            (Some(_), Some(_), _, _, None) => {
-                // Parallel, as geometry marks it: a line on each, with an arrowhead midway.
-                let side = |f: &FaceGeo| f.rect.map(|(_, u, v)| if u.length() > v.length() { u } else { v });
-                let Some(u) = side(a).or(side(b)) else { return };
-                for c in [ca, cb] {
-                    if let (Some(x), Some(y)) = (to(c - u * 0.36), to(c + u * 0.36)) {
-                        dims.line(x, x + (y - x) * run, 1.5);
-                        dims.arrow(x + (y - x) * run.min(0.72), (y - x).normalized());
-                    }
-                }
-                if let (Some(x), Some(y)) = (to(ca), to(cb)) {
-                    dims.tag(x + (y - x) / 2.0, value);
-                }
-            }
-            (Some(n1), Some(n2), _, _, Some(deg)) => {
-                if let Some((p, x, y, far)) = corner((n1, ca), (n2, cb), deg) {
-                    arc(dims, to, p, (x, y), far * 0.5, value, run);
-                }
-            }
-            (_, _, Some((p, d1)), Some((_, d2)), Some(_)) => {
-                let d2 = if d1.dot(d2) < 0.0 { -d2 } else { d2 };
-                let far = pair.delta.length().max(a.radius.unwrap_or(1.0) * 4.0);
-                arc(dims, to, p + ea, (d1, d2), far * 0.4, value, run);
-            }
-            _ => {}
-        },
-        _ => {}
-    }
-}
-
 /// Where two planes (each by the way it looks and a point on it) meet, beside those points; the
 /// ways from there that are `deg` apart, one along each; and how far off the nearer point is.
-fn corner((n1, a): (Vec3, Vec3), (n2, b): (Vec3, Vec3), deg: f32) -> Option<(Vec3, Vec3, Vec3, f32)> {
+pub(super) fn corner((n1, a): (Vec3, Vec3), (n2, b): (Vec3, Vec3), deg: f32) -> Option<(Vec3, Vec3, Vec3, f32)> {
     let c = n1.dot(n2);
     let along = n1.cross(n2).normalize_or_zero();
     if along == Vec3::ZERO {
@@ -477,7 +410,7 @@ fn corner((n1, a): (Vec3, Vec3), (n2, b): (Vec3, Vec3), deg: f32) -> Option<(Vec
     Some((p, x, y, if far == f32::MAX { 10.0 } else { far }))
 }
 
-fn arc(dims: &Dims, to: &dyn Fn(Vec3) -> Option<Pos2>, p: Vec3, (x, y): (Vec3, Vec3), r: f32, value: &str, run: f32) {
+pub(super) fn arc(dims: &Dims, to: &dyn Fn(Vec3) -> Option<Pos2>, p: Vec3, (x, y): (Vec3, Vec3), r: f32, value: &str, run: f32) {
     for d in [x, y] {
         if let (Some(a), Some(b)) = (to(p), to(p + d * r * 1.3)) {
             dims.line(a, b, 1.2);

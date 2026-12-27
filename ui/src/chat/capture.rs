@@ -1,6 +1,5 @@
-//! Take a screenshot of the 3D view. The tools over the view slide out of it
-//! (`model_view::show`); then the view is frozen, an area of it dragged out, marked
-//! up and attached. What is captured is drawn again at a high resolution, not cut from the screen.
+//! Take a screenshot of the 3D view: an area of it is dragged out, over all that is on it, then
+//! marked up and attached. The picture is of the model alone, as it was when the area was let go. What is captured is drawn again at a high resolution, not cut from the screen.
 //! Crops and pen strokes live in the view's own pixels even when the window is resized.
 use super::*;
 use crate::viewer::{Camera, Renderer, Scene, View};
@@ -102,46 +101,15 @@ impl Shot {
 pub(super) struct Capture {
     key: (u32, Option<u64>),
     born: f64,
-    /// The view, once it is at rest.
+    /// The view, from when it was at rest.
     frozen: Option<Frozen>,
     /// When it was attached or left: what is left of it fades over the view.
     left: Option<f64>,
 }
 
 impl Capture {
-    pub(super) fn begin(key: (u32, Option<u64>), born: f64) -> Self {
+    fn begin(key: (u32, Option<u64>), born: f64) -> Self {
         Self { key, born, frozen: None, left: None }
-    }
-}
-
-/// How a press moves the selection's edges: each axis its low edge (-1), its high one (1) or
-/// neither; neither on both moves it whole.
-#[derive(Clone, Copy)]
-struct Hold {
-    edges: [i8; 2],
-    from: Rect,
-    at: Pos2,
-}
-
-impl Hold {
-    /// The selection with the pointer at `to`, kept inside `bounds`.
-    fn moved(&self, to: Pos2, bounds: Rect) -> Rect {
-        let d = to - self.at;
-        if self.edges == [0, 0] {
-            let r = self.from;
-            let d = vec2(d.x.clamp(bounds.left() - r.left(), bounds.right() - r.right()), d.y.clamp(bounds.top() - r.top(), bounds.bottom() - r.bottom()));
-            return Rect::from_min_size((r.min + d).round(), r.size());
-        }
-        let (mut a, mut b) = (self.from.min, self.from.max);
-        for (axis, edge) in self.edges.into_iter().enumerate() {
-            match edge {
-                -1 => a[axis] += d[axis],
-                1 => b[axis] += d[axis],
-                _ => {}
-            }
-        }
-        // (Dragged past the other side, it turns over.)
-        Rect::from_two_pos(a.round(), b.round()).intersect(bounds)
     }
 }
 
@@ -154,6 +122,12 @@ const LEAST: f32 = 8.;
 /// How long the longer side of what is captured is drawn, in pixels.
 const SHARP: f32 = 2048.;
 
+/// How a screenshot ends.
+enum End {
+    Attach,
+    Leave,
+}
+
 struct Frozen {
     shot: Shot,
     /// What the view showed, to draw the crop from, and its picture.
@@ -163,9 +137,9 @@ struct Frozen {
     /// The crop drawn again, once captured.
     sharp: Option<egui::TextureHandle>,
     born: f64,
-    /// The area dragged out, none at first.
+    /// The area being dragged out, and where from. Let go, it is taken.
     area: Option<Rect>,
-    hold: Option<Hold>,
+    from: Option<Pos2>,
     editing: Option<f64>,
     color: usize,
     palette: [u32; 7],
@@ -186,7 +160,19 @@ impl Frozen {
         if theme(ctx).dark {
             palette[6] = 0xf9fafc;
         }
-        Some(Self { shot, scene, pixels, texture, sharp: None, born, area: None, hold: None, editing: None, color: 0, palette, drawing: false, redo: vec![] })
+        Some(Self { shot, scene, pixels, texture, sharp: None, born, area: None, from: None, editing: None, color: 0, palette, drawing: false, redo: vec![] })
+    }
+
+    /// The view as it is now, which may have moved on since. (Not at another size: the area is in
+    /// its pixels.)
+    fn renew(&mut self, ctx: &egui::Context, view: &View, rs: &egui_wgpu::RenderState) {
+        if let Some((pixels, scene)) = view.target.as_ref().and_then(|x| x.snapshot(rs)).zip(view.last.clone())
+            && pixels.dimensions() == self.pixels.dimensions()
+        {
+            self.texture = picture(ctx, &pixels);
+            self.shot.cam = scene.cam;
+            (self.pixels, self.scene) = (pixels, scene);
+        }
     }
 
     /// Draw what was captured again, sharp at any size. (Cut from the screen's pixels if it can't be.)
@@ -199,9 +185,9 @@ impl Frozen {
         self.sharp = Some(picture(ctx, &self.shot.image));
     }
 
-    /// Draw it, and take its input. True when it is to be attached. `live`: over the live view,
-    /// which the tools are still leaving, and not the picture of it.
-    fn show(&mut self, ui: &mut Ui, rect: Rect, live: bool) -> bool {
+    /// Draw it, and take its input. Returns what is to become of it, once that is known. The live
+    /// view is under it until there is an area.
+    fn show(&mut self, ui: &mut Ui, rect: Rect) -> Option<End> {
         let t = theme(ui.ctx());
         let p = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
         let now = now(ui.ctx());
@@ -213,13 +199,13 @@ impl Frozen {
             let s = (area.width() / src.width()).min(area.height() / src.height()).max(0.001);
             Rect::from_center_size(area.center(), src.size() * s)
         };
-        if editing || !live {
+        if editing {
             p.rect_filled(rect, 0., t.bg1);
         }
         let frame = fit(bounds, rect);
-        let full = Rect::from_min_max(Pos2::ZERO, pos2(1., 1.));
         let mut surface = frame;
         if editing {
+            let full = Rect::from_min_max(Pos2::ZERO, pos2(1., 1.));
             let start = RectTransform::from_to(bounds, frame).transform_rect(self.shot.crop);
             let dest = fit(self.shot.crop, rect.shrink2(vec2(24., 82.)));
             surface = Rect::from_min_max(start.min.lerp(dest.min, edit), start.max.lerp(dest.max, edit));
@@ -230,8 +216,6 @@ impl Frozen {
             widgets::shadows(&p, surface, cr(9.), &t.shadow_sm());
             p.add(egui::epaint::RectShape::filled(surface, cr(9.), Color32::WHITE).with_texture(texture.id(), uv));
             p.rect_stroke(surface, cr(9.), Stroke::new(1., t.line2), StrokeKind::Outside);
-        } else if !live {
-            p.image(self.texture.id(), frame, full, Color32::WHITE);
         }
         let area = ui.interact(surface, ui.scope_id().with("capture-canvas"), Sense::click_and_drag());
         if editing && (area.hovered() || area.dragged()) {
@@ -293,39 +277,38 @@ impl Frozen {
                 p.circle(mouse, 4., hex(self.palette[self.color]), Stroke::new(1.5, Color32::WHITE));
             }
         } else {
-            self.select(ui, &p, &area, frame, held.then_some(pos).flatten(), q);
+            if area.hovered() || held {
+                ui.ctx().set_cursor_icon(CursorIcon::Crosshair);
+            }
+            self.select(ui, &p, frame, (held || released).then_some(pos).flatten(), q);
+            if !held && self.from.take().is_some() && let Some(crop) = self.area {
+                self.shot.crop = crop;
+                self.editing = Some(now);
+                ui.ctx().request_repaint();
+            }
         }
 
         let mut bar = p.clone();
         bar.multiply_opacity(q);
-        let title = match self.area {
-            _ if editing => "Draw to mark up".into(),
-            None => START.into(),
-            Some(r) => format!("{} × {} px", r.width(), r.height()),
-        };
-        let head = heading(ui, &bar, &t, rect, &title, !editing, q);
-        let enter = !ui.ctx().egui_wants_keyboard_input() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-        if !editing {
-            if (button(ui, &bar, &t, capture_at(head), "Capture", self.area.is_some()) || enter)
-                && let Some(crop) = self.area
-            {
-                self.shot.crop = crop;
-                self.editing = Some(now);
-                self.hold = None;
-                ui.ctx().request_repaint();
-            }
-            return false;
+        let size = self.area.map(|r| format!("{} × {} px", r.width(), r.height())).unwrap_or_default();
+        let at = if editing { 2 } else if self.area.is_some() { 1 } else { 0 };
+        if heading(ui, &bar, &t, rect, &size, at, self.born, q) {
+            return Some(End::Leave);
         }
+        if !editing {
+            return None;
+        }
+        let enter = !ui.ctx().egui_wants_keyboard_input() && ui.input(|i| i.key_pressed(egui::Key::Enter));
 
-        let compact = rect.width() < 490.;
-        let gap = if compact { ((rect.width() - 198.) / 7.).clamp(18., 24.) } else { 30. };
+        let compact = rect.width() < 436.;
+        let gap = if compact { ((rect.width() - 144.) / 7.).clamp(18., 24.) } else { 30. };
         let palette = COLORS.len() as f32 * gap;
         bar.multiply_opacity(edit);
-        let dock = Rect::from_center_size(pos2(rect.center().x, rect.bottom() - 44. + 12. * (1. - edit)), vec2(palette + 192., 50.));
+        let dock = Rect::from_center_size(pos2(rect.center().x, rect.bottom() - 44. + 12. * (1. - edit)), vec2(palette + 138., 50.));
         pill(ui, &bar, &t, dock, "capture-dock");
         let y = dock.center().y;
-        let primary = Rect::from_center_size(pos2(dock.right() - 53., y), vec2(90., 36.));
-        let go = button(ui, &bar, &t, primary, "Attach", true) || enter;
+        let primary = Rect::from_center_size(pos2(dock.right() - 25., y), vec2(36., 36.));
+        let go = attach(ui, &bar, &t, primary) || enter;
         for (i, rgb) in self.palette.iter().enumerate() {
             let center = pos2(dock.left() + 12. + gap * (i as f32 + 0.5), y);
             let resp = ui.interact(Rect::from_center_size(center, vec2(gap, 32.)), ui.scope_id().with(("ink", i)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
@@ -337,7 +320,7 @@ impl Frozen {
             bar.circle(center, if resp.hovered() { 10. } else { 9. }, color, Stroke::new(1., t.line2));
             bar.circle_stroke(center, 11. + active, Stroke::new(1.8, alpha(if i == 6 { t.text } else { color }, active)));
         }
-        // Undo and Redo arrows, just left of Attach.
+        // Undo and Redo arrows, just left of it.
         let typing = ui.ctx().egui_wants_keyboard_input();
         let (undo_key, redo_key) = ui.input(|i| {
             let cmd = i.modifiers.command;
@@ -369,53 +352,18 @@ impl Frozen {
             self.shot.lines.push(line);
             self.drawing = false;
         }
-        go
+        go.then_some(End::Attach)
     }
 
-    /// Drag out the area, move it, or size it by its edges and corners, and draw it. `to` is where
-    /// the pointer is while it is held down.
-    fn select(&mut self, ui: &Ui, p: &Painter, resp: &egui::Response, frame: Rect, to: Option<Pos2>, q: f32) {
+    /// Drag out the area, and draw it. `to` is where the pointer is while it is held down.
+    fn select(&mut self, ui: &Ui, p: &Painter, frame: Rect, to: Option<Pos2>, q: f32) {
         let bounds = self.shot.bounds();
         let map = RectTransform::from_to(bounds, frame);
-        // What a press at `at` would take hold of: a corner, an edge, the inside, or nothing.
-        let grip = |at: Pos2| {
-            let r = map.transform_rect(self.area?);
-            let near = |v: f32, lo: f32, hi: f32, reach: f32| if (v - lo).abs().min((v - hi).abs()) > reach { 0 } else if (v - lo).abs() < (v - hi).abs() { -1 } else { 1 };
-            let corner = [near(at.x, r.left(), r.right(), 18.), near(at.y, r.top(), r.bottom(), 18.)];
-            if !corner.contains(&0) {
-                return Some(corner);
-            }
-            let edge = [near(at.x, r.left(), r.right(), 8.), near(at.y, r.top(), r.bottom(), 8.)];
-            r.expand(8.).contains(at).then_some(edge)
-        };
-        if let Some(edges) = self.hold.map(|h| Some(h.edges)).or_else(|| resp.hover_pos().map(grip)) {
-            ui.ctx().set_cursor_icon(match edges {
-                Some([0, 0]) if self.hold.is_some() => CursorIcon::Grabbing,
-                Some([0, 0]) => CursorIcon::Grab,
-                Some([_, 0]) => CursorIcon::ResizeHorizontal,
-                Some([0, _]) => CursorIcon::ResizeVertical,
-                Some([x, y]) if x == y => CursorIcon::ResizeNwSe,
-                Some(_) => CursorIcon::ResizeNeSw,
-                None => CursorIcon::Crosshair,
-            });
-        }
-        match to {
-            Some(to) => {
-                let inverse = map.inverse();
-                let hold = self.hold.unwrap_or_else(|| {
-                    let start = frame.clamp(ui.input(|i| i.pointer.press_origin()).unwrap_or(to));
-                    let at = inverse.transform_pos(start);
-                    match grip(start).zip(self.area) {
-                        Some((edges, from)) => Hold { edges, from, at },
-                        // A new one, from here.
-                        None => Hold { edges: [1, 1], from: Rect::from_min_max(at, at), at },
-                    }
-                });
-                self.hold = Some(hold);
-                let r = hold.moved(inverse.transform_pos(to), bounds);
-                self.area = (r.width() >= LEAST && r.height() >= LEAST).then_some(r);
-            }
-            None => self.hold = None,
+        if let Some(to) = to {
+            let inverse = map.inverse();
+            let from = *self.from.get_or_insert_with(|| inverse.transform_pos(frame.clamp(ui.input(|i| i.pointer.press_origin()).unwrap_or(to))));
+            let r = Rect::from_two_pos(from.round(), inverse.transform_pos(to).round()).intersect(bounds);
+            self.area = (r.width() >= LEAST && r.height() >= LEAST).then_some(r);
         }
 
         let dim = dim(q);
@@ -431,16 +379,11 @@ impl Frozen {
         ] {
             p.rect_filled(panel, 0., dim);
         }
-        // The line's shadow, soft to either side of it, then the line and its corners.
+        // The line's shadow, soft to either side of it, then the line.
         for (width, a) in [(11., 10), (8.5, 16), (6., 26)] {
             p.rect_stroke(r.translate(vec2(0., 1.)), cr(2.), Stroke::new(width, Color32::from_black_alpha(a)), StrokeKind::Middle);
         }
         p.rect_stroke(r, 0., Stroke::new(3., Color32::WHITE), StrokeKind::Middle);
-        let shadow = [egui::Shadow { offset: [0, 2], blur: 8, spread: 1, color: Color32::from_black_alpha(100) }];
-        for v in [r.min, r.right_top(), r.left_bottom(), r.max] {
-            widgets::shadows(p, Rect::from_center_size(v, vec2(18., 18.)), cr(9.), &shadow);
-            p.circle_filled(v, 9., Color32::WHITE);
-        }
     }
 }
 
@@ -449,22 +392,38 @@ fn picture(ctx: &egui::Context, pixels: &image::RgbaImage) -> egui::TextureHandl
     ctx.load_texture("Captured view", egui::ColorImage::from_rgba_unmultiplied(size, pixels), Default::default())
 }
 
-/// The bar at the top: `title`, and room for the Capture button when it is there.
-fn heading(ui: &Ui, bar: &Painter, t: &Theme, rect: Rect, title: &str, capture: bool, q: f32) -> Rect {
-    let g = galley(ui, title, sans(13., 550), t.text);
+/// The bar at the top: what to do, and a cross that leaves it all (true when pressed). It says one
+/// thing after another: to drag, how large the area is (`size`), to draw; `at` is which of them.
+/// `born` tells one screenshot from the next.
+#[allow(clippy::too_many_arguments)]
+fn heading(ui: &Ui, bar: &Painter, t: &Theme, rect: Rect, size: &str, at: usize, born: f64, q: f32) -> bool {
+    const PAD: f32 = 18.;
+    const CROSS: f32 = 26.;
+    let font = || sans(13., 550);
+    let id = ui.scope_id().with(("capture-head", born.to_bits()));
+    let says = ["Drag to select an area", size, "Draw to mark up"].map(|s| galley(ui, s, font(), t.text));
     // (As wide for any size, so it stays still while the area is dragged.)
-    let words = if title.ends_with(" px") { g.size().x.max(widgets::text_width(ui, "0000 × 0000 px", sans(13., 550))) } else { g.size().x };
-    let words = widgets::tween(ui.ctx(), ui.scope_id().with("capture-words"), words, 0.24, widgets::ease);
-    let size = if capture { vec2(words + 18. + 16. + 96. + 7., 50.) } else { vec2(words + 36., 38.) };
-    let head = Rect::from_center_size(pos2(rect.center().x, rect.top() + 40. - 12. * (1. - q)), size);
+    let words = if at == 1 { says[1].size().x.max(widgets::text_width(ui, "0000 × 0000 px", font())) } else { says[at].size().x };
+    let words = widgets::tween(ui.ctx(), id.with("words"), words, 0.24, widgets::ease);
+    let head = Rect::from_center_size(pos2(rect.center().x, rect.top() + 40. - 12. * (1. - q)), vec2(PAD + words + 8. + CROSS + 6., 38.));
     pill(ui, bar, t, head, "capture-head");
-    put(bar, pos2(head.left() + 18. + words / 2., head.center().y), Align2::CENTER_CENTER, g);
-    head
-}
-
-/// Where the Capture button is on that bar.
-fn capture_at(head: Rect) -> Rect {
-    Rect::from_center_size(head.right_center() - vec2(7. + 48., 0.), vec2(96., 36.))
+    let c = pos2(head.left() + PAD + words / 2., head.center().y);
+    for (i, g) in says.into_iter().enumerate() {
+        // (What was said goes up as what is said now comes from below.)
+        let k = widgets::tween(ui.ctx(), id.with(i), if i == at { 1. } else { 0. }, 0.24, widgets::ease);
+        if k > 0. {
+            let mut p = bar.with_clip_rect(head.intersect(bar.clip_rect()));
+            p.multiply_opacity(k * k);
+            put(&p, c + vec2(0., if i < at { -8. } else { 8. } * (1. - k)), Align2::CENTER_CENTER, g);
+        }
+    }
+    let cross = pos2(head.right() - 6. - CROSS / 2., c.y);
+    let resp = ui.interact(Rect::from_center_size(cross, vec2(CROSS, CROSS)), ui.scope_id().with("capture-leave"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand).on_hover_text("Cancel (Esc)");
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Cancel screenshot"));
+    let h = widgets::anim(ui, resp.id.with("hover"), resp.hovered(), 0.14);
+    bar.circle_filled(cross, CROSS / 2., alpha(t.bg2, h));
+    paint(bar, icons::X, cross, 15., lerp_color(t.text2, t.text, h));
+    resp.clicked()
 }
 
 /// How dark the view is outside the area.
@@ -472,11 +431,9 @@ fn dim(q: f32) -> Color32 {
     Color32::from_black_alpha((116. * q) as u8)
 }
 
-const START: &str = "Drag to select an area";
-
 /// What there is to see until the view is at rest and frozen: the same as after, with nothing
-/// dragged yet. (A press on it carries over.)
-fn opening(ui: &Ui, rect: Rect, born: f64) {
+/// dragged yet. (A press on it carries over.) True when it is left.
+fn opening(ui: &Ui, rect: Rect, born: f64) -> bool {
     let t = theme(ui.ctx());
     let q = played(ui.ctx(), born, APPEAR, EASE);
     let p = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
@@ -486,8 +443,7 @@ fn opening(ui: &Ui, rect: Rect, born: f64) {
     }
     let mut bar = p.clone();
     bar.multiply_opacity(q);
-    let head = heading(ui, &bar, &t, rect, START, true, q);
-    button(ui, &bar, &t, capture_at(head), "Capture", false);
+    heading(ui, &bar, &t, rect, "", 0, born, q)
 }
 
 /// A bar over the frozen view, which presses on it do not reach.
@@ -497,25 +453,37 @@ fn pill(ui: &Ui, p: &Painter, t: &Theme, r: Rect, salt: &str) {
     p.rect(r, cr(25.), t.raised, Stroke::new(1., t.line), StrokeKind::Inside);
 }
 
-fn button(ui: &Ui, p: &Painter, t: &Theme, r: Rect, label: &str, enabled: bool) -> bool {
-    let resp = ui.interact(r, ui.scope_id().with(label), Sense::click());
-    let resp = if enabled { resp.on_hover_cursor(CursorIcon::PointingHand) } else { resp };
+/// The round button that is done with it.
+fn attach(ui: &Ui, p: &Painter, t: &Theme, r: Rect) -> bool {
+    let resp = ui.interact(r, ui.scope_id().with("capture-attach"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand).on_hover_text("Attach to the chat");
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Attach"));
     let h = widgets::anim(ui, resp.id.with("hover"), resp.hovered(), 0.14);
-    let on = widgets::anim(ui, resp.id.with("on"), enabled, 0.18);
-    p.rect_filled(r, cr(18.), lerp_color(t.bg3, lerp_color(t.accent, t.accent_hover, h), on));
-    put(p, r.center(), Align2::CENTER_CENTER, galley(ui, label, sans(13., 550), lerp_color(t.muted, t.on_accent, on)));
-    enabled && resp.clicked()
+    p.circle_filled(r.center(), r.width() / 2., lerp_color(t.accent, t.accent_hover, h));
+    paint(p, icons::CHECK, r.center(), 18., t.on_accent);
+    resp.clicked()
 }
 
 impl ChatState {
-    /// A screenshot is being taken: the tools over the 3D view are out of the way, or on their way.
+    /// A screenshot is being taken.
     pub(crate) fn capturing(&self) -> bool {
         self.capture.as_ref().is_some_and(|c| c.left.is_none())
     }
 
-    /// The view is frozen.
-    pub(crate) fn capture_frozen(&self) -> bool {
-        self.capture.as_ref().is_some_and(|c| c.left.is_none() && c.frozen.is_some())
+    /// Take a screenshot of `design`'s view, for the chat that is open.
+    pub(crate) fn begin_capture(&mut self, design: u32, now: f64) {
+        self.list = false;
+        self.picker = None;
+        self.capture = Some(Capture::begin((design, self.designs.get(&design).and_then(|d| d.current)), now));
+    }
+
+    /// Ploceus works in `design`'s chat that is open: nothing can be attached until it is done.
+    pub(crate) fn at_work(&self, design: u32) -> bool {
+        self.running_in(design, self.designs.get(&design).and_then(|d| d.current))
+    }
+
+    /// It has its area, and is being marked up: there is no more of the view to see.
+    pub(crate) fn capture_marking(&self) -> bool {
+        self.capture.as_ref().is_some_and(|c| c.left.is_none() && c.frozen.as_ref().is_some_and(|f| f.editing.is_some()))
     }
 
     pub(crate) fn leave_capture(&mut self, now: f64) {
@@ -524,10 +492,10 @@ impl ChatState {
         }
     }
 
-    /// The screenshot being taken, over the 3D view in `body`. `view` is the live view once it is
-    /// at rest, to freeze, and `live` while it is drawn under this. Returns what to tell the user, if anything.
+    /// The screenshot being taken, over the 3D view in `body`. `view` is the live view, drawn
+    /// under this, while it is at rest. Returns what to tell the user, if anything.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn capture_stage(&mut self, ui: &mut Ui, body: Rect, design: u32, view: Option<&View>, live: bool, renderer: Option<&mut Renderer>, rs: Option<&egui_wgpu::RenderState>) -> Option<String> {
+    pub(crate) fn capture_stage(&mut self, ui: &mut Ui, body: Rect, design: u32, view: Option<&View>, renderer: Option<&mut Renderer>, rs: Option<&egui_wgpu::RenderState>) -> Option<String> {
         let key = (design, self.designs.get(&design).and_then(|d| d.current));
         let now = now(ui.ctx());
         if self.list {
@@ -547,13 +515,15 @@ impl ChatState {
             let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(body).id_salt("capture-left"));
             ui.disable();
             ui.multiply_opacity(1. - k);
-            f.hold = None;
-            f.show(&mut ui, body, false);
+            f.from = None;
+            f.show(&mut ui, body);
             return None;
         }
         let Some(f) = c.frozen.as_mut() else {
             c.frozen = view.zip(rs).and_then(|(v, rs)| Frozen::new(ui.ctx(), v, rs, c.born));
-            opening(ui, body, c.born);
+            if opening(ui, body, c.born) {
+                c.left = Some(now);
+            }
             ui.ctx().request_repaint();
             if c.frozen.is_none() && now - c.born > 3. {
                 self.capture = None;
@@ -561,12 +531,19 @@ impl ChatState {
             }
             return None;
         };
-        let attach = f.show(ui, body, live);
+        let end = f.show(ui, body);
         if f.editing.is_some() && f.sharp.is_none() {
+            if let Some((view, rs)) = view.zip(rs) {
+                f.renew(ui.ctx(), view, rs);
+            }
             f.sharpen(ui.ctx(), renderer, rs);
         }
-        if attach {
+        if end.is_some() {
             c.left = Some(now);
+            ui.ctx().request_repaint();
+        }
+        if let Some(End::Attach) = end {
+            self.shot = true;
             ui.ctx().memory_mut(|m| m.request_focus(gid("composer-text")));
             let shot = f.shot.clone();
             self.drafts.entry(key).or_default().load(ui.ctx(), Some(vec![Source::Screenshot(shot)]));
@@ -604,22 +581,5 @@ mod tests {
         assert!(info.contains("distance 200.000 mm"));
         assert!(info.contains("x=12, y=8, width=72, height=52"));
         assert!(info.contains("vertical FOV 32.00 degrees"));
-    }
-
-    #[test]
-    fn the_selection_is_dragged_out_moved_and_sized() {
-        let bounds = Rect::from_min_size(Pos2::ZERO, vec2(200., 100.));
-        let from = Rect::from_min_max(pos2(20., 20.), pos2(60., 50.));
-        let hold = |edges, at| Hold { edges, from, at };
-        // Whole, kept inside.
-        assert_eq!(hold([0, 0], pos2(30., 30.)).moved(pos2(40., 25.), bounds), from.translate(vec2(10., -5.)));
-        assert_eq!(hold([0, 0], pos2(30., 30.)).moved(pos2(900., -900.), bounds), Rect::from_min_max(pos2(160., 0.), pos2(200., 30.)));
-        // By an edge, only that edge; by a corner, past the opposite one.
-        assert_eq!(hold([1, 0], pos2(60., 30.)).moved(pos2(80., 90.), bounds), Rect::from_min_max(pos2(20., 20.), pos2(80., 50.)));
-        assert_eq!(hold([-1, -1], from.min).moved(pos2(90., 70.), bounds), Rect::from_min_max(pos2(60., 50.), pos2(90., 70.)));
-        // A new one, up and to the left of where it began.
-        let at = pos2(50., 50.);
-        let new = Hold { edges: [1, 1], from: Rect::from_min_max(at, at), at };
-        assert_eq!(new.moved(pos2(-10., 10.), bounds), Rect::from_min_max(pos2(0., 10.), at));
     }
 }

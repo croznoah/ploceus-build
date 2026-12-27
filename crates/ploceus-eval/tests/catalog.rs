@@ -257,7 +257,7 @@ part panel material PLA {
   body = box(60, 40, h: 8)
   seat = cut hole(large volume knob) on body.top
 }
-part k reference { cap = knob(large) at {x: 0, y: 0, z: 8} }
+part k bought { cap = knob(large) at {x: 0, y: 0, z: 8} }
 hardware large volume knob x1 at panel.seat
 ";
     let m = evaluate(own);

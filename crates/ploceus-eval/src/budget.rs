@@ -39,6 +39,11 @@ pub fn digest_with(m: &Model, src: &str, file: &str, opts: &DigestOpts) -> Strin
 const NOTE: usize = 420;
 const PASSED: usize = 300;
 
+/// A part that is not made here.
+fn given(b: &Block) -> bool {
+    ["(bought", "(reference"].iter().any(|w| b.lines[0].contains(w))
+}
+
 /// The digest without what is the same for every design (what was checked, the printer nobody
 /// named), and with long notes and passed checks cut where their figures end. `--detail` has
 /// all of it.
@@ -47,7 +52,7 @@ fn plain(text: &str, opts: &DigestOpts) -> String {
         return text.to_string();
     }
     let mut bs = blocks(text);
-    let made = bs.iter().filter(|b| matches!(b.kind, Kind::Part(_)) && !b.lines[0].contains("(reference")).count();
+    let made = bs.iter().filter(|b| matches!(b.kind, Kind::Part(_)) && !given(b)).count();
     bs.retain(|b| {
         b.kind != Kind::Note || named(b, &opts.detail) || !(b.lines[0].starts_with("note[N0100]") || b.lines[0].starts_with("note[N0103] printer: none given") || made < 2 && b.lines[0].starts_with("note[N0102]"))
     });
@@ -232,7 +237,7 @@ pub fn summarise(text: &str, opts: &DigestOpts) -> String {
     // things, stand-ins) before the parts being made.
     let collapse = |bs: &mut Vec<Block>, did: &mut Vec<&str>, reference: bool| {
         let mut order: Vec<usize> = (0..bs.len())
-            .filter(|&i| matches!(&bs[i].kind, Kind::Part(p) if !bad.contains(p)) && bs[i].short.is_none() && bs[i].lines.len() > 2 && !named(&bs[i], terms) && bs[i].lines[0].contains("(reference") == reference)
+            .filter(|&i| matches!(&bs[i].kind, Kind::Part(p) if !bad.contains(p)) && bs[i].short.is_none() && bs[i].lines.len() > 2 && !named(&bs[i], terms) && given(&bs[i]) == reference)
             .collect();
         order.sort_by_key(|&i| std::cmp::Reverse(bs[i].lines.len()));
         for i in order {

@@ -1514,7 +1514,7 @@ fn title_block(b: &mut Builder, tb: Rect, model: &Model, part: &PartModel, opts:
     };
     let mass = ploceus_eval::material::mass_of(part).map_or("-".to_string(), |(g, _)| mass_text(g));
     let pname = opts.copies.as_ref().map_or(&part.name, |c| &c.name);
-    let pname = if part.reference { format!("{pname} (REFERENCE)") } else { pname.clone() };
+    let pname = if part.given { format!("{pname} ({})", if part.bought { "BOUGHT" } else { "REFERENCE" }) } else { pname.clone() };
     cell(b, tb.x0, tb.x0 + 0.42 * w, rows[1], rows[2], "PART", &pname, 3.2);
     let to = if opts.copies.is_some() { 0.7 } else { 0.76 };
     cell(b, tb.x0 + 0.42 * w, tb.x0 + to * w, rows[1], rows[2], "MATERIAL", &material, 3.0);
@@ -1644,7 +1644,7 @@ pub fn arrow_pts(tip: (f64, f64), dir: (f64, f64)) -> [(f64, f64); 3] {
 /// The parts a design's drawings are of: those that built, without the references (they stand
 /// for bought things).
 pub fn drawn(model: &Model) -> Vec<&PartModel> {
-    model.parts.iter().filter(|p| p.body.is_some() && !p.reference).collect()
+    model.parts.iter().filter(|p| p.body.is_some() && !p.given).collect()
 }
 
 /// Today's date as YYYY-MM-DD (UTC).

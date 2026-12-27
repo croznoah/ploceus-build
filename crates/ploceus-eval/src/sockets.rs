@@ -150,9 +150,9 @@ fn library_sizes(mut s: [(f64, Vec3); 3]) -> ([f64; 3], Option<Vec3>) {
 
 /// W0549 for each held device with no `port`.
 pub(crate) fn unported(ev: &Ev, file: &File) -> Vec<Diag> {
-    let made: Vec<(&str, (Vec3, Vec3))> = ev.parts.iter().enumerate().filter(|(_, p)| !p.reference).filter_map(|(i, p)| Some((p.name.as_str(), ev.parts.bounds(i)?))).collect();
+    let made: Vec<(&str, (Vec3, Vec3))> = ev.parts.iter().enumerate().filter(|(_, p)| !p.given).filter_map(|(i, p)| Some((p.name.as_str(), ev.parts.bounds(i)?))).collect();
     let mut out = Vec::new();
-    for (i, r) in ev.parts.iter().enumerate().filter(|(_, p)| p.reference) {
+    for (i, r) in ev.parts.iter().enumerate().filter(|(_, p)| p.given) {
         let Some(rb) = ev.parts.bounds(i) else { continue };
         if r.features.iter().any(|f| f.summary.starts_with("port ")) {
             continue;

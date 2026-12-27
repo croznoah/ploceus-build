@@ -4,6 +4,7 @@ use super::answers::{self, Answer, Group};
 use super::panel::*;
 use super::tested::{self, Bar, Block, Found, How, Pick, Row, Tested};
 use super::*;
+use crate::model_view::figure::{self, Figure};
 use crate::theme::alpha;
 use crate::viewer::{self, Target};
 use egui::{CornerRadius, StrokeKind};
@@ -12,12 +13,12 @@ use egui::{CornerRadius, StrokeKind};
 const SECTIONS: [(&str, &[Group]); 4] = [
     ("Simulations", &tested::SIMULATIONS),
     ("Making it", &[Group::Making, Group::Printability, Group::Fit]),
-    ("Your limits", &[Group::Other, Group::Looks]),
+    ("Your limits", &[Group::Other]),
     ("Measurements", &[Group::Size]),
 ];
 
 /// How far a result is in from the page's edge, to be under the name in the way back.
-const IN: f32 = 14.;
+const IN: f32 = 19.;
 
 // ---------------------------------------------------------------- colours and words
 
@@ -126,7 +127,7 @@ pub(super) fn list(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, act
             }
         }
     }
-    ui.add_space(10.);
+    ui.add_space(6.);
     if let Some(page) = open {
         sim.go(page, widgets::now(ui));
     }
@@ -151,8 +152,8 @@ fn entry(ui: &mut Ui, t: &Theme, f: &Found, solving: bool) -> bool {
     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), tall), Sense::click());
     let lit = widgets::hover_css(ui, &resp);
     let press = widgets::anim(ui, resp.id.with("press"), resp.is_pointer_button_down_on(), 0.16);
-    ui.painter().rect_filled(r.expand2(vec2(8., 0.)), 12., alpha(t.bg2, 0.6 * lit));
-    let x = r.left() + 42.;
+    ui.painter().rect_filled(r.expand2(vec2(6., 0.)), 12., alpha(t.bg2, 0.6 * lit));
+    let x = r.left() + 39.;
     let right = r.right() - 20.;
     let cut = !f.untested && widgets::text_width(ui, line, sans(12.5, 400)) > right - x;
     widgets::scaled(ui, r.center(), 1. - 0.012 * press, |ui| {
@@ -215,7 +216,9 @@ pub(super) fn grid(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, g: 
         }
     } else {
         let words = counts(f, frame.solving);
-        if words.is_empty() {
+        if words.is_empty() && g == Group::Size {
+            ui.add_space(2.);
+        } else if words.is_empty() {
             result(ui, t, if f.note.is_empty() { &f.line } else { &f.note }, How::Unsolved, false);
             ui.add_space(4.);
         } else {
@@ -228,6 +231,12 @@ pub(super) fn grid(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, g: 
             for g in words {
                 x = widgets::put(ui.painter(), pos2(x, r.top() + 21.), Align2::LEFT_CENTER, g).right() + gap;
             }
+        }
+    }
+    if g == Group::Size {
+        measured(ui, t, sim, sim.page == Page::Group(g), &answers::measures(frame.build));
+        if f.parts.len() > 1 {
+            caption(ui, t, "Parts", None);
         }
     }
     let seen = shown(&f.parts, sim.all_shown);
@@ -251,6 +260,32 @@ pub(super) fn grid(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, g: 
         ui.add_space(9.);
     }
     ui.add_space(9.);
+}
+
+/// Weights and sizes in cards, as what is measured in Parts is. A size pointed at is drawn on the
+/// model, and stays there once it is clicked. `live`: the page is not on its way out.
+fn measured(ui: &mut Ui, t: &Theme, sim: &mut Sim, live: bool, all: &answers::Measures) {
+    let id = ui.scope_id().with("measured");
+    let now = widgets::now(ui);
+    for row in all.iter().filter(|r| !r.is_empty()) {
+        let (all, _) = ui.allocate_exact_size(vec2(ui.available_width(), figure::TALL), Sense::hover());
+        let w = (all.width() - figure::GAP * (row.len() - 1) as f32) / row.len() as f32;
+        let pad = if row.len() > 2 { 10. } else { 12. };
+        // (As large as fits, and all of a row alike.)
+        let widest = row.iter().map(|(_, v)| widgets::text_width(ui, v, sans(15., 600))).fold(1., f32::max);
+        let size = (15. * ((w - 2. * pad) / widest).min(1.) * 2.).floor() / 2.;
+        for (i, (name, text)) in row.iter().enumerate() {
+            let r = Rect::from_min_size(all.min + vec2(i as f32 * (w + figure::GAP), 0.), vec2(w, figure::TALL));
+            let way = answers::SIDES.iter().position(|s| s == name);
+            let value = widgets::galley(ui, text, sans(size, 600), t.text);
+            let card = Figure { name, icon: None, text, value, number: true, shows: way.is_some(), picked: way.is_some() && sim.sizes.picked == way, live, pad, fresh: 1. };
+            let did = figure::figure(ui, t, r, id.with(*name), &card);
+            if let Some(way) = way.filter(|_| live) {
+                sim.sizes.did(ui.ctx(), way, did, now);
+            }
+        }
+        ui.add_space(figure::GAP);
+    }
 }
 
 /// Two parts side by side, as tall as the taller. The one clicked comes back.
@@ -369,7 +404,7 @@ pub(super) fn part(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, g: 
         (_, Some(true)) => result(ui, t, "Solving…", How::Unsolved, true),
         (_, Some(false)) => result(ui, t, "Not solved yet", How::Unsolved, false),
         // (Its page has all of that under its cards.)
-        _ if matches!(g, Group::Vibration | Group::Heat | Group::HeatStress | Group::Fatigue | Group::Together | Group::Welds | Group::Flexing | Group::Spare | Group::Motion) => ui.add_space(2.),
+        _ if matches!(g, Group::Vibration | Group::Heat | Group::HeatStress | Group::Fatigue | Group::Together | Group::Welds | Group::Flexing | Group::Spare | Group::Motion | Group::Size) => ui.add_space(2.),
         (Some(f), _) if bare => result(ui, t, &f.title, if f.bad { How::ToFix } else { How::Plain }, false),
         _ if bare && working => result(ui, t, "Working it out…", How::Unsolved, true),
         _ if bare => not_tested(ui, t, "Not tested", &[g.about()]),
@@ -446,12 +481,14 @@ pub(super) fn part(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, g: 
         return;
     }
     let mut first = true;
+    if g == Group::Size {
+        // (One part alone is all of the design.)
+        let several = b.parts.iter().filter(|p| !p.reference).count() > 1;
+        measured(ui, t, sim, on, &b.part(name).filter(|_| several).map_or_else(|| answers::measures(b), |p| answers::measures_of(b, p)));
+    }
     // (How far it bends is said of the load picked, under those.)
     let loaded = g == Group::Strength && p.blocks.iter().any(|b| b.title == tested::LOADS);
     for block in &p.blocks {
-        if g == Group::Looks && block.rows.iter().all(|r| matches!(r.pick, Pick::Check(i) if b.checks[i].look)) {
-            continue;
-        }
         if g == Group::Strength && block.title == tested::LOADS {
             strength::loads(ui, t, sim, frame, p, block, first, actions);
         } else if loaded {
@@ -461,6 +498,13 @@ pub(super) fn part(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, g: 
             }
             let title = if rows.len() < block.rows.len() { "Deflection at a point".into() } else { block.title.clone() };
             self::block(ui, t, sim, frame, a, &Block { title, rows }, first);
+        } else if g == Group::Size {
+            // (What the cards do not say: how it does against its limits.)
+            let rows: Vec<Row> = block.rows.iter().filter(|r| r.pick != Pick::None).cloned().collect();
+            if rows.is_empty() {
+                continue;
+            }
+            self::block(ui, t, sim, frame, a, &Block { title: block.title.clone(), rows }, first);
         } else {
             self::block(ui, t, sim, frame, a, block, first);
         }
@@ -485,7 +529,6 @@ pub(super) fn part(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, g: 
                 fact_under(ui, t, "Printed", &runs::pretty(answers::lies(p)));
             }
         }
-        Group::Looks => looks(ui, t, b, a),
         Group::Strength => strength::rest(ui, t, sim, frame, p),
         _ => {}
     }
@@ -836,10 +879,10 @@ fn meter(ui: &mut Ui, t: &Theme, row: &Row, salt: (&str, usize), live: bool, on:
     let words = (!more.is_empty()).then(|| widgets::galley_lh(ui, more, sans(12., 400), t.text2, w, 16., if on && focus { 12 } else { 3 }));
     let tall = 7. + name.size().y + if row.bar.is_some() { 14. } else { 0. } + words.as_ref().map_or(0., |g| g.size().y + 1.) + 7.;
     let (r, _) = ui.allocate_exact_size(vec2(w, tall), Sense::hover());
-    let resp = ui.interact(r.expand2(vec2(8., 0.)), id, if live { Sense::click() } else { Sense::hover() });
+    let resp = ui.interact(r.expand2(vec2(6., 0.)), id, if live { Sense::click() } else { Sense::hover() });
     let lit = if live { widgets::hover_css(ui, &resp) } else { 0. };
     let k = widgets::anim(ui, id.with("on"), on && live, 0.2);
-    ui.painter().rect_filled(r.expand2(vec2(8., 0.)), 10., alpha(t.bg2, k.max(0.5 * lit)));
+    ui.painter().rect_filled(r.expand2(vec2(6., 0.)), 10., alpha(t.bg2, k.max(0.5 * lit)));
     let mid = r.top() + 16.;
     let mut go = false;
     if focus {

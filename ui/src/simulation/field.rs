@@ -789,7 +789,7 @@ impl Field {
 /// ways out meet one. (What is bought and goes inside is not a lid: it stays.)
 pub(super) fn shut_in(b: &Build, part: &str, at: Vec3) -> Vec<&'static str> {
     let ways = (0..26).map(|i| if i < 13 { i } else { i + 1 }).map(|i| Vec3::new((i % 3) as f32 - 1., (i / 3 % 3) as f32 - 1., (i / 9) as f32 - 1.).normalize());
-    let round: Vec<_> = b.parts.iter().filter(|p| !p.reference && p.name != part).collect();
+    let round: Vec<_> = b.parts.iter().filter(|p| p.made_here() && p.name != part).collect();
     let (mut met, mut blocked) = (vec![false; round.len()], 0);
     for d in ways {
         let mut any = false;

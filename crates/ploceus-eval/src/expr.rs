@@ -195,7 +195,7 @@ impl Ev {
                     return CheckReport { text, pass: None, detail: format!("`{what}` is not a part{near}: `{n}` takes whole parts, `{n}(base, lid)`, written below them"), look: None };
                 }
                 if matches!(n.as_str(), "single_solid" | "printable" | "makeable" | "fits_bed") && !args.iter().any(|a| a.name.is_none()) {
-                    let all = self.parts.iter().filter(|p| !p.reference).map(|p| p.name.as_str()).take(4).collect::<Vec<_>>().join(", ");
+                    let all = self.parts.iter().filter(|p| !p.given).map(|p| p.name.as_str()).take(4).collect::<Vec<_>>().join(", ");
                     return CheckReport { text, pass: None, detail: format!("`{n}` needs the parts it is about: `{n}({all})`"), look: None };
                 }
                 if let Some(r) = self.builtin_check(n, args) {
@@ -688,7 +688,7 @@ impl Ev {
             "std" => {
                 return Err(Fail::D(
                     Diag::error("E0581", "a standard part is a whole part: use it as a part's first line, one to a part", s)
-                        .fix("give each one a part of its own: `part lock_nut reference { nut = std.<name>(…) at {…} }`"),
+                        .fix("give each one a part of its own: `part lock_nut bought { nut = std.<name>(…) at {…} }`"),
                 ));
             }
             _ => {}

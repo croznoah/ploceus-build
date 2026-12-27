@@ -1,7 +1,7 @@
 //! What the Model tab shows over the model: its parts, what moves, or its checks, each in the
 //! same card at the top left. The card's top line picks which: as another is picked the card goes
 //! from the height of the one to that of the other while what is in it changes over. Folded, only
-//! that line is left, as a pill like the tools at the foot of the view.
+//! that line is left, as a pill.
 
 use egui::{Align2, Color32, Mesh, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
@@ -25,8 +25,8 @@ pub(crate) const EDGE: f32 = 16.0;
 pub(crate) const WIDTH: f32 = 342.0;
 pub(crate) const HEAD: f32 = 48.0;
 pub(crate) const BACK: f32 = 40.0;
-/// The height of the tools at the foot of the view, and of the card folded to its top line.
-pub(crate) const TOOLS: f32 = PILL;
+/// The height of the tools at the foot of the view.
+pub(crate) const TOOLS: f32 = 44.0;
 /// Between two things over the view.
 pub(crate) const GAP: f32 = 10.0;
 /// How long the card takes to become another.
@@ -65,6 +65,9 @@ pub(crate) struct Deck {
     tapped: bool,
     /// The card as last drawn.
     card: Option<Rect>,
+    /// The same as it is drawn, on its way to the ruler's card or back.
+    pub shown: Option<Rect>,
+    pub swap: Option<Swap>,
     /// How far it has become the one it is of, this frame.
     k: f32,
 }
@@ -101,6 +104,32 @@ impl Slot {
     /// Where an icon goes on the top line, beside the chevron.
     pub fn beside(&self, head: Rect) -> Pos2 {
         pos2(head.right() - 25.0 - 31.0, head.center().y)
+    }
+}
+
+/// The card on its way to another's place, or back: the one ground goes from the shape of the one
+/// to that of the other, while what is on them changes over.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Swap {
+    /// How far its shape is there (a little further, before it settles), and what is on it.
+    pub shape: f32,
+    pub fade: f32,
+    pub to: Rect,
+    /// How far what is on the page goes to the side as it leaves. (Drawn with that much of a
+    /// transform over it, which the ground is not to follow.)
+    pub shift: f32,
+    /// The other is what is to be there.
+    pub on: bool,
+}
+
+impl Swap {
+    fn shape(&self, card: Rect) -> Rect {
+        Rect::from_min_max(card.min + (self.to.min - card.min) * self.shape, card.max + (self.to.max - card.max) * self.shape)
+    }
+
+    /// How much of the page is there.
+    fn page(&self) -> f32 {
+        (1.0 - 2.0 * self.fade).max(0.0)
     }
 }
 
@@ -174,16 +203,24 @@ impl Deck {
     /// The card of `mode`, which by itself would be `own`: its ground, when it is the one picked
     /// (drawn before the one going, which goes over it).
     pub fn face(&mut self, ui: &Ui, t: &Theme, mode: Mode, slot: &Slot, own: Rect) -> Face {
+        let by = vec2(self.swap.map_or(0.0, |s| s.shift), 0.0);
+        let page = self.swap.map_or(1.0, |s| s.page());
         if mode != self.mode {
-            return Face { clip: self.card.unwrap_or(own), opacity: (1.0 - self.k * 2.2).max(0.0), live: false };
+            return Face { clip: self.shown.map_or(own, |r| r.translate(-by)), opacity: (1.0 - self.k * 2.2).max(0.0) * page, live: false };
         }
         let k = self.k;
         let card = self.left.map_or(own, |l| Rect::from_min_max(own.min, l.card.max + (own.max - l.card.max) * k));
         // (Never too narrow for its top line, as when it had no chevron before.)
         let card = card.with_max_x(card.right().max(card.left() + slot.pill));
         self.card = Some(card);
-        self.tapped = ground(ui, t, slot.open, card);
-        Face { clip: card, opacity: ((k - 0.25) / 0.75).clamp(0.0, 1.0), live: true }
+        let shown = self.swap.map_or(card, |s| s.shape(card));
+        self.shown = Some(shown);
+        let clip = shown.translate(-by);
+        let open = self.swap.map_or(slot.open, |s| slot.open + (1.0 - slot.open) * s.shape.clamp(0.0, 1.0));
+        self.tapped = ground(ui, t, open, clip);
+        // (From Checks to the ruler, the page between them is not seen.)
+        let skip = self.left.is_some() && self.swap.is_some_and(|s| s.on);
+        Face { clip, opacity: if skip { 0.0 } else { ((k - 0.25) / 0.75).clamp(0.0, 1.0) * page }, live: true }
     }
 
     /// The top line, over the card whatever is in it: Parts, Motion or Checks, and the chevron
@@ -193,9 +230,13 @@ impl Deck {
         if bare {
             let r = slot.card(0.0);
             ground(ui, t, 0.0, r);
-            self.card = Some(r);
+            (self.card, self.shown) = (Some(r), Some(r));
         }
-        let Some(card) = self.card else { return };
+        let Some(card) = self.shown else { return };
+        if let Some(s) = self.swap {
+            ui.multiply_opacity(s.page());
+        }
+        let card = card.translate(vec2(-self.swap.map_or(0.0, |s| s.shift), 0.0));
         let head = card.with_max_y(card.top() + slot.head());
         let mut sui = widgets::child(ui, head, "deck-modes");
         sui.multiply_opacity(1.0 - covered);
@@ -281,7 +322,7 @@ fn modes(moves: f32) -> [SegOpt<'static>; 3] {
 /// which this gives way to. True when clicked.
 /// `of`: what that is a page of, after it.
 pub(crate) fn back(ui: &mut Ui, t: &Theme, line: Rect, name: &str, of: Option<&str>, tip: &str, quiet: bool, live: bool) -> bool {
-    let (font, ink) = if quiet { (crate::theme::sans(13.0, 500), t.text2) } else { (crate::theme::sans(14.0, 650), t.text) };
+    let (font, ink) = if quiet { (crate::theme::sans(13.0, 500), t.text2) } else { (crate::theme::sans(14.0, 500), t.text) };
     // (A long name gives way to it.)
     const RULE: f32 = 17.0;
     let of = of.map(|o| widgets::galley(ui, o, font.clone(), t.muted));
@@ -377,7 +418,7 @@ mod tests {
             deck.set_open(ws, false);
             let folded = deck.slot(ui, ws, 1.0, false);
             let r = folded.card(500.0);
-            assert_eq!(r.height(), TOOLS);
+            assert_eq!(r.height(), PILL);
             assert!(r.width() < 260.0, "{r:?}");
             // (Without Motion it is narrower, and by itself it has no chevron.)
             assert!(deck.slot(ui, ws, 0.0, false).card(0.0).width() < r.width() - 40.0);

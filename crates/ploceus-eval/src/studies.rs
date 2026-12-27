@@ -1182,7 +1182,7 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
     let mut notes = Vec::new();
     let named_here = |p: &PartModel| case.supports.iter().any(|s| s.part == p.name) || case.loads.iter().any(|l| l.part == p.name);
     // (A bought or reference part counts when it holds or is loaded, or is known to be of something.)
-    let counts = |p: &PartModel| p.body.is_some() && (!p.reference || p.fixed || p.material.is_some() || p.name == part || named_here(p));
+    let counts = |p: &PartModel| p.body.is_some() && (!p.given || p.fixed || p.material.is_some() || p.name == part || named_here(p));
     let boxes: Vec<Option<(Vec3, Vec3)>> = shop.parts.iter().map(|p| p.body.as_ref().filter(|_| counts(p)).and_then(|b| b.bounds())).collect();
     let touch = |i: usize, j: usize| match (&boxes[i], &boxes[j]) {
         (Some((a, b)), Some((c, d))) => (0..3).all(|k| a[k] <= d[k] + NEAR && c[k] <= b[k] + NEAR),
@@ -1317,7 +1317,7 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
             }
         }
         let (mat, mut s) = shop.set(&p.name, case, tets, coarse, &meets)?;
-        if p.reference && p.material.is_none() {
+        if p.given && p.material.is_none() {
             notes.push(format!("`{}` is taken to be of {}", p.name, mat.name));
         }
         if p.fixed && s.problem.supports.is_empty() {
@@ -1357,7 +1357,7 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
         return Err(No::from(format!("`tight: {} N` has no screw to pull on: none has its head on one of {} and its thread or a nut in another, so nothing presses these parts together in the solve. Say what each screw goes into (`hardware M4x20 socket_head at lid.hole nut: lock`, or a tapped hole in the part behind; its N0201 or W0541 line says what is missing), or leave `tight:` out where none holds them", g(t), members.iter().map(|&i| format!("`{}`", shop.parts[i].name)).collect::<Vec<_>>().join(", "))));
     }
     // (A bearing on a bolt, bought and of nothing in particular: the solve has a gap there.)
-    let ghosts: Vec<usize> = (0..shop.parts.len()).filter(|&k| shop.parts[k].reference && !counts(&shop.parts[k]) && !shop.parts[k].fixed && shop.parts[k].body.is_some()).collect();
+    let ghosts: Vec<usize> = (0..shop.parts.len()).filter(|&k| shop.parts[k].given && !counts(&shop.parts[k]) && !shop.parts[k].fixed && shop.parts[k].body.is_some()).collect();
     let through: Vec<&str> = ghosts
         .iter()
         .filter(|&&k| {
@@ -1386,7 +1386,7 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
         .collect();
     let bolts: Vec<Bolt> = screws.iter().map(|s| Bolt { parts: (place(s.from), place(s.into)), ..s.bolt.clone() }).collect();
     // (A bought part is as strong as it is bought, unless it is the one asked about.)
-    let aside: Vec<usize> = (0..members.len()).filter(|&k| { let p = &shop.parts[members[k]]; p.reference && p.name != part }).collect();
+    let aside: Vec<usize> = (0..members.len()).filter(|&k| { let p = &shop.parts[members[k]]; p.given && p.name != part }).collect();
     key.text(&format!("{bolts:?} {coarse} {forces} {aside:?}"));
     // (One with how they buckle in it answers what asks for less just the same.)
     let mut less = key.clone();
@@ -1403,7 +1403,7 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
                     let p = &shop.parts[members[body]];
                     let (busy, needed) = (matches!(*error, FeaError::Mesh(_)), named_here(p));
                     let why = said("How the parts round", part, *error);
-                    let out = if p.name == part || needed { String::new() } else if p.reference { format!(". If it carries nothing here, leave it out of the solve: a `reference` part with no `material`, no `fixed` and no load on it is not solved, as `part {} reference {{`", p.name) } else { String::new() };
+                    let out = if p.name == part || needed { String::new() } else if p.given { format!(". If it carries nothing here, leave it out of the solve: a part not made here with no `material`, no `fixed` and no load on it is not solved, as `part {} {} {{`", p.name, if p.bought { "bought" } else { "reference" }) } else { String::new() };
                     if busy { format!("{why}. The part that could not be cut into pieces is `{}`{out}", p.name) } else { why }
                 }
                 e => said("How the parts round", part, e),

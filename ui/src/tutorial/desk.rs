@@ -11,7 +11,7 @@ use serde_json::json;
 use super::Stop;
 use crate::app::App;
 use crate::theme::Theme;
-use crate::viewer::{Camera, RenderOpts, View};
+use crate::viewer::{RenderOpts, View};
 use crate::widgets;
 use crate::{assemble, code, editor, history, model_view, vcs};
 
@@ -46,7 +46,7 @@ const DESIGNS: [Design; 10] = [
     design("Heat sink", include_str!("../../assets/tour/heat_sink.weave")),
     design("Tuning fork", include_str!("../../assets/tour/tuning_fork.weave")),
     design("Monitor stand", include_str!("../../assets/tour/monitor_stand.weave")),
-    design("Ploceus", include_str!("../../assets/tour/logo.weave")),
+    design("Ploceus", crate::mark::TEXT),
 ];
 
 /// The bird box as it comes to be, two people at it: what each version did, and its text. The
@@ -567,8 +567,7 @@ impl Desk {
         self.app.tour_end(&ctx, app);
     }
 
-    /// Ploceus's own mark, a design as any other: it comes together from the ground up, each part
-    /// onto the one before, in the middle of the foot of `area`.
+    /// Ploceus's own mark, in the middle of the foot of `area`.
     fn mark(&mut self, ui: &mut Ui, area: Rect, t: &Theme) {
         let id = Self::id(MARK);
         let (Some(p), Some(renderer), Some(rs)) = (self.app.projects.iter().find(|p| p.id == id), self.app.renderer.as_mut(), self.app.rs.as_ref()) else { return };
@@ -576,23 +575,9 @@ impl Desk {
             return;
         }
         let s = (ui.input(|i| i.time) - self.since) as f32;
-        const PARTS: [(&str, f32); 6] = [("plate", 0.0), ("ground", 0.16), ("bird", 0.34), ("tip", 0.52), ("under", 0.6), ("dot", 0.74)];
-        let k = |from: f32| widgets::cubic_out(((s - 0.15 - from) / 0.85).clamp(0.0, 1.0));
-        let o = RenderOpts {
-            background: Some(t.bg),
-            dark: t.dark,
-            offsets: PARTS.iter().map(|(n, d)| (*n, glam::Vec3::Z * (1.0 - k(*d)) * (40.0 + 150.0 * d))).collect(),
-            opacity: PARTS.iter().map(|(n, d)| (*n, (k(*d) * 2.5).min(1.0))).collect(),
-            ..Default::default()
-        };
-        // It turns a little to and fro.
-        let turn = 7.0 * (s * 0.55).sin() - 26.0 * (1.0 - widgets::cubic_out((s / 2.0).min(1.0)));
-        let mut cam = Camera { yaw: (-106.0 + turn).to_radians(), pitch: 47f32.to_radians(), ..Camera::iso() };
-        let foot = Rect::from_min_size(egui::pos2(0.0, area.height() - MARK_ROOM), egui::vec2(area.width(), MARK_ROOM));
-        cam.fit_in(glam::vec3(-52.0, -52.0, 0.0), glam::vec3(52.0, 52.0, 24.0), area.size(), foot, 0.98);
-        (self.mark.cam, self.mark.fitted) = (cam, true);
-        let none = ui.interact(Rect::NOTHING, ui.scope_id().with("tour-mark"), Sense::hover());
-        self.mark.show(ui, renderer, rs, area, &none, p.model, p.theme, o);
+        let foot = Rect::from_min_max(egui::pos2(area.left(), area.bottom() - MARK_ROOM), area.max);
+        let o = RenderOpts { background: Some(t.bg), dark: t.dark, ..Default::default() };
+        crate::mark::paint(ui, &mut self.mark, renderer, rs, area, foot, 47.0, p.model, s, o);
         ui.request_repaint();
     }
 

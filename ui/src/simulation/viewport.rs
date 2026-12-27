@@ -2,6 +2,7 @@
 //! one goes into the other. What is stressed is in colour (the parts turn gray for it), with the
 //! load, what holds it and the place picked marked over it, and the scale those colours are on.
 use super::*;
+use crate::model_view::PEACH;
 use crate::slider;
 use crate::theme::alpha;
 use crate::viewer::Camera;
@@ -119,17 +120,18 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
     let drawn = ripe || bloom > 0.01 && solved;
     let mut opts = stage.base.clone();
     opts.clip = opts.clip.or(sim.cut.filter(|_| plain && valid));
-    opts.wire = sim.wire;
+    // (It comes on as the page does, as the paths of Motion do.)
+    opts.wire = widgets::tween(&ctx, id.with("wire"), if sim.bare { 0. } else { 1. }, 0.24, widgets::ease);
     for (name, q, at) in &poses {
         opts.rotations.push((name, *q));
         opts.offsets.push((name, *at));
     }
-    opts.edges = if drawn { many || kind == field::Kind::Spares } else { opts.edges } && !sim.wire;
+    opts.edges = if drawn { many || kind == field::Kind::Spares } else { opts.edges };
     opts.light_below = below;
     // (What is bought is drawn faint, but here it is what moves.)
     opts.opaque_refs |= moved || wet.is_some() || valid && sim.standing.here();
     opts.field_in = bloom;
-    opts.field_mesh = widgets::tween(&ctx, id.with("mesh"), if if heat { sim.wire } else { sim.meshed() } { 0.5 } else { 0. }, 0.24, widgets::ease);
+    opts.field_mesh = widgets::tween(&ctx, id.with("mesh"), if if heat { !sim.bare } else { sim.meshed() } { 0.5 } else { 0. }, 0.24, widgets::ease);
     // What shuts the place picked in is seen through; picked itself, it shows its colours.
     if field_on && many && let Some(f) = &mut sim.study.result {
         let mut round = sim.spots.get(sim.spot).map(|p| p.hides.clone()).unwrap_or_default();
@@ -146,6 +148,8 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
     let mut lo = Vec3::splat(f32::INFINITY);
     let mut hi = -lo;
     let mut bent = None;
+    // The part and face under the pointer.
+    let mut over = None;
     if let Some(b) = b {
         for p in &b.parts {
             if within(p.name) {
@@ -227,17 +231,20 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
             && !resp.dragged()
             && let Some(pos) = resp.hover_pos()
         {
+            // (What stands aside is not there to click.)
+            let past: Vec<&'static str> = b.parts.iter().map(|p| p.name).filter(|n| user_hidden.contains(n) || !sim.picking() && valid && !within(n)).collect();
             let (o, d) = sim.view.cam.ray((pos - rect.min).to_pos2(), rect.size());
-            if let Some((i, f)) = pick(b, o, d, opts.clip, &user_hidden) {
-                opts.highlights.push((b.parts[i].name, f, t.accent, 0.3));
-            }
+            over = pick(b, o, d, opts.clip, &past);
         }
-        if !field_on
-            && let Some((i, f)) = sim.probe
-            && let Some(p) = b.parts.get(i)
-        {
-            opts.highlights.retain(|h| h.0 != p.name || h.1 != f);
-            opts.highlights.insert(0, (p.name, f, t.accent, 0.85));
+        if sim.picking() {
+            opts.highlights.extend(over.map(|(i, f)| (b.parts[i].name, f, t.accent, 0.3)));
+        }
+        let lit = over.map(|(i, _)| b.parts[i].name).filter(|n| !sim.picking() && Some(*n) != one);
+        for p in &b.parts {
+            let k = widgets::tween(&ctx, id.with(("over", p.name)), if lit == Some(p.name) { 0.5 } else { 0. }, 0.12, widgets::ease);
+            if k > 0. {
+                opts.glows.push((p.name, (0..p.faces.len() as u32).collect(), PEACH, k));
+            }
         }
     }
     let k = sim.metric;
@@ -331,13 +338,34 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
             *stage.cam = sim.view.cam;
         }
     }
-    // The marks are not in a screenshot, nor on parts that are still on their way.
-    ui.multiply_opacity(near * (1. - stage.away));
+    // The marks are not on parts that are still on their way.
+    ui.multiply_opacity(near);
     let painter = ui.painter().clone();
     let project = |p: Vec3| sim.view.cam.project(p, rect.size()).map(|s| rect.min + s.to_vec2()).filter(|_| clip.is_none_or(|(n, d)| n.dot(p) <= d));
+    // The size whose card is pointed at, of the part the page is about or of all that is made.
+    if let Some(b) = b.filter(|_| valid && sim.page.group() == Some(answers::Group::Size)) {
+        let mut made: Vec<_> = b.parts.iter().filter(|p| !p.reference).collect();
+        if made.len() > 1 && one.is_some() {
+            made.retain(|p| Some(p.name) == one);
+        }
+        let (lo, hi) = made.iter().fold((Vec3::MAX, Vec3::MIN), |(lo, hi), p| (lo.min(p.lo), hi.max(p.hi)));
+        let said = answers::sides(&made);
+        let (is, was, since, held) = sim.sizes.at(widgets::now(ui));
+        stage.look = is.filter(|_| stage.live && lo.is_finite()).map(|way| (way, lo, hi));
+        let turn = widgets::play(&ctx, since, 0., 0.18, widgets::ease);
+        // (One left half way goes from there.)
+        for (way, k, run) in [(was, 1. - turn, (held as f32 / 0.6).min(1.)), (is, turn, (widgets::elapsed(&ctx, since) / 0.6).clamp(0., 1.))] {
+            if let Some(way) = way.filter(|_| k > 0. && lo.is_finite()) {
+                if run < 1. {
+                    ctx.request_repaint();
+                }
+                crate::model_view::measure::draw_side(ui, t, rect, &sim.view.cam, (lo, hi), way, &said[way].1, k, widgets::cubic_in_out(run));
+            }
+        }
+    }
     let hovered = resp.hovered() && !resp.dragged();
     if hovered {
-        ui.ctx().set_cursor_icon(if sim.picking() { CursorIcon::Crosshair } else { CursorIcon::Grab });
+        ui.ctx().set_cursor_icon(if sim.picking() { CursorIcon::Crosshair } else if b.zip(over).is_some_and(|(b, (i, _))| Some(b.parts[i].name) != one) { CursorIcon::PointingHand } else { CursorIcon::Grab });
     }
     if resp.dragged() {
         ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
@@ -448,6 +476,8 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
     };
     let ck = widgets::tween(&ctx, id.with("callout"), if marked && place.is_some() { 1. } else { 0. }, 0.3, widgets::ease);
     let mut go = false;
+    // The part clicked.
+    let mut clicked = None;
     if let Some((at, moved, text)) = place.filter(|_| ck > 0. && marked) {
         let now = widgets::now(ui);
         // From the place before to this one, over the model.
@@ -510,22 +540,19 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
             }
         }
     } else if let Some(b) = b {
-        if hovered
-            && let Some(p) = resp.hover_pos()
-            && resp.clicked()
+        if resp.clicked()
+            && let Some((i, face)) = over
         {
-            let (o, d) = sim.view.cam.ray((p - rect.min).to_pos2(), rect.size());
-            sim.probe = pick(b, o, d, clip, &user_hidden);
-            if sim.form.picking
-                && let Some((i, face)) = sim.probe
+            let part = &b.parts[i];
+            if !sim.picking() {
+                clicked = Some(part.name).filter(|n| Some(*n) != one);
+            } else if let Some(f) = part.faces.get(face as usize)
+                && part.made_here()
+                && !f.feature.is_empty()
             {
-                let part = &b.parts[i];
-                let f = &part.faces[face as usize];
-                if !part.reference && !f.feature.is_empty() {
-                    sim.form.part = part.name.into();
-                    sim.form.at = format!("{}.{}", part.name, f.feature);
-                    sim.form.picking = false;
-                }
+                sim.form.part = part.name.into();
+                sim.form.at = format!("{}.{}", part.name, f.feature);
+                sim.form.picking = false;
             }
         }
         if valid && let Some(g) = group.filter(|g| !matches!(g.group, answers::Group::Stability | answers::Group::Water)) {
@@ -544,29 +571,9 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
                 label(&painter, t, pt + vec2(9., 3.), r.value.as_deref().unwrap_or("Check"), t.text);
                 if resp.clicked() && resp.interact_pointer_pos().is_some_and(|q| q.distance(pt) < 12.) {
                     sim.selected = Some(i);
-                    sim.probe = None;
+                    clicked = None;
                 }
             }
-        }
-        if let Some((i, face)) = sim.probe
-            && let Some(part) = b.parts.get(i)
-            && let Some(f) = part.faces.get(face as usize)
-        {
-            let text = format!("{} · {} · {} mm²", part.face_name(face), f.surface, trim(f.area));
-            let mut probe =
-                widgets::child(ui, Rect::from_center_size(pos2(free.center().x, foot - 21.), vec2((free.width() - 24.).min(390.), 42.)), "probe");
-            probe.horizontal_centered(|ui| {
-                if ui.button("×").clicked() {
-                    sim.probe = None;
-                }
-                if ui
-                    .add(egui::Label::new(RichText::new(&text).font(sans(12.5, 600)).color(t.accent)).sense(Sense::click()))
-                    .on_hover_cursor(CursorIcon::PointingHand)
-                    .clicked()
-                {
-                    *ask = Some(format!("About the {}: ", answers::lower(&part.face_name(face))));
-                }
-            });
         }
     }
     if player_k > 0. && let Some(b) = b {
@@ -576,15 +583,25 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
     if legend_k > 0. {
         legend(ui, t, sim, stage.free.with_max_y(foot), legend_k);
     }
+    stage.solving = !sim.picking() && sim.source.is_some() && sim.study.busy();
     // Over the colours, the mesh is the one solved.
     let own = field_on && !heat;
-    stage.mesh = if own { sim.meshed() } else { sim.wire };
+    stage.mesh = if own { sim.meshed() } else { !sim.bare };
     if std::mem::take(&mut stage.press_mesh) || field_on && std::mem::take(&mut sim.wants_mesh) {
-        if own { sim.mesh = Some(!sim.meshed()) } else { sim.wire = !sim.wire }
+        sim.show_mesh(!stage.mesh);
         ctx.request_repaint();
     }
     if std::mem::take(&mut stage.press_fit) {
         sim.refit = true;
+        ctx.request_repaint();
+    }
+    // A click on a part opens it: what the check found of it, else the part itself.
+    if let Some(part) = clicked {
+        let now = widgets::now(ui);
+        match sim.page.group().filter(|g| frame.found.iter().any(|f| f.group == *g && f.part(part).is_some())) {
+            Some(g) => sim.go(Page::Part(g, part), now),
+            None => app.editor.model.open_part(rect, part, now),
+        }
         ctx.request_repaint();
     }
 }
@@ -899,12 +916,9 @@ fn callout(ui: &mut Ui, t: &Theme, at: Pos2, text: &str, k: f32, seen: f32, free
     resp.on_hover_text("Go to it").clicked()
 }
 
-/// What the view is waiting for.
+/// What the view waits for you to do.
 fn hint(sim: &Sim) -> Option<&'static str> {
-    if sim.picking() {
-        return Some("Click a face on the model");
-    }
-    (sim.source.is_some() && sim.study.busy()).then_some("Solving…")
+    sim.picking().then_some("Click a face on the model")
 }
 
 /// The scale the colours are on: what they show, picked from a list, its ticks, and under those
@@ -1113,7 +1127,8 @@ pub(crate) fn track(ui: &mut Ui, r: Rect, id: &str, value: &mut f32, min: f32, m
     drag.on_hover_text(format!("{percent:.0}%"))
 }
 
-/// Under the switch, at `y`: what the view waits for, for as long as it does.
+/// Under the switch, at `y`: what the view waits for you to do, for as long as it does. (That it
+/// solves is on the tools.)
 pub(super) fn waits(ui: &mut Ui, x: f32, y: f32, sim: &Sim, t: &Theme) {
     let hint = hint(sim);
     let id = ui.scope_id().with("sim-hint");
@@ -1126,17 +1141,13 @@ pub(super) fn waits(ui: &mut Ui, x: f32, y: f32, sim: &Sim, t: &Theme) {
     if let Some(k) = widgets::transition(ui.ctx(), id, hint.is_some(), 0.2, widgets::cubic_out)
         && let Some(said) = last
     {
-        let busy = said.ends_with('…');
         let g = widgets::galley(ui, said, sans(12.5, 560), alpha(t.text, k));
-        let w = g.size().x + if busy { 46. } else { 28. };
+        let w = g.size().x + 28.;
         let r = Rect::from_min_size(pos2(x - w / 2., y - 5. * (1. - k)), vec2(w, 34.));
         let p = ui.painter().clone();
         let sh: Vec<_> = t.shadow_sm().into_iter().map(|s| egui::Shadow { color: alpha(s.color, k), ..s }).collect();
         widgets::shadows(&p, r, widgets::cr(17.), &sh);
         p.rect_filled(r, 17., alpha(t.raised, k));
-        if busy {
-            widgets::spinner(ui, r.left_center() + vec2(18., 0.), 13., alpha(t.text2, k));
-        }
         widgets::put(&p, r.right_center() - vec2(14., 0.), Align2::RIGHT_CENTER, g);
     }
 }

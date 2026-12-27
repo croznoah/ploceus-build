@@ -56,8 +56,6 @@ pub struct EditorState {
     pub stage_rect: Option<Rect>,
     /// The floating chat while it is moved or sized (kept once let go of).
     float_moved: Option<[f32; 4]>,
-    /// How far the tools over the 3D view are out of the way of a screenshot (0..1).
-    pub away: f32,
     /// It is the tour's (`App::for_tour`): on the plain ground of a card, with only the tools a stop
     /// is about, and what is online only played.
     pub tour: bool,
@@ -163,7 +161,6 @@ impl Default for EditorState {
             scene: None,
             mounted_at: f64::NEG_INFINITY,
             stage_rect: None,
-            away: 0.0,
             dragging: false,
             float_moved: None,
             shown_tab: "model",
@@ -502,9 +499,9 @@ fn tab_card(p: &egui::Painter, r: Rect, t: &crate::theme::Theme, round: f32, h: 
     p.rect(r, cr(round), alpha(lit, h), Stroke::new(1.0, t.line), StrokeKind::Inside);
 }
 
-/// The + menu: a new design or one from disk, and those opened lately.
+/// The + menu: what the start page offers, and the designs opened lately.
 fn add_items(app: &mut App) -> Vec<MenuItem> {
-    let mut items = vec![MenuItem::new(icons::PLUS, "New design…").shortcut(chrome::keys("N")), MenuItem::new(icons::FOLDER_OPEN, "Open…").shortcut(chrome::keys("O")), MenuItem::Sep];
+    let mut items = vec![MenuItem::new(icons::PLUS, "New").shortcut(chrome::keys("N")), MenuItem::new(icons::FOLDER_OPEN, "Open").shortcut(chrome::keys("O")), MenuItem::new(icons::IMPORT, "Import"), MenuItem::Sep];
     items.extend(recent_items(app, ADD_RECENT));
     items
 }
@@ -606,7 +603,9 @@ fn menu_picks(app: &mut App, ctx: &egui::Context) {
     match app.take_pick(ADD) {
         Some(0) => crate::home::new_design(app),
         Some(1) => crate::home::open_design(app),
-        Some(i) => open_recent(app, ctx, i.saturating_sub(3)),
+        // TODO: it does nothing yet.
+        Some(2) => {}
+        Some(i) => open_recent(app, ctx, i.saturating_sub(4)),
         None => {}
     }
     match app.take_pick(MENU).map(widgets::sub_pick) {
@@ -1017,19 +1016,23 @@ fn stage_card(app: &mut App, ui: &mut Ui, stage: Rect, corners: bool) {
         }
         app.editor.shown_tab = cur;
     }
-    // Taking a screenshot, the tools over the 3D view leave it, and come back after. Esc, or
-    // another tab, ends it.
+    // (Asked for from the tools over the view.)
+    if std::mem::take(&mut app.editor.model.shoot)
+        && let Some(design) = app.active
+    {
+        app.editor.chat.begin_capture(design, widgets::now(ui));
+        ctx.memory_mut(|m| m.stop_text_input());
+    }
+    // A screenshot is taken over the 3D view and what is on it. Esc, or another tab, ends it.
     let modal = app.menu.is_some() || app.settings.is_some() || app.rename.is_some() || app.assemble.is_some();
     if app.editor.chat.capturing() && (cur != "model" || (!modal && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)))) {
         app.editor.chat.leave_capture(widgets::now(ui));
     }
-    let away = widgets::tween(&ctx, sid.with("away"), if app.editor.chat.capturing() { 1.0 } else { 0.0 }, 0.36, widgets::ease);
-    app.editor.away = away;
-    // (The live view stays under the frozen one's UI until they have.)
-    let frozen = app.editor.chat.capture_frozen() && away >= 1.0;
+    // (Marked up, it is all there is to see.)
+    let marking = app.editor.chat.capture_marking();
     let mut drawn = false;
     for x in &tabs {
-        if frozen { break; }
+        if marking { break; }
         let id = x.id;
         let on = id == cur;
         let op = widgets::tween(&ctx, sid.with(("stage-op", id)), if on { 1.0 } else { 0.0 }, 0.22, widgets::ease);
@@ -1063,8 +1066,13 @@ fn stage_card(app: &mut App, ui: &mut Ui, stage: Rect, corners: bool) {
             model_view::Mode::Checks => e.simulation.view(design).or_else(|| e.model.at_rest(design)),
             _ => e.model.at_rest(design),
         };
-        if let Some(note) = e.chat.capture_stage(ui, body, design, view, !frozen, app.renderer.as_mut(), app.rs.as_ref()) {
+        if let Some(note) = e.chat.capture_stage(ui, body, design, view, app.renderer.as_mut(), app.rs.as_ref()) {
             app.notify(note);
+        }
+        // (What was attached is seen, also by who had put the chat away.)
+        if std::mem::take(&mut app.editor.chat.shot) {
+            app.editor.side_open = true;
+            ctx.request_repaint();
         }
     }
     // The card's line border and the bar's rule go over the content (rounded clip).

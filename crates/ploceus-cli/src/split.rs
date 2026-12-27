@@ -102,7 +102,7 @@ fn parts_of(src: &str, dir: Option<&Path>) -> Result<Vec<String>, String> {
         .parts
         .iter()
         .map(|p| {
-            let made = p.material.as_deref().unwrap_or(if p.reference { "reference" } else { "no material" });
+            let made = p.material.as_deref().unwrap_or(if p.bought { "bought" } else if p.given { "reference" } else { "no material" });
             let Some(b) = &p.body else { return format!("part {} ({made}): no body", p.name) };
             let (lo, hi) = b.bounds().unwrap_or_default();
             format!(
@@ -307,11 +307,11 @@ fn plan(src: &str, file: &File) -> Result<Vec<(String, String)>, String> {
         }
         groups.push(members);
     }
-    // A reference part (the board, the nuts) that names one other group only, and is named by
+    // A bought or reference part (the board, the nuts) that names one other group only, and is named by
     // no other group, stays with the part it stands for: in the file of the part it names.
     for k in 0..n {
         let Item::Part(p) = &items[parts[k]] else { continue };
-        if groups[group[k]].len() != 1 || !p.modifiers.iter().any(|(m, _)| m.name == "reference") {
+        if groups[group[k]].len() != 1 || !p.modifiers.iter().any(|(m, _)| matches!(m.name.as_str(), "reference" | "bought")) {
             continue;
         }
         let targets: BTreeSet<usize> = names_parts[parts[k]].iter().map(|&q| group[q]).filter(|&g| g != group[k]).collect();

@@ -99,7 +99,7 @@ friction and come apart; screws through one part into another are found and tigh
   careful guess for its size and material, said on the check's line). It needs screws that hold:
   a bolt right through wants its nut on its line (`nut: lock`). Each screw (class 8.8) and the
   thread it is in must hold too, or both checks fail. A load on a part nothing holds is
-  not answered. A `reference` part counts once it has a `material`, `fixed` or a load; leave these
+  not answered. A `bought` or `reference` part counts once it has a `material`, `fixed` or a load; leave these
   out and it is not solved.
 
 A detail too fine to solve (a groove, a row of teeth): `check flex_strain(clip, ignore: [groove])`
@@ -197,14 +197,14 @@ Sizing by simulation (`ploceus optimize`, `ploceus sweep`; any check constrains 
             the simulation, not the design, stopped it.
 ```
 
-- A bought metal thing (a heatsink, an aluminium plate) is its own part with its metal: `part sink reference material aluminium { … }`. A reference part with no material conducts like a circuit board, so a heatsink drawn as part of the board does nothing.
+- A bought metal thing (a heatsink, an aluminium plate) is its own part with its metal: `part sink bought material aluminium { … }`. A bought part with no material conducts like a circuit board, so a heatsink drawn as part of the board does nothing.
 - An air gap between two parts counts at its true width, however thin: 0.2 mm of air under a chip holds back as much heat as 1.5 mm of plastic. Close it, or say what fills it with a `contact` line.
 - Parts that face each other across air also glow at each other (a hot barrel and the sheet round it), which the build counts: a shield between them is a part like any other, bare metal takes and gives little.
 - Give the heat where it is made (`heat 2.5 W on board.chip.top`), not to the whole board, when a chip runs hot.
 
 # A case for a powered board, with a fan
 
-Builds with no warnings and every check passing. Copy what fits: the board and its plugs as reference parts, `port` in each socket so `plugs_in` tests a real plug, one `let` of points for the board's holes used by the posts, the pilot holes and the board, posts in the corners for the lid's screws clear of the board, openings cut `at` the sockets, vents where the fan's air leaves.
+Builds with no warnings and every check passing. Copy what fits: the board and its plugs as bought parts, `port` in each socket so `plugs_in` tests a real plug, one `let` of points for the board's holes used by the posts, the pilot holes and the board, posts in the corners for the lid's screws clear of the board, openings cut `at` the sockets, vents where the fan's air leaves.
 
 ```weave
 design fan_case "case for an 85 x 56 mm board with a 40 mm fan in the lid"
@@ -222,7 +222,7 @@ let ends = corners(bl + 2*side - 10, iy - 10)   // lid screws
 
 printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG }
 
-part board reference {
+part board bought {
   pcb  = box(bl, bw, h: 1.6) at {x: 0, y: 0, z: wall + lift}
   chip = add box(15, 15, h: 2.4) on pcb.top at {x: -5, y: 5}
   usb  = add box(x: 9, y: 7.4, z: 3.2) on pcb.top at {x: -31, y: -bw/2 + 3.7}
@@ -231,11 +231,11 @@ part board reference {
   usb_in  = cut port(9, 3.2) on usb.side(-y)
   hdmi_in = cut port(15, 6) on hdmi.side(-y)
 }
-part sink reference material aluminium {      // a metal: heat spreads through it
+part sink bought material aluminium {      // a metal: heat spreads through it
   base = box(26, 26, h: 10) at {x: -5, y: 5, z: wall + lift + 1.6 + 2.4}
   fins = cut box(2.5, 28, h: 8) at row(5, 5) + {x: -5, y: 5, z: wall + lift + 1.6 + 2.4 + 2}
 }
-part fan reference {
+part fan bought {
   frame = box(40, 40, h: 10) at {x: 0, y: 0, z: top - 10}
   bore  = cut cylinder(d: 37, h: 12) at {x: 0, y: 0, z: top - 11}
   holes = cut hole(d: 3.4) on frame.top at corners(32, 32) through

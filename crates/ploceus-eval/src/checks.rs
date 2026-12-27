@@ -1015,7 +1015,7 @@ pub(crate) fn thin_walls(ev: &mut Ev, file: &File) {
         .parts
         .iter()
         .enumerate()
-        .filter(|(_, p)| !p.reference && crate::material::is_printed(p))
+        .filter(|(_, p)| !p.given && crate::material::is_printed(p))
         .filter_map(|(i, pm)| Some((pm, pm.body.as_ref()?, spans.iter().find(|(n, _)| *n == pm.name)?.1, i)))
         .collect();
     // Each part's walls on its own thread; reported in part order. Two lines of the printer's
@@ -1097,7 +1097,7 @@ pub(crate) fn thread_pairs(ev: &mut Ev, file: &File) -> Vec<crate::Note> {
             let (ne, ni) = (format!("{}.{}", pe.name, ext.1.feature), format!("{}.{}", pint.name, int.1.feature));
             let span = spans.iter().find(|(n, _)| *n == pint.name).or_else(|| spans.iter().find(|(n, _)| *n == pe.name)).map(|s| s.1);
             let Some(span) = span else { continue };
-            let printed = !pe.reference && !pint.reference;
+            let printed = !pe.given && !pint.given;
             if (ext.1.pitch - int.1.pitch).abs() > 1e-6 {
                 out.push(
                     Diag::warning("W0531", format!("`{ni}` ({}) and `{ne}` ({}) share an axis but have different pitches ({} and {} mm): they will not screw together", int.1.size, ext.1.size, trim(int.1.pitch), trim(ext.1.pitch)), span)
@@ -1697,11 +1697,12 @@ impl Ev {
         }))
     }
 
-    /// How much of the weight of `parts` is bought things, said after it.
+    /// How much of the weight of `parts` is screws and the like, said after it. Not called bought:
+    /// a `part … bought` is weighed as a part of its own.
     pub(crate) fn bought_text<'a>(&self, parts: impl Iterator<Item = &'a str>) -> String {
         let of: Vec<&str> = parts.collect();
         let g: f64 = self.bought.iter().filter(|b| of.contains(&b.0.as_str())).map(|b| b.1.grams).sum();
-        if g < 0.05 { String::new() } else { format!(" with {} g of bought parts", trim(if g < 10.0 { (g * 10.0).round() / 10.0 } else { g.round() })) }
+        if g < 0.05 { String::new() } else { format!(" with {} g of screws and other hardware", trim(if g < 10.0 { (g * 10.0).round() / 10.0 } else { g.round() })) }
     }
 
     /// Said beside `tip_angle(seat)` when the part stands on others it was not asked with: the
@@ -1727,7 +1728,7 @@ impl Ev {
         let mut under: Vec<&str> = self
             .parts
             .iter()
-            .filter(|p| !p.reference && !group.contains(&p.name))
+            .filter(|p| !p.outside() && !group.contains(&p.name))
             .filter(|p| boxed(p).is_some_and(|(l, h)| l.z < low - 1.0 && h.z > low - 1.0 && of.iter().any(|(a, b)| l.x < b.x && h.x > a.x && l.y < b.y && h.y > a.y)))
             .map(|p| p.name.as_str())
             .collect();
@@ -2084,7 +2085,7 @@ pub(crate) fn use_notes(ev: &mut Ev) -> (Vec<crate::Note>, Vec<Option<Mesh>>) {
     for i in 0..n {
         let pm = &ev.parts[i];
         let (Some(_), Some(bx)) = (pm.body.as_ref(), boxes[i]) else { continue };
-        if pm.reference {
+        if pm.given {
             continue;
         }
         // Held up by another part (a shelf on a bracket, a dish on a sink rim): not standing.
@@ -2096,7 +2097,7 @@ pub(crate) fn use_notes(ev: &mut Ev) -> (Vec<crate::Note>, Vec<Option<Mesh>>) {
         // top): no water falls in.
         let covered = (0..n).any(|j| {
             j != i
-                && !ev.parts[j].reference
+                && !ev.parts[j].given
                 && boxes[j].is_some_and(|o| o.0.z >= pools.hi.z - 1.0 && o.0.x <= pools.lo.x && o.1.x >= pools.hi.x && o.0.y <= pools.lo.y && o.1.y >= pools.hi.y)
         });
         // Nor what a small hole right through to the table keeps (a spacer's bore): the table is
@@ -2115,7 +2116,7 @@ pub(crate) fn use_notes(ev: &mut Ev) -> (Vec<crate::Note>, Vec<Option<Mesh>>) {
         group.push((meshes[i].as_ref().unwrap(), w));
         for j in 0..n {
             let o = &ev.parts[j];
-            if j == i || !o.reference || o.fixed || !touching(i, j) {
+            if j == i || !o.given || o.fixed || !touching(i, j) {
                 continue;
             }
             let Some(ob) = boxes[j] else { continue };

@@ -39,6 +39,7 @@ mod hardware;
 mod history;
 mod icons;
 mod lucide;
+mod mark;
 mod model_view;
 mod models;
 mod momentum;

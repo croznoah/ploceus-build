@@ -565,7 +565,7 @@ impl<'a> Item<'a> {
         match named(&self.entry.name) {
             Some(e) if std::ptr::eq(e, self.entry) => {
                 let first = self.entry.component().features.first().map_or("item", |f| f.name.name.as_str());
-                format!("part item reference {{\n  {first} = std.{}\n}}\n", self.call())
+                format!("part item bought {{\n  {first} = std.{}\n}}\n", self.call())
             }
             _ => self.written_out(),
         }
@@ -575,7 +575,7 @@ impl<'a> Item<'a> {
         // Of the table, the size at hand: some have hundreds.
         let mine = self.row.map(|i| format!("\"{}\":", self.entry.sizes[i]));
         let text: Vec<&str> = self.entry.text.lines().filter(|l| !l.starts_with("  \"") || mine.as_ref().is_none_or(|m| l[2..].starts_with(m.as_str()))).collect();
-        format!("{}\npart item reference {{\n  item = {}\n}}\n", text.join("\n"), self.call())
+        format!("{}\npart item bought {{\n  item = {}\n}}\n", text.join("\n"), self.call())
     }
 }
 

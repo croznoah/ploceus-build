@@ -1120,7 +1120,7 @@ impl Ev {
             if crate::text::is_text(sh) {
                 text_at.push(fr);
                 // (Said for the first copy that runs off.)
-                if on.is_some() && !matches!(mode, Mode::Intersect) && through.is_none() && !pm.reference && !text_off
+                if on.is_some() && !matches!(mode, Mode::Intersect) && through.is_none() && !pm.given && !text_off
                     && let Some(body) = &pm.body
                     && let Some(d) = crate::text::off_the_face(sh, &fr, &on.as_ref().map_or("its face".to_string(), |(v, _)| v.describe()), &|p| crate::inside_body(body, p))
                 {
@@ -1485,7 +1485,7 @@ impl Ev {
         // The cuts made before that an added shape reaches into, and what their faces come to.
         let walls = |b: &Body, f: &str| -> f64 { b.faces.iter().enumerate().filter(|x| *x.1.tag.feature == *f).map(|x| ploceus_kernel::mass::face_area(b, FaceId(x.0 as u32))).sum() };
         let earlier: Vec<(usize, f64)> = match (&pm.body, tool_box) {
-            (Some(b), Some((lo, hi))) if matches!(mode, Mode::Add) && !pm.reference => pm
+            (Some(b), Some((lo, hi))) if matches!(mode, Mode::Add) && !pm.given => pm
                 .features
                 .iter()
                 .enumerate()
@@ -1498,7 +1498,7 @@ impl Ev {
         // The added shape's size, to judge how well it joins (W0516).
         // (Not for a texture: each bump stands on the face by construction.)
         // (Nor for a shape wrapped onto a face: it lies on the face along all of its outline.)
-        let tool_mp = (matches!(mode, Mode::Add) && !pm.reference && text_at.is_empty() && wrap_at.is_empty() && pm.body.is_some() && crate::texture::spec(sh).is_none()).then(|| mass_props(&tool));
+        let tool_mp = (matches!(mode, Mode::Add) && !pm.given && text_at.is_empty() && wrap_at.is_empty() && pm.body.is_some() && crate::texture::spec(sh).is_none()).then(|| mass_props(&tool));
         let mut joint = None;
         // Solids left touching only along a line or at a point (W0536).
         let mut contact = None;
@@ -1523,7 +1523,7 @@ impl Ev {
                             joint = crate::joint::barely_joined(mp, &body, &b, name);
                         }
                         // (A part already in pieces is judged only where this feature adds one.)
-                        if !pm.reference && (b.shells.len() == 1 || b.shells.len() > body.shells.len()) {
+                        if !pm.given && (b.shells.len() == 1 || b.shells.len() > body.shells.len()) {
                             contact = crate::joint::zero_thickness(&body, &tool, &b, name, &pm.name, op);
                         }
                         b
@@ -1553,7 +1553,7 @@ impl Ev {
                 );
             } else if let Some((message, fix)) = contact {
                 self.diags.push(Diag::warning("W0536", message, span).path(format!("{}.{name}", pm.name)).fix(fix));
-            } else if new_body.shells.len() > shells0 && !cutting && !pm.reference {
+            } else if new_body.shells.len() > shells0 && !cutting && !pm.given {
                 self.diags.push(
                     Diag::warning("W0511", format!("`{name}` is not connected to the rest of the part"), span)
                         .path(format!("{}.{name}", pm.name))
@@ -1561,7 +1561,7 @@ impl Ev {
                 );
             } else if new_body.shells.len() > shells0
                 && cutting
-                && !pm.reference
+                && !pm.given
                 && let n = ploceus_kernel::topology(&new_body).solids
                 && n > 1
             {
@@ -1591,7 +1591,7 @@ impl Ev {
         // Material added across the mouth of an opening cut earlier (a tab over the lower half
         // of a cable hole): a flat face of the new feature that borders the cut's faces and
         // lies square to the cut's axis caps part of it.
-        if matches!(mode, Mode::Add) && !pm.reference {
+        if matches!(mode, Mode::Add) && !pm.given {
             let b = &new_body;
             let by_edge = faces_by_edge(b);
             let mut capped: Vec<String> = Vec::new();
@@ -1702,7 +1702,7 @@ impl Ev {
                                 // left (a bore as deep as the body and its hub): not a nick.
                                 let out_end = matches!(b.surface_of(g), ploceus_geom::Surface::Plane { frame } if frames.iter().any(|(f, _)| frame.z.dot(f.z).abs() > 1.0 - 1e-6))
                                     && !b.faces.iter().any(|h| h.tag.feature == name && h.tag.role == "floor");
-                                if through.is_none() && !pm.reference && !out_end && pm.added.iter().skip(1).any(|a| *a == gf.tag.feature) {
+                                if through.is_none() && !pm.given && !out_end && pm.added.iter().skip(1).any(|a| *a == gf.tag.feature) {
                                     match into.iter_mut().find(|(f, _)| *f == gf.tag.feature) {
                                         Some((_, ls)) => ls.push(label),
                                         None => into.push((gf.tag.feature.clone(), vec![label])),
@@ -1873,7 +1873,7 @@ impl Ev {
         // another feature: usually an off-by-half in a hand-worked coordinate (a brace 1.5 mm
         // off the plate it should hold). Said with what it does touch.
         let mut joins = String::new();
-        if matches!(mode, Mode::Add) && on.is_none() && before.is_some() && !pm.reference {
+        if matches!(mode, Mode::Add) && on.is_none() && before.is_some() && !pm.given {
             const NEAR: f64 = 3.0;
             let g = crate::feature_gaps(&new_body, name, &pm.added, NEAR);
             let touches: Vec<&str> = g.iter().filter(|(_, d, _, _)| *d < 0.03).map(|(n, _, _, _)| n.as_str()).collect();
@@ -1884,7 +1884,7 @@ impl Ev {
             // A gap something modelled sits in (a vent slat between a clip's jaws, a card in its
             // slot) is there on purpose.
             let held = |p: Vec3| {
-                self.parts.iter().filter(|q| q.reference).filter_map(|q| q.body.as_ref()).any(|b| ray_hits(b, p, dir).len() % 2 == 1)
+                self.parts.iter().filter(|q| q.given).filter_map(|q| q.body.as_ref()).any(|b| ray_hits(b, p, dir).len() % 2 == 1)
             };
             // Only faces that face each other across air (not a ridge's underside beside a
             // skirt's rim, both facing down).
@@ -1944,7 +1944,7 @@ impl Ev {
             }
         }
         // A hole that comes out along its side: a pin or screw in it is held by half a wall.
-        if matches!(mode, Mode::Cut) && sh.desc.starts_with("hole") && !pm.reference
+        if matches!(mode, Mode::Cut) && sh.desc.starts_with("hole") && !pm.given
             && let Some(out) = open_side(&new_body, name, &frames.iter().map(|f| f.0.z).collect::<Vec<_>>(), &pm.added)
         {
             self.diags.push(
@@ -1954,7 +1954,7 @@ impl Ev {
             );
         }
         // `through` that runs on past the plate the hole is for and bites the edge of another.
-        if through.is_some() && pieces > 1 && matches!(mode, Mode::Cut) && sh.desc.starts_with("hole") && !pm.reference
+        if through.is_some() && pieces > 1 && matches!(mode, Mode::Cut) && sh.desc.starts_with("hole") && !pm.given
             && let Some((whole, out)) = notched(&new_body, name, &frames.iter().map(|f| f.0.z).collect::<Vec<_>>(), &pm.added)
         {
             self.diags.push(
@@ -1964,7 +1964,7 @@ impl Ev {
             );
         }
         // A hole too near an edge or another hole: the web left would crack.
-        if matches!(mode, Mode::Cut) && sh.desc.starts_with("hole") && sh.desc.contains("(M") && !pm.reference
+        if matches!(mode, Mode::Cut) && sh.desc.starts_with("hole") && sh.desc.contains("(M") && !pm.given
             && let Some((d, p)) = crate::web_around(&new_body, name, frames[0].0.z, 1.0)
         {
             self.diags.push(
@@ -2650,7 +2650,7 @@ impl Ev {
         self.building.push(cn.to_string());
         let n0 = self.diags.len();
         let errs0 = self.diags.iter().filter(|d| d.severity == ploceus_lang::diag::Severity::Error).count();
-        let part = Part { name: c.name.clone(), modifiers: Vec::new(), features: c.features.clone(), span: c.span };
+        let part = Part { name: c.name.clone(), modifiers: Vec::new(), specs: Vec::new(), features: c.features.clone(), span: c.span };
         let pm = self.part(&part);
         self.building.pop();
         let errs = self.diags.iter().filter(|d| d.severity == ploceus_lang::diag::Severity::Error).count() - errs0;

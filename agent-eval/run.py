@@ -293,8 +293,8 @@ def grade(task: dict, ws: Path, summary: dict) -> dict:
     # Warnings the agent kept with an `accept` line: not counted above, recorded with the reasons.
     g["accepted"] = [{"code": a["code"], "path": a.get("path"), "reason": a["reason"]} for a in d.get("accepted", [])]
     g["notes"] += [f"accepted {a['code']}{' ' + a['path'] if a['path'] else ''}: {a['reason']}" for a in g["accepted"]]
-    # Reference parts stand in for bought things (the shaft a collar goes on): not graded.
-    got = [(sorted(p.get("size", [0, 0, 0])), p.get("volume") or 0.0, p.get("solids")) for p in d["parts"] if not p.get("reference")]
+    # Graded on what is made: not on what is bought, nor on references (the shaft a collar goes on).
+    got = [(sorted(p.get("size", [0, 0, 0])), p.get("volume") or 0.0, p.get("solids")) for p in d["parts"] if not (p.get("reference") or p.get("bought"))]
     g["got"] = [{"size": s_, "volume": round(v, 2), "solids": n} for s_, v, n in got]
     want = task["parts"]
     ok = len(got) == len(want)
@@ -333,8 +333,8 @@ def measure(ws: Path) -> dict | None:
         return {"errors": 999, "parts": []}
     parts = []
     for p in d["parts"]:
-        if p.get("volume") is None or p.get("reference"):
-            continue  # reference parts stand in for bought things: not part of the design
+        if p.get("volume") is None or p.get("reference") or p.get("bought"):
+            continue  # not made here
         size = p["size"]
         parts.append({"name": p["name"], "size": size, "lo": p["lo"], "hi": p["hi"], "volume": p["volume"],
                       "solids": p.get("solids"), "voids": p.get("voids"), "holes": p.get("through_holes"),

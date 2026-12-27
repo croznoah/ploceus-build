@@ -31,6 +31,42 @@ pub struct Model {
     pub usual_effort: Option<String>,
 }
 
+/// A model's line, and how new it is in it, from its name alone: "Opus 5.6" is 5.6 of "opus",
+/// "GPT-6.2-Sol" 6.2 of "gpt sol", "qwen3-coder" 3 of "qwen coder". A date tells two of one version
+/// apart ("claude-haiku-4-5-20251001"). A size stays with the line: "llama-3.1-8b" is not a
+/// "llama-3.1-70b".
+fn line_of(name: &str) -> (String, Vec<u32>, Vec<u32>) {
+    let (mut line, mut version, mut date): (Vec<String>, Vec<u32>, Vec<u32>) = Default::default();
+    // (The version is the first run of numbers: what comes after it is another thing's.)
+    let (mut open, mut dated) = (true, false);
+    for word in name.to_lowercase().split(|c: char| !c.is_alphanumeric() && c != '.').map(|w| w.trim_matches('.')).filter(|w| !w.is_empty()) {
+        let at = word.find(|c: char| c.is_ascii_digit()).unwrap_or(word.len());
+        let (letters, digits) = word.split_at(at);
+        let numbers: Option<Vec<u32>> = digits.split('.').map(|n| n.parse().ok()).collect();
+        match numbers {
+            // (A day or a month after a year.)
+            Some(n) if letters.is_empty() && (dated && n.len() == 1 && n[0] < 100 || digits.len() >= 4 && n.len() == 1) => {
+                date.extend(n);
+                dated = true;
+            }
+            Some(n) if open && (letters.is_empty() || version.is_empty()) => {
+                version.extend(n);
+                if !letters.is_empty() && letters != "v" {
+                    line.push(letters.into());
+                }
+            }
+            _ => {
+                open &= version.is_empty();
+                dated = false;
+                if !matches!(word, "preview" | "latest" | "beta" | "experimental" | "exp") {
+                    line.push(word.into());
+                }
+            }
+        }
+    }
+    (line.join(" "), version, date)
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum State {
     /// Not heard from yet.
@@ -195,6 +231,18 @@ impl Providers {
             .collect();
         found.sort_by_key(|m| !m.label.to_lowercase().starts_with(&q));
         found
+    }
+
+    /// Of these models, by id, those that a later one among them of the same line has replaced. (One
+    /// whose name has no version replaces none and is not replaced.)
+    pub fn replaced(&self, ids: &[String]) -> Vec<bool> {
+        let of: Vec<_> = ids.iter().map(|id| (self.of(id).id, line_of(self.label(id).unwrap_or(id)))).collect();
+        let mut newest = std::collections::HashMap::new();
+        for (who, (line, version, date)) in &of {
+            let top = newest.entry((who, line)).or_insert((version, date));
+            *top = (*top).max((version, date));
+        }
+        of.iter().map(|(who, (line, version, date))| !version.is_empty() && (version, date) < newest[&(who, line)]).collect()
     }
 
     /// The model to start with when the user has picked none: the first signed-in CLI's own.
@@ -581,6 +629,23 @@ fn text_field(ui: &mut Ui, rect: Rect, id: &str, value: &mut String, hint: &str,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_later_model_of_a_line_replaces_the_ones_before() {
+        let mut s = Providers::new(false);
+        let left = |s: &mut Providers, id: &str, names: &[&str]| -> Vec<String> {
+            ready(s, id, names.iter().map(|n| json!({"id": n, "label": n})).collect());
+            let ids: Vec<String> = names.iter().map(|n| format!("{id}:{n}")).collect();
+            let out = s.replaced(&ids);
+            names.iter().zip(out).filter(|(_, o)| !o).map(|(n, _)| n.to_string()).collect()
+        };
+        assert_eq!(left(&mut s, "claude", &["Opus 5.6", "Fable 5.2", "Opus 5.5", "Haiku 4.5", "Opus 5", "Haiku 5.5", "Opus 10"]), ["Fable 5.2", "Haiku 5.5", "Opus 10"]);
+        assert_eq!(left(&mut s, "codex", &["GPT-6-Luna", "GPT-6.2-Sol", "GPT-6-Sol", "GPT-5.3-Codex", "o3", "o4-mini", "Codex default"]), ["GPT-6-Luna", "GPT-6.2-Sol", "GPT-5.3-Codex", "o3", "o4-mini", "Codex default"]);
+        assert_eq!(
+            left(&mut s, "endpoint", &["claude-haiku-4-5-20251001", "claude-haiku-4-5-20260301", "llama-3.1-8b", "llama-3.3-70b", "llama-3.1-70b", "qwen3-coder", "qwen2.5-coder", "gemini-3-pro-preview", "gemini-2.5-pro", "deepseek-v3", "deepseek-v3.2"]),
+            ["claude-haiku-4-5-20260301", "llama-3.1-8b", "llama-3.3-70b", "qwen3-coder", "gemini-3-pro-preview", "deepseek-v3.2"]
+        );
+    }
 
     fn ready(s: &mut Providers, id: &str, models: Value) {
         s.apply(&json!({"type": "provider", "id": id, "installed": true, "signed_in": true, "version": "1.2.3", "account": "Plan", "models": models}));

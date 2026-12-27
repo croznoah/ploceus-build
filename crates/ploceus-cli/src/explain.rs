@@ -98,7 +98,7 @@ pub fn run(args: &[String]) -> ExitCode {
     };
     // No error, but a part whose mesh is broken (what `ploceus corpus` counts as invalid): that.
     let broken: Option<Diag> = if errors.is_empty() {
-        model.parts.iter().filter(|p| !p.reference).find_map(|p| {
+        model.parts.iter().filter(|p| !p.given).find_map(|p| {
             let b = p.body.as_ref()?;
             let mesh = ploceus_kernel::tessellate(b, &ploceus_kernel::MeshParams::default());
             crate::gate::mesh_ok(&p.name, b, &mesh, false).err().map(|e| Diag::error("E0598", e, ploceus_lang::diag::Span::default()).path(p.name.clone()))

@@ -90,8 +90,8 @@ MATERIALS
   part shelf material oak grain: x { … }  // wood is strong along its grain, weak across: say which way
   arm.material.yield, material(al6061).E  // as values in checks
   Every part has one: its own, or the printer's (`printer { material: PETG }`), else E0622. Only
-  a `reference` or `fixed` part may leave it out.
-  include \"arm.step\" material al6061      // for each part of a file that names none (or `reference`)
+  a `bought`, `reference` or `fixed` part may leave it out.
+  include \"arm.step\" material al6061      // for each part of a file that names none (or `bought`)
 HOW A PART IS MADE
   part arm material al6061 made: machined { … }
   machined   cutters reach every face, inside corners rounded, holes a drill makes, walls that stand

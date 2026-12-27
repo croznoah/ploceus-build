@@ -25,7 +25,7 @@ pub struct Solid {
 impl Solid {
     pub fn start(ctx: &egui::Context, row: &Row, b: Option<&Build>) -> Solid {
         // (One that is parts of the design is there already.)
-        if let Some(p) = b.and_then(|b| crate::real::Part::joined(row.drawn.iter().filter_map(|p| b.part(p)))) {
+        if let Some(p) = b.and_then(|b| crate::real::Part::joined(row.one.iter().filter_map(|p| b.part(p)))) {
             let kind = crate::real::register(Build { parts: vec![p], ..Build::empty() });
             return Solid { key: row.key, job: None, made: crate::real::get(kind).map(|b| (kind, b)), since: ctx.input(|i| i.time) };
         }
@@ -114,10 +114,62 @@ pub fn sizes(row: &Row, unit: usize) -> Vec<Cell> {
     row.dims.iter().map(one).collect()
 }
 
+/// What else the design says of it: its voltage, what it carries.
+pub fn specs(row: &Row) -> Vec<Cell> {
+    let one = |(name, v): &(String, String)| {
+        // ("12 V": the figure, and its unit smaller.)
+        let (number, unit) = v.split_once(' ').filter(|(n, u)| n.parse::<f64>().is_ok() && u.len() < 8).unwrap_or((v, ""));
+        let text = pretty(name);
+        Cell::new(number).unit(unit).icon(spec_icon(&text)).tip(if text.len() > 16 { text.as_str() } else { "" }).sub(text)
+    };
+    row.specs.iter().map(one).collect()
+}
+
+fn spec_icon(label: &str) -> &'static str {
+    let l = label.to_lowercase();
+    let has = |w: &[&str]| w.iter().any(|w| l.contains(w));
+    if has(&["volt", "current", "power", "watt", "supply", "battery"]) {
+        icons::ZAP
+    } else if has(&["load", "force", "weight", "rate", "torque", "capacity"]) {
+        icons::WEIGHT
+    } else if has(&["temperature", "heat"]) {
+        icons::THERMOMETER
+    } else if has(&["speed", "rpm"]) {
+        icons::ROTATE_CW
+    } else if has(&["material", "tread", "finish", "hardness"]) {
+        icons::LAYERS
+    } else {
+        match icon_for(label, "mm") {
+            icons::RULER => icons::INFO,
+            i => i,
+        }
+    }
+}
+
+/// Whether its sizes are more than how long, wide and high it is drawn.
+pub fn catalogued(row: &Row) -> bool {
+    row.drawn.is_empty() && !row.dims.is_empty()
+}
+
+/// The product itself, to be opened on the web: its name, and the site. None of one the design
+/// gives no name of its own and no page.
+pub fn product(row: &Row) -> Option<(Cell, Option<String>)> {
+    let url = row.source.as_ref().and_then(|s| source(s).0);
+    let named = !row.parts.iter().any(|p| ploceus_eval::guide::stem(p).eq_ignore_ascii_case(&row.words) || p.eq_ignore_ascii_case(&row.words));
+    (url.is_some() || named).then(|| (Cell::new(title(row)).icon(if url.is_some() { icons::GLOBE } else { icons::PACKAGE }).sub(url.map_or("Product", site)), url.map(String::from)))
+}
+
+/// "https://www.bourns.com/docs/a.pdf" → "bourns.com".
+fn site(url: &str) -> &str {
+    url.split("//").nth(1).unwrap_or(url).split('/').next().unwrap_or(url).trim_start_matches("www.")
+}
+
 /// Where those are from, and its page on the web.
 pub fn from(row: &Row) -> Option<(Cell, Option<String>)> {
     let (url, text) = source(row.source.as_ref()?);
-    let site = url.map(|u| u.split("//").nth(1).unwrap_or(u).split('/').next().unwrap_or(u).trim_start_matches("www.")).unwrap_or("Source");
+    // (A page by itself, as a design gives it, is the product's own.)
+    let text = if text.is_empty() { title(row) } else { text };
+    let site = url.map_or("Source", site);
     Some((Cell::new(plain(&text)).icon(if url.is_some() { icons::GLOBE } else { icons::FILE_TEXT }).sub(site), url.map(String::from)))
 }
 
@@ -199,7 +251,7 @@ fn value(name: &str, v: f64, unit: usize) -> (String, &'static str) {
 fn source(s: &str) -> (Option<&str>, String) {
     let url = s.split_whitespace().find(|w| w.starts_with("https://") || w.starts_with("http://")).map(|u| u.trim_end_matches([',', ';', ')', '.']));
     let text = url.map_or(s, |u| s.split(u).next().unwrap_or(s)).trim().trim_end_matches([',', ';', '(', ':']).trim();
-    (url, if text.is_empty() { "Open the source page".into() } else { text.to_string() })
+    (url, text.to_string())
 }
 
 /// The build's words without the marks round code.
@@ -221,5 +273,18 @@ mod tests {
         assert_eq!(value("outside", 25.4, 3), ("1".into(), "in"));
         assert_eq!(value("load n", 3650.0, 3), ("3650".into(), "N"));
         assert_eq!(source("ISO 4762:2004 Table 1, https://www.iso.org/a.pdf"), (Some("https://www.iso.org/a.pdf"), "ISO 4762:2004 Table 1".into()));
+    }
+
+    #[test]
+    fn a_page_says_the_product_its_site_and_its_specs() {
+        let b = crate::real::build("part deck material PETG { b = box(60, 60, h: 6) }\npart motor bought \"Gearmotor, 37 mm\" @\"https://www.example.com/m\" specs {voltage: 12 V, supply: \"12 to 24 V\"} { b = box(20, 20, h: 20) on deck.b.top }\npart cap bought { b = box(9, 9, h: 9) at {x: 60} }\n", std::path::Path::new("p.weave"));
+        assert_eq!(b.errors, 0, "{}", b.digest);
+        let rows = super::super::bought(&b);
+        let of = |p: &str| rows.iter().find(|r| r.parts.contains(&p)).unwrap();
+        let (cell, url) = product(of("motor")).unwrap();
+        assert_eq!((cell.value(), cell.under(), url.as_deref()), ("Gearmotor 37 mm", "example.com", Some("https://www.example.com/m")));
+        assert_eq!(specs(of("motor")).iter().map(|c| (c.under().to_string(), c.value().to_string())).collect::<Vec<_>>(), [("Voltage".to_string(), "12".to_string()), ("Supply".into(), "12 to 24 V".into())]);
+        // (Nothing is said of it but what it is called here.)
+        assert!(product(of("cap")).is_none() && specs(of("cap")).is_empty());
     }
 }

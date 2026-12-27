@@ -234,6 +234,9 @@ pub struct Row {
     pub parts: Vec<&'static str>,
     /// Those of them its line says are the thing (`as [body, shaft]`).
     pub drawn: Vec<&'static str>,
+    /// What to picture of those: the pieces of one, or one of several alike (four wheels in their
+    /// places round a car are four dots).
+    pub one: Vec<&'static str>,
     pub qty: u32,
     design: Option<String>,
     look: Vec<(String, String)>,
@@ -247,6 +250,8 @@ pub struct Row {
     /// What the build says of it, once each.
     found: Vec<String>,
     source: Option<String>,
+    /// What else the design says of it: voltage, 12 V.
+    specs: Vec<(String, String)>,
     /// Problems on its line: error, message and fix.
     problems: Vec<(bool, String, Option<String>)>,
     /// It can be shown where it goes.
@@ -263,8 +268,10 @@ pub fn rows(b: &crate::real::Build) -> Vec<Row> {
             let n = nth.entry(&l.words).or_default();
             *n += 1;
             let name = l.title.as_deref().map_or_else(|| crate::model_view::pretty(&l.words), |t| american(t).into_owned());
-            let (short, spec) = name_and_size(&name);
+            let own = l.title.as_ref().is_none_or(|t| *t == l.words);
+            let (short, spec) = if own { own_name(&name) } else { name_and_size(&name) };
             let drawn: Vec<&'static str> = l.drawn.iter().map(|p| crate::real::intern(p)).collect();
+            let one = drawn[..if l.each { drawn.len().min(1) } else { drawn.len() }].to_vec();
             Row {
                 line: i,
                 key: crate::real::intern(&format!("hardware:{}:{n}", l.words)),
@@ -277,16 +284,18 @@ pub fn rows(b: &crate::real::Build) -> Vec<Row> {
                 lines: vec![i],
                 parts: l.part.iter().map(|p| crate::real::intern(p)).chain(drawn.iter().copied()).collect(),
                 qty: l.count,
-                design: if drawn.is_empty() { l.design.clone() } else { Some(shelf::drawn(b, &drawn)) },
+                design: if drawn.is_empty() { l.design.clone() } else { Some(shelf::drawn(b, &one)) },
                 look: l.look.clone(),
                 dims: l.dims.clone(),
                 part: l.part.as_deref().map(crate::real::intern).or(drawn.first().copied()),
                 drawn,
+                one,
                 at: l.at.clone(),
                 note: l.note.as_deref().map(|n| american(n).into_owned()),
                 assumed: l.title.is_some() && l.assumed,
                 found: l.found.iter().map(|f| american(f).into_owned()).collect(),
                 source: l.source.clone(),
+                specs: l.specs.iter().map(|(k, v)| (american(k).into_owned(), v.clone())).collect(),
                 problems: h.diags.iter().filter_map(|&k| b.diags.get(k)).map(|d| (d.error, d.message.clone(), d.fix.clone())).collect(),
                 placed: l.design.is_some() && !l.placed.is_empty(),
             }
@@ -303,11 +312,18 @@ pub fn bought(b: &crate::real::Build) -> Vec<Row> {
             o.qty += r.qty;
             o.lines.extend(r.lines);
             o.parts.extend(r.parts);
+            o.drawn.extend(r.drawn);
             o.problems.extend(r.problems);
             o.at.extend(r.at);
             for f in r.found {
                 if !o.found.contains(&f) {
                     o.found.push(f);
+                }
+            }
+            o.source = o.source.take().or(r.source);
+            for s in r.specs {
+                if !o.specs.iter().any(|t| t.0.eq_ignore_ascii_case(&s.0)) {
+                    o.specs.push(s);
                 }
             }
             o.placed |= r.placed;
@@ -327,6 +343,7 @@ pub fn bought(b: &crate::real::Build) -> Vec<Row> {
                 nut: true,
                 parts: vec![],
                 drawn: vec![],
+                one: vec![],
                 part: None,
                 qty: at.len() as u32,
                 design: Some(design.clone()),
@@ -336,6 +353,7 @@ pub fn bought(b: &crate::real::Build) -> Vec<Row> {
                 assumed: false,
                 found: vec![],
                 source: None,
+                specs: vec![],
                 problems: vec![],
                 placed: false,
                 ..r.clone()
@@ -345,6 +363,31 @@ pub fn bought(b: &crate::real::Build) -> Vec<Row> {
         nuts.into_iter().for_each(&mut add);
     }
     out
+}
+
+/// A name the design gives a thing (or the catalogue's title of one it draws) in two, its words kept in their order: "V-slot 2040, cut to
+/// 500 mm" is a "V-slot 2040", "cut to 500 mm", and "Bearing spacer 8 x 10 x 7 mm" a "Bearing
+/// spacer".
+fn own_name(name: &str) -> (String, String) {
+    let mut deep = 0;
+    let comma = name.char_indices().find(|(_, c)| {
+        deep += (*c == '(') as i32 - (*c == ')') as i32;
+        *c == ',' && deep == 0
+    });
+    if let Some((i, _)) = comma {
+        return (name[..i].trim().into(), name[i + 1..].trim().into());
+    }
+    let words: Vec<&str> = name.split_whitespace().collect();
+    let size = |w: &str| matches!(w, "mm" | "in" | "x" | "×") || w.starts_with(|c: char| c.is_ascii_digit()) && w.chars().all(|c| c.is_ascii_digit() || ".x×/m".contains(c));
+    let from = words.iter().rposition(|w| !size(w)).map_or(0, |i| i + 1);
+    let sized = words[from..].iter().any(|w| w.contains("mm") || matches!(*w, "in" | "x" | "×"));
+    let digit = words.get(from).is_some_and(|w| w.starts_with(|c: char| c.is_ascii_digit()));
+    match from > 0 && sized && digit {
+        true => (words[..from].join(" "), words[from..].join(" ")),
+        // (A comma in brackets is no place to part it.)
+        false if name.contains(',') => (name.into(), String::new()),
+        false => name_and_size(name),
+    }
 }
 
 /// A thing's title in two: "Hex head bolt, part threaded M4x70" is a "Hex head bolt" of
@@ -403,6 +446,31 @@ mod tests {
         ] {
             assert_eq!(name_and_size(title), (name.to_string(), size.to_string()));
         }
+    }
+
+    #[test]
+    fn a_name_the_design_gives_keeps_its_order() {
+        for (title, name, size) in [
+            ("V-slot extrusion 2040, cut to 500 mm", "V-slot extrusion 2040", "cut to 500 mm"),
+            ("Bearing spacer 8 x 10 x 10 mm", "Bearing spacer", "8 x 10 x 10 mm"),
+            ("40 x 24 mm skate wheel, 608 seats", "40 x 24 mm skate wheel", "608 seats"),
+            ("M2 x 8 screw (servo ears, in the bags)", "M2 x 8 screw (servo ears, in the bags)", ""),
+            ("Rubber wheel 80mm", "Rubber wheel", "80mm"),
+            ("Rotary encoder PEC11R-1N", "Rotary encoder", "PEC11R-1N"),
+            ("Display board OLED-1.3-128x64-938", "Display board", "OLED-1.3-128x64-938"),
+            ("Coil-over shock", "Coil-over shock", ""),
+        ] {
+            assert_eq!(own_name(title), (name.to_string(), size.to_string()));
+        }
+    }
+
+    #[test]
+    fn wheels_that_are_alike_are_pictured_as_one_and_a_shock_in_all_its_pieces() {
+        let src = "part deck material PETG { b = box(200, 80, h: 10) }\nfor i in 1..4 { part wheel[i] bought \"Wheel, 40 mm\" { t = cylinder(d: 40, h: 10) at {x: 60*i, y: 100} } }\npart body bought \"Shock\" { b = cylinder(d: 10, h: 30) at {x: 0, y: -80} }\npart rod bought \"Shock\" { b = cylinder(d: 4, h: 20) at {x: 0, y: -80, z: 30} }\n";
+        let b = crate::real::test(src, std::path::Path::new("design.weave"), &[]);
+        let of = |name: &str| bought(&b).into_iter().find(|r| r.short == name).map(|r| (r.qty, r.drawn.len(), r.one)).unwrap();
+        assert_eq!(of("Wheel"), (4, 4, vec!["wheel1"]));
+        assert_eq!(of("Shock"), (1, 2, vec!["body", "rod"]));
     }
 
     #[test]

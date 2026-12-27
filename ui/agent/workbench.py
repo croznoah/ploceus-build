@@ -616,8 +616,8 @@ class Session:
             shutil.copyfile(item["path"], folder / name)
             path = (folder / name).as_posix()
             blocks.append(text(f"Attached file {json.dumps(path, ensure_ascii=False)}"))
-            if item.get("camera"):
-                blocks.append(text(item["camera"]))
+            if item.get("note"):
+                blocks.append(text(item["note"]))
             if item.get("preview"):
                 blocks.append(image(Path(item["preview"]).read_bytes()))
         return blocks
@@ -645,7 +645,7 @@ class Session:
             return [text(f"{self.file} did not build cleanly. Fix and verify before finishing.\n{(r.stdout + r.stderr)[-2000:]}")]
         errs = data.get("errors", 0)
         warns = data.get("warnings", 0)
-        parts = [p for p in data.get("parts", []) if not p.get("reference")]
+        parts = [p for p in data.get("parts", []) if not p.get("reference") and not p.get("bought")]
         failed = [c.get("text", "") for c in data.get("checks", []) if c.get("pass") is False]
         # (A simulated check nobody ran says nothing yet: it may fail.)
         waits = [c.get("text", "") for c in data.get("checks", []) if c.get("waits")]

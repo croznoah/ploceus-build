@@ -101,6 +101,8 @@ struct Sim {
     shots: parts::Shots,
     /// The part whose picture is pointed at.
     near_part: Option<&'static str>,
+    /// The size the model shows, of the cards on the page of its size: along x, y or z.
+    sizes: crate::model_view::figure::Shows<usize>,
     /// All of a long page's parts or rows show.
     all_shown: bool,
     /// A part's page to open, by its name in the source ("": the first), once its check is there.
@@ -165,7 +167,8 @@ struct Sim {
     below: bool,
     /// Why the last edit was not written.
     slip: Option<String>,
-    wire: bool,
+    /// Whether the mesh was put away: until then it is drawn over the design, as the paths are on Motion.
+    bare: bool,
     build: Option<u32>,
     choice: usize,
     /// The load case was picked, not chosen for its result.
@@ -199,7 +202,6 @@ struct Sim {
     wants_hit: Option<String>,
     wants_gone: Option<f32>,
     wants_made: bool,
-    probe: Option<(usize, u32)>,
     study: field::Study,
     archive: runs::Archive,
     sample: Option<(Vec3, f32)>,
@@ -284,6 +286,10 @@ impl Sim {
         let welds = self.study.result.as_ref().is_some_and(|f| f.kind == field::Kind::Welds);
         self.mesh.unwrap_or(!(self.gone > 0. || welds && self.metric == field::Metric::Used))
     }
+    /// The mesh is drawn, or not: over the design and over the colours alike.
+    fn show_mesh(&mut self, on: bool) {
+        (self.bare, self.mesh) = (!on, Some(on));
+    }
     /// The colours the page's places are of (how far it moves has one peak, and no list).
     fn at_peaks(&mut self) {
         if self.metric == field::Metric::Displacement || matches!(self.source, Some(Source::Study(_))) {
@@ -360,6 +366,7 @@ impl Sim {
             self.callout = None;
             self.all_shown = false;
             self.near_part = None;
+            self.sizes.clear();
             self.warm = None;
             self.refit |= std::mem::take(&mut self.near);
             self.subject = None;
@@ -385,7 +392,6 @@ impl Sim {
             self.past = Some((past, now));
             self.spots = spots;
         }
-        self.probe = None;
     }
     fn picking(&self) -> bool {
         self.form.picking
@@ -554,6 +560,8 @@ impl SimulationState {
             // `part:arm`: that part's page of the check, `first`: the one that did worst.
             "first" => sim.wants_part = Some(String::new()),
             "all" => sim.all_shown = true,
+            // `side:2`: as clicking the card of the height.
+            _ if arg.starts_with("side:") => sim.sizes.picked = arg[5..].parse().ok(),
             _ if arg.starts_with("part:") => sim.wants_part = Some(arg[5..].into()),
             _ if arg.starts_with("open:") => sim.wants_open = arg[5..].parse().ok(),
             "metric" => sim.metric_open = !sim.metric_open,
@@ -729,8 +737,13 @@ pub(crate) struct Stage<'a> {
     pub k: f32,
     /// How far the parts are from where they are built.
     pub apart: f32,
-    /// How far what is over the view has left it, for a screenshot.
-    pub away: f32,
+    /// How far what is on its card has gone to the side, for what is on a tool's; whether one is
+    /// out, and all of the card is that one's.
+    pub shift: f32,
+    pub aside: bool,
+    pub gone: bool,
+    /// The size drawn on the model: along which way, and the box it is of.
+    pub look: Option<(usize, Vec3, Vec3)>,
     /// How much of the view's foot is not for the model now, and how high the scale over the
     /// tools is (or is to be).
     pub low: f32,
@@ -739,6 +752,8 @@ pub(crate) struct Stage<'a> {
     pub cut: Option<(Vec3, Vec3)>,
     /// The mesh shows; its tool was clicked; so was the one to fit the view.
     pub mesh: bool,
+    /// What it shows is being solved.
+    pub solving: bool,
     pub press_mesh: bool,
     pub press_fit: bool,
 }
@@ -783,7 +798,7 @@ pub(crate) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
             b.parts
                 .iter()
                 .filter(move |p| {
-                    !p.reference
+                    p.made_here()
                         && c.supports.iter().any(|s| s.part == p.name)
                         && (c.loads.iter().any(|l| l.part == p.name) || c.gravity.as_ref().is_some_and(|g| g.parts.iter().any(|x| x.0 == p.name)))
                 })
@@ -801,7 +816,6 @@ pub(crate) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
             sim.archive = runs::Archive::open(&doc.path, &b.revision);
             sim.selected = None;
             sim.fault = None;
-            sim.probe = None;
             sim.warm = None;
             sim.reset_field();
         }
@@ -964,16 +978,21 @@ pub(crate) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
     }
     sim.past = past;
     let y = between(app, ui);
-    if stage.live && stage.away < 1. {
+    if stage.live {
         let mut wui = widgets::child(ui, rect, "checks-waits");
-        wui.multiply_opacity(1. - stage.away);
         viewport::waits(&mut wui, stage.free.center().x, y, sim, &t);
     }
     let doc = &app.docs[&id];
     let mut cui = widgets::child(ui, rect, "checks-over");
-    cui.multiply_opacity(1. - stage.away);
-    if stage.away < 1. {
-        panel::show(&mut cui, &place, &mut app.editor.model.deck, sim, &t, &frame, &mut actions);
+    if stage.aside {
+        crate::model_view::inert(&mut cui);
+    }
+    if !stage.gone {
+        if stage.shift != 0. {
+            cui.set_clip_rect(rect.intersect(ui.clip_rect()).translate(vec2(-stage.shift, 0.)));
+        }
+        let by = egui::emath::TSTransform::from_translation(vec2(stage.shift, 0.));
+        cui.with_visual_transform(by, |ui| panel::show(ui, &place, &mut app.editor.model.deck, sim, &t, &frame, &mut actions));
     }
     let Actions { ask, write, export, solve } = actions;
     if export {
@@ -1525,7 +1544,6 @@ mod tests {
             text: "stress(hook) <= 20 MPa".into(),
             pass: Some(true),
             detail: "stress(hook) is 14.9 MPa at (2.5, 5, 13) in case main [reduced: …]".into(),
-            look: false,
             waits: false,
             with: vec![],
         };
@@ -1539,7 +1557,6 @@ mod tests {
             text: "moves(hook, load: bag, at: hook.tip) <= 1 mm".into(),
             pass: Some(true),
             detail: "moves(hook, load: bag, at: hook.tip) is 0.91 mm under 19.6 N at (-25.4, -58.5, 31.4): it settles".into(),
-            look: false,
             waits: false,
             with: vec![],
         };
@@ -1551,7 +1568,6 @@ mod tests {
             text: "min_wall(hook) >= 1.6".into(),
             pass: Some(true),
             detail: "min_wall(hook) is 4 mm, between `a` and `b` near (-21.8, -2, 21.3)".into(),
-            look: false,
             waits: false,
             with: vec![],
         };

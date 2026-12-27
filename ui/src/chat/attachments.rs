@@ -3,29 +3,49 @@ use super::*;
 use base64::prelude::*;
 use std::{io::Cursor, process::Command, sync::mpsc};
 
-type Key = (u32, Option<u64>);
+pub(super) type Key = (u32, Option<u64>);
+/// How far the tiles stand in from the composer's edges, and their corners: its own, less that.
+const TILE_IN: f32 = 10.;
+const TILE_R: f32 = BOX_R - TILE_IN;
 pub(super) struct Upload {
     dir: tempfile::TempDir,
     preview: bool,
-    camera: Option<String>,
+    /// What to tell the agent of it, besides its name: where a screenshot was taken from, what is
+    /// known of a part.
+    note: Option<String>,
 }
 
 pub(super) enum Source {
     File(PathBuf),
     Paste(Arc<egui::ColorImage>),
     Screenshot(super::capture::Shot),
+    Part(Box<super::part::Shape>),
 }
 
 fn prepare(src: Source) -> Result<Tile, String> {
     let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
     let path = dir.path().join("original");
-    let mut camera = None;
+    let (mut note, mut part) = (None, None);
+    // (What the agent sees of it, where that is not its own picture.)
+    let mut seen = None;
     let (name, img) = match src {
         Source::Screenshot(shot) => {
             let (img, info) = shot.render()?;
-            camera = Some(info);
+            note = Some(info);
             img.save_with_format(&path, image::ImageFormat::Png).map_err(|e| e.to_string())?;
             ("Screenshot.png".into(), Some(image::DynamicImage::ImageRgba8(img)))
+        }
+        Source::Part(shape) => {
+            let (ext, bytes) = crate::export::part_file(&shape.model, &shape.part)?;
+            std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+            let pictures = shape.pictures();
+            let name = format!("{}.{ext}", shape.part);
+            (note, part) = (Some(shape.note), Some(shape.part));
+            let clear = pictures.map(|(clear, solid)| {
+                seen = Some(image::DynamicImage::ImageRgba8(solid));
+                image::DynamicImage::ImageRgba8(clear)
+            });
+            (name, clear)
         }
         Source::File(file) => {
             if !file.is_file() {
@@ -50,14 +70,15 @@ fn prepare(src: Source) -> Result<Tile, String> {
     let mut texture = None;
     if let Some(img) = img {
         texture = Some(Thumbnail::new(img.thumbnail(304, 304).into_rgba8()));
+        let img = seen.unwrap_or(img);
         // Bound the vision payload, while preserving the original for the shell.
         let mut png = Cursor::new(Vec::new());
         let small = if img.width().max(img.height()) > 1152 { img.thumbnail(1152, 1152) } else { img };
         small.into_rgba8().write_to(&mut png, image::ImageFormat::Png).map_err(|e| e.to_string())?;
         std::fs::write(dir.path().join("preview.png"), png.into_inner()).map_err(|e| e.to_string())?;
     }
-    let upload = Upload { dir, camera, preview: texture.is_some() };
-    Ok(Tile::new(name, upload, texture))
+    let upload = Upload { dir, note, preview: texture.is_some() };
+    Ok(Tile { part, ..Tile::new(name, upload, texture) })
 }
 
 fn choose() -> Result<Vec<Source>, String> {
@@ -88,6 +109,11 @@ impl Thumbnail {
         image.write_to(&mut data, image::ImageFormat::Png).expect("encoding an RGBA thumbnail");
         Self { png: BASE64_STANDARD.encode(data.get_ref()), size: [image.width(), image.height()], texture: Default::default() }
     }
+    /// Where all of it goes in `room`.
+    fn fit(&self, room: Rect) -> Rect {
+        let size = vec2(self.size[0].max(1) as f32, self.size[1].max(1) as f32);
+        Rect::from_center_size(room.center(), size * (room.width() / size.x).min(room.height() / size.y))
+    }
     fn paint(&self, p: &Painter, r: Rect, radius: u8) {
         if !p.clip_rect().intersects(r) {
             return;
@@ -117,31 +143,58 @@ pub(super) struct Sent {
     thumbnail: Option<Thumbnail>,
     // Retain previews from chats saved with the old face picker.
     face: Option<(usize, [u8; 4], String)>,
+    /// The part of the design it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    part: Option<String>,
     bytes: u64,
 }
 pub(super) struct Tile {
     id: Id,
     name: String,
     upload: Upload,
+    /// The part of the design it is.
+    part: Option<String>,
     thumbnail: Option<Thumbnail>,
     born: Option<f64>,
     removed: Option<f64>,
 }
 impl Tile {
     fn new(name: String, upload: Upload, thumbnail: Option<Thumbnail>) -> Self {
-        Self { id: Id::unique(agent::uuid()), name, upload, thumbnail, born: None, removed: None }
+        Self { id: Id::unique(agent::uuid()), name, upload, part: None, thumbnail, born: None, removed: None }
     }
 }
 #[derive(Default)]
 pub(super) struct Draft {
     tiles: Vec<Tile>,
     pending: Vec<mpsc::Receiver<Result<Tile, String>>>,
+    /// The parts attached, each with the build it was last made from (none yet: still to be made).
+    parts: Vec<(String, Option<crate::data::ModelKind>)>,
     scroll: f32,
     reveal: bool,
 }
 impl Draft {
     pub(super) fn pending(&self) -> bool {
-        !self.pending.is_empty()
+        !self.pending.is_empty() || self.parts.iter().any(|p| p.1.is_none())
+    }
+    pub(super) fn wants(&self, part: &str) -> bool {
+        self.parts.iter().any(|p| p.0 == part)
+    }
+    pub(super) fn want(&mut self, part: &str) {
+        self.parts.push((part.into(), None));
+    }
+    /// The parts to make, or to make again, from the build `kind`.
+    pub(super) fn due(&self, kind: crate::data::ModelKind) -> Vec<String> {
+        self.parts.iter().filter(|p| p.1 != Some(kind)).map(|p| p.0.clone()).collect()
+    }
+    pub(super) fn made(&mut self, part: &str, kind: crate::data::ModelKind) {
+        self.parts.iter_mut().filter(|p| p.0 == part).for_each(|p| p.1 = Some(kind));
+    }
+    /// Take `part` off again. False if it was not there.
+    pub(super) fn drop_part(&mut self, part: &str, now: f64) -> bool {
+        let had = self.wants(part);
+        self.parts.retain(|p| p.0 != part);
+        self.tiles.iter_mut().filter(|a| a.removed.is_none() && a.part.as_deref() == Some(part)).for_each(|a| a.removed = Some(now));
+        had
     }
     pub(super) fn active(&self) -> impl Iterator<Item = &Tile> {
         self.tiles.iter().filter(|a| a.removed.is_none())
@@ -172,7 +225,17 @@ impl Draft {
         self.pending.retain(|rx| {
             loop {
                 match rx.try_recv() {
-                    Ok(Ok(tile)) => {
+                    // (Taken off while it was made.)
+                    Ok(Ok(Tile { part: Some(part), .. })) if !self.parts.iter().any(|p| p.0 == part) => {}
+                    Ok(Ok(mut tile)) => {
+                        // Made again, it takes the place of what it was.
+                        if tile.part.is_some()
+                            && let Some(was) = self.tiles.iter_mut().find(|a| a.removed.is_none() && a.part == tile.part)
+                        {
+                            (tile.id, tile.born) = (was.id, was.born);
+                            *was = tile;
+                            continue;
+                        }
                         self.tiles.push(tile);
                         self.reveal = true;
                     }
@@ -182,6 +245,11 @@ impl Draft {
                 }
             }
         });
+        // (One that could not be made is not attached.)
+        if self.pending.is_empty() {
+            let tiles = &self.tiles;
+            self.parts.retain(|p| p.1.is_none() || tiles.iter().any(|a| a.removed.is_none() && a.part.as_ref() == Some(&p.0)));
+        }
     }
     pub(super) fn strip(&mut self, ui: &mut Ui, r: Rect, now: f64) {
         self.tiles.retain(|a| a.removed.is_none_or(|at| now - at < 0.24));
@@ -201,7 +269,7 @@ impl Draft {
         }
         self.scroll = self.scroll.clamp(0., max);
         let off = widgets::tween(ui.ctx(), gid("tray-scroll"), self.scroll, 0.2, widgets::ease);
-        let mut x = clip.left() + 4. - off;
+        let mut x = clip.left() + TILE_IN - 6. - off;
         for a in &mut self.tiles {
             let enter = played(ui.ctx(), *a.born.get_or_insert(now), 0.24, EASE);
             let opacity = a.removed.map_or(1., |at| 1. - played(ui.ctx(), at, 0.24, EASE));
@@ -211,35 +279,41 @@ impl Draft {
             x += 97. * opacity;
             let mut tp = p.clone();
             tp.multiply_opacity(q);
-            tp.rect_filled(tile, cr(15.), t.bg2);
+            tp.rect_filled(tile, cr(TILE_R), t.bg2);
             let c = tile.center();
             if let Some(tex) = &a.thumbnail {
-                if a.upload.camera.is_some() {
+                if let Some(part) = &a.part {
+                    let room = Rect::from_min_max(tile.min + vec2(9., 8.), tile.max - vec2(9., 23.));
+                    tex.paint(&tp, tex.fit(room), 0);
+                    let at = pos2(c.x, tile.bottom() - 13.);
+                    put(&tp, at, Align2::CENTER_CENTER, galley_elide(ui, &crate::model_view::menu::pretty(part), sans(10.5, 560), t.text, size - 13.));
+                } else if a.upload.note.is_some() {
                     let dims = vec2(tex.size[0] as f32, tex.size[1] as f32);
                     let fit = dims * ((size - 6.) / dims.max_elem());
-                    tex.paint(&tp, Rect::from_center_size(tile.center(), fit), 8);
+                    tex.paint(&tp, Rect::from_center_size(tile.center(), fit), 2);
                 } else {
-                    tex.paint(&tp, tile, 15);
+                    tex.paint(&tp, tile, TILE_R as u8);
                 }
             } else {
                 let ext = Path::new(&a.name).extension().and_then(|s| s.to_str()).unwrap_or("file").to_uppercase();
                 paint(&tp, if matches!(ext.as_str(), "STL" | "STEP" | "STP" | "OBJ" | "3MF" | "WEAVE") { icons::BOX } else { icons::FILE_TEXT }, c - vec2(0., 13.), 25., t.text2);
                 put(&tp, c + vec2(0., 9.), Align2::CENTER_CENTER, galley_elide(ui, &ext, sans(10., 600), t.muted, size - 12.));
                 let band = Rect::from_min_max(pos2(tile.left(), tile.bottom() - 22.), tile.max);
-                tp.rect_filled(band, corners(false, true, 15), alpha(t.surface, 0.86));
+                tp.rect_filled(band, corners(false, true, TILE_R as u8), alpha(t.surface, 0.86));
                 put(&tp, band.center(), Align2::CENTER_CENTER, galley_elide(ui, &a.name, sans(10.5, 500), t.text, size - 13.));
             }
-            tp.rect_stroke(tile, cr(15.), Stroke::new(1., t.line2), StrokeKind::Inside);
+            tp.rect_stroke(tile, cr(TILE_R), Stroke::new(1., t.line2), StrokeKind::Inside);
             let close = pos2(tile.right() - 15., tile.top() + 15.);
             let hit = Rect::from_center_size(close, vec2(23., 23.)).intersect(clip);
             let mut hover = false;
             if a.removed.is_none() && tile.intersects(clip) {
-                ui.interact(tile.intersect(clip), a.id, Sense::hover()).on_hover_text(&a.name);
+                ui.interact(tile.intersect(clip), a.id, Sense::hover()).on_hover_text(a.part.as_deref().map_or_else(|| a.name.clone(), crate::model_view::menu::pretty));
                 if hit.is_positive() {
                     let resp = ui.interact(hit, a.id.with("remove"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand).on_hover_text("Remove");
                     hover = resp.hovered();
                     if resp.clicked() {
                         a.removed = Some(now);
+                        self.parts.retain(|p| a.part.as_ref() != Some(&p.0));
                         ui.ctx().request_repaint();
                     }
                 }
@@ -265,25 +339,25 @@ impl Draft {
 }
 
 impl ChatState {
-    fn draft_key(&self, design: u32) -> Key {
+    pub(super) fn draft_key(&self, design: u32) -> Key {
         (design, self.designs.get(&design).and_then(|d| d.current))
     }
     pub(super) fn tray_height(&self, ui: &Ui, design: u32) -> f32 {
         let show = self.drafts.get(&self.draft_key(design)).is_some_and(|d| d.active().next().is_some());
-        widgets::anim(ui, gid("tray-height"), show, 0.24) * 98.
+        widgets::anim(ui, gid("tray-height"), show, 0.24) * (88. + TILE_IN)
     }
     pub(super) fn take_attachments(&mut self, key: Key) -> (Arc<[Sent]>, Vec<Upload>, Vec<serde_json::Value>) {
         let mut display = vec![];
         let mut files = vec![];
         let mut uploads = vec![];
         for tile in self.drafts.remove(&key).unwrap_or_default().tiles.into_iter().filter(|a| a.removed.is_none()) {
-            let Tile { upload, thumbnail, .. } = tile;
+            let Tile { upload, thumbnail, part, .. } = tile;
             let bytes = upload.dir.path().join("original").metadata().map(|m| m.len()).unwrap_or(0);
-            display.push(Sent { name: tile.name.clone(), thumbnail, face: None, bytes });
+            display.push(Sent { name: tile.name.clone(), thumbnail, face: None, part, bytes });
             files.push(serde_json::json!({
                 "name": tile.name, "path": upload.dir.path().join("original"),
                 "preview": upload.preview.then(||upload.dir.path().join("preview.png")),
-                "camera": upload.camera,
+                "note": upload.note,
             }));
             uploads.push(upload);
         }
@@ -298,7 +372,7 @@ impl Sent {
         self.face.is_some() || self.thumbnail.is_some()
     }
     fn size(&self, max: f32) -> egui::Vec2 {
-        if self.face.is_some() {
+        if self.face.is_some() || self.part.is_some() && self.thumbnail.is_some() {
             return vec2(112., 112.);
         }
         if let Some(pic) = &self.thumbnail {
@@ -328,6 +402,9 @@ impl Sent {
             p.circle_filled(badge, 10., border);
             put(p, badge, Align2::CENTER_CENTER, galley(ui, &n.to_string(), sans(11., 650), Color32::WHITE));
             put(p, pos2(r.center().x, r.bottom() - 12.), Align2::CENTER_CENTER, galley_elide(ui, &self.name, sans(11., 550), t.text, r.width() - 16.));
+        } else if let Some((part, pic)) = self.part.as_ref().zip(self.thumbnail.as_ref()) {
+            pic.paint(p, pic.fit(Rect::from_min_max(r.min + vec2(12., 11.), r.max - vec2(12., 29.))), 0);
+            put(p, pos2(r.center().x, r.bottom() - 15.), Align2::CENTER_CENTER, galley_elide(ui, &crate::model_view::menu::pretty(part), sans(11., 560), t.text, r.width() - 16.));
         } else if let Some(pic) = &self.thumbnail {
             pic.paint(p, r, 14);
         } else {

@@ -1,7 +1,7 @@
 //! What happens to parts let go where they are modelled, worked out on every build with the
 //! quasi-static engine in `rigid` (the `moves` and `lands` checks ask the same on demand):
 //!
-//! - A reference part touching nothing, with something under it (a die modelled at the top of
+//! - A bought or reference part touching nothing, with something under it (a die modelled at the top of
 //!   a dice tower, a coin over a slot), is dropped against everything else. The ground and
 //!   fixtures (nothing under them, or a made part sitting on them) and hardware held by
 //!   something not modelled (a screw into a wall) are not. Where it comes to
@@ -123,16 +123,37 @@ fn mounted_refs(ev: &Ev, file: &File, boxes: &[Option<(Vec3, Vec3)>]) -> Vec<boo
         }
         sites.extend(named.iter().filter_map(|(p, f)| extent_of(p, f)));
     }
-    for pm in ev.parts.iter().filter(|p| !p.reference) {
+    for pm in ev.parts.iter().filter(|p| !p.given) {
         sites.extend(pm.screws.iter().filter_map(|(f, ..)| extent_of(&pm.name, f)));
     }
+    // What is bought and screwed on through its own holes, however deep they are named
+    // (`castor.plate.holes`): into wood, no screw path says so.
+    fn root(e: &ploceus_lang::ast::Expr) -> Option<&str> {
+        match &e.kind {
+            ExprKind::Name(n) => Some(n),
+            ExprKind::Field { base, .. } | ExprKind::Index { base, .. } => root(base),
+            _ => None,
+        }
+    }
+    let through: Vec<&str> = file
+        .items
+        .iter()
+        .filter_map(|i| if let Item::Hardware { words, custom, clauses, .. } = i { Some((words, *custom, clauses)) } else { None })
+        .filter(|(words, custom, _)| words.iter().any(|w| w.contains("screw") || w.contains("bolt")) || crate::hardware::thing(words, *custom, &[]).screw.is_some())
+        .flat_map(|(_, _, c)| c.iter().filter(|c| c.kw.name == "at").filter_map(|c| c.value.as_ref()))
+        .flat_map(|v| if let ExprKind::List(l) = &v.kind { l.iter().filter_map(root).collect() } else { Vec::from_iter(root(v)) })
+        .filter(|n| ev.part_index.get(*n).and_then(|&i| ev.parts.get(i)).is_some_and(|p| p.bought))
+        .collect();
     // In the hole, not beside it: the site's middle is inside the reference (a phone leaning
     // on the plate a screw hole goes through is not held by the screw).
     let meets = |a: (Vec3, Vec3), b: (Vec3, Vec3)| (0..3).all(|k| (b.0[k] + b.1[k]) * 0.5 > a.0[k] - 0.5 && (b.0[k] + b.1[k]) * 0.5 < a.1[k] + 0.5);
     (0..n)
         .map(|j| {
-            let (Some(bj), true) = (boxes[j], ev.parts[j].reference) else { return false };
+            let (Some(bj), true) = (boxes[j], ev.parts[j].given) else { return false };
             if sites.iter().any(|s| meets(bj, *s)) {
+                return true;
+            }
+            if through.contains(&ev.parts[j].name.as_str()) {
                 return true;
             }
             // Lying level: a rod hanging straight down past everything (a screwdriver through
@@ -240,7 +261,7 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
     let floating: Vec<usize> = (0..n)
         .filter(|&j| {
             let Some(bj) = boxes[j] else { return false };
-            ev.parts[j].reference
+            ev.parts[j].given
                 && !mounted[j]
                 && (0..n).any(|k| k != j && boxes[k].is_some_and(|bk| bk.0.x < bj.1.x && bk.1.x > bj.0.x && bk.0.y < bj.1.y && bk.1.y > bj.0.y && bk.0.z < bj.0.z))
                 && !(0..n).any(|k| touching(j, k))
@@ -282,7 +303,7 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
                 let size = (hi - lo).x.max((hi - lo).y).max((hi - lo).z);
                 let inside = ev.parts.iter().enumerate().find(|(k, q)| {
                     *k != j
-                        && !q.reference
+                        && !q.given
                         && q.body.as_ref().is_some_and(|b| walled_in(b, start) && walled_in(b, o.center + v3(0.0, 0.0, size)))
                 });
                 if let Some((_, c)) = inside {
@@ -384,12 +405,12 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
     let propped: Vec<usize> = (0..n)
         .filter(|&j| {
             let pm = &ev.parts[j];
-            if !pm.reference || pm.fixed || mounted[j] || floating.contains(&j) || fastened(&pm.name) {
+            if !pm.given || pm.fixed || mounted[j] || floating.contains(&j) || fastened(&pm.name) {
                 return false;
             }
             let Some(bj) = boxes[j] else { return false };
             let vol = |b: (Vec3, Vec3)| (b.1.x - b.0.x) * (b.1.y - b.0.y) * (b.1.z - b.0.z);
-            let made: Vec<usize> = (0..n).filter(|&k| !ev.parts[k].reference && touching(j, k)).collect();
+            let made: Vec<usize> = (0..n).filter(|&k| !ev.parts[k].given && touching(j, k)).collect();
             let carries_made = made.iter().any(|&k| boxes[k].is_some_and(|bk| bk.0.z > 0.5 * (bj.0.z + bj.1.z)));
             if !below(j) || carries_made {
                 let anchored = made.iter().any(|&k| {
@@ -406,7 +427,7 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
                         || model.joints.iter().any(|jt| jt.part == pk.name && !jt.carries.iter().any(|c| c == jn))
                         || pk.screws.iter().any(|(f, ..)| !into_j(f))
                         || (bk.0.z <= scene.0.z + 0.5 && bj.0.z > scene.0.z + 0.5)
-                        || (0..n).any(|m| m != j && m != k && ev.parts[m].reference && boxes[m].is_some_and(|bm| vol(bm) > vol(bj)) && touching(k, m))
+                        || (0..n).any(|m| m != j && m != k && ev.parts[m].given && boxes[m].is_some_and(|bm| vol(bm) > vol(bj)) && touching(k, m))
                 });
                 if !anchored {
                     return false;
@@ -428,7 +449,12 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
         let resting: Vec<usize> = o.rests.iter().flat_map(|p| p.owners.iter().copied()).collect();
         let along = owners_of(&o, o.path.iter().copied().filter(|w| !resting.contains(w)));
         let via = if along.is_empty() { String::new() } else { format!(", after touching {}", list(&along, 4)) };
-        let via = if pm.reference { format!("{via} (held by something that is not modelled, like a pole or a wall? Write `part {name} reference fixed`)") } else { via };
+        let via = match (pm.given, pm.bought) {
+            // (Part of the design, so the design holds it.)
+            (_, true) => format!("{via} (say what holds it: screws or a joint, or a seat it rests in)"),
+            (true, _) => format!("{via} (held by something that is not modelled, like a pole or a wall? Write `part {name} reference fixed`)"),
+            _ => via,
+        };
         match o.end {
             End::Held | End::Wedged => moved_notes.push(format!("drops: `{name}`, let go where it is modelled, does not stay: it moves {} mm and comes to rest on {} with its centre at {}{via}", r1(gone), list(&owners_of(&o, resting.iter().copied()), 3), pt(o.center))),
             End::FellOut => moved_notes.push(format!("drops: `{name}`, let go where it is modelled, does not stay: it falls clear of everything near x {}, y {}{via}", r1(o.center.x), r1(o.center.y))),
@@ -454,7 +480,7 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
             let Some(bi) = boxes[i] else { return false };
             // `fixed`, or on a wall itself: held where it is, not let go.
             let fixed_own = model.loads.iter().any(|c| c.supports.iter().any(|s| s.part == pm.name));
-            if pm.reference || fastened(&pm.name) || hung[i] || fixed_own {
+            if pm.given || fastened(&pm.name) || hung[i] || fixed_own {
                 return false;
             }
             let others: Vec<usize> = (0..n).filter(|&k| !floating.contains(&k) && touching(i, k)).collect();
@@ -505,7 +531,7 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
         let carried: Vec<usize> = (0..n)
             .filter(|&j| {
                 let Some(bj) = boxes[j] else { return false };
-                ev.parts[j].reference
+                ev.parts[j].given
                     && !floating.contains(&j)
                     && bj.0.z > bi.0.z + 0.5
                     && touching(i, j)
@@ -663,7 +689,7 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
                 let mut holders = parts_of(o, o.rests.iter().flat_map(|p| p.owners.iter().copied()));
                 // Said where it says something: mounted on something not made here, carrying
                 // it, held by sloped hooks, or under loads written on it.
-                let on_ref = o.rests.iter().flat_map(|p| p.owners.iter()).any(|&w| ev.parts.iter().any(|q| q.reference && q.name == o.owners[w].part));
+                let on_ref = o.rests.iter().flat_map(|p| p.owners.iter()).any(|&w| ev.parts.iter().any(|q| q.given && q.name == o.owners[w].part));
                 let loaded = if cases.is_empty() { String::new() } else { format!(" and under the loads of case{} {}", if cases.len() == 1 { "" } else { "s" }, list(&cases.iter().map(|c| format!("`{}`", c.0)).collect::<Vec<_>>(), 2)) };
                 let by_hooks = match t.as_ref().filter(|_| hooked) {
                     Some(t) => {

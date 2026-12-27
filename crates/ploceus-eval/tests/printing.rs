@@ -347,7 +347,7 @@ fn the_print_analysis_is_quick_on_a_real_design() {
     let m = ploceus_eval::evaluate_in(&src, path.parent());
     assert!(!m.prints.is_empty());
     // Every side again from scratch, from the parts' meshes.
-    for p in m.parts.iter().filter(|p| !p.reference && p.body.is_some()) {
+    for p in m.parts.iter().filter(|p| !p.given && p.body.is_some()) {
         let mesh = ploceus_kernel::tessellate(p.body.as_ref().unwrap(), &ploceus_eval::printing::MESH);
         let prep = ploceus_eval::printing::analyse::Prepared::new(p.body.as_ref().unwrap(), mesh);
         for s in ploceus_eval::printing::pose::SIDES {
