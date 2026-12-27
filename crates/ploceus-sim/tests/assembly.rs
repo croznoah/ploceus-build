@@ -135,6 +135,10 @@ fn a_tight_fit_presses_and_a_loose_part_is_told() {
     let r = solve(&[a.clone(), b.clone()], &[touching(0.0)], &[], &opts()).unwrap();
     let e = E * 0.1 / 20.1;
     assert!((r.joints[0].press / 100.0 / e - 1.0).abs() < 0.03, "{} vs {e}", r.joints[0].press / 100.0);
+    // (All over, not one spot with the next one's share.)
+    for b in &r.bodies {
+        assert!((b.max_von_mises.value / e - 1.0).abs() < 0.05, "{} vs {e}", b.max_von_mises.value);
+    }
     // Held by nothing and pulled up.
     b.supports.clear();
     let top = at(&b, |q| q[2] == 20.0);

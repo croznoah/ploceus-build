@@ -2073,7 +2073,10 @@ pub fn tetrahedralize(vertices: &[P3], triangles: &[[u32; 3]], size: &SizeGrid, 
         (size.vals.iter().map(|h| 1.0 / (h * h * h)).sum::<f64>() / n).dpowf(-1.0 / 3.0)
     };
     let est = estimate_tets(svol, hmean);
-    if est > opts.max_tets {
+    // (Where the points are counted below, only what is hopeless is refused by this: it spreads the solid
+    // evenly over its box, and an L with fine elements at its root was taken for ten times what it was.)
+    let roughly = if opts.strict_cap { opts.max_tets.saturating_mul(20) } else { opts.max_tets };
+    if est > roughly {
         let suggested = hmean * (est as f64 / opts.max_tets as f64).dcbrt();
         return Err(MeshError::TooManyElements { estimated: est, cap: opts.max_tets, suggested_size: suggested });
     }
@@ -2098,7 +2101,7 @@ pub fn tetrahedralize(vertices: &[P3], triangles: &[[u32; 3]], size: &SizeGrid, 
     }
     // (That spreads the solid's volume evenly over its box: far too many for a thin shell, too
     // few for one with fine rounds. Counted from the points themselves below, where asked to.)
-    if est > if opts.strict_cap { opts.max_tets.saturating_mul(4) } else { opts.max_tets } {
+    if est > roughly {
         let suggested = hmean * (est as f64 / opts.max_tets as f64).dcbrt();
         return Err(MeshError::TooManyElements { estimated: est, cap: opts.max_tets, suggested_size: suggested });
     }

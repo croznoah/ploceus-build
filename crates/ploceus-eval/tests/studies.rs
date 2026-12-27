@@ -9,13 +9,18 @@ fn check<'a>(m: &'a Model, start: &str) -> &'a CheckReport {
 
 /// What it measured, as shown.
 fn value(c: &CheckReport) -> f64 {
-    let after = c.detail.split(" is ").nth(1).unwrap_or_else(|| panic!("no value in {}", c.detail));
+    let after = c.detail.split(" It is ").nth(1).or_else(|| c.detail.split(" is ").nth(1)).unwrap_or_else(|| panic!("no value in {}", c.detail));
     let num: String = after.chars().take_while(|ch| ch.is_ascii_digit() || matches!(ch, '.' | '-' | 'e')).collect();
     num.parse().unwrap_or_else(|_| panic!("no number in {}", c.detail))
 }
 
 fn near(got: f64, want: f64, rel: f64, what: &str) {
     assert!((got - want).abs() <= rel * want.abs(), "{what}: got {got}, wanted {want} (within {}%)", rel * 100.0);
+}
+
+/// Built and not simulated, for what the build alone says.
+fn shaped(src: &str) -> Model {
+    ploceus_eval::asked::with(ploceus_eval::asked::Run::known(), || evaluate(src))
 }
 
 fn built(src: &str) -> Model {
@@ -230,17 +235,28 @@ load 25 N on arm.a.side(+x) toward +z
 #[test]
 #[ignore = "nightly: ten minutes of contact"]
 fn an_arm_screwed_down_lifts_unless_it_is_glued() {
-    let m = built(&format!("{JOINED}check assembly_safety(arm) >= 1.5\ncheck assembly_stress(base) <= 30 MPa\ncheck joint_gap(arm, base) <= 0.2 mm\ncheck joint_gap(arm, base, glued: [arm, base]) <= 0.01 mm\ncheck assembly_safety(loner) >= 2\n"));
+    let m = built(&format!("{JOINED}check assembly_safety(arm) >= 1.5\ncheck assembly_stress(base) <= 30 MPa\ncheck joint_gap(arm, base) <= 0.2 mm\n"));
     let c = check(&m, "assembly_safety(arm)");
     assert!(c.pass == Some(true) && c.detail.contains("2 screws tightened"), "{}", c.detail);
     assert_eq!(check(&m, "assembly_stress(base)").pass, Some(true));
     let c = check(&m, "joint_gap(arm, base) ");
     assert!(c.pass == Some(false) && value(c) < 5.0, "{}", c.detail);
+}
+
+#[test]
+#[ignore = "nightly: minutes of contact"]
+fn the_same_arm_glued_does_not_lift() {
+    let m = built(&format!("{JOINED}check joint_gap(arm, base, glued: [arm, base]) <= 0.01 mm\n"));
     assert_eq!(check(&m, "joint_gap(arm, base, glued").pass, Some(true));
+}
+
+#[test]
+fn what_joins_nothing_and_what_is_not_checked_is_said() {
+    let m = built(&format!("{JOINED}check assembly_safety(loner) >= 2\n"));
     assert!(check(&m, "assembly_safety(loner)").detail.contains("touches no other part"));
     // The arm is solved with what holds it: no need to say it is not checked.
-    assert!(!m.diags.iter().any(|d| d.code == "W0740"));
-    let m = built(JOINED);
+    assert!(!shaped(&format!("{JOINED}check assembly_safety(arm) >= 1.5\n")).diags.iter().any(|d| d.code == "W0740"));
+    let m = shaped(JOINED);
     assert!(m.diags.iter().any(|d| d.code == "W0740" && d.fix.as_ref().is_some_and(|f| f.contains("assembly_safety(arm)"))));
 }
 
@@ -276,7 +292,7 @@ fn what_they_do_not_take_is_said() {
 #[test]
 #[ignore = "nightly: ten minutes of contact"]
 fn a_check_says_what_it_asked_for_its_picture() {
-    use ploceus_eval::studies::{Ask, Glued, WarmedBy, at_end_of, heat_stress, spare, try_holes, Warm};
+    use ploceus_eval::studies::{Ask, Glued, WarmedBy, heat_stress, Warm};
     let src = format!("{JOINED}check joint_gap(arm, base, glued: [arm, base], tight: 300 N) <= 1 mm\ncheck heat_safety(base, at: 23 degC) >= 2\n");
     let m = built(&src);
     let of = |s: &str| m.studied.iter().find(|x| x.check.starts_with(s)).unwrap_or_else(|| panic!("{s}: {:?}", m.studied));
@@ -285,7 +301,13 @@ fn a_check_says_what_it_asked_for_its_picture() {
     let Ask::Hot(WarmedBy::Even(t)) = &of("heat_safety").ask else { panic!("{:?}", m.studied) };
     assert!((t - 23.0).abs() < 1e-9);
     assert!(heat_stress(&m, "base", "main", &Warm::Even(*t)).is_ok());
-    // Without a check, on the design as written.
+}
+
+/// Without a check, on the design as written.
+#[test]
+#[ignore = "nightly: minutes of solving"]
+fn holes_tried_weigh_what_they_do_once_written_in() {
+    use ploceus_eval::studies::{at_end_of, spare, try_holes};
     let src = "printer { material: PETG }\npart b { web = box(60, 14, h: 60) }\nfixed b.web.side(-x)\nload 30 N on b.web.side(+x) toward -z\ncheck safety_factor(b) >= 2\n";
     let m = built(src);
     let mut s = spare(&m, "b", &["main".into()], &Default::default()).unwrap();

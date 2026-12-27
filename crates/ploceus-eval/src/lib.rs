@@ -84,6 +84,7 @@ pub mod loops;
 pub mod sim;
 pub mod physics;
 pub mod studies;
+pub mod estimates;
 pub mod welds;
 pub mod precision;
 mod kept;

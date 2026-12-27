@@ -1,0 +1,17 @@
+design bracket "a piece of 2 x 2 x 1/8 inch angle on two M5 screws, weights hung from its end"
+let t = 3.175
+part block material al6061 {
+  b = box(25, 25, h: 50.8) at {x: 7.5, y: 0, z: 0}
+  taps = cut hole(M5 tap) on b.side(+x) at {y: -6, z: 36}, {y: 6, z: 36} through
+}
+part bracket material al6061 {
+  leg = box(t, 25, h: 50.8) at {x: 20 + t / 2, y: 0, z: 0}
+  arm = add box(50.8, 25, h: t) at {x: 45.4, y: 0, z: 0}
+  inside = fillet edges(leg.side(+x), arm.top) 3
+  holes = cut hole(M5 clearance) on leg.side(+x) at {y: -6, z: 36}, {y: 6, z: 36} through
+}
+hardware M5x16 socket x2 at bracket.holes
+fixed block.b.side(-x)
+load 100 N at {x: 64, y: 0, z: t} toward -z
+check assembly_safety(bracket, tight: 3000 N) >= 1
+check joint_gap(bracket, block, tight: 3000 N) <= 0.2 mm

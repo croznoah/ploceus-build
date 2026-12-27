@@ -138,8 +138,8 @@ impl Asked<'_, '_> {
         *self.asking.borrow_mut() = Some((case.name.clone(), ask));
     }
 
-    /// What `f` finds once a finer mesh no longer changes it: where it keeps its limit by less than it
-    /// may still be off by, that it is not proven.
+    /// What `f` finds once a finer mesh no longer changes it: where it keeps its limit, or misses it, by
+    /// less than it may still be off by, that it is not proven.
     fn sure(&self, f: impl Fn(studies::Level) -> Res<Found>) -> Res<Found> {
         let first = f(0)?;
         let (mut x, off) = match first.off {
@@ -152,7 +152,7 @@ impl Asked<'_, '_> {
                 }, |x| vec![x.value])?
             }
         };
-        if let Some(l) = self.limit.filter(|l| if self.less { x.value <= *l } else { x.value >= *l })
+        if let Some(l) = self.limit
             && let Err(w) = crate::sim::proven(x.value, l, self.less, off)
         {
             x.detail = format!("{UNPROVEN}not proven: {w}. It is {}{}", g(x.value), x.detail);

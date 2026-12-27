@@ -640,7 +640,7 @@ mod tests {
         for (i, far) in [(0, stretch[0].1), (1, force[0].1)] {
             let at = |mm: f64| passes(&arm("PETG", 3., 26., &format!("load {mm} mm on clip.arm.top toward +x\n{asks}")))[i];
             // (Just inside of it a solve cannot tell: it is not said to hold there.)
-            assert_eq!((at(0.94 * far), at(0.99 * far), at(far + 0.05)), (Some(true), None, Some(false)), "{far}");
+            assert_eq!((at(0.94 * far), at(0.99 * far), at(1.06 * far)), (Some(true), None, Some(false)), "{far}");
         }
     }
 

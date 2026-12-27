@@ -825,7 +825,8 @@ fn worst_climate(cx: &Cx, e: &Expr, text: &str) -> Option<CheckReport> {
             Ok(Answer::Measure(v, ..) | Answer::Near(v, ..)) => v,
             _ => f64::NAN,
         };
-        let r = answer(cx, &own, text.to_string());
+        // (An estimate that keeps the limit in one case is no pass, but another may still miss it.)
+        let r = found(cx, &own, text.to_string());
         // (One that cannot be answered leaves the worst unknown.)
         if value.is_nan() || r.pass.is_none() {
             return Some(CheckReport { detail: format!("case {case}: {}", r.detail), ..r });
@@ -837,7 +838,7 @@ fn worst_climate(cx: &Cx, e: &Expr, text: &str) -> Option<CheckReport> {
             w.0.detail += &format!(" [case {case}, the worst of {}]", cases.len());
         }
     }
-    worst.map(|w| w.0)
+    worst.map(|w| crate::estimates::told(w.0))
 }
 
 /// The arguments of the call a check makes.
@@ -851,6 +852,10 @@ fn args_of(e: &mut Expr) -> Option<&mut Vec<Arg>> {
 
 /// One deferred check.
 fn answer(cx: &Cx, e: &Expr, text: String) -> CheckReport {
+    crate::estimates::told(found(cx, e, text))
+}
+
+fn found(cx: &Cx, e: &Expr, text: String) -> CheckReport {
     let Some((name, args, cmp)) = call_of(e) else {
         return CheckReport { text, pass: None, detail: "not a simulated check".into(), look: None };
     };
@@ -870,10 +875,14 @@ fn answer(cx: &Cx, e: &Expr, text: String) -> CheckReport {
         (Ok(Answer::Measure(v, dim, how)), Some((op, rhs))) => {
             let shown = format!("{name} is {}{how}", shown(v, dim));
             match cx.ev.eval(rhs, None, false).and_then(|r| crate::expr::binary(op, Value::Num(v, Some(dim)), r, e.span)) {
-                Ok(Value::Bool(true)) if off > 0.0 && matches!(cx.ev.eval(rhs, None, false), Ok(Value::Num(l, _)) if (v - l).abs() < off) => CheckReport {
+                Ok(Value::Bool(b)) if off > 0.0 && matches!(cx.ev.eval(rhs, None, false), Ok(Value::Num(l, _)) if (v - l).abs() < off) => CheckReport {
                     text,
                     pass: None,
-                    detail: format!("not proven: it keeps the limit by less than it may be off by ({}), so give it a little more room. {shown}", spread(off, dim)),
+                    detail: if off.is_finite() {
+                        format!("not proven: it {} the limit by less than it may be off by ({}), so give it a little more room. {shown}", if b { "keeps" } else { "misses" }, spread(off, dim))
+                    } else {
+                        format!("not proven: a finer grid still changes the figure, so it is not known yet; so far it {} the limit. {shown}", if b { "keeps" } else { "misses" })
+                    },
                     look: None,
                 },
                 Ok(Value::Bool(b)) => {

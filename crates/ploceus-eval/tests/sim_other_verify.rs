@@ -138,7 +138,7 @@ fn a_fan_over_a_round_hole_wider_than_a_vent_still_makes_an_enclosure() {
         let m = evaluate(&src);
         assert_eq!(m.errors(), 0, "{}", rendered(&m, &src));
         let c = check(&m, "air_rise(case)");
-        assert_eq!(c.pass, Some(true), "{extra}: {}", c.detail);
+        assert!(c.pass.is_none() && c.detail.contains("only an estimate, so no pass: it keeps the limit"), "{extra}: {}", c.detail);
         assert!(c.detail.contains("40 mm fan") && c.detail.contains(way), "{}", c.detail);
         let dt = num_after(&c.detail, "air_rise is");
         let q = num_after(&c.detail, "inside,");

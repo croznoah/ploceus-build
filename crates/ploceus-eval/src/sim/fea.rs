@@ -7,7 +7,7 @@
 //! never solved twice. The answer depends on the part and the loads, never on how busy the machine
 //! is, how long it takes, or what limit it is held against. One that cannot run says why.
 
-use super::{Answer, Probe, SimMat, g};
+use super::{Answer, Probe, SimMat, UNSETTLED, g, unsure};
 use crate::loads::{LoadCase, LoadKind};
 use ploceus_geom::math::Math;
 use ploceus_geom::{Vec3, v3};
@@ -636,9 +636,15 @@ pub(crate) fn sound(part: &str, case: &LoadCase, r: &ploceus_sim::fea::FeaResult
     Ok(())
 }
 
-/// A part's faces in triangles for the solvers, for elements of about `h0`.
-fn faceted(body: &Body, inside: MeshParams, volume: f64, h0: f64) -> ploceus_kernel::Mesh {
-    let within = |tol: f64| ploceus_kernel::tessellate_for_analysis(body, &inside, &MeshParams { chord_tol: tol, max_angle: 1.6 }, h0);
+/// How finely a round face is given that presses on another part's: thirty-five flats all round. (With
+/// nine or so, a pin rode on the corners of its hole, on other ones on every mesh, and what the hole took
+/// at its worst spot went up and down by a tenth to a half. By the angle: as good at any size.)
+const ROUND: f64 = 0.18;
+
+/// A part's faces in triangles for the solvers, for elements of about `h0`. `meets`: the faces that press
+/// on another part's round ones.
+fn faceted(body: &Body, inside: MeshParams, volume: f64, h0: f64, meets: &[bool]) -> ploceus_kernel::Mesh {
+    let within = |tol: f64| ploceus_kernel::tessellate_for_contact(body, &inside, &MeshParams { chord_tol: tol, max_angle: 1.6 }, h0, meets, &MeshParams { chord_tol: tol.min(inside.chord_tol), max_angle: ROUND.min(inside.max_angle) });
     let most = inside.chord_tol.max(0.35);
     let mut mesh = within(most);
     // (A thin tube given as ten flats is off the round by a sixth of its wall: elements finer than that
@@ -833,7 +839,8 @@ fn takes_of(mat: &SimMat) -> [f64; 5] {
 /// `plain`: small rounds are one flat facet a quarter turn and elements may be twice as wide as a
 /// wall is thick, for what is a matter of the whole part (how it rings) and not of the stress in it.
 /// A round would otherwise take ten times the elements of all the rest.
-pub(crate) fn setting(pm: &crate::PartModel, case: &LoadCase, mat: &SimMat, tets: usize, plain: bool) -> Result<Setting, String> {
+/// `meets`: its faces that press on another part's round ones.
+pub(crate) fn setting(pm: &crate::PartModel, case: &LoadCase, mat: &SimMat, tets: usize, plain: bool, meets: &[bool]) -> Result<Setting, String> {
     let body = pm.body.as_ref().ok_or_else(|| format!("`{}` did not build", pm.name))?;
     let volume = ploceus_kernel::mass::mass_props(body).volume.abs();
     let h0 = ploceus_sim::fea::auto_size(volume, tets);
@@ -842,7 +849,7 @@ pub(crate) fn setting(pm: &crate::PartModel, case: &LoadCase, mat: &SimMat, tets
     let sheet = if plain { one_layer(body, START_TETS) } else { None };
     let mesh = match sheet {
         Some(_) => ploceus_kernel::tessellate(body, &MeshParams { chord_tol: 0.4, max_angle: 0.8 }),
-        None => faceted(body, inside, volume, h0),
+        None => faceted(body, inside, volume, h0, meets),
     };
     let Given { mesh, vertices, triangles, supports, loads, mut h, load } = given(pm, body, case, mesh, h0, 0.0)?;
     // (What they find does not grow with the loads: twice the loads is another run.)
@@ -975,7 +982,7 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
     let mesh = match layer {
         // (Facets as long as a bend: its elements may be too, it does not curve that way.)
         Some(_) => ploceus_kernel::tessellate(body, &MeshParams { chord_tol: 0.3, max_angle: 0.55 }),
-        None => faceted(body, if fine_facets { MeshParams { chord_tol: 0.02, max_angle: 0.4 } } else { MeshParams { chord_tol: 0.2, max_angle: 0.8 } }, volume, h0),
+        None => faceted(body, if fine_facets { MeshParams { chord_tol: 0.02, max_angle: 0.4 } } else { MeshParams { chord_tol: 0.2, max_angle: 0.8 } }, volume, h0, &[]),
     };
     let Given { mesh, vertices, triangles, supports, loads, mut h, load } = given(pm, body, case, mesh, h0, 0.0).map_err(Failed::Msg)?;
     if supports.iter().all(|s| s.kind == ploceus_sim::fea::SupportKind::Pushes) && !stands(pm, case)? {
@@ -1336,6 +1343,13 @@ fn decode(t: &str) -> Option<FeaOut> {
 /// `by`: what it comes to where both are that much less. (A strength far above what buckles it may be
 /// off by a lot, and it still buckles when it does.)
 pub(crate) fn nearing_off(leans: &ploceus_sim::buckling::Leans, safety: f64, b: f64, a: f64, by: f64) -> f64 {
+    // (What buckles at a tenth of what its stress allows does so with three times the stress as well: how
+    // much that is need not be known.)
+    const THRICE: f64 = 2.0;
+    let a = if a.is_finite() || safety < 10.0 * b { a } else { THRICE };
+    if !a.is_finite() || !by.is_finite() {
+        return UNSETTLED;
+    }
     (leans.nearing(safety, b) / leans.nearing(safety / (1.0 + a), b / (1.0 + by)) - 1.0).max(0.0)
 }
 
@@ -1369,7 +1383,8 @@ pub(crate) fn answer(o: &FeaOut, mat: &SimMat) -> Answer {
         (safety, _, why) = weakest_way(mat, &ways);
     }
     // It holds no more than what buckles it.
-    let mut off = if o.converged { o.changed } else { (o.changed.0.map(|c| 3.0 * c), o.changed.1.map(|c| 3.0 * c)) };
+    // (How far it moves settles long before its stress does.)
+    let mut off = if o.converged { o.changed } else { (o.changed.0.map(unsure), o.changed.1.map(|c| if c <= 0.03 { 3.0 * c } else { unsure(c) })) };
     let leans = o.leans;
     let buckling_off = if o.buckling_least { Some(LEAST_OFF) } else { o.buckling_changed };
     if let Some(b) = o.buckling.filter(|b| b.is_finite()) {
@@ -1430,7 +1445,7 @@ mod tests {
         let m = crate::evaluate("part a material steel { r = tube(od: 8.8, id: 6.2, h: 416) }\n");
         let body = m.parts[0].body.as_ref().unwrap();
         let volume = ploceus_kernel::mass::mass_props(body).volume.abs();
-        let mesh = faceted(body, MeshParams { chord_tol: 0.2, max_angle: 0.8 }, volume, 3.0);
+        let mesh = faceted(body, MeshParams { chord_tol: 0.2, max_angle: 0.8 }, volume, 3.0, &[]);
         // (Bent onto the round it is all there; until then flats leave out a little.)
         let round = |t: &&[u32; 3]| t.iter().any(|&i| (mesh.positions[i as usize].z - mesh.positions[t[0] as usize].z).abs() > 1e-6);
         let outer = mesh.triangles.iter().filter(round).map(|t| { let c = t.iter().fold(ploceus_geom::Vec3::ZERO, |a, &i| a + mesh.positions[i as usize]) * (1.0 / 3.0); (c.x * c.x + c.y * c.y).sqrt() }).filter(|r| *r > 3.7).fold(f64::MAX, f64::min);

@@ -1,4 +1,5 @@
 """Offline Freehand harness integration tests. Run after cargo build --release."""
+import json
 import base64
 import os
 import struct
@@ -149,6 +150,25 @@ ploceus render design.weave a.png --view iso --max-dim 672x476 --then b.png --vi
             self.assertIn("safety_factor(arm) >= 2", said)
             self.assertIn("ploceus test design.weave", said)
             self.cli("test", "design.weave")
+            self.assertEqual(self.s.check(), [])
+
+    def test_a_check_that_is_not_proven_is_no_pass(self):
+        self.s.path.write_text("part arm material al6061 {\n  a = box(100, 20, h: 10)\n}\nfixed arm.a.side(-x)\nload 240 N on arm.a.side(+x) toward -z\n"
+                               "check safety_factor(arm) >= 3.6\n")
+        with mock.patch.dict(os.environ, {"PLOCEUS_SIM_CACHE": str(self.s.state / "kept")}):
+            self.assertIn("not proven", self.cli("test", "design.weave", success=False))
+            said = self.s.check()[0]["text"]
+            self.assertIn("safety_factor(arm) >= 3.6", said)
+            self.assertIn("no pass", said)
+            self.assertIs(json.loads(self.s.receipt.read_text())["clean"], False)
+
+    def test_an_estimate_that_keeps_its_limit_is_told_and_does_not_hold_it_up(self):
+        self.s.path.write_text("printer { nozzle: 0.4 mm, layer: 0.2 mm }\npart arm material PETG {\n  body = box(80, 20, h: 8)\n}\nfixed arm.body.side(-x)\n"
+                               "load 5 N on arm.body.side(+x) toward -z\ncheck fatigue(arm, cycles: 1000) >= 1\n")
+        with mock.patch.dict(os.environ, {"PLOCEUS_SIM_CACHE": str(self.s.state / "kept")}):
+            said = self.cli("test", "design.weave")
+            self.assertIn("only an estimate", said)
+            self.assertNotIn("pass  fatigue", said)
             self.assertEqual(self.s.check(), [])
 
     def test_shell_limits_are_documented_and_named_when_hit(self):

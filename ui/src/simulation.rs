@@ -1167,6 +1167,7 @@ fn report(path: &std::path::Path, b: &Build, sim: &Sim) -> std::io::Result<Strin
                 Some(true) => "Passed",
                 Some(false) => "Failed",
                 None if c.waits => "Not solved",
+                None if answers::estimate(c) => "Estimate",
                 None if answers::unproven(c) => "Not proven",
                 None => "Not measured",
             },

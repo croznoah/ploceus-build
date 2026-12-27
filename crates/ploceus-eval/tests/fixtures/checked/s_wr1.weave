@@ -1,7 +1,7 @@
-//! pass wear(lever, case: press, cycles: 50000) <= 0.05 mm
+//! estimate wear(lever, case: press, cycles: 50000) <= 0.05 mm
 //! FAIL wear(lever, case: press, cycles: 500000) <= 0.05 mm
-//! pass wear(lever, cycles: 50000) <= 0.05 mm
-//! pass wear(lever, case: press) <= 0.05 mm
+//! estimate wear(lever, cycles: 50000) <= 0.05 mm
+//! estimate wear(lever, case: press) <= 0.05 mm
 //! skip wear(lever, case: nope, cycles: 50000) <= 0.05 mm
 //! skip wear(plate, case: press, cycles: 50000) <= 0.05 mm
 design wr1 "x"

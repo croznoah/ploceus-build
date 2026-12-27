@@ -6,7 +6,8 @@
 use std::path::{Path, PathBuf};
 
 fn digest(src: &str, path: &Path) -> String {
-    let m = ploceus_eval::evaluate_in(src, path.parent());
+    // (Built, not simulated: every design is built a dozen times here.)
+    let m = ploceus_eval::asked::with(ploceus_eval::asked::Run::known(), || ploceus_eval::evaluate_in(src, path.parent()));
     let d = ploceus_eval::digest(&m, src, "design.weave");
     // The time the build took differs from run to run, and nothing else.
     d.lines().map(|l| l.strip_prefix("built in ").and_then(|l| l.split_once(" ms")).map_or(l, |x| x.1)).collect::<Vec<_>>().join("\n")
@@ -34,6 +35,18 @@ fn edits(src: &str) -> Vec<String> {
 /// The tests set `PLOCEUS_NO_CACHE`, so they take turns.
 static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+/// The first line the cached build has otherwise.
+fn differs(fresh: &str, cached: &str) -> Option<String> {
+    let (mut a, mut b) = (fresh.lines(), cached.lines());
+    loop {
+        match (a.next(), b.next()) {
+            (None, None) => return None,
+            (x, y) if x != y => return Some(format!("fresh {x:?}, cached {y:?}")),
+            _ => {}
+        }
+    }
+}
+
 fn same_as_fresh(files: &[PathBuf]) -> Vec<String> {
     let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
     let mut bad = Vec::new();
@@ -46,8 +59,8 @@ fn same_as_fresh(files: &[PathBuf]) -> Vec<String> {
             unsafe { std::env::remove_var("PLOCEUS_NO_CACHE") };
             let warm = digest(&s, f);
             let again = digest(&s, f);
-            if warm != fresh || again != fresh {
-                bad.push(f.display().to_string());
+            if let Some(d) = differs(&fresh, &warm).or_else(|| differs(&fresh, &again)) {
+                bad.push(format!("{}: {d}", f.display()));
                 break;
             }
         }
@@ -56,11 +69,26 @@ fn same_as_fresh(files: &[PathBuf]) -> Vec<String> {
         unsafe { std::env::set_var("PLOCEUS_NO_CACHE", "1") };
         let fresh = digest(&src, f);
         unsafe { std::env::remove_var("PLOCEUS_NO_CACHE") };
-        if first != fresh && !bad.contains(&f.display().to_string()) {
-            bad.push(f.display().to_string());
+        if let Some(d) = differs(&fresh, &first) {
+            bad.push(format!("{}: unchanged again: {d}", f.display()));
         }
     }
     bad
+}
+
+/// Only every nth design, from the kth: `PLOCEUS_SHARE=k/n` (k from 1), to go through them all on many
+/// machines at once. Without a `/` it is part of a design's name, to go through just those.
+fn share(files: &mut Vec<PathBuf>) {
+    let Ok(s) = std::env::var("PLOCEUS_SHARE") else { return };
+    if !s.contains('/') {
+        return files.retain(|f| f.to_string_lossy().contains(&s));
+    }
+    let (k, n) = s.split_once('/').and_then(|(k, n)| Some((k.parse::<usize>().ok()?, n.parse::<usize>().ok()?))).filter(|(k, n)| (1..=*n).contains(k)).expect("PLOCEUS_SHARE is k/n");
+    let mut i = 0;
+    files.retain(|_| {
+        i += 1;
+        (i - 1) % n == k - 1
+    });
 }
 
 fn corpus(dirs: &[&str]) -> Vec<PathBuf> {
@@ -93,7 +121,8 @@ fn main_thread() {
 #[test]
 #[ignore]
 fn whole_corpus() {
-    let files = corpus(&["examples", "agent-eval/runs"]);
+    let mut files = corpus(&["examples", "agent-eval/runs"]);
+    share(&mut files);
     let bad = same_as_fresh(&files);
     assert!(bad.is_empty(), "{} of {} differ: {bad:?}", bad.len(), files.len());
 }

@@ -114,6 +114,7 @@ The test tiers. Builds the tests, runs them, and prints only what failed.
 ```sh
 scripts/check quick              # iter: crates your branch changed + the crates above them
 scripts/check crate kernel       # iter: one crate (ploceus-kernel or kernel)
+scripts/check topic joints       # iter: one kind of question, slow tests too (joints, stress, buckling, heat, motion, printing)
 scripts/check full               # release, whole workspace: what a merge needs
 scripts/check nightly            # release: the slow ones `full` leaves out (#[ignore = "nightly: why"])
 scripts/check crate eval fits::         # a test filter (same as: -- fits::)

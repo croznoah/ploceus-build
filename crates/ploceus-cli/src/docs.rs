@@ -154,7 +154,8 @@ WHEN THEY ARE SOLVED
   One check on its own is solved as it is among all of them, and tells the loads and supports it was
   solved with: read them before you trust it. Each is solved finer and finer until the
   answer no longer moves, for as long as that takes. `not proven` is no pass: it keeps the limit by
-  less than the answer may be off by, so give it more room. A clean beam, plate or vessel also gets a
+  less than the answer may be off by, so give it more room. Airflow, fatigue, creep and wear are
+  estimates: they can fail, never pass, so tell what they say. A clean beam, plate or vessel also gets a
   hand formula to compare with, in the `structural:` note of every build.
 ";
 

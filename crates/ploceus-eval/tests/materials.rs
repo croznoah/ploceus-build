@@ -27,7 +27,8 @@ fn arm(head: &str, checks: &str) -> Model {
 #[test]
 fn a_design_gives_its_own_material() {
     let m = arm("material my_alloy from al6061 { yield: 310 MPa, density: 2.72 g/cm3 }\npart arm material my_alloy", "check safety_factor(arm) >= 2\ncheck material(my_alloy).yield >= 310 MPa\ncheck fatigue(arm, cycles: 1000000) >= 1\n");
-    assert!(m.checks.iter().all(|c| c.pass == Some(true)), "{:?}", m.checks);
+    assert!(m.checks[..2].iter().all(|c| c.pass == Some(true)), "{:?}", m.checks);
+    assert!(m.checks[2].pass.is_none() && detail(&m, 2).contains("only an estimate, so no pass: it keeps the limit"), "{}", detail(&m, 2));
     assert!(detail(&m, 0).contains("my_alloy yield 310 MPa"), "{}", detail(&m, 0));
     // From nothing: what it needs to be said, and no more.
     let m = arm("material stuff { density: 1.5 g/cm3, E: 10 GPa, yield: 80 MPa }\npart arm material stuff", "check safety_factor(arm) >= 1\ncheck fatigue(arm, cycles: 1000) >= 1\n");
@@ -163,7 +164,7 @@ fn an_include_says_what_a_files_parts_are_of() {
 fn glass_left_loaded_is_judged_by_how_long() {
     let shelf = |n: f64| build(&format!("part a material glass {{ b = box(100, 20, h: 5) }}\nfixed a.b.side(-x)\nload {n} N at a.b.side(+x) toward -z\ncheck creep(a, for: 10 years) <= 1 mm\ncheck safety_factor(a) >= 2.2\n"));
     let m = shelf(5.0);
-    assert_eq!((m.checks[0].pass, m.checks[1].pass), (Some(true), Some(true)), "{:?}", m.checks);
+    assert!(ploceus_eval::estimates::kept(&m.checks[0]) && m.checks[1].pass == Some(true), "{:?}", m.checks);
     assert!(detail(&m, 1).contains("break at 19 MPa: ask for 2.2 or more"), "{}", detail(&m, 1));
     let m = shelf(8.0);
     assert_eq!((m.checks[0].pass, m.checks[1].pass), (Some(false), Some(true)), "{:?}", m.checks);

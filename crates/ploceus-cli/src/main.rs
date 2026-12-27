@@ -562,7 +562,7 @@ fn command(mut args: Vec<String>, o: &mut String, ew: &mut String) -> ExitCode {
             let _ = write!(o, "{}", ploceus_eval::digest::tested(&model, &before, &words, &src, &name));
             let named = |c: &&ploceus_eval::CheckReport| words.is_empty() || words.iter().any(|w| ploceus_eval::asked::names(w, &c.text));
             let missed = words.iter().any(|w| !model.checks.iter().any(|c| ploceus_eval::asked::names(w, &c.text)));
-            if !missed && model.checks.iter().filter(|c| c.look.is_none()).filter(named).all(|c| c.pass == Some(true)) { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+            if !missed && model.checks.iter().filter(|c| c.look.is_none()).filter(named).all(|c| c.pass == Some(true) || ploceus_eval::estimates::kept(c)) { ExitCode::SUCCESS } else { ExitCode::FAILURE }
         }
         "check" => {
             let (diags, sources) = ploceus_eval::check_in(&src, Path::new(path.as_str()).parent());

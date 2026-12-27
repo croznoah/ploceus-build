@@ -4,6 +4,8 @@
     scripts/check quick              iter profile: the crates the branch changed (diff against
                                      the merge base, committed or not) and the crates above them
     scripts/check crate <name>       iter profile: one crate (`ploceus-kernel` or `kernel`)
+    scripts/check topic <name>       iter profile: every test of one kind of question, slow ones too
+                                     (joints, stress, buckling, heat, motion, printing)
     scripts/check full               release profile, the whole workspace: what a merge needs
     scripts/check nightly            release profile: only the tests too slow for `full`, those
                                      marked `#[ignore = "nightly: why"]`
@@ -38,8 +40,17 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 CHECK_DIR = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")) / "check"
 
-MODES = ("quick", "crate", "full", "nightly")
-PROFILE = {"quick": "iter", "crate": "iter", "full": "release", "nightly": "release"}
+MODES = ("quick", "crate", "topic", "full", "nightly")
+PROFILE = {"quick": "iter", "crate": "iter", "topic": "iter", "full": "release", "nightly": "release"}
+# What `topic` runs: the crates, and what a test's name (module and all) has in it, any of them.
+TOPICS = {
+    "joints": (("sim", "eval"), ("assembly", "contact::", "settles::", "fasteners::", "welds::", "joint", "screw", "bolt", "clamp", "glue", "proven::", "studies::", "structural", "wear::")),
+    "stress": (("sim", "eval"), ("fea", "point_load", "notches::", "round_bars::", "large_bending::", "verify_unseen::", "tetmesh", "solidmesh::", "multigrid::", "direct::", "loads::", "structural", "proven::", "sim::", "checked::")),
+    "buckling": (("sim", "eval"), ("buckl", "nearing::", "round_bars::", "softening::")),
+    "heat": (("sim", "eval"), ("heat", "thermal", "warm", "hot", "cool", "expansion::", "airflow", "cells::", "still::", "water::", "sim_other")),
+    "motion": (("sim", "eval"), ("motion", "dynamics", "kinematics", "mechanism", "drives::", "modal::", "shaking::", "reduced::", "rigid::", "swept::", "one_way::")),
+    "printing": (("sim", "eval", "cli"), ("print", "infill", "layer::", "lighten::", "installs::")),
+}
 # Code that reads the clock: a test whose body (or failure message) shows it is a wall-clock test.
 CLOCK = re.compile(r"Instant::now|\.elapsed\(|elapsed_ms|as_millis\(\)|as_secs_f64\(\)|Duration::from_(secs|millis)|budget")
 CLOCK_MSG = re.compile(r"\d(\.\d+)?\s*(ms|s|µs|us)\b|\btook\b|budget|slower|faster|elapsed")
@@ -60,7 +71,7 @@ def say(line=""):
 
 
 def usage(msg):
-    print(f"check: {msg} (usage: scripts/check quick|crate <name>|full [options] [-- test args]; scripts/check --help)", file=sys.stderr)
+    print(f"check: {msg} (usage: scripts/check quick|crate <name>|topic <name>|full [options] [-- test args]; scripts/check --help)", file=sys.stderr)
     sys.exit(2)
 
 
@@ -315,7 +326,7 @@ def main(argv):
     crate = None
     base = None
     filters = []
-    timeout = {"full": 1800, "nightly": 28800}.get(mode, 900)
+    timeout = {"full": 1800, "topic": 28800, "nightly": 28800}.get(mode, 900)
     build_timeout = 1800
     retry = True
     i = 0
@@ -333,7 +344,7 @@ def main(argv):
             i += 2
         elif a == "--no-retry":
             retry = False; i += 1
-        elif mode == "crate" and crate is None and not a.startswith("-"):
+        elif mode in ("crate", "topic") and crate is None and not a.startswith("-"):
             crate = a; i += 1
         elif not a.startswith("-"):
             # A test filter given without `--` (`scripts/check crate eval fits::`).
@@ -343,9 +354,13 @@ def main(argv):
     extra = filters + extra
     if mode == "crate" and not crate:
         usage("crate needs a crate name")
+    if mode == "topic":
+        if crate not in TOPICS:
+            usage(f"no topic {crate!r} (one of {', '.join(TOPICS)})")
+        extra = ["--include-ignored", "--test-threads=2", *TOPICS[crate][1], *extra]
 
     started = time.time()
-    tag = f"crate-{crate}" if mode == "crate" else mode
+    tag = f"{mode}-{crate}" if mode in ("crate", "topic") else mode
     log = Log(CHECK_DIR / f"{tag}.log")
     summary_file = CHECK_DIR / f"{tag}.summary"
     # Never leave the last run's verdict there while this one runs (or if it is killed).
@@ -370,6 +385,8 @@ def main(argv):
         if name not in crates:
             usage(f"no crate {crate!r} (one of {', '.join(sorted(crates))})")
         packages = [name]
+    elif mode == "topic":
+        packages = [f"ploceus-{c}" for c in TOPICS[crate][0]]
     else:
         packages = sorted(crates)
 

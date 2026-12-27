@@ -239,7 +239,7 @@ fn fatigue_and_creep_read_cycles_and_time() {
     let m = evaluate(&src);
     assert_eq!(m.errors(), 0, "{}", rendered(&m, &src));
     let f = check(&m, "fatigue");
-    assert!(f.pass.is_some() && f.detail.contains("100 thousand cycles"), "{}", f.detail);
+    assert!((f.pass.is_some() || f.detail.contains("only an estimate")) && f.detail.contains("100 thousand cycles"), "{}", f.detail);
     let c = check(&m, "creep");
     assert!(c.detail.contains("after 1 years") || c.detail.contains("after 1 year"), "{}", c.detail);
     // Creep grows the 5.3 mm it bends at first.

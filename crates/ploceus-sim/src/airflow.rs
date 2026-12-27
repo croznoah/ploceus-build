@@ -513,7 +513,7 @@ fn free_air(curve: &[(f64, f64)]) -> f64 {
     0.5 * (lo + hi)
 }
 
-fn gauss_solve(a: &mut [f64], b: &mut [f64], n: usize) -> Option<Vec<f64>> {
+pub(crate) fn gauss_solve(a: &mut [f64], b: &mut [f64], n: usize) -> Option<Vec<f64>> {
     for c in 0..n {
         let piv = (c..n).max_by(|&x, &y| a[x * n + c].abs().total_cmp(&a[y * n + c].abs()))?;
         if a[piv * n + c].abs() < 1e-300 {

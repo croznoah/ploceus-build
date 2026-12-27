@@ -159,7 +159,7 @@ fn a_vented_enclosure_balances_its_heat_between_openings_and_walls() {
     let m = evaluate(src);
     assert_eq!(m.errors(), 0, "{}", rendered(&m, src));
     let rise = check(&m, "air_rise(case)");
-    assert!(rise.pass.is_some(), "{}", rise.detail);
+    assert!(ploceus_eval::estimates::kept(rise), "{}", rise.detail);
     let d = &rise.detail;
     assert_eq!(d.matches("opening").count() >= 2, true, "both slots found as openings: {d}");
     let dt = num_after(d, "air_rise is");
@@ -193,7 +193,7 @@ fn a_fan_moves_far_more_air_than_the_stack_effect() {
     assert!(q1 > 20.0 * q0, "fan {q1} m³/h vs stack {q0} m³/h");
     // A 40 mm fan moves at most its free-air 10.2 m³/h.
     assert!(q1 > 1.0 && q1 <= 10.2, "{q1}");
-    assert_eq!(check(&fanned, "air_rise(case)").pass, Some(true), "{}", check(&fanned, "air_rise(case)").detail);
+    assert!(check(&fanned, "air_rise(case)").pass.is_none() && check(&fanned, "air_rise(case)").detail.contains("only an estimate, so no pass: it keeps the limit"), "{}", check(&fanned, "air_rise(case)").detail);
     assert!(check(&fanned, "airflow(case)").detail.contains("40 mm fan"), "{}", check(&fanned, "airflow(case)").detail);
 }
 
@@ -418,10 +418,24 @@ fn the_simulation_examples_answer_every_check_with_a_code() {
         assert_eq!(m.errors(), 0, "{name}: {}", rendered(&m, &src));
         assert!(m.diags.is_empty(), "{name}: {}", rendered(&m, &src));
         for c in &m.checks {
-            assert!(c.pass.is_some(), "{name}: `{}` was not answered: {}", c.text, c.detail);
+            assert!(c.pass.is_some() || ploceus_eval::estimates::kept(c), "{name}: `{}` was not answered: {}", c.text, c.detail);
             assert_eq!(c.pass == Some(false), failing.contains(&c.text.as_str()), "{name}: `{}`: {}", c.text, c.detail);
         }
         let d = digest(&m, &src, &format!("{name}.weave"));
         assert!(!d.contains("C0999") && !d.contains("N0999"), "{name}: every result has its own code:\n{d}");
     }
+}
+
+/// The air keeps the limit in the first case and misses it in the second: that is a miss.
+#[test]
+fn an_estimate_in_one_case_hides_no_miss_in_another() {
+    let of = |second: &str| {
+        let src = format!("part case material PETG {{\n  body = box(80, 60, h: 40)\n  void = shell 2.5\n  low = cut slot(20, 4) on body.side(-x) at {{z: 8}} through wall\n  high = cut slot(20, 4) on body.side(+x) at {{z: 32}} through wall\n}}\npart board reference {{\n  pcb = box(50, 40, h: 2) at {{x: 0, y: 0, z: 10}}\n}}\nambient 25 degC\nloadcase idle {{ heat 0.5 W in board }}\nloadcase busy {{ heat {second} W in board }}\ncheck air_rise(case) <= 30 K\n");
+        let m = evaluate(&src);
+        assert_eq!(m.errors(), 0, "{}", rendered(&m, &src));
+        check(&m, "air_rise(case)").clone()
+    };
+    let (kept, missed) = (of("0.8"), of("8"));
+    assert!(ploceus_eval::estimates::kept(&kept), "{}", kept.detail);
+    assert!(missed.pass == Some(false) && missed.detail.contains("busy"), "{}", missed.detail);
 }

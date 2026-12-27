@@ -104,3 +104,19 @@ fn what_does_not_read_is_told_before_anything_is_built_or_solved() {
     assert_eq!(code, 1, "{text}");
     assert!(text.contains("no check was run") && !text.contains("safety_factor(arm) is"), "{text}");
 }
+
+/// What is waiting, kept by a hair or only estimated is told as such: none of it reads as a pass, and only
+/// the estimate lets the command succeed.
+#[test]
+fn what_is_not_proven_is_no_pass() {
+    let d = Desk::new("unproven");
+    let with = |checks: &str| d.file(&format!("{}{checks}\n", &ARM[..ARM.find("check ").unwrap()]));
+    let (_, built) = d.run(&["build", &with("check stress(arm) <= 90 MPa")]);
+    assert!(told(&built, "stress(arm)").starts_with("wait") && !built.contains("every check of the design passes"), "{built}");
+    let (_, easy) = d.run(&["test", &with("check stress(arm) <= 90 MPa")]);
+    let v: f64 = told(&easy, "stress(arm)").split(" is ").nth(1).and_then(|t| t.split(' ').next()).and_then(|t| t.parse().ok()).unwrap_or_else(|| panic!("{easy}"));
+    let (code, near) = d.run(&["test", &with(&format!("check stress(arm) <= {} MPa", 1.01 * v))]);
+    assert!(code != 0 && !told(&near, "stress(arm)").starts_with("pass") && near.contains("not proven") && !near.contains("every check of the design passes"), "{near}");
+    let (code, est) = d.run(&["test", &with("check fatigue(arm, cycles: 1000) >= 1")]);
+    assert!(code == 0 && told(&est, "fatigue(arm").starts_with("est.") && est.contains("only an estimate"), "{est}");
+}

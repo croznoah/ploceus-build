@@ -30,17 +30,22 @@ pub fn digest(m: &Model, src: &str, file: &str) -> String {
     let failed = m.checks.iter().filter(|c| c.pass == Some(false)).count();
     let looks = m.checks.iter().filter(|c| c.look.is_some()).count();
     let waits = m.checks.iter().filter(|c| c.waits()).count();
-    let unrun = m.checks.iter().filter(|c| c.pass.is_none()).count() - looks - waits;
+    let guessed = m.checks.iter().filter(|c| crate::estimates::kept(c)).count();
+    let unrun = m.checks.iter().filter(|c| c.pass.is_none()).count() - looks - waits - guessed;
     let measured = m.checks.len() - looks;
     if measured > 0 || looks > 0 {
         o.pop();
         if failed > 0 {
             o += &format!("; {failed} of {measured} check{} FAILED", plural(measured));
             counts += &format!("; {failed} of {measured} check{} FAILED", plural(measured));
-        } else if measured > unrun + waits {
-            let n = measured - unrun - waits;
+        } else if measured > unrun + waits + guessed {
+            let n = measured - unrun - waits - guessed;
             o += &format!("; {n} check{} pass", plural(n));
             counts += &format!("; {n} check{} pass", plural(n));
+        }
+        if guessed > 0 {
+            o += &format!("; {guessed} only estimated");
+            counts += &format!("; {guessed} only estimated");
         }
         if unrun > 0 {
             o += &format!("; {unrun} without an answer");
@@ -196,6 +201,7 @@ pub fn digest(m: &Model, src: &str, file: &str) -> String {
                 Some(true) => "pass",
                 Some(false) => "FAIL",
                 None if c.waits() => "wait",
+                None if crate::estimates::kept(c) => "est.",
                 None => "skip",
             };
             let detail = if c.detail.is_empty() { String::new() } else { format!("  ({})", c.detail) };
@@ -253,6 +259,7 @@ pub fn tested(m: &Model, before: &Model, words: &[String], src: &str, file: &str
             Some(true) => "pass",
             Some(false) => "FAIL",
             None if c.waits() => "wait",
+            None if crate::estimates::kept(c) => "est.",
             None => "skip",
         };
         let detail = if c.detail.is_empty() { String::new() } else { format!("  ({})", c.detail) };
@@ -268,8 +275,12 @@ pub fn tested(m: &Model, before: &Model, words: &[String], src: &str, file: &str
     }
     let count = |p: Option<bool>| asked.iter().filter(|c| c.pass == p && !c.waits()).count();
     let waits = m.checks.iter().filter(|c| c.waits()).count();
-    let (fail, open) = (count(Some(false)), count(None));
+    let guessed = asked.iter().filter(|c| crate::estimates::kept(c)).count();
+    let (fail, open) = (count(Some(false)), count(None) - guessed);
     o += &format!("end: {} pass, {fail} FAIL, {open} without an answer", count(Some(true)));
+    if guessed > 0 {
+        o += &format!(", {guessed} only estimated");
+    }
     if waits > 0 {
         o += &format!("; {waits} other simulated check{} not run (`ploceus test {file}` runs all)", plural(waits));
     } else if fail + open == 0 && m.checks.iter().all(|c| c.pass == Some(true) || c.look.is_some()) {
@@ -402,7 +413,7 @@ pub fn json(m: &Model) -> String {
     let checks: Vec<String> = m
         .checks
         .iter()
-        .map(|c| format!("{{\"text\":{},\"pass\":{}{}}}", s(&c.text), c.pass.map_or("null".into(), |b| b.to_string()), if c.waits() { ",\"waits\":true" } else { "" }))
+        .map(|c| format!("{{\"text\":{},\"pass\":{}{}}}", s(&c.text), c.pass.map_or("null".into(), |b| b.to_string()), if c.waits() { ",\"waits\":true" } else if crate::estimates::kept(c) { ",\"estimate\":true" } else { "" }))
         .collect();
     let diags: Vec<String> = m
         .diags

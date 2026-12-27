@@ -5,6 +5,11 @@ fn said<'a>(m: &'a Model, code: &str) -> Vec<&'a str> {
     m.diags.iter().filter(|d| d.code == code).map(|d| d.message.as_str()).collect()
 }
 
+/// Built and not simulated, for what the build alone says.
+fn shaped(src: &str) -> Model {
+    ploceus_eval::asked::with(ploceus_eval::asked::Run::known(), || evaluate(src))
+}
+
 fn codes(m: &Model) -> Vec<&str> {
     m.diags.iter().map(|d| d.code).collect()
 }
@@ -37,26 +42,34 @@ fn wood_screws_hold_what_they_go_through() {
     assert!(note(&m, "N0201").iter().any(|n| n.contains("22.5 mm into `leg1`, `leg2`")), "{:?}", note(&m, "N0201"));
     assert!(said(&m, "W0541").is_empty() && said(&m, "W0730").is_empty(), "{:?}", m.diags);
     // (An 8 mm head goes half a millimetre down into a 9 mm countersink.)
+}
+
+#[test]
+#[ignore = "nightly: minutes of contact"]
+fn a_wood_screw_pulled_too_hard_is_what_gives() {
     // Pulled much harder it is the screw that gives, and it says what one holds. (A shorter one: with
     // 22 mm in the leg the board splits beside the head as soon.)
     let m = evaluate(&bench("3.5x25", 120.0, "load 1000 N on board.body.top toward +z"));
     let (pass, detail) = check(&m, 0);
     assert_eq!(pass, Some(false), "{detail}");
     assert!(detail.contains("the 3.5x25 wood screw `board.holes`: pulled with"), "{detail}");
-    // One that stops in the board holds nothing.
+}
+
+#[test]
+#[ignore = "nightly: minutes of contact"]
+fn a_wood_screw_that_stops_in_the_board_holds_nothing() {
     let m = evaluate(&bench("4x16", 120.0, "load 60 N on board.body.top toward +z"));
     assert_ne!(check(&m, 0).0, Some(true), "{}", check(&m, 0).1);
     assert!(said(&m, "W0730").iter().any(|w| w.contains("does not reach the part behind")), "{:?}", m.diags);
 }
 
 #[test]
-#[ignore = "nightly: ten minutes of contact"]
 fn a_wood_screw_too_short_or_too_long_is_said() {
-    let m = evaluate(&bench("4x20", 120.0, "load 60 N on board.body.top toward -z"));
+    let m = shaped(&bench("4x20", 120.0, "load 60 N on board.body.top toward -z"));
     assert!(said(&m, "W0730").iter().any(|w| w.contains("goes only 2.5 mm into `leg1`")), "{:?}", m.diags);
     let d = m.diags.iter().find(|d| d.code == "W0730").unwrap();
     assert!(d.fix.as_deref().unwrap_or("").contains("hardware 4x35 wood screw x2 at board.holes"), "{:?}", d.fix);
-    let m = evaluate(&bench("4x40", 10.0, "load 60 N on board.body.top toward -z"));
+    let m = shaped(&bench("4x40", 10.0, "load 60 N on board.body.top toward -z"));
     assert!(said(&m, "W0730").iter().any(|w| w.contains("12.5 mm out of the far side")), "{:?}", m.diags);
 }
 

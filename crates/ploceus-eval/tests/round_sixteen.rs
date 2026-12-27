@@ -36,20 +36,32 @@ fn a_sun_shield_warms_the_room_and_not_the_box_it_stands_round() {
 
 const CLAMPED: &str = "part base material MAT made: machined {\n  b = box(60, 30, h: 20)\n  taps = cut hole(M6 tap, depth: 15) on b.top at [{x: -20, y: 0}, {x: 20, y: 0}]\n}\npart lid material MAT made: machined {\n  b = box(60, 30, h: 8) at {x: 0, y: 0, z: 20}\n  holes = cut hole(M6 clearance) on b.top at [{x: -20, y: 0}, {x: 20, y: 0}] through\n}\nhardware M6x20 socket head screw x2 at lid.holes\nfixed base.b.bottom\nload 200 N on lid.b.top toward +z\n";
 
+fn tension(material: &str, more: &str) -> (f64, String) {
+    let d = detail(&format!("{}check assembly_safety(lid{more}) >= 1\n", CLAMPED.replace("MAT", material)), "assembly_safety");
+    let at = d.find("tightened to ").unwrap_or_else(|| panic!("{d}")) + 13;
+    (d[at..].split(' ').next().unwrap().replace(',', "").parse::<f64>().unwrap(), d)
+}
+
+#[test]
+fn a_screw_in_plastic_is_tightened_gently() {
+    let (plastic, said) = tension("PETG", "");
+    assert!(plastic < 1000.0, "{said}");
+}
+
+#[test]
+fn how_tight_a_screw_is_said_to_be_is_not_guessed() {
+    let (_, given) = tension("al6082", ", tight: 3000 N");
+    assert!(!given.contains("taken as tightened"), "{given}");
+}
+
 #[test]
 fn a_screw_in_metal_is_not_taken_for_one_in_plastic() {
-    let tension = |material: &str, more: &str| {
-        let d = detail(&format!("{}check assembly_safety(lid{more}) >= 1\n", CLAMPED.replace("MAT", material)), "assembly_safety");
-        let at = d.find("tightened to ").unwrap_or_else(|| panic!("{d}")) + 13;
-        (d[at..].split(' ').next().unwrap().replace(',', "").parse::<f64>().unwrap(), d)
-    };
-    let ((plastic, _), (metal, said), (_, given)) = (tension("PETG", ""), tension("al6082", ""), tension("al6082", ", tight: 3000 N"));
+    let (metal, said) = tension("al6082", "");
     // An M6 screw between aluminium parts holds with some 4 kN by hand.
-    assert!((3000.0..6000.0).contains(&metal) && plastic < 1000.0, "{plastic} {metal}");
+    assert!((3000.0..6000.0).contains(&metal), "{metal}");
     // What was not said is before the bracket, where the check's own line shows it.
     let line = said.split(" [").next().unwrap();
     assert!(line.contains("each screw taken as tightened to") && line.contains("tight:"), "{said}");
-    assert!(!given.contains("taken as tightened"), "{given}");
 }
 
 #[test]

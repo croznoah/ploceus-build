@@ -509,6 +509,11 @@ pub fn unproven(c: &Check) -> bool {
     c.pass.is_none() && c.detail.starts_with(UNPROVEN)
 }
 
+/// It is of a kind that is only estimated, whatever it says.
+pub fn estimate(c: &Check) -> bool {
+    unproven(c) && c.detail.starts_with("not proven: only an estimate")
+}
+
 /// The check of a part's safety factor in a load case that is `so`.
 pub fn of_safety<'a>(b: &'a Build, part: &str, case: &str, so: fn(&Check) -> bool) -> Option<&'a Check> {
     b.checks.iter().filter(|c| so(c) && c.text.starts_with("safety_factor(")).find(|c| {
@@ -533,6 +538,9 @@ pub fn why_not(b: &Build, c: &Check) -> String {
         return "Not solved yet".into();
     }
     if let Some(why) = c.detail.strip_prefix(UNPROVEN) {
+        if estimate(c) {
+            return "It keeps its limit, by an estimate only".into();
+        }
         if why.contains("give it a little more room") {
             return "Too close to its limit to be sure".into();
         }
@@ -762,7 +770,7 @@ pub fn cycles(said: &str) -> Option<(f64, &str)> {
 
 /// What a fatigue check asks, as the colours on its page show it.
 pub fn lasts(b: &Build, i: usize, read: &Read) -> Option<field::Lasting> {
-    let c = b.checks.get(i).filter(|c| measure(&c.text) == Some("fatigue") && c.pass.is_some())?;
+    let c = b.checks.get(i).filter(|c| measure(&c.text) == Some("fatigue") && (c.pass.is_some() || estimate(c)))?;
     // "… for 10 thousand cycles fully reversed (…) in case main …"
     let (cycles, how) = cycles(c.detail.split_once(" for ")?.1)?;
     let how = how.trim_start();
@@ -1155,7 +1163,11 @@ pub fn case(b: &Build, part: &str, case: &str, several: bool) -> Case {
     let name = case_name(case);
     let (need, most) = (asked(b, "safety_factor", part, case), asked(b, "deflection", part, case));
     // (A formula is no answer to a check that is to be solved, nor to one that a solve left open.)
-    let open = |c: &Check| c.waits || unproven(c);
+    // (One that is only estimated says nothing of its strength.)
+    fn unsure(c: &Check) -> bool {
+        unproven(c) && !estimate(c)
+    }
+    let open = |c: &Check| c.waits || unsure(c);
     let a = b.strength.iter().find(|s| s.part == part && s.case == case).and_then(|s| s.answer.as_ref()).filter(|a| a.fea || !about(b, part, case, open));
     // (A shape with no quick answer has the check's own.)
     let own = if a.is_none() { answered(b, part, case) } else { None };
@@ -1164,7 +1176,7 @@ pub fn case(b: &Build, part: &str, case: &str, several: bool) -> Case {
         None => own.map_or(Status::NotTested, |o| if o.0 { Status::Pass } else { Status::Fail }),
         _ if fails(b, part, case) => Status::Fail,
         Some(f) if f < need.unwrap_or(1.) || moved.zip(most).is_some_and(|(m, most)| m > most) => Status::Fail,
-        _ if about(b, part, case, unproven) => Status::NotTested,
+        _ if about(b, part, case, unsure) => Status::NotTested,
         Some(f) if need.is_none() && f < THIN_MARGIN => Status::Warning,
         // (By a formula alone it is an estimate: nothing is proven to hold.)
         Some(_) if !a.is_some_and(|a| a.fea) => Status::Measured,

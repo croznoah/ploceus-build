@@ -99,7 +99,7 @@ impl Leans {
 
 /// Whether a part that buckles at `b` times its loads, or as [`ROUGH`]ly less, bends as far under them,
 /// is as stressed and holds as much (`safety` by its stress alone), to 2%.
-fn will_do(b: f64, leans: &Leans, safety: f64) -> bool {
+pub(crate) fn will_do(b: f64, leans: &Leans, safety: f64) -> bool {
     let low = b / (1.0 + ROUGH);
     low > 1.0 && [leans.bent(low, 1.0) / leans.bent(b, 1.0), leans.stressed(low, 1.0) / leans.stressed(b, 1.0), leans.nearing(safety, b) / leans.nearing(safety, low)].iter().all(|x| *x <= 1.02)
 }

@@ -26,6 +26,8 @@ const REACH: f64 = 0.25;
 const REACH_AT_ROUND: f64 = 0.1;
 /// How far past the line the wall is looked through, of the wall.
 const PAST: f64 = 0.02;
+/// The same where the face curves away there, and the wall gets thicker with every step.
+const PAST_ROUND: f64 = 0.05;
 /// The places along such lines looked at, the hottest first.
 const PLACES: usize = 24;
 /// How fast the stress falls away from a sharp inside edge, as the distance to that power, by how far
@@ -88,8 +90,15 @@ struct Line {
     /// wall from getting narrower as it is pulled, which no real one does, and that would lessen what
     /// the wall is judged by: it counts without that too.
     over: Option<P3>,
+    /// How far the facets there may lie off the round face they stand for.
+    sag: f64,
+    /// Where the face goes on past the line, or curves away from it: over the line, along the face. What is
+    /// straight in from there may be the whole length of a bar held by its rounded end.
+    past: Option<P3>,
     /// How thick the thinner of them is, once asked.
     wall: OnceLock<f64>,
+    /// How far off it the wall is still about as thick, once asked.
+    even: OnceLock<f64>,
 }
 
 /// An edge a part has besides its own: where a joint with another ends. The way out of the joined
@@ -100,6 +109,20 @@ pub struct JointRim {
     pub b: P3,
     pub joined: P3,
     pub free: P3,
+    pub sag: f64,
+}
+
+/// Which way out of the part is at `p` on its triangle `t` (whose own is `n`), and how far off its round
+/// face that lies: a hole's facets are long and twist a little, and what goes along one came out of the
+/// wall into the hole after a tenth of the way.
+pub(crate) fn outward(problem: &FeaProblem, t: u32, n: P3, p: P3) -> (P3, f64) {
+    let Some(s) = problem.options.surface.as_ref() else { return (n, 0.0) };
+    let face = s.0.face_of(t);
+    let of = |p: P3| s.0.project(face, p).filter(|q| dist(*q, p) < 0.5);
+    let (Some(on), Some(q)) = (of(p), of(add(p, scale(n, 0.3)))) else { return (n, 0.0) };
+    let way = sub(add(p, scale(n, 0.3)), q);
+    // (Near the end of a face what is nearest is its edge, and no way out.)
+    if dot3(way, way) > 1e-4 && dot3(unit(way), n) > 0.95 { (unit(way), dist(on, p)) } else { (n, 0.0) }
 }
 
 /// One figure of a solve, and what it is of.
@@ -141,7 +164,7 @@ impl<'a> Judge<'a> {
         let mut lines: Vec<Line> = Vec::new();
         for (&(a, b), &(n1, n2)) in sharp.segs.iter().zip(&sharp.normals) {
             // Through the wall under each of the two faces, from beside the edge.
-            lines.push(Line { a, b, kind: Kind::Corner, walls: vec![(along(n2, n1), scale(n1, -1.0)), (along(n1, n2), scale(n2, -1.0))], faces: Some((n1, n2)), over: None, wall: OnceLock::new() });
+            lines.push(Line { a, b, kind: Kind::Corner, walls: vec![(along(n2, n1), scale(n1, -1.0)), (along(n1, n2), scale(n2, -1.0))], faces: Some((n1, n2)), over: None, sag: 0.0, past: None, wall: OnceLock::new(), even: OnceLock::new() });
         }
         let nrm = |t: &[u32; 3]| {
             let p = t.map(|i| problem.vertices[i as usize]);
@@ -168,12 +191,13 @@ impl<'a> Judge<'a> {
                     if problem.supports.iter().any(|q| q.kind == SupportKind::Fixed && q.triangles.contains(&o)) && sup.kind == SupportKind::Fixed {
                         continue;
                     }
-                    let (n, free) = (nrm(&tri), nrm(&problem.triangles[o as usize]));
+                    let mid = scale(add(a, b), 0.5);
+                    let ((n, s1), (free, s2)) = (outward(problem, t, nrm(&tri), mid), outward(problem, o, nrm(&problem.triangles[o as usize]), mid));
                     // (What gives sideways has a spike only where the face goes on past it.)
                     if sup.kind != SupportKind::Fixed && dot3(n, free) < 0.5 {
                         continue;
                     }
-                    lines.push(Line { a, b, kind: Kind::Rim(s), walls: vec![if dot3(n, free) > 0.7 { (scale(n, -1.0), scale(free, -1.0)) } else { (along(scale(n, -1.0), free), along(scale(free, -1.0), n)) }], faces: None, over: Some(if dot3(n, free) > 0.7 { unit(cross(sub(b, a), n)) } else { n }), wall: OnceLock::new() });
+                    lines.push(Line { a, b, kind: Kind::Rim(s), walls: vec![if dot3(n, free) > 0.7 { (scale(n, -1.0), scale(free, -1.0)) } else { (along(scale(n, -1.0), free), along(scale(free, -1.0), n)) }], faces: None, over: Some(if dot3(n, free) > 0.7 { unit(cross(sub(b, a), n)) } else { n }), sag: s1.max(s2), past: (dot3(n, free) > 0.7).then(|| unit(cross(sub(b, a), n))), wall: OnceLock::new(), even: OnceLock::new() });
                 }
             }
         }
@@ -184,10 +208,10 @@ impl<'a> Judge<'a> {
                 let out = unit(cross(sub(j.b, j.a), j.joined));
                 walls = vec![(out, scale(j.free, -1.0))];
             }
-            lines.push(Line { a: j.a, b: j.b, kind: Kind::Joint, walls, faces: None, over: None, wall: OnceLock::new() });
+            lines.push(Line { a: j.a, b: j.b, kind: Kind::Joint, walls, faces: None, over: None, sag: j.sag, past: (dot3(j.joined, j.free) > 0.5).then(|| unit(cross(sub(j.b, j.a), j.joined))), wall: OnceLock::new(), even: OnceLock::new() });
         }
         let mut judge = Judge { problem, lines, hollow: sharp.hollow, grid: HashMap::default(), rounds: HashMap::default(), cell: 1.0 };
-        let reach = crate::pool::runs(judge.lines.len(), 16, |i| REACH * judge.wall(i));
+        let reach = crate::pool::runs(judge.lines.len(), 16, |i| judge.reach(i, REACH));
         // (Cells about as large as the middling reach: a grid no line fills many cells of.)
         let mut some: Vec<f64> = reach.iter().copied().filter(|r| *r > 0.0).collect();
         some.sort_by(f64::total_cmp);
@@ -213,9 +237,37 @@ impl<'a> Judge<'a> {
             let mid = scale(add(l.a, l.b), 0.5);
             // (And straight in from a sharp edge: along the faces of a narrow notch it is far to the other side.)
             let straight = l.faces.map(|(a, b)| scale(unit(add(a, b)), -1.0)).map(|d| (d, d));
-            let thin = l.walls.iter().copied().chain(straight).filter_map(|(off, into)| fea::through(self.problem, add(mid, scale(off, 1e-3)), into, 0.01)).map(|(a, b)| b - a).fold(f64::INFINITY, f64::min);
-            if thin.is_finite() { thin } else { 0.0 }
+            let thin = l.walls.iter().copied().chain(straight).filter_map(|(off, into)| fea::through(self.problem, add(mid, scale(off, 1e-3 + 2.0 * l.sag)), into, 0.01)).map(|(a, b)| b - a).fold(f64::INFINITY, f64::min);
+            if !thin.is_finite() {
+                return 0.0;
+            }
+            // (From as deep as the spike would reach: right under a face that curves away it is no way at all.)
+            let Some(w) = l.past else { return thin };
+            let under = add(mid, scale(l.walls[0].1, REACH * thin));
+            let to = |w: P3| fea::through(self.problem, under, w, 0.01).map(|t| t.1);
+            to(w).zip(to(scale(w, -1.0))).map_or(thin, |(a, b)| thin.min(a + b))
         })
+    }
+
+    /// How far from a line its spike reaches, where that is `share` of the wall. No further than the wall
+    /// there goes on as thick: at the foot of a bracket whose back is held, a quarter of the back's height
+    /// took in the root of the arm beside it, which is where it breaks.
+    fn reach(&self, i: usize, share: f64) -> f64 {
+        let l = &self.lines[i];
+        let most = share * self.wall(i);
+        most.min(*l.even.get_or_init(|| {
+            let mid = scale(add(l.a, l.b), 0.5);
+            let far = REACH * self.wall(i);
+            let ends = |s: f64| l.walls.iter().any(|&(off, into)| fea::through(self.problem, add(add(mid, scale(off, s)), scale(into, 2.0 * l.sag)), into, 0.01).is_some_and(|(a, b)| REACH * (b - a) < s));
+            const STEPS: usize = 12;
+            let Some(k) = (1..=STEPS).find(|&k| ends(far * k as f64 / STEPS as f64)) else { return f64::INFINITY };
+            let (mut lo, mut hi) = (far * (k - 1) as f64 / STEPS as f64, far * k as f64 / STEPS as f64);
+            for _ in 0..8 {
+                let s = 0.5 * (lo + hi);
+                if ends(s) { hi = s } else { lo = s }
+            }
+            hi
+        }))
     }
 
     fn at<'b>(&self, grid: &'b HashMap<(i64, i64, i64), Vec<u32>>, p: P3) -> &'b [u32] {
@@ -242,7 +294,7 @@ impl<'a> Judge<'a> {
         lines
             .iter()
             .filter_map(|&i| {
-                let r = share * self.wall(i as usize);
+                let r = self.reach(i as usize, share);
                 let d = seg_dist(p, self.lines[i as usize].a, self.lines[i as usize].b);
                 (r > 0.0 && d < r).then_some((i as usize, d / r))
             })
@@ -257,7 +309,7 @@ impl<'a> Judge<'a> {
             let d = |i: u32| seg_dist(p, self.lines[i as usize].a, self.lines[i as usize].b);
             d(a).total_cmp(&d(b))
         })? as usize;
-        let reach = self.share(p) * self.wall(i);
+        let reach = self.reach(i, self.share(p));
         let o = &self.problem.options;
         let depth = o.carries.map_or(0.0, |d| o.carries_across.into_iter().chain(o.lasts).fold(d, f64::min).min(self.wall(i)));
         (reach > 0.0 && seg_dist(p, self.lines[i].a, self.lines[i].b) < 1.5 * reach).then_some((reach / 3.0).max(depth / 6.0))
@@ -268,7 +320,7 @@ impl<'a> Judge<'a> {
     fn along_another(&self, own: usize, p: P3, d: P3) -> bool {
         self.at(&self.grid, p).iter().any(|&i| {
             let l = &self.lines[i as usize];
-            i as usize != own && dot3(unit(sub(l.b, l.a)), d).abs() > 0.7 && seg_dist(p, l.a, l.b) < REACH * self.wall(i as usize)
+            i as usize != own && dot3(unit(sub(l.b, l.a)), d).abs() > 0.7 && seg_dist(p, l.a, l.b) < self.reach(i as usize, REACH)
         })
     }
 
@@ -303,7 +355,14 @@ impl<'a> Judge<'a> {
             .iter()
             .flat_map(|&(l, p)| {
                 let wall = self.wall(l);
-                self.lines[l].walls.iter().filter(move |w| !self.along_another(l, p, w.1)).map(move |w| (l, p, (add(p, scale(w.0, PAST * wall)), w.1)))
+                // (Over the section too where the face curves away: a bar held by its rounded end breaks
+                // across there, and straight in is along it.)
+                let over = self.lines[l].past.filter(|w| !self.along_another(l, p, *w)).and_then(|w| {
+                    let under = add(p, scale(self.lines[l].walls[0].1, PAST_ROUND * wall));
+                    let back = fea::through(self.problem, under, scale(w, -1.0), 0.01)?.1;
+                    Some((l, p, (add(under, scale(w, -back)), w)))
+                });
+                self.lines[l].walls.iter().filter(move |w| !self.along_another(l, p, w.1)).map(move |w| (l, p, (add(p, scale(w.0, PAST * wall)), w.1))).chain(over)
             })
             .collect();
         let only: Vec<(P3, P3)> = through.iter().map(|t| t.2).collect();
@@ -335,7 +394,7 @@ impl<'a> Judge<'a> {
                 let off: Vec<f64> = ways.iter().map(|w| 0.1 * self.wall(sharp[w.0].0)).collect();
                 // (No less deep than its spike reaches: what is nearer hangs on the mesh, and how fast it
                 // falls away says what it comes to.)
-                let reach = |k: usize| REACH * self.wall(sharp[k].0);
+                let reach = |k: usize| self.reach(sharp[k].0, REACH);
                 let to: Vec<f64> = ways.iter().map(|w| d.max(reach(w.0))).collect();
                 let got = fea::read(mesh, stress, self.problem, &only, &off, &to);
                 (0..sharp.len())

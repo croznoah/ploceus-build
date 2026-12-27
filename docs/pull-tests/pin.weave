@@ -1,0 +1,17 @@
+design pin "a 4 mm pin across a fork, weights hung from its middle"
+part fork material al6061 {
+  back = box(60, 25, h: 10) at {x: 0, y: 0, z: 30}
+  near = add box(8, 25, h: 35) at {x: -26, y: 0, z: 0}
+  far = add box(8, 25, h: 35) at {x: 26, y: 0, z: 0}
+  eye = cut cylinder(d: 4.1, h: 80) at {x: -40, y: 0, z: 10} along +x
+}
+part rod material "steel S235" {
+  p = cylinder(d: 4, h: 64) at {x: -32, y: 0, z: 10} along +x
+}
+part link material al6061 {
+  b = box(6, 20, h: 60) at {x: 0, y: 0, z: -40}
+  eye = cut cylinder(d: 4.1, h: 20) at {x: -10, y: 0, z: 10} along +x
+}
+fixed fork.back.top
+load 100 N on link.b.bottom toward -z
+check assembly_safety(rod) >= 1

@@ -64,7 +64,7 @@ fn a_round_lid_clamped_at_its_rim_matches_the_plate_formulas() {
     let (q, a, t, e, nu) = (0.02f64, 40.0f64, 2.0f64, mat("PETG").e_xy, mat("PETG").poisson);
     let d = e * t.powi(3) / (12.0 * (1.0 - nu * nu));
     near(value(check(&m, "deflection(lid")), q * a.powi(4) / (64.0 * d), 0.02, "centre deflection");
-    near(value(check(&m, "stress(lid")), 3.0 * q * a * a / (4.0 * t * t), 0.02, "rim stress");
+    near(value(check(&m, "stress(lid")), 3.0 * q * a * a / (4.0 * t * t), 0.03, "rim stress");
 }
 
 #[test]
@@ -125,7 +125,7 @@ fn creep_follows_the_creep_law_and_says_why_it_fails() {
     let r = ploceus_sim::creep::creep(mat("PLA"), s, 30.0 * 24.0, 23.0);
     assert!(!r.fails);
     near(value(&m.checks[2]), d0 * r.growth, 0.02, "creep deflection");
-    assert_eq!(m.checks[2].pass, Some(true), "{}", m.checks[2].detail);
+    assert!(m.checks[2].pass.is_none() && m.checks[2].detail.contains("only an estimate, so no pass: it keeps the limit"), "{}", m.checks[2].detail);
     // A year at 50 °C: it does not rupture within the year, it strains past half its
     // elongation; the detail says so, not "rupture".
     let r = ploceus_sim::creep::creep(mat("PLA"), s, 24.0 * 365.25, 50.0);

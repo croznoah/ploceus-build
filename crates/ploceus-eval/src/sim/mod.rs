@@ -396,10 +396,17 @@ impl<'a> Sim<'a> {
     }
 
     /// FEA's answer, with its stress raised to what statics says the most loaded section carries
-    /// where FEA has less: a peg's root is a spike FEA cannot give a figure for, on a mesh often
-    /// too coarse to bend right.
+    /// where FEA has less and has not settled: a mesh too coarse to bend right. (Settled, it knows better
+    /// than a slice through two arms taken for one beam, which is over by a seventh.)
     fn at_least_root(&mut self, ev: &Ev, i: usize, case: &LoadCase, mut a: Answer) -> Answer {
         let Some(b) = self.root(ev, i, case).filter(|b| b.stress > a.stress) else { return a };
+        if a.off.0.is_some_and(f64::is_finite) {
+            // (It never should be far under: that is how a root left out as a spike was found.)
+            if b.stress > 1.05 * a.stress && std::env::var_os("PLOCEUS_SIM_DEBUG").is_some() {
+                eprintln!("  UNDER BY HAND: `{}` {}: {} MPa, and {}", ev.parts[i].name, case.name, g(a.stress), b.text());
+            }
+            return a;
+        }
         a.stress = b.stress;
         a.stress_at = b.at;
         a.stress_dir = b.dir;
@@ -1006,6 +1013,10 @@ fn list(names: &[String]) -> String {
 }
 
 fn check(ev: &mut Ev, sim: &mut Sim, cases: &[LoadCase], e: &Expr) -> CheckReport {
+    crate::estimates::told(found(ev, sim, cases, e))
+}
+
+fn found(ev: &mut Ev, sim: &mut Sim, cases: &[LoadCase], e: &Expr) -> CheckReport {
     let text = crate::expr::check_text(e);
     let skip = |detail: String| CheckReport { text: text.clone(), pass: None, detail, look: None };
     let ExprKind::Binary { op, lhs, rhs } = &e.kind else { return skip("compare it with a limit: `check stress(arm) <= 20 MPa`".into()) };
@@ -1186,19 +1197,32 @@ fn decide(ev: &Ev, sim: &mut Sim, i: usize, case: &LoadCase, metric: &dyn Fn(&An
     }
 }
 
-/// Whether a figure that keeps its limit does so by more than it may be off by, or why not.
+/// Whether a figure keeps its limit, or misses it, by more than it may be off by, or why not. `off`: by how
+/// much of itself; [`UNSETTLED`] where a finer mesh still moved it.
 pub(crate) fn proven(v: f64, limit: f64, less: bool, off: Option<f64>) -> Result<(), String> {
-    let room = if less { limit / v - 1.0 } else { v / limit - 1.0 };
-    if !v.is_finite() || !(limit > 0.0) || v <= 0.0 || room.is_nan() {
+    if !v.is_finite() || !(limit > 0.0) || v <= 0.0 {
         return Ok(());
     }
-    // (Two meshes that agree by luck to the last digit prove no more than what a mesh is good for.)
-    let off = off.map(|o| if o > 0.0 { o.max(0.03) } else { o });
+    let keeps = if less { v <= limit } else { v >= limit };
+    let room = if v > limit { v / limit - 1.0 } else { limit / v - 1.0 };
+    let (by, so) = if keeps { ("within", "give it a little more room") } else { ("past it by only", "make it a little stronger, or give it more room") };
     match off {
-        Some(o) if room >= o => Ok(()),
-        Some(o) => Err(format!("it is within {}% of the limit, and the last finer mesh shows it may be off by {}%: give it a little more room", g(100.0 * room), g(100.0 * o))),
         None => Err("its mesh could not be made any finer to see whether the figure holds".into()),
+        Some(o) if !o.is_finite() => Err(format!("a finer mesh still changes the figure, so it is not known yet; so far it {} the limit", if keeps { "keeps" } else { "misses" })),
+        // (Two meshes that agree by luck to the last digit prove no more than what a mesh is good for.)
+        Some(o) if room >= if o > 0.0 { o.max(0.03) } else { o } => Ok(()),
+        Some(o) => Err(format!("it is {by} {}% {}, and the last finer mesh shows it may be off by {}%: {so}", g(100.0 * room), if keeps { "of the limit" } else { "of itself" }, g(100.0 * o.max(0.03)))),
     }
+}
+
+/// How far off a figure may be that a finer mesh still moved: there is no telling.
+pub(crate) const UNSETTLED: f64 = f64::INFINITY;
+
+/// How far off a figure may be that the last finer mesh still changed by `c`: ten times that and half of
+/// itself, so that only what is far from its limit is known. (Beside a sharp corner each finer mesh adds a
+/// seventh, without end; and ten more would come to four times.) Past a quarter it may be anything.
+pub(crate) fn unsure(c: f64) -> f64 {
+    if c <= 0.25 { (10.0 * c).max(0.5) } else { UNSETTLED }
 }
 
 /// `deflection`, `stress`, `safety_factor`, `buckling`, `fatigue`, `creep`.
@@ -1474,7 +1498,7 @@ fn structural(ev: &Ev, sim: &mut Sim, cases: &[LoadCase], n: &str, args: &[Arg],
             "stress" => with(a.off.0, more(&stressed)),
             _ => a.off.0,
         };
-        if let Some(l) = limit.filter(|l| if less { v <= *l } else { v >= *l })
+        if let Some(l) = limit
             && let Err(w) = proven(v, l, less, off)
         {
             open.get_or_insert((c.name.clone(), format!("not proven: {w}. It is {}{extra} in case {} [{}]", g(v), c.name, a.tier)));

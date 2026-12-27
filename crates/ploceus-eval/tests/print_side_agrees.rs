@@ -27,7 +27,9 @@ fn strength_and_printing_put_the_same_side_down() {
         let f = std::thread::scope(|s| s.spawn(|| field(&m, "b", "main")).join().unwrap()).unwrap();
         assert!(f.notes.iter().any(|n| n.contains(&format!("its {side} side"))), "{print}: {side}: {:?}", f.notes);
         // Along y, the arm is across the layers only lying on a y side.
-        assert_eq!(strength.contains("(across the layers)"), side.ends_with('y'), "{print}: {strength}");
+        // (What it holds there, in MPa: 44 along the layers, 30 from one to the next.)
+        let holds: f64 = strength.split("yield ").nth(1).and_then(|t| t.split(' ').next()).and_then(|t| t.parse().ok()).unwrap_or_else(|| panic!("{print}: {strength}"));
+        assert_eq!(holds < 35.0, side.ends_with('y'), "{print}: {strength}");
     }
 }
 

@@ -2777,7 +2777,7 @@ pub(crate) fn finer(problem: &FeaProblem, judge: &Judge, curved: &CurvedFacets, 
 }
 
 #[allow(clippy::too_many_arguments)]
-fn finer_by(problem: &FeaProblem, judge: &Judge, curved: &CurvedFacets, size: &SizeGrid, mesh: &QuadMesh, read: &Read, moved: Option<&[f64]>, floor: &mut f64, step: f64, share: f64) -> Option<SizeGrid> {
+pub(crate) fn finer_by(problem: &FeaProblem, judge: &Judge, curved: &CurvedFacets, size: &SizeGrid, mesh: &QuadMesh, read: &Read, moved: Option<&[f64]>, floor: &mut f64, step: f64, share: f64) -> Option<SizeGrid> {
     let opts = &problem.options;
     let least = |p: P3, r: f64, floor: f64| {
         let l = opts.layer.as_ref().map_or(0.0, |l| l.least());

@@ -188,6 +188,11 @@ fn fine_fea_answers_on_a_bar_with_every_edge_rounded() {
     let d = check(&m, "deflection(bar");
     let v: f64 = d.detail.split(" is ").nth(1).unwrap().chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect::<String>().parse().unwrap();
     assert!((1.5..2.6).contains(&v), "{}", d.detail);
+    // It breaks at the hold, where the roundings leave 5.5 mm of the 6: 1.75 by hand. (Read along the bar and
+    // not across it, a quarter of its length beside the hold was left out, and it came to 2.7.)
+    let s = check(&m, "safety_factor(bar");
+    let v: f64 = s.detail.split(" is ").nth(1).unwrap().chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect::<String>().parse().unwrap();
+    assert!((1.4..1.9).contains(&v), "{}", s.detail);
 }
 
 /// An L bracket an agent would write: a 3 mm inside round, two holes, everything else rounded

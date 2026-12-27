@@ -21,7 +21,7 @@ fn a_pin_wears_by_archards_law() {
     let m = evaluate(&src);
     assert_eq!(m.errors(), 0, "{:#?}", m.diags);
     let c = check(&m, "wear(arm");
-    assert_eq!(c.pass, Some(true), "{}", c.detail);
+    assert!(c.pass.is_none() && c.detail.contains("only an estimate, so no pass: it keeps the limit"), "{}", c.detail);
     // The hinge carries the 10 N push across its axis (the weight lies along it). Pressure on the
     // pin's projected area 10 / (4 x 8); sliding at its surface 2 mm x pi/2 there and back.
     let k = ploceus_sim::wear::wear_rate("PLA").unwrap();
@@ -56,7 +56,7 @@ fn a_lever_on_a_peg_of_the_base_wears_on_the_peg() {
     let src = "part plate material PETG {\n  p = box(40, 40, h: 4) at {z: -4}\n  pin = add cylinder(d: 5, h: 10) on p.top at {x: 0, y: 0}\n}\npart lever material PETG {\n  hub = cylinder(d: 12, h: 6) at {z: 1}\n  bar = add box(50, 8, h: 6) at {x: 25, y: 0, z: 1}\n  bore = cut hole(d: 5.4) on hub.top through\n}\nassembly {\n  lever hinge +z at {x: 0, y: 0} range [0, 45]\n}\nloadcase press {\n  load 15 N at {x: 48, y: 4, z: 4} toward -y\n}\ncheck wear(lever, case: press, cycles: 50000) <= 0.05 mm\n";
     let m = evaluate(src);
     let c = check(&m, "wear(lever");
-    assert_eq!(c.pass, Some(true), "{}", c.detail);
+    assert!(c.pass.is_none() && c.detail.contains("only an estimate, so no pass: it keeps the limit"), "{}", c.detail);
     assert!(c.detail.contains("its 5 mm pin 6 mm long") && c.detail.contains("PETG"), "{}", c.detail);
     let k = ploceus_sim::wear::wear_rate("PETG").unwrap();
     let s = 2.5 * std::f64::consts::FRAC_PI_4 * 2.0;

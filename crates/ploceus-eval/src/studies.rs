@@ -17,6 +17,7 @@ use crate::physics::{HeatMap, heat};
 use crate::sim::fea::{self, Setting, principal_dir};
 use crate::sim::g;
 use crate::sim::mat::SimMat;
+use crate::sim::unsure;
 use crate::{Model, PartModel};
 use ploceus_geom::math::Math;
 use ploceus_geom::{Frame, Vec3, v3};
@@ -103,7 +104,7 @@ const SETTLED: f64 = 0.03;
 
 /// What `ask` finds on finer and finer meshes until the figures `of` it settle, and by how much of
 /// themselves the last finer mesh changed them (`None`: no finer one could be solved). One that has
-/// not settled counts as off by three times that.
+/// not settled may be off by far more ([`unsure`]).
 pub(crate) fn settled<T>(ask: impl Fn(Level) -> Res<T>, of: impl Fn(&T) -> Vec<f64>) -> Res<(T, Option<f64>)> {
     let mut last = ask(0)?;
     let mut change = None;
@@ -120,7 +121,7 @@ pub(crate) fn settled<T>(ask: impl Fn(Level) -> Res<T>, of: impl Fn(&T) -> Vec<f
             return Ok((last, change));
         }
     }
-    Ok((last, change.map(|c: f64| 3.0 * c)))
+    Ok((last, change.map(unsure)))
 }
 
 /// The parts, their loads and what they are made of, in the build or after it.
@@ -256,15 +257,15 @@ impl<'a> Shop<'a> {
         self.loads.iter().find(|c| c.name == name).ok_or_else(|| format!("no load case `{name}`"))
     }
     fn setting(&self, part: &str, case: &LoadCase, tets: usize) -> Res<(SimMat, Setting)> {
-        self.set(part, case, tets, false)
+        self.set(part, case, tets, false, &[])
     }
-    fn set(&self, part: &str, case: &LoadCase, tets: usize, plain: bool) -> Res<(SimMat, Setting)> {
+    fn set(&self, part: &str, case: &LoadCase, tets: usize, plain: bool, meets: &[bool]) -> Res<(SimMat, Setting)> {
         if let Some(why) = &case.refused {
             return Err(why.clone());
         }
         let pm = self.part(part)?;
         let mat = (self.mat)(pm)?;
-        let s = fea::setting(pm, case, &mat, tets, plain)?;
+        let s = fea::setting(pm, case, &mat, tets, plain, meets)?;
         Ok((mat, s))
     }
 }
@@ -436,7 +437,7 @@ fn rung(shop: &Shop, part: &str, case: &str, top: f64, level: Level, what: For) 
     }
     let case = &case;
     let time = crate::sim::within();
-    let (mat, s) = shop.set(part, case, finer(14_000, level), true)?;
+    let (mat, s) = shop.set(part, case, finer(14_000, level), true, &[])?;
     let mut k = key(20, &s);
     let (on, carried) = riding(case, part, &s, &mut k);
     if what == For::Itself {
@@ -1036,6 +1037,8 @@ pub struct Together {
     pub strength: Vec<(f64, f64, Vec3, String)>,
     /// Of each that holds less as they buckle: how much it would by its stress alone.
     pub leaning: Vec<Option<f64>>,
+    /// Of each that a screw in it gives before: the same.
+    pub screwed: Vec<Option<f64>>,
     /// Why it is not known whether they buckle first, of each.
     pub open: Vec<Option<String>>,
     /// Screws: from, into, size, tightened to, N.
@@ -1093,12 +1096,22 @@ fn seat(body: &ploceus_kernel::Body, hole: &ploceus_geom::Frame, d: f64) -> f64 
 impl Together {
     /// How far off its figures may be: what the last finer meshes changed.
     pub(crate) fn off(&self) -> Option<f64> {
-        self.result.change.map(|c| if self.result.settled { c } else { 3.0 * c })
+        self.result.change.map(|c| if self.result.settled { c } else { unsure(c) })
     }
 
     /// And those of one of the parts by itself.
     pub(crate) fn off_of(&self, part: usize) -> Option<f64> {
-        let stress = self.result.moved.get(part).map(|c| if self.result.settled { *c } else { 3.0 * c }).or_else(|| self.off());
+        // (It may have settled where another part has not.)
+        let stress = self.result.moved.get(part).map(|c| if self.result.settled || self.result.sure[part] { *c } else { unsure(*c) }).or_else(|| self.off());
+        // (Where a screw gives first it is off by what the screw takes, unless the part might after all give before it.)
+        let stress = match (self.screwed[part], self.result.pulled) {
+            (Some(alone), Some(c)) => stress.map(|by| {
+                let pull = if c <= 0.05 { c } else { unsure(c) };
+                let screw = self.strength[part].0;
+                pull.max(screw * (1.0 + by.min(2.0)) / alone - 1.0)
+            }),
+            _ => stress,
+        };
         // (One that buckles first is off by what that is.)
         match (&self.result.buckles, self.leaning[part]) {
             (Some(Ok(b)), Some(alone)) => stress.zip(if b.at_least { Some(fea::LEAST_OFF) } else { b.change }).map(|(a, by)| fea::nearing_off(&b.leans[part], alone, b.factor, a, by)),
@@ -1292,10 +1305,18 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
     let tets = (24_000 / members.len()).clamp(700, 6_000);
     let mut problems = Vec::new();
     let mut mats = Vec::new();
-    let mut key = Key::new(24);
+    let mut key = Key::new(25);
     for &i in &members {
         let p = &shop.parts[i];
-        let (mat, mut s) = shop.set(&p.name, case, tets, coarse)?;
+        let mut meets = vec![false; p.body.as_ref().map_or(0, |b| b.faces.len())];
+        // (What is glued or welded goes nowhere on the other's facets.)
+        let loose = |j: usize| { let (x, y) = (&p.name, &shop.parts[j].name); !(glued.is(x, y) || crate::welds::joined(shop.welds, x, y)) };
+        for &j in members.iter().filter(|&&j| j != i && touch(i, j) && loose(j)) {
+            if let (Some(a), Some(b)) = (&p.body, &shop.parts[j].body) {
+                meets.iter_mut().zip(ploceus_kernel::near::round_meets(a, b, NEAR)).for_each(|(m, x)| *m |= x);
+            }
+        }
+        let (mat, mut s) = shop.set(&p.name, case, tets, coarse, &meets)?;
         if p.reference && p.material.is_none() {
             notes.push(format!("`{}` is taken to be of {}", p.name, mat.name));
         }
@@ -1406,6 +1427,7 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
             return Err(No { big: false, why: format!("not proven: the solve of `{part}` with the parts round it is not sound, as what holds them pushes back with {} N more or less than the {} N that push on them; this is a fault of the solver, not of the design", g(off), g(size)) });
         }
     }
+    let mut screwed = vec![None; members.len()];
     let mut strength: Vec<(f64, f64, Vec3, String)> = result.bodies.iter().zip(&mats).enumerate().map(|(k, (r, m))| {
         // (Wood gives a little under a screw's head and along its thread: there it is judged by
         // what the screw holds, below.)
@@ -1438,6 +1460,7 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
             let (used, what) = if left(strips) > screw { (left(strips), format!("its thread pulls out at {} N", g(strips))) } else { (screw, format!("steel of class 8.8 takes {} N and {} N", g(tears), g(shears))) };
             for k in [b.parts.0, b.parts.1] {
                 if 1.0 / used.max(1e-9) < strength[k].0 {
+                    screwed[k].get_or_insert(strength[k].0);
                     strength[k] = (1.0 / used, strength[k].1, vec(b.head), format!("the {} screw `{}`: drawn up with {} N, pulled with {} N and pushed sideways with {} N, where {what}", s.size, b.name, g(b.preload), g(pull.tension), g(pull.shear)));
                 }
             }
@@ -1447,6 +1470,7 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
         let used = ((pull.tension / tears).powi(2) + (pull.shear / shears).powi(2)).sqrt().max(1e-9);
         for k in [b.parts.0, b.parts.1] {
             if 1.0 / used < strength[k].0 {
+                screwed[k].get_or_insert(strength[k].0);
                 strength[k] = (1.0 / used, strength[k].1, vec(b.head), format!("the {} screw `{}`: pulled with {} N and pushed sideways with {} N, where it holds about {} N and {} N in this wood", s.size, b.name, g(pull.tension), g(pull.shear), g(tears), g(shears)));
             }
         }
@@ -1458,7 +1482,7 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
         Some(Ok(b)) if b.factor.is_finite() => {
             // (What a slim rod carries goes with its end: the one that bends is the one to name.)
             let most = b.adds.iter().enumerate().max_by(|x, y| x.1.total_cmp(y.1).then(y.0.cmp(&x.0))).map_or(0, |x| x.0);
-            for (k, s) in strength.iter_mut().enumerate().filter(|(k, _)| b.goes[*k] > 0.05) {
+            for (k, s) in strength.iter_mut().enumerate().filter(|(k, _)| b.goes[*k] > assembly::STAYS) {
                 let now = b.leans[k].nearing(s.0, b.factor);
                 if now < 0.98 * s.0 {
                     let first = &shop.parts[members[most]].name;
@@ -1471,7 +1495,7 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
         Some(Err(why)) => open.iter_mut().for_each(|o| *o = Some(why.clone())),
         _ => {}
     }
-    Ok(Together { parts: members, result, strength, leaning, open, screws: screws.into_iter().map(|s| (s.from, s.into, s.size, s.bolt.preload)).collect(), without, notes })
+    Ok(Together { parts: members, result, strength, leaning, screwed, open, screws: screws.into_iter().map(|s| (s.from, s.into, s.size, s.bolt.preload)).collect(), without, notes })
 }
 
 /// The length of a wood screw by its size (`4x30 wood`), as the hardware line gives it.

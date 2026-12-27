@@ -676,7 +676,7 @@ fn row(b: &Build, c: &Check, r: &Read, i: usize) -> Row {
             ("Not solved".into(), How::Unsolved)
         } else if answers::unproven(c) {
             row.words = answers::why_not(b, c);
-            ("Not proven".into(), How::Unproven)
+            (if answers::estimate(c) { "Estimate" } else { "Not proven" }.into(), How::Unproven)
         } else if c.detail.trim().is_empty() {
             ("Not measured".into(), How::Plain)
         } else {

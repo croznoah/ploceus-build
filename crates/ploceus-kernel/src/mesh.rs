@@ -214,10 +214,31 @@ impl Finer {
 /// faces keep only their boundary samples: the analysis mesher fills them to its own size.
 /// Watertight and face-tagged like [`tessellate`].
 pub fn tessellate_for_analysis(b: &Body, params: &MeshParams, convex: &MeshParams, max_edge: f64) -> Mesh {
-    tessellate_inner(b, params, Some((*convex, max_edge.max(1e-3))), &Finer::default(), None)
+    tessellate_inner(b, params, Some(Analysis { convex: *convex, max_edge: max_edge.max(1e-3), meets: &[], round: *params }), &Finer::default(), None)
 }
 
-fn tessellate_inner(b: &Body, params: &MeshParams, analysis: Option<(MeshParams, f64)>, finer: &Finer, keep: Option<&[bool]>) -> Mesh {
+/// [`tessellate_for_analysis`] of a part that others press on: its faces that `meets` names (by their
+/// index) in the steps of `round`, whichever way they curve.
+pub fn tessellate_for_contact(b: &Body, params: &MeshParams, convex: &MeshParams, max_edge: f64, meets: &[bool], round: &MeshParams) -> Mesh {
+    tessellate_inner(b, params, Some(Analysis { convex: *convex, max_edge: max_edge.max(1e-3), meets, round: *round }), &Finer::default(), None)
+}
+
+/// How a mesh for a solver is made ([`tessellate_for_analysis`]).
+#[derive(Clone, Copy)]
+struct Analysis<'a> {
+    convex: MeshParams,
+    max_edge: f64,
+    meets: &'a [bool],
+    round: MeshParams,
+}
+
+impl Analysis<'_> {
+    fn meets(&self, f: usize) -> bool {
+        self.meets.get(f).is_some_and(|m| *m)
+    }
+}
+
+fn tessellate_inner(b: &Body, params: &MeshParams, analysis: Option<Analysis>, finer: &Finer, keep: Option<&[bool]>) -> Mesh {
     let mut mesh = Mesh::default();
     // Shared vertices.
     let vert_ix: Vec<u32> = b
@@ -251,7 +272,14 @@ fn tessellate_inner(b: &Body, params: &MeshParams, analysis: Option<(MeshParams,
     // (both faces on an edge share its samples, so the finer one sets them).
     // Each face: its side length, and whether it is curved only outward (then `convex` sets
     // its steps).
-    let face_h: Option<Vec<(f64, bool)>> = analysis.map(|(cx, h)| (0..b.faces.len()).map(|f| face_target_size(b, FaceId(f as u32), &edge_ts, params, &cx, h)).collect());
+    let face_h: Option<Vec<(f64, bool)>> = analysis.map(|a| {
+        (0..b.faces.len())
+            .map(|f| {
+                let (inward, outward) = if a.meets(f) { (&a.round, &a.round) } else { (params, &a.convex) };
+                face_target_size(b, FaceId(f as u32), &edge_ts, inward, outward, a.max_edge)
+            })
+            .collect()
+    });
     if let Some(fh) = &face_h
         && std::env::var_os("PLOCEUS_MESH_PROF").is_some()
     {
@@ -259,7 +287,7 @@ fn tessellate_inner(b: &Body, params: &MeshParams, analysis: Option<(MeshParams,
             eprintln!("analysis face {f} {}: side {:.3} mm{}", b.faces[f].tag, x.0, if x.1 { ", convex" } else { "" });
         }
     }
-    if let (Some(fh), Some((cx, _))) = (&face_h, analysis) {
+    if let (Some(fh), Some(Analysis { convex: cx, .. })) = (&face_h, analysis) {
         let mut edge_h = vec![f64::INFINITY; b.edges.len()];
         // edges whose faces are all flat or convex: sampled at the convex steps
         let mut coarse = vec![true; b.edges.len()];
@@ -295,7 +323,7 @@ fn tessellate_inner(b: &Body, params: &MeshParams, analysis: Option<(MeshParams,
     twin_samples(b, &mut edge_ts);
     match_cusp_samples(b, &mut edge_ts, params);
     crate::mesh_gap::refine_close_samples(b, &mut edge_ts, params, keep);
-    if let Some((_, h)) = analysis {
+    if let Some(Analysis { max_edge: h, .. }) = analysis {
         blunt_cusps(b, &mut edge_ts, (0.02 * h).clamp(0.01, 0.15));
     }
     finer.sample(b, &mut edge_ts);
@@ -335,7 +363,7 @@ fn tessellate_inner(b: &Body, params: &MeshParams, analysis: Option<(MeshParams,
 fn mesh_faces(
     b: &Body,
     params: &MeshParams,
-    analysis: &Option<(MeshParams, f64)>,
+    analysis: &Option<Analysis>,
     face_h: &Option<Vec<(f64, bool)>>,
     finer: &Finer,
     vert_ix: &[u32],
@@ -379,7 +407,7 @@ fn mesh_faces(
         let t = std::time::Instant::now();
         let near: Vec<(Vec3, f64)> = finer.faces.get(&(fi as u32)).map(|k| k.iter().map(|&k| finer.near[k]).collect()).unwrap_or_default();
         let (fp, h) = match (face_h, analysis) {
-            (Some(fh), Some((cx, _))) => (if fh[fi].1 { cx } else { params }, Some(fh[fi].0)),
+            (Some(fh), Some(a)) => (if a.meets(fi) { &a.round } else if fh[fi].1 { &a.convex } else { params }, Some(fh[fi].0)),
             _ => (params, None),
         };
         let mut patch = Patch { shared: &shared, sampled_world: false, positions: Vec::new(), triangles: Vec::new(), tri_face: Vec::new() };

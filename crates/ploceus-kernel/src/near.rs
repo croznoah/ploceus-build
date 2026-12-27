@@ -88,6 +88,29 @@ fn face_box(b: &Body, f: FaceId) -> (Vec3, Vec3) {
     (lo - pad, hi + pad)
 }
 
+/// The faces of `a` that are curved and lie within `reach` of a curved one of `b`, as a hole does round its
+/// pin (by their boxes, where they are not both cylinders).
+pub fn round_meets(a: &Body, b: &Body, reach: f64) -> Vec<bool> {
+    let round = |x: &Body| (0..x.faces.len() as u32).map(FaceId).filter(|f| !matches!(x.surface_of(*f), Surface::Plane { .. })).map(|f| (f, face_box(x, f))).collect::<Vec<_>>();
+    let mut out = vec![false; a.faces.len()];
+    let of_b = round(b);
+    for (f, p) in round(a) {
+        out[f.ix()] = of_b.iter().any(|(g, q)| {
+            let boxes = [(p.0.x, p.1.x, q.0.x, q.1.x), (p.0.y, p.1.y, q.0.y, q.1.y), (p.0.z, p.1.z, q.0.z, q.1.z)];
+            boxes.iter().all(|(a, b, c, d)| a - reach <= *d && c - reach <= *b)
+                && match (a.surface_of(f), b.surface_of(*g)) {
+                    (Surface::Cylinder { frame: s, radius: r }, Surface::Cylinder { frame: t, radius: q }) => {
+                        let across = t.origin - s.origin;
+                        let apart = (across - s.z * across.dot(s.z)).length();
+                        s.z.cross(t.z).length() > 0.05 || (apart - (r + q)).abs().min((apart - (r - q).abs()).abs()) <= reach
+                    }
+                    _ => true,
+                }
+        });
+    }
+    out
+}
+
 /// The closest nearly-touching pair of faces, one from each body, whose boxes meet:
 /// (face of a, face of b, gap).
 pub fn nearly_touching(a: &Body, b: &Body) -> Option<(FaceId, FaceId, f64)> {

@@ -128,13 +128,14 @@ pub fn locate(src: &str, offset: usize) -> (usize, usize, &str) {
     (line_no, offset - line_start, src[line_start..line_end].trim_end_matches('\r'))
 }
 
-/// Closest candidate by edit distance, for "did you mean" fixes.
+/// Closest candidate by edit distance, for "did you mean" fixes: of several as close the first by the
+/// alphabet, since what they come from may have no order of its own.
 pub fn suggest<'a>(name: &str, candidates: impl IntoIterator<Item = &'a str>) -> Option<&'a str> {
     let mut best: Option<(&str, usize)> = None;
     for c in candidates {
         let d = edit_distance(name, c);
         let limit = (name.len().max(c.len()) / 3).max(1);
-        if d <= limit && best.is_none_or(|(_, bd)| d < bd) {
+        if d <= limit && best.is_none_or(|(b, bd)| (d, c) < (bd, b)) {
             best = Some((c, d));
         }
     }
@@ -162,6 +163,12 @@ fn edit_distance(a: &str, b: &str) -> usize {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn of_two_names_as_close_it_is_always_the_same_one() {
+        assert_eq!(super::suggest("side_x", ["side2", "side1"]), Some("side1"));
+        assert_eq!(super::suggest("side_x", ["side1", "side2"]), Some("side1"));
+    }
+
     #[test]
     fn a_line_is_quoted_without_a_windows_line_ending() {
         let src = "part a {\r\n  b = boxx(1)\r\n}\r\n";

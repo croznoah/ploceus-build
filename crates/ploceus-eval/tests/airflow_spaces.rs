@@ -20,7 +20,7 @@ fn two_bays_through_an_inner_wall_are_two_air_nodes() {
     let m = evaluate(BAYS);
     assert_eq!(m.errors(), 0, "{:#?}", m.diags);
     let c = check(&m, "air_rise(case)");
-    assert!(c.pass.is_some(), "{}", c.detail);
+    assert!(ploceus_eval::estimates::kept(c), "{}", c.detail);
     // The heated bay is the one answered; the air goes in low on the left, through the inner
     // wall's opening, out high on the right.
     assert!(c.detail.contains("2 W inside") && c.detail.contains("one of 2 air spaces"), "{}", c.detail);
@@ -41,7 +41,7 @@ const TRAY: &str = "part tray material PETG {\n  body = box(80, 60, h: 40)\n  vo
 fn an_uncovered_opening_over_16_mm_is_a_vent() {
     let m = evaluate(TRAY);
     let c = check(&m, "airflow(tray)");
-    assert_eq!(c.pass, Some(true), "{}", c.detail);
+    assert!(c.pass.is_none() && c.detail.contains("only an estimate, so no pass: it keeps the limit"), "{}", c.detail);
     assert!(c.detail.contains("uncovered opening") && c.detail.contains("over 16 mm across"), "{}", c.detail);
     // Its area is the 30 mm hole's, within the grid.
     let i = c.detail.find("uncovered opening").unwrap();
@@ -60,7 +60,7 @@ fn the_coarse_cfd_agrees_with_the_network_on_a_box_and_finds_dead_air() {
     let m = evaluate(src);
     let net = num_after(&check(&m, "airflow(case) >=").detail, "airflow is");
     let c = check(&m, "airflow(case, cfd");
-    assert_eq!(c.pass, Some(true), "{}", c.detail);
+    assert!(c.pass.is_none() && c.detail.contains("only an estimate, so no pass: it keeps the limit"), "{}", c.detail);
     let q = num_after(&c.detail, "airflow is");
     assert!((q - net).abs() < 0.15 * net, "CFD {q} vs network {net}: {}", c.detail);
     assert!(c.detail.contains("coarse CFD on request") && c.detail.contains("one-node network") && c.detail.contains("dead air"), "{}", c.detail);
@@ -97,7 +97,7 @@ fn the_wide_pass_stops_at_48_mm_and_one_big_opening_alone_is_stagnant() {
     let one = evaluate(&lid(40.0, false));
     let c = check(&one, "air_rise(shell)");
     // (Its heat has the walls to leave by: an answer, as for a shut box, and it says so.)
-    assert!(c.pass == Some(true) && c.detail.contains("no way for air to flow through") && c.detail.contains("taken as shut"), "{}", c.detail);
+    assert!(c.pass.is_none() && c.detail.contains("only an estimate, so no pass: it keeps the limit") && c.detail.contains("no way for air to flow through") && c.detail.contains("taken as shut"), "{}", c.detail);
 }
 
 /// A heated bay whose only openings lead into the next bay (which has the vents to the room)
@@ -108,7 +108,7 @@ fn a_bay_open_only_to_its_neighbour_is_solved_with_it_not_as_sealed() {
     let src = "part case material PETG {\n  body = box(140, 70, h: 50)\n  void = shell 2.5\n  wall = add box(2.5, 68, h: 48) at {x: 20, y: 0, z: 1}\n  lowpass = cut slot(24, 5) on wall.side(+x) at {z: 8} through wall\n  highpass = cut slot(24, 5) on wall.side(+x) at {z: 40} through wall\n  inlet = cut slot(30, 5) on body.side(+x) at {z: 8} through wall\n  outlet = cut slot(30, 5) on body.side(+x) at {z: 42} through wall\n}\npart board reference {\n  pcb = box(50, 50, h: 2) at {x: -30, y: 0, z: 12}\n}\nambient 25 degC\nheat 3 W in board\ncheck air_rise(case) <= 400 K\ncheck airflow(case) >= 0.001 m3/h\n";
     let m = evaluate(src);
     let r = check(&m, "air_rise(case)");
-    assert_eq!(r.pass, Some(true), "{}", r.detail);
+    assert!(r.pass.is_none() && r.detail.contains("only an estimate, so no pass: it keeps the limit"), "{}", r.detail);
     assert!(r.detail.contains("one of 2 air spaces") && !r.detail.contains("sealed"), "{}", r.detail);
     let f = check(&m, "airflow(case)");
     assert!(f.detail.contains("0 opening(s) to the room and 2 into other spaces"), "{}", f.detail);

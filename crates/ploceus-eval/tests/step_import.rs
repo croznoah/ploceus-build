@@ -54,7 +54,8 @@ fn round_trip(name: &str, body: &Body) -> Option<String> {
 
 fn check_design(path: &Path) -> (usize, Vec<String>) {
     let src = std::fs::read_to_string(path).unwrap();
-    let m = ploceus_eval::evaluate_in(&src, path.parent());
+    // (Built, not simulated: only the shapes go through STEP.)
+    let m = ploceus_eval::asked::with(ploceus_eval::asked::Run::known(), || ploceus_eval::evaluate_in(&src, path.parent()));
     let mut n = 0;
     let mut bad = Vec::new();
     for p in &m.parts {
@@ -98,6 +99,18 @@ fn assembly_keeps_its_parts_in_place() {
     assert!((lo.x + 10.0).abs() < 1e-9 && (hi.x - 34.0).abs() < 1e-9 && (hi.z - 14.0).abs() < 1e-9, "{lo:?} {hi:?}");
 }
 
+/// Only every nth design, from the kth: `PLOCEUS_SHARE=k/n` (k from 1), to go through them all on many
+/// machines at once.
+fn share(files: &mut Vec<PathBuf>) {
+    let Ok(s) = std::env::var("PLOCEUS_SHARE") else { return };
+    let (k, n) = s.split_once('/').and_then(|(k, n)| Some((k.parse::<usize>().ok()?, n.parse::<usize>().ok()?))).filter(|(k, n)| (1..=*n).contains(k)).expect("PLOCEUS_SHARE is k/n");
+    let mut i = 0;
+    files.retain(|_| {
+        i += 1;
+        (i - 1) % n == k - 1
+    });
+}
+
 #[test]
 #[ignore]
 fn corpus_round_trip() {
@@ -107,6 +120,8 @@ fn corpus_round_trip() {
     if let Ok(only) = std::env::var("PLOCEUS_ONLY") {
         fs.retain(|f| f.to_string_lossy().contains(&only));
     }
+    fs.sort();
+    share(&mut fs);
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
     let next = std::sync::atomic::AtomicUsize::new(0);
     let results = std::sync::Mutex::new(Vec::new());

@@ -649,11 +649,21 @@ class Session:
         failed = [c.get("text", "") for c in data.get("checks", []) if c.get("pass") is False]
         # (A simulated check nobody ran says nothing yet: it may fail.)
         waits = [c.get("text", "") for c in data.get("checks", []) if c.get("waits")]
+        # (One that ran and has no answer, `not proven` too, is no pass. How it looks is for the person to say.)
+        # (Nor is an estimate, but there is nothing more to find out about it.)
+        unsure = [c.get("text", "") for c in data.get("checks", [])
+                  if c.get("pass") is None and not c.get("estimate") and not c.get("waits") and not c.get("text", "").startswith("looks(")]
         codes = [d.get("code", "") for d in data.get("diags", [])]
         if errs == 0 and warns == 0 and parts and not failed and waits:
             save(self.receipt, {"revision": now, "clean": False})
             return [text(f"{len(waits)} simulated check{'s' if len(waits) > 1 else ''} of {self.file} not run since the last change "
                          f"({'; '.join(waits[:4])}{'; …' if len(waits) > 4 else ''}). Run `ploceus test {self.file}` before finishing, and fix what fails.")]
+        if errs == 0 and warns == 0 and parts and not failed and unsure:
+            save(self.receipt, {"revision": now, "clean": False})
+            return [text(f"{len(unsure)} check{'s' if len(unsure) > 1 else ''} of {self.file} ran and {'have' if len(unsure) > 1 else 'has'} no answer "
+                         f"({'; '.join(unsure[:4])}{'; …' if len(unsure) > 4 else ''}): that is no pass. `ploceus test {self.file}` says why. Give the part "
+                         "more room, or make simpler what could not be solved, without removing anything the request asked for. "
+                         "If it stays so, say in your reply which checks are not proven.")]
         if errs == 0 and warns == 0 and parts and not failed:
             save(self.receipt, {"revision": now, "clean": True})
             return []
