@@ -1,0 +1,21 @@
+# Writes the meshes and motion the landing page draws (landing/README.md).
+[workspace]
+
+[package]
+name = "landing-models"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+ploceus-eval = { path = "../../crates/ploceus-eval" }
+ploceus-kernel = { path = "../../crates/ploceus-kernel" }
+ploceus-geom = { path = "../../crates/ploceus-geom" }
+
+[profile.release]
+opt-level = 3
+codegen-units = 16
+
+[patch.crates-io]
+robust = { path = "../../vendor/robust" }

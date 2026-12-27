@@ -39,6 +39,7 @@ cargo run --release
 |---|---|
 | `main.rs` | Window setup (frameless except on macOS, which keeps its traffic lights) |
 | `app.rs` | `App` state, routing (Drive or editor), menus, toasts, screenshot harness |
+| `app/film.rs` | Demo videos: plays a script of what somebody does and films it |
 | `system_theme.rs` | Whether the desktop is dark, for the System theme (Linux: asked of the settings portal) |
 | `theme.rs` | `app.css` tokens (light/dark), fonts, shadows, `color-mix`, theme shades |
 | `widgets.rs` | Buttons, pills, segmented, tabs, toggles, fields, menus, text helpers |
@@ -362,6 +363,7 @@ Other hooks:
   after it was made to hold.
 - `PLOCEUS_AGENTS=none` (or `all`) has no agent signed in (or Codex too) in a scene.
 - `PLOCEUS_SHOT_MS=17000,17100` takes a picture at each of those milliseconds after launch, as `out-0.png`, `out-1.png`: motion seen in one run. With `PLOCEUS_SHOT_BUSY=1` it does not wait for a build to finish: how building looks. `PLOCEUS_SHOT_AFTER=5` waits that many seconds after it: what Checks works out from it.
+- `PLOCEUS_FILM=demo.film` with `PLOCEUS_SHOT=out.mkv` films a scripted demo, on a clock of its own (`src/app/film.rs` has what a script can do; `scripts/landing-films` runs the landing page's).
 - `PLOCEUS_WINDOW=1036x660` takes the screenshot in a window of that size.
 - `assembly:setup` or a group (`assembly:printed`, `cut`, `bent`, `machined`, `moulded`, `cast`, `hardware`) opens that page of Assembly;
   `assembly:bed=2` a bed, `:glide=0.4` stopped that far on its way open, `:top` from above, `:color=1` all in one colour, `:part=3` a part's window (then `:sheet=2` its drawing opened up, that near, `:page=2`, `:drawing` in a narrow window, `:turn=60`, `:formats` the Export menu), `:export` what an export writes, `:write` writes it,

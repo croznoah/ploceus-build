@@ -1,0 +1,19 @@
+# design: landing/films/box.weave
+# window: 930x600
+# An agent writes a design, a line at a time, and each is built as it is there.
+# poster: 11.5
+0    act collapse
+0    act tab:code
+0.3  move 253 127 0.1
+0.6  click
+0.9  move -60 -60 0.1
+1.5  roll
+2    pen 7 ~~cavity = cut pocket(inset: wall, depth: 12) on body.top
+4.6  pen 8 ~~posts  = add cylinder(d: 6, h: 5) on cavity.floor at corners(34, 24)
+7.5  pen 9 ~~pilots = cut hole(M2 tap, depth: 6) on posts.top
+9.8  pen 10 ~~cable  = cut slot(12, 6) on body.side(-x) at {z: 9} through wall
+12.6 pen 12 -
+13.1 pen 13 check volume(box.cavity) >= 15 ml
+15.2 swap 2 => 3
+17.4 act tab:model
+20   end

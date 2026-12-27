@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#100f11">
+  <title>Ploceus Build — Open-source CAD for people and agents</title>
+  <meta name="description" content="Design precise 3D parts with code or your AI agent. Check strength and motion, plan assemblies, and export STEP, STL, 3MF and drawings in Ploceus Build.">
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="preload" href="assets/Figtree.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="mesh.js"></script>
+  <script type="module" src="page.js"></script>
+</head>
+<body id="top">
+  <!-- The app's Lucide icons and GitHub mark, inlined for offline use. -->
+  <svg aria-hidden="true" style="position:absolute;width:0;height:0">
+    <symbol id="icon-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></symbol>
+    <symbol id="icon-arrow-up-right" viewBox="0 0 24 24"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></symbol>
+    <symbol id="icon-arrow-up" viewBox="0 0 24 24"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></symbol>
+    <symbol id="icon-arrow-down" viewBox="0 0 24 24"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></symbol>
+    <symbol id="icon-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+    <symbol id="icon-play" viewBox="0 0 24 24"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/></symbol>
+    <symbol id="icon-pause" viewBox="0 0 24 24"><rect x="14" y="3" width="5" height="18" rx="1"/><rect x="5" y="3" width="5" height="18" rx="1"/></symbol>
+    <symbol id="icon-copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+  </svg>
+  <div class="hero">
+    <canvas class="mesh" aria-hidden="true"></canvas>
+    <div class="float"><canvas role="img" aria-label="A robot joint actuator designed in Ploceus Build: a motor and a planetary gearbox that run, come apart and go back together. Drag it to turn it."></canvas></div>
+    <header>
+      <a class="brand" href="#top"><img src="assets/icon.svg" width="34" height="34" alt="">Ploceus Build</a>
+      <nav id="links" aria-label="Main">
+        <a href="#features">Features</a>
+        <a href="#start">Get started</a>
+        <a href="https://github.com/croznoah/ploceus-build" target="_blank" rel="noopener">GitHub <svg><use href="#icon-arrow-up-right"/></svg></a>
+      </nav>
+      <button id="menu" aria-expanded="false" aria-controls="links" aria-label="Menu"><svg viewBox="0 0 24 24"><path d="M3 8H21 M3 16H21"/></svg></button>
+    </header>
+
+    <div class="intro">
+      <h1>CAD for people and agents.</h1>
+      <p>Design parts, run simulations and see them move.</p>
+      <div class="actions">
+        <a class="button primary" href="#start">Get started <svg><use href="#icon-arrow-right"/></svg></a>
+        <a class="button" href="#features">Features <svg><use href="#icon-arrow-down"/></svg></a>
+      </div>
+    </div>
+
+    <button id="motion" class="round" hidden aria-label="Pause animation"><svg class="solid"><use href="#icon-pause"/></svg></button>
+  </div>
+
+  <main>
+    <section id="features" aria-label="Features">
+      <div class="stage">
+      <article>
+        <div><h3>Describe what you need</h3><p>Your agent writes the design, and you watch it take shape.</p></div>
+        <figure>
+          <video src="videos/describe.mp4" poster="videos/describe.jpg" width="1860" height="1200" muted loop playsinline preload="none" aria-label="A bearing block is asked for in the chat and appears a feature at a time"></video>
+          <button class="round" aria-label="Play the video"><svg class="solid"><use href="#icon-play"/></svg></button>
+        </figure>
+      </article>
+      <article>
+        <div><h3>Built for agents</h3><p>A CAD language and geometry kernel, written from scratch for agents.</p></div>
+        <figure>
+          <video src="videos/language.mp4" poster="videos/language.jpg" width="1860" height="1200" muted loop playsinline preload="none" aria-label="An agent’s cursor writes a sensor box in the Ploceus language, a line at a time, and each is built beside it"></video>
+          <button class="round" aria-label="Play the video"><svg class="solid"><use href="#icon-play"/></svg></button>
+        </figure>
+      </article>
+      <article>
+        <div><h3>Design around real parts</h3><p>Switches, screws and bearings, at their true sizes.</p></div>
+        <figure>
+          <video src="videos/parts.mp4" poster="videos/parts.jpg" width="1860" height="1200" muted loop playsinline preload="none" aria-label="A macro pad comes apart, and one of its key switches is looked at"></video>
+          <button class="round" aria-label="Play the video"><svg class="solid"><use href="#icon-play"/></svg></button>
+        </figure>
+      </article>
+      <article>
+        <div><h3>See it move</h3><p>Run hinges, gears and linkages, and find what collides.</p></div>
+        <figure>
+          <video src="videos/motion.mp4" poster="videos/motion.jpg" width="1860" height="1200" muted loop playsinline preload="none" aria-label="A five-cylinder radial engine turns, with the path of each piston drawn"></video>
+          <button class="round" aria-label="Play the video"><svg class="solid"><use href="#icon-play"/></svg></button>
+        </figure>
+      </article>
+      <article>
+        <div><h3>Break it here first</h3><p>Simulate the load, then ask your agent to fix what fails.</p></div>
+        <figure>
+          <video src="videos/strength.mp4" poster="videos/strength.jpg" width="1860" height="1200" muted loop playsinline preload="none" aria-label="A crank arm fails its strength check, the agent makes it deeper, and it passes"></video>
+          <button class="round" aria-label="Play the video"><svg class="solid"><use href="#icon-play"/></svg></button>
+        </figure>
+      </article>
+      <article>
+        <div><h3>Watch it warm up</h3><p>Simulate how hot it gets, and how soon.</p></div>
+        <figure>
+          <video src="videos/heat.mp4" poster="videos/heat.jpg" width="1860" height="1200" muted loop playsinline preload="none" aria-label="A heat sink changes color as it warms up"></video>
+          <button class="round" aria-label="Play the video"><svg class="solid"><use href="#icon-play"/></svg></button>
+        </figure>
+      </article>
+      <article>
+        <div><h3>Then go make it</h3><p>Print beds, a shopping list and a step-by-step guide.</p></div>
+        <figure>
+          <video src="videos/make.mp4" poster="videos/make.jpg" width="1860" height="1200" muted loop playsinline preload="none" aria-label="A macro pad’s print beds, then its build guide playing"></video>
+          <button class="round" aria-label="Play the video"><svg class="solid"><use href="#icon-play"/></svg></button>
+        </figure>
+      </article>
+      </div>
+    </section>
+
+    <section id="start">
+      <div class="welcome">
+        <svg class="mark" viewBox="-190 -190 380 380" aria-hidden="true"><image href="assets/icon.svg" x="-150" y="-150" width="300" height="300"/></svg>
+        <h2>Get started</h2>
+      </div>
+      <div class="ways">
+        <div>
+          <h3>Hand it to your agent</h3>
+          <button class="button primary" data-copy="prompt"><svg><use href="#icon-copy"/></svg><span aria-live="polite">Copy agent prompt</span></button>
+          <pre id="prompt" hidden>Set up Ploceus Build, open-source CAD where every design is a short text file, then design a part with me.
+
+1. Check that Git and Rust 1.100 or newer are installed. If something is missing, ask me before you install it (Rust comes from https://rustup.rs).
+2. Clone https://github.com/croznoah/ploceus-build and run `cargo build --release -p ploceus-cli` in it. The program is target/release/ploceus.
+3. Read agent-eval/kit/system_cli.md and work the way it says. The skills beside it cover each topic, and `ploceus docs` has the language.
+4. Ask me what I want to make and which sizes matter.
+5. In a new folder outside the clone, write design.weave, build it, render it to a PNG and look at it. Fix every error and warning, then show me the picture.
+6. When I’m happy with it, export STEP for a shop, or STL or 3MF for a 3D printer.</pre>
+        </div>
+        <div>
+          <h3>Or build the app yourself</h3>
+          <div class="terminal">
+            <div class="bar">Terminal <button data-copy="source"><span aria-live="polite">Copy</span><svg><use href="#icon-copy"/></svg></button></div>
+            <p># Needs <a href="https://rustup.rs/" target="_blank" rel="noopener">Rust 1.100 or newer</a></p>
+            <pre id="source">git clone https://github.com/croznoah/ploceus-build
+cd ploceus-build
+cargo build --release -p ploceus-cli
+cd ui
+cargo run --release</pre>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <a class="brand" href="#top"><img src="assets/icon.svg" width="28" height="28" alt="">Ploceus Build</a>
+    <a href="https://github.com/croznoah/ploceus-build/blob/master/LICENSE" target="_blank" rel="noopener">MIT License</a>
+    <a href="https://github.com/croznoah/ploceus-build" target="_blank" rel="noopener">GitHub</a>
+    <a class="round" href="#top" aria-label="Back to top"><svg><use href="#icon-arrow-up"/></svg></a>
+  </footer>
+
+</body>
+</html>

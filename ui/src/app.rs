@@ -1,6 +1,8 @@
 //! Top-level state and routing: Drive (home) or the editor for the active
 //! design tab, plus app-wide overlays (menus, settings, toast).
 
+mod film;
+
 use egui::{Align2, Color32, Context, Id, Rect, Sense, TextureHandle, pos2, vec2};
 
 use crate::data::{self, Project};
@@ -126,6 +128,8 @@ pub struct App {
     /// The "Open file" prompt (a path typed in; there is no native dialog yet).
     pub open_prompt: Option<String>,
     shot: Option<Shot>,
+    /// `PLOCEUS_FILM`: a demo video being filmed.
+    film: Option<film::Film>,
     frame: u64,
     vt_pending: Option<VtPending>,
     pub vt: Option<Vt>,
@@ -184,6 +188,7 @@ impl App {
             vt_pending: None,
             vt: None,
             shown: None,
+            film: None,
             acts: vec![],
             started: 0.0,
             input: vec![],
@@ -207,6 +212,7 @@ impl App {
         let mut app = Self {
             shot: std::env::var("PLOCEUS_SHOT").ok().map(|path| Shot { path, requested: 0, built: 0.0, done: Default::default() }),
             acts: std::env::var("PLOCEUS_ACT").map(|a| a.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()).unwrap_or_default(),
+            film: film::Film::asked(),
             started: ctx.input(|i| i.time),
             input: parse_input(),
             ..Self::bare()
@@ -1301,6 +1307,10 @@ impl eframe::App for App {
         {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
+        let busy = self.film_busy();
+        if let Some(film) = &mut self.film {
+            film.input(raw, busy);
+        }
         let now = raw.time.unwrap_or(0.0);
         while self.input.first().is_some_and(|(t, _)| *t <= now) {
             let (_, ev) = self.input.remove(0);
@@ -1528,6 +1538,7 @@ impl eframe::App for App {
                 ctx.set_pixels_per_point(want);
             }
             self.sized_for = scale();
+            let filming = self.film.is_some();
             if self.frame == 12 || self.frame == 24 {
                 ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size / scale()));
             }
@@ -1547,7 +1558,7 @@ impl eframe::App for App {
             if building {
                 shot.built = elapsed;
             }
-            if self.frame > 40 && settled && !building && elapsed >= shot.built + after && self.vt_pending.is_none() && shot.requested < holds.len().max(1) {
+            if !filming && self.frame > 40 && settled && !building && elapsed >= shot.built + after && self.vt_pending.is_none() && shot.requested < holds.len().max(1) {
                 let path = if holds.len() > 1 { shot.path.replace(".png", &format!("-{}.png", shot.requested)) } else { shot.path.clone() };
                 shot.requested += 1;
                 let done = shot.done.clone();
@@ -1560,11 +1571,12 @@ impl eframe::App for App {
                     c.request_repaint();
                 })));
             }
-            if shot.done.load(std::sync::atomic::Ordering::SeqCst) >= holds.len().max(1) {
+            if !filming && shot.done.load(std::sync::atomic::Ordering::SeqCst) >= holds.len().max(1) {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
             ctx.request_repaint();
         }
+        self.film(ctx);
         // Scripted input and the timed exit wake the app even when nothing animates.
         let now = ctx.input(|i| i.time);
         let exit = std::env::var("PLOCEUS_EXIT_MS").ok().and_then(|v| v.parse::<f64>().ok()).map(|ms| ms / 1000.0);

@@ -1,0 +1,196 @@
+@font-face { font-family: Figtree; font-weight: 300 900; src: url(assets/Figtree.ttf); font-display: swap }
+@font-face { font-family: JetBrains; font-weight: 400; src: url(assets/JetBrainsMono-400.ttf); font-display: swap }
+
+:root {
+  color-scheme: dark;
+  --bg: #100f11;
+  --surface: #1b1a1d;
+  --line: #353538;
+  --muted: #bfbec3;
+  --white: #f7f7f9;
+  --width: min(1100px, 86vw);
+  scroll-behavior: smooth;
+}
+* { box-sizing: border-box }
+body { margin: 0; background: var(--bg); color: var(--white); font: 400 16px/1.5 Figtree, sans-serif }
+h1, h2, h3, p, pre { margin: 0 }
+h1, h2 { font-weight: 400; line-height: 1.06; letter-spacing: -.039em; text-wrap: balance }
+h2 { font-size: clamp(38px, 4.2vw, 58px) }
+h3 { font-size: 22px; letter-spacing: -.02em; font-weight: 400 }
+p { color: var(--muted); font-weight: 400 }
+code, pre { font: 400 .86em/1.7 JetBrains, monospace }
+p code { color: var(--white) }
+a, button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: inherit;
+  font: inherit;
+  text-decoration: none;
+  transition: background .18s, color .18s, border-color .18s, transform .18s;
+}
+button { cursor: pointer; border: 0; background: none; padding: 0 }
+:focus-visible { outline: 3px solid #ffb75b; outline-offset: 4px }
+a:hover { color: #ffbb81 }
+[hidden] { display: none !important }
+svg { width: 20px; height: 20px; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; fill: none; flex: none }
+svg.solid { fill: currentColor; stroke: none }
+svg.play { width: 17px; fill: currentColor; stroke-width: 1 }
+img { display: block; height: auto }
+.round, .button {
+  border-radius: 100px;
+  background: #242326eb;
+  border: 1px solid #ffffff24;
+  color: var(--white);
+}
+.button { height: 50px; padding: 0 24px; gap: 10px; font-size: 17px; letter-spacing: -.015em }
+.round { display: inline-flex; align-items: center; justify-content: center; height: 38px; width: 38px; flex: none }
+.round:hover, .button:hover { background: #353438; border-color: #ffffff3d; color: white }
+.button.primary { background: var(--white); color: var(--surface); border-color: transparent }
+.button.primary:hover { background: #fff; transform: translateY(-2px) }
+.hero { position: relative; isolation: isolate; display: flex; flex-direction: column; height: clamp(740px, 100svh, 1000px); overflow: hidden }
+.hero::before {
+  content: "";
+  background: url(assets/mesh.png) center / 100% 100% no-repeat;
+}
+@media (max-width: 760px) {
+  .hero::before { background-image: url(assets/mesh-mobile.png) }
+}
+.hero::before, .mesh {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+header {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  margin: auto;
+  height: 88px;
+  width: min(1240px, 90vw);
+}
+.brand { justify-self: start; gap: 10px; font-size: 25px; line-height: 1; letter-spacing: -.03em; font-weight: 500 }
+.brand:hover { color: white }
+header nav { display: flex; gap: 36px; color: #d6d5d8 }
+header nav a { gap: 3px }
+header nav svg { width: 16px; height: 16px }
+header nav a:hover { color: white }
+#menu { display: none }
+.intro { margin: auto; padding-bottom: 13vh; width: min(1240px, 90vw) }
+h1 { max-width: 7.4em; font-size: clamp(56px, 6.4vw, 100px); line-height: 1.02; color: #fff; letter-spacing: -.039em }
+.intro p { max-width: 630px; font-size: clamp(18px, 1.5vw, 21px); line-height: 1.4; letter-spacing: -.015em; margin: 22px 0 0; color: #d1cdd0; text-wrap: balance }
+.actions { display: flex; gap: 12px; margin-top: 31px }
+#motion { position: absolute; right: 2vw; bottom: 24px; background: #100f11c9 }
+#motion svg { width: 14px }
+main, footer { width: var(--width); margin: auto }
+section { padding-block: clamp(76px, 8.5vw, 124px); border-bottom: 1px solid var(--line) }
+footer { display: flex; align-items: center; gap: 28px; padding-block: 38px; color: var(--muted); font-size: 14px }
+footer .brand { margin-right: auto; font-size: 21px; color: var(--white) }
+.float { position: absolute; inset: 0 }
+.float canvas { width: 100%; height: 100%; display: block; touch-action: pan-y }
+header, .intro { position: relative; z-index: 1 }
+header { width: min(1240px, 90vw); flex: none; margin-block: 0 }
+.intro { pointer-events: none }
+.intro .actions { pointer-events: auto; width: fit-content }
+
+/* The features: text on one side, the app on the other, never taller than the window. */
+#features { --high: calc(100svh - 96px); width: min(1500px, 92vw); margin-left: 50%; translate: -50% 0 }
+article { display: grid; grid-template-columns: minmax(230px, 1fr) minmax(0, min(76%, var(--high) * 1.55)); gap: clamp(28px, 4vw, 72px); align-items: center; margin-top: 64px }
+article h3 { font-size: clamp(32px, 3.5vw, 54px); line-height: 1.06; letter-spacing: -.038em; text-wrap: balance }
+article p { font-size: 18px; font-weight: 300; line-height: 1.3; margin-top: 16px; text-wrap: pretty }
+/* (Wider than the words: what is in it is to be read.) */
+figure { position: relative; margin: 0 }
+video { display: block; width: 100%; height: auto; aspect-ratio: 1860 / 1200; background: #1b1b1d; border-radius: 14px; box-shadow: 0 0 0 1px #ffffff1f, 0 30px 80px -30px #000 }
+figure button { position: absolute; right: 14px; bottom: 14px; background: #100f11d9 }
+figure button svg { width: 14px }
+/* Held in place while the page is scrolled past, one feature at a time (videos.js). */
+.held { height: calc(100svh + var(--count) * 70svh); padding-block: 0 }
+.held .stage { position: sticky; top: 0; height: 100svh; display: grid }
+.glow { position: absolute; z-index: -1; top: 0; left: 50%; translate: -50% 0; height: 100%; image-rendering: pixelated; pointer-events: none }
+.held article { grid-area: 1 / 1; margin: 0; visibility: hidden; transition: visibility 0s .3s }
+.held article > div { opacity: 0; translate: 0 10px; transition: opacity .15s, translate 0s .15s }
+.held figure { opacity: 0; transition: opacity 0s .3s }
+.held .on { visibility: visible; z-index: 1; transition: none }
+.held .on > div { opacity: 1; translate: none; transition: opacity .3s .12s, translate .4s .12s cubic-bezier(.2, .7, .2, 1) }
+.held .on figure { opacity: 1; transition: opacity .3s }
+.next { position: relative; isolation: isolate; overflow: hidden; width: fit-content; height: 36px; padding: 0 15px; gap: 6px; font-size: 14px; margin-top: 20px }
+.next svg { width: 15px; height: 15px }
+.next::before { content: ""; position: absolute; inset: 0; z-index: -1; background: #ffffff30; transform: scaleX(var(--along, 0)); transform-origin: left }
+.steps { grid-area: 1 / 1; align-self: end; margin-left: -3px; justify-self: start; z-index: 2; display: flex; margin-bottom: calc((100svh - min(var(--high), 45.1vw, 735px)) / 2) }
+.steps button { padding: 14px 3px }
+.steps button::before { content: ""; display: block; width: 20px; height: 3px; border-radius: 2px; background: #ffffff66; transition: background .2s }
+.steps button:hover::before { background: #ffffffa6 }
+.steps [aria-current]::before { background: white }
+
+/* The app's welcome, and the two ways in. */
+#start { min-height: calc(100svh - 100px); display: grid; grid-template-columns: 1fr 1.15fr; gap: 48px clamp(48px, 7vw, 110px); align-items: center }
+.welcome { text-align: center }
+.mark { display: block; width: min(100%, 190px); height: auto; aspect-ratio: 1; margin: auto; overflow: visible; stroke-linejoin: round }
+.mark path { stroke-width: .6 }
+.mark .top { fill-rule: evenodd; stroke: #1a141059 }
+.welcome h2 { margin-top: 36px }
+.ways { display: grid; gap: 48px; min-width: 0 }
+.ways > div { min-width: 0 }
+.ways h3 { font-size: 24px; margin-bottom: 18px }
+.terminal { background: #161518; border-radius: 12px; overflow: hidden; border: 1px solid #ffffff26; box-shadow: 0 30px 70px -25px #000; padding-bottom: 20px; font: 14px/1.7 JetBrains, monospace; color: #dcdbe0 }
+.bar { display: flex; justify-content: space-between; align-items: center; height: 42px; padding: 0 18px; margin-bottom: 16px; background: #2a292d; border-bottom: 1px solid #0006; font: 400 13px/1 Figtree, sans-serif; color: var(--muted) }
+.bar button { color: var(--muted); font-size: 13px; padding: 6px 0; gap: 6px }
+.bar button:hover { color: white }
+.bar svg { width: 15px }
+.terminal p, .terminal pre { padding-inline: 18px; font: inherit }
+.terminal p { color: #8d8b93 }
+.terminal a { display: inline; text-decoration: underline; text-underline-offset: 3px }
+.terminal pre { white-space: pre-wrap; overflow-wrap: anywhere }
+#prompt { margin-top: 20px; white-space: pre-wrap }
+
+@media (max-width: 899px) {
+  .intro { margin: auto auto 0; padding: 0 20px 11vh; width: auto; text-align: center }
+  h1, .intro p, .intro .actions { margin-inline: auto }
+  #start { grid-template-columns: minmax(0, 1fr) }
+  .mark { width: min(35vw, 150px) }
+}
+@media (max-width: 980px) {
+  :root { --width: 91vw }
+  #motion { right: 1vw; width: 32px; height: 32px }
+}
+@media (max-width: 760px) {
+  header { display: flex; gap: 14px; height: 72px; position: relative; z-index: 2 }
+  .brand { margin-right: auto; font-size: 22px; gap: 8px }
+  .brand img { width: 30px }
+  #menu { display: flex; height: 40px; width: 32px }
+  #menu svg { width: 24px; height: 24px }
+  header nav { display: none; position: absolute; top: 94%; inset-inline: 0; gap: 0; padding: 8px; background: #232325; border: 1px solid #ffffff24; border-radius: 16px; box-shadow: 0 10px 24px #0006 }
+  header nav.open { display: grid }
+  header nav a { justify-content: flex-start; padding: 12px }
+  .intro { padding-bottom: 12vh }
+  h1 { font-size: clamp(50px, 10vw, 65px) }
+  .intro p { max-width: 480px; font-size: 18px }
+  #motion { bottom: 16px; right: 4.5vw }
+  .actions { gap: 9px; margin-top: 26px }
+  .actions .button { font-size: 16px; padding: 0 19px; height: 46px; gap: 7px }
+  article { grid-template-columns: minmax(0, 1fr); gap: 22px; align-content: center }
+  .next { margin-top: 14px }
+  article > div { min-height: 190px; display: grid; align-content: end }
+  .steps { justify-self: center; margin-block: 9svh }
+  article p { font-size: 17px; margin-top: 8px }
+  figure { width: min(100%, (100svh - 390px) * 1.55); margin: auto }
+  video { border-radius: 9px }
+  figure .round { width: 28px; height: 28px; right: 8px; bottom: 8px }
+  figure button svg { width: 11px }
+  footer { gap: 16px }
+  footer .brand { font-size: 0; gap: 0 }
+}
+@media (max-width: 480px) {
+  h1 { font-size: clamp(42px, 13.4vw, 65px); max-width: 10ch }
+  .intro p { font-size: 17px; max-width: 360px }
+  .actions .button { font-size: 15px; padding: 0 14px }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root { scroll-behavior: auto }
+  * { transition: none !important }
+}

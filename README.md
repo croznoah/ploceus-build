@@ -101,6 +101,7 @@ browser visits the pages it looks up. Nothing goes to the Ploceus project.
 | `crates/ploceus-render`, `crates/ploceus-drawing` | Pictures; engineering drawings |
 | `crates/ploceus-cli` | The `ploceus` command |
 | `ui` | The desktop app |
+| [`landing`](landing/README.md) | The landing page, and how to refresh its videos and 3D designs |
 | `examples` | Designs to learn from |
 | `corpus` | Over a thousand designs that every kernel change is tested on |
 | `agent-eval` | Tests of how well AI models write designs, and what we learned |

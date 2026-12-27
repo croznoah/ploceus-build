@@ -1,0 +1,13 @@
+# design: ui/assets/tour/heat_sink.weave
+# It warms up from the moment the LED is switched on.
+# poster: 4
+0    act collapse
+0    act check:run
+0.2  hold 3
+0.5  act tab:simulation
+0.5  act check:heat
+0.5  act check:part:sink
+0.5  act check:warming
+1    hold 3
+1.5  roll
+9    end

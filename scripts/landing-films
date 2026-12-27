@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Films the landing page's demos (landing/films/*.film) in the real app, into landing/videos:
+#   scripts/landing-films [name ...]
+# Needs ffmpeg. A film's `# design:` line is the file that is open in it (a copy is),
+# `# window:` its size if not 1240x800, for larger text, and `# poster:` how far into it its still picture is taken.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+draft=; [ "${1-}" = --draft ] && { draft=1; draft_dir=${DRAFTS:?where drafts go}; shift; }
+cargo build --release --locked --quiet --manifest-path ui/Cargo.toml
+work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+out=landing/videos; mkdir -p "$out"
+[ $# -gt 0 ] || set -- $(cd landing/films && ls *.film | sed 's/\.film$//')
+for name in "$@"; do
+  film=landing/films/$name.film
+  window=$(sed -n 's/^# window: //p' "$film")
+  design=$(sed -n 's/^# design: //p' "$film")
+  open=
+  if [ -n "$design" ]; then
+    own=$work/$name/$(basename "$design" .weave); mkdir -p "$own"; cp "$design" "$own/"; open=$own/$(basename "$design")
+  fi
+  PLOCEUS_FILM=$film PLOCEUS_SHOT=$work/$name.mkv PLOCEUS_OPEN=$open PLOCEUS_SCENE=${SCENE-editor} \
+    PLOCEUS_THEME=dark PLOCEUS_WINDOW=${window:-1240x800} ui/target/release/ploceus-build
+  if [ -n "$draft" ]; then cp "$work/$name.mkv" "$draft_dir/$name.mkv"; continue; fi
+  # (What is shown before it plays: that many seconds into it.)
+  at=$(sed -n 's/^# poster: //p' "$film")
+  ffmpeg -hide_banner -loglevel error -y -i "$work/$name.mkv" -vf scale=1860:-2:flags=lanczos,format=yuv420p \
+    -c:v libx264 -preset veryslow -crf 20 -tune animation -movflags +faststart -an "$out/$name.mp4"
+  ffmpeg -hide_banner -loglevel error -y -ss "${at:-0}" -i "$work/$name.mkv" -frames:v 1 -vf scale=1860:-2:flags=lanczos -q:v 3 "$out/$name.jpg"
+  ls -lh "$out/$name.mp4" | awk '{print $9, $5}'
+done
