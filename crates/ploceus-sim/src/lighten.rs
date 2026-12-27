@@ -35,7 +35,7 @@ pub struct LightenOptions {
 
 impl Default for LightenOptions {
     fn default() -> Self {
-        LightenOptions { budget: Duration::from_secs(20), along: None, keep: 3.0, least: 0.15, size: None, tets: 5000 }
+        LightenOptions { budget: Duration::from_secs(86_400), along: None, keep: 3.0, least: 0.15, size: None, tets: 5000 }
     }
 }
 

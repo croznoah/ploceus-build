@@ -3166,8 +3166,22 @@ impl SharpEdges {
             if one != Some(false) && (0.1..0.9999).contains(&dot3(n1, n2)) && (one.is_some() || dot3(n1, n2) > 25f64.to_radians().dcos()) {
                 let far = |f: &[u32; 3]| v[*f.iter().find(|&&x| x != a && x != b).unwrap() as usize];
                 let (pa, pb) = (v[a as usize], v[b as usize]);
-                if dot3(n1, sub(far(f2), pa)) > 0.0 {
-                    hollow.push((pa, pb, 0.6 * seg_dist(far(f1), pa, pb).max(seg_dist(far(f2), pa, pb))));
+                // (Two facets of a surface that bulges make a dent where their crease runs the wrong way
+                // over it. The surface itself says: over a hollow, some line between two of its points is
+                // out in the air.)
+                let (qa, qb) = (far(f1), far(f2));
+                let n = unit(add(n1, n2));
+                let exact = (one == Some(true)).then_some(face_of).flatten().and_then(|s| {
+                    let face = s.face_of(ts[0] as u32);
+                    let mut hollow = false;
+                    for (p, q) in [(pa, pb), (qa, qb), (pa, qa), (pb, qa), (pa, qb), (pb, qb)] {
+                        let mid = scale(add(p, q), 0.5);
+                        hollow |= dot3(n, sub(s.project(face, mid)?, mid)) < -1e-3 * dist(p, q);
+                    }
+                    Some(hollow)
+                });
+                if exact.unwrap_or_else(|| dot3(n1, sub(qb, pa)) > 0.0) {
+                    hollow.push((pa, pb, 0.6 * seg_dist(qa, pa, pb).max(seg_dist(qb, pa, pb))));
                 }
             }
             if one == Some(true) {
@@ -4172,6 +4186,32 @@ const PATCH_TETS: usize = 15_000;
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    /// Two facets of a round rod make a dent where the edge between them runs the wrong way over it. Taken
+    /// for a hole's wall, that dent had a corner beside it read closer up: the same part turned by a
+    /// right angle was a quarter stronger.
+    #[test]
+    fn a_dent_between_the_facets_of_a_rod_is_no_hole() {
+        struct Rod(f64);
+        impl SurfaceSnap for Rod {
+            fn face_of(&self, _: u32) -> u32 {
+                0
+            }
+            fn project(&self, _: u32, p: P3) -> Option<P3> {
+                let r = (p[0] * p[0] + p[1] * p[1]).sqrt();
+                Some([p[0] * self.0 / r, p[1] * self.0 / r, p[2]])
+            }
+        }
+        let at = |deg: f64, z: f64| [10.0 * deg.to_radians().dcos(), 10.0 * deg.to_radians().dsin(), z];
+        let v = [at(-20.0, 0.0), at(20.0, 0.0), at(0.0, -4.0), at(0.0, 4.0)];
+        // Out of the rod, with the edge between them round it (which dents) or along it (which bulges).
+        let (dent, bulge) = ([[0, 1, 3], [1, 0, 2]], [[2, 1, 3], [3, 0, 2]]);
+        let inward = |t: [[u32; 3]; 2]| t.map(|[a, b, c]| [a, c, b]);
+        for t in [bulge, dent] {
+            assert!(SharpEdges::find(&v, &t, Some(&Rod(10.0))).hollow.is_empty(), "{t:?}");
+            assert_eq!(SharpEdges::find(&v, &inward(t), Some(&Rod(10.0))).hollow.len(), 1, "{t:?}");
+        }
+    }
 
     /// A flat element whose corners alone turn it inside out has a volume once it is curved: the
     /// stress at the nodes it shares is a mean of its own and its neighbour's.

@@ -1196,6 +1196,8 @@ pub mod worth {
     pub const ROUGHLY: f64 = 1e5;
     /// Some twenty times or more.
     pub const OFTEN: f64 = 3e6;
+    /// Some fifty times, where each takes multigrid over a hundred steps: how parts buckle together.
+    pub const SEARCH: f64 = 2e7;
     /// Whatever it takes: one layer of elements, which multigrid takes hundreds of steps over (its
     /// coarse meshes hardly bend) and a factor next to nothing.
     pub const LAYER: f64 = f64::INFINITY;
@@ -1612,7 +1614,7 @@ impl System {
         let t = Instant::now();
         let threads = crate::sparse::threads_for(3 * e.nodes, threads);
         // (By what the mesh is alone, so that the answer is the same however long either takes.)
-        let most = if e.worth == worth::LAST { MOST_AT_LAST } else { (e.worth * e.nodes as f64).min(if e.worth == worth::OFTEN { MOST_OFTEN } else { MOST }) };
+        let most = if e.worth == worth::LAST { MOST_AT_LAST } else { (e.worth * e.nodes as f64).min(if [worth::OFTEN, worth::SEARCH].contains(&e.worth) { MOST_OFTEN } else { MOST }) };
         let mut last = vec![false; if e.last.is_empty() { 0 } else { e.nodes }];
         e.last.iter().for_each(|&v| last[v as usize] = true);
         let find = |ties: &[Vec<u32>]| Team::with(threads, |team| crate::direct::Plan::new(e.nodes, crate::direct::Ties { tets: e.tets, links: ties }, e.at, &last, most, &|n, f| team.run(n, f))).map(std::sync::Arc::new);
@@ -1810,7 +1812,7 @@ impl System {
             eprintln!("    system: {} nodes, {} blocks of {} colours, {threads} threads; elements {:?}", e.nodes, a.parts.len(), order.colours.len(), t.elapsed() - t2);
         }
         let free: Vec<M3> = if !e.changes { Vec::new() } else { order.old.iter().map(|&i| e.free[i as usize]).collect() };
-        System { order, a, corner, ends, held, rigid, threads, ready: Default::default(), plan, factor: Default::default(), before: Default::default(), room: std::sync::Mutex::new(room), open: e.last.len(), links: Vec::new(), lumps: Vec::new(), bare: Vec::new(), free, often: e.worth == worth::OFTEN || !e.last.is_empty(), queue: Default::default(), shape: (!direct).then(|| (e.tets.to_vec(), e.at.to_vec())), late: Default::default(), late_factor: Default::default() }
+        System { order, a, corner, ends, held, rigid, threads, ready: Default::default(), plan, factor: Default::default(), before: Default::default(), room: std::sync::Mutex::new(room), open: e.last.len(), links: Vec::new(), lumps: Vec::new(), bare: Vec::new(), free, often: [worth::OFTEN, worth::SEARCH].contains(&e.worth) || !e.last.is_empty(), queue: Default::default(), shape: (!direct).then(|| (e.tets.to_vec(), e.at.to_vec())), late: Default::default(), late_factor: Default::default() }
     }
 
     fn block(&mut self, p: Place) -> &mut M3 {

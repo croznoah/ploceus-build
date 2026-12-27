@@ -79,6 +79,8 @@ struct Line {
     b: P3,
     kind: Kind,
     /// Where the walls it is in begin, off the line, and which way they go through.
+    /// (Of a rim: along the face that is held. Straight in from the free one, a facet of a tube that leans
+    /// a little led out through the end it is held by, and a wall of 2.4 mm was 0.04.)
     walls: Vec<(P3, P3)>,
     /// Of a sharp inside edge: out of the two faces there.
     faces: Option<(P3, P3)>,
@@ -171,12 +173,12 @@ impl<'a> Judge<'a> {
                     if sup.kind != SupportKind::Fixed && dot3(n, free) < 0.5 {
                         continue;
                     }
-                    lines.push(Line { a, b, kind: Kind::Rim(s), walls: vec![(if dot3(n, free) > 0.7 { scale(n, -1.0) } else { along(scale(n, -1.0), free) }, scale(free, -1.0))], faces: None, over: Some(if dot3(n, free) > 0.7 { unit(cross(sub(b, a), n)) } else { n }), wall: OnceLock::new() });
+                    lines.push(Line { a, b, kind: Kind::Rim(s), walls: vec![if dot3(n, free) > 0.7 { (scale(n, -1.0), scale(free, -1.0)) } else { (along(scale(n, -1.0), free), along(scale(free, -1.0), n)) }], faces: None, over: Some(if dot3(n, free) > 0.7 { unit(cross(sub(b, a), n)) } else { n }), wall: OnceLock::new() });
                 }
             }
         }
         for j in joints {
-            let mut walls = vec![(along(scale(j.joined, -1.0), j.free), scale(j.free, -1.0))];
+            let mut walls = vec![(along(scale(j.joined, -1.0), j.free), along(scale(j.free, -1.0), j.joined))];
             // (A face that goes on past the joint: beside it, not under it.)
             if dot3(j.joined, j.free) > 0.5 {
                 let out = unit(cross(sub(j.b, j.a), j.joined));

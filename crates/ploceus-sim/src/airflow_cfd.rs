@@ -78,7 +78,7 @@ pub struct CfdSettings {
 
 impl Default for CfdSettings {
     fn default() -> Self {
-        CfdSettings { room_c: 20.0, inside_c: 20.0, budget: Duration::from_millis(1500), dead_share: 0.1 }
+        CfdSettings { room_c: 20.0, inside_c: 20.0, budget: Duration::from_secs(86_400), dead_share: 0.1 }
     }
 }
 

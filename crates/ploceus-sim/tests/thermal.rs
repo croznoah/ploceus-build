@@ -5,15 +5,6 @@ use ploceus_geom::{Vec3, v3};
 use ploceus_sim::solidmesh::SolidMesh;
 use ploceus_sim::thermal::*;
 use std::time::Duration;
-use ploceus_sim_testmods::timing;
-
-/// The default options, the time budget scaled by this thread's share of a core (1 on a quiet
-/// machine): the crate's other tests run beside these.
-/// (`slow`: from [`timing::starved`]; a timed test passes the factor it scales its limit by.)
-fn default_opts(slow: f64) -> ThermalOptions {
-    let d = ThermalOptions::default();
-    ThermalOptions { budget: d.budget.mul_f64(slow), ..d }
-}
 
 fn opts(cell: f64) -> ThermalOptions {
     ThermalOptions { cell: Some(cell), max_cells: 2_000_000, budget: Duration::from_secs(20), tol: 1e-9 }
@@ -180,9 +171,8 @@ fn enclosure_with_board_solves_fast_at_auto_resolution() {
     ];
     let mut s = ThermalSetup::new(parts, 25.0);
     s.sources.push(HeatSource { name: "chip".into(), part: 2, watts: 2.0, region: Region::Box { lo: v3(45.0, 35.0, 8.0), hi: v3(55.0, 45.0, 9.6) } });
-    let slow = timing::starved();
     let t = std::time::Instant::now();
-    let r = solve(&s, &default_opts(slow)).unwrap();
+    let r = solve(&s, &Default::default()).unwrap();
     let ms = t.elapsed().as_millis();
     eprintln!("{}\n{ms} ms", r.facts().join("\n"));
     assert!(r.converged);
@@ -201,7 +191,7 @@ fn motor_mount_hot_spot_feeds_the_softening_check() {
     let mut s = ThermalSetup::new(vec![ThermalPart::new("mount", plate, 0.13)], 25.0);
     s.boundaries.push(Boundary::Fixed { region: Region::Box { lo: v3(-1.0, 5.0, -1.0), hi: v3(0.01, 35.0, 5.0) }, temp_c: 70.0 });
     s.sources.push(HeatSource { name: "regulator".into(), part: 0, watts: 0.5, region: Region::Sphere { center: v3(55.0, 20.0, 2.0), radius: 4.0 } });
-    let r = solve(&s, &default_opts(timing::starved())).unwrap();
+    let r = solve(&s, &Default::default()).unwrap();
     assert!(r.converged);
     let pla = softening::material("PLA").unwrap();
     let checks = softening::check_solved(&r, &[pla], Load::Light, 10.0);

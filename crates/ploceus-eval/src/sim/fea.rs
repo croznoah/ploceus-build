@@ -638,7 +638,19 @@ pub(crate) fn sound(part: &str, case: &LoadCase, r: &ploceus_sim::fea::FeaResult
 
 /// A part's faces in triangles for the solvers, for elements of about `h0`.
 fn faceted(body: &Body, inside: MeshParams, volume: f64, h0: f64) -> ploceus_kernel::Mesh {
-    let mesh = ploceus_kernel::tessellate_for_analysis(body, &inside, &MeshParams { chord_tol: inside.chord_tol.max(0.35), max_angle: 1.6 }, h0);
+    let within = |tol: f64| ploceus_kernel::tessellate_for_analysis(body, &inside, &MeshParams { chord_tol: tol, max_angle: 1.6 }, h0);
+    let most = inside.chord_tol.max(0.35);
+    let mut mesh = within(most);
+    // (A thin tube given as ten flats is off the round by a sixth of its wall: elements finer than that
+    // folded as they were bent onto it, all of them stayed flat, and a tenth of the tube was gone. What
+    // loses next to nothing stays as it is.)
+    if (mesh.volume() - volume).abs() > 0.005 * volume {
+        let area: f64 = mesh.triangles.iter().map(|t| { let [a, b, c] = t.map(|i| mesh.positions[i as usize]); 0.5 * (b - a).cross(c - a).length() }).sum();
+        let least = (0.05 * 2.0 * volume / area.max(1e-9)).max(0.02);
+        if least < 0.8 * most {
+            mesh = within(least);
+        }
+    }
     // (Coarse facets leave out a little of a round part. More than that is no mesh of this part.)
     if (mesh.volume() - volume).abs() > 0.1 * volume { ploceus_kernel::tessellate(body, &MeshParams { chord_tol: 0.1, max_angle: 0.4 }) } else { mesh }
 }
@@ -1411,6 +1423,19 @@ pub(crate) fn answer(o: &FeaOut, mat: &SimMat) -> Answer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A long thin tube was given to the solvers as ten flats, a sixth of its wall off the round.
+    #[test]
+    fn a_thin_tube_is_given_as_round_as_its_wall_needs() {
+        let m = crate::evaluate("part a material steel { r = tube(od: 8.8, id: 6.2, h: 416) }\n");
+        let body = m.parts[0].body.as_ref().unwrap();
+        let volume = ploceus_kernel::mass::mass_props(body).volume.abs();
+        let mesh = faceted(body, MeshParams { chord_tol: 0.2, max_angle: 0.8 }, volume, 3.0);
+        // (Bent onto the round it is all there; until then flats leave out a little.)
+        let round = |t: &&[u32; 3]| t.iter().any(|&i| (mesh.positions[i as usize].z - mesh.positions[t[0] as usize].z).abs() > 1e-6);
+        let outer = mesh.triangles.iter().filter(round).map(|t| { let c = t.iter().fold(ploceus_geom::Vec3::ZERO, |a, &i| a + mesh.positions[i as usize]) * (1.0 / 3.0); (c.x * c.x + c.y * c.y).sqrt() }).filter(|r| *r > 3.7).fold(f64::MAX, f64::min);
+        assert!(4.4 - outer < 0.11 * 1.3, "{} in from the round", 4.4 - outer);
+    }
 
     /// A saved run that says a balanced load is astronomically out of balance is not used.
     #[test]

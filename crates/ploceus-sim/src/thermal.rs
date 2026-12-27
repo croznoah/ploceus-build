@@ -165,7 +165,7 @@ pub struct ThermalOptions {
 
 impl Default for ThermalOptions {
     fn default() -> Self {
-        ThermalOptions { cell: None, max_cells: 400_000, budget: Duration::from_millis(1500), tol: 1e-7 }
+        ThermalOptions { cell: None, max_cells: 400_000, budget: Duration::from_secs(86_400), tol: 1e-7 }
     }
 }
 

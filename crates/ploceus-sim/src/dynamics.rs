@@ -16,7 +16,7 @@
 //! - Joints (ball, hinge, slide) with limits, springs, motors (a linear torque-speed curve)
 //!   and Coulomb + viscous friction; spring-damper elements between bodies; constant loads.
 //! - Bodies that stay slow for a while sleep; when every moving body sleeps the run stops.
-//!   Every run has a wall-clock budget and says what it skipped when it runs out.
+//!   A run goes on to its end however long that takes; one given a budget says what it skipped.
 //!
 //! Units at the API: mm, s, g/cm³, N, N·mm, rad (degrees only in report text). Internally
 //! mass is kg, so force is kg·mm/s² = mN.
@@ -241,7 +241,7 @@ impl Default for Settings {
         Settings {
             dt: 1.0 / 2000.0,
             duration: 3.0,
-            budget: Duration::from_millis(1500),
+            budget: Duration::from_secs(86_400),
             iterations: 16,
             sleep: true,
             sleep_speed: 3.0,

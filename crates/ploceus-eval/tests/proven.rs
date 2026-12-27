@@ -102,3 +102,58 @@ fn a_slow_motor_gets_there() {
     // A quarter of a turn (all but the last fiftieth) at a turn a minute.
     assert!(c.pass == Some(true) && (t - 0.98 * 15.0).abs() < 0.3, "{}", c.detail);
 }
+
+/// One bolted down by a third screw near where it lifted: rounds solved too roughly to have felt the load
+/// turned hundreds of points over, exact ones turned them back, and there was no answer.
+#[test]
+#[ignore = "nightly: minutes of contact"]
+fn what_three_screws_hold_down_settles() {
+    let _g = alone();
+    let at = "{x: -20, y: -10}, {x: -20, y: 10}, {x: 22, y: 0}";
+    let m = evaluate(&format!(
+        "part base material PETG {{\n  block = box(60, 40, h: 12)\n  pilots = cut hole(d: 3.3, depth: 10) on block.top at {at}\n}}\npart arm material PETG {{\n  bar = box(100, 40, h: 6) at {{x: 20, y: 0, z: 12}}\n  screws = cut hole(M4 clearance) on bar.top at {at} through\n}}\nfixed base.block.bottom\nload 25 N on arm.bar.side(+x) toward +z\ncheck joint_gap(arm, base) <= 0.1 mm\n"
+    ));
+    assert_eq!(m.checks[0].pass, Some(true), "{}", m.checks[0].detail);
+}
+
+fn strut(by: f64) -> f64 {
+    let (w, t, od, id, h) = (48.18766 * by, 16.06255 * by, 16.06255 * by, 11.24379 * by, 187.21812 * by);
+    let m = evaluate(&format!(
+        "part foot material ss304 {{ b = box({w}, {w}, h: {t}) }}\npart rod material ss304 {{ r = tube(od: {od}, id: {id}, h: {h}) at {{x: 0, y: 0, z: {t}}} along +z }}\npart cap material ss304 {{ b = box({w}, {w}, h: {t}) at {{x: 0, y: 0, z: {}}} }}\nfixed foot.b.bottom\nload {} N on cap.b.top toward -z\ncheck assembly_safety(rod, glued: true) >= 9\n",
+        t + h,
+        19231.46787 * by * by
+    ));
+    value(&m.checks[0])
+}
+
+/// The depth a stress is read at beside a tube's end was measured into the air inside it or through its
+/// wall by how its facets lay: twice as large and loaded to match, it held half as much.
+#[test]
+#[ignore = "nightly: minutes of solving"]
+fn a_tube_twice_as_large_holds_four_times_as_much() {
+    let _g = alone();
+    let (one, two) = (strut(1.0), strut(2.0));
+    assert!((two / one - 1.0).abs() < 0.08, "{one} and {two}");
+}
+
+/// Bent levers off a hub, as drawn and turned a quarter: what is a corner and what a hole was read off
+/// facets, which lie otherwise once turned.
+#[test]
+#[ignore = "nightly: minutes of solving"]
+fn a_lever_turned_a_quarter_holds_as_much() {
+    let _g = alone();
+    let held = |turned: bool| {
+        let at = |x: f64, y: f64| if turned { (-y, x) } else { (x, y) };
+        let sized = |x: f64, y: f64| if turned { format!("{y}, {x}") } else { format!("{x}, {y}") };
+        let ways = if turned { ["-x", "+y"] } else { ["+y", "+x"] };
+        let (long, short, far, up) = (at(39.6, 0.0), at(0.0, 22.0), at(79.2, 0.0), at(0.0, 43.9));
+        let m = evaluate(&format!(
+            "part rocker material steel {{\n  hub = cylinder(d: 33.6, h: 24.9)\n  long = add box({}, h: 15.6) at {{x: {}, y: {}, z: 0}}\n  short = add box({}, h: 15.6) at {{x: {}, y: {}, z: 0}}\n  tip = add cylinder(d: 19.5, h: 15.6) at {{x: {}, y: {}, z: 0}}\n  end = add cylinder(d: 19.5, h: 15.6) at {{x: {}, y: {}, z: 0}}\n  pivot = cut cylinder(d: 18.7, h: 93) at {{x: 0, y: 0, z: -31}}\n  rod_eye = cut cylinder(d: 8.9, h: 93) at {{x: {}, y: {}, z: -31}}\n  damper_eye = cut cylinder(d: 8.9, h: 93) at {{x: {}, y: {}, z: -31}}\n}}\nfixed rocker.pivot\nload 1591 N on rocker.rod_eye toward {}\nload 2871 N on rocker.damper_eye toward {}\ncheck safety_factor(rocker) >= 9\n",
+            sized(79.2, 10.65), long.0, long.1, sized(10.65, 43.9), short.0, short.1, far.0, far.1, up.0, up.1, far.0, far.1, up.0, up.1, ways[0], ways[1]
+        ));
+        assert_eq!(m.errors(), 0, "{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
+        value(&m.checks[0])
+    };
+    let (one, two) = (held(false), held(true));
+    assert!((two / one - 1.0).abs() < 0.08, "{one} and {two}");
+}
