@@ -103,6 +103,8 @@ pub struct ModelState {
     low: f32,
     cut: Option<(Vec3, Vec3)>,
     mesh: bool,
+    /// Since when it solves what it shows.
+    solving: Option<f64>,
     press: (bool, bool),
     /// A screenshot was asked for.
     pub shoot: bool,
@@ -1221,6 +1223,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
             legend: st.legend,
             cut: None,
             mesh: st.mesh,
+            solving: false,
             press_mesh: press_mesh && checks_on,
             press_fit: press_fit && checks_on,
         };
@@ -1231,13 +1234,18 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
             }
             y
         });
-        let (legend, takes, cut, mesh) = (stage.legend, stage.takes(), stage.cut, stage.mesh);
+        let (legend, takes, cut, mesh, solving) = (stage.legend, stage.takes(), stage.cut, stage.mesh, stage.solving && checks_on);
         if let Some((way, lo, hi)) = stage.look.filter(|_| !aiding) {
             let mut n = Vec3::ZERO;
             n[way] = 1.0;
             sight = Some((3 + way as u64, peek::Sight::span(lo, hi, peek::From::Across(n))));
         }
         let st = &mut app.editor.model;
+        // (The tools say so from the next frame on.)
+        if solving != st.solving.is_some() {
+            st.solving = solving.then_some(now);
+            ctx.request_repaint();
+        }
         if checks_on {
             (st.legend, st.low, st.cut, st.mesh) = (legend, takes, cut, mesh);
             if let Some(v) = st.views.get_mut(&project.id) {
@@ -1478,8 +1486,20 @@ fn card(app: &mut App, ui: &mut Ui, o: &Over, mode: Mode) {
     match mode {
         Mode::Parts => {
             let none = HashSet::new();
+            let chat = &app.editor.chat;
+            let attach = (o.shoot.is_some() && !app.editor.model.deck.locked).then(|| {
+                let can = if !crate::chat::part::can(o.project.model) {
+                    Err("Attach it once the design is built")
+                } else if chat.at_work(o.project.id) {
+                    Err("Attach it after this turn")
+                } else {
+                    Ok(())
+                };
+                (can, o.rows.iter().map(|r| r.name).filter(|n| chat.holds_part(o.project.id, n)).collect())
+            });
             let st = &mut app.editor.model;
             let shown = menu::Shown {
+                chat: attach,
                 t: o.t,
                 project: o.project,
                 rows: o.rows,
@@ -1535,6 +1555,7 @@ fn card(app: &mut App, ui: &mut Ui, o: &Over, mode: Mode) {
             }
             Ask::Details(key) => details = Some(key),
             Ask::Unit(pos) => custom = Some(pos),
+            Ask::Attach(part) => app.editor.chat.toggle_part(o.project.id, part, o.now),
             Ask::Open => open = true,
         }
     }
@@ -1771,15 +1792,26 @@ fn toolbar(ui: &mut Ui, o: &Over, st: &mut ModelState) {
     let most = w - tools[..OWN].iter().map(|x| STEP * x.k).sum::<f32>() + 2.0 * STEP;
     let x = (o.free.center().x + most / 2.0).min(o.ws.right() - EDGE) - w;
     let x = x.max(o.ws.left() + EDGE);
-    // While what is there builds again the pill grows at its left to say so, before a line, and the
-    // tools stay where they are. (A quick build goes by without one.)
+    // While what is there builds again, or a check of it is solved, the pill grows at its left to say
+    // so, before a line, and the tools stay where they are. (What is quick goes by without one.)
     const WAIT: f64 = 0.25;
-    let grown = building_width(ui);
-    let since = o.status.and_then(|d| d.building).map(|at| ui.input(|i| i.time) - at);
+    let began = o.status.and_then(|d| d.building).map(|at| (at, 0.0)).or(st.solving.filter(|_| checks).map(|at| (at, 1.0)));
+    let since = began.map(|(at, _)| ui.input(|i| i.time) - at);
     if let Some(s) = since.filter(|s| *s <= WAIT) {
         ctx.request_repaint_after(std::time::Duration::from_secs_f64(WAIT + 0.01 - s));
     }
-    let b = widgets::tween(&ctx, egui::Id::NULL.with(("tools-building", o.project.id)), if since.is_some_and(|s| s > WAIT) { 1.0 } else { 0.0 }, 0.3, widgets::ease);
+    let id = egui::Id::NULL.with(("tools-building", o.project.id));
+    let b = widgets::tween(&ctx, id, if since.is_some_and(|s| s > WAIT) { 1.0 } else { 0.0 }, 0.3, widgets::ease);
+    // (Which of the two it is: from the one to the other in place, and as it goes, what it was.)
+    let which = began.map_or_else(|| ctx.data(|d| d.get_temp(id)).unwrap_or(0.0), |x| x.1);
+    ctx.data_mut(|d| d.insert_temp(id, which));
+    let solves = if b > 0.0 {
+        widgets::tween(&ctx, id.with("which"), which, 0.24, widgets::ease)
+    } else {
+        widgets::tween_set(&ctx, id.with("which"), which);
+        which
+    };
+    let grown = egui::lerp(busy_width(ui, BUILDING)..=busy_width(ui, SOLVING), solves);
     let x = x.max(o.ws.left() + EDGE + grown * b);
     let pill = Rect::from_min_size(pos2(x, y), vec2(w, TOOLS));
     let whole = pill.with_min_x(x - grown * b);
@@ -1790,7 +1822,7 @@ fn toolbar(ui: &mut Ui, o: &Over, st: &mut ModelState) {
         // (It comes out from behind the tools' own end.)
         let bui = menu::within(ui, whole, "building", 1.0);
         let come = (2.0 * b - 1.0).clamp(0.0, 1.0);
-        says_building(&bui, t, pill.left() - grown * b, pill.center().y, come);
+        says_busy(&bui, t, pill.left() - grown * b, pill.center().y, come, solves);
         let line = pill.left() - 0.5;
         let cy = pill.center().y;
         bui.painter().line_segment([pos2(line, cy - 10.0), pos2(line, cy + 10.0)], Stroke::new(1.0, alpha(t.line2, come)));
@@ -2069,18 +2101,31 @@ fn thousands(v: f64, dec: usize) -> String {
     format!("{}{out}{frac}", if v < 0.0 { "-" } else { "" })
 }
 
-/// How much room `says_building` takes.
-fn building_width(ui: &Ui) -> f32 {
-    35.0 + widgets::text_width(ui, "Building…", sans(12.5, 500)) + 14.0
+const BUILDING: &str = "Building…";
+const SOLVING: &str = "Solving…";
+/// The type of these, and how far in they stand, after the spinner.
+fn busy_font() -> egui::FontId {
+    sans(15.0, 540)
+}
+const BUSY_X: f32 = 40.0;
+
+/// How much room `says_busy` takes with this word.
+fn busy_width(ui: &Ui, word: &str) -> f32 {
+    BUSY_X + widgets::text_width(ui, word, busy_font()) + 16.0
 }
 
 /// "Building…" and a spinner, from `left` on, `come` of the way there: it comes up into its place.
-/// (In an empty view, and beside the tools of one that is not.)
-fn says_building(ui: &Ui, t: &Theme, left: f32, cy: f32, come: f32) {
+/// (In an empty view, and beside the tools of one that is not.) `solves` of the way it is "Solving…".
+fn says_busy(ui: &Ui, t: &Theme, left: f32, cy: f32, come: f32, solves: f32) {
     if come > 0.0 {
         let ink = alpha(t.text2, come);
-        widgets::spinner(ui, pos2(left + 20.0, cy), 14.0 * (0.6 + 0.4 * come), ink);
-        put(ui.painter(), pos2(left + 35.0, cy + 7.0 * (1.0 - come)), Align2::LEFT_CENTER, galley(ui, "Building…", sans(12.5, 500), ink));
+        widgets::spinner(ui, pos2(left + 22.0, cy), 17.0 * (0.6 + 0.4 * come), ink);
+        // (The one is gone before the other comes.)
+        for (word, k) in [(BUILDING, 1.0 - 2.0 * solves), (SOLVING, 2.0 * solves - 1.0)] {
+            if k > 0.0 {
+                put(ui.painter(), pos2(left + BUSY_X, cy + 7.0 * (1.0 - come * k)), Align2::LEFT_CENTER, galley(ui, word, busy_font(), alpha(ink, k)));
+            }
+        }
     }
 }
 
@@ -2110,7 +2155,7 @@ fn canvas_pill(ui: &mut Ui, o: &Over, parts: bool) -> f32 {
     // (The one is gone before the other comes, for them not to be read through each other.)
     let (out, come) = ((1.0 - 2.0 * b).clamp(0.0, 1.0), (2.0 * b - 1.0).clamp(0.0, 1.0));
     let blank = galley(ui, "Blank canvas", sans(12.5, 500), alpha(t.muted, out));
-    let w = egui::lerp(blank.size().x + 32.0..=building_width(ui), b);
+    let w = egui::lerp(blank.size().x + 32.0..=busy_width(ui, BUILDING), b);
     let at = pos2(egui::lerp(o.ws.center().x..=o.free.center().x, x), o.ws.bottom() - EDGE - TOOLS / 2.0);
     let r = Rect::from_center_size(at, vec2(w, TOOLS));
     ui.multiply_opacity(k);
@@ -2120,7 +2165,7 @@ fn canvas_pill(ui: &mut Ui, o: &Over, parts: bool) -> f32 {
         widgets::tools_ground(&p, t, r);
         // The one goes up and out as the other comes up into its place.
         put(&p, pos2(r.center().x, r.center().y - 7.0 * (1.0 - out)), Align2::CENTER_CENTER, blank);
-        says_building(ui, t, r.right() - building_width(ui), r.center().y, come);
+        says_busy(ui, t, r.right() - busy_width(ui, BUILDING), r.center().y, come, 0.0);
     });
     k
 }

@@ -755,7 +755,7 @@ impl FieldSurface {
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct RenderOpts {
-    pub wire: bool,
+    pub wire: f32,
     pub field: Option<(FieldSurface, f32)>,
     /// Water on it.
     pub water: Option<FieldSurface>,
@@ -832,7 +832,7 @@ impl Default for RenderOpts {
             sweep: None,
             outlines: vec![],
             pixels: 1.0,
-            wire: false,
+            wire: 0.0,
             field_mesh: 0.0,
             field_in: 1.0,
             field: None,
@@ -1152,7 +1152,7 @@ impl Renderer {
             u.jitter = [LINE_PULL / zoom, 0.0, edges.unwrap_or_default(), 0.0];
             let f = part_opacity(o, gp.name);
             // Edges dim a little less than faces (`setFocus`: 0.15 vs 0.12).
-            u.fade = [f, if f < 1.0 { 1.0 - (1.0 - f) * (0.85 / 0.88) } else { 1.0 }, o.wire as u8 as f32, 0.0];
+            u.fade = [f, if f < 1.0 { 1.0 - (1.0 - f) * (0.85 / 0.88) } else { 1.0 }, o.wire, 0.0];
             put(&mut slots, 1 + SHADOW_TAPS + i, &u);
         }
         let hl_base = 1 + SHADOW_TAPS + MAX_PARTS + 1;

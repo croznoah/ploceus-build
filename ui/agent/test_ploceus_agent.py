@@ -134,7 +134,7 @@ class SidecarTest(unittest.IsolatedAsyncioTestCase):
         source = Path(self.tmp.name) / "sample"
         source.write_bytes(b"\x00binary")
         file = {"name": "../test.data", "path": str(source)}
-        await self.send("", "u1", attachments=[file, dict(file, preview=str(source), camera="Camera eye and crop")])
+        await self.send("", "u1", attachments=[file, dict(file, preview=str(source), note="Camera eye and crop")])
         blocks = self.clients[0].sent[0]["message"]["content"]
         self.assertEqual([b["type"] for b in blocks], ["text", "text", "text", "image"])
         self.assertEqual(blocks[2]["text"], "Camera eye and crop")

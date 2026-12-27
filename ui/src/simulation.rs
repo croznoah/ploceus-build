@@ -167,7 +167,8 @@ struct Sim {
     below: bool,
     /// Why the last edit was not written.
     slip: Option<String>,
-    wire: bool,
+    /// Whether the mesh was put away: until then it is drawn over the design, as the paths are on Motion.
+    bare: bool,
     build: Option<u32>,
     choice: usize,
     /// The load case was picked, not chosen for its result.
@@ -284,6 +285,10 @@ impl Sim {
     fn meshed(&self) -> bool {
         let welds = self.study.result.as_ref().is_some_and(|f| f.kind == field::Kind::Welds);
         self.mesh.unwrap_or(!(self.gone > 0. || welds && self.metric == field::Metric::Used))
+    }
+    /// The mesh is drawn, or not: over the design and over the colours alike.
+    fn show_mesh(&mut self, on: bool) {
+        (self.bare, self.mesh) = (!on, Some(on));
     }
     /// The colours the page's places are of (how far it moves has one peak, and no list).
     fn at_peaks(&mut self) {
@@ -747,6 +752,8 @@ pub(crate) struct Stage<'a> {
     pub cut: Option<(Vec3, Vec3)>,
     /// The mesh shows; its tool was clicked; so was the one to fit the view.
     pub mesh: bool,
+    /// What it shows is being solved.
+    pub solving: bool,
     pub press_mesh: bool,
     pub press_fit: bool,
 }

@@ -139,10 +139,16 @@ pub(crate) fn figure(ui: &mut Ui, t: &Theme, r: Rect, id: Id, f: &Figure) -> Did
     Did { over: takes && ui.rect_contains_pointer(r) && resp.contains_pointer(), clicked: resp.clicked() }
 }
 
-/// A round 26px button with an icon. True when clicked.
+/// A 26px button with an icon. True when clicked.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn button(ui: &mut Ui, t: &Theme, c: Pos2, id: Id, icon: &'static str, size: f32, live: bool, tip: &str) -> bool {
-    let r = Rect::from_center_size(c, vec2(26.0, 26.0));
+    button_of(ui, t, c, id, icon, size, live, tip, 26.0, 8.0)
+}
+
+/// The same `wide` across, its corners `round`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn button_of(ui: &mut Ui, t: &Theme, c: Pos2, id: Id, icon: &'static str, size: f32, live: bool, tip: &str, wide: f32, round: f32) -> bool {
+    let r = Rect::from_center_size(c, vec2(wide, wide));
     let mut resp = ui.interact(r, id, if live { Sense::click() } else { Sense::hover() });
     if live {
         resp = resp.on_hover_cursor(CursorIcon::PointingHand);
@@ -153,7 +159,7 @@ pub(crate) fn button(ui: &mut Ui, t: &Theme, c: Pos2, id: Id, icon: &'static str
     let hv = widgets::hover_css(ui, &resp);
     let down = widgets::anim(ui, id.with("press"), resp.is_pointer_button_down_on(), 0.16);
     widgets::scaled(ui, c, 1.0 - 0.1 * down, |ui| {
-        ui.painter().rect_filled(r, cr(8.0), alpha(t.accent_bg, hv));
+        ui.painter().rect_filled(r, cr(round), alpha(t.accent_bg, hv));
         icons::paint(ui.painter(), icon, c, size, lerp_color(t.muted, t.text, hv));
     });
     resp.clicked()

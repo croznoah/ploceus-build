@@ -605,6 +605,8 @@ pub struct Pill<'a> {
     pub enabled: bool,
     pub active: bool,
     pub shadow: bool,
+    /// It is a switch that is on: in the accent's own tint.
+    pub on: Option<bool>,
     /// Rotation of the right icon (radians): the sort menu's chevron turns while open.
     pub icon_right_rot: f32,
 }
@@ -624,6 +626,7 @@ impl<'a> Pill<'a> {
             enabled: true,
             active: false,
             shadow: false,
+            on: None,
             icon_right_rot: 0.0,
         }
     }
@@ -667,6 +670,11 @@ impl<'a> Pill<'a> {
         self.enabled = e;
         self
     }
+    /// A switch, on or off. (What it says may change with that; it stays the same button.)
+    pub fn on(mut self, on: bool) -> Self {
+        self.on = Some(on);
+        self
+    }
 
     pub fn width(&self, ui: &Ui) -> f32 {
         let mut w = self.pad * 2.0;
@@ -695,13 +703,14 @@ impl<'a> Pill<'a> {
     pub fn show_in(self, ui: &mut Ui, rect: Rect) -> Response {
         let t = theme(ui.ctx());
         let sense = if self.enabled { Sense::click() } else { Sense::hover() };
-        let id = ui.scope_id().with(("pill", self.label, rect.min.x as i32, rect.min.y as i32));
+        let id = ui.scope_id().with(("pill", if self.on.is_some() { "" } else { self.label }, rect.min.x as i32, rect.min.y as i32));
         let resp = ui.interact(rect, id, sense);
         // `.btn`: background, border, shadow, colour and transform ease over 0.18s;
         // `:active` scales the whole button to 0.97.
         let lit = self.enabled && (resp.hovered() || (self.active && self.kind == Kind::Default));
         let h = anim(ui, id.with("hover"), lit, 0.18);
         let press = anim(ui, id.with("press"), self.enabled && resp.is_pointer_button_down_on(), 0.18);
+        let set = self.on.map_or(0.0, |on| anim(ui, id.with("on"), on, 0.18));
         let scale = 1.0 - 0.03 * press;
         let width = self.width(ui);
         scaled(ui, rect.center(), scale, |ui| {
@@ -718,6 +727,7 @@ impl<'a> Pill<'a> {
                 ),
                 Kind::Danger => (lerp_color(t.surface, t.bad_bg, h), alpha(t.bad, 0.45), t.bad),
             };
+            let (fill, border, fg) = (lerp_color(fill, lerp_color(t.accent_bg, alpha(t.accent, 0.22), h), set), lerp_color(border, alpha(t.accent, 0.4), set), lerp_color(fg, t.accent, set));
             if self.shadow {
                 shadows(p, r, cr(r.height() / 2.0), &t.shadow_sm());
             }

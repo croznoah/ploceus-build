@@ -616,8 +616,8 @@ class Session:
             shutil.copyfile(item["path"], folder / name)
             path = (folder / name).as_posix()
             blocks.append(text(f"Attached file {json.dumps(path, ensure_ascii=False)}"))
-            if item.get("camera"):
-                blocks.append(text(item["camera"]))
+            if item.get("note"):
+                blocks.append(text(item["note"]))
             if item.get("preview"):
                 blocks.append(image(Path(item["preview"]).read_bytes()))
         return blocks

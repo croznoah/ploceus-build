@@ -18,7 +18,7 @@ const SECTIONS: [(&str, &[Group]); 4] = [
 ];
 
 /// How far a result is in from the page's edge, to be under the name in the way back.
-const IN: f32 = 14.;
+const IN: f32 = 19.;
 
 // ---------------------------------------------------------------- colours and words
 
@@ -127,7 +127,7 @@ pub(super) fn list(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, act
             }
         }
     }
-    ui.add_space(10.);
+    ui.add_space(6.);
     if let Some(page) = open {
         sim.go(page, widgets::now(ui));
     }
@@ -152,8 +152,8 @@ fn entry(ui: &mut Ui, t: &Theme, f: &Found, solving: bool) -> bool {
     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), tall), Sense::click());
     let lit = widgets::hover_css(ui, &resp);
     let press = widgets::anim(ui, resp.id.with("press"), resp.is_pointer_button_down_on(), 0.16);
-    ui.painter().rect_filled(r.expand2(vec2(8., 0.)), 12., alpha(t.bg2, 0.6 * lit));
-    let x = r.left() + 42.;
+    ui.painter().rect_filled(r.expand2(vec2(6., 0.)), 12., alpha(t.bg2, 0.6 * lit));
+    let x = r.left() + 39.;
     let right = r.right() - 20.;
     let cut = !f.untested && widgets::text_width(ui, line, sans(12.5, 400)) > right - x;
     widgets::scaled(ui, r.center(), 1. - 0.012 * press, |ui| {
@@ -879,10 +879,10 @@ fn meter(ui: &mut Ui, t: &Theme, row: &Row, salt: (&str, usize), live: bool, on:
     let words = (!more.is_empty()).then(|| widgets::galley_lh(ui, more, sans(12., 400), t.text2, w, 16., if on && focus { 12 } else { 3 }));
     let tall = 7. + name.size().y + if row.bar.is_some() { 14. } else { 0. } + words.as_ref().map_or(0., |g| g.size().y + 1.) + 7.;
     let (r, _) = ui.allocate_exact_size(vec2(w, tall), Sense::hover());
-    let resp = ui.interact(r.expand2(vec2(8., 0.)), id, if live { Sense::click() } else { Sense::hover() });
+    let resp = ui.interact(r.expand2(vec2(6., 0.)), id, if live { Sense::click() } else { Sense::hover() });
     let lit = if live { widgets::hover_css(ui, &resp) } else { 0. };
     let k = widgets::anim(ui, id.with("on"), on && live, 0.2);
-    ui.painter().rect_filled(r.expand2(vec2(8., 0.)), 10., alpha(t.bg2, k.max(0.5 * lit)));
+    ui.painter().rect_filled(r.expand2(vec2(6., 0.)), 10., alpha(t.bg2, k.max(0.5 * lit)));
     let mid = r.top() + 16.;
     let mut go = false;
     if focus {

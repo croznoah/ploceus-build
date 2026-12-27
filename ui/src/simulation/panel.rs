@@ -13,7 +13,7 @@ use egui::StrokeKind;
 
 const FOOT: f32 = 66.;
 /// From the card's edge to what is in it.
-pub(super) const PAD: f32 = 19.;
+pub(super) const PAD: f32 = 14.;
 /// How long a page takes to slide in, and how far it comes.
 const SLIDE: f32 = 0.34;
 const TRAVEL: f32 = 36.;
@@ -164,7 +164,7 @@ pub(super) fn show(ui: &mut Ui, at: &Place, deck: &mut Deck, sim: &mut Sim, t: &
 
 /// The buttons at the card's foot.
 fn buttons(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, page: Page, foot: Rect, actions: &mut Actions) {
-    let row = Rect::from_center_size(foot.center(), vec2(foot.width() - 2. * (PAD - 1.), 36.));
+    let row = Rect::from_center_size(foot.center(), vec2(foot.width() - 36., 36.));
     match page {
         Page::List => {
             if widgets::Pill::new("Export report").icon(icons::DOWNLOAD).height(36.).show_in(ui, row).clicked() {
@@ -588,9 +588,9 @@ pub(super) fn todo(fix: &str) -> String {
 /// A small heading over rows, with how many there are.
 pub(super) fn caption(ui: &mut Ui, t: &Theme, text: &str, count: Option<usize>) -> Rect {
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.), Sense::hover());
-    let said = ui.painter().text(r.left_center(), Align2::LEFT_CENTER, text, sans(12.5, 500), t.text2);
+    let said = ui.painter().text(r.left_center(), Align2::LEFT_CENTER, text, sans(12., 620), t.text2);
     if let Some(n) = count {
-        ui.painter().text(pos2(said.right() + 7., r.center().y), Align2::LEFT_CENTER, n, sans(12.5, 500), t.muted);
+        ui.painter().text(pos2(said.right() + 6., r.center().y), Align2::LEFT_CENTER, n, sans(12., 500), t.muted);
     }
     r
 }

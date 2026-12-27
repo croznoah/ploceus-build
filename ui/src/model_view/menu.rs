@@ -47,6 +47,8 @@ const MORE: f32 = 38.0;
 const LINE: f32 = 42.0;
 /// How long a page takes to slide across.
 const SLIDE: f32 = 0.34;
+/// The button at the foot of a part's page, as at the foot of a page of Checks.
+const FOOT: f32 = 66.0;
 /// What the parts, the hardware and the references are headed by.
 const SEP: f32 = 34.0;
 const PARTS: &str = "Parts";
@@ -202,6 +204,8 @@ pub(super) struct Shown<'a> {
     pub lit: Option<&'a Target>,
     pub measured: Option<&'a Measurement>,
     pub unit: usize,
+    /// Whether parts can be attached to the chat now, and those that are (none: there is no chat).
+    pub chat: Option<(Result<(), &'static str>, Vec<&'static str>)>,
 }
 
 /// Something to do for the menu.
@@ -213,6 +217,8 @@ pub(super) enum Ask {
     Details(&'static str),
     /// Pick the unit, from a menu here.
     Unit(Pos2),
+    /// Attach this part to the chat, or take it off again.
+    Attach(&'static str),
     /// Unfold the card.
     Open,
 }
@@ -383,7 +389,9 @@ pub(super) fn show(ui: &mut Ui, v: &Shown, slot: &Slot, deck: &mut Deck, menu: &
     }
     // (A page within has the way back over it.)
     let over = |d: usize| if d > 0 { BACK } else { 0.0 };
-    let settled = (menu.heights[depth] + over(depth)).min(most.max(120.0));
+    // (And its button under it.)
+    let foot = |d: usize| if d > 0 && v.chat.is_some() { FOOT } else { 0.0 };
+    let settled = (menu.heights[depth] + over(depth) + foot(depth)).min(most.max(120.0));
     let open_w = slot.width;
     let was_h = menu.from.as_ref().map_or(settled, |f| f.2);
     let page_h = was_h + (settled - was_h) * slide;
@@ -416,8 +424,8 @@ pub(super) fn show(ui: &mut Ui, v: &Shown, slot: &Slot, deck: &mut Deck, menu: &
             if k <= 0.0 {
                 return;
             }
-            let up = over(place.depth());
-            let view = Rect::from_min_size(pos2(r.left(), head.bottom() + up), vec2(open_w, if live { settled } else { page_h } - up));
+            let (up, low) = (over(place.depth()), foot(place.depth()));
+            let view = Rect::from_min_size(pos2(r.left(), head.bottom() + up), vec2(open_w, if live { settled } else { page_h } - up - low));
             if up > 0.0 {
                 let mut lui = within(ui, face.clip.shrink(1.0), "back", k);
                 let line = Rect::from_min_size(pos2(r.left(), head.bottom()), vec2(open_w, up));
@@ -439,12 +447,16 @@ pub(super) fn show(ui: &mut Ui, v: &Shown, slot: &Slot, deck: &mut Deck, menu: &
                     }
                 }
             }
-            let mut bui = within(ui, Rect::from_min_max(view.min, face.clip.max - vec2(1.0, 1.0)), "body", k);
+            let mut bui = within(ui, Rect::from_min_max(view.min, face.clip.max - vec2(1.0, 1.0 + low)), "body", k);
             let h = page.body(&mut bui, view, menu);
             let d = place.depth();
             if menu.heights[d] != h {
                 menu.heights[d] = h;
                 ctx.request_repaint();
+            }
+            if low > 0.0 {
+                let mut fui = within(ui, face.clip.shrink(1.0), "foot", k);
+                page.attach(&mut fui, Rect::from_min_max(pos2(r.left(), r.bottom() - low), r.max));
             }
         });
         if live {
@@ -508,7 +520,9 @@ impl Page<'_> {
             let mut sui = within(ui, head, "search", self.fold.open);
             if ks < 1.0 {
                 let mut gui = within(&mut sui, head, "search-glass", 1.0 - ks);
-                if self.button(&mut gui, pos2(right, cy), "search", icons::SEARCH, 14.0, "Search parts and features") && !searching {
+                // (A circle, as the chevron beside it is.)
+                let id = self.id.with("search");
+                if figure::button_of(&mut gui, self.v.t, pos2(right, cy), id, icons::SEARCH, 14.0, self.live, "Search parts and features", 28.0, 14.0) && !searching {
                     menu.search = Some(String::new());
                     self.asks.push(Ask::Open);
                     ctx.memory_mut(|m| m.request_focus(self.id.with("search-field")));
@@ -597,6 +611,25 @@ impl Page<'_> {
             }
         }
         tall
+    }
+
+    /// The button that attaches the part to the chat, and takes it off again, in the card's foot.
+    fn attach(&mut self, ui: &mut Ui, foot: Rect) {
+        let (Some(part), Some((can, held))) = (self.place.part, &self.v.chat) else { return };
+        widgets::hline(ui.painter(), foot.left() + 1.0, foot.right() - 1.0, foot.top() + 0.5, self.v.t.line);
+        let on = held.contains(&part);
+        let row = Rect::from_center_size(foot.center(), vec2(foot.width() - 36.0, 36.0));
+        let (word, icon) = if on { ("Attached to chat", icons::CHECK) } else { ("Attach to chat", icons::MESSAGE_SQUARE) };
+        // (What is attached can be taken off at any time.)
+        let resp = widgets::Pill::new(word).icon(icon).height(36.0).on(on).enabled(self.live && (on || can.is_ok())).show_in(ui, row);
+        if resp.clicked() {
+            self.asks.push(Ask::Attach(part));
+        }
+        match can {
+            _ if on => _ = resp.on_hover_text("Click to remove it"),
+            Err(why) => _ = resp.on_hover_text(*why),
+            Ok(()) => {}
+        }
     }
 
     /// The part's own picture.

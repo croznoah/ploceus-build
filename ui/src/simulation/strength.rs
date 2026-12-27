@@ -320,8 +320,8 @@ pub(super) fn solver(ui: &mut Ui, t: &Theme, sim: &mut Sim, b: &Build, part: &st
         let count = how.map_or("Not run".into(), |s| format!("{} {}", answers::figures(s.tets as f64), if warms { "cells" } else { "tetrahedra" }));
         let g = widgets::galley(ui, count, sans(13., 560), t.text);
         widgets::put(ui.painter(), mesh.right_center() - vec2(26., 0.), Align2::RIGHT_CENTER, g);
-        if eye(ui, t, mesh, if warms { sim.wire } else { sim.meshed() }, "the mesh") {
-            if warms { sim.wire = !sim.wire } else { sim.mesh = Some(!sim.meshed()) }
+        if eye(ui, t, mesh, if warms { !sim.bare } else { sim.meshed() }, "the mesh") {
+            sim.show_mesh(if warms { sim.bare } else { !sim.meshed() });
         }
         let (r, _) = fact_line(ui, t, None, "Solver");
         let (said, status) = match how {

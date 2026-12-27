@@ -27,6 +27,7 @@ mod build;
 mod capture;
 mod install;
 mod list;
+pub(crate) mod part;
 mod replay;
 mod strength;
 use attachments::{Draft, Sent, Source, Upload};
@@ -173,11 +174,14 @@ struct Picker {
     /// The tallest its list has been: it grows and does not shrink, so that the tabs over it
     /// stay under the pointer.
     tall: f32,
+    /// The models that later ones replaced are listed too.
+    more: bool,
+    more_at: f64,
 }
 
 impl Picker {
     fn new(opened: f64) -> Self {
-        Self { opened, tab: 0, query: String::new(), at: None, tall: 0.0 }
+        Self { opened, tab: 0, query: String::new(), at: None, tall: 0.0, more: false, more_at: 0.0 }
     }
 }
 
@@ -200,7 +204,7 @@ pub struct ChatState {
     /// sees Esc, so "Esc stops Ploceus" asks about the frame before.
     had_focus: bool,
     picker: Option<Picker>,
-    /// A screenshot was attached just now: the chat is to be seen, if it was put away.
+    /// A screenshot or a part was attached just now: the chat is to be seen, if it was put away.
     pub(crate) shot: bool,
     run: Option<Run>,
     /// Expanded disclosures (work, tool groups, actions, thinking, checks).
@@ -4213,7 +4217,9 @@ const SEND: f32 = 32.0;
 /// Between the text and the controls, over the room each has of its own.
 const TOOLS_GAP: f32 = 8.0;
 /// The plus button and the model picker beside it.
-const PICK: f32 = 28.0;
+const PICK: f32 = SEND;
+/// The plus and the arrow in these.
+const GLYPH: f32 = 20.0;
 /// The box's corners: the panel's own (22), less the 7 the box stands in from its edge.
 const BOX_R: f32 = 15.0;
 /// From the box's left edge to its text: the plus button and the room around it.
@@ -4260,6 +4266,7 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
     let t = theme(ui.ctx());
     let Some(design) = app.active else { return };
     let now = now(ui.ctx());
+    part::bring(app, ui.ctx());
     let kind = app.current().map(|p| p.model).unwrap_or(crate::data::ModelKind::Empty);
     let has_model_shown = !crate::data::parts(kind).is_empty();
     let scene = app.editor.scene.clone();
@@ -4459,10 +4466,12 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
     };
     let resp = resp.on_hover_text(tip.replace("{keys}", &crate::chrome::keys("Enter")));
     let live = mode == "stop" || can_send;
+    let quiet = if t.dark { t.bg2 } else { mix(t.bg2, 0.7, t.surface) };
     let (bg, fg) = match mode {
         "stop" => (if resp.hovered() { t.line2 } else { t.bg3 }, t.text),
         _ if can_send => (if resp.hovered() { t.accent_hover } else { t.accent }, t.on_accent),
-        _ => (t.bg3, t.muted),
+        // (As quiet as the plus, with nothing to send.)
+        _ => (quiet, alpha(t.muted, 0.65)),
     };
     let bg = tc(ui, id.with("send-bg"), bg, 0.2, EASE);
     let fg = tc(ui, id.with("send-fg"), fg, 0.2, EASE);
@@ -4475,7 +4484,7 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
         "stop" => (icon(icons::SQUARE).filled(), 11.0),
         "steer" => (icon(icons::CORNER_DOWN_RIGHT).stroke(2.4), 16.0),
         "queue" => (icon(icons::CLOCK3).stroke(2.2), 16.0),
-        _ => (icon(icons::ARROW_UP).stroke(2.4), 17.0),
+        _ => (icon(icons::ARROW_UP), GLYPH),
     };
     let mut ip = p.clone();
     ip.multiply_opacity(q.clamp(0.0, 1.0));
@@ -4507,12 +4516,12 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
     // Plus, at the left: opens the file picker.
     let plus = pos2(boxr.left() + 1.0 + BOX_PAD + SEND / 2.0, cy);
     let (add, bg, fg) = ghost(ui, plus, PICK, "attach", !steering && !pending);
-    p.circle_filled(plus, PICK / 2.0, mix(t.bg3, 0.4, t.surface));
+    p.circle_filled(plus, PICK / 2.0, quiet);
     p.circle_filled(plus, PICK / 2.0, bg);
     if pending {
         widgets::spinner(ui, plus, 16., t.muted);
     } else {
-        icons::paint(&p, icons::PLUS, plus, 16., fg);
+        icons::paint(&p, icons::PLUS, plus, GLYPH, fg);
     }
     let plus_r = add.rect;
     let add = add.on_hover_text(if steering { "Add files after this turn" } else { "Add files" });
@@ -4522,14 +4531,14 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
         ui.ctx().memory_mut(|m| m.request_focus(id));
     }
 
-    // Model and effort: "Sonnet 5.5  Medium", one quiet button.
-    let nf = sans(13.0, 520);
+    // Model and effort: "Sonnet 5.5 Medium", one quiet button, in the type of what is written over it.
+    let nf = sans(TA_FONT, PROSE_WEIGHT);
     let shown_label = st.model_label();
     let ng = galley(ui, shown_label.clone(), nf.clone(), t.text2);
-    let effort = |ui: &Ui, e: String| galley(ui, e, sans(13.0, 450), t.muted);
+    let effort = |ui: &Ui, e: String| galley(ui, e, sans(TA_FONT, PROSE_WEIGHT), t.muted);
     let mut eg = effort(ui, st.effort_now().map(|e| effort_name(&e)).unwrap_or_default());
-    let tx = plus_r.right() + 5.0;
-    let wide = |eg: &Galley| 9.0 + ng.size().x + if eg.size().x > 0.0 { 6.0 + eg.size().x } else { 0.0 } + 4.0 + 12.0 + 7.0;
+    let tx = plus_r.right() + 1.0;
+    let wide = |eg: &Galley| 9.0 + ng.size().x + if eg.size().x > 0.0 { 5.0 + eg.size().x } else { 0.0 } + 5.0 + 16.0 + 7.0;
     // (With a long model name in a narrow chat there is no room for the effort.)
     if tx + wide(&eg) > send_r.left() - 6.0 {
         eg = effort(ui, String::new());
@@ -4539,11 +4548,11 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
     let trig = if has_model {
         let tresp = widgets::click_area(ui, trig, "model-picker").on_hover_text("Model and effort for the next message");
         let th = tb(ui, tresp.id.with("hover"), tresp.hovered() || st.picker.is_some(), 0.15, EASE);
-        p.rect_filled(trig, cr(14.0), alpha(t.bg3, th));
+        p.rect_filled(trig, cr(PICK / 2.0), alpha(quiet, th));
         let nr = put(&p, pos2(trig.left() + 9.0, cy), Align2::LEFT_CENTER, galley(ui, shown_label, nf, lerp_color(t.text2, t.text, th)));
-        let er = if eg.size().x > 0.0 { put(&p, pos2(nr.right() + 6.0, cy), Align2::LEFT_CENTER, eg) } else { nr };
+        let er = if eg.size().x > 0.0 { put(&p, pos2(nr.right() + 5.0, cy), Align2::LEFT_CENTER, eg) } else { nr };
         let open_k = tb(ui, tresp.id.with("open"), st.picker.is_some(), 0.22, EASE);
-        paint_rot(&p, icons::CHEVRON_DOWN, pos2(er.right() + 4.0 + 6.0, cy), 14.0, t.muted, open_k * std::f32::consts::PI);
+        paint_rot(&p, icons::CHEVRON_DOWN, pos2(er.right() + 5.0 + 8.0, cy), 16.0, t.muted, open_k * std::f32::consts::PI);
         if tresp.clicked() {
             st.picker = if st.picker.is_some() { None } else { Some(Picker::new(now)) };
         }
@@ -4551,7 +4560,7 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
     } else {
         st.picker = None;
         if st.providers.checking() {
-            put(&p, pos2(tx + 9.0, cy), Align2::LEFT_CENTER, galley(ui, "Looking for models…", sans(13.0, 450), t.muted))
+            put(&p, pos2(tx + 9.0, cy), Align2::LEFT_CENTER, galley(ui, "Looking for models…", sans(TA_FONT, PROSE_WEIGHT), t.muted))
         } else {
             // None is connected: that comes before anything can be sent.
             let b = widgets::Pill::new("Connect an agent").height(30.0).show_at(ui, pos2(tx + 3.0, cy), Align2::LEFT_CENTER);
@@ -4612,15 +4621,18 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
 // ---------------------------------------------------------------- ModelPicker.svelte
 
 /// The model picker over its button, as wide as the chat (`panel`) and in line with it: the models used lately and each agent's under tabs, a search
-/// over all of them, and the effort. The search has the keyboard: the arrows move through the
+/// over all of them, and the efforts. A tab lists the latest of each line of models, and the
+/// others once "See more" is clicked. The search has the keyboard: the arrows move through the
 /// list, Enter picks, Esc closes.
 fn picker_popup(st: &mut ChatState, ctx: &egui::Context, t: &Theme, now: f64, trig: Rect, panel: Rect) {
     let width = panel.width();
     const TABS: f32 = 50.0;
     const FIND: f32 = 44.0;
     const ROW: f32 = 40.0;
+    // The rows there is always room for, and the most.
+    const LEAST: f32 = 5.0;
     const SHOWN: f32 = 6.5;
-    const EFFORT: f32 = 84.0;
+    const EFFORT: f32 = 60.0;
     let Some(mut pk) = st.picker.take() else { return };
     // Only those that are connected have a tab.
     let tabs: Vec<usize> = std::iter::once(0).chain(st.providers.list.iter().enumerate().filter(|(_, p)| p.connected()).map(|(i, _)| i + 1)).collect();
@@ -4629,14 +4641,25 @@ fn picker_popup(st: &mut ChatState, ctx: &egui::Context, t: &Theme, now: f64, tr
     }
     let query = pk.query.trim().to_string();
     let searching = !query.is_empty();
-    let rows: Vec<String> = if searching { st.providers.search(&query).iter().map(|m| m.id.clone()).collect() } else { st.listed(pk.tab) };
+    // (None is "See more", with those that were replaced after it.)
+    let rows: Vec<Option<String>> = if searching {
+        st.providers.search(&query).iter().map(|m| Some(m.id.clone())).collect()
+    } else {
+        let all = st.listed(pk.tab);
+        let replaced = st.providers.replaced(&all);
+        // (The one picked is always there.)
+        let (old, new): (Vec<_>, Vec<_>) = all.into_iter().zip(replaced).partition(|(m, old)| *old && *m != st.model);
+        let some = |l: Vec<(String, bool)>| l.into_iter().map(|m| Some(m.0));
+        let more = (!old.is_empty()).then_some(None);
+        some(new).chain(more).chain(some(if pk.more { old } else { vec![] })).collect()
+    };
 
     // The keyboard, before the search box sees it.
     let key = |k| ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, k));
     let (down, up, enter, esc) = (key(egui::Key::ArrowDown), key(egui::Key::ArrowUp), key(egui::Key::Enter), key(egui::Key::Escape));
     let n = rows.len();
     if n > 0 && (down || up) {
-        let from = pk.at.or_else(|| rows.iter().position(|m| *m == st.model).filter(|_| !searching));
+        let from = pk.at.or_else(|| rows.iter().position(|m| m.as_ref() == Some(&st.model)).filter(|_| !searching));
         pk.at = Some(match from {
             None => if down { 0 } else { n - 1 },
             Some(i) => (i + if down { 1 } else { n - 1 }) % n,
@@ -4646,12 +4669,15 @@ fn picker_popup(st: &mut ChatState, ctx: &egui::Context, t: &Theme, now: f64, tr
     // (What Enter takes while searching is marked from the start.)
     let on = pk.at.or((searching && n > 0).then_some(0));
     let (mut close, mut picked, mut settings) = (esc, None, false);
+    let had_more = pk.more;
     if enter {
-        picked = on.map(|i| rows[i].clone());
-        close = true;
+        match on.map(|i| rows[i].clone()) {
+            Some(None) => pk.more = !pk.more,
+            m => (picked, close) = (m.flatten(), true),
+        }
     }
 
-    let want = 12.0 + ROW * (n.max(1) as f32).min(SHOWN);
+    let want = 12.0 + ROW * (n as f32).clamp(LEAST, SHOWN);
     pk.tall = pk.tall.max(want);
     let list_h = tween(ctx, gid(("picker-h", pk.opened.to_bits())), pk.tall, 0.22, 0.0, EASE);
     let size = vec2(width, TABS + FIND + list_h + EFFORT);
@@ -4683,7 +4709,7 @@ fn picker_popup(st: &mut ChatState, ctx: &egui::Context, t: &Theme, now: f64, tr
                 Some(w) => w.paint_mark(&p, r.center(), 19.0, t),
             }
             if resp.clicked() {
-                (pk.tab, pk.at) = (i, None);
+                (pk.tab, pk.at, pk.more) = (i, None, false);
                 pk.query.clear();
             }
         }
@@ -4721,8 +4747,11 @@ fn picker_popup(st: &mut ChatState, ctx: &egui::Context, t: &Theme, now: f64, tr
         let area = egui::ScrollArea::vertical().id_salt(("picker-scroll", pk.tab, searching)).auto_shrink([false, false])
             // (Half a row at the foot says there are more; a bar would take the rows' right edge.)
             .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
+        let fold = rows.iter().position(Option::is_none).unwrap_or(rows.len());
+        let mut toggled = false;
         area.show(&mut lui, |ui| {
             for (i, model) in rows.iter().enumerate() {
+                let after = i > fold;
                 let (r, resp) = ui.allocate_exact_size(vec2(view.width(), ROW), Sense::click());
                 if i + 1 < rows.len() {
                     ui.add_space(-ui.spacing().item_spacing.y);
@@ -4731,9 +4760,14 @@ fn picker_popup(st: &mut ChatState, ctx: &egui::Context, t: &Theme, now: f64, tr
                 if on == Some(i) && (down || up) {
                     ui.scroll_to_rect(r, None);
                 }
-                let current = *model == st.model;
+                let current = model.as_ref() == Some(&st.model);
                 let lit = resp.hovered() || on == Some(i);
-                let p = ui.painter();
+                // What "See more" brought comes in, from the top down.
+                let come = if after { let k = played(ctx, pk.more_at, 0.3, EASE); (k * 2.0 - (i - fold) as f32 * 0.12).clamp(0.0, 1.0) } else { 1.0 };
+                let r = r.translate(vec2(0.0, -8.0 * (1.0 - come)));
+                let mut p = ui.painter().clone();
+                p.multiply_opacity(come);
+                let p = &p;
                 if current || lit {
                     p.rect_filled(r.shrink2(vec2(0.0, 1.0)), cr(11.0), match (t.dark, lit) {
                         (true, true) => t.line2,
@@ -4741,6 +4775,13 @@ fn picker_popup(st: &mut ChatState, ctx: &egui::Context, t: &Theme, now: f64, tr
                         (false, false) => t.bg2,
                     });
                 }
+                let Some(model) = model else {
+                    let g = put(p, pos2(r.left() + 40.0, r.center().y), Align2::LEFT_CENTER, galley(ui, if pk.more { "See less" } else { "See more" }, sans(13.5, 520), lerp_color(t.text2, t.text, if lit { 1.0 } else { 0.0 })));
+                    let turn = tb(ui, gid("picker-more"), pk.more, 0.22, EASE);
+                    icons::paint_rotated(p, icons::CHEVRON_DOWN, pos2(g.right() + 13.0, r.center().y), 14.0, t.text2, turn * std::f32::consts::PI);
+                    toggled |= resp.clicked();
+                    continue;
+                };
                 let who = st.providers.of(model);
                 who.paint_mark(p, pos2(r.left() + 10.0 + 9.0, r.center().y), 17.0, t);
                 let mut right = r.right() - 12.0;
@@ -4763,13 +4804,19 @@ fn picker_popup(st: &mut ChatState, ctx: &egui::Context, t: &Theme, now: f64, tr
             }
         });
 
+        if toggled {
+            (pk.more, pk.at) = (!pk.more, None);
+        }
+        if pk.more != had_more {
+            pk.more_at = now;
+        }
+
         // ---- the effort
         let top = rect.bottom() - EFFORT;
         line(top);
-        put(&p, pos2(rect.left() + 16.0, top + 18.0), Align2::LEFT_CENTER, galley(ui, "Effort", sans(12.5, 560), t.text2));
         let (efforts, now_id) = (st.efforts(), st.effort_now());
-        let track = Rect::from_min_size(pos2(rect.left() + 12.0, top + 34.0), vec2(width - 24.0, 36.0));
-        p.rect(track, cr(18.0), t.track(), Stroke::new(1.0, t.line), StrokeKind::Inside);
+        let track = Rect::from_min_size(pos2(rect.left() + 12.0, top + 12.0), vec2(width - 24.0, 36.0));
+        p.rect(track, cr(18.0), crate::theme::mix(t.track(), 0.35, t.surface), Stroke::new(1.0, t.line), StrokeKind::Inside);
         if efforts.is_empty() {
             put(&p, track.center(), Align2::CENTER_CENTER, galley(ui, "This model has no effort levels", sans(12.5, 480), t.muted));
         }

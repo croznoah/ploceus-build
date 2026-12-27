@@ -120,17 +120,18 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
     let drawn = ripe || bloom > 0.01 && solved;
     let mut opts = stage.base.clone();
     opts.clip = opts.clip.or(sim.cut.filter(|_| plain && valid));
-    opts.wire = sim.wire;
+    // (It comes on as the page does, as the paths of Motion do.)
+    opts.wire = widgets::tween(&ctx, id.with("wire"), if sim.bare { 0. } else { 1. }, 0.24, widgets::ease);
     for (name, q, at) in &poses {
         opts.rotations.push((name, *q));
         opts.offsets.push((name, *at));
     }
-    opts.edges = if drawn { many || kind == field::Kind::Spares } else { opts.edges } && !sim.wire;
+    opts.edges = if drawn { many || kind == field::Kind::Spares } else { opts.edges };
     opts.light_below = below;
     // (What is bought is drawn faint, but here it is what moves.)
     opts.opaque_refs |= moved || wet.is_some() || valid && sim.standing.here();
     opts.field_in = bloom;
-    opts.field_mesh = widgets::tween(&ctx, id.with("mesh"), if if heat { sim.wire } else { sim.meshed() } { 0.5 } else { 0. }, 0.24, widgets::ease);
+    opts.field_mesh = widgets::tween(&ctx, id.with("mesh"), if if heat { !sim.bare } else { sim.meshed() } { 0.5 } else { 0. }, 0.24, widgets::ease);
     // What shuts the place picked in is seen through; picked itself, it shows its colours.
     if field_on && many && let Some(f) = &mut sim.study.result {
         let mut round = sim.spots.get(sim.spot).map(|p| p.hides.clone()).unwrap_or_default();
@@ -582,11 +583,12 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
     if legend_k > 0. {
         legend(ui, t, sim, stage.free.with_max_y(foot), legend_k);
     }
+    stage.solving = !sim.picking() && sim.source.is_some() && sim.study.busy();
     // Over the colours, the mesh is the one solved.
     let own = field_on && !heat;
-    stage.mesh = if own { sim.meshed() } else { sim.wire };
+    stage.mesh = if own { sim.meshed() } else { !sim.bare };
     if std::mem::take(&mut stage.press_mesh) || field_on && std::mem::take(&mut sim.wants_mesh) {
-        if own { sim.mesh = Some(!sim.meshed()) } else { sim.wire = !sim.wire }
+        sim.show_mesh(!stage.mesh);
         ctx.request_repaint();
     }
     if std::mem::take(&mut stage.press_fit) {
@@ -914,12 +916,9 @@ fn callout(ui: &mut Ui, t: &Theme, at: Pos2, text: &str, k: f32, seen: f32, free
     resp.on_hover_text("Go to it").clicked()
 }
 
-/// What the view is waiting for.
+/// What the view waits for you to do.
 fn hint(sim: &Sim) -> Option<&'static str> {
-    if sim.picking() {
-        return Some("Click a face on the model");
-    }
-    (sim.source.is_some() && sim.study.busy()).then_some("Solving…")
+    sim.picking().then_some("Click a face on the model")
 }
 
 /// The scale the colours are on: what they show, picked from a list, its ticks, and under those
@@ -1128,7 +1127,8 @@ pub(crate) fn track(ui: &mut Ui, r: Rect, id: &str, value: &mut f32, min: f32, m
     drag.on_hover_text(format!("{percent:.0}%"))
 }
 
-/// Under the switch, at `y`: what the view waits for, for as long as it does.
+/// Under the switch, at `y`: what the view waits for you to do, for as long as it does. (That it
+/// solves is on the tools.)
 pub(super) fn waits(ui: &mut Ui, x: f32, y: f32, sim: &Sim, t: &Theme) {
     let hint = hint(sim);
     let id = ui.scope_id().with("sim-hint");
@@ -1141,17 +1141,13 @@ pub(super) fn waits(ui: &mut Ui, x: f32, y: f32, sim: &Sim, t: &Theme) {
     if let Some(k) = widgets::transition(ui.ctx(), id, hint.is_some(), 0.2, widgets::cubic_out)
         && let Some(said) = last
     {
-        let busy = said.ends_with('…');
         let g = widgets::galley(ui, said, sans(12.5, 560), alpha(t.text, k));
-        let w = g.size().x + if busy { 46. } else { 28. };
+        let w = g.size().x + 28.;
         let r = Rect::from_min_size(pos2(x - w / 2., y - 5. * (1. - k)), vec2(w, 34.));
         let p = ui.painter().clone();
         let sh: Vec<_> = t.shadow_sm().into_iter().map(|s| egui::Shadow { color: alpha(s.color, k), ..s }).collect();
         widgets::shadows(&p, r, widgets::cr(17.), &sh);
         p.rect_filled(r, 17., alpha(t.raised, k));
-        if busy {
-            widgets::spinner(ui, r.left_center() + vec2(18., 0.), 13., alpha(t.text2, k));
-        }
         widgets::put(&p, r.right_center() - vec2(14., 0.), Align2::RIGHT_CENTER, g);
     }
 }
