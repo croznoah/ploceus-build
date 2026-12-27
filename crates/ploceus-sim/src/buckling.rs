@@ -14,7 +14,7 @@
 //! 1 means the part buckles before the full load is reached. Loads that put nothing in
 //! compression give no positive factor and say so.
 
-use crate::fea::{self, FeaError, FeaProblem, GAUSS11, Peak, TET10_EDGES, bary_gradients, shape_gradients, stress_at_bary};
+use crate::fea::{self, FeaError, FeaProblem, GAUSS4, Peak, TET10_EDGES, bary_gradients, shape_gradients, stress_at_bary};
 use crate::sparse::{self, BlockCsr};
 use crate::tetmesh::{P3, SizeGrid, norm};
 use std::time::{Duration, Instant};
@@ -186,7 +186,9 @@ fn turned(mesh: &fea::QuadMesh, e: usize, es: &[[f64; 6]; 4]) -> Box<[[f64; 9]; 
     let part = mesh.printed.as_ref().map_or(1.0, |p| p.mean_stiffness(e)) * mesh.tamed(e);
     let mut k = Box::new([[0.0; 9]; 100]);
     let mut s = [[0.0; 10]; 10];
-    for (l, w) in GAUSS11.iter() {
+    // (At the four points its own stiffness is summed at, where the stress is known, and as others do:
+    // so an outside program says the same to five digits.)
+    for l in GAUSS4.iter() {
         let (g, vol) = match &round {
             Some(x) => { let (g, det) = fea::iso_gradients(x, *l); (g, part * det / 6.0) }
             None => (shape_gradients(&gl, *l), part * vol),
@@ -202,7 +204,7 @@ fn turned(mesh: &fea::QuadMesh, e: usize, es: &[[f64; 6]; 4]) -> Box<[[f64; 9]; 
         }
         for a in 0..10 {
             for b in a..10 {
-                s[a][b] += w * vol * (g[a][0] * sg[b][0] + g[a][1] * sg[b][1] + g[a][2] * sg[b][2]);
+                s[a][b] += 0.25 * vol * (g[a][0] * sg[b][0] + g[a][1] * sg[b][1] + g[a][2] * sg[b][2]);
             }
         }
     }
@@ -411,34 +413,21 @@ impl Stopped {
     }
 }
 
-/// The lowest load factors at which something buckles. `u`: where the loads move it.
-pub(crate) fn lowest(it: &Pressed, u: &[f64], opts: &BucklingOptions, deadline: Instant) -> Result<Lowest, Stopped> {
-    let dim = u.len();
-    // Started from where the loads move it, and as much from where a push every way at every node
-    // does: what is loaded one way only often buckles another (a blade bent on edge goes sideways),
-    // and from its own way alone the steps settle on a higher factor before that one shows.
-    let mut ku = vec![0.0; dim];
-    (it.holds)(u, &mut ku);
-    let size = sparse::dot(u, &ku).sqrt();
-    if !(size > 0.0) {
-        return Err(Stopped::Unloaded);
-    }
-    let mut every: Vec<f64> = (0..dim).map(|i| ((i * 2654435761) % 1999) as f64 / 1999.0 - 0.5).collect();
-    project(it.free, &mut every);
-    // (Mostly it is nowhere near: shown by one solve where the steps are a dozen.)
-    if let Some(e) = opts.aim().filter(|_| dim > BIG).and_then(|e| [SPARE * e, e].into_iter().find(|&e| (it.stands)(e, &every) == Some(true))) {
-        return Ok(Lowest { factors: vec![e], mode: None, leans: None, at_least: true, pulled: false, converged: true, steps: 1 });
-    }
-    let mut v = vec![0.0; dim];
-    let rep = (it.solve)(&every, &mut v);
-    if rep.timed_out && !rep.converged {
-        return Err(Stopped::After(0));
-    }
-    project(it.free, &mut v);
+/// What a run of steps came to.
+struct Run {
+    vs: Vec<Vec<f64>>,
+    alpha: Vec<f64>,
+    beta: Vec<f64>,
+    ritz: Vec<(f64, Vec<f64>)>,
+    at_least: Option<f64>,
+    pulled: bool,
+    converged: bool,
+}
+
+/// Lanczos steps from `v`, until the ways asked for have settled.
+fn steps(it: &Pressed, mut v: Vec<f64>, opts: &BucklingOptions, deadline: Instant) -> Result<Run, Stopped> {
+    let dim = v.len();
     let mut kv = vec![0.0; dim];
-    (it.holds)(&v, &mut kv);
-    let more = size / sparse::dot(&v, &kv).sqrt().max(1e-300);
-    v.iter_mut().zip(u).for_each(|(v, u)| *v = more * *v + u);
     (it.holds)(&v, &mut kv);
     let b0 = sparse::dot(&v, &kv).sqrt();
     v.iter_mut().for_each(|x| *x /= b0);
@@ -494,7 +483,9 @@ pub(crate) fn lowest(it: &Pressed, u: &[f64], opts: &BucklingOptions, deadline: 
         // (Pulled or not, for as long as there are steps it is looked for how far from what matters that is.)
         let last = m == opts.max_steps.min(dim);
         let over = |e: Option<f64>| e.is_some_and(|e| (mu + 2.0 * res) * e <= 1.0);
-        if !all_ok && m >= 8 && (over(opts.aim()) || pulled && over(opts.aim().map(|e| 0.5 * e).or(Some(0.0))) || last && (pulled || over(opts.enough))) {
+        // (That it is over what was asked is no reason to stop before it has settled: the lowest way may not
+        // have shown yet. Three parts of 24 were said to stand more than they do, by up to a sixth.)
+        if !all_ok && m >= 8 && (pulled && over(opts.aim().map(|e| 0.5 * e).or(Some(0.0))) || last && (pulled || over(opts.enough))) {
             at_least = Some(1.0 / (mu + 2.0 * res).max(1e-300));
             converged = true;
             break;
@@ -514,7 +505,58 @@ pub(crate) fn lowest(it: &Pressed, u: &[f64], opts: &BucklingOptions, deadline: 
         vs.push(std::mem::replace(&mut w, vec![0.0; dim]));
         kvs.push(kw);
     }
-    let made = |y: &[f64]| {
+    Ok(Run { vs, alpha, beta, ritz, at_least, pulled, converged })
+}
+
+/// The lowest load factors at which something buckles. `u`: where the loads move it.
+pub(crate) fn lowest(it: &Pressed, u: &[f64], opts: &BucklingOptions, deadline: Instant) -> Result<Lowest, Stopped> {
+    let dim = u.len();
+    // Started from where the loads move it, and as much from where a push every way at every node
+    // does: what is loaded one way only often buckles another (a blade bent on edge goes sideways),
+    // and from its own way alone the steps settle on a higher factor before that one shows.
+    let mut ku = vec![0.0; dim];
+    (it.holds)(u, &mut ku);
+    let size = sparse::dot(u, &ku).sqrt();
+    if !(size > 0.0) {
+        return Err(Stopped::Unloaded);
+    }
+    let mut every: Vec<f64> = (0..dim).map(|i| ((i * 2654435761) % 1999) as f64 / 1999.0 - 0.5).collect();
+    project(it.free, &mut every);
+    // (Mostly it is nowhere near: shown by one solve where the steps are a dozen.)
+    if let Some(e) = opts.aim().filter(|_| dim > BIG).and_then(|e| [SPARE * e, e].into_iter().find(|&e| (it.stands)(e, &every) == Some(true))) {
+        return Ok(Lowest { factors: vec![e], mode: None, leans: None, at_least: true, pulled: false, converged: true, steps: 1 });
+    }
+    let mut v = vec![0.0; dim];
+    let rep = (it.solve)(&every, &mut v);
+    if rep.timed_out && !rep.converged {
+        return Err(Stopped::After(0));
+    }
+    project(it.free, &mut v);
+    let mut kv = vec![0.0; dim];
+    (it.holds)(&v, &mut kv);
+    let more = size / sparse::dot(&v, &kv).sqrt().max(1e-300);
+    v.iter_mut().zip(u).for_each(|(v, u)| *v = more * *v + u);
+    let first = steps(it, v, opts, deadline)?;
+    // Two ways that buckle at nearly the same load are not told apart by steps that began with hardly any
+    // of the lower one: they settle, and on the higher. So once more, from a start that has nothing to do
+    // with the first, and the lower of the two counts. (4% and 5% too much was said of two parts of 24.)
+    let second = if first.at_least.is_none() && first.converged && !first.ritz.is_empty() {
+        let any: Vec<f64> = (0..dim).map(|i| ((i * 1103515245 + 12345) % 2003) as f64 / 2003.0 - 0.5).collect();
+        let (mut by, mut v) = (vec![0.0; dim], vec![0.0; dim]);
+        (it.presses)(&any, &mut by);
+        project(it.free, &mut by);
+        let rep = (it.solve)(&by, &mut v);
+        if rep.timed_out && !rep.converged {
+            return Err(Stopped::After(first.alpha.len()));
+        }
+        project(it.free, &mut v);
+        Some(steps(it, v, opts, deadline)?).filter(|r| r.at_least.is_none() && r.converged && r.ritz.first().is_some_and(|b| b.0 > first.ritz[0].0 * (1.0 + 2.0 * opts.tolerance)))
+    } else {
+        None
+    };
+    let Run { vs, alpha, beta, ritz, at_least, pulled, converged } = first;
+    let mut tmp = vec![0.0; dim];
+    let made_of = |vs: &[Vec<f64>], y: &[f64]| {
         let mut x = vec![0.0; dim];
         for (v, y) in vs.iter().zip(y) {
             for t in 0..dim {
@@ -523,7 +565,14 @@ pub(crate) fn lowest(it: &Pressed, u: &[f64], opts: &BucklingOptions, deadline: 
         }
         x
     };
-    let mode = ritz.first().map(|(_, y)| made(y));
+    let made = |y: &[f64]| made_of(&vs, y);
+    let mode = match &second {
+        Some(r) => r.ritz.first().map(|(_, y)| made_of(&r.vs, y)),
+        None => ritz.first().map(|(_, y)| made(y)),
+    };
+    // (What the loads begin has next to nothing of a way only the second start found: how far it leans is
+    // still told by the first.)
+    let ritz = second.map_or(ritz, |r| r.ritz);
     // At the share s of the load that buckles it, (K + s K_G) x = K u. In what these steps span, that
     // is (I - s T) y = V' K u; the rest of u stays as it is. (Less u: what is added.)
     // (Nor where it is clear of what matters: whether that was found out by steps that also tell this, or
@@ -609,6 +658,32 @@ mod tests {
         let sound = sooner(0.8);
         for high in [1e-2, 1e-4, 1e-6, 1e-9] {
             assert!(sooner(high) > 0.3 * sound, "{high}: {} {sound}", sooner(high));
+        }
+    }
+
+    /// The lowest way is found also where the start has next to nothing of it and the next is close by, and
+    /// is not guessed at before the steps have settled: 266 was said of a rocker that buckles at 254, and
+    /// "3899 or more" of an upright that does at 3366.
+    #[test]
+    fn the_lowest_way_is_found_from_a_poor_start() {
+        let n = 3 * 2000;
+        // Each freedom a way of its own: this one the start hardly has.
+        let has = |i: usize| (((i * 2654435761) % 1999) as f64 / 1999.0 - 0.5).abs();
+        let poor = (1..n).min_by(|&a, &b| has(a).total_cmp(&has(b))).unwrap();
+        let mut mu: Vec<f64> = (0..n).map(|i| 1.0 / (300.0 + i as f64)).collect();
+        mu[poor] = 1.0 / 254.0;
+        mu[(poor + n / 2) % n] = 1.0 / 257.0;
+        let presses = |x: &[f64], y: &mut [f64]| y.iter_mut().zip(x).zip(&mu).for_each(|((y, x), m)| *y = m * x);
+        let same = |b: &[f64], x: &mut [f64]| {
+            x.copy_from_slice(b);
+            sparse::CgReport { iterations: 1, rel_residual: 0.0, converged: true, timed_out: false }
+        };
+        let free = vec![[1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]; n / 3];
+        let it = Pressed { presses: &presses, solve: &same, holds: &|x, y| y.copy_from_slice(x), free: &free, stands: &|_, _| None };
+        let u: Vec<f64> = (0..n).map(|i| if i == poor { 0.0 } else { 1.0 }).collect();
+        for opts in [BucklingOptions::default(), BucklingOptions { enough: Some(2.0), clear: Some(2.0), ..Default::default() }] {
+            let Ok(got) = lowest(&it, &u, &opts, Instant::now() + Duration::from_secs(60)) else { panic!("no answer") };
+            assert!((got.factors[0] - 254.0).abs() < 0.1, "{:?}, at least: {}", got.factors, got.at_least);
         }
     }
 

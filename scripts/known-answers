@@ -43,7 +43,14 @@ class Design:
             x, y = (s * c for c in p)
             return f"{{x: {n(-y)}, y: {n(x)}}}" if turn else f"{{x: {n(x)}, y: {n(y)}}}"
 
+        def stretch(m):
+            along, a, b = m[1], s * float(m[2]), s * float(m[3])
+            if turn and along != "z":
+                along, a, b = ("y", a, b) if along == "x" else ("x", -b, -a)
+            return f"within {along} {n(a)}..{n(b)}"
+
         def face(text):
+            text = re.sub(r"within ([xyz]) (-?[\d.]+?)\.\.(-?[\d.]+)", stretch, text)
             return re.sub(r"\(([+-][xy])\)", lambda m: f"({way(m[1])})", text)
 
         def shape(f):
@@ -200,6 +207,25 @@ def upright(r):
     return d
 
 
+def strap(r):
+    """A flat bar held down over a stretch of its underside and pressed on over a stretch of its top, with a
+    rib under it and a hole beside what holds it."""
+    d = Design()
+    m, l = r.choice(METALS + ["PETG", "pom"]), r.uniform(70, 180)
+    b, t = r.uniform(14, 40), r.uniform(4, 12)
+    held, at, wide = r.uniform(0.12, 0.3) * l, r.uniform(0.7, 0.88) * l, r.uniform(0.02, 0.1) * l
+    hole = r.uniform(0.25, 0.5) * b
+    d.part("strap", m,
+           ("bar", False, ("box", (l, b, t), (l / 2, 0, 0))),
+           ("rib", False, ("box", (0.35 * l, 0.25 * b, t), (0.72 * l, 0, -t))),
+           ("hole", True, ("rod", hole, 4 * t, "+z", (held + 0.8 * hole, 0, -2 * t))))
+    d.held = [f"strap.bar.bottom within x 0..{held:.4f}"]
+    w = r.uniform(20, 60) * b * t * t / l * (0.15 if m in ("PETG", "pom") else 1)
+    d.loads = [("press", [(w, f"strap.bar.top within x {at:.4f}..{at + wide:.4f}", "-z")]), ("side", [(w, f"strap.bar.side(+y) within x {at:.4f}..{at + wide:.4f}", "-y")])]
+    d.checks = ["safety_factor(strap) >= 1.5", "deflection(strap) <= 2 mm"]
+    return d
+
+
 def bolted(r):
     """A bracket on a block with two or four screws, pushed two ways."""
     d = Design()
@@ -245,7 +271,7 @@ def pinned(r):
     return d
 
 
-KINDS = {"bolted": bolted, "pinned": pinned, "arm": arm, "glued_arm": glued_arm, "strut": strut, "lever": lever, "rocker": rocker, "upright": upright}
+KINDS = {"bolted": bolted, "pinned": pinned, "arm": arm, "glued_arm": glued_arm, "strut": strut, "lever": lever, "rocker": rocker, "upright": upright, "strap": strap}
 
 # What each change does to an answer: (how it is written, factor on safety, on deflection, on stress).
 CHANGES = {

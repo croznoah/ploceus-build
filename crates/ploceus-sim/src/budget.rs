@@ -24,7 +24,7 @@ impl Room {
         loop {
             let before = ASKED.fetch_add(bytes, Relaxed);
             let room = Room(bytes);
-            let left = memory_left();
+            let left = memory_left(bytes);
             if left.is_none_or(|left| before + bytes <= left) {
                 return Some(room);
             }
@@ -46,7 +46,10 @@ impl Drop for Room {
 /// How much more memory this process may have: what it is limited to (an agent's shell gives each
 /// command so much, and a process that asks for more is ended with all it knew), and what the
 /// computer has left, less a part of it for everything else that runs there.
-fn memory_left() -> Option<u64> {
+/// (For little, not what the computer has left: that moves with whatever else runs, and the way around
+/// what there is no room for refines another mesh. The same figures, but by a few percent at a corner.)
+fn memory_left(bytes: u64) -> Option<u64> {
+    const LITTLE: u64 = 1 << 30;
     // (Linux alone tells it so; elsewhere nothing here limits it.)
     let kb = |text: &str, line: &str| text.lines().find_map(|l| l.strip_prefix(line))?.split_whitespace().next()?.parse::<u64>().ok();
     let own = || {
@@ -75,7 +78,7 @@ fn memory_left() -> Option<u64> {
             }
         }
     };
-    own().into_iter().chain(all()).chain(group()).min()
+    own().into_iter().chain(all().filter(|_| bytes > LITTLE)).chain(group()).min()
 }
 
 /// A time limit and/or step limit, the time used so far, and notes on what was skipped.

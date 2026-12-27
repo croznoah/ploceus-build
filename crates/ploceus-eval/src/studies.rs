@@ -1533,9 +1533,9 @@ fn strength(r: &FeaResult, m: &SimMat, left_out: &dyn Fn(Vec3) -> bool) -> (f64,
     {
         return (safety, peak.value, vec(r.mesh.nodes[i]), format!("against what {} holds along and across it", m.m.name));
     }
-    let dir = principal_dir(&r.of.0);
+    let (most, at, dir) = fea::weakest(m, r).filter(|w| !left_out(w.1)).unwrap_or_else(|| (peak.value, vec(peak.at), principal_dir(&r.of.0)));
     let takes = m.yield_along(dir);
-    let mut out = (takes / peak.value.max(1e-9), peak.value, vec(peak.at), format!("against {} yield {} MPa", m.m.name, g(takes)));
+    let mut out = (takes / most.max(1e-9), peak.value, at, format!("against {} yield {} MPa", m.m.name, g(takes)));
     if let Some(l) = r.max_layer_tension
         && m.printed
         && l.value > 0.0

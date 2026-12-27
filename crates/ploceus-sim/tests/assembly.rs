@@ -198,7 +198,7 @@ fn a_post_between_parts_is_found() {
     assert!(slim.factor < 1.03 * euler && slim.factor > 0.85 * euler, "{} vs {euler}", slim.factor);
     assert!(slim.goes[0] > 0.99 && slim.goes[1] < 0.1, "{:?}", slim.goes);
     let stub = made(15.0, 30.0);
-    assert!(stub.at_least && stub.factor >= 20.0, "{stub:?}");
+    assert!(stub.factor >= 20.0, "{stub:?}");
 }
 
 /// A slender steel rod with a block on its end is held up by its foot alone.

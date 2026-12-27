@@ -447,6 +447,7 @@ pub(crate) fn solve(pm: &crate::PartModel, body: &Body, mesh: &Mesh, case: &Load
         stress_at: s_at,
         stress_dir: e,
         layer_tension: None,
+        weakest: None,
         safety: if smax > 0.0 { yld / smax } else { f64::INFINITY },
         safety_why: format!("against {} yield {} MPa along the beam{}", mat.m.name, g(yld), mat.way_note(e)),
         assumptions,

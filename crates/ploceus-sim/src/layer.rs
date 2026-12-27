@@ -93,7 +93,8 @@ pub fn mesh(vertices: &[P3], triangles: &[[u32; 3]], layer: &Layer, size: &SizeG
     let t = layer.t;
     let side: Vec<[u32; 3]> = layer.side.iter().map(|&i| triangles[i as usize]).collect();
     // The skin alone, its corners numbered anew.
-    let (all, side) = weld(vertices, &side);
+    let given = side;
+    let (all, side) = weld(vertices, &given);
     let mut new = vec![u32::MAX; all.len()];
     let mut pts: Vec<P3> = Vec::new();
     let side: Vec<[u32; 3]> = side
@@ -119,6 +120,9 @@ pub fn mesh(vertices: &[P3], triangles: &[[u32; 3]], layer: &Layer, size: &SizeG
         skin.deadline = opts.deadline;
         // (Slivers are off the plane they are in by rounding alone. Facets of a bend are 30 degrees apart.)
         skin.level = 0.9986;
+        if !opts.areas.is_empty() {
+            skin.keep(vertices, &given, &layer.side.iter().map(|&i| opts.areas[i as usize]).collect::<Vec<_>>());
+        }
         skin.flip_all();
         skin.refine_creases(&size, opts.max_tets / 2);
         skin.refine(&size, opts.max_tets / 2);

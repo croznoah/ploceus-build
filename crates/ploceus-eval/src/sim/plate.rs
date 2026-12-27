@@ -1163,6 +1163,7 @@ fn solve_at(pm: &crate::PartModel, mesh: &Mesh, case: &LoadCase, mat: &SimMat, c
         stress_at: at3(elems[pe].c),
         stress_dir: dir,
         layer_tension: None,
+        weakest: None,
         safety: if vm > 0.0 { yld / vm } else { f64::INFINITY },
         safety_why: format!("against {} yield {} MPa in its plane{}", mat.m.name, g(yld), mat.way_note(dir)),
         assumptions,

@@ -41,6 +41,9 @@ def theirs(path):
             if re.match(r"^[A-Z] [A-Z] ", l):
                 now = None
         elif now:
+            # (After the buckling factors it prints the way each goes, as if that were how far all moves.)
+            if factors and now in "us":
+                continue
             w = l.split()
             if now == "u" and len(w) == 4:
                 moves[int(w[0])] = [float(x) for x in w[1:]]

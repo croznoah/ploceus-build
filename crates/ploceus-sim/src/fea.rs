@@ -454,6 +454,9 @@ pub struct FeaOptions {
     pub layer: Option<crate::layer::Layer>,
     /// How the material takes stress each way, when that is to be read too.
     pub parts: Option<PartsRef>,
+    /// How much of its best a material that is weaker some ways holds where it is stressed so (1: all of it),
+    /// when the place nearest what it holds is to be found too: that need not be where the stress is highest.
+    pub weak: Option<WeakRef>,
     /// What the material takes, of von Mises stress, of a pull across its layers, and each way of
     /// `parts`: a figure far from what it takes need not settle as closely as the one that decides.
     pub takes: Option<[f64; 5]>,
@@ -505,6 +508,7 @@ impl Default for FeaOptions {
             walls: 1.0,
             grade: 0.3,
             parts: None,
+            weak: None,
             takes: None,
             carries: None,
             carries_across: None,
@@ -1061,6 +1065,43 @@ fn along_with(mesh: &QuadMesh, held: &[bool], by: &mut [P3]) {
 /// How far past flat an element's corner may be, of its size.
 const FLAT_CORNER: f64 = 0.1;
 
+/// The point near `p` that is on every one of `faces`: from step to step where the planes that touch them
+/// meet, by the shortest way there (Newton's).
+fn where_they_meet(snap: &dyn SurfaceSnap, faces: &[u32], p: P3, near: f64) -> Option<P3> {
+    let mut q = p;
+    // Which way each face looks, as it was seen from the last place off it.
+    let mut looks: Vec<Option<P3>> = vec![None; faces.len()];
+    for _ in 0..20 {
+        let mut most = 0.0f64;
+        // The ways the faces look, each less what is in those before it, and how far to go along it.
+        let mut along: Vec<(P3, f64)> = Vec::new();
+        for (f, n) in faces.iter().zip(&mut looks) {
+            let off = sub(snap.project(*f, q)?, q);
+            most = most.max(norm(off));
+            if norm(off) > near {
+                *n = Some(unit(off));
+            }
+            let Some(n) = *n else { continue };
+            let (mut own, mut far) = (n, dot3(n, off));
+            for (a, d) in &along {
+                let k = dot3(n, *a);
+                own = sub(own, scale(*a, k));
+                far -= k * d;
+            }
+            // (One that looks the same way as another says nothing new.)
+            let l = norm(own);
+            if l > 1e-3 {
+                along.push((scale(own, 1.0 / l), far / l));
+            }
+        }
+        if most <= near {
+            return Some(q);
+        }
+        q = along.iter().fold(q, |q, (a, d)| add(q, scale(*a, *d)));
+    }
+    Some(q)
+}
+
 fn curve_to_surface_inner(mesh: &mut QuadMesh, snap: &dyn SurfaceSnap, facet: &dyn Fn(u32) -> f64) -> (usize, usize) {
     let n = mesh.nodes.len();
     let orig = mesh.nodes.clone();
@@ -1119,6 +1160,15 @@ fn curve_to_surface_inner(mesh: &mut QuadMesh, snap: &dyn SurfaceSnap, facet: &d
             }
         }
         if fs.len() > 1 {
+            // (From face to face it closes in slowly where they meet at a slight angle, and a rim of a cone
+            // was left on its flat facets between round faces: a dent, with a peak of its own.)
+            let tiny = 1e-6 * (1.0 + reach);
+            for &f in fs {
+                if dist(snap.project(f, q)?, q) > 0.1 * tiny {
+                    q = where_they_meet(snap, fs, q, 1e-3 * tiny)?;
+                    break;
+                }
+            }
             // on every face it lies on
             for &f in fs {
                 if dist(snap.project(f, q)?, q) > 1e-6 * (1.0 + reach) {
@@ -1732,8 +1782,9 @@ fn mesh_of(problem: &FeaProblem, size: &SizeGrid, opts: &TetMeshOptions) -> Resu
         key.nums([&l.t]);
         l.side.iter().for_each(|&t| key.word(t as u64));
     }
-    let TetMeshOptions { max_tets, max_rounds, deadline: _, strict_cap, walls, grade } = opts;
+    let TetMeshOptions { max_tets, max_rounds, deadline: _, strict_cap, walls, grade, areas } = opts;
     key.nums([walls, grade]);
+    areas.iter().for_each(|&a| key.word(a as u64));
     [*max_tets, *max_rounds, *strict_cap as usize].iter().for_each(|&n| key.word(n as u64));
 
     let kept = || MESHES.lock().unwrap_or_else(|e| e.into_inner());
@@ -1759,7 +1810,23 @@ fn mesh_of(problem: &FeaProblem, size: &SizeGrid, opts: &TetMeshOptions) -> Resu
 }
 
 fn meshing(problem: &FeaProblem, deadline: Option<Instant>, max_tets: usize) -> TetMeshOptions {
-    TetMeshOptions { max_tets, deadline, strict_cap: true, walls: problem.options.walls, grade: problem.options.grade, ..Default::default() }
+    TetMeshOptions { max_tets, deadline, strict_cap: true, walls: problem.options.walls, grade: problem.options.grade, areas: areas_of(problem), ..Default::default() }
+}
+
+/// What each triangle is of: all that is held or pushed on by the same supports and loads is one area.
+/// (Empty: it is all one.)
+fn areas_of(problem: &FeaProblem) -> Vec<u32> {
+    let of = |l: &Load| match l {
+        Load::Force { triangles, .. } | Load::Pressure { triangles, .. } | Load::Torque { triangles, .. } => triangles.clone(),
+        Load::Point { .. } | Load::Gravity { .. } | Load::Warmth(_) | Load::Pull(_) => Vec::new(),
+    };
+    let mut on: Vec<Vec<u32>> = vec![Vec::new(); problem.triangles.len()];
+    for (i, tris) in problem.supports.iter().map(|s| s.triangles.clone()).chain(problem.loads.iter().map(of)).enumerate() {
+        tris.iter().for_each(|&t| on[t as usize].push(i as u32));
+    }
+    let mut kinds: HashMap<&[u32], u32> = HashMap::default();
+    let areas: Vec<u32> = on.iter().map(|o| { let n = kinds.len() as u32; *kinds.entry(o).or_insert(n) }).collect();
+    if kinds.len() > 1 { areas } else { Vec::new() }
 }
 
 /// How many elements a mesh of these sizes has. (It is kept, for solving on it.)
@@ -2331,6 +2398,9 @@ pub struct FeaResult {
     pub max_layer_tension: Option<Peak>,
     /// The most each way of [`FeaOptions::parts`].
     pub ways: Option<[Peak; 3]>,
+    /// Where the material is nearest what it holds ([`FeaOptions::weak`]): the stress there as if it held its
+    /// best, and what that is a figure of.
+    pub weakest: Option<(Peak, [f64; 6])>,
     /// What counts of it after many loads ([`FeaOptions::lasts`]).
     pub lasts: Option<Peak>,
     /// The stresses that what the part is judged by and `lasts` are figures of.
@@ -2626,6 +2696,16 @@ impl std::fmt::Debug for PartsRef {
     }
 }
 
+/// How much of its best a material holds where it is stressed so.
+#[derive(Clone)]
+pub struct WeakRef(pub std::sync::Arc<dyn Fn(&[f64; 6]) -> f64 + Send + Sync>);
+
+impl std::fmt::Debug for WeakRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("WeakRef")
+    }
+}
+
 /// A spot stressed this much of the peak may be the next mesh's.
 const HOT: f64 = 0.8;
 
@@ -2637,6 +2717,8 @@ pub(crate) struct Figures {
     p3: Peak,
     /// Across the layers.
     lt: Option<Found>,
+    /// By the stress over what of its best the material holds there ([`FeaOptions::weak`]).
+    weak: Option<Found>,
     /// Each way of [`FeaOptions::parts`].
     ways: Option<[Found; 3]>,
     /// By the depth that breaks after many loads ([`FeaOptions::lasts`]).
@@ -2644,7 +2726,7 @@ pub(crate) struct Figures {
 }
 
 impl Figures {
-    fn read(judge: &Judge, problem: &FeaProblem, mesh: &QuadMesh, stress: &[[f64; 6]]) -> Figures {
+    pub(crate) fn read(judge: &Judge, problem: &FeaProblem, mesh: &QuadMesh, stress: &[[f64; 6]], own: &[[[f64; 6]; 4]]) -> Figures {
         let axis = problem.material.axis();
         let pull = |s: &[f64; 6]| axis.map_or(0.0, |a| across_axis(s, a));
         let (p1, p3) = (|s: &[f64; 6]| principal(s)[0], |s: &[f64; 6]| -principal(s)[2]);
@@ -2664,19 +2746,24 @@ impl Figures {
         if parts.is_some() {
             of.extend([Of::new(&a, depth), Of::new(&b, depth), Of { even: true, ..Of::new(&c, depth) }]);
         }
+        let weak = problem.options.weak.clone();
+        let nearest = |s: &[f64; 6]| vm(s) / weak.as_ref().map_or(1.0, |w| w.0(s)).max(1e-6);
+        if weak.is_some() {
+            of.push(Of::new(&nearest, depth));
+        }
         let lasts = problem.options.lasts;
         if lasts.is_some() {
             of.push(Of::new(vm, lasts));
         }
-        let mut got = judge.most(mesh, stress, &of).into_iter();
+        let mut got = judge.most(mesh, stress, own, &of).into_iter();
         let mut next = || got.next().expect("one for each");
         let (vm, p1, p3) = (next(), next().peak, next().peak);
-        Figures { vm, p1, p3: Peak { value: -p3.value, at: p3.at }, lt: axis.map(|_| next()), ways: parts.is_some().then(|| std::array::from_fn(|_| next())), last: lasts.map(|_| next()) }
+        Figures { vm, p1, p3: Peak { value: -p3.value, at: p3.at }, lt: axis.map(|_| next()), ways: parts.is_some().then(|| std::array::from_fn(|_| next())), weak: weak.is_some().then(&mut next), last: lasts.map(|_| next()) }
     }
 
     /// What of `takes` each of [`Figures::judged`] goes by.
     fn own(&self, t: &[f64; 5]) -> Vec<f64> {
-        std::iter::once(t[0]).chain(self.lt.map(|_| t[1])).chain(self.ways.iter().flat_map(|_| t[2..].iter().copied())).chain(self.last.map(|_| t[0])).collect()
+        std::iter::once(t[0]).chain(self.lt.map(|_| t[1])).chain(self.ways.iter().flat_map(|_| t[2..].iter().copied())).chain(self.weak.map(|_| t[0])).chain(self.last.map(|_| t[0])).collect()
     }
 
     /// How much of what the material takes is used, by the one nearest it.
@@ -2688,7 +2775,7 @@ impl Figures {
     /// what the material `takes` as the one nearest it. (One far under the peak decides nothing.)
     pub fn moved(&self, before: &Figures, least: f64, takes: Option<&[f64; 5]>) -> Vec<f64> {
         let least = least.max(0.02 * self.vm.peak.value.abs());
-        let own = takes.map_or(vec![0.0; 6], |t| self.own(t));
+        let own = takes.map_or(vec![0.0; 7], |t| self.own(t));
         let used = takes.map_or(0.0, |t| self.used(t));
         let of = |i: usize| if i == 0 { 0.0 } else { used * own[i] };
         self.judged().iter().zip(before.judged()).enumerate().map(|(i, (n, o))| (n.peak.value - o.peak.value).abs() / n.peak.value.abs().max(least).max(of(i)).max(1e-300)).collect()
@@ -2713,6 +2800,10 @@ impl Figures {
             out.push(if used(&l, 1) > 0.5 * used(&self.vm, 0) { near(&|s| across_axis(s, a), l.peak.value) } else { Vec::new() });
         }
         out.resize(self.judged().len(), Vec::new());
+        if let (Some(l), Some(w)) = (self.weak, problem.options.weak.as_ref()) {
+            let i = out.len() - 1 - self.last.is_some() as usize;
+            out[i] = near(&|s| von_mises(s) / w.0(s).max(1e-6), l.peak.value);
+        }
         if let (Some(l), Some(o)) = (self.last, out.last_mut()) {
             *o = near(&von_mises, l.peak.value);
         }
@@ -2722,7 +2813,7 @@ impl Figures {
     /// Those a part's strength is judged by.
     fn judged(&self) -> Vec<Found> {
         // (Of the ways of a material only the worst matters, but which that is hangs on how much each takes.)
-        std::iter::once(self.vm).chain(self.lt).chain(self.ways.into_iter().flatten()).chain(self.last).collect()
+        std::iter::once(self.vm).chain(self.lt).chain(self.ways.into_iter().flatten()).chain(self.weak).chain(self.last).collect()
     }
 }
 
@@ -2883,13 +2974,13 @@ pub(crate) fn finer_at_patches(problem: &FeaProblem, size: &mut SizeGrid) {
 /// The highest stress in a part, read off as its strength is: not at spikes no mesh ends, and as deep
 /// as its material is judged.
 pub(crate) fn hardest(judge: &Judge, problem: &FeaProblem, mesh: &QuadMesh, es: &[[[f64; 6]; 4]]) -> f64 {
-    Figures::read(judge, problem, mesh, &recover(mesh, es).stress).vm.peak.value
+    Figures::read(judge, problem, mesh, &recover(mesh, es).stress, es).vm.peak.value
 }
 
 /// How much of what its material takes a part has used, where that is most ([`FeaOptions::takes`]).
 pub(crate) fn used(judge: &Judge, problem: &FeaProblem, mesh: &QuadMesh, es: &[[[f64; 6]; 4]]) -> Option<f64> {
     let takes = problem.options.takes.as_ref()?;
-    Some(Figures::read(judge, problem, mesh, &recover(mesh, es).stress).used(takes))
+    Some(Figures::read(judge, problem, mesh, &recover(mesh, es).stress, es).used(takes))
 }
 
 /// How hard a stress pulls along `a`.
@@ -3130,7 +3221,9 @@ pub(crate) fn bbox(v: &[P3]) -> (P3, P3) {
 }
 
 /// Sharp inside (re-entrant) edges of the input surface: where two faces meet at a concave
-/// angle of more than 25 degrees. Stress at such an edge is singular in linear elasticity.
+/// angle of more than 25 degrees, or of more than 8 where the exact faces are known. Stress at such an
+/// edge is singular in linear elasticity. (Elements half as large show a twentieth more of it at 8 degrees,
+/// and a tenth at 17: taken for a round's peak, that never settles.)
 pub(crate) struct SharpEdges {
     pub segs: Vec<(P3, P3)>,
     /// The outward normals of the two faces each one is between.
@@ -3187,7 +3280,7 @@ impl SharpEdges {
             if one == Some(true) {
                 continue;
             }
-            if dot3(n1, n2) > 25f64.to_radians().dcos() {
+            if dot3(n1, n2) > (if one.is_some() { 8f64 } else { 25.0 }).to_radians().dcos() {
                 continue;
             }
             // (A small round one facet wide turns 45 degrees at each side: smooth all the same,
@@ -3244,7 +3337,7 @@ pub(crate) fn through(problem: &FeaProblem, o: P3, d: P3, h: f64) -> Option<(f64
 /// the rim of a rigid clamp have no finite linear stress of their own, but what the section
 /// there carries is finite, does not depend on the mesh, and is what breaks a peg at its root.
 /// `None` where the line does not go through the part.
-pub(crate) fn across(mesh: &QuadMesh, stress: &[[f64; 6]], problem: &FeaProblem, lines: &[(P3, P3)], off: &[f64]) -> Vec<Option<[f64; 6]>> {
+pub(crate) fn across(mesh: &QuadMesh, stress: &Within, problem: &FeaProblem, lines: &[(P3, P3)], off: &[f64]) -> Vec<Option<[f64; 6]>> {
     let all = vec![f64::INFINITY; lines.len()];
     read(mesh, stress, problem, lines, off, &all).into_iter().map(|r| r.map(|r| { let (mean, bend) = r.carries(); std::array::from_fn(|c| mean[c] + bend[c]) })).collect()
 }
@@ -3279,8 +3372,16 @@ impl Along {
     }
 }
 
+/// The stress within an element, by how near each of its corners is.
+pub(crate) type Within<'a> = dyn Fn(usize, [f64; 4]) -> [f64; 6] + Sync + 'a;
+
+/// The same from what the corners have.
+pub(crate) fn evened<'a>(mesh: &'a QuadMesh, stress: &'a [[f64; 6]]) -> impl Fn(usize, [f64; 4]) -> [f64; 6] + Sync + 'a {
+    |e, l| std::array::from_fn(|c| (0..4).map(|j| l[j] * stress[mesh.tets[e][j] as usize][c]).sum())
+}
+
 /// The stress along each line, from one face to the other, and closer down to the depth `to`.
-pub(crate) fn read(mesh: &QuadMesh, stress: &[[f64; 6]], problem: &FeaProblem, lines: &[(P3, P3)], off: &[f64], to: &[f64]) -> Vec<Option<Along>> {
+pub(crate) fn read(mesh: &QuadMesh, stress: &Within, problem: &FeaProblem, lines: &[(P3, P3)], off: &[f64], to: &[f64]) -> Vec<Option<Along>> {
     const N: usize = 24;
     // Where each line goes in and comes out; and the points read, over all of it and over the depth.
     let spans: Vec<Option<(f64, f64)>> = crate::pool::runs(lines.len(), 4, |k| through(problem, lines[k].0, lines[k].1, off[k]));
@@ -3319,7 +3420,7 @@ pub(crate) fn read(mesh: &QuadMesh, stress: &[[f64; 6]], problem: &FeaProblem, l
                     let l3 = dot3(e1, cross(e2, w)) / det;
                     let l = [1.0 - l1 - l2 - l3, l1, l2, l3];
                     if l.iter().all(|&x| x >= -1e-6) {
-                        out.push((k as u32, i as u32, std::array::from_fn(|c| (0..4).map(|j| l[j] * stress[mesh.tets[e][j] as usize][c]).sum())));
+                        out.push((k as u32, i as u32, stress(e, l)));
                     }
                 }
             }
@@ -3935,7 +4036,7 @@ pub(crate) fn result_of(model: &Model, problem: &FeaProblem, judge: &Judge, size
     if mesh.through.is_empty() {
         calm(problem, size, mesh, &es, &mut rec.stress);
     }
-    let figures = Figures::read(judge, problem, mesh, &rec.stress);
+    let figures = Figures::read(judge, problem, mesh, &rec.stress, &es);
     let read = Read { hot: figures.hot(judge, problem, mesh, &rec.stress), figures, errs: rec.elem_err.clone(), total: rec.total_err };
     (result(model, problem, judge, &read.figures, displacement, es, rec, cg, u), read)
 }
@@ -3958,6 +4059,7 @@ fn result(model: &Model, problem: &FeaProblem, judge: &Judge, f: &Figures, displ
         min_principal: f.p3,
         max_layer_tension: f.lt.map(|l| l.peak),
         ways: f.ways.map(|w| w.map(|w| w.peak)),
+        weakest: f.weak.map(|w| (w.peak, w.of)),
         lasts: f.last.map(|l| l.peak),
         of: (f.vm.of, f.last.map_or(f.vm.of, |l| l.of)),
         carried_to: f.vm.wall,
@@ -4064,7 +4166,7 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
             notes.push(format!("note: the solver did not converge on refinement {iteration} (residual {:.1e}); reporting the previous mesh", s.cg.rel_residual));
             break;
         }
-        let figures = Figures::read(&judge, problem, mesh, &rec.stress);
+        let figures = Figures::read(&judge, problem, mesh, &rec.stress, &es);
         let read = Read { hot: figures.hot(&judge, problem, mesh, &rec.stress), figures, errs: rec.elem_err.clone(), total: rec.total_err };
         let mut now = result(&s.model, problem, &judge, &read.figures, up, es, rec, &s.cg, &s.u);
         let stats = &mut now.stats;
@@ -4119,6 +4221,7 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
         iteration += 1;
     }
     let (mut result, figures) = best.expect("at least one solve");
+    crate::calculix::judge_theirs(problem, &judge, result.applied_total, (figures.vm.peak, result.max_displacement.value));
     // convergence and singularity judgement
     result.peak_change = change;
     result.movement_change = bent;

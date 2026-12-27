@@ -35,6 +35,9 @@ pub(crate) struct FeaOut {
     /// What counts of the stress after many loads, when that was asked.
     pub lasts: Option<(f64, Vec3, Vec3)>,
     pub layer_tension: Option<(f64, Vec3)>,
+    /// Of one that is weaker some ways: the stress where it is nearest what it holds, where, and which way it
+    /// pulls there. (Not always the peak: a little less, across the layers, breaks a print sooner.)
+    pub weakest: Option<(f64, Vec3, Vec3)>,
     /// Of a material with a grain or plies: the most along that way, across it, and sliding along
     /// it, off the spikes, and where.
     pub ways: Option<[(f64, Vec3); 3]>,
@@ -87,6 +90,7 @@ impl FeaOut {
             sharp_peak: self.sharp_peak.map(|(x, p)| (x * k, p)),
             lasts: self.lasts.map(|(x, p, way)| (x * k, p, way)),
             layer_tension: self.layer_tension.map(|(x, p)| (x * k, p)),
+            weakest: self.weakest.map(|(x, p, way)| (x * k, p, way)),
             ways: self.ways.map(|w| w.map(|(x, p)| (x * k, p))),
             probes: self.probes.into_iter().map(|(p, d)| (p, d * k)).collect(),
             buckling: self.buckling.map(|b| b / k),
@@ -834,6 +838,19 @@ fn takes_of(mat: &SimMat) -> [f64; 5] {
     [mat.m.yield_xy, if mat.printed && mat.parts_across() { mat.m.tensile_z } else { f64::INFINITY }, a, b, c]
 }
 
+/// How much of its best a print holds where it is stressed so ([`FeaOptions::weak`]).
+fn weak_of(mat: &SimMat) -> Option<ploceus_sim::fea::WeakRef> {
+    let m = mat.clone();
+    (mat.m.grain == Grain::Layers).then(|| ploceus_sim::fea::WeakRef(std::sync::Arc::new(move |s: &[f64; 6]| m.yield_along(principal_dir(s)) / m.m.yield_xy)))
+}
+
+/// Where a print is nearest what it holds: the stress there, where, and which way it pulls.
+pub(crate) fn weakest(mat: &SimMat, r: &ploceus_sim::fea::FeaResult) -> Option<(f64, Vec3, Vec3)> {
+    let (p, s) = r.weakest?;
+    let dir = principal_dir(&s);
+    Some((p.value * mat.yield_along(dir) / mat.m.yield_xy, v3(p.at[0], p.at[1], p.at[2]), dir))
+}
+
 /// A part under one load case, set up for a study.
 ///
 /// `plain`: small rounds are one flat facet a quarter turn and elements may be twice as wide as a
@@ -877,6 +894,7 @@ pub(crate) fn setting(pm: &crate::PartModel, case: &LoadCase, mat: &SimMat, tets
         walls: if plain { 2.0 } else { 1.0 },
         grade: if plain { 1.0 } else { 0.3 },
         size: sheet.map(|t| ploceus_sim::layer::size_for(volume, t, tets)),
+        weak: weak_of(mat),
         layer: sheet.map(|t| ploceus_sim::layer::Layer { side: skin(body, &mesh), t }),
         ..FeaOptions::default()
     };
@@ -1002,13 +1020,14 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
         first_max_tets: Some(start.most),
         walls: start.walls,
         parts: matches!(mat.m.grain, Grain::Along | Grain::Sheet).then(|| ploceus_sim::fea::PartsRef(std::sync::Arc::new(move |s: &[f64; 6]| grain.parts_of(s)))),
+        weak: weak_of(mat),
         takes: Some(takes_of(mat)),
         carries: mat.m.carries(mat.printed),
         carries_across: mat.m.carries_across(mat.printed),
         lasts: eff.cycles.map(|n| mat.m.lasts(mat.printed, n)),
         ..FeaOptions::default()
     };
-    h.bytes(b"by depth 2");
+    h.bytes(b"by depth 3");
     for d in [options.carries, options.carries_across, options.lasts] {
         h.f(d.unwrap_or(-1.0));
     }
@@ -1115,6 +1134,7 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
         let ways = r.ways.map(|w| w.map(|p| (p.value, pv(p.at))));
         let mut out = FeaOut {
             ways,
+            weakest: weakest(mat, &r),
             max_disp: r.max_displacement.value,
             disp_at,
             disp_dir,
@@ -1265,6 +1285,9 @@ fn encode(o: &FeaOut) -> String {
     if let Some((x, p)) = o.layer_tension {
         s += &format!("layer {x} {}\n", v(p));
     }
+    if let Some((x, p, way)) = o.weakest {
+        s += &format!("weakest {x} {} {}\n", v(p), v(way));
+    }
     if let Some(w) = o.ways {
         s += &format!("ways {}\n", w.map(|(x, p)| format!("{x} {}", v(p))).join(" "));
     }
@@ -1321,6 +1344,7 @@ fn decode(t: &str) -> Option<FeaOut> {
             }
             "sharp" | "spot" => (o.sharp_peak, o.spot) = (Some((f(0)?, p(1)?)), k == "spot"),
             "lasts" => o.lasts = Some((f(0)?, p(1)?, p(4)?)),
+            "weakest" => o.weakest = Some((f(0)?, p(1)?, p(4)?)),
             "layer" => o.layer_tension = Some((f(0)?, p(1)?)),
             "ways" => o.ways = Some([(f(0)?, p(1)?), (f(4)?, p(5)?), (f(8)?, p(9)?)]),
             "run" => {
@@ -1366,9 +1390,14 @@ pub(crate) use ploceus_sim::buckling::ROUGH as LEAST_OFF;
 
 /// The FEA result as an answer for the checks and the digest.
 pub(crate) fn answer(o: &FeaOut, mat: &SimMat) -> Answer {
-    let yld = mat.yield_along(o.vm_dir);
-    let mut safety = if o.vm > 0.0 { yld / o.vm } else { f64::INFINITY };
-    let mut why = format!("against {} yield {} MPa in the peak's direction", mat.m.name, g(yld));
+    let (vm, at, dir) = o.weakest.unwrap_or((o.vm, o.vm_at, o.vm_dir));
+    let yld = mat.yield_along(dir);
+    let mut safety = if vm > 0.0 { yld / vm } else { f64::INFINITY };
+    let mut why = if (at - o.vm_at).length() < 0.5 && (vm / o.vm - 1.0).abs() < 0.01 {
+        format!("against {} yield {} MPa in the peak's direction", mat.m.name, g(yld))
+    } else {
+        format!("against {} yield {} MPa the way it pulls at {}, where it is nearest that, at {} MPa", mat.m.name, g(yld), super::fmt_pt(at), g(vm))
+    };
     if let Some((lt, _)) = o.layer_tension
         && lt > 0.0
         && mat.printed
@@ -1425,6 +1454,7 @@ pub(crate) fn answer(o: &FeaOut, mat: &SimMat) -> Answer {
         stress_at: o.vm_at,
         stress_dir: o.vm_dir,
         layer_tension: o.layer_tension,
+        weakest: o.weakest,
         safety,
         safety_why: why,
         assumptions: vec!["linear elastic, small deflection, quadratic tetrahedra curved onto the exact faces; held faces fully fixed; each part on its own".into()],
@@ -1524,6 +1554,7 @@ mod tests {
             spot: true,
             lasts: Some((30.0, v3(1.0, 0.0, 1.0), Vec3::Z)),
             layer_tension: None,
+            weakest: Some((12.0, Vec3::Y, Vec3::Z)),
             ways: Some([(1.0, Vec3::X), (2.0, Vec3::Y), (0.5, Vec3::Z)]),
             tets: 4000,
             ms: 300.0,
@@ -1540,7 +1571,7 @@ mod tests {
         let d = decode(&encode(&o)).unwrap();
         assert_eq!(d.tets, 4000);
         assert_eq!(d.vm, 12.5);
-        assert_eq!(d.ways, o.ways);
+        assert_eq!((d.ways, d.weakest), (o.ways, o.weakest));
         assert_eq!((d.changed, d.buckling_changed), (o.changed, o.buckling_changed));
         assert_eq!(d.probes, o.probes);
         assert_eq!((d.sharp_peak, d.spot, d.lasts), (o.sharp_peak, o.spot, o.lasts));

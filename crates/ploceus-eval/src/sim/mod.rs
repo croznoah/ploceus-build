@@ -178,6 +178,9 @@ pub(crate) struct Answer {
     /// The direction the peak stress pulls along (for the printed strength there).
     pub stress_dir: Vec3,
     pub layer_tension: Option<(f64, Vec3)>,
+    /// Where a print is nearest what it holds, when that is not where the stress is highest: the stress there,
+    /// where, and which way it pulls.
+    pub weakest: Option<(f64, Vec3, Vec3)>,
     pub safety: f64,
     pub safety_why: String,
     pub assumptions: Vec<String>,
@@ -786,11 +789,12 @@ pub(crate) fn run(ev: &mut Ev, file: &File, model: &mut Model) {
             model.strength.push(Strength {
                 part: p.clone(),
                 case: c.name.clone(),
-                answer: ran.as_ref().or(red.as_ref().ok()).map(|a| StrengthAnswer {
+                // (All three of the one place its safety is of.)
+                answer: ran.as_ref().or(red.as_ref().ok()).map(|a| (a, a.weakest.unwrap_or((a.stress, a.stress_at, a.stress_dir)))).map(|(a, (stress, stress_at, dir))| StrengthAnswer {
                     deflection: a.max_defl,
-                    stress: a.stress,
-                    stress_at: a.stress_at,
-                    yields: m.as_ref().map_or(0.0, |m| m.yield_along(a.stress_dir)),
+                    stress,
+                    stress_at,
+                    yields: m.as_ref().map_or(0.0, |m| m.yield_along(dir)),
                     safety: a.safety,
                     fea: a.fea,
                     tier: a.tier.clone(),

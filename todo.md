@@ -1,6 +1,6 @@
 # Road to production ready
 
-Updated 2026-12-26 after a second independent audit. I checked its claims against the code, our saved results and the published benchmarks before changing anything here.
+Updated 2026-12-27: the outside check now comes first. First written 2026-12-26 after a second independent audit. I checked its claims against the code, our saved results and the published benchmarks before changing anything here.
 
 **The approach:** make every verdict honest first, fix the shared cause of the wrong answers, then release one simulation type at a time. Each type is checked against something outside Ploceus.
 
@@ -20,15 +20,23 @@ Two of the nine faults are honest "not proven" answers. The other seven are inco
 
 ## To do
 
-Steps 1 to 4 can all start now. Step 1 is small and lands first.
+**The order since 2026-12-27:** compare every type of solid part with CalculiX first, and fix what that shows to be wrong. A pin that agreed with itself however it was turned still had stresses 45% off CalculiX, so agreeing with itself is no longer the goal, only a check.
+1. The pin friction fix lands, tested against CalculiX on four pins.
+2. All solid types against CalculiX on our own mesh. This tests the solver, loads and joints.
+3. The same on CalculiX's own finer mesh, with solid bolts. This tests the mesh.
+4. Check off single parts, then glued, pinned and bolted.
+
+Where a proven open source project has a standard way to calculate something, use that same method instead of one of our own. Most of them are GPL and Ploceus is MIT, so take the formulas and write the code ourselves.
+
+If single and glued parts aren't checked off within a few days, rethink the plan. After one failed fix on the same fault, ask for outside help instead of trying again.
 
 ### 1. Make every verdict honest
-- [ ] An answer that hasn't settled is "not proven". Today its error estimate is tripled and it can still pass.
-- [ ] A **fail** has to be proven too. Today only a pass is checked against its possible error.
-- [ ] Fix the agent's finish check. It counts "not proven" as clean today; I confirmed this by running it.
+- [x] An answer that hasn't settled is "not proven". Before, its error estimate was tripled and it could still pass.
+- [x] A **fail** has to be proven too. Before, only a pass was checked against its possible error.
+- [x] Fix the agent's finish check. It counted "not proven" as clean.
 - [ ] Refuse any answer whose contact forces still change from one mesh to the next. (That they balance the load is checked already, and false ones cancel out.)
-- [ ] Add tests that "not proven", "not run" and "estimate" never count as a pass in the command line, the app or the agent.
-- [ ] Measure how many answers become "not proven", so the rule stays useful.
+- [x] Add tests that "not proven", "not run" and "estimate" never count as a pass in the command line, the app or the agent.
+- [x] Measure how many answers become "not proven", so the rule stays useful. (7 of 744.)
 
 **Done when:** the known faults give a right answer or "not proven", never a wrong pass or fail.
 **Cluster:** rerun all 96 designs after each rule change.
@@ -44,8 +52,8 @@ The likely main cause is that contact directions come from the flat sides of the
 | 1002, twice as large | 0.005 or not proven | 0.007 | 3.34 | **3.40** (3.42 at normal size) |
 
 Only both together hold everywhere. This is still an experiment, and consistent isn't the same as correct.
-- [ ] Put both changes into the kernel.
-- [ ] Make contact tolerances and stiffness scale with the part. Several are fixed in millimetres.
+- [x] Put both changes into the kernel.
+- [x] Make contact tolerances and stiffness scale with the part. Several were fixed in millimetres.
 - [ ] See whether contact areas and pairing, which also use flat triangles, still matter after that.
 
 **Done when:** contact **pressure**, not just total force, is within 2% on Hertz, press fit and flat block cases, and turning or scaling changes nothing beyond the stated error.
@@ -56,14 +64,15 @@ Picking tests by name and tier already exists, so this is small. No rewrite.
 - [ ] Split the few giant tests so each part can rerun alone.
 - [x] Add topic names (`scripts/check topic joints`): joints, stress, buckling, heat, motion, printing.
 - [x] Run last time's failures first (on the cluster).
-- [ ] Keep every fault we've found as its own small test.
+- [ ] Keep every fault we've found as its own small test. (Done for the ones found since 2026-12-27.)
 - [ ] Three curvy parts come back from a STEP file up to 0.005% off in volume or area (`tote`, `fairing`, `holder` in the old agent designs). The loop over all designs found them once it was fast enough to finish.
 
 **Cluster:** topic groups while fixing, the full suite before every push.
 
 ### 4. Build the outside reference
 The random tester shows that answers are consistent, not that they're right. It also allows a 10% difference, enough to hide a verdict that flips.
-- [ ] Build CalculiX on the cluster, with **its own finer mesh** and bolts modelled as solids. Today's comparison shares our mesh, so it can't catch mesh faults.
+- [x] CalculiX on the cluster with **its own finer mesh**, for single and glued parts. The shape is built again from its sizes, so it catches mesh faults too.
+- [ ] The same for pinned and bolted parts, with bolts modelled as solids.
 - [ ] Compare verdicts as well as numbers, with limits set close to the answer.
 - [ ] Try stiffer contact in CalculiX too, so its own settings aren't mistaken for the truth.
 
@@ -77,13 +86,35 @@ The random tester shows that answers are consistent, not that they're right. It 
 | 2 | Glued parts | joint formulas and CalculiX | within 5% |
 | 3 | Pinned | step 2's contact cases and CalculiX | within 5% |
 | 4 | Bolted | solid bolts in CalculiX, bolt formulas under the head and at the thread | within 5% |
-| Alongside | Vibration | NAFEMS FV52 | within 1% |
+| Alongside | Vibration | NAFEMS FV32, and FV52 between two widths of its held line (a solid held along a bare line has no exact answer) | within 1% |
 | Alongside | Buckling | column formulas, plus an allowance for parts that aren't perfectly straight | within 1% on the ideal case |
 | Alongside | Motion | IFToMM problems, Project Chrono | positions within 0.1% |
 | Alongside | Heat through solids | NAFEMS T2, T3, T4 | within 1% |
 | Alongside | Stress from heat | NAFEMS T1 | within 2% |
 
-Single parts have a head start: five parts already match the separate solver to within 0.30% on movement and 1.80% on stress. The two faulty single parts still need fixing: lever 1010 (stress 1.17 or 1.30 depending on size) and upright 1012 (strength 4.24 or 4.85 when turned).
+Single parts have a head start: five parts already match the separate solver to within 0.30% on movement and 1.80% on stress. The two single parts that looked faulty are settled. Upright 1012 now gives 4.77 or 4.85 when turned (it was 4.24 or 4.85). Lever 1010 is right to change with its size: plastic is judged over a depth of 2 mm, which is less of a larger part.
+
+The outside mesh found one fault so far: beside a bore, a depth of plastic could read up to 18% too high by where the mesh had a point. It is fixed and has its own test.
+
+The published benchmarks are in our tests now (`nafems::`, `nafems_heat::`, `nafems_modal::`): LE1, LE10 and LE11 within 1%, T1 within 1.6%, T2, T3 and T4 within 0.2%, FV32 within 0.05%. LE11 showed another fault: where two round faces meet at a slight angle, the edge between them stayed on flat facets, which made a false peak. Also fixed.
+
+FV52 showed a third: where only a stretch of a flat face is held or loaded (`within`), the elements didn't end where the stretch did, so a coarse mesh held only part of a narrow strip. Fixed. The random designs now include straps held and loaded over part of a face.
+
+What a glued part carries right beside a glued edge used to scatter by 10 to 20% round the edge, in our reading and in CalculiX's. It is now read from each element's own stress and averaged with its neighbours along the edge. On one strut, four outside meshes used to give 45.7 to 51.1 MPa and now give 49.5 to 50.2.
+
+The first 60 unseen single parts (12 each of arms, levers, rockers, uprights and straps held over part of a face) showed two more faults, both fixed with their own tests:
+- Near the free end of a held edge the stress climbs steeply, and how close to the end it was read depended on the mesh. That made straps pushed sideways read 13 to 17% high.
+- A printed part was judged where its stress is highest, using its strength in that direction. A slightly lower stress across the layers can be nearer its limit. One strap gave 2.45 or 3.0 depending on how it was turned; it now gives 2.95 and 2.92.
+
+Those 60 led to fixes, so they no longer count as unseen. A second 60 showed two more, also fixed:
+- Beside a sharp corner, what was read just outside the stretch that is left out depended on where the mesh had a point. One rocker read 8.7% low and one upright 12% high; they are now 3.2% and 0.1% from CalculiX.
+- With almost no memory free, the solver took another way that made another mesh, and an answer moved by a few percent. What needs less than 1 GB no longer asks what the rest of the computer has left. Larger ones still can.
+
+All 240 solves of the second set agree when turned, doubled or scaled, and 10 of 528 answers are "not proven". A third set is frozen (60 single, 24 glued, 24 pinned or bolted) and is the real test.
+
+Still open: hollow struts read 8 to 20% above CalculiX beside a glued edge and do not settle. And buckling "at least" is not always a true lower bound far above what is asked (one arm said 901 where CalculiX finds 677, against a limit of 60).
+
+Printed parts after many loads (fatigue) are still judged at the highest stress. That answer is only an estimate, but it needs the same fix.
 
 **Every type also needs:** a run of new random designs, frozen before we look at the results, with no wrong verdicts and at most 5% "not proven".
 

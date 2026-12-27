@@ -30,6 +30,10 @@ const PAST: f64 = 0.02;
 const PAST_ROUND: f64 = 0.05;
 /// The places along such lines looked at, the hottest first.
 const PLACES: usize = 24;
+/// How near the end of such a line it is looked at, of the wall.
+const OFF_ENDS: f64 = 0.1;
+/// Where else along a joint's edge the wall is looked through for each of them, of the wall.
+const BESIDE: [f64; 4] = [-0.12, -0.06, 0.06, 0.12];
 /// How fast the stress falls away from a sharp inside edge, as the distance to that power, by how far
 /// the faces there turn: 0 for none and 180 degrees for a crack (Williams 1952).
 const FALLS: [(f64, f64); 9] = [(0.0, 0.0), (30.0, 0.248), (45.0, 0.3264), (60.0, 0.3843), (90.0, 0.4555), (120.0, 0.4878), (135.0, 0.495), (150.0, 0.4985), (180.0, 0.5)];
@@ -324,11 +328,69 @@ impl<'a> Judge<'a> {
         })
     }
 
+    /// `p` of a line, or a little further along where the line ends beside it at a free face: the stress climbs
+    /// up to there, and how near it was read was up to where the mesh had a node.
+    fn off_ends(&self, l: usize, p: P3) -> P3 {
+        let (line, wall) = (&self.lines[l], self.wall(l));
+        let (along, least) = (unit(sub(line.b, line.a)), OFF_ENDS * wall);
+        if !wall.is_finite() {
+            return p;
+        }
+        // (Of any of the walls there: one that ends beside another that goes on ends the line as well. Looked for
+        // halfway through it, clear of the line itself.)
+        let mut to = 0.0f64;
+        for w in &line.walls {
+            let mid = add(add(p, scale(w.0, PAST * wall)), scale(w.1, 0.5 * wall));
+            let room = |way: f64| fea::through(self.problem, mid, scale(along, way), 1e-6).map_or(0.0, |t| t.1);
+            let (on, back) = (room(1.0), room(-1.0));
+            let by = if on + back < 4.0 * least { 0.0 } else if on < least { on - least } else if back < least { least - back } else { 0.0 };
+            if by.abs() > to.abs() { to = by }
+        }
+        // (Along this line only so far as it goes: a round edge is many.)
+        if to == 0.0 { p } else { add(p, scale(along, to)) }
+    }
+
+    /// The joint's edge nearest `p`, no further off than `far`, and where on it.
+    fn joint_at(&self, p: P3, far: f64) -> Option<(usize, P3)> {
+        self.at(&self.grid, p)
+            .iter()
+            .map(|&i| (i as usize, &self.lines[i as usize]))
+            .filter(|(_, l)| l.kind == Kind::Joint)
+            .map(|(i, l)| (i, on_seg(p, l.a, l.b)))
+            .min_by(|a, b| dist(p, a.1).total_cmp(&dist(p, b.1)).then(a.0.cmp(&b.0)))
+            .filter(|q| dist(p, q.1) < far)
+    }
+
     /// The most of each of `of` that counts, over a mesh's recovered stresses.
-    pub fn most(&self, mesh: &QuadMesh, stress: &[[f64; 6]], of: &[Of]) -> Vec<Found> {
+    /// (`own`: what each element has of itself, before it is averaged with those round it.)
+    pub fn most(&self, mesh: &QuadMesh, stress: &[[f64; 6]], own: &[[[f64; 6]; 4]], of: &[Of]) -> Vec<Found> {
+        let evened = fea::evened(mesh, stress);
         let n = mesh.nodes.len();
         let spikes: Vec<Option<(usize, f64)>> = crate::pool::runs(n, 256, |i| self.spike(mesh.nodes[i]));
         let near: Vec<usize> = (0..n).filter(|&i| spikes[i].is_some_and(|s| s.1 < 0.6)).collect();
+        // Where the surface comes out of such a stretch: the stress falls off steeply there, and by the first node
+        // past it a coarse mesh had a tenth less than a fine one. (Which node is within, which past it, and how
+        // much of the way from one to the other. Not from one at the edge itself: what it has is no stress, and
+        // a line drawn from it gives tension across a free face.)
+        let edge: Vec<(u32, u32, f64)> = if of.iter().all(|f| f.depth.is_some()) {
+            Vec::new()
+        } else {
+            const SIDES: [(usize, usize); 9] = [(0, 3), (3, 1), (1, 4), (4, 2), (2, 5), (5, 0), (3, 4), (4, 5), (5, 3)];
+            let mut on: Vec<(u32, u32)> = mesh.boundary.iter().flat_map(|b| SIDES.iter().map(move |&(i, j)| (b.v[i], b.v[j]))).filter(|&(i, j)| spikes[i as usize].is_some() != spikes[j as usize].is_some()).map(|(i, j)| if spikes[i as usize].is_some() { (i, j) } else { (j, i) }).collect();
+            on.retain(|&(i, _)| spikes[i as usize].is_some_and(|s| s.1 > 1.0 / 3.0));
+            on.sort_unstable();
+            on.dedup();
+            crate::pool::runs(on.len(), 64, |k| {
+                let (i, j) = on[k];
+                let (a, b) = (mesh.nodes[i as usize], mesh.nodes[j as usize]);
+                let (mut lo, mut hi) = (0.0, 1.0);
+                for _ in 0..12 {
+                    let t = 0.5 * (lo + hi);
+                    if self.spike(add(a, scale(sub(b, a), t))).is_some() { lo = t } else { hi = t }
+                }
+                (i, j, hi)
+            })
+        };
         // The places to look through the walls at, for all of them together.
         let mut places: Vec<(usize, P3)> = Vec::new();
         let vals: Vec<Vec<f64>> = of.iter().map(|f| crate::pool::runs(n, 512, |i| (f.f)(&stress[i]))).collect();
@@ -339,7 +401,7 @@ impl<'a> Judge<'a> {
             for i in hot {
                 let (l, _) = spikes[i].expect("near one");
                 let line = &self.lines[l];
-                let p = on_seg(mesh.nodes[i], line.a, line.b);
+                let p = self.off_ends(l, on_seg(mesh.nodes[i], line.a, line.b));
                 let apart = (0.5 * self.wall(l)).min((0.25 * dist(line.a, line.b)).max(0.05 * self.wall(l)));
                 if mine.iter().any(|q| dist(p, q.1) < apart) || line.walls.iter().all(|w| self.along_another(l, p, w.1)) {
                     continue;
@@ -351,23 +413,47 @@ impl<'a> Judge<'a> {
             }
             places.extend(mine.into_iter().filter(|m| !places.iter().any(|q| q.0 == m.0 && dist(q.1, m.1) < 1e-9)).collect::<Vec<_>>());
         }
-        let through: Vec<(usize, P3, (P3, P3))> = places
-            .iter()
-            .flat_map(|&(l, p)| {
+        let ways = |l: usize, p: P3| -> Vec<(P3, P3)> {
                 let wall = self.wall(l);
                 // (Over the section too where the face curves away: a bar held by its rounded end breaks
                 // across there, and straight in is along it.)
                 let over = self.lines[l].past.filter(|w| !self.along_another(l, p, *w)).and_then(|w| {
                     let under = add(p, scale(self.lines[l].walls[0].1, PAST_ROUND * wall));
                     let back = fea::through(self.problem, under, scale(w, -1.0), 0.01)?.1;
-                    Some((l, p, (add(under, scale(w, -back)), w)))
+                    Some((add(under, scale(w, -back)), w))
                 });
-                self.lines[l].walls.iter().filter(move |w| !self.along_another(l, p, w.1)).map(move |w| (l, p, (add(p, scale(w.0, PAST * wall)), w.1))).chain(over)
-            })
-            .collect();
-        let only: Vec<(P3, P3)> = through.iter().map(|t| t.2).collect();
-        let off = through.iter().map(|t| 0.1 * self.wall(t.0)).collect::<Vec<_>>();
-        let whole: Vec<Option<[f64; 6]>> = fea::across(mesh, stress, self.problem, &only, &off);
+                self.lines[l].walls.iter().filter(|w| !self.along_another(l, p, w.1)).map(|w| (add(p, scale(w.0, PAST * wall)), w.1)).chain(over).collect()
+        };
+        let mut through: Vec<(usize, P3, (P3, P3))> = places.iter().flat_map(|&(l, p)| ways(l, p).into_iter().map(move |w| (l, p, w))).collect();
+        // Beside where another part is joined on, one way through reads a tenth or two more or less than the next,
+        // by which elements it happens to go through: there each counts with those a little way along the edge.
+        let (first, mut beside) = (through.len(), vec![Vec::new(); through.len()]);
+        for k in 0..first {
+            let (l, p, w) = through[k];
+            if self.lines[l].kind != Kind::Joint {
+                continue;
+            }
+            let along = unit(sub(self.lines[l].b, self.lines[l].a));
+            for off in BESIDE {
+                let Some((l, p, w)) = self.joint_at(add(p, scale(along, off * self.wall(l))), 0.05 * self.wall(l)).and_then(|(l, p)| ways(l, p).into_iter().find(|o| dot3(o.1, w.1) > 0.8).map(|w| (l, p, w))) else { continue };
+                beside[k].push(through.len());
+                through.push((l, p, w));
+            }
+        }
+        // (And by what each element there has of itself: averaged with those round it, the edge's own spike goes
+        // into all it touches, and is lost from it, by how large they are.)
+        let whole: Vec<Option<[f64; 6]>> = {
+            let joint = |k: &usize| self.lines[through[*k].0].kind == Kind::Joint;
+            let (at, rest): (Vec<usize>, Vec<usize>) = (0..through.len()).partition(joint);
+            let mut out = vec![None; through.len()];
+            let own = |e: usize, l: [f64; 4]| fea::stress_at_bary(&own[e], l);
+            for (which, by) in [(at, &own as &fea::Within), (rest, &evened)] {
+                let only: Vec<(P3, P3)> = which.iter().map(|&k| through[k].2).collect();
+                let off: Vec<f64> = which.iter().map(|&k| 0.1 * self.wall(through[k].0)).collect();
+                which.iter().zip(fea::across(mesh, by, self.problem, &only, &off)).for_each(|(&k, s)| out[k] = s);
+            }
+            out
+        };
         // With a depth, sharp inside edges are read in the plane a crack there would open in: across the pull
         // of what lies straight in from the edge. (What holds a part has no such edge in truth: there it is the wall.)
         let sharp: Vec<(usize, P3)> = places.iter().copied().filter(|p| self.lines[p.0].faces.is_some()).collect();
@@ -379,7 +465,7 @@ impl<'a> Judge<'a> {
         } else {
             let into: Vec<(P3, P3)> = sharp.iter().map(|&(l, p)| { let n = sides(l); (p, scale(unit(add(n[0], n[1])), -1.0)) }).collect();
             let off: Vec<f64> = sharp.iter().map(|s| 0.1 * self.wall(s.0)).collect();
-            fea::across(mesh, stress, self.problem, &into, &off).into_iter().map(|s| s.map(|s| fea::pulled(&s))).collect()
+            fea::across(mesh, &evened, self.problem, &into, &off).into_iter().map(|s| s.map(|s| fea::pulled(&s))).collect()
         };
         let edges: Vec<Vec<Option<[f64; 6]>>> = kinds
             .iter()
@@ -396,7 +482,7 @@ impl<'a> Judge<'a> {
                 // falls away says what it comes to.)
                 let reach = |k: usize| self.reach(sharp[k].0, REACH);
                 let to: Vec<f64> = ways.iter().map(|w| d.max(reach(w.0))).collect();
-                let got = fea::read(mesh, stress, self.problem, &only, &off, &to);
+                let got = fea::read(mesh, &evened, self.problem, &only, &off, &to);
                 (0..sharp.len())
                     .map(|k| {
                         let n = sides(sharp[k].0);
@@ -416,15 +502,28 @@ impl<'a> Judge<'a> {
                 let mut out = Found { peak: peak(raw), of: stress[raw], at: None, wall: None, raw: peak(raw), spike: spikes[raw].map(|s| self.lines[s.0].kind) };
                 // (With a depth, the smooth places after the sharp ones: most need no look then.)
                 let mut best = if depth.is_none() { top(&|i| spikes[i].is_none()).map(|i| (peak(i), None, None, stress[i])) } else { None };
+                if depth.is_none() {
+                    for &(i, j, t) in &edge {
+                        let (a, b) = (&stress[i as usize], &stress[j as usize]);
+                        let s: [f64; 6] = std::array::from_fn(|c| (1.0 - t) * a[c] + t * b[c]);
+                        let x = f(&s);
+                        if x.is_finite() && best.is_none_or(|b| x > b.0.value) {
+                            let (a, b) = (mesh.nodes[i as usize], mesh.nodes[j as usize]);
+                            best = Some((Peak { value: x, at: add(a, scale(sub(b, a), t)) }, None, None, s));
+                        }
+                    }
+                }
                 let mut count = |x: f64, l: usize, p: P3, s: [f64; 6]| {
                     if x.is_finite() && best.is_none_or(|b| x > b.0.value) {
                         best = Some((Peak { value: x, at: p }, Some(self.lines[l].kind), Some(self.wall(l).min(depth.unwrap_or(f64::INFINITY))), s));
                     }
                 };
-                for (t, s) in through.iter().zip(&whole) {
+                for ((t, s), beside) in through.iter().zip(&whole).zip(&beside) {
                     let line = &self.lines[t.0];
                     let Some(s) = s.as_ref().filter(|_| depth.is_none() || line.faces.is_none()) else { continue };
-                    count(line.over.map_or(f(s), |n| f(s).max(f(&only_over(s, n)))), t.0, t.1, *s);
+                    let near: Vec<f64> = beside.iter().filter_map(|&k| whole[k].as_ref()).map(|s| f(s)).collect();
+                    let x = (f(s) + near.iter().sum::<f64>()) / (1 + near.len()) as f64;
+                    count(line.over.map_or(x, |n| x.max(f(&only_over(s, n)))), t.0, t.1, *s);
                 }
                 if let Some(d) = depth {
                     let of = &edges[kinds.iter().position(|k| *k == (*d, *over, *even)).expect("one of them")];
@@ -481,7 +580,7 @@ impl<'a> Judge<'a> {
             }
             let ways: Vec<(usize, Way)> = now.iter().enumerate().flat_map(|(k, &i)| faces.into(mesh, i, over.unwrap_or_else(|| fea::pulled(&stress[i]))).into_iter().map(move |w| (k, w))).collect();
             let only: Vec<(P3, P3)> = ways.iter().map(|w| (w.1.from, w.1.to)).collect();
-            let got = fea::read(mesh, stress, self.problem, &only, &vec![0.1 * d.min(1.0); only.len()], &ways.iter().map(|w| if faces.within(now[w.0]) { 0.5 * d } else { d }).collect::<Vec<_>>());
+            let got = fea::read(mesh, &fea::evened(mesh, stress), self.problem, &only, &vec![0.1 * d.min(1.0); only.len()], &ways.iter().map(|w| if faces.within(now[w.0]) { 0.5 * d } else { d }).collect::<Vec<_>>());
             for (k, &i) in now.iter().enumerate() {
                 let p = mesh.nodes[i];
                 let (x, wall, of) = match carried(over.unwrap_or_else(|| fea::pulled(&stress[i])), even || faces.within(i), ways.iter().zip(&got).filter(|(w, _)| w.0 == k).filter_map(|(w, g)| Some((&w.1, g.as_ref()?)))) {
@@ -609,7 +708,15 @@ fn fan(p: P3, sides: &[P3], notch: bool, across: Option<P3>) -> Vec<Way> {
     // away from a sharp round there would pass for bending.)
     let clear = |d: &P3| notch || sides.iter().all(|&s| dot3(s, *d) < 0.02);
     let from = if notch || sides.len() == 1 { p } else { add(p, scale(mid, 0.01)) };
-    let mut walls: Vec<P3> = sides.iter().filter_map(|&s| flat(scale(s, -1.0))).filter(clear).collect();
+    // (And not out through that face: a pull that is a little aslant tilts the way in, which then came out
+    // half a millimetre down the side of a bore, and what the wall carries was read of that much alone.)
+    let inside = |d: P3| {
+        sides.iter().fold(d, |d, &s| {
+            let (out, s) = (dot3(s, d), sub(s, scale(across, dot3(s, across))));
+            if notch || out <= 0.0 || dot3(s, s) < 0.05 { d } else { unit(sub(d, scale(s, out / dot3(s, s)))) }
+        })
+    };
+    let mut walls: Vec<P3> = sides.iter().filter_map(|&s| flat(scale(s, -1.0))).filter(clear).map(inside).collect();
     if notch || walls.is_empty() {
         walls.push(mid);
     }
@@ -711,4 +818,29 @@ fn on_seg(p: P3, a: P3, b: P3) -> P3 {
     let l = dot3(d, d);
     let t = if l > 0.0 { (dot3(sub(p, a), d) / l).clamp(0.0, 1.0) } else { 0.0 };
     add(a, scale(d, t))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// At the rim of a bore, a pull a little aslant: the way down beside the bore stays in the part.
+    /// (It came out into the bore two thirds of a millimetre down, and a depth of plastic read 16% too
+    /// high, or not, by where round the rim the mesh had a node.)
+    #[test]
+    fn the_way_in_beside_a_bore_stays_in_the_part() {
+        let (top, bore) = ([0.0, 0.0, 1.0], unit([-0.06, -1.0, 0.0]));
+        let mut aslant = 0;
+        for tilt in [-0.3, -0.1, 0.0, 0.1, 0.3] {
+            let pull = unit([1.0, 0.0, tilt]);
+            let walls: Vec<Way> = fan([0.0; 3], &[top, bore], false, Some(pull)).into_iter().filter(|w| w.wall).collect();
+            assert!(!walls.is_empty());
+            for w in walls {
+                assert!(dot3(w.to, top) < 1e-12 && dot3(w.to, bore) < 1e-12, "{tilt}: {:?} leaves the part", w.to);
+                assert!(dot3(w.to, pull).abs() < 1e-12, "{tilt}: {:?} is not in the plane that breaks", w.to);
+                aslant += (dot3(w.to, bore).abs() < 1e-12 && tilt != 0.0) as usize;
+            }
+        }
+        assert!(aslant > 0, "none was turned back");
+    }
 }

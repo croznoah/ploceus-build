@@ -596,6 +596,9 @@ pub struct TetMeshOptions {
     pub walls: f64,
     /// How much larger elements may be for each mm further from small ones.
     pub grade: f64,
+    /// What each input triangle is of (what holds it, what pushes on it): where that changes on a flat
+    /// face, the elements end there too. Empty: nothing to tell apart.
+    pub areas: Vec<u32>,
 }
 
 /// Tetrahedra a mesh of `surface` boundary points and `inside` points comes to: fitted to
@@ -607,7 +610,7 @@ pub fn tets_for_points(surface: usize, inside: usize) -> usize {
 
 impl Default for TetMeshOptions {
     fn default() -> Self {
-        TetMeshOptions { max_tets: 2_000_000, max_rounds: 12, deadline: None, strict_cap: false, walls: 1.0, grade: 0.3 }
+        TetMeshOptions { max_tets: 2_000_000, max_rounds: 12, deadline: None, strict_cap: false, walls: 1.0, grade: 0.3, areas: Vec::new() }
     }
 }
 
@@ -979,6 +982,8 @@ pub(crate) struct SurfMesh {
     blocked: HashMap<(u32, u32), Vec<(u32, u32)>>,
     /// The cosine between two triangles that are taken to lie in one plane.
     pub(crate) level: f64,
+    /// Edges on a flat face that stay, or what they are split into: the ends of what is held or pushed on.
+    kept: HashMap<(u32, u32), ()>,
 }
 
 #[inline]
@@ -996,7 +1001,45 @@ impl SurfMesh {
             }
         }
         let all: Vec<(u32, u32)> = edges.keys().copied().collect();
-        SurfMesh { pts, tris, edges, deadline: None, to_flip: all.clone(), to_protect: all.clone(), to_refine: all, blocked: HashMap::default(), level: 1.0 - 1e-12 }
+        SurfMesh { pts, tris, edges, deadline: None, to_flip: all.clone(), to_protect: all.clone(), to_refine: all, blocked: HashMap::default(), level: 1.0 - 1e-12, kept: HashMap::default() }
+    }
+
+    /// Keeps the edges of the surface given (`v`, `t`) where one of its `areas` ends and another begins.
+    pub(crate) fn keep(&mut self, v: &[P3], t: &[[u32; 3]], areas: &[u32]) {
+        if areas.iter().all(|a| *a == areas[0]) {
+            return;
+        }
+        let at = |p: P3| p.map(|x| (x + 0.0).to_bits());
+        let id: HashMap<[u64; 3], u32> = self.pts.iter().enumerate().map(|(i, p)| (at(*p), i as u32)).collect();
+        let mut first: HashMap<(u32, u32), u32> = HashMap::default();
+        for (f, area) in t.iter().zip(areas) {
+            for k in 0..3 {
+                let (Some(&a), Some(&b)) = (id.get(&at(v[f[k] as usize])), id.get(&at(v[f[(k + 1) % 3] as usize]))) else { continue };
+                if a == b || *first.entry(ekey(a, b)).or_insert(*area) == *area {
+                    continue;
+                }
+                // (Two faces that meet at an angle keep their edge as it is.)
+                let Some(&[t0, t1]) = self.edges.get(&ekey(a, b)) else { continue };
+                if t1 == u32::MAX {
+                    continue;
+                }
+                let (n1, n2) = (self.normal(t0), self.normal(t1));
+                if dot3(n1, n2) >= self.level * norm(n1) * norm(n2) {
+                    self.kept.insert(ekey(a, b), ());
+                }
+            }
+        }
+    }
+
+    /// At each corner on a kept edge, the ends of those it is on.
+    fn along_kept(&self) -> HashMap<u32, Vec<u32>> {
+        let mut out: HashMap<u32, Vec<u32>> = HashMap::default();
+        for &(a, b) in self.kept.keys() {
+            out.entry(a).or_default().push(b);
+            out.entry(b).or_default().push(a);
+        }
+        out.values_mut().for_each(|v| v.sort_unstable());
+        out
     }
 
     /// Edges to look at again.
@@ -1059,6 +1102,10 @@ impl SurfMesh {
         self.tris[tb as usize] = [b, m, d];
         self.tris.push([m, a, d]);
         self.remove_edge(key);
+        if self.kept.remove(&key).is_some() {
+            self.kept.insert(ekey(a, m), ());
+            self.kept.insert(ekey(m, b), ());
+        }
         self.edges.insert(ekey(a, m), [ta, t4]);
         self.edges.insert(ekey(m, b), [t3, tb]);
         self.edges.insert(ekey(m, c), [ta, t3]);
@@ -1098,7 +1145,7 @@ impl SurfMesh {
     fn try_flip(&mut self, a: u32, b: u32) -> bool {
         let key = ekey(a, b);
         let Some(&[t0, t1]) = self.edges.get(&key) else { return false };
-        if t1 == u32::MAX {
+        if t1 == u32::MAX || self.kept.contains_key(&key) {
             return false;
         }
         let (ta, tb) = if self.apex(t0, a, b).is_some() { (t0, t1) } else { (t1, t0) };
@@ -1220,11 +1267,25 @@ impl SurfMesh {
             .collect();
         short.sort_unstable_by(|x, y| by_length(x, y));
         let tol = scale_len * 1e-12;
+        let mut kept = self.along_kept();
         for (_, a0, b0) in short {
             for (v, w) in [(a0, b0), (b0, a0)] {
                 if (v as usize) < n_input || dead_v[v as usize] || dead_v[w as usize] {
                     continue;
                 }
+                // One on a kept edge goes only along it, where that runs straight on.
+                let beyond = match kept.get(&v).map(Vec::as_slice) {
+                    None => None,
+                    Some(&[x, y]) if x == w || y == w => {
+                        let u = if x == w { y } else { x };
+                        let (d, e) = (sub(self.pts[v as usize], self.pts[w as usize]), sub(self.pts[u as usize], self.pts[v as usize]));
+                        if dot3(d, e) <= 0.0 || norm(cross(d, e)) > 1e-9 * norm(d) * norm(e) {
+                            continue;
+                        }
+                        Some(u)
+                    }
+                    _ => continue,
+                };
                 let tv: Vec<u32> = vt[v as usize].iter().copied().filter(|&t| !dead_t[t as usize]).collect();
                 let shared: Vec<u32> = tv.iter().copied().filter(|&t| self.tris[t as usize].contains(&w)).collect();
                 if shared.len() != 2 {
@@ -1291,6 +1352,14 @@ impl SurfMesh {
                     }
                     vt[w as usize].push(t);
                 }
+                if let Some(u) = beyond {
+                    kept.remove(&v);
+                    for (at, now) in [(u, w), (w, u)] {
+                        if let Some(x) = kept.get_mut(&at).and_then(|e| e.iter_mut().find(|x| **x == v)) {
+                            *x = now;
+                        }
+                    }
+                }
                 dead_v[v as usize] = true;
                 break;
             }
@@ -1332,6 +1401,7 @@ impl SurfMesh {
         let tris = tris.into_iter().map(|f| f.map(|x| back[x as usize])).collect();
         *self = SurfMesh::new(pts2, tris);
         self.deadline = deadline;
+        self.kept = kept.iter().flat_map(|(&a, e)| e.iter().map(move |&b| (a, b))).map(|(a, b)| (ekey(remap[a as usize], remap[b as usize]), ())).collect();
     }
 
     /// Move each vertex made by refinement a little within its facet (or along its crease),
@@ -1349,6 +1419,7 @@ impl SurfMesh {
                 vt[x as usize].push(t as u32);
             }
         }
+        let kept = self.along_kept();
         for x in n_input..self.pts.len() {
             let inc = &vt[x];
             if inc.is_empty() {
@@ -1379,6 +1450,11 @@ impl SurfMesh {
                 r[k] = (s >> 11) as f64 / (1u64 << 53) as f64 - 0.5;
             }
             let dir = match distinct.len() {
+                _ if kept.contains_key(&(x as u32)) => {
+                    let ends = &kept[&(x as u32)];
+                    let e = unit(sub(self.pts[ends[ends.len() - 1] as usize], self.pts[ends[0] as usize]));
+                    scale(e, if dot3(r, e) >= 0.0 { 1.0 } else { -1.0 })
+                }
                 1 => {
                     let n = distinct[0];
                     sub(r, scale(n, dot3(r, n)))
@@ -1436,7 +1512,7 @@ impl SurfMesh {
                 }
                 let (n1, n2) = (self.normal(t0), self.normal(t1));
                 let (l1, l2) = (norm(n1), norm(n2));
-                if l1 == 0.0 || l2 == 0.0 || dot3(n1, n2) >= (1.0 - 1e-12) * l1 * l2 {
+                if l1 == 0.0 || l2 == 0.0 || dot3(n1, n2) >= (1.0 - 1e-12) * l1 * l2 && !self.kept.contains_key(&(a, b)) {
                     continue;
                 }
                 let pa = self.pts[a as usize];
@@ -1508,7 +1584,7 @@ impl SurfMesh {
     /// strip between two of them the edges across are longer still, and splitting those first
     /// leaves ever thinner triangles.
     pub(crate) fn refine_creases(&mut self, size: &SizeGrid, cap: usize) {
-        let mut todo: Vec<(u32, u32)> = self.edges.iter().filter(|(_, t)| t[1] == u32::MAX || {
+        let mut todo: Vec<(u32, u32)> = self.edges.iter().filter(|(e, t)| t[1] == u32::MAX || self.kept.contains_key(e) || {
             let (n1, n2) = (self.normal(t[0]), self.normal(t[1]));
             dot3(n1, n2) < self.level * norm(n1) * norm(n2)
         }).map(|e| *e.0).collect();
@@ -2058,6 +2134,7 @@ pub fn estimate_tets(volume: f64, h: f64) -> usize {
 /// (`vertices`, `triangles`), with element sizes following `size`.
 pub fn tetrahedralize(vertices: &[P3], triangles: &[[u32; 3]], size: &SizeGrid, opts: &TetMeshOptions) -> Result<TetMesh, MeshError> {
     // merge exactly duplicated vertices
+    let given = (vertices, triangles);
     let (vertices, triangles) = weld(vertices, triangles);
     check_closed(&vertices, &triangles)?;
     let svol = enclosed_volume(&vertices, &triangles);
@@ -2107,6 +2184,9 @@ pub fn tetrahedralize(vertices: &[P3], triangles: &[[u32; 3]], size: &SizeGrid, 
     }
     let mut surf = SurfMesh::new(vertices.clone(), triangles.clone());
     surf.deadline = opts.deadline;
+    if !opts.areas.is_empty() {
+        surf.keep(given.0, given.1, &opts.areas);
+    }
     let late = |stage: &'static str| -> Result<(), MeshError> {
         match opts.deadline {
             Some(d) if std::time::Instant::now() > d => Err(MeshError::Budget { stage, missing: 0, at: None }),
@@ -2531,6 +2611,7 @@ fn build_once(started: &mut Option<Started>, judged: &mut Judged, surf: &SurfMes
     }
     // coverage of surface triangles
     let bgrid = FaceGrid::new(&boundary, &points, scale_len);
+    let sides: HashMap<(u32, u32), ()> = if surf.kept.is_empty() { HashMap::default() } else { bset.keys().flat_map(|f| [(f[0], f[1]), (f[1], f[2]), (f[0], f[2])]).map(|e| (e, ())).collect() };
     let covered = each(surf.tris.len(), |ti| {
         let f = surf.tris[ti];
         let ids = f.map(|x| id_of[x as usize]);
@@ -2540,6 +2621,10 @@ fn build_once(started: &mut Option<Started>, judged: &mut Judged, surf: &SurfMes
             if bset.contains_key(&key) {
                 return true;
             }
+        }
+        // (A kept edge must be there itself.)
+        if (0..3).any(|k| surf.kept.contains_key(&ekey(f[k], f[(k + 1) % 3])) && !sides.contains_key(&ekey(ids[k], ids[(k + 1) % 3]))) {
+            return false;
         }
         let (a, b, c) = (surf.pts[f[0] as usize], surf.pts[f[1] as usize], surf.pts[f[2] as usize]);
         let cen = scale(add(add(a, b), c), 1.0 / 3.0);
@@ -3458,6 +3543,33 @@ mod tests {
             }).sum();
             assert!((area - 2.0 * (40.0 + 30.0 + 12.0)).abs() < 1e-9 * area, "area {area}");
             eprintln!("h {h}: {:?}", m.stats);
+        }
+    }
+
+    /// What is held of a flat face ends where it was said to, however large the elements beside it.
+    #[test]
+    fn elements_end_where_an_area_does() {
+        // A block with a strip across its lower face, half a mm wide.
+        let (x, strip) = ([0.0, 6.0, 6.5, 20.0], 0.5 * 10.0);
+        let v: Vec<P3> = (0..16).map(|i| [x[i % 4], 10.0 * (i / 4 % 2) as f64, 5.0 * (i / 8) as f64]).collect();
+        let n = |i: usize, j: usize, k: usize| (8 * k + 4 * j + i) as u32;
+        let mut t: Vec<[u32; 3]> = Vec::new();
+        let mut quad = |a: u32, b: u32, c: u32, d: u32| t.extend([[a, b, c], [a, c, d]]);
+        for i in 0..3 {
+            quad(n(i, 0, 0), n(i, 1, 0), n(i + 1, 1, 0), n(i + 1, 0, 0));
+            quad(n(i, 0, 1), n(i + 1, 0, 1), n(i + 1, 1, 1), n(i, 1, 1));
+            quad(n(i, 0, 0), n(i + 1, 0, 0), n(i + 1, 0, 1), n(i, 0, 1));
+            quad(n(i + 1, 1, 0), n(i, 1, 0), n(i, 1, 1), n(i + 1, 1, 1));
+        }
+        quad(n(0, 1, 0), n(0, 0, 0), n(0, 0, 1), n(0, 1, 1));
+        quad(n(3, 0, 0), n(3, 1, 0), n(3, 1, 1), n(3, 0, 1));
+        let low = |f: &[u32; 3]| f.iter().all(|&i| { let p = v[i as usize]; p[2] == 0.0 && (6.0..=6.5).contains(&p[0]) });
+        let areas: Vec<u32> = t.iter().map(|f| low(f) as u32).collect();
+        for h in [1.0, 2.0, 4.0] {
+            let m = tetrahedralize(&v, &t, &SizeGrid::constant(h), &TetMeshOptions { areas: areas.clone(), ..Default::default() }).unwrap();
+            let of = |f: &BoundaryFace| { let p = f.v.map(|i| m.points[i as usize]); 0.5 * norm(cross(sub(p[1], p[0]), sub(p[2], p[0]))) };
+            let held: f64 = m.boundary.iter().filter(|f| areas[f.source_tri as usize] == 1).map(of).sum();
+            assert!((held - strip).abs() < 1e-9 && m.stats.conforming, "{held} of {strip} at {h}");
         }
     }
 

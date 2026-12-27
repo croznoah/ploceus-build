@@ -64,3 +64,27 @@ fn strength_comes_as_numbers_too() {
     let i = s.inside.expect("it is printed");
     assert!(i.assumed && i.infill == 1.0 && i.walls == 2.0 && (i.sides - 0.9).abs() < 1e-9 && (i.flats - 0.8).abs() < 1e-9, "{i:?}");
 }
+
+/// A print is judged where it is nearest what it holds, not where its stress is highest: here a pull along the
+/// layers beside the hole is the highest, and a fifth less partly across them, where it is held, is nearer.
+/// (Which of the two a mesh had a hair more at decided it: 2.45 one way round and 3.0 the other.)
+#[test]
+fn a_print_is_judged_where_it_is_weakest_whichever_way_it_is_turned() {
+    let safety = |turned: bool| {
+        let size = |a: f64, b: f64| if turned { format!("{b}, {a}") } else { format!("{a}, {b}") };
+        let at = |x: f64, z: f64| if turned { format!("{{x: 0, y: {x}, z: {z}}}") } else { format!("{{x: {x}, y: 0, z: {z}}}") };
+        let along = if turned { "y" } else { "x" };
+        let m = evaluate(&format!(
+            "part strap material PETG {{\n  bar = box({}, h: 8.23931) at {}\n  rib = add box({}, h: 8.23931) at {}\n  hole = cut cylinder(d: 11.09389, h: 32.95723) at {} along +z\n}}\n\
+             fixed strap.bar.bottom within {along} 0..18.7891\nload 83.65214 N on strap.bar.top within {along} 78.3702..87.3064 toward -z\ncheck safety_factor(strap) >= 1.5\n",
+            size(96.60805, 39.65372), at(48.30403, 0.0), size(33.81282, 9.91343), at(69.5578, -8.23931), at(27.66425, -16.47861)
+        ));
+        assert_eq!(m.errors(), 0);
+        let said = &m.checks[0].detail;
+        let x: f64 = said.split("safety_factor(strap) is ").nth(1).and_then(|t| t.split(' ').next()).and_then(|t| t.parse().ok()).unwrap_or_else(|| panic!("{said}"));
+        (x, said.clone())
+    };
+    let (a, b) = (safety(false), safety(true));
+    assert!((a.0 / b.0 - 1.0).abs() < 0.05, "{a:?}\n{b:?}");
+    assert!([&a, &b].iter().any(|s| s.1.contains("where it is nearest that")), "{a:?}\n{b:?}");
+}

@@ -261,3 +261,76 @@ pub(crate) fn held(o: &mut String, proj: &[[f64; 9]], node: usize) {
     }
     o.push_str(&ties);
 }
+
+/// What a part comes to when this program's own way of judging reads a solution that is not its own: of a
+/// mesh made elsewhere and solved elsewhere (`PLOCEUS_SIM_READ`: a folder of `*.sol`, each for the loads that
+/// add up to what its first line says). Told beside `ours`, what it is judged by and how far it moves.
+///
+/// (At a sharp edge stress has no finite value and what counts is a rule: only read by the same rule do
+/// two solutions compare.) Lines: `p` the loads' sum, `n` a node and how far it moves, corners first, `t` ten
+/// nodes of an element, counted from nought.
+pub(crate) fn judge_theirs(problem: &crate::fea::FeaProblem, judge: &crate::judge::Judge, applied: crate::tetmesh::P3, ours: (crate::fea::Peak, f64)) {
+    use crate::fea::{self, Face6};
+    use crate::tetmesh::{add, closest_on_tri, cross, dist, dot3, norm, scale, sub, unit};
+    let Some(files) = std::env::var_os("PLOCEUS_SIM_READ").and_then(|d| std::fs::read_dir(d).ok()) else { return };
+    let mut files: Vec<PathBuf> = files.flatten().map(|f| f.path()).filter(|p| p.extension().is_some_and(|e| e == "sol")).collect();
+    files.sort();
+    for file in files {
+        let Ok(text) = std::fs::read_to_string(&file) else { continue };
+        let (mut push, mut nodes, mut u, mut tets) = ([0.0; 3], Vec::new(), Vec::new(), Vec::<[u32; 10]>::new());
+        for l in text.lines() {
+            let v: Vec<f64> = l.split_whitespace().skip(1).filter_map(|x| x.parse().ok()).collect();
+            match (l.as_bytes().first(), v.len()) {
+                (Some(b'p'), 3) => push = [v[0], v[1], v[2]],
+                (Some(b'n'), 6) => { nodes.push([v[0], v[1], v[2]]); u.push([v[3], v[4], v[5]]); }
+                (Some(b't'), 10) => tets.push(std::array::from_fn(|k| v[k] as u32)),
+                _ => {}
+            }
+        }
+        if tets.is_empty() || dist(push, applied) > 1e-3 * norm(applied).max(1.0) {
+            continue;
+        }
+        // (Of several parts, the one that is where this one is.)
+        let ((lo, hi), (a, b)) = (fea::bbox(&problem.vertices), fea::bbox(&nodes));
+        if dist(lo, a).max(dist(hi, b)) > 0.01 * dist(lo, hi) {
+            continue;
+        }
+        // Its outside: the sides only one element has, each on the nearest of the part's facets that faces as it does.
+        const SIDES: [([usize; 3], [usize; 3], usize); 4] = [([0, 1, 2], [4, 5, 6], 3), ([0, 1, 3], [4, 8, 7], 2), ([1, 2, 3], [5, 9, 8], 0), ([0, 2, 3], [6, 9, 7], 1)];
+        let mut sides: std::collections::BTreeMap<[u32; 3], (usize, usize, bool)> = Default::default();
+        for (e, t) in tets.iter().enumerate() {
+            for (k, (c, _, _)) in SIDES.iter().enumerate() {
+                sides.entry(sorted(c.map(|v| t[v]))).and_modify(|s| s.2 = false).or_insert((e, k, true));
+            }
+        }
+        let facets: Vec<_> = problem.triangles.iter().map(|t| { let c = t.map(|i| problem.vertices[i as usize]); (c, unit(cross(sub(c[1], c[0]), sub(c[2], c[0])))) }).collect();
+        let sides: Vec<_> = sides.into_values().filter(|s| s.2).collect();
+        let boundary = crate::pool::runs(sides.len(), 64, |i| {
+            let (e, k, _) = sides[i];
+            let (c, m, off) = SIDES[k];
+            let (t, mut c, mut m) = (&tets[e], c, m);
+            let at = |v: usize| nodes[t[v] as usize];
+            let out = |c: [usize; 3]| unit(cross(sub(at(c[1]), at(c[0])), sub(at(c[2]), at(c[0]))));
+            if dot3(out(c), sub(at(off), at(c[0]))) > 0.0 {
+                c.swap(1, 2);
+                m.swap(0, 2);
+            }
+            let (n, mid) = (out(c), scale(add(add(at(c[0]), at(c[1])), at(c[2])), 1.0 / 3.0));
+            let near = |f: &([[f64; 3]; 3], [f64; 3])| dist(mid, closest_on_tri(mid, f.0[0], f.0[1], f.0[2])) + if dot3(n, f.1) > 0.7 { 0.0 } else { 1e3 };
+            let on = (0..facets.len()).min_by(|&a, &b| near(&facets[a]).total_cmp(&near(&facets[b]))).unwrap_or(0);
+            Face6 { v: [t[c[0]], t[c[1]], t[c[2]], t[m[0]], t[m[1]], t[m[2]]], source_tri: on as u32 }
+        });
+        let corners = tets.iter().flat_map(|t| t[..4].iter()).max().map_or(0, |v| *v as usize + 1);
+        let curved = vec![true; tets.len()];
+        let mesh = QuadMesh { nodes, tets, boundary, corners, curved, printed: None, scale: Vec::new(), grown: Vec::new(), through: Vec::new() };
+        let es = fea::element_stresses(&mesh, &problem.material.stiffness(), &u, 4);
+        let got = fea::Figures::read(judge, problem, &mesh, &fea::recover(&mesh, &es).stress, &es).vm;
+        let far = u.iter().map(|u| norm(*u)).fold(0.0, f64::max);
+        let off = |a: f64, b: f64| 100.0 * (a / b.max(1e-300) - 1.0);
+        let place = |p: crate::fea::Peak| p.at.map(|x| (x * 10.0).round() / 10.0);
+        eprintln!(
+            "  {}: moves {:.4} mm, {far:.4} there ({:+.2}%); judged by {:.4} MPa at {:?}, {:.4} there at {:?} ({:+.2}%, by {:?}), as deep as {:?}; highest {:.4} at {:?}",
+            file.file_stem().unwrap_or_default().to_string_lossy(), ours.1, off(ours.1, far), ours.0.value, place(ours.0), got.peak.value, place(got.peak), off(ours.0.value, got.peak.value), got.spike, got.wall, got.raw.value, place(got.raw)
+        );
+    }
+}
