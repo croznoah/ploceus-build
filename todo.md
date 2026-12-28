@@ -118,7 +118,9 @@ All 240 solves of the second set agree when turned, doubled or scaled, and 10 of
 
 Still open: hollow struts read 8 to 20% above CalculiX beside a glued edge and do not settle.
 
-Twelve pinned designs with a snug pin are held against CalculiX on a mesh of its own: movement within 0.5%, stress within 6.4% on the coarse mesh and 3.9% on the finer one. Loose pins are still running.
+Twelve pinned designs with a snug pin are held against CalculiX on a mesh of its own: movement within 0.5%, stress within 6.4% on the coarse mesh and 3.9% on the finer one. Twelve unseen designs with a loose pin: the links, which decide the verdict, are within 5% (1 to 5% low), the pins within 6%. The forks are lightly loaded beside their edge, and there CalculiX's own figure moves by 7% either way from mesh to mesh (91.5, 95.4 and 83.2 MPa on three of them, where Ploceus has 87.4).
+
+Six known bolted designs are held against CalculiX with solid screws, heads and all. That found four faults: too much left out beside a hole, how wide a head presses, which turns of a thread take the pull, and heads without any stiffness of their own. With those fixed, a lifted bracket is within 1 to 5% on four of the five and 8% high on the fifth. Twelve unseen ones are running.
 
 Vibration: six ways of ringing of each of 59 unseen single parts are within 0.6% of CalculiX. Buckling agrees where a part really does buckle. At a sharp corner the stress has no end, so the corner alone wrinkled, sooner on every finer mesh; the stress there is now held to what counts for strength. One plastic strap still reads 17 where CalculiX says 12: find out which is right.
 
