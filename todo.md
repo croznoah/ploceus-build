@@ -72,7 +72,8 @@ Picking tests by name and tier already exists, so this is small. No rewrite.
 ### 4. Build the outside reference
 The random tester shows that answers are consistent, not that they're right. It also allows a 10% difference, enough to hide a verdict that flips.
 - [x] CalculiX on the cluster with **its own finer mesh**, for single and glued parts. The shape is built again from its sizes, so it catches mesh faults too.
-- [ ] The same for pinned and bolted parts, with bolts modelled as solids.
+- [x] The same for pinned parts.
+- [ ] And for bolted parts, with bolts modelled as solids.
 - [ ] Compare verdicts as well as numbers, with limits set close to the answer.
 - [ ] Try stiffer contact in CalculiX too, so its own settings aren't mistaken for the truth.
 
@@ -118,7 +119,7 @@ All 240 solves of the second set agree when turned, doubled or scaled, and 10 of
 
 Still open: hollow struts read 8 to 20% above CalculiX beside a glued edge and do not settle.
 
-Twelve pinned designs with a snug pin are held against CalculiX on a mesh of its own: movement within 0.5%, stress within 6.4% on the coarse mesh and 3.9% on the finer one. Twelve unseen designs with a loose pin: the links, which decide the verdict, are within 5% (1 to 5% low), the pins within 6%. The forks are lightly loaded beside their edge, and there CalculiX's own figure moves by 7% either way from mesh to mesh (91.5, 95.4 and 83.2 MPa on three of them, where Ploceus has 87.4).
+Twelve pinned designs with a snug pin are held against CalculiX on a mesh of its own: movement within 0.5%, stress within 6.4% on the coarse mesh and 3.9% on the finer one. Twelve unseen designs with a loose pin: the links, which decide the verdict, are within 5% (1 to 5% low), the pins within 6%. The forks carry far less, and there CalculiX's own figure moves by 7% either way from mesh to mesh (91.5, 95.4 and 83.2 MPa on three of them, where Ploceus has 87.4); on its finest mesh two of them read 5 and 9% high. The 96 unseen solves with snug and loose pins had no wrong verdict, and 3% were "not proven". **Pinned parts are checked off.**
 
 Six known bolted designs are held against CalculiX with solid screws, heads and all. That found four faults: too much left out beside a hole, how wide a head presses, which turns of a thread take the pull, and heads without any stiffness of their own. With those fixed, a lifted bracket is within 1 to 5% on four of the five and 8% high on the fifth. Twelve unseen ones are running.
 
