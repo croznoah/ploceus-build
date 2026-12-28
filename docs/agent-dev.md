@@ -792,7 +792,7 @@ scripts/known-answers --only strut --change "turned" # one kind, one change
 scripts/against-calculix design.weave --bin target/iter/ploceus
 ```
 
-`known-answers` makes random designs (bolted, pinned and glued parts, bent levers, struts) and
+`known-answers` makes random designs (bolted, pinned (tight and loose) and glued parts, bent levers, struts) and
 changes each in a way whose effect is known: twice the load halves the safety, while turning it,
 writing its lines in another order or putting a loose part beside it changes nothing. It says
 nothing about whether the first answer is right, only that it hangs on something it must not. An

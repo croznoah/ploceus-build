@@ -250,7 +250,7 @@ def bolted(r):
     return d
 
 
-def pinned(r):
+def pinned(r, play=0.0):
     """A link hung on a pin in a fork, as a rod end is: nothing glued, all of it by touch."""
     d = Design()
     m, pin = r.choice(METALS), r.uniform(8, 16)
@@ -261,7 +261,7 @@ def pinned(r):
            ("near", False, ("box", (3.1 * pin, cheek, 2 * z), (0.05 * pin, -(t + 0.2 + cheek) / 2, 0))),
            ("far", False, ("box", (3.1 * pin, cheek, 2 * z), (0.05 * pin, (t + 0.2 + cheek) / 2, 0))),
            ("eye", True, ("rod", pin, 4 * t + 4 * cheek, "+y", (0, -2 * t - 2 * cheek, z))))
-    d.part("pin", "steel", ("p", False, ("rod", pin, t + 2 * cheek + 0.2, "+y", (0, -(t + 0.2) / 2 - cheek, z))))
+    d.part("pin", "steel", ("p", False, ("rod", pin - play, t + 2 * cheek + 0.2, "+y", (0, -(t + 0.2) / 2 - cheek, z))))
     d.part("link", m, ("b", False, ("box", (l + 1.3 * pin, t, w), (l / 2 - 0.65 * pin + 0.65 * pin, 0, z - w / 2))),
            ("eye", True, ("rod", pin, 4 * t, "+y", (0, -2 * t, z))))
     d.held = ["fork.back.side(-x)"]
@@ -271,7 +271,15 @@ def pinned(r):
     return d
 
 
-KINDS = {"bolted": bolted, "pinned": pinned, "arm": arm, "glued_arm": glued_arm, "strut": strut, "lever": lever, "rocker": rocker, "upright": upright, "strap": strap}
+def loose(r):
+    """The same with play: the pin lies on a strip of its hole. (Turned a quarter, one read 103 MPa and not 143.)"""
+    d = pinned(r, r.uniform(0.05, 0.4))
+    # (What presses gets wider with the load.)
+    d.never = {*d.never, "twice the load"}
+    return d
+
+
+KINDS = {"bolted": bolted, "pinned": pinned, "loose": loose, "arm": arm, "glued_arm": glued_arm, "strut": strut, "lever": lever, "rocker": rocker, "upright": upright, "strap": strap}
 
 # What each change does to an answer: (how it is written, factor on safety, on deflection, on stress).
 CHANGES = {
