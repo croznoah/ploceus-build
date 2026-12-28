@@ -595,3 +595,15 @@ fn what_cannot_be_welded_says_why() {
     assert!(says("weld b to a fillet 4 mm on b.p.top", "S355").contains("no corner"));
     assert_eq!(says("weld b to a fillet 5 mm", "S355"), "");
 }
+
+/// Six ways of ringing are the six slowest: one whose shape hardly showed in what the search began with was
+/// left out between two that were found (6,496 and 7,207 Hz; CalculiX has 6,699 there).
+#[test]
+fn no_way_of_ringing_is_passed_over() {
+    let m = built("part rocker material al6061 {\n  hub = cylinder(d: 32.69494, h: 14.51162) at {x: 0, y: 0, z: 0} along +z\n  long = add box(84, 10.58579, h: 9.06976) at {x: 42, y: 0, z: 0}\n  short = add box(10.58579, 52.62622, h: 9.06976) at {x: 0, y: 26.31311, z: 0}\n  tip = add cylinder(d: 19.40728, h: 9.06976) at {x: 84, y: 0, z: 0} along +z\n  end = add cylinder(d: 19.40728, h: 9.06976) at {x: 0, y: 52.62622, z: 0} along +z\n  pivot = cut cylinder(d: 18.16386, h: 54.41859) at {x: 0, y: 0, z: -18.13953} along +z\n  rod_eye = cut cylinder(d: 8.82149, h: 54.41859) at {x: 84, y: 0, z: -18.13953} along +z\n  damper_eye = cut cylinder(d: 8.82149, h: 54.41859) at {x: 0, y: 52.62622, z: -18.13953} along +z\n}\nfixed rocker.pivot\ncheck natural_frequency(rocker) >= 1 Hz\n");
+    let c = check(&m, "natural_frequency");
+    let said = c.detail.split("ways to ring: ").nth(1).and_then(|s| s.split(" Hz").next()).unwrap_or_else(|| panic!("{}", c.detail));
+    let hz: Vec<f64> = said.split(", ").map(|x| x.parse().unwrap()).collect();
+    let right = [1061.5, 1228.5, 2756.8, 3143.8, 6490.8, 6698.7];
+    assert!(hz.len() == 6 && hz.iter().zip(right).all(|(a, b)| (a / b - 1.0).abs() < 0.01), "{hz:?}");
+}

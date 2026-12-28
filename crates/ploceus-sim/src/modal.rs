@@ -289,7 +289,7 @@ impl Ringing {
         let (model, budget) = (&self.model, deadline.saturating_duration_since(start));
         let dim = 3 * model.mesh.nodes.len();
         let mut found: Vec<(f64, Vec<f64>)> = Vec::new();
-        let Steps { mut vs, mut mvs, mut alpha, mut beta } = on.unwrap_or_else(|| {
+        let mut on = on.unwrap_or_else(|| {
             let mut v: Vec<f64> = (0..dim).map(|i| ((i * 2654435761) % 1999) as f64 / 1999.0 - 0.3).collect();
             sparse_project(&model.proj, &mut v);
             let mut mv = vec![0.0; dim];
@@ -304,39 +304,11 @@ impl Ringing {
         let mut settled: Vec<(f64, Vec<f64>)> = Vec::new();
         for j in 0..max_steps.min(dim) {
             // (Unless whoever wanted fewer has taken it already.)
-            if alpha.len() == j {
-                let mut rhs = mvs[j].clone();
-                sparse_project(&model.proj, &mut rhs);
-                let mut w = vec![0.0; dim];
-                // (A step this near to exact leaves a frequency right to five figures.)
-                let rep = model.system().solve_often(&rhs, &mut w, &sparse::CgOptions { tol: 1e-5, max_iter: 2000, deadline: Some(deadline), threads: model.threads });
-                if rep.timed_out && !rep.converged || Instant::now() > deadline {
-                    break;
-                }
-                sparse_project(&model.proj, &mut w);
-                alpha.push(sparse::dot(&w, &mvs[j]));
-                for _ in 0..2 {
-                    let hs = crate::pool::map(vs.len(), |i| sparse::dot(&w, &mvs[i]));
-                    // (Some rows at a time, each less one direction after another.)
-                    const ROWS: usize = 4096;
-                    let rows: Vec<std::sync::Mutex<&mut [f64]>> = w.chunks_mut(ROWS).map(std::sync::Mutex::new).collect();
-                    crate::pool::map(rows.len(), |k| {
-                        let mut w = rows[k].lock().unwrap_or_else(|e| e.into_inner());
-                        for (h, v) in hs.iter().zip(&vs) {
-                            w.iter_mut().zip(&v[k * ROWS..]).for_each(|(w, v)| *w -= h * v);
-                        }
-                    });
-                }
-                let mut mw = vec![0.0; dim];
-                mass.mul(&w, &mut mw);
-                let b = sparse::dot(&w, &mw).max(0.0).sqrt();
-                beta.push(b);
-                w.iter_mut().chain(&mut mw).for_each(|x| *x /= b.max(1e-300));
-                vs.push(w);
-                mvs.push(mw);
+            if on.alpha.len() == j && !self.step(mass, &mut on, &[], deadline) {
+                break;
             }
-            let (m, a, b) = (j + 1, alpha[j], beta[j]);
-            let (vals, vecs) = sparse::tridiag_eigen(&alpha[..m], &beta[..j]);
+            let (m, a, b) = (j + 1, on.alpha[j], on.beta[j]);
+            let (vals, vecs) = sparse::tridiag_eigen(&on.alpha[..m], &on.beta[..j]);
             let mut by: Vec<usize> = (0..m).filter(|&i| vals[i] > 0.0).collect();
             by.sort_by(|&x, &y| vals[y].total_cmp(&vals[x]));
             // (A frequency is off by half of what its square is; and by that error squared.)
@@ -358,16 +330,123 @@ impl Ringing {
             found = settled;
         }
         if found.is_empty() {
-            return Err(FeaError::OutOfTime { stage: format!("after {} Lanczos steps", alpha.len()), budget, used: None });
+            return Err(FeaError::OutOfTime { stage: format!("after {} Lanczos steps", on.alpha.len()), budget, used: None });
         }
-        let ways = crate::pool::map(found.len(), |k| {
-            let mut x = vec![0.0; dim];
-            for (y, v) in found[k].1.iter().zip(&vs) {
-                x.iter_mut().zip(v).for_each(|(x, v)| *x += y * v);
+        let mut ways = crate::pool::map(found.len(), |k| (found[k].0, mixed(&found[k].1, &on.vs)));
+        // One way it started from can have next to nothing of some way of ringing in it, and two that ring
+        // nearly alike look like one. So once more from elsewhere, with all that was found left out: what is
+        // slowest then has to be faster than all of that, or it was missed. (A rocker rang at 6,699 Hz between
+        // two that were found, and nothing said so.)
+        while done && took < dim {
+            let known: Vec<(Vec<f64>, Vec<f64>)> = crate::pool::map(ways.len(), |k| {
+                let mut mx = vec![0.0; dim];
+                mass.mul(&ways[k].1, &mut mx);
+                let by = 1.0 / sparse::dot(&ways[k].1, &mx).sqrt();
+                (ways[k].1.iter().map(|x| by * x).collect(), mx.iter().map(|x| by * x).collect())
+            });
+            // (Smooth, as what rings slowly is: its like is in it, whatever way that goes.)
+            let nodes = &model.mesh.nodes;
+            let (lo, hi) = fea::bbox(nodes);
+            let far = (0..3).map(|k| hi[k] - lo[k]).fold(1e-300, f64::max);
+            let mut v: Vec<f64> = (0..dim)
+                .map(|i| {
+                    let (x, c) = (std::array::from_fn::<f64, 3, _>(|k| (nodes[i / 3][k] - lo[k]) / far - 0.5), i % 3 + 7 * ways.len());
+                    let of = |t: usize| ((10 * c + t + 1) as u64 * 2654435761 % 1999) as f64 / 999.5 - 1.0;
+                    [1.0, x[0], x[1], x[2], x[0] * x[1], x[1] * x[2], x[2] * x[0], x[0] * x[0], x[1] * x[1], x[2] * x[2]].iter().enumerate().map(|(t, y)| of(t) * y).sum()
+                })
+                .collect();
+            sparse_project(&model.proj, &mut v);
+            left_out(&mut v, &known);
+            let mut mv = vec![0.0; dim];
+            mass.mul(&v, &mut mv);
+            let b = sparse::dot(&v, &mv).max(0.0).sqrt();
+            if b <= 0.0 {
+                break;
             }
-            (found[k].0, x)
-        });
-        Ok((Ways { found: ways, steps: took, cut: !done }, Steps { vs, mvs, alpha, beta }))
+            v.iter_mut().chain(&mut mv).for_each(|x| *x /= b);
+            let mut anew = Steps { vs: vec![v], mvs: vec![mv], ..Default::default() };
+            let mut next = None;
+            for j in 0..max_steps.min(dim - ways.len()) {
+                if !self.step(mass, &mut anew, &known, deadline) {
+                    break;
+                }
+                let (vals, vecs) = sparse::tridiag_eigen(&anew.alpha, &anew.beta[..j]);
+                let Some(top) = (0..=j).max_by(|&a, &b| vals[a].total_cmp(&vals[b])) else { break };
+                if (anew.beta[j] * vecs[top][j]).abs() <= tolerance.sqrt() * 0.1 * vals[top] {
+                    next = Some((vals[top], vecs[top].clone()));
+                    break;
+                }
+            }
+            took += anew.alpha.len();
+            // (Time ran out: what was found may lack one.)
+            let Some((mu, y)) = next else {
+                done = Instant::now() <= deadline;
+                break;
+            };
+            let last = ways.iter().map(|w| w.0).fold(f64::INFINITY, f64::min);
+            if mu <= last * (1.0 + 1e-6) {
+                break;
+            }
+            let at = ways.iter().position(|w| w.0 < mu).unwrap_or(ways.len());
+            ways.insert(at, (mu, mixed(&y, &anew.vs)));
+        }
+        ways.truncate(want);
+        Ok((Ways { found: ways, steps: took, cut: !done }, on))
+    }
+
+    /// One more Lanczos step, with `known` (each and what `M` makes of it) left out. False: time ran out.
+    fn step(&self, mass: &Mass, on: &mut Steps, known: &[(Vec<f64>, Vec<f64>)], deadline: Instant) -> bool {
+        let model = &self.model;
+        let Steps { vs, mvs, alpha, beta } = on;
+        let (j, dim) = (alpha.len(), 3 * model.mesh.nodes.len());
+        let mut rhs = mvs[j].clone();
+        sparse_project(&model.proj, &mut rhs);
+        let mut w = vec![0.0; dim];
+        // (A step this near to exact leaves a frequency right to five figures.)
+        let rep = model.system().solve_often(&rhs, &mut w, &sparse::CgOptions { tol: 1e-5, max_iter: 2000, deadline: Some(deadline), threads: model.threads });
+        if rep.timed_out && !rep.converged || Instant::now() > deadline {
+            return false;
+        }
+        sparse_project(&model.proj, &mut w);
+        alpha.push(sparse::dot(&w, &mvs[j]));
+        for _ in 0..2 {
+            left_out(&mut w, known);
+            let hs = crate::pool::map(vs.len(), |i| sparse::dot(&w, &mvs[i]));
+            // (Some rows at a time, each less one direction after another.)
+            const ROWS: usize = 4096;
+            let rows: Vec<std::sync::Mutex<&mut [f64]>> = w.chunks_mut(ROWS).map(std::sync::Mutex::new).collect();
+            crate::pool::map(rows.len(), |k| {
+                let mut w = rows[k].lock().unwrap_or_else(|e| e.into_inner());
+                for (h, v) in hs.iter().zip(vs.iter()) {
+                    w.iter_mut().zip(&v[k * ROWS..]).for_each(|(w, v)| *w -= h * v);
+                }
+            });
+        }
+        let mut mw = vec![0.0; dim];
+        mass.mul(&w, &mut mw);
+        let b = sparse::dot(&w, &mw).max(0.0).sqrt();
+        beta.push(b);
+        w.iter_mut().chain(&mut mw).for_each(|x| *x /= b.max(1e-300));
+        vs.push(w);
+        mvs.push(mw);
+        true
+    }
+}
+
+/// So much of each of `vs`.
+fn mixed(much: &[f64], vs: &[Vec<f64>]) -> Vec<f64> {
+    let mut x = vec![0.0; vs[0].len()];
+    for (y, v) in much.iter().zip(vs) {
+        x.iter_mut().zip(v).for_each(|(x, v)| *x += y * v);
+    }
+    x
+}
+
+/// What is left of `w` without each of `known`, that being given with what the mass makes of it.
+fn left_out(w: &mut [f64], known: &[(Vec<f64>, Vec<f64>)]) {
+    for (x, mx) in known {
+        let h = sparse::dot(w, mx);
+        w.iter_mut().zip(x).for_each(|(w, x)| *w -= h * x);
     }
 }
 
