@@ -401,9 +401,52 @@ struct SegCx {
     vertex: Option<VertexId>,
     /// A G2 fillet (see `with_g2`).
     g2: bool,
+    /// The edge's point at `ta` and at `tb` where a crease turns back there (see `turn_at`).
+    turns: [Option<Vec3>; 2],
+}
+
+/// Where the crease `c` (half of one that turns back on itself, `Section::branch`) ends at `t` in
+/// its turn, the turning point: the middle of the two halves, which rounding leaves a hair apart.
+/// The half runs off along the base's generator there as the root of its parameter, infinitely
+/// fast: a fit along it takes that root instead (`along`).
+fn turn_at(c: &Curve, ta: f64, tb: f64, t: f64) -> Option<Vec3> {
+    let Curve::Section(s) = c else { return None };
+    let mean = c.eval(ta).distance(c.eval(tb)) / (tb - ta).abs();
+    if s.branch == 0 || !(c.deriv(t).length() > 1e4 * mean) {
+        return None;
+    }
+    let (p, q) = (s.eval(t), s.with(|o| o.branch = -o.branch).eval(t));
+    (p.distance(q) <= 1e-5).then(|| (p + q) * 0.5)
 }
 
 impl SegCx {
+    /// How far along the segment `t` is: 0 at `ta`, 1 at `tb`, evenly in the parameter but
+    /// where it ends in a turn (`turn_at`), there evenly in the root of it.
+    fn along(&self, t: f64) -> f64 {
+        let x = (t - self.ta) / (self.tb - self.ta);
+        match (self.turns[0].is_some(), self.turns[1].is_some()) {
+            (false, false) => x,
+            (true, false) => x.max(0.0).sqrt(),
+            (false, true) => 1.0 - (1.0 - x).max(0.0).sqrt(),
+            (true, true) => x.clamp(0.0, 1.0).sqrt().dasin() * std::f64::consts::FRAC_2_PI,
+        }
+    }
+
+    /// The parameter `g` along the segment: `along` the other way.
+    fn at_along(&self, g: f64) -> f64 {
+        let x = match (self.turns[0].is_some(), self.turns[1].is_some()) {
+            (false, false) => g,
+            (true, false) => g * g,
+            (false, true) => 1.0 - (1.0 - g) * (1.0 - g),
+            (true, true) => (g * std::f64::consts::FRAC_PI_2).dsin().powi(2),
+        };
+        if g == 1.0 { self.tb } else { self.ta + x * (self.tb - self.ta) }
+    }
+
+    fn turning(&self) -> bool {
+        self.turns.iter().any(Option::is_some)
+    }
+
     fn tangent(&self, t: f64) -> Vec3 {
         self.d_at(t).normalized() * self.dir
     }
@@ -411,6 +454,9 @@ impl SegCx {
     /// The edge's point at `t`; past the end of a spline edge, on its end tangent (a spline
     /// carried on past its knots wanders off).
     fn q_at(&self, t: f64) -> Vec3 {
+        if let Some(p) = [self.ta, self.tb].iter().zip(self.turns).find_map(|(&e, p)| p.filter(|_| e == t)) {
+            return p;
+        }
         match &self.curve {
             Curve::Spline(sp) => {
                 let (a, b) = sp.domain();
@@ -674,7 +720,7 @@ struct Fitted {
 
 /// u along a segment k of a chain: k at `ta`, k + 1 at `tb`.
 fn u_of(cx: &SegCx, k: usize, t: f64) -> f64 {
-    k as f64 + (t - cx.ta) / (cx.tb - cx.ta)
+    k as f64 + cx.along(t)
 }
 
 /// Combine rows: sum of c_i * rows_i.
@@ -695,6 +741,9 @@ fn comb(rs: &[(&Row, f64)]) -> Row {
 /// order) at the ends. The second derivative takes a wider step (0.01 mm), so the stations'
 /// round-off (about 1e-14 mm) stays small against the step squared.
 fn row_derivs(cx: &SegCx, s: &St, lo: f64, hi: f64) -> Option<(Row, Row)> {
+    if cx.turning() {
+        return row_derivs_turning(cx, s, lo, hi);
+    }
     let span = (hi - lo).abs();
     let speed = cx.d_at(s.t).length().max(1e-12);
     let dtdu = cx.tb - cx.ta;
@@ -726,6 +775,35 @@ fn row_derivs(cx: &SegCx, s: &St, lo: f64, hi: f64) -> Option<(Row, Row)> {
     let d1 = deriv((1e-3 / speed).min(0.01 * span), false)?;
     let d2 = deriv((1e-2 / speed).min(0.05 * span), true)?;
     Some((comb(&[(&d1, dtdu)]), comb(&[(&d2, dtdu * dtdu)])))
+}
+
+/// `row_derivs` on a segment that ends in a turn: the steps are taken `along` it, in which it
+/// runs evenly there too. (Always toward the middle: past a turn there is nothing.)
+fn row_derivs_turning(cx: &SegCx, s: &St, lo: f64, hi: f64) -> Option<(Row, Row)> {
+    let g = cx.along(s.t);
+    let (a, b) = (cx.along(lo).min(cx.along(hi)), cx.along(lo).max(cx.along(hi)));
+    let at = |g: f64| cx.solve(cx.at_along(g), Some(s)).map(|x| cx.row(&x));
+    let len = cx.q_at(cx.ta).distance(cx.q_at(cx.tb)).max(1e-6);
+    let r0 = cx.row(s);
+    // The points near a turn are good to about 1e-10 mm: wider steps than elsewhere, and a
+    // fourth-order difference for them.
+    let h = (5e-3 / len).min(0.02 * (b - a));
+    if g - 2.0 * h >= a && g + 2.0 * h <= b {
+        let (m2, m1, p1, p2) = (at(g - 2.0 * h)?, at(g - h)?, at(g + h)?, at(g + 2.0 * h)?);
+        let d = 12.0 * h;
+        let dd = 12.0 * h * h;
+        return Some((
+            comb(&[(&m2, 1.0 / d), (&m1, -8.0 / d), (&p1, 8.0 / d), (&p2, -1.0 / d)]),
+            comb(&[(&m2, -1.0 / dd), (&m1, 16.0 / dd), (&r0, -30.0 / dd), (&p1, 16.0 / dd), (&p2, -1.0 / dd)]),
+        ));
+    }
+    let e = if g + 4.0 * h <= b { h } else { -h };
+    let (r1, r2, r3, r4) = (at(g + e)?, at(g + 2.0 * e)?, at(g + 3.0 * e)?, at(g + 4.0 * e)?);
+    let (d, dd) = (12.0 * e, 12.0 * e * e);
+    Some((
+        comb(&[(&r0, -25.0 / d), (&r1, 48.0 / d), (&r2, -36.0 / d), (&r3, 16.0 / d), (&r4, -3.0 / d)]),
+        comb(&[(&r0, 35.0 / dd), (&r1, -104.0 / dd), (&r2, 114.0 / dd), (&r3, -56.0 / dd), (&r4, 11.0 / dd)]),
+    ))
 }
 
 /// The quintic Hermite between two rows (values, first and second derivatives) at s in
@@ -804,7 +882,8 @@ fn fit(cx: &SegCx, k: usize, first: St, last: St, lo: f64, hi: f64) -> Result<Fi
         _ => cx.curve.sample_params(a.min(b), a.max(b), 2.0 * (cx.size)(a).max(0.1), 0.6).len().clamp(2, 64),
     };
     for i in 1..n0 {
-        ts.push(a + (b - a) * i as f64 / n0 as f64);
+        let f = i as f64 / n0 as f64;
+        ts.push(if cx.turning() { cx.at_along(cx.along(a) + (cx.along(b) - cx.along(a)) * f) } else { a + (b - a) * f });
     }
     let mut kinks: Vec<f64> = match &cx.curve {
         Curve::Spline(sp) => {
@@ -895,7 +974,7 @@ fn fit(cx: &SegCx, k: usize, first: St, last: St, lo: f64, hi: f64) -> Result<Fi
             let mut mid = None;
             for f in [0.5, 0.25, 0.75] {
                 let guess = hermite5(&cx.row(s0), d0, &cx.row(s1), d1, h, f);
-                let tf = s0.t + (s1.t - s0.t) * f;
+                let tf = if cx.turning() { cx.at_along(cx.along(s0.t) + (cx.along(s1.t) - cx.along(s0.t)) * f) } else { s0.t + (s1.t - s0.t) * f };
                 let sf = cx.solve(tf, Some(s0)).ok_or_else(|| format!("no ball fits at {}", show(cx.curve.eval(tf))))?;
                 let truth = cx.row(&sf);
                 for v in [0.0, 0.25, 0.5, 0.75, 1.0] {
@@ -1252,7 +1331,8 @@ pub fn chain_tools(b: &Body, chain: &Chain, kind: BlendKind, size: Size, feature
         } else {
             Vec::new()
         };
-        cxs.push(SegCx { curve, dir, ta: s.ta, tb: s.tb, s1, s2, convex, kind, size: Box::new(f), hairs, vertex: None, law: size.by_position().then(|| (size, holds.to_vec())), bends, g2: g2() });
+        let turns = [s.ta, s.tb].map(|t| turn_at(&curve, s.ta, s.tb, t));
+        cxs.push(SegCx { turns, curve, dir, ta: s.ta, tb: s.tb, s1, s2, convex, kind, size: Box::new(f), hairs, vertex: None, law: size.by_position().then(|| (size, holds.to_vec())), bends, g2: g2() });
     }
     let name = |f: FaceId| b.faces[f.ix()].tag.to_string();
     if cxs.iter().any(|c| c.convex != cxs[0].convex) {
@@ -1360,6 +1440,7 @@ fn phantom(b: &Body, seg: &Seg, cx: &SegCx, end: bool) -> Option<(Seg, SegCx)> {
             law: None,
             bends: Vec::new(),
             g2: cx.g2,
+            turns: [None, None],
         };
         let st = cap_station(&pcx, 0.0, vp, None)?;
         if !on_face(b, left, st.p1, tol) || !on_face(b, right, st.p2, tol) {
@@ -1947,6 +2028,13 @@ fn build_tool_with(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2
             let p = cxs[kp].solve(segs[kp].tb, None);
             // (The way a fitted edge runs at its end is known to a few times the fit.)
             let near = if seams { 5.0 * fit_tol() } else { fit_tol() };
+            // (Where a crease turns back it is two halves whose heights at the turn are a
+            // root of nearly nothing, so their ends come out a hair apart, and the balls
+            // with them.)
+            let near = match (&a, &p) {
+                (Some(a), Some(p)) if a.q.distance(p.q) <= ploceus_geom::tol::LINEAR => near.max(4.0 * a.q.distance(p.q)),
+                _ => near,
+            };
             let same = |a: &St, p: &St| a.c.distance(p.c) <= near && a.p1.distance(p.p1) <= near && a.p2.distance(p.p2) <= near;
             match (a, p) {
                 (Some(a), Some(p)) if same(&a, &p) => {

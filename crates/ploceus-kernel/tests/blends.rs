@@ -307,3 +307,41 @@ fn an_outline_is_bevelled_round_a_countersunk_hole() {
     // The hole's own walls stay whole.
     assert_eq!(faces, plain_faces);
 }
+
+/// A bar across a round body, off its middle: the crease between them turns back on itself at
+/// both ends, where it goes over from one root of its equation to the other. Rounded all the way
+/// round, inside (the bar added) and outside (the bar cut).
+#[test]
+fn a_crease_that_turns_back_is_rounded() {
+    let body = disk("body", Vec3::ZERO, 40.0, 90.0);
+    for (x, r) in [(46.0, 8.0), (40.0, 8.0), (44.0, 12.0)] {
+        let f = Frame { origin: v3(x, -50.0, 45.0), x: v3(0.0, 0.0, 1.0), y: v3(1.0, 0.0, 0.0), z: v3(0.0, 1.0, 0.0) };
+        let bar = extrude(&f, &Profile::circle(r, "side"), 100.0, &ExtrudeNames::new("bar")).unwrap();
+        for op in [BoolOp::Union, BoolOp::Subtract] {
+            let b = boolean(&body, &bar, op).unwrap();
+            let es = between(&b, "body.side", "bar.side");
+            // Along the crease, what a ball of radius 1 leaves in (or takes off) the corner between
+            // the faces' tangent planes: tan(a / 2) - a / 2, `a` the angle between the normals.
+            let mut want = 0.0;
+            for &e in &es {
+                let ed = &b.edges[e.ix()];
+                let p = |k: usize| ed.curve.eval(ed.t0 + (ed.t1 - ed.t0) * 0.5 * (1.0 - (PI * k as f64 / 2000.0).cos()));
+                for k in 0..2000 {
+                    let m = (p(k) + p(k + 1)) * 0.5;
+                    let (n1, n2) = (v3(m.x, m.y, 0.0).normalized(), v3(m.x - x, 0.0, m.z - 45.0).normalized());
+                    let c = n1.dot(n2) * if op == BoolOp::Union { 1.0 } else { -1.0 };
+                    let a = c.clamp(-1.0, 1.0).acos();
+                    want += ((a / 2.0).tan() - a / 2.0) * p(k).distance(p(k + 1));
+                }
+            }
+            // The faces curve away from their tangent planes: the smaller the ball, the less.
+            let off = |size: f64| {
+                let out = blend(&b, &es, BlendKind::Fillet, size, "round").unwrap_or_else(|e| panic!("{x} {r} {op:?} {size}: {e}"));
+                valid(&out);
+                (vol(&out) - vol(&b)).abs() / (want * size * size) - 1.0
+            };
+            let (large, small) = (off(1.0), off(0.2));
+            assert!(large.abs() < 0.3 && small.abs() < 0.05 && small.abs() < 0.5 * large.abs(), "{x} {r} {op:?}: {large} and {small}");
+        }
+    }
+}
