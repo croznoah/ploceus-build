@@ -546,3 +546,17 @@ fn a_linkage_sees_what_it_grazes() {
         }
     }
 }
+
+/// A hub printed with its bore lying down is pulled apart between its layers, and a tube grips less than a rod.
+#[test]
+fn a_press_fit_counts_the_layers_and_the_hole_through_the_shaft() {
+    let src = |side: &str, cut: &str| format!("part pin material steel {{\n  b = cylinder(d: 10, h: 30) at {{x: 0, y: 0, z: -5}}\n{cut}}}\npart hub material PLA print: {side} {{\n  b = cylinder(d: 16, h: 20)\n  opening = cut cylinder(d: 9.88, h: 40) at {{x: 0, y: 0, z: -10}}\n}}\ncheck thermal_fit(pin, hub, 19 degC..21 degC)\n");
+    let said = |s: String| { let m = evaluate(&s); let c = check(&m, "thermal_fit").clone(); (c.pass, c.detail) };
+    let (up, up_said) = said(src("-z", ""));
+    let (flat, flat_said) = said(src("-x", ""));
+    assert_eq!((up, flat), (Some(true), Some(false)), "{up_said}\n{flat_said}");
+    assert!(flat_said.contains("pulls its layers apart"), "{flat_said}");
+    let (_, tube) = said(src("-z", "  opening = cut cylinder(d: 9, h: 60) at {x: 0, y: 0, z: -10}\n"));
+    let holds = |s: &str| s.split("MPa, holds ").nth(1).and_then(|t| t.split("..").next()).and_then(|t| t.parse::<f64>().ok()).unwrap();
+    assert!(holds(&tube) < 0.96 * holds(&up_said), "{tube}\n{up_said}");
+}

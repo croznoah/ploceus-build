@@ -88,19 +88,23 @@ fn fits(cx: &Cx, a: usize, b: usize) -> Vec<(Round, Round, usize, usize, f64, Ve
 }
 
 
-/// The hub's outside diameter round a bore: rays out from the axis, the nearest outer wall.
-fn hub_d(cx: &Cx, i: usize, mid: Vec3, z: Vec3, bore_r: f64) -> Option<f64> {
+/// How far out the walls of part `i` lie from an axis, at a few places along a fit `len` long: the
+/// nearest outer wall beyond `r` (a hub's outside), or the furthest inner one short of it (a hole
+/// through a shaft; 0 for a solid one). As diameters.
+fn wall_d(cx: &Cx, i: usize, (mid, z, len): (Vec3, Vec3, f64), r: f64, outside: bool) -> Option<f64> {
     let b = cx.ev.parts[i].body.as_ref()?;
     let x = z.any_perpendicular().normalized();
     let y = z.cross(x);
-    let mut least = f64::INFINITY;
-    for k in 0..8 {
-        let a = std::f64::consts::TAU * k as f64 / 8.0;
-        let d = x * a.dcos() + y * a.dsin();
-        let far = ploceus_kernel::ray_hits(b, mid, d).into_iter().map(|h| h.0).filter(|t| *t > bore_r + 0.05).fold(f64::INFINITY, f64::min);
-        least = least.min(far);
+    let mut at = if outside { f64::INFINITY } else { 0.0 };
+    for n in 0..5 {
+        let from = mid + z * (len * (0.225 * n as f64 - 0.45));
+        for k in 0..8 {
+            let a = std::f64::consts::TAU * k as f64 / 8.0;
+            let hits = ploceus_kernel::ray_hits(b, from, x * a.dcos() + y * a.dsin()).into_iter().map(|h| h.0);
+            at = if outside { hits.filter(|t| *t > r + 0.05).fold(at, f64::min) } else { hits.filter(|t| *t > 1e-6 && *t < r - 0.05).fold(at, f64::max) };
+        }
     }
-    least.is_finite().then_some(2.0 * least)
+    at.is_finite().then_some(2.0 * at)
 }
 
 /// One of the parts between two walls of the other (a bar in its slot): how much further it grows
@@ -243,13 +247,38 @@ pub(crate) fn check(cx: &Cx, args: &[ploceus_lang::ast::Arg]) -> Res<Answer> {
         let (sd, hd) = (2.0 * sh.r, 2.0 * ho.r);
         let press = hd < sd - 1e-9;
         let intent = if press { FitIntent::Press { min: 0.0, max: None } } else { FitIntent::Clearance { min: 0.0, max: None } };
-        let hub = hub_d(cx, *hp, *mid, ho.z, ho.r);
-        let yield_ = crate::material::of(&cx.ev.parts[*hp]).filter(|o| !o.assumed).map(|o| o.row.yield_xy);
-        let fit = RoundFit { name: format!("{} in {}", sh.name, ho.name), shaft: msh, shaft_d: sd, hole: mho, hole_d: hd, at_c: 20.0, intent, hub_d: hub, length: Some(*len), friction: 0.3, hub_yield_mpa: yield_ };
+        let along = (*mid, ho.z, *len);
+        let known = |i: usize| crate::material::of(&cx.ev.parts[i]).filter(|o| !o.assumed).map(|o| o.row);
+        // Round a bore that lies along the layers the pull goes across them somewhere.
+        let split = known(*hp).and_then(|_| {
+            let pm = &cx.ev.parts[*hp];
+            let (side, how) = crate::printing::side_for(pm, &crate::printing::loads(), None);
+            let m = crate::sim::mat::of(pm, &crate::printer::current(), &side, how).ok()?;
+            let x = ho.z.any_perpendicular().normalized();
+            let y = ho.z.cross(x);
+            let round = |k: usize| { let a = std::f64::consts::PI * k as f64 / 12.0; m.yield_along(x * a.dcos() + y * a.dsin()) };
+            m.parts_across().then(|| (0..12).map(round).fold(f64::INFINITY, f64::min))
+        });
+        let fit = RoundFit {
+            name: format!("{} in {}", sh.name, ho.name),
+            shaft: msh,
+            shaft_d: sd,
+            hole: mho,
+            hole_d: hd,
+            at_c: 20.0,
+            intent,
+            hub_d: wall_d(cx, *hp, along, ho.r, true),
+            length: Some(*len),
+            // (Plastic on anything; metals pressed together slip sooner.)
+            friction: if msh.hdt_045_c.is_none() && mho.hdt_045_c.is_none() { 0.12 } else { 0.3 },
+            hub_yield_mpa: known(*hp).map(|r| r.yield_xy),
+            hub_split_mpa: split,
+            shaft_bore: wall_d(cx, *sp, along, sh.r, false).unwrap_or(0.0),
+            shaft_yield_mpa: known(*sp).map(|r| r.yield_xy),
+        };
         let rep = fit.check(t_low, t_high);
         pass &= rep.verdict == FitVerdict::Pass;
         lines.push(rep.lines.iter().map(|l| l.trim().to_string()).collect::<Vec<_>>().join("; "));
-        let _ = (sp, hp);
     }
     if let Some(w) = &soft {
         lines.push(format!("FAIL: {w}"));

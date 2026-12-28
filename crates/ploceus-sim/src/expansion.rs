@@ -25,6 +25,11 @@ pub struct RoundFit<'a> {
     pub length: Option<f64>,
     pub friction: f64,
     pub hub_yield_mpa: Option<f64>,
+    /// What the hub takes of a pull round the bore where its layers part under it.
+    pub hub_split_mpa: Option<f64>,
+    /// The hole through the shaft (0: solid) and the shaft's yield stress.
+    pub shaft_bore: f64,
+    pub shaft_yield_mpa: Option<f64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -67,13 +72,15 @@ pub struct FitReport {
     pub lines: Vec<String>,
 }
 
-/// Lamé: contact pressure of a solid shaft in a hub with diametral interference `delta`.
-pub fn press_pressure(delta: f64, d: f64, hub_d: f64, shaft: &ThermalMaterial, hub: &ThermalMaterial) -> f64 {
+/// Lamé: contact pressure of a shaft with a hole of `bore` through it (0: solid) in a hub with
+/// diametral interference `delta`.
+pub fn press_pressure(delta: f64, d: f64, bore: f64, hub_d: f64, shaft: &ThermalMaterial, hub: &ThermalMaterial) -> f64 {
     if delta <= 0.0 {
         return 0.0;
     }
     let k = (hub_d * hub_d + d * d) / (hub_d * hub_d - d * d);
-    delta / (d * ((k + hub.poisson) / hub.e_mpa + (1.0 - shaft.poisson) / shaft.e_mpa))
+    let ks = (d * d + bore * bore) / (d * d - bore * bore);
+    delta / (d * ((k + hub.poisson) / hub.e_mpa + (ks - shaft.poisson) / shaft.e_mpa))
 }
 
 /// Hoop stress at the bore of the hub, MPa.
@@ -81,7 +88,29 @@ pub fn hoop_stress(p: f64, d: f64, hub_d: f64) -> f64 {
     p * (hub_d * hub_d + d * d) / (hub_d * hub_d - d * d)
 }
 
+/// Von Mises stress at the bore of the hub, MPa: the pull round it with the pressure on it.
+pub fn bore_stress(p: f64, d: f64, hub_d: f64) -> f64 {
+    let h = hoop_stress(p, d, hub_d);
+    (h * h + h * p + p * p).sqrt()
+}
+
+/// The highest stress in the shaft, MPa: all through a solid one, at the hole of a hollow one.
+pub fn shaft_stress(p: f64, d: f64, bore: f64) -> f64 {
+    if bore <= 0.0 { p } else { 2.0 * p * d * d / (d * d - bore * bore) }
+}
+
 impl RoundFit<'_> {
+    /// How much of what it takes each asks at pressure `p` (over 1: too much): the hub giving at
+    /// its bore, its layers parting, the shaft.
+    fn asked(&self, p: f64, hub_d: f64) -> [f64; 3] {
+        let of = |s: f64, most: Option<f64>| most.map_or(0.0, |m| s / m);
+        [
+            of(bore_stress(p, self.shaft_d, hub_d), self.hub_yield_mpa),
+            of(hoop_stress(p, self.shaft_d, hub_d), self.hub_split_mpa),
+            of(shaft_stress(p, self.shaft_d, self.shaft_bore), self.shaft_yield_mpa),
+        ]
+    }
+
     pub fn clearance(&self, t: f64) -> f64 {
         let dt = t - self.at_c;
         self.hole_d * (1.0 + self.hole.cte * dt) - self.shaft_d * (1.0 + self.shaft.cte * dt)
@@ -116,7 +145,7 @@ impl RoundFit<'_> {
         let mut lines = Vec::new();
         let sizes = format!("{} {:.3} in {} {:.3} at {:.0} °C", self.shaft.name, self.shaft_d, self.hole.name, self.hole_d, self.at_c);
         if let (FitIntent::Press { .. }, Some(hub_d)) = (self.intent, self.hub_d) {
-            let p_at = |c: f64| press_pressure(-c, self.shaft_d, hub_d, self.shaft, self.hole);
+            let p_at = |c: f64| press_pressure(-c, self.shaft_d, self.shaft_bore, hub_d, self.shaft, self.hole);
             let (p_lo, p_hi) = (p_at(cmax), p_at(cmin));
             pressure_mpa = Some((p_lo, p_hi));
             let hoop = hoop_stress(p_hi, self.shaft_d, hub_d);
@@ -125,17 +154,26 @@ impl RoundFit<'_> {
                 let f = |p: f64| self.friction * p * std::f64::consts::PI * self.shaft_d * l;
                 hold_n = Some((f(p_lo), f(p_hi)));
             }
-            if let Some(y) = self.hub_yield_mpa {
-                if hoop > y {
-                    too_tight = true;
-                    // Stress is linear in interference: the most this hub takes.
-                    let most = -cmin * y / hoop;
-                    let hub = match hub_for_stress(self, -cmin, y) {
-                        Some(h) => format!(", or a hub of {h:.1} mm outside or more"),
-                        None => " (no hub size is enough at this interference)".into(),
-                    };
-                    lines.push(format!("  hub hoop stress {hoop:.0} MPa at the bore is over its {y:.0} MPa yield: the hub splits; at most {most:.3} mm interference{hub}"));
-                }
+            // Stress is linear in interference: the most the two take.
+            let asked = self.asked(p_hi, hub_d);
+            let worst = asked.iter().fold(0.0, |a: f64, b| a.max(*b));
+            if worst > 1.0 {
+                too_tight = true;
+                let most = -cmin / worst;
+                let what = if asked[2] >= worst {
+                    format!("the shaft is stressed to {:.0} MPa, over its {:.0} MPa yield: it is crushed", shaft_stress(p_hi, self.shaft_d, self.shaft_bore), self.shaft_yield_mpa.unwrap_or(0.0))
+                } else if asked[1] >= worst {
+                    format!("hub hoop stress {hoop:.0} MPa at the bore pulls its layers apart, which take {:.0} MPa: the hub splits", self.hub_split_mpa.unwrap_or(0.0))
+                } else {
+                    let y = self.hub_yield_mpa.unwrap_or(0.0);
+                    let then = if hoop > y { "the hub splits" } else { "the bore gives and the fit slackens" };
+                    format!("hub stress {:.0} MPa at the bore is over its {y:.0} MPa yield: {then}", bore_stress(p_hi, self.shaft_d, hub_d))
+                };
+                let hub = match hub_for_stress(self, -cmin) {
+                    Some(h) => format!(", or a hub of {h:.1} mm outside or more"),
+                    None => " (a bigger hub is no cure: it grips harder)".into(),
+                };
+                lines.push(format!("  {what}; at most {most:.3} mm interference{hub}"));
             }
         }
         let verdict = match (too_tight, too_loose) {
@@ -174,7 +212,7 @@ impl RoundFit<'_> {
         if let (Some((p_lo, p_hi)), Some(hoop)) = (pressure_mpa, hoop_mpa) {
             let mut l = format!("  press: {p_lo:.1}..{p_hi:.1} MPa on the bore, hub hoop stress up to {hoop:.0} MPa");
             if let Some((f_lo, f_hi)) = hold_n {
-                l.push_str(&format!(", holds {f_lo:.0}..{f_hi:.0} N axially"));
+                l.push_str(&format!(", holds {f_lo:.0}..{f_hi:.0} N axially at friction {}", self.friction));
             }
             lines.push(l);
         }
@@ -215,19 +253,21 @@ impl RoundFit<'_> {
     }
 }
 
-/// Smallest hub outside diameter keeping hoop stress at `delta` under `yield_`.
-fn hub_for_stress(f: &RoundFit, delta: f64, yield_: f64) -> Option<f64> {
+/// The least hub that stands the interference `delta`, where a bigger one does. The pull round its
+/// bore falls with its size, but the pressure on it and on the shaft grows.
+fn hub_for_stress(f: &RoundFit, delta: f64) -> Option<f64> {
     let d = f.shaft_d;
     let (mut lo, mut hi) = (d * 1.01, d * 50.0);
-    let stress = |hd: f64| hoop_stress(press_pressure(delta, d, hd, f.shaft, f.hole), d, hd);
-    if stress(hi) > yield_ {
+    let asked = |hd: f64| f.asked(press_pressure(delta, d, f.shaft_bore, hd, f.shaft, f.hole), hd);
+    let hub = |hd: f64| asked(hd)[0].max(asked(hd)[1]);
+    if hub(hi) > 1.0 {
         return None;
     }
     for _ in 0..100 {
         let mid = 0.5 * (lo + hi);
-        if stress(mid) > yield_ { lo = mid } else { hi = mid }
+        if hub(mid) > 1.0 { lo = mid } else { hi = mid }
     }
-    Some(hi)
+    (asked(hi)[2] <= 1.0).then_some(hi)
 }
 
 #[derive(Clone, Debug)]

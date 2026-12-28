@@ -21,6 +21,9 @@ fn fit(shaft: &str, sd: f64, hole: &str, hd: f64, intent: FitIntent) -> RoundFit
         length: None,
         friction: 0.3,
         hub_yield_mpa: None,
+        hub_split_mpa: None,
+        shaft_bore: 0.0,
+        shaft_yield_mpa: None,
     }
 }
 
@@ -72,11 +75,12 @@ fn press_fit_pressure_holding_force_and_split_hub() {
     assert!(near(r.pressure_mpa.unwrap().1, p, 1e-9), "{:?} vs {p}", r.pressure_mpa);
     assert!(near(r.hoop_mpa.unwrap(), p * k, 1e-9));
     assert!(near(r.hold_n.unwrap().1, 0.3 * p * std::f64::consts::PI * 5.0 * 8.0, 1e-9));
-    // 34 MPa on the bore puts 48 MPa of hoop stress into PLA: it splits.
+    // 34 MPa on the bore puts 48 MPa of hoop stress into PLA, 71 MPa with the pressure: it splits.
+    let mises = p * (k * k + k + 1.0).sqrt();
     assert_eq!(r.verdict, FitVerdict::Binds);
     let text = r.lines.join("\n");
     eprintln!("{text}");
-    assert!(text.contains("the hub splits") && text.contains(&format!("at most {:.3} mm interference", 0.1 * 45.0 / (p * k))), "{text}");
+    assert!(text.contains("the hub splits") && text.contains(&format!("at most {:.3} mm interference", 0.1 * 45.0 / mises)), "{text}");
     // A gentler fit holds and lets go only when hot: interference falls 2.82e-4 mm/°C.
     let mut g = fit("steel", 5.0, "PLA", 4.96, FitIntent::Press { min: 0.02, max: None });
     g.hub_d = Some(12.0);
@@ -84,6 +88,27 @@ fn press_fit_pressure_holding_force_and_split_hub() {
     let t_loose = 20.0 + (0.04 - 0.02) / (5.0 * 11.1e-6 - 4.96 * 68e-6) * -1.0;
     assert_eq!(r.verdict, FitVerdict::Loosens);
     assert!(near(r.loosens_from_c.unwrap(), t_loose, 1e-6), "{:?} vs {t_loose}", r.loosens_from_c);
+}
+
+/// A hollow shaft gives way under the hub, so it grips less and is itself stressed more; what is
+/// asked of each is told against what it takes.
+#[test]
+fn a_hollow_shaft_grips_less_and_is_crushed_first() {
+    let mut f = fit("aluminium", 10.0, "steel", 9.95, FitIntent::Press { min: 0.0, max: None });
+    f.hub_d = Some(20.0);
+    f.hub_yield_mpa = Some(1000.0);
+    f.shaft_yield_mpa = Some(276.0);
+    let solid = f.check(20.0, 20.0);
+    f.shaft_bore = 7.0;
+    let r = f.check(20.0, 20.0);
+    let (al, st) = (f.shaft, f.hole);
+    let (k, ks) = (500.0 / 300.0, 149.0 / 51.0);
+    let p = 0.05 / (10.0 * ((k + st.poisson) / st.e_mpa + (ks - al.poisson) / al.e_mpa));
+    assert!(near(r.pressure_mpa.unwrap().1, p, 1e-9) && p < 0.6 * solid.pressure_mpa.unwrap().1, "{:?} {p}", r.pressure_mpa);
+    assert_eq!((solid.verdict, r.verdict), (FitVerdict::Pass, FitVerdict::Binds));
+    let text = r.lines.join("\n");
+    let most = 0.05 * 276.0 / (2.0 * p * 100.0 / 51.0);
+    assert!(text.contains("it is crushed") && text.contains(&format!("at most {most:.3} mm")), "{text}");
 }
 
 #[test]

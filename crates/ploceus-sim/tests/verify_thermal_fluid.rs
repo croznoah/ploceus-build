@@ -225,6 +225,9 @@ fn aluminium_shaft_in_a_pla_bore_rattles_when_hot_and_the_fix_holds() {
         length: None,
         friction: 0.3,
         hub_yield_mpa: None,
+        hub_split_mpa: None,
+        shaft_bore: 0.0,
+        shaft_yield_mpa: None,
     };
     let r = f.check(0.0, 80.0);
     let slope = 8.1 * 68e-6 - 8.0 * 23.6e-6;
@@ -251,7 +254,10 @@ fn the_suggested_hub_size_really_keeps_the_hoop_stress_at_yield() {
         hub_d: Some(11.0),
         length: Some(7.0),
         friction: 0.25,
-        hub_yield_mpa: Some(40.0),
+        hub_yield_mpa: None,
+        hub_split_mpa: Some(40.0),
+        shaft_bore: 0.0,
+        shaft_yield_mpa: None,
     };
     let r = f.check(20.0, 20.0);
     let text = r.lines.join("\n");
