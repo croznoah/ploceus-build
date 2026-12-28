@@ -123,6 +123,52 @@ fn a_screw_keeps_a_joint_shut_until_it_is_pulled_harder() {
     assert!(j.opened > 0.005, "{}", j.opened);
 }
 
+/// The same with the hole its shank goes through: the head is then a piece of its own that presses on the
+/// ring round it, and the shank a beam. Nothing is lost between them.
+#[test]
+fn a_head_of_its_own_passes_on_all_that_pulls_and_pushes() {
+    let mut block = body([0.0; 3], [20.0, 20.0, 15.0], 0.35, 4.0);
+    block.supports.push(Support::fixed("floor", at(&block, |q| q[2] == 0.0)));
+    const N: u32 = 24;
+    let mut plate = body([0.0; 3], [1.0; 3], 0.35, 3.0);
+    (plate.vertices, plate.triangles) = (Vec::new(), Vec::new());
+    for k in 0..N {
+        let a = std::f64::consts::TAU * k as f64 / N as f64;
+        let (c, s) = (a.cos(), a.sin());
+        let out = 10.0 / c.abs().max(s.abs());
+        let snap = |x: f64| if (x.abs() - 10.0).abs() < 1e-9 { 10.0 * x.signum() } else { x };
+        for (r, z) in [(2.2, 15.0), (out, 15.0), (2.2, 20.0), (out, 20.0)] {
+            plate.vertices.push([10.0 + snap(r * c), 10.0 + snap(r * s), z]);
+        }
+        let (i, n) = (4 * k, 4 * ((k + 1) % N));
+        for [a, b, c, d] in [[i, n, n + 1, i + 1], [i + 2, i + 3, n + 3, n + 2], [i, i + 2, n + 2, n], [i + 1, n + 1, n + 3, i + 3]] {
+            plate.triangles.extend([[a, b, c], [a, c, d]]);
+        }
+    }
+    let bolt = Bolt { name: "m4".into(), parts: (1, 0), head: [10.0, 10.0, 20.0], way: [0.0, 0.0, -1.0], d: 4.0, seats: [7.0; 2], free: 5.0, thread: 8.0, bore: 0.0, nut: false, preload: 400.0, e: 200_000.0, by_hold: false };
+    let with = |force: P3, friction: f64| {
+        let mut plate = plate.clone();
+        plate.loads.push(Load::force("top", at(&plate, |q| q[2] == 20.0), force));
+        solve(&[block.clone(), plate], &[touching(friction)], &[bolt.clone()], &AssemblyOptions { enough: Some(20.0), max_refinements: 0, ..opts() }).unwrap()
+    };
+    let r = with([0.0, 0.0, 100.0], 0.3);
+    let (t, j) = (r.bolts[0].tension, &r.joints[0]);
+    assert!((j.press - (t - 100.0)).abs() < 3.0 && (400.0..460.0).contains(&t), "{t} {}", j.press);
+    // (Only what was asked about comes back.)
+    assert!(r.bodies.len() == 2 && r.joints.len() == 1 && r.loose.is_empty());
+    assert_eq!(r.buckles.unwrap().unwrap().goes.len(), 2);
+    // Pushed sideways by more than friction holds: it slips by the play, 0.2 mm, and there the hole meets the
+    // shank, which takes all but what still rubs on the block.
+    let r = with([100.0, 0.0, 0.0], 0.05);
+    let (b, j) = (&r.bolts[0], &r.joints[0]);
+    assert!((b.shear + 0.05 * j.press - 100.0).abs() < 2.0 && r.loose.is_empty(), "{} {} {:?}", b.shear, j.press, r.loose);
+    let far = r.bodies[1].max_displacement.value;
+    assert!((0.19..0.3).contains(&far), "{far}");
+    // Held by friction it goes nowhere near that far.
+    let far = with([40.0, 0.0, 0.0], 0.3).bodies[1].max_displacement.value;
+    assert!(far < 0.03, "{far}");
+}
+
 #[test]
 fn a_tight_fit_presses_and_a_loose_part_is_told() {
     // 0.1 mm too long between two held ends.

@@ -345,6 +345,8 @@ struct Rod {
     /// and two places have a beam's own stiffness against being bent as well.)
     sides: Vec<Vec<(u32, f64)>>,
     side: f64,
+    /// The holes it goes through with play: where one slips that far it meets the shank.
+    stops: Vec<Stop>,
     /// How far it was stretched when it was tightened, and what it pulled with.
     from: f64,
     pull: f64,
@@ -363,7 +365,8 @@ impl Rod {
             })
         };
         let own = Link { nodes: self.nodes.clone(), spring: spring(if loaded { self.along } else { 0.0 }, self.across) };
-        std::iter::once(own).chain(self.sides.iter().map(move |n| Link { nodes: n.clone(), spring: spring(0.0, self.side) }))
+        let met = self.stops.iter().filter_map(|s| s.met.as_ref().map(|(e, n)| Link { nodes: n.clone(), spring: std::array::from_fn(|t| s.k * e[t / 3] * e[t % 3]) }));
+        std::iter::once(own).chain(self.sides.iter().map(move |n| Link { nodes: n.clone(), spring: spring(0.0, self.side) })).chain(met)
     }
     fn tension(&self, u: &[f64]) -> f64 {
         self.pull + self.along * (dot(self.apart(u), self.way) - self.from)
@@ -377,12 +380,91 @@ impl Rod {
         };
         std::iter::once((&self.nodes[..], of(&self.nodes, self.across))).chain(self.sides.iter().map(|n| (&n[..], of(n, self.side)))).collect()
     }
+    /// How hard it is pushed sideways in all: by its head, and by a hole that has come to it.
+    fn sheared(&self, u: &[f64]) -> f64 {
+        let head = self.sideways(u).into_iter().fold([0.0; 3], |t: P3, f| std::array::from_fn(|k| t[k] + f.1[k]));
+        let all = self.stops.iter().take(1).filter_map(|s| s.met.as_ref().map(|m| (m.0, s.push(u)))).fold(head, |t, (e, f)| std::array::from_fn(|k| t[k] - f * e[k]));
+        norm(all)
+    }
+    /// Every node that may have a share in it.
+    fn all(&self) -> Vec<u32> {
+        let stops = self.stops.iter().flat_map(|s| s.wall.iter().map(|w| w.0).chain(s.shank.iter().map(|w| w.0)));
+        let mut all: Vec<u32> = self.nodes.iter().map(|n| n.0).chain(stops).collect();
+        all.sort_unstable();
+        all.dedup();
+        all
+    }
     /// What it does to the nodes it holds.
     fn pushes(&self, u: &[f64]) -> Vec<(&[(u32, f64)], P3)> {
         let mut out: Vec<_> = self.sideways(u).into_iter().map(|(n, f)| (n, f.map(|x| -x))).collect();
         let t = self.tension(u);
         (0..3).for_each(|a| out[0].1[a] -= t * self.way[a]);
+        out.extend(self.stops.iter().filter_map(|s| s.met.as_ref().map(|(e, n)| { let f = s.push(u); (&n[..], e.map(|x| -f * x)) })));
         out
+    }
+}
+
+/// A hole a screw's shank goes through with play all round: what slips by more than friction holds stops
+/// there, and is not loose.
+struct Stop {
+    /// Its wall: each node, how much of it that stands for, and which way it faces.
+    wall: Vec<(u32, f64, P3)>,
+    /// The shank there, by what holds its end.
+    shank: Vec<(u32, f64)>,
+    play: f64,
+    k: f64,
+    way: P3,
+    /// Once they meet: which way the part went, and what pushes on what.
+    met: Option<(P3, Vec<(u32, f64)>)>,
+}
+
+impl Stop {
+    /// The side of the wall that comes to the shank as the part goes along `e`, against the shank.
+    fn against(&self, e: P3) -> Option<Vec<(u32, f64)>> {
+        let facing: Vec<(u32, f64)> = self.wall.iter().map(|w| (w.0, w.1 * dot(w.2, e).max(0.0))).filter(|w| w.1 > 0.0).collect();
+        let all: f64 = facing.iter().map(|w| w.1).sum();
+        (all > 0.1 * self.wall.iter().map(|w| w.1).sum::<f64>()).then(|| facing.iter().map(|w| (w.0, w.1 / all)).chain(self.shank.iter().map(|w| (w.0, -w.1))).collect())
+    }
+    /// How far it went sideways of the shank.
+    fn slipped(&self, u: &[f64]) -> P3 {
+        let all: f64 = self.wall.iter().map(|w| w.1).sum();
+        let s = match &self.met {
+            Some((_, nodes)) => shift(nodes, u),
+            None => sub(shift(&self.wall.iter().map(|w| (w.0, w.1 / all)).collect::<Vec<_>>(), u), shift(&self.shank, u)),
+        };
+        let along = dot(s, self.way);
+        std::array::from_fn(|k| s[k] - along * self.way[k])
+    }
+    /// What pushes them apart, N.
+    fn push(&self, u: &[f64]) -> f64 {
+        self.met.as_ref().map_or(0.0, |(e, _)| self.k * (dot(self.slipped(u), *e) - self.play))
+    }
+    /// Whether they meet, by how it went: and how much of what it pushes with was right, and wrong.
+    fn meets(&mut self, u: &[f64]) -> (f64, f64) {
+        let s = self.slipped(u);
+        let far = norm(s);
+        let e = s.map(|x| x / far.max(1e-300));
+        let push = self.k * (far - self.play);
+        match &self.met {
+            Some((was, _)) if self.push(u) > 0.0 => {
+                // (It may turn as it goes on: that much of the push was wrong.)
+                let off = norm(sub(e, *was));
+                if off > 0.05 {
+                    self.met = self.against(e).map(|n| (e, n));
+                }
+                (push, if off > 0.05 { push * off } else { 0.0 })
+            }
+            Some(_) => {
+                let wrong = self.push(u).abs();
+                self.met = None;
+                (0.0, wrong)
+            }
+            None if push > 0.0 => {
+                self.met = self.against(e).map(|n| (e, n));
+                (0.0, if self.met.is_some() { push } else { 0.0 })
+            }
+            None => (0.0, 0.0),
+        }
     }
 }
 
@@ -1244,7 +1326,7 @@ pub const STAYS: f64 = 0.05;
 
 /// How the parts buckle as they are joined at the end of a solve: what presses on each other stays so.
 #[allow(clippy::too_many_arguments)]
-fn buckles(models: &[&Model], bodies: &[FeaProblem], judges: &[Judge], from: &[u32], proj: &[[f64; 9]], nodes: &[P3], system: &System, by_factor: &dyn Fn() -> Option<System>, spine: Option<&crate::spine::Spine>, u: &[f64], enough: f64, deadline: Instant, budget: Duration) -> Result<Buckled, FeaError> {
+fn buckles(models: &[&Model], bodies: &[FeaProblem], heads: &[Head], judges: &[Judge], from: &[u32], proj: &[[f64; 9]], nodes: &[P3], system: &System, by_factor: &dyn Fn() -> Option<System>, spine: Option<&crate::spine::Spine>, u: &[f64], enough: f64, deadline: Instant, budget: Duration) -> Result<Buckled, FeaError> {
     use crate::buckling::{BucklingOptions, Pressed, by_node, furthest, geometric_stiffness, lowest, no_more_than};
     let of = |i: usize| 3 * from[i] as usize..3 * from[i + 1] as usize;
     let stresses = |i: usize, u: &[f64]| fea::element_stresses(&models[i].mesh, &models[i].d, &by_node(&u[of(i)]), models[i].threads);
@@ -1301,7 +1383,8 @@ fn buckles(models: &[&Model], bodies: &[FeaProblem], judges: &[Judge], from: &[u
         .collect();
     let factor = found.factors.first().copied().unwrap_or(f64::INFINITY);
     let goes: Vec<f64> = far.iter().map(|x| x / most).collect();
-    let will_do = found.leans.is_some() && (0..models.len()).all(|i| goes[i] <= STAYS || alone[i].is_some_and(|a| crate::buckling::will_do(factor, &leans[i], a)));
+    // (No one asks how strong a screw's head is, and it bends no more than what it sits on.)
+    let will_do = found.leans.is_some() && (0..models.len()).filter(|i| !heads.iter().any(|h| h.part == *i)).all(|i| goes[i] <= STAYS || alone[i].is_some_and(|a| crate::buckling::will_do(factor, &leans[i], a)));
     if std::env::var_os("PLOCEUS_SIM_DEBUG").is_some() {
         eprintln!("  assembly: will do: {will_do}, holds alone {alone:?}, goes {goes:?}, {leans:?}");
     }
@@ -1455,7 +1538,33 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head],
             // (Else sideways as much as the plastic round it gives way.)
             let across = if beam.is_some() { 0.0 } else { 0.5 * stiff[i].min(stiff[j]) * b.d };
             let (sides, side) = beam.unwrap_or_default();
-            Rod { nodes, way: b.way, along, across, sides, side, from: 0.0, pull: b.preload }
+            // (The part under its head, and the one a nut pulls on, which has such a hole as well.)
+            let walls = if sides.is_empty() { 0 } else if b.nut { 2 } else { 1 };
+            let stops = [b.parts.0, b.parts.1].into_iter().take(walls).filter_map(|q| {
+                let mut wall: std::collections::BTreeMap<u32, (f64, P3)> = Default::default();
+                let (mut all, mut wide, mut deep) = (0.0, 0.0, 0.0);
+                for f in &models[q].mesh.boundary {
+                    let (a, n, c) = fea::face_area_normal(f, &models[q].mesh.nodes);
+                    let (t, r) = off(c);
+                    let out: P3 = std::array::from_fn(|k| (c[k] - b.head[k] - t * b.way[k]) / r.max(1e-9));
+                    if (0.0..b.free).contains(&t) && (0.4 * b.d..0.9 * b.d).contains(&r) && dot(n, out) < -0.7 {
+                        (all, wide, deep) = (all + a, wide + a * r, deep + a * t);
+                        for &v in &f.v[3..] {
+                            let w = wall.entry(from[q] + v).or_insert((0.0, [0.0; 3]));
+                            w.0 += a;
+                            (0..3).for_each(|k| w.1[k] += a * n[k]);
+                        }
+                    }
+                }
+                if all <= 0.0 {
+                    return None;
+                }
+                let at: P3 = std::array::from_fn(|k| b.head[k] + deep / all * b.way[k]);
+                let shank = carried(&thread, |v| models[j].mesh.nodes[v as usize], at)?.into_iter().map(|(v, w)| (from[j] + v, w)).collect();
+                let wall = wall.into_iter().map(|(v, (a, n))| (v, a, n.map(|x| x / a))).collect();
+                Some(Stop { wall, shank, play: (wide / all - 0.5 * b.d).max(0.0), k: 0.5 * stiff[q].min(b.e) * b.d, way: b.way, met: None })
+            }).collect();
+            Rod { nodes, way: b.way, along, across, sides, side, stops, from: 0.0, pull: b.preload }
         })
         .collect();
 
@@ -1513,7 +1622,7 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head],
     let layered: usize = made.iter().filter(|m| m.2.options.layer.is_some()).map(|m| m.0.mesh.tets.len()).sum();
     let thin = 2 * layered > tets.len();
     // (Every spot that may press at all, so one order does for every round.)
-    let kin_of = |points: &[Point], rods: &[Rod]| Kin::of(points.iter().map(|p| p.c.iter().map(|c| c.0).collect()).chain(rods.iter().map(|r| r.nodes.iter().map(|n| n.0).collect())).collect());
+    let kin_of = |points: &[Point], rods: &[Rod]| Kin::of(points.iter().map(|p| p.c.iter().map(|c| c.0).collect()).chain(rods.iter().map(|r| r.all())).collect());
     let system_of = |worth: f64, kin: &Kin| System::new(
         &Elements {
             nodes: n,
@@ -1654,6 +1763,11 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head],
                     for &(v, c) in &r.nodes {
                         (0..3).for_each(|k| b[3 * v as usize + k] -= c * pull * r.way[k]);
                     }
+                    for (s, (e, nodes)) in r.stops.iter().filter_map(|s| s.met.as_ref().map(|m| (s, m))) {
+                        for &(v, c) in nodes {
+                            (0..3).for_each(|k| b[3 * v as usize + k] += c * s.k * s.play * e[k]);
+                        }
+                    }
                 }
                 crate::modal::sparse_project(&proj, &mut b);
                 let settling = firm.len() > 1 || last > 0.02;
@@ -1738,6 +1852,13 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head],
                     } else {
                         (grip, creeps)
                     };
+                }
+                if loaded && cg.converged {
+                    for s in rods.iter_mut().flat_map(|r| &mut r.stops) {
+                        let (r, w) = s.meets(&u);
+                        right += r;
+                        wrong += w;
+                    }
                 }
                 for (r, on) in rests.iter().zip(&mut resting) {
                     let v = 3 * r.0 as usize;
@@ -2016,12 +2137,11 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head],
         .iter()
         .zip(&rods)
         .map(|(b, r)| {
-            let side = r.sideways(&u).into_iter().fold([0.0; 3], |t: P3, f| std::array::from_fn(|k| t[k] + f.1[k]));
-            BoltResult { name: b.name.clone(), tension: r.tension(&u).max(0.0), shear: norm(side) }
+            BoltResult { name: b.name.clone(), tension: r.tension(&u).max(0.0), shear: r.sheared(&u) }
         })
         .collect();
 
-    let buckles = enough.filter(|_| loose.is_empty()).map(|enough| buckles(&models, bodies, judges, &from, &proj, &nodes, &system, &|| {
+    let buckles = enough.filter(|_| loose.is_empty()).map(|enough| buckles(&models, bodies, heads, judges, &from, &proj, &nodes, &system, &|| {
         if system.direct() {
             return None;
         }
