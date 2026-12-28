@@ -202,7 +202,7 @@ pub(crate) fn walls(b: &Body, v: VertexId, sup: [FaceId; 2], out: Vec3, ahead: V
 }
 
 /// Face `f`'s outward normal at (or nearest) `p`.
-fn normal_at(b: &Body, f: FaceId, p: Vec3) -> Vec3 {
+pub(crate) fn normal_at(b: &Body, f: FaceId, p: Vec3) -> Vec3 {
     let s = b.surface_of(f);
     let uv = s.project(p);
     s.normal(uv.x, uv.y) * if b.faces[f.ix()].sense { 1.0 } else { -1.0 }

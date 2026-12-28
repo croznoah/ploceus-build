@@ -235,3 +235,46 @@ fn fillets_that_eat_the_face_between_them_make_a_full_round() {
     let b = block("bar", Vec3::ZERO, 30.0, 3.9, 10.0);
     assert!(blend(&b, &of_face(&b, "bar.top"), BlendKind::Fillet, 2.0, "round").is_err());
 }
+
+/// Rounds that end on a crease between two curved faces: the tool runs on past the end only into
+/// open space. An arm's long edges, rounded after its foot was: they end where the foot's rounds
+/// begin, which flare out into the plate (the tool ran on through them into it).
+#[test]
+fn rounds_end_where_the_rounds_of_an_arms_foot_begin() {
+    let plate = block("plate", Vec3::ZERO, 20.0, 6.0, 20.0);
+    let arm = block("arm", v3(0.0, 33.0, -3.0), 6.0, 60.0, 6.0);
+    let hook = boolean(&plate, &arm, BoolOp::Union).unwrap();
+    let foot: Vec<EdgeId> = ["arm.side(+x)", "arm.side(-x)", "arm.top"].iter().flat_map(|f| between(&hook, "plate.side(+y)", f)).collect();
+    assert_eq!(foot.len(), 3);
+    let hook = blend(&hook, &foot, BlendKind::Fillet, 1.0, "root").unwrap();
+    let top: Vec<EdgeId> = ["arm.side(+x)", "arm.side(-x)", "arm.side(+y)"].iter().flat_map(|f| between(&hook, "arm.top", f)).collect();
+    assert_eq!(top.len(), 3);
+    let r = blend(&hook, &top, BlendKind::Fillet, 1.0, "saddle").unwrap();
+    valid(&r);
+    // Two edges 59 mm long (from the foot's rounds to the tip) and one of 6 mm; at each of the
+    // two corners at the tip both cut the integral of (1 - sqrt(1 - s^2))^2 over [0, 1].
+    let corner = 1.0 - PI / 2.0 + 2.0 / 3.0;
+    close(vol(&r), vol(&hook) - ((1.0 - PI / 4.0) * (2.0 * 59.0 + 6.0) - 2.0 * corner));
+}
+
+/// The outline of a mug's handle, rounded: its edges end on the mug, a crease with the handle's
+/// rounded corner there (the tool ran on by the mug's own radius, right through it).
+#[test]
+fn rounds_of_a_handle_end_at_the_mug() {
+    let mug = extrude(&Frame::WORLD, &Profile::circle(40.0, "side"), 90.0, &ExtrudeNames::new("mug")).unwrap();
+    // 34 x 40 with corners of 8, 10 thick, standing along +y, half in the mug.
+    let f = Frame { origin: v3(54.0, -5.0, 45.0), x: v3(0.0, 0.0, 1.0), y: v3(1.0, 0.0, 0.0), z: v3(0.0, 1.0, 0.0) };
+    let handle = extrude(&f, &Profile::rounded_rect(40.0, 34.0, 8.0), 10.0, &ExtrudeNames::new("handle")).unwrap();
+    let whole = boolean(&mug, &handle, BoolOp::Union).unwrap();
+    let r = blend(&whole, &of_face(&whole, "handle.top"), BlendKind::Fillet, 1.0, "grip").unwrap();
+    valid(&r);
+    // Off the outline: two edges from the mug to the corners, one of 24 mm and two quarter turns;
+    // onto the mug's side: 40 mm of the corner a ball of 1 mm leaves against it (0.129 mm^2, by
+    // integration). What the rounds share where they end is within the margin.
+    let cut = (1.0 - PI / 4.0) * (2.0 * (63.0 - 1575f64.sqrt()) + 24.0 + PI * 7.777);
+    let want = 40.0 * 0.129 - cut;
+    let got = vol(&r) - vol(&whole);
+    assert!((got - want).abs() < 0.5, "{got} for {want}");
+    let ((lo, hi), (lo0, hi0)) = (r.bounds().unwrap(), whole.bounds().unwrap());
+    assert!(lo.distance(lo0) < 1e-6 && hi.distance(hi0) < 1e-6, "{lo:?} {hi:?}");
+}

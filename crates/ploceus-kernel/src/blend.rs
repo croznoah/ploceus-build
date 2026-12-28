@@ -85,6 +85,16 @@ fn side_corner(b: &Body, e: EdgeId, v: VertexId, picked: &[EdgeId]) -> Option<Ed
 /// earlier blends, to cut its way out through them: past the blends' own size.
 fn through_crease(b: &Body, e: EdgeId, v: VertexId, picked: &[EdgeId], size: f64) -> Option<f64> {
     let o = crease_at(b, e, v, picked)?;
+    // A tool that cuts runs on into open space, one that fills into the material: not where the
+    // faces ahead look back at it (a cut into the wall a handle stands on), or away from it (a
+    // fill). What lies there is for `end_on_walls`.
+    let (ed, cr) = (&b.edges[e.ix()], &b.edges[o.ix()]);
+    let out = if ed.start == v { -ed.curve.deriv(ed.t0) } else { ed.curve.deriv(ed.t1) }.normalized();
+    let ahead = cr.curve.eval(if cr.start == v { cr.t0 + 0.25 * (cr.t1 - cr.t0) } else { cr.t1 - 0.25 * (cr.t1 - cr.t0) });
+    let cuts = if edge_is_sharp_outside(b, e) { 1.0 } else { -1.0 };
+    if b.edge_faces(o).iter().any(|&f| cuts * crate::blend_end::normal_at(b, f, ahead).dot(out) < -1e-3) {
+        return None;
+    }
     let mut r: f64 = 0.0;
     for f in b.edge_faces(o) {
         r = r.max(match b.surface_of(f) {
