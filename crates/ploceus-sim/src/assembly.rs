@@ -751,8 +751,8 @@ fn rims(a: &FeaProblem, b: &FeaProblem, on: f64, play: f64, glued: bool) -> (Vec
             let face = index.normals[index.nearest_by(mid, |t| if faces(t) { 0.0 } else { 10.0 * ON }).0 as usize];
             let Some((mine, free)) = [((n1, t), (n2, o)), ((n2, o), (n1, t))].into_iter().find(|m| dot(m.0.0, face) < -0.9) else { continue };
             let ((mine, s1), (free, s2)) = (outward(a, mine.1 as u32, mine.0, mid), outward(a, free.1 as u32, free.0, mid));
-            on_a.push(JointRim { a: s, b: e, glued, joined: mine, free, sag: s1.max(s2) });
-            on_b.push(JointRim { a: s, b: e, glued, joined: face, free: face, sag: 0.0 });
+            on_a.push(JointRim { a: s, b: e, glued, joined: mine, free, ring: s1 < 1e-6 && s2 >= 1e-6, sag: s1.max(s2) });
+            on_b.push(JointRim { a: s, b: e, glued, joined: face, free: face, ring: false, sag: 0.0 });
         }
     }
     (on_a, on_b)
