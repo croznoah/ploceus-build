@@ -1016,8 +1016,11 @@ fn pressed(bodies: &[FeaProblem], judges: &[Judge], now: &AssemblyResult, reads:
                     let by = (0..27).filter_map(|d| cells.get(&[c[0] + d % 3 - 1, c[1] + d / 3 % 3 - 1, c[2] + d / 9 - 1])).fold((0.0, 0.0), |t, c| (t.0 + c.0, t.1 + c.1));
                     by.0 > 0.5 * by.1
                 })
-                // (Half of how wide it presses at a place: the largest such round that the place lies in.)
-                .map(|&p| (p, (0..on.len()).filter(|&c| norm(sub(on[c].1, p)) <= round[c]).map(|c| round[c]).fold(0.0, f64::max) / ACROSS))
+                // (Half of how wide it presses at a place: the largest such round that the place lies in, or no
+                // further from than it is wide. The edge of what presses is ragged, and in a notch of it only a
+                // tiny one fits: 0.07 on a strip of 2.2 each way, which asked for more elements than there is
+                // room for.)
+                .map(|&p| (p, (0..on.len()).filter(|&c| norm(sub(on[c].1, p)) <= 2.0 * round[c]).map(|c| round[c]).fold(0.0, f64::max) / ACROSS))
                 .filter(|p| p.1 > 0.0)
                 .collect();
             if places.is_empty() {
