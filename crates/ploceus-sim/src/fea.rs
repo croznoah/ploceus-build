@@ -1012,8 +1012,7 @@ pub(crate) fn curve_to_surface(mesh: &mut QuadMesh, snap: &dyn SurfaceSnap, face
 
 /// How far the corners inside go when those on the surface go by `by`: evenly from one to the next,
 /// so that no element takes much of it. (A Laplace equation on the edges, the shorter the stiffer.)
-fn along_with(mesh: &QuadMesh, held: &[bool], by: &mut [P3]) {
-    let mut edges: Vec<(u32, u32)> = mesh.tets.iter().flat_map(|t| (0..4).flat_map(move |i| (i + 1..4).map(move |j| (t[i].min(t[j]), t[i].max(t[j]))))).collect();
+fn along_with(mesh: &QuadMesh, mut edges: Vec<(u32, u32)>, held: &[bool], by: &mut [P3]) {
     edges.sort_unstable();
     edges.dedup();
     let stiff: Vec<f64> = edges.iter().map(|&(a, b)| { let d = dist(mesh.nodes[a as usize], mesh.nodes[b as usize]); 1.0 / (d * d).max(1e-12) }).collect();
@@ -1183,7 +1182,22 @@ fn curve_to_surface_inner(mesh: &mut QuadMesh, snap: &dyn SurfaceSnap, facet: &d
     // (Nearer than a twentieth of the elements there, they do as they are.)
     if (0..n).any(|i| corner_to[i].is_some_and(|q| dist(q, orig[i]) > 0.05 * bnd_len[i])) {
         let mut by: Vec<P3> = (0..n).map(|i| corner_to[i].map_or([0.0; 3], |q| sub(q, orig[i]))).collect();
-        along_with(mesh, &on_bnd, &mut by);
+        // On each face first, what lies on it with its edges: where a tube stands on a block its foot went out onto
+        // the circle and the block's face stayed as it was. Elements smaller than that folded, one put back folded
+        // the next, and in the end all of the part was left on its flat facets, a tube a fourteenth too thin.
+        let edges: Vec<(u32, u32)> = mesh.boundary.iter().flat_map(|f| [(0, 1), (1, 2), (2, 0)].map(|(i, j)| (f.v[i].min(f.v[j]), f.v[i].max(f.v[j])))).collect();
+        let held: Vec<bool> = (0..n).map(|i| !on_bnd[i] || faces[i].len() > 1).collect();
+        let mut slid: Vec<P3> = (0..n).map(|i| if held[i] { by[i] } else { [0.0; 3] }).collect();
+        along_with(mesh, edges, &held, &mut slid);
+        let slid: Vec<Option<P3>> = crate::pool::runs(n, 256, |i| (is_corner[i] && !held[i] && norm(slid[i]) > 1e-9).then(|| onto(add(orig[i], slid[i]), &faces[i], bnd_len[i].max(wide[i]))).flatten());
+        for (i, q) in slid.into_iter().enumerate() {
+            if let Some(q) = q {
+                corner_to[i] = Some(q);
+                by[i] = sub(q, orig[i]);
+            }
+        }
+        let edges = mesh.tets.iter().flat_map(|t| (0..4).flat_map(move |i| (i + 1..4).map(move |j| (t[i].min(t[j]), t[i].max(t[j]))))).collect();
+        along_with(mesh, edges, &on_bnd, &mut by);
         for i in (0..n).filter(|&i| is_corner[i] && !on_bnd[i] && norm(by[i]) > 1e-9) {
             corner_to[i] = Some(add(orig[i], by[i]));
         }
@@ -1240,6 +1254,9 @@ fn curve_to_surface_inner(mesh: &mut QuadMesh, snap: &dyn SurfaceSnap, facet: &d
             !(lo > 0.1 * hi && corner > -FLAT_CORNER * hi)
         });
         let bad: Vec<usize> = (0..ne).filter(|&e| folds[e]).collect();
+        if std::env::var_os("PLOCEUS_SIM_DEBUG").is_some() && !bad.is_empty() {
+            eprintln!("    folds: round {round}, {}", bad.len());
+        }
         if bad.is_empty() {
             break;
         }
@@ -4347,6 +4364,49 @@ pub(crate) mod tests {
         let r = recover(&mesh, &[of(5.0), of(6.0)]).stress;
         assert!((5.0..=6.0).contains(&r[0][0]), "{}", r[0][0]);
         assert!(r[10..].iter().all(|s| (s[0] - 6.0).abs() < 1e-9), "{r:?}");
+    }
+
+    /// Where a round wall ends on a flat face, elements far smaller than its facets are off the round follow it
+    /// there. They folded, one put back folded the next, and all of the part was left on its flat facets.
+    #[test]
+    fn small_elements_at_the_foot_of_a_tube_follow_it() {
+        const OUT: f64 = 10.0;
+        const IN: f64 = 7.0;
+        struct Tube(Vec<u32>);
+        impl SurfaceSnap for Tube {
+            fn face_of(&self, t: u32) -> u32 {
+                self.0[t as usize]
+            }
+            fn project(&self, f: u32, p: P3) -> Option<P3> {
+                let r = p[0].dhypot(p[1]);
+                let to = |r1: f64| [p[0] * r1 / r, p[1] * r1 / r, p[2]];
+                Some(match f {
+                    0 => to(IN),
+                    1 => to(OUT),
+                    f => [p[0], p[1], if f == 2 { 0.0 } else { 6.0 }],
+                })
+            }
+        }
+        let (v, t) = tetmesh::ring_sector_surface(IN, OUT, 0.0, std::f64::consts::TAU, 0.0, 6.0, 24);
+        let face = |t: &[u32; 3]| {
+            let p = t.map(|i| v[i as usize]);
+            let same = |k: f64, of: &dyn Fn(P3) -> f64| p.iter().all(|q| (of(*q) - k).abs() < 1e-6);
+            if same(0.0, &|q| q[2]) { 2 } else if same(6.0, &|q| q[2]) { 3 } else if same(OUT, &|q| q[0].dhypot(q[1])) { 1 } else { 0 }
+        };
+        let tube = Tube(t.iter().map(face).collect());
+        let (lo, hi) = bbox(&v);
+        let mut size = SizeGrid::uniform(lo, hi, 1.5, 60);
+        // (Inside, half way between two of its corners: a facet is 0.06 off the round there, into the wall.)
+        let foot = scale(add(v[0], v[1]), 0.5);
+        assert!(foot[2] == 0.0 && foot[0].dhypot(foot[1]) < IN - 0.05);
+        size.refine_ball(foot, 0.3, 0.02);
+        size.limit_gradation(0.35);
+        let mut mesh = QuadMesh::from_linear(&tetmesh::tetrahedralize(&v, &t, &size, &TetMeshOptions::default()).unwrap());
+        let (curved, held) = curve_to_surface(&mut mesh, &tube, &|_| 6.0);
+        assert!(curved > 1000 && held == 0, "{curved} curved, {held} held short");
+        let volume: f64 = mesh.tets.iter().map(|t| { let x = t.map(|i| mesh.nodes[i as usize]); GAUSS4.iter().map(|l| iso_gradients(&x, *l).1 / 24.0).sum::<f64>() }).sum();
+        let whole = std::f64::consts::PI * (OUT * OUT - IN * IN) * 6.0;
+        assert!((volume / whole - 1.0).abs() < 1e-3, "{volume} of {whole}");
     }
 
     #[test]
