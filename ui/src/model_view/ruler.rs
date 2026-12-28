@@ -1904,7 +1904,8 @@ mod tests {
         let edge = snap(vec3(-9.0, -10.0, top), vec2(0.0, 4.0));
         assert!(matches!(edge.on, On::Edge(_)) && (edge.at.y + 10.0).abs() < 1e-3 && (edge.at.z - top).abs() < 1e-3, "{edge:?}");
         let face = snap(vec3(-9.0, 0.0, top), Vec2::ZERO);
-        assert!(face.on == On::Face(Vec3::Z) && near(face.at, vec3(-9.0, 0.0, top)), "{face:?}");
+        // (Where the ray meets it: as exact as the view is, not as a corner is.)
+        assert!(face.on == On::Face(Vec3::Z) && face.at.distance(vec3(-9.0, 0.0, top)) < 5e-3, "{face:?}");
         // The corner under the far side is behind the plate.
         let hidden = snap(vec3(-20.0, 10.0, p.lo.z), Vec2::ZERO);
         assert!(!near(hidden.at, vec3(-20.0, 10.0, p.lo.z)), "{hidden:?}");

@@ -1923,7 +1923,7 @@ pub(crate) fn measured((a, ta, pa): (&Body, &crate::checks::Bvh, &Frame), (b, tb
     let (mid, half) = ((lo + hi) * 0.5, (hi - lo) * 0.5 + step * 0.5);
     let ring = (0..3).any(|k| {
         let (u, v) = ((k + 1) % 3, (k + 2) % 3);
-        of.iter().all(|p| ((p[u] - mid[u]) / half[u]).hypot((p[v] - mid[v]) / half[v]) > 0.6)
+        of.iter().all(|p| ((p[u] - mid[u]) / half[u]).dhypot((p[v] - mid[v]) / half[v]) > 0.6)
     });
     Some(Measured { volume, lo: lo - step * 0.5, hi: hi + step * 0.5, ring })
 }

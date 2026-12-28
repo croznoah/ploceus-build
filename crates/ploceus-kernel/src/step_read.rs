@@ -4225,7 +4225,7 @@ mod tests {
     #[test]
     fn an_edge_over_a_pole_is_seen_wherever_on_it_the_pole_is() {
         let arc = |tilt: f64| {
-            let z = v3(tilt.cos(), 0.0, tilt.sin());
+            let z = v3(tilt.dcos(), 0.0, tilt.dsin());
             Curve::Circle { frame: Frame::from_normal(Vec3::ZERO, z), radius: 2.0 }
         };
         let pole = |c: &Curve| c.project(v3(0.0, 0.0, 2.0));

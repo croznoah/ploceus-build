@@ -430,7 +430,7 @@ mod tests {
 
     #[test]
     fn a_closed_spline_opened_closes() {
-        let poles: Vec<Vec3> = (0..6).map(|i| v3((i as f64).cos() * 5.0, (i as f64).sin() * 5.0, 0.0)).collect();
+        let poles: Vec<Vec3> = (0..6).map(|i| v3((i as f64).dcos() * 5.0, (i as f64).dsin() * 5.0, 0.0)).collect();
         let ks: Vec<(f64, usize)> = (0..=6).map(|i| (i as f64, 1)).collect();
         let (more, knots) = opened(3, &ks);
         assert_eq!((more, knots.len()), (3, 6 + 3 + 4));
