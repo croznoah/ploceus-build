@@ -6,13 +6,13 @@
 //! run with momentum says where it ends up and how hard it hits its stop when it does not);
 //! `drive_time(lid, motor: 0.2 N*m, speed: 30 rpm)` how long a motor takes over the range.
 
-use ploceus_geom::math::Math;
 use super::{Answer, Cx, Res, named, positional, r1};
 use crate::motion::{Joint, JointKind};
 use ploceus_geom::v3;
 use ploceus_lang::ast::{Arg, ExprKind};
 use ploceus_lang::units::{Dim, show, trim};
-use ploceus_sim::dynamics::{self, BodySpec, JointFriction, JointSpring, Motor, Settings, World};
+use ploceus_sim::dynamics::{self, Motor};
+use ploceus_sim::kinematics::momentum::{Drive, How, Run, Track};
 use ploceus_sim::kinematics::{JointSpec, Link, Load, Mechanism, SweepSettings};
 
 /// The mechanism of the design's joints: one link per jointed part (with what it carries),
@@ -47,9 +47,10 @@ pub(super) fn mechanism(cx: &Cx, drive: Option<usize>) -> Res<(Mechanism, Vec<us
         // Parts of different materials: the weight acts at the true centre of mass, not the
         // centre of the shape.
         let ids: Vec<usize> = names.iter().filter_map(|n| cx.ev.part_index.get(n).copied()).collect();
-        if let Some((kg, com, _)) = super::mass::group_inertia(cx, &ids) {
+        if let Some((kg, com, about)) = super::mass::group_inertia(cx, &ids) {
             link.mass = kg;
             link.center = com;
+            link.inertia = dynamics::Mat3(about);
         }
         link_of.push(mech.add_link(link));
     }
@@ -112,6 +113,10 @@ pub(super) fn mechanism(cx: &Cx, drive: Option<usize>) -> Res<(Mechanism, Vec<us
         let loops = crate::loops::group(joints, cx.model.loop_joints.clone());
         // (A joint in the middle of a loop drives it too.)
         let mut with = crate::drive::moved(joints, &loops, &joints[d].part);
+        // (Nor is what drives it, asked about one that follows.)
+        let input = crate::drive::input_of(joints, &loops, &joints[d].part);
+        with.extend(crate::drive::moved(joints, &loops, &input));
+        with.push(input);
         for l in loops.iter().filter(|l| l.cycle.contains(&joints[d].part)) {
             with.extend(l.cycle.iter().cloned());
             with.extend(l.cycle.iter().flat_map(|m| crate::drive::moved(joints, &loops, m)));
@@ -302,53 +307,35 @@ pub(crate) fn drive_torque(cx: &Cx, args: &[Arg]) -> Res<Answer> {
     ))
 }
 
-/// The joint's value of a body placement (degrees or mm from where it started).
-fn value_of(j: &Joint, f: &ploceus_geom::Frame) -> f64 {
-    match j.kind {
-        JointKind::Slide => (f.to_world(j.point) - j.point).dot(j.axis),
-        // A screw's advance follows its turn: its value is the turn.
-        JointKind::Hinge | JointKind::Screw | JointKind::Ball => {
-            let u = j.axis.any_perpendicular().normalized();
-            let w = f.dir_to_world(u);
-            j.axis.dot(u.cross(w)).datan2(u.dot(w)).to_degrees()
-        }
-    }
+/// All that joint `k` moves, as it weighs on it over its range (rad or mm), swept in `steps` a turn.
+struct Moved {
+    track: Track,
+    /// The whole of its range; `track` ends sooner where the linkage locks.
+    range: (f64, f64),
+    /// kg, and how many joints.
+    mass: f64,
+    parts: usize,
+    /// How far from its axis what it turns with it reaches, mm.
+    reach: f64,
+    held: Vec<String>,
 }
 
-/// A run with momentum of one jointed part from value `v0`, with its joint's springs, friction
-/// and motor: (where it ends, top speed of its farthest point m/s, the report).
-fn joint_run(cx: &Cx, j: &Joint, v0: f64, friction: f64, spring: Option<(f64, f64)>, motor: Option<Motor>, secs: f64, finer: usize) -> Res<(f64, f64, std::sync::Arc<dynamics::Report>, f64)> {
+fn moved(cx: &Cx, k: usize, steps: usize) -> Res<Moved> {
+    let j = &cx.model.joints[k];
     if matches!(j.kind, JointKind::Screw | JointKind::Ball) {
         return Err(format!("`{}` moves on a {} joint: runs with momentum are simulated for hinges and slides only for now", j.part, if j.kind == JointKind::Screw { "screw" } else { "ball" }));
     }
-    let set = super::mass::moving_set(cx, j);
-    let (_, com, _) = super::mass::group_inertia(cx, &set).ok_or("no mass")?;
-    let pose = j.pose(v0);
-    let mut mesh = ploceus_sim::dynamics::TriMesh::default();
-    let (mut g, mut vol) = (0.0, 0.0);
-    for &i in &set {
-        let m = cx.mesh(i).ok_or("a part did not build")?;
-        let off = mesh.positions.len() as u32;
-        mesh.positions.extend(m.positions.iter().map(|p| pose.to_world(*p)));
-        mesh.triangles.extend(m.triangles.iter().map(|t| t.map(|x| x + off)));
-        g += cx.mass_g(i)?.0;
-        vol += cx.ev.parts[i].mass_props().map_or(0.0, |p| p.volume);
-    }
-    let reach = mesh.positions.iter().map(|p| { let r = *p - j.point; (r - j.axis * r.dot(j.axis)).length() }).fold(0.0, f64::max);
-    let mut world = World::new();
-    let b = world.add(BodySpec::new(&j.part, mesh).density(if vol > 0.0 { g / vol * 1000.0 } else { 1.24 }).centre(pose.to_world(com)));
-    let hinge = j.kind == JointKind::Hinge;
-    let s = if hinge { std::f64::consts::PI / 180.0 } else { 1.0 };
-    let mut js = dynamics::JointSpec::new(&j.part, b, None, j.point, if hinge { dynamics::JointKind::Hinge { axis: j.axis } } else { dynamics::JointKind::Slide { axis: j.axis } });
-    js.limits = Some(((j.range.0 - v0) * s, (j.range.1 - v0) * s));
-    js.friction = JointFriction { coulomb: friction, viscous: 0.0 };
-    js.spring = spring.map(|(k, rest)| JointSpring { k, rest: (rest - v0) * s, damping: 0.0 });
-    js.motor = motor;
-    world.joints.push(js);
-    let r = super::dynamic::run(&world, &Settings { dt: Settings::default().dt / finer as f64, duration: secs, budget: crate::sim::within(), trace_every: 20 * finer, ..Settings::default() });
-    let end = v0 + value_of(j, &r.bodies[0].placement);
-    let top = if hinge { r.bodies[0].max_spin * reach / 1000.0 } else { r.bodies[0].max_speed / 1000.0 };
-    Ok((end, top, r, reach))
+    let (mech, index, held) = mechanism(cx, Some(k))?;
+    let s = if j.turns() { std::f64::consts::PI / 180.0 } else { 1.0 };
+    let turns = if j.endless { moves(cx).repeats_after(&j.part).unwrap_or(1) } else { 1 };
+    let range = (j.range.0 * s, j.range.1 * s * f64::from(turns));
+    let sw = crate::kin::sweep(&mech, index[k], range.0, range.1, &SweepSettings { steps: steps * turns as usize, mesh_every: 100_000, ..SweepSettings::default() });
+    let mut track = Track::new(&mech, &sw, &[Load::Weight { g: v3(0.0, 0.0, -ploceus_lang::units::G_MM) }]).ok_or("no mass")?;
+    track.round = j.endless && sw.lock.is_none();
+    let going: Vec<usize> = (0..mech.links.len()).filter(|&i| mech.links[i].mass > 0.0 && sw.samples.iter().any(|p| p.twists[i].0.length() + p.twists[i].1.length() > 1e-9)).collect();
+    let own = super::mass::moving_set(cx, j);
+    let reach = own.iter().filter_map(|&i| cx.mesh(i)).flat_map(|m| m.positions.iter().map(|p| { let r = *p - j.point; (r - j.axis * r.dot(j.axis)).length() }).collect::<Vec<_>>()).fold(0.0, f64::max);
+    Ok(Moved { track, range, mass: going.iter().map(|&i| mech.links[i].mass).sum(), parts: going.len(), reach, held })
 }
 
 /// `holds_at(lid, 60, friction: 30 N*mm, spring: 2 N*mm/deg, rest: 0)`.
@@ -359,7 +346,8 @@ pub(crate) fn holds_at(cx: &Cx, args: &[Arg]) -> Res<Answer> {
         ExprKind::Name(n) => n.clone(),
         _ => return Err("`holds_at` takes a part with a joint".into()),
     };
-    let j = cx.model.joints.iter().find(|j| j.part == name).ok_or_else(|| format!("`{name}` has no joint in an `assembly` block"))?;
+    let k = cx.model.joints.iter().position(|j| j.part == name).ok_or_else(|| format!("`{name}` has no joint in an `assembly` block"))?;
+    let j = &cx.model.joints[k];
     if matches!(j.kind, JointKind::Screw | JointKind::Ball) {
         return Err(format!("`{name}` moves on a {} joint: `holds_at` is simulated for hinges and slides only for now", if j.kind == JointKind::Screw { "screw" } else { "ball" }));
     }
@@ -390,22 +378,21 @@ pub(crate) fn holds_at(cx: &Cx, args: &[Arg]) -> Res<Answer> {
     if !j.endless && (v < j.range.0 - 1e-6 || v > j.range.1 + 1e-6) {
         return Err(format!("`{name}` does not get to {}{unit}: its range is {} to {}{unit}", trim(v), trim(j.range.0), trim(j.range.1)));
     }
-    let set = super::mass::moving_set(cx, j);
-    let (m, com, _) = super::mass::group_inertia(cx, &set).ok_or("no mass")?;
-    let gv = v3(0.0, 0.0, -ploceus_lang::units::G_MM);
-    let load = if hinge {
-        super::mass::gravity_torque(j, m, com, v, gv)
-    } else {
-        j.axis.dot(gv * (m / 1000.0))
-    };
+    let all = moved(cx, k, 360)?;
     let s = if hinge { std::f64::consts::PI / 180.0 } else { 1.0 };
+    let (lo, hi) = all.track.range();
+    if v * s < lo - 1e-6 || v * s > hi + 1e-6 {
+        return Err(format!("`{name}` does not get to {}{unit}: the linkage locks at {}{unit}", trim(v), r1(hi / s)));
+    }
+    let load = all.track.push(v * s);
     let spring_t = spring.map_or(0.0, |(k, rest)| -k * (v - rest) * s);
     let net = load + spring_t;
     let mut detail = format!(
-        "at {}{unit} gravity {} `{name}` ({}) with {}{}, against {} of friction",
+        "at {}{unit} gravity {} `{name}`{} ({}) with {}{}, against {} of friction",
         trim(v),
         if hinge { "turns" } else { "pushes" },
-        show(m * 1e-3, Dim::MASS),
+        if all.parts > 1 { ", with all that moves with it" } else { "" },
+        show(all.mass * 1e-3, Dim::MASS),
         show((load.abs() * 100.0).round() / 100.0, fdim),
         if spring.is_some() { format!(" and the spring with {} (net {})", show((spring_t.abs() * 100.0).round() / 100.0, fdim), show((net.abs() * 100.0).round() / 100.0, fdim)) } else { String::new() },
         show(friction, fdim)
@@ -418,7 +405,7 @@ pub(crate) fn holds_at(cx: &Cx, args: &[Arg]) -> Res<Answer> {
         return Ok(Answer::Verdict(true, detail));
     }
     // (Right over its pivot, what is left is rounding.)
-    let whole = if hinge { m / 1000.0 * ploceus_lang::units::G_MM * com.distance(j.point) } else { m / 1000.0 * ploceus_lang::units::G_MM };
+    let whole = all.mass / 1000.0 * ploceus_lang::units::G_MM * if hinge { all.reach } else { 1.0 };
     if net.abs() <= 1e-6 * whole && net.abs() > friction {
         detail += ": in balance there, with no friction given to keep it: a nudge moves it [tier: reduced (statics at that position)]";
         return Ok(Answer::Verdict(true, detail));
@@ -427,15 +414,20 @@ pub(crate) fn holds_at(cx: &Cx, args: &[Arg]) -> Res<Answer> {
         detail += ": it stays where it is put [tier: reduced (statics at that position)]";
         return Ok(Answer::Verdict(true, detail));
     }
-    let (end, top, _, _) = joint_run(cx, j, v, friction, spring, None, 2.0, 1)?;
-    let at_stop = (end - j.range.0).abs() < 1.0 || (end - j.range.1).abs() < 1.0;
+    let r = all.track.run(v * s, &Drive { spring: spring.map(|(k, rest)| (k, rest * s)), friction, ..Drive::default() });
+    let top = r.top * if hinge { all.reach } else { 1.0 } / 1000.0;
+    // (One that goes round and round: within a turn.)
+    let at = |q: f64| trim(if all.track.round { (q / s).round().rem_euclid(360.0) } else { (q / s).round() });
     detail += &format!(
-        ": it does not hold; let go there it {} at {}{unit}{}, reaching {} m/s [tier: rigid-body run with the joint's friction{} and its range as stops; contact with other parts not modelled in this run]",
-        if at_stop { "swings to its stop" } else { "moves and comes to rest" },
-        trim(end.round()),
-        if at_stop { " and hits it" } else { "" },
+        ": it does not hold; let go there it {}, reaching {} m/s [tier: run with momentum of all that moves with it, the joint's friction{} and its range as stops; contact with other parts not modelled in this run]{}",
+        match r.how {
+            How::Stop => format!("swings to its stop at {}{unit} and hits it", at(r.end)),
+            How::Swings(a, b) => format!("swings between {}{unit} and {}{unit}", at(a), at(b)),
+            _ => format!("moves and comes to rest at {}{unit}", at(r.end)),
+        },
         trim((top * 100.0).round() / 100.0),
-        if spring.is_some() { " and spring" } else { "" }
+        if spring.is_some() { " and spring" } else { "" },
+        held_text(&all.held)
     );
     detail += &format!(". To hold it, the joint needs {} {fword} of friction there (a tighter pin, a friction washer) or a spring", trim((net.abs() * 1.2 * 10.0).round() / 10.0));
     Ok(Answer::Verdict(false, detail))
@@ -444,7 +436,7 @@ pub(crate) fn holds_at(cx: &Cx, args: &[Arg]) -> Res<Answer> {
 /// `drive_time(lid, motor: 0.2 N*m, speed: 30 rpm, friction: …)`: from one end of the range to
 /// the other under a motor, against gravity and friction.
 pub(crate) fn drive_time(cx: &Cx, args: &[Arg]) -> Res<Answer> {
-    let (_, j, _) = driven(cx, args, "drive_time")?;
+    let (k, j, _) = driven(cx, args, "drive_time")?;
     let hinge = j.turns();
     let (fdim, sdim) = if hinge { (Dim::TORQUE, Dim::ANGULAR_VELOCITY) } else { (Dim::FORCE, Dim::VELOCITY) };
     let stall = cx.num(named(args, "motor").ok_or("how strong is the motor? `motor: 0.2 N*m` (its stall torque; a force for a slide)")?, fdim, "motor")?;
@@ -453,57 +445,36 @@ pub(crate) fn drive_time(cx: &Cx, args: &[Arg]) -> Res<Answer> {
         Some(e) => cx.num(e, fdim, "friction")?,
         None => 0.0,
     };
-    let span = j.range.1 - j.range.0;
-    // The first time it reaches the far end, from the trace.
-    let there = |r: &dynamics::Report| {
-        // (The body started posed at range.0: its value is range.0 plus its move.)
-        r.trace.iter().find(|(_, poses)| j.range.0 + value_of(j, &f_rel(&r.bodies[0], &poses[0])) >= j.range.1 - span * 0.02).map(|(t, _)| *t)
-    };
-    let to = |secs: f64, finer: usize| joint_run(cx, j, j.range.0, friction, None, Some(Motor { stall, free_speed: speed }), secs, finer);
-    // For as long as it takes: until it is there, or stands still.
-    let mut secs = (3.0 * span * if hinge { std::f64::consts::PI / 180.0 } else { 1.0 } / speed.abs().max(1e-9)).clamp(0.5, 1800.0);
-    let (end, top, r, reached) = loop {
-        let (end, top, r, _) = to(secs, 1)?;
-        let b = &r.bodies[0];
-        let still = if hinge { b.spin.length() < 1e-3 * speed.abs() } else { b.velocity.length() < 1e-3 * speed.abs() };
-        let reached = there(&r);
-        if reached.is_some() || still || matches!(r.stop, dynamics::Stop::Settled(_)) {
-            break (end, top, r, reached);
-        }
-        if secs >= 1800.0 {
-            return Err(format!("still on its way after {}: at {} of {}{}", super::heat::long(secs), r1(end), trim(j.range.1), if hinge { "°" } else { " mm" }));
-        }
-        secs = (4.0 * secs).min(1800.0);
-    };
-    // Stepped through twice as finely it takes as long, but for what is said to be the error.
-    let again = there(&to(secs, 2)?.2);
-    let off = match (reached, again) {
-        (Some(a), Some(b)) => (a - b).abs() + 0.01,
-        (None, None) => 0.0,
-        _ => f64::INFINITY,
-    };
+    let s = if hinge { std::f64::consts::PI / 180.0 } else { 1.0 };
     let unit = if hinge { "°" } else { " mm" };
-    match reached {
-        Some(t) => Ok(Answer::Near(t, Dim::TIME, format!(" from {} to {}{unit} (top speed {} m/s at its tip) [tier: rigid-body run with the motor's torque-speed line, gravity and joint friction]", trim(j.range.0), trim(j.range.1), trim((top * 100.0).round() / 100.0)), off)),
-        None if off > 0.0 => Err("not proven: whether the motor gets it there hangs on how finely its motion is stepped through: give it a stronger motor".into()),
-        None => Ok(Answer::Measure(
-            f64::INFINITY,
-            Dim::TIME,
-            format!(
-                ": it never gets there, it stalls at {}{unit} (the motor's {} cannot beat gravity and friction there): a stronger motor, gearing, or a counterweight or spring [tier: rigid-body run, {} s simulated]",
-                r1(end),
-                show(stall, fdim),
-                trim((r.simulated * 100.0).round() / 100.0)
-            ),
-        )),
+    // Swept twice as finely it takes as long, but for what is said to be the error.
+    let runs = [360, 720].map(|steps| {
+        moved(cx, k, steps).map(|m| {
+            let end = j.range.1 * s;
+            let r = m.track.run(m.range.0, &Drive { motor: Some(Motor { stall, free_speed: speed }), friction, to: Some(end), ..Drive::default() });
+            (m, r)
+        })
+    });
+    let [rough, fine] = runs;
+    let (rough, (all, r)) = (rough?.1, fine?);
+    let tier = format!("[tier: run with momentum of {}, with the motor's torque-speed line, gravity and joint friction]{}", if all.parts > 1 { format!("all {} parts that move", all.parts) } else { "what it moves".into() }, held_text(&all.held));
+    let top = r.top * if hinge { all.reach } else { 1.0 } / 1000.0;
+    // (Where the linkage locks its range ends, and that is no way there.)
+    let there = |r: &Run| r.how == How::There;
+    let locks = !all.track.round && all.track.range().1 < j.range.1 * s - 1e-6;
+    if there(&r) != there(&rough) {
+        return Err("not proven: whether the motor gets it there hangs on how finely its motion is stepped through: give it a stronger motor".into());
     }
-}
-
-/// A traced pose as a placement of the body's starting coordinates.
-fn f_rel(b: &dynamics::BodyReport, p: &dynamics::Pose) -> ploceus_geom::Frame {
-    // The trace gives the centre-of-mass pose: its rotation is the body's, and the body's
-    // starting centre of mass maps to `p.pos`.
-    let rot = p.frame();
-    let c0 = b.placement.to_local(b.center);
-    ploceus_geom::Frame { origin: p.pos - rot.dir_to_world(c0), x: rot.x, y: rot.y, z: rot.z }
+    if there(&r) {
+        return Ok(Answer::Near(r.time, Dim::TIME, format!(" from {} to {}{unit} (top speed {} m/s at its tip) {tier}", trim(j.range.0), trim(j.range.1), trim((top * 100.0).round() / 100.0)), (r.time - rough.time).abs() + 1e-4 * r.time));
+    }
+    Ok(Answer::Measure(
+        f64::INFINITY,
+        Dim::TIME,
+        if locks && r.how == How::Stop {
+            format!(": it never gets there, the linkage locks at {}{unit} (`check cycle({})` tells more) {tier}", r1(r.end / s), j.part)
+        } else {
+            format!(": it never gets there, it stalls at {}{unit} (the motor's {} cannot beat gravity and friction there): a stronger motor, gearing, or a counterweight or spring {tier}", r1(r.end / s), show(stall, fdim))
+        },
+    ))
 }

@@ -318,7 +318,7 @@ fn a_lid_on_a_hinge_balance_holding_torque_and_drive() {
     close(num_after(&held.detail, "with"), flat * 60f64.to_radians().cos(), 0.05, "gravity torque at 60°");
     let falls = check(&m, "holds_at(lid, 30");
     assert_eq!(falls.pass, Some(false), "{}", falls.detail);
-    assert!(falls.detail.contains("rigid-body run"), "{}", falls.detail);
+    assert!(falls.detail.contains("swings to its stop at 0°"), "{}", falls.detail);
     let cyc = check(&m, "cycle(lid)");
     assert_eq!(cyc.pass, Some(true), "{}", cyc.detail);
     let dt = check(&m, "drive_torque(lid)");
@@ -438,4 +438,35 @@ fn an_estimate_in_one_case_hides_no_miss_in_another() {
     let (kept, missed) = (of("0.8"), of("8"));
     assert!(ploceus_eval::estimates::kept(&kept), "{}", kept.detail);
     assert!(missed.pass == Some(false) && missed.detail.contains("busy"), "{}", missed.detail);
+}
+
+/// A motor turns all of a linkage, and the weight of all of it turns the crank let go. (By the crank and what is mounted
+/// on it alone, a steel rocker made no difference.) Against the same worked out from the sizes with scipy: 40 of them
+/// agree to what is shown.
+#[test]
+fn a_linkage_is_run_with_all_that_moves() {
+    let src = "part crank material PLA {\n  b = polygon([-3, -3], [3, -3], [3, 33], [-3, 33], h: 4) at {x: 0, y: 0, z: 0} along -y\n}\npart coupler material PLA {\n  b = box(96, 4, h: 6) at {x: 45, y: -7, z: 27}\n}\npart rocker material STUFF {\n  b = box(6, 4, h: 36) at {x: 90, y: -12, z: -3}\n}\nassembly {\n  crank hinge -y at {x: 0, y: 0, z: 0} range [0, 360]\n  coupler hinge -y at {x: 0, y: 0, z: 30} on crank\n  rocker hinge -y at {x: 90, y: 0, z: 0}\n  coupler hinge -y at {x: 90, y: 0, z: 30} on rocker\n}\ncheck drive_time(crank, motor: 60 N*mm, speed: 20 rad/s) <= 0.0001 s\ncheck holds_at(crank, 90, friction: 0.7 N*mm)\n";
+    // A parallelogram: crank and rocker turn alike, and the coupler goes round without turning.
+    let g = 9.80665;
+    let mass = |rho: f64, long: f64| rho * long * 6.0 * 4.0 * 1e-6;
+    for (stuff, rho) in [("PLA", 1.24), ("steel", 7.85)] {
+        let m = evaluate(&src.replace("STUFF", stuff));
+        let (a, b, c) = (mass(1.24, 36.0), mass(1.24, 96.0), mass(rho, 36.0));
+        let falls = check(&m, "holds_at(crank, 90");
+        let turning = (a * 15.0 + b * 30.0 + c * 15.0) * g;
+        assert!((num_after(&falls.detail, "with all that moves with it (") - (a + b + c) * 1e3).abs() < 0.02 * (a + b + c) * 1e3, "{}", falls.detail);
+        assert!((num_after(&falls.detail, " g) with") - turning).abs() < 0.03 * turning, "{turning}: {}", falls.detail);
+        assert_eq!(falls.pass, Some(turning <= 0.7), "{}", falls.detail);
+        // Its equation, stepped through: J q'' = the motor's line + gravity, from upright round once.
+        let bar = |m: f64| m * (36.0 * 36.0 + 36.0) / 12.0 + m * 225.0;
+        let j = bar(a) + bar(c) + b * 900.0;
+        let (mut q, mut v, mut t, h) = (0.0f64, 0.0f64, 0.0, 1e-6);
+        while q < std::f64::consts::TAU {
+            v += h * 1e3 * (60.0 * (1.0 - v / 20.0) + turning * q.sin()) / j;
+            q += h * v;
+            t += h;
+        }
+        let says = num_after(&check(&m, "drive_time(crank").detail, "drive_time is");
+        assert!((says / t - 1.0).abs() < 0.01, "{stuff}: {says} s, {t}");
+    }
 }

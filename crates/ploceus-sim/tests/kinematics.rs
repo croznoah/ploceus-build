@@ -459,3 +459,38 @@ fn fuzz_four_bars_against_closed_form() {
     }
     assert!(checked >= 30 && full >= 5 && locked >= 5, "{checked} {full} {locked}");
 }
+
+/// A range that begins far from where the parts are drawn is swept all the same, on the side the linkage is folded.
+#[test]
+fn a_sweep_begins_anywhere() {
+    let fb = FourBar { ground: 100.0, crank: 30.0, coupler: 90.0, rocker: 70.0 };
+    let (m, _) = four_bar(&fb, 1.0);
+    let near = m.sweep(0, 0.0, TAU, &SweepSettings { steps: 72, ..SweepSettings::default() });
+    for from in [-TAU, -2.0 * TAU, 2.0 * TAU] {
+        let sw = m.sweep(0, from, from + TAU, &SweepSettings { steps: 72, ..SweepSettings::default() });
+        assert_eq!(sw.samples.len(), near.samples.len(), "{:?}", sw.warnings);
+        for (a, b) in near.samples.iter().zip(&sw.samples) {
+            let p = v3(40.0, 0.0, 0.0);
+            let far = a.poses.iter().zip(&b.poses).map(|(x, y)| (x.to_world(p) - y.to_world(p)).length()).fold(0.0, f64::max);
+            assert!(far < 1e-6, "{far} mm at {}", b.drive);
+        }
+    }
+}
+
+/// A parallelogram stays one past where all of it is in line, whatever steps land there.
+#[test]
+fn a_parallelogram_goes_on_through_the_line() {
+    let fb = FourBar { ground: 90.0, crank: 30.0, coupler: 90.0, rocker: 30.0 };
+    for (built, steps) in [(90.0, 72), (90.0, 90), (90.0, 360), (90.0, 7), (45.0, 8), (30.0, 12), (10.0, 180)] {
+        let (m, _) = four_bar(&fb, f64::to_radians(built));
+        let sw = m.sweep(0, 0.0, TAU, &SweepSettings { steps, ..SweepSettings::default() });
+        assert!(sw.lock.is_none() && sw.closes, "built at {built}, {steps} steps: {:?}", sw.warnings);
+        for x in &sw.samples {
+            // The rocker turns as the crank does, and the coupler not at all.
+            let turn = |i: usize| x.poses[i].rot.rotate(Vec3::X);
+            let off = (turn(0) - turn(2)).length() + (turn(1) - Vec3::X).length();
+            assert!(off < 1e-3, "built at {built}, {steps} steps: off by {off} at {}", x.drive.to_degrees());
+            assert!((x.twists[2].1 - x.twists[0].1).length() < 0.02 && x.twists[1].1.length() < 0.02, "{:?} at {}", x.twists, x.drive.to_degrees());
+        }
+    }
+}

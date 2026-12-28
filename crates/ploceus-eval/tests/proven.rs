@@ -99,8 +99,8 @@ fn a_slow_motor_gets_there() {
     let _g = alone();
     let c = evaluate("part post material PLA fixed { b = box(20, 20, h: 40) }\npart arm material PLA {\n  b = box(60, 8, h: 8) at {x: 45, y: 0, z: 30}\n}\nassembly { arm hinge +z at {x: 12, y: 0, z: 0} range [0, 90] }\ncheck drive_time(arm, motor: 2 N*m, speed: 1 rpm) <= 20 s\n").checks.remove(0);
     let t: f64 = c.detail.split("drive_time is ").nth(1).and_then(|t| t.split(' ').next()).and_then(|t| t.parse().ok()).unwrap_or(0.0);
-    // A quarter of a turn (all but the last fiftieth) at a turn a minute.
-    assert!(c.pass == Some(true) && (t - 0.98 * 15.0).abs() < 0.3, "{}", c.detail);
+    // A quarter of a turn at a turn a minute.
+    assert!(c.pass == Some(true) && (t - 15.0).abs() < 0.1, "{}", c.detail);
 }
 
 /// One bolted down by a third screw near where it lifted: rounds solved too roughly to have felt the load

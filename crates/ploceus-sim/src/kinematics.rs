@@ -24,10 +24,11 @@
 //! Units: mm, rad (degrees in report text), N, N·mm, kg.
 
 pub mod dense;
+pub mod momentum;
 
 use ploceus_geom::math::Math;
 use crate::dynamics::mesh::Aabb;
-use crate::dynamics::{Collider, Pose, Quat, TriMesh};
+use crate::dynamics::{Collider, Mat3, Pose, Quat, TriMesh};
 use dense::{Factor, Mat, lstsq};
 use ploceus_geom::{Vec2, Vec3, v2};
 use std::collections::HashMap;
@@ -43,16 +44,18 @@ pub struct Link {
     pub mass: f64,
     /// Centre of mass at assembly (mm).
     pub center: Vec3,
+    /// About that centre, at assembly (kg·mm²): for runs with momentum.
+    pub inertia: Mat3,
 }
 
 impl Link {
     pub fn new(name: &str) -> Link {
-        Link { name: name.into(), mesh: None, mass: 0.0, center: Vec3::ZERO }
+        Link { name: name.into(), mesh: None, mass: 0.0, center: Vec3::ZERO, inertia: Mat3([[0.0; 3]; 3]) }
     }
     /// With a mesh of the given density (g/cm³): mass and centre come from it.
     pub fn with_mesh(name: &str, mesh: TriMesh, density: f64) -> Link {
         let m = mesh.mass();
-        Link { name: name.into(), mass: m.volume.max(0.0) * density * 1e-6, center: m.centroid, mesh: Some(mesh) }
+        Link { name: name.into(), mass: m.volume.max(0.0) * density * 1e-6, center: m.centroid, inertia: m.inertia.scale(density * 1e-6), mesh: Some(mesh) }
     }
 }
 
@@ -785,6 +788,28 @@ impl<'a> Solver<'a> {
         ok.then_some(x)
     }
 
+    /// [`Self::tangent`], going on as it was: `was`, what the last ones come to there. Where all of a loop's bars are in
+    /// line (a parallelogram laid flat) there are two ways on, and which is no matter of that place: the nearest to how
+    /// it moved is taken. `most`: how many equations told something apart so far.
+    fn onward(&self, poses: &[Pose], hints: &[f64], drive: usize, at: f64, was: Option<&[f64]>, most: &mut usize) -> Option<Vec<f64>> {
+        let (jm, _) = self.jacobian(poses, hints, Some((drive, at)));
+        // (Such a place is only met to within the root of how well the joints close.)
+        let f = Factor::new(&jm, 3e-4);
+        *most = f.rank.max(*most);
+        if let Some(was) = was.filter(|_| f.rank < *most) {
+            let mut left = jm.mul_vec(was);
+            left.iter_mut().for_each(|x| *x = -*x);
+            *left.last_mut()? += self.unit(drive);
+            let x: Vec<f64> = f.solve(&left).iter().zip(was).map(|(d, w)| w + d).collect();
+            let got = jm.mul_vec(&x);
+            let n = got.len();
+            if got.iter().enumerate().all(|(i, g)| (g - if i + 1 == n { self.unit(drive) } else { 0.0 }).abs() < 2e-4 * self.unit(drive).max(1.0)) {
+                return Some(x);
+            }
+        }
+        self.tangent(poses, hints, drive, at)
+    }
+
     fn sample(&self, poses: Vec<Pose>, hints: &[f64], at: f64, tangent: Option<&[f64]>) -> Sample {
         let values = self.values(&poses, hints);
         let n = self.m.joints.len();
@@ -952,7 +977,23 @@ impl Mechanism {
         }
         let mut hints = vec![0.0; self.joints.len()];
         let start = vec![Pose::IDENT; self.links.len()];
-        let Some(mut poses) = s.solve(&start, &hints, Some((drive, from))) else {
+        // (Walked there from where it is built: in one go it may end up folded the other way, or nowhere.)
+        let far = if out.angular[drive] == Some(true) { (from.abs() / 0.09).ceil() } else { (from.abs() / 2.0).ceil().min(100.0) } as usize;
+        let mut there = start.clone();
+        let walked = (1..far).all(|k| {
+            let (last, next) = ((k - 1) as f64 / far as f64 * from, k as f64 / far as f64 * from);
+            let ahead = s.tangent(&there, &hints, drive, last).map_or_else(|| there.clone(), |t| s.apply(&there, &t, next - last));
+            let Some(new) = s.solve(&ahead, &hints, Some((drive, next))) else { return false };
+            for (j, h) in hints.iter_mut().enumerate() {
+                *h = s.value(&new, j, *h).unwrap_or(0.0);
+            }
+            there = new;
+            true
+        });
+        if !walked {
+            (there, hints) = (start, vec![0.0; self.joints.len()]);
+        }
+        let Some(mut poses) = s.solve(&there, &hints, Some((drive, from))) else {
             out.warnings.push(format!("cannot put `{}` at {}: the joints do not close there", self.joints[drive].name, fmt_val(from, out.angular[drive])));
             return out;
         };
@@ -972,7 +1013,10 @@ impl Mechanism {
         let steps = set.steps.max(1);
         let step0 = (to - from) / steps as f64;
         let mut cur = from;
-        let tan0 = s.tangent(&poses, &hints, drive, cur);
+        let mut most = 0;
+        // The way it moved before this, and how long ago.
+        let mut before: Option<(Vec<f64>, f64)> = None;
+        let tan0 = s.onward(&poses, &hints, drive, cur, None, &mut most);
         out.samples.push(s.sample(poses.clone(), &hints, cur, tan0.as_deref()));
         let mut tan = tan0;
         let mut h = step0;
@@ -997,7 +1041,11 @@ impl Mechanism {
             });
             match ok {
                 Some(next) => {
-                    let nt = s.tangent(&next, &hints, drive, cur + hh);
+                    let was: Option<Vec<f64>> = tan.as_ref().map(|t| match &before {
+                        Some((b, h)) if (hh / h - 1.0).abs() < 1.5 => t.iter().zip(b).map(|(t, b)| t + (t - b) * hh / h).collect(),
+                        _ => t.clone(),
+                    });
+                    let nt = s.onward(&next, &hints, drive, cur + hh, was.as_deref(), &mut most);
                     if nt.is_none() && (to - (cur + hh)).abs() > min_h {
                         // A singular point: the driver may be at its end. Back off and bisect.
                         if hh.abs() > min_h * 4.0 {
@@ -1010,6 +1058,7 @@ impl Mechanism {
                     for (j, hv) in hints.iter_mut().enumerate() {
                         *hv = s.value(&poses, j, *hv).unwrap_or(0.0);
                     }
+                    before = tan.take().map(|t| (t, hh));
                     tan = nt;
                     // Record whole steps only (plus the end).
                     let k = ((cur - from) / step0).round();
