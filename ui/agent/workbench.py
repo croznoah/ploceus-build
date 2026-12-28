@@ -76,6 +76,20 @@ SHELL_TOOL = {
 }
 
 
+# In the app, where people read along: what each command is for. (It comes first, so that it is
+# there while the command is still being written.)
+TITLE = {"type": "string", "description": (
+    "What this command is for, in two to six plain words for a person who does not code, starting with a verb: "
+    "\"Read the caster's drawing\", \"Thicken the motor walls\". Never name files, tools or commands.")}
+
+
+def shell_tool(titles=False):
+    if not titles:
+        return SHELL_TOOL
+    schema = SHELL_TOOL["inputSchema"]
+    return {**SHELL_TOOL, "inputSchema": {**schema, "required": ["title", *schema["required"]], "properties": {"title": TITLE, **schema["properties"]}}}
+
+
 def message(blocks):
     if isinstance(blocks, str):
         return blocks
@@ -544,7 +558,7 @@ def run_command(command, cwd, env, log, stopped=lambda: False):
 
 
 class Session:
-    def __init__(self, binary, cwd, state, file=None, docs=None, capture=None):
+    def __init__(self, binary, cwd, state, file=None, docs=None, capture=None, titles=False):
         self.binary = Path(binary).resolve()
         self.root = Path(cwd).resolve()
         self.state = Path(state).resolve()
@@ -553,6 +567,8 @@ class Session:
         self.docs = str(Path(docs).resolve()) if docs and Path(docs).is_dir() else None
         # Where every design built with an error or refusal is kept (None: not kept).
         self.capture = str(Path(capture).resolve()) if capture else None
+        # Whether the agent says what each command is for.
+        self.titles = titles
         self.path = self.root / self.file
         self.cfg = self.state / "turn.json"
         self.receipt = self.state / "receipt.json"
@@ -604,6 +620,8 @@ class Session:
             args += ["--docs", self.docs]
         if self.capture:
             args += ["--capture", self.capture]
+        if self.titles:
+            args += ["--titles"]
         return {"command": sys.executable, "args": args}
 
     def start(self, request, attachments=None):
@@ -872,7 +890,7 @@ class Bridge:
                 },
             }
         if method == "tools/list":
-            return {"jsonrpc": "2.0", "id": req["id"], "result": {"tools": [SHELL_TOOL]}}
+            return {"jsonrpc": "2.0", "id": req["id"], "result": {"tools": [shell_tool(self.s.titles)]}}
         if method == "tools/call":
             call = req["params"]
             try:
@@ -891,6 +909,7 @@ if __name__ == "__main__":
     argv = sys.argv[1:]
     docs = None
     capture = None
+    titles = False
     pos = []
     i = 0
     while i < len(argv):
@@ -900,10 +919,13 @@ if __name__ == "__main__":
         elif argv[i] == "--capture" and i + 1 < len(argv):
             capture = argv[i + 1]
             i += 2
+        elif argv[i] == "--titles":
+            titles = True
+            i += 1
         else:
             pos.append(argv[i])
             i += 1
-    bridge = Bridge(Session(*pos, docs=docs, capture=capture))
+    bridge = Bridge(Session(*pos, docs=docs, capture=capture, titles=titles))
     # Read on while a command runs, to know when each call came and when the CLI goes away.
     lines = queue.SimpleQueue()
 

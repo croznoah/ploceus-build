@@ -65,12 +65,19 @@ fn form(ui: &mut Ui, t: &Theme, f: &mut Form, b: &Build, write: &mut Option<Stri
             Err(e) => ui.label(RichText::new(e).font(sans(12.0, 500)).color(t.warn)),
         };
         ui.horizontal(|ui| {
-            if ui.add_enabled(line.is_ok(), egui::Button::new(RichText::new("Add to the design").font(sans(12.5, 650)))).clicked() {
+            let round = ui.visuals().widgets.inactive.corner_radius.nw as f32;
+            let ringed = |ui: &Ui, resp: egui::Response| {
+                widgets::ring(ui.painter(), &resp, resp.rect, round, t.accent);
+                resp
+            };
+            let add = ui.add_enabled(line.is_ok(), egui::Button::new(RichText::new("Add to the design").font(sans(12.5, 650))));
+            if ringed(ui, add).clicked() {
                 *write = line.ok();
                 f.open = false;
                 f.picking = false;
             }
-            if ui.button(RichText::new("Cancel").font(sans(12.5, 500))).clicked() {
+            let cancel = ui.button(RichText::new("Cancel").font(sans(12.5, 500)));
+            if ringed(ui, cancel).clicked() {
                 f.open = false;
                 f.picking = false;
             }

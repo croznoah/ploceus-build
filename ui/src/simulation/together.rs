@@ -353,7 +353,7 @@ fn lists(frame: &Frame<'_>, p: &Tested, on: Option<usize>, h: &Held, own: &[(Spo
         };
         let scale = own.iter().map(|s| s.1).fold(limit.unwrap_or(0.), f64::max) * 1.18;
         let row = |(k, (s, v)): (usize, &(Spot, f64))| {
-            let bar = limit.map(|l| Bar { has: *v, need: Some(l), less: true, scale });
+            let bar = limit.map(|l| Bar { has: *v, need: Some(l), less: true, scale, ratio: false });
             Row { bar, pick: Pick::Spot(k), ..Row::plain(&s.name, s.value.clone(), limit.map_or(How::Plain, |l| tested::against(*v, l, *v <= l))) }
         };
         let rows: Vec<Row> = own.iter().enumerate().map(row).collect();

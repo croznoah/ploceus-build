@@ -7,11 +7,14 @@ Antigravity's are as their CLIs sent them (0.179.0 and 1.6.2).
 """
 
 import asyncio
+import base64
+import hashlib
 import io
 import json
 import os
 import shlex
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -37,6 +40,8 @@ from claude_agent_sdk.types import StreamEvent  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
 KIT = REPO / "agent-eval" / "kit"
+PNG = base64.b64encode(b"\x89PNG\r\n\x1a\nwhat the agent saw").decode()
+PNG_NAME = hashlib.sha1(base64.b64decode(PNG)).hexdigest() + ".png"
 
 
 class FakeClient:
@@ -216,7 +221,7 @@ class SidecarTest(unittest.IsolatedAsyncioTestCase):
             AssistantMessage(content=[ToolUseBlock(id="t1", name="Write", input={"file_path": "design.weave", "content": "part a material PLA {}"})], model="m"),
             UserMessage(content=[ToolResultBlock(tool_use_id="t1", content="File created", is_error=None)]),
             AssistantMessage(content=[ToolUseBlock(id="t2", name=workbench.SHELL, input={})], model="m"),
-            UserMessage(content=[ToolResultBlock(tool_use_id="t2", content=[{"type": "text", "text": "built in 3 ms, 1 part\nSaved design.weave"}, {"type": "image", "data": "AAAA", "mimeType": "image/png"}])]),
+            UserMessage(content=[ToolResultBlock(tool_use_id="t2", content=[{"type": "text", "text": "built in 3 ms, 1 part\nSaved design.weave"}, {"type": "image", "data": PNG, "mimeType": "image/png"}])]),
             # A sub-agent's messages stay out of the chat.
             AssistantMessage(content=[TextBlock(text="inner")], model="m", parent_tool_use_id="t9"),
             AssistantMessage(content=[TextBlock(text="Done: a 20 mm cube.")], model="m"),
@@ -229,8 +234,9 @@ class SidecarTest(unittest.IsolatedAsyncioTestCase):
                                  "tool_use", "tool_result", "wrote", "built", "text", "result"])
         self.assertEqual(self.of("session")[0]["session_id"], "claude:sess-1")
         tr = self.of("tool_result")[1]
-        self.assertEqual((tr["text"], tr["images"]), ("built in 3 ms, 1 part\nSaved design.weave", 1))
-        self.assertNotIn("AAAA", self.buf.getvalue())
+        self.assertEqual((tr["text"], tr["pictures"]), ("built in 3 ms, 1 part\nSaved design.weave", [PNG_NAME]))
+        self.assertNotIn(PNG, self.buf.getvalue())
+        self.assertTrue((self.design / ".ploceus/pictures" / PNG_NAME).is_file())
         self.assertEqual(self.of("built")[0]["file"], str((self.design / "design.weave").resolve()))
         r = self.of("result")[0]
         self.assertTrue(r["idle"])
@@ -429,6 +435,16 @@ class SidecarTest(unittest.IsolatedAsyncioTestCase):
 
 
 class EnvTest(unittest.TestCase):
+    def test_what_the_agent_sees_is_kept_once(self):
+        api = {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": base64.b64encode(b"\xff\xd8\xffphoto").decode()}}
+        said, images = common.result_text([{"type": "text", "text": "Two views"}, {"type": "image", "data": PNG}, api])
+        self.assertEqual((said, len(images)), ("Two views", 2))
+        with tempfile.TemporaryDirectory() as folder:
+            names = common.keep_pictures(folder, [*images, PNG, "not base64!", base64.b64encode(b"text").decode()])
+            self.assertEqual([n.rsplit(".")[1] for n in names], ["png", "jpg", "png"])
+            self.assertEqual(names[0], names[2])
+            self.assertEqual(sorted(p.name for p in (Path(folder) / common.PICTURES).iterdir()), sorted(set(names)))
+
     def test_clean_env_drops_a_host_sessions_vars(self):
         old = dict(os.environ)
         try:
@@ -542,7 +558,7 @@ class CliTest(unittest.IsolatedAsyncioTestCase):
             {"method": "item/started", "params": {"threadId": "T", "item": {"type": "userMessage", "id": "i0", "clientId": "u1"}}},
             {"method": "item/started", "params": {"threadId": "T", "item": {"type": "mcpToolCall", "id": "i1", "server": "ploceus", "tool": "shell", "arguments": {"command": "ls"}}}},
             {"method": "item/completed", "params": {"threadId": "T", "item": {"type": "mcpToolCall", "id": "i1", "server": "ploceus", "tool": "shell", "status": "completed",
-                                                    "result": {"content": [{"type": "text", "text": "Shell exit 0\n"}, {"type": "text", "text": "Saved design.weave"}, {"type": "image", "data": "AAAA"}]}}}},
+                                                    "result": {"content": [{"type": "text", "text": "Shell exit 0\n"}, {"type": "text", "text": "Saved design.weave"}, {"type": "image", "data": PNG}]}}}},
             {"method": "item/agentMessage/delta", "params": {"threadId": "another", "delta": "not this chat's"}},
             {"method": "item/agentMessage/delta", "params": {"threadId": "T", "delta": "Do"}},
             {"method": "item/completed", "params": {"threadId": "T", "item": {"type": "agentMessage", "id": "i2", "text": "Done."}}},
@@ -638,7 +654,7 @@ class CliTest(unittest.IsolatedAsyncioTestCase):
         r = self.lines("result")[0]
         self.assertEqual((r["text"], r["models"], r["idle"], r["session_id"], r["cost_usd"]), ("Done.", ["gpt-b"], True, "codex:T", None))
         self.assertEqual(self.lines("tool_use")[0]["name"], workbench.SHELL)
-        self.assertEqual(self.lines("tool_result")[0]["images"], 1)
+        self.assertEqual(self.lines("tool_result")[0]["pictures"], [PNG_NAME])
         p = self.got("thread/start")[0]
         # Its own tools are off, the user's other servers too, and nothing is asked.
         self.assertEqual((p["approvalPolicy"], p["sandbox"]), ("never", "read-only"))
@@ -941,6 +957,18 @@ class AppToolsTest(unittest.TestCase):
         self.assertEqual(common.app_server({"PLOCEUS_TOOLS_URL": "u", "PLOCEUS_TOOLS_TOKEN": "t"}, bench, bench.root, None, "3/7")["headers"]["X-Ploceus-Chat"], "3/7")
         self.assertIsNone(common.app_server({"PATH": "/bin"}, bench, bench.root, None))
 
+    def test_the_shell_asks_what_a_command_is_for_only_in_the_app(self):
+        def tool(**kw):
+            server = workbench.Session(sys.executable, tempfile.mkdtemp(), tempfile.mkdtemp(), "box.weave", **kw).server()
+            ask = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}) + "\n"
+            out = subprocess.run([server["command"], *server["args"]], input=ask, capture_output=True, text=True, encoding="utf-8", timeout=30).stdout
+            return json.loads(out.splitlines()[0])["result"]["tools"][0]["inputSchema"]
+        self.assertEqual(tool()["required"], ["command"])
+        self.assertNotIn("title", tool()["properties"])
+        asked = tool(titles=True)
+        self.assertEqual(asked["required"], ["title", "command"])
+        self.assertEqual(list(asked["properties"])[:2], ["title", "command"])
+
     def follow_up(self, design):
         """What the agent is told of a design that built with two warnings."""
         root = Path(tempfile.mkdtemp())
@@ -970,6 +998,8 @@ class AppToolsTest(unittest.TestCase):
         self.assertIn("web_search", common.system_prompt(kit, None, True))
         self.assertNotIn("web_search", common.system_prompt(kit, None, False))
         self.assertIn("Call commit", common.system_prompt(kit, None, True))
+        self.assertIn("call plan before you start", common.system_prompt(kit, None, True))
+        self.assertIn("plan", common.APP_TOOLS)
 
 
 if __name__ == "__main__":

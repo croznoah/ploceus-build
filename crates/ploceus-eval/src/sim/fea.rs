@@ -191,6 +191,7 @@ pub(crate) fn cache_dir() -> Option<PathBuf> {
 }
 
 /// A stable hash (FNV-1a, two seeds): the same on every run, so the disk cache finds it.
+#[derive(Clone)]
 struct Hash(u64, u64);
 impl Hash {
     fn new() -> Hash {
@@ -305,8 +306,28 @@ pub fn holds(model: &crate::Model, part: &str, r: &ploceus_sim::fea::FeaResult) 
     Some(ploceus_kernel::par::each(64, r.stress.len(), |i| (m.takes(&r.stress[i], r.von_mises[i]) / m.m.yield_xy) as f32))
 }
 
-/// Solve one case for interactive inspection. Summary caches omit nodal values,
-/// so this path always runs the solver and leaves the build caches untouched.
+/// A solve whole, as the app shows it: the summary caches omit nodal values.
+struct Whole {
+    r: ploceus_sim::fea::FeaResult,
+    out: FeaOut,
+}
+
+/// Those the checks made, where they are asked for ([`keep_whole`]).
+static WHOLE: crate::kept::Kept<Whole> = crate::kept::Kept::large(48, |w| w.r.bytes());
+static KEEPS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// From now on what the checks of this process solve is kept whole, for [`field`]: for an app that
+/// shows it afterwards. (A command has no use for it, and it is large.)
+pub fn keep_whole() {
+    KEEPS.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn keeps() -> bool {
+    KEEPS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// One case for interactive inspection: as a check solved it where that was kept, else solved here.
+/// (The build caches are left as they are.)
 pub fn field(model: &crate::Model, part: &str, case: &str) -> Result<ploceus_sim::fea::FeaResult, String> {
     let pm = model.parts.iter().find(|p| p.name == part).ok_or("Part unavailable")?;
     let body = pm.body.as_ref().ok_or("Part did not build")?;
@@ -992,7 +1013,7 @@ fn one_layer(body: &Body, most: usize) -> Option<f64> {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, probes: &[Vec3], eff: Effort, start: Start, field: Option<&mut Option<ploceus_sim::fea::FeaResult>>) -> Result<FeaOut, Failed> {
+fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, probes: &[Vec3], eff: Effort, start: Start, mut field: Option<&mut Option<ploceus_sim::fea::FeaResult>>) -> Result<FeaOut, Failed> {
     // Curved faces in near-equilateral triangles (inside rounds and holes four to a quarter turn), no
     // longer than the first mesh's elements: a small round then sets small elements only near it, not
     // in strips all along it. The elements are curved onto the exact faces, so the facets' own chord
@@ -1038,6 +1059,13 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
     for d in [options.carries, options.carries_across, options.lasts] {
         h.f(d.unwrap_or(-1.0));
     }
+    // The solve itself, whatever else is asked of it.
+    let mut own = h.clone();
+    own.bytes(format!("whole 1 {} {} {} {} {fine_facets} {} {}", options.initial_tets, options.max_refinements, options.peak_tolerance, options.max_tets, start.walls, start.most).as_bytes());
+    own.f(layer.unwrap_or(-1.0));
+    let mut whole = crate::kept::Key::new(0x7768_6f6c);
+    whole.word(own.0);
+    whole.word(own.1);
     h.bytes(format!("settled 2 {} {} {} {} {} {fine_facets}", options.initial_tets, options.max_refinements, options.peak_tolerance, options.max_tets, eff.enough.is_some()).as_bytes());
     if let Some(t) = layer {
         h.bytes(b"one layer 3");
@@ -1073,6 +1101,13 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
         return known().ok_or_else(|| Failed::Msg(NOT_CACHED.into()));
     }
     let kept = field.is_none();
+    if let Some(slot) = field.as_deref_mut()
+        && let Some(w) = WHOLE.has(&whole)
+        && let Some(out) = w.out.clone().at_load(load)
+    {
+        *slot = Some(if w.out.load == load { w.r.clone() } else { w.r.times(load / w.out.load) });
+        return Ok(out);
+    }
     // Whether it would give none again.
     let for_good = std::cell::Cell::new(true);
     let work = || -> Result<FeaOut, Failed> {
@@ -1167,6 +1202,9 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
         if let Some(slot) = field {
             *slot = Some(r);
             return Ok(out);
+        }
+        if keeps() {
+            WHOLE.get(whole, || Whole { r: r.lean(), out: out.clone() }, |_| true);
         }
         let mut settled = true;
         if let Some(enough) = eff.enough {

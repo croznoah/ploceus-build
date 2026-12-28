@@ -103,7 +103,7 @@ fn stressed(sim: &Sim, frame: &Frame<'_>, case: &answers::Case) -> Option<(Vec<R
     let part = frame.build.part(&case.part);
     let row = |(i, (s, &v)): (usize, (&answers::Spot, &f64))| {
         let how = limit.map_or(How::Plain, |l| tested::against(v, l, v <= l));
-        Row { bar: Some(Bar { has: v, need: limit, less: true, scale }), pick: Pick::Spot(i), more: part.and_then(|p| answers::pushed(frame.build, &case.case, p, s.at)).unwrap_or_default(), ..Row::plain(&s.name, s.value.clone(), how) }
+        Row { bar: Some(Bar { has: v, need: limit, less: true, scale, ratio: false }), pick: Pick::Spot(i), more: part.and_then(|p| answers::pushed(frame.build, &case.case, p, s.at)).unwrap_or_default(), ..Row::plain(&s.name, s.value.clone(), how) }
     };
     Some((sim.spots.iter().zip(&found).enumerate().map(row).collect(), limit.map(|l| format!("At most {} MPa", answers::figures(l)))))
 }

@@ -47,7 +47,7 @@ Sidecar -> app
     {"type": "tool_dropped", "id": "..."}                           it was never finished
     {"type": "tool_output", "id": "...", "text": "..."}             the end of what a shell call has
         printed so far (each replaces the one before)
-    {"type": "tool_result", "id": "...", "is_error": false, "text": "...", "images": 1}
+    {"type": "tool_result", "id": "...", "is_error": false, "text": "...", "pictures": ["<sha1>.png"]}
     {"type": "wrote", "file": "/abs/design.weave"} {"type": "built", "file": "/abs/design.weave"}
         a shell call saved this file
     {"type": "result", "subtype": "success", "is_error": false, "text": "...", "cost_usd": 0.01,

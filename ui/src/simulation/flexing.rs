@@ -359,7 +359,7 @@ fn lists(s: &Seen<'_>, w: &Flex) -> (Vec<List>, Option<Plot>) {
         // (Under what it is held to, the reading of the check itself says whether it is.)
         let row = |(k, (p, &v)): (usize, (&answers::Spot, &f64))| {
             let v = if k == 0 { w.now.stretch } else { v };
-            Row { bar: most.map(|l| Bar { has: v, need: Some(l), less: true, scale }), pick: Pick::Spot(k), ..Row::plain(&p.name, p.value.clone(), most.map_or(How::Plain, |l| if cracks && v > l { bad } else { tested::against(v, l, v <= l) })).under(if cracks && k == 0 { format!("{} cracks past {}%.", w.material, figures(w.takes.1)) } else { String::new() }) }
+            Row { bar: most.map(|l| Bar { has: v, need: Some(l), less: true, scale, ratio: false }), pick: Pick::Spot(k), ..Row::plain(&p.name, p.value.clone(), most.map_or(How::Plain, |l| if cracks && v > l { bad } else { tested::against(v, l, v <= l) })).under(if cracks && k == 0 { format!("{} cracks past {}%.", w.material, figures(w.takes.1)) } else { String::new() }) }
         };
         let rows: Vec<Row> = s.spots.iter().zip(&found).enumerate().map(row).collect();
         out.push(List { title: STRETCHED, most: most.map(|l| format!("At most {}%", figures(l))), first: rows.len(), rows });

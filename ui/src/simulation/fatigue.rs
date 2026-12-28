@@ -142,7 +142,7 @@ fn lists(sim: &Sim, frame: &Frame<'_>, cards: &[Row], i: usize, l: &Lasting) -> 
         let most = 100. / need;
         let found: Vec<f64> = f.places_of(Metric::Wear).iter().map(|p| p.value as f64).collect();
         let scale = found.iter().copied().fold(most, f64::max) * 1.18;
-        let row = |(k, (s, &v)): (usize, (&answers::Spot, &f64))| Row { bar: Some(Bar { has: v, need: Some(most), less: true, scale }), pick: Pick::Spot(k), ..Row::plain(&s.name, s.value.clone(), tested::against(v, most, v <= most)) };
+        let row = |(k, (s, &v)): (usize, (&answers::Spot, &f64))| Row { bar: Some(Bar { has: v, need: Some(most), less: true, scale, ratio: false }), pick: Pick::Spot(k), ..Row::plain(&s.name, s.value.clone(), tested::against(v, most, v <= most)) };
         let rows: Vec<Row> = sim.spots.iter().zip(&found).enumerate().map(row).collect();
         out.push(List { title: vibration::STRESSED, most: Some(format!("At most {}% of its limit", figures(most))), first: rows.len(), rows });
     }

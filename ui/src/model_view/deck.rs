@@ -307,6 +307,7 @@ pub(crate) fn fold(ui: &mut Ui, t: &Theme, head: Rect, after: f32, open: f32, on
     let lit = widgets::hover_css(ui, &resp);
     ui.painter().rect_filled(r, cr(14.0), crate::theme::alpha(t.bg2, lit));
     icons::paint_rotated(ui.painter(), icons::CHEVRON_UP, c, 15.0, widgets::lerp_color(t.text2, t.text, lit), (1.0 - open) * std::f32::consts::PI);
+    widgets::ring(ui.painter(), &resp, r, 14.0, t.accent);
     resp.on_hover_text(tip).clicked()
 }
 
@@ -338,6 +339,7 @@ pub(crate) fn back(ui: &mut Ui, t: &Theme, line: Rect, name: &str, of: Option<&s
         ui.painter().vline((end + RULE / 2.0).round() + 0.5, (r.center().y - 6.0)..=(r.center().y + 6.0), Stroke::new(1.0, t.line2));
         widgets::put(ui.painter(), pos2(end + RULE, r.center().y), Align2::LEFT_CENTER, o);
     }
+    widgets::ring(ui.painter(), &resp, r, 14.0, t.accent);
     let resp = resp.on_hover_text(tip);
     live && resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }

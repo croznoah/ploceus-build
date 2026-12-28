@@ -19,26 +19,6 @@ pub enum ChatPosition {
     Right,
 }
 
-/// What a message sent while the agent works does.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum WhileWorking {
-    /// Wait for the turn to end, then go as one of its own.
-    Queue,
-    /// Join the turn that runs.
-    #[default]
-    Steer,
-}
-
-impl WhileWorking {
-    pub fn other(self) -> Self {
-        match self {
-            Self::Queue => Self::Steer,
-            Self::Steer => Self::Queue,
-        }
-    }
-}
-
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum KeepAwake {
@@ -68,12 +48,16 @@ pub struct Prefs {
     /// The floating chat: its left and top inside the editor's body, its width and height.
     /// None until it is moved.
     pub chat_float: Option<[f32; 4]>,
-    pub while_working: WhileWorking,
     /// When an agent finishes or needs the user, and they are not looking at its chat.
     pub notify: bool,
     pub sounds: bool,
     pub keep_awake: KeepAwake,
+    /// Chats go once they were not used for so many days (0: never).
+    pub chat_days: u32,
 }
+
+/// The choices for it.
+pub const CHAT_DAYS: [u32; 5] = [7, 30, 90, 180, 0];
 
 impl Default for Prefs {
     fn default() -> Self {
@@ -83,10 +67,10 @@ impl Default for Prefs {
             chat: Default::default(),
             chat_width: 392.0,
             chat_float: None,
-            while_working: Default::default(),
             notify: true,
             sounds: true,
             keep_awake: Default::default(),
+            chat_days: 180,
         }
     }
 }
@@ -155,7 +139,7 @@ mod tests {
     fn kept_and_read_back() {
         let d = tempfile::tempdir().unwrap();
         let f = d.path().join("a/preferences.json");
-        let p = Prefs { theme: ThemeMode::Dark, scale: 125, chat: ChatPosition::Floating, chat_width: 610.0, chat_float: Some([1.0, 2.0, 400.0, 500.0]), while_working: WhileWorking::Queue, notify: false, keep_awake: KeepAwake::Working, ..Default::default() };
+        let p = Prefs { theme: ThemeMode::Dark, scale: 125, chat: ChatPosition::Floating, chat_width: 610.0, chat_float: Some([1.0, 2.0, 400.0, 500.0]), notify: false, keep_awake: KeepAwake::Working, ..Default::default() };
         write(&f, &p).unwrap();
         assert_eq!(read(&f), p);
         // An older or newer file: what it has is kept, the rest is the default.

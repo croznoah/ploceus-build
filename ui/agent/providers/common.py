@@ -8,6 +8,10 @@ signs in by itself and looks after its own credentials.
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
+import contextlib
+import hashlib
 import json
 import os
 import re
@@ -29,7 +33,7 @@ VERSION = "0.1.0"
 # started this sidecar: the research browser and pictures.
 APP_SERVER = "app"
 APP_TOOLS = ["web_search", "browser_open", "browser_read", "browser_action", "download",
-             "view_image", "compare", "rectify", "commit"]
+             "view_image", "compare", "rectify", "commit", "plan"]
 
 
 class Refused(Exception):
@@ -301,6 +305,14 @@ says what is different in the design and why, as a careful engineer would write 
 at most 72 characters in the imperative ("Widen the arm to 36 mm"), then, only where it helps, a
 blank line and the reason or the sizes. Never paste the request, and never mention tools, builds or
 this chat. Do not run git yourself, and do not tell the user that you committed.
+
+# Your plan
+
+The user sees your plan while you work. For a new design, or a request that takes three or more
+steps, call plan before you start: two to seven steps, each what it does to the design in a few plain
+words ("Widen the arm", never "Edit the file"). Call it again with the whole list as each step begins
+or is done, and add, change or drop steps as soon as you know better. When everything is done, all
+its steps are done. Leave it out for a question or a small change, and do not repeat it in your reply.
 """
 
 UNCOMMITTED = ("Your last changes to the design are not committed. Call commit now, with a message that says what they "
@@ -348,19 +360,46 @@ The user's new message:
 """
 
 
-def result_text(content: Any) -> tuple[str, int]:
-    """A tool result's text, and how many images it held (those stay out of the app's stream)."""
+def result_text(content: Any) -> tuple[str, list[str]]:
+    """A tool result's text, and the images it held, in base64."""
     if content is None:
-        return "", 0
+        return "", []
     if isinstance(content, str):
-        return content, 0
-    texts, images = [], 0
+        return content, []
+    texts, images = [], []
     for c in content:
         if isinstance(c, dict) and c.get("type") == "text":
             texts.append(c.get("text", ""))
         elif isinstance(c, dict) and c.get("type") == "image":
-            images += 1
+            # (MCP's own shape, or that of the Messages API.)
+            images.append(str(c.get("data") or (c.get("source") or {}).get("data") or ""))
     return "\n".join(texts), images
+
+
+PICTURES = Path(".ploceus") / "pictures"
+KINDS = ((b"\x89PNG", "png"), (b"\xff\xd8\xff", "jpg"), (b"GIF8", "gif"), (b"RIFF", "webp"))
+
+
+def keep_pictures(folder: str | Path, images: list[str]) -> list[str]:
+    """Keep what the agent was shown beside the design's chats, each under a name made from what is
+    in it. Returns the names: only those go to the app, which shows them with the call."""
+    names = []
+    for data in images:
+        with contextlib.suppress(OSError, binascii.Error, ValueError):
+            raw = base64.b64decode(data)
+            kind = next((k for start, k in KINDS if raw.startswith(start)), None)
+            if not kind:
+                continue
+            path = Path(folder) / PICTURES / f"{hashlib.sha1(raw).hexdigest()}.{kind}"
+            if not path.exists():
+                path.parent.mkdir(parents=True, exist_ok=True)
+                with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
+                    tmp.write(raw)
+                Path(tmp.name).replace(path)
+            else:
+                os.utime(path)  # (The app deletes old ones.)
+            names.append(path.name)
+    return names
 
 
 def partial_json(s: str) -> dict | None:
@@ -552,7 +591,7 @@ class Agent:
 
     async def _open(self, cfg: dict) -> None:
         cfg["scratch"] = tempfile.TemporaryDirectory(prefix="ploceus-workbench-", ignore_cleanup_errors=True)
-        cfg["bench"] = workbench.Session(self.kit.ploceus, cfg["cwd"], cfg["scratch"].name, cfg.get("file"), docs=self.kit.docs)
+        cfg["bench"] = workbench.Session(self.kit.ploceus, cfg["cwd"], cfg["scratch"].name, cfg.get("file"), docs=self.kit.docs, titles=True)
         servers = {"ploceus": cfg["bench"].server()}
         app = app_server(self.env, cfg["bench"], cfg["cwd"], cfg.get("file"), cfg.get("chat"))
         if app:
@@ -635,9 +674,9 @@ class Agent:
                     self.out("tool_output", id=id_, text=now[1])
             await asyncio.sleep(0.1)
 
-    def tool_result(self, id_: str, text: str, images: int = 0, error: bool = False) -> None:
+    def tool_result(self, id_: str, text: str, images: list[str] | tuple = (), error: bool = False) -> None:
         self.shells.pop(id_, None)
-        self.out("tool_result", id=id_, is_error=error, text=text, images=images)
+        self.out("tool_result", id=id_, is_error=error, text=text, pictures=keep_pictures(self.cfg["cwd"], images) if images else [])
         name = self.tools.get(id_, ("",))[0]
         if not error and name == f"mcp__{APP_SERVER}__commit":
             self.uncommitted = False

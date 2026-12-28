@@ -127,6 +127,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let base = if adblock { t.text2 } else { t.muted };
     let fg = motion::color(ui.ctx(), sresp.id.with("fg"), if hovered { t.text } else { base }, 0.18, motion::EASE);
     icons::paint(&p, if adblock { icons::SHIELD_CHECK } else { icons::SHIELD_OFF }, pos2(shield.left() + 9.0 + 7.5, cy), 15.0, fg);
+    widgets::ring(&p, &sresp, shield, 16.0, t.accent);
     if let Some(c) = &count {
         widgets::text(ui, &p, pos2(shield.left() + 9.0 + 15.0 + 5.0, cy), Align2::LEFT_CENTER, c, mono(11.5, 600), fg);
     }

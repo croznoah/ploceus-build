@@ -4,6 +4,7 @@ use super::answers::{self, Answer, Group};
 use super::panel::*;
 use super::tested::{self, Bar, Block, Found, How, Pick, Row, Tested};
 use super::*;
+use crate::dials;
 use crate::model_view::figure::{self, Figure};
 use crate::theme::alpha;
 use crate::viewer::{self, Target};
@@ -89,6 +90,111 @@ fn gauge(p: &egui::Painter, t: &Theme, r: Rect, b: &Bar, how: How, k: f32) {
     gauge_in(p, t, r, b, fill(t, how), has * k);
 }
 
+/// A result's place on a dial: a safety factor's by how much stress it leaves, others evenly.
+fn shares(row: &Row, has: f64) -> dials::Shares {
+    row.bar.map_or(dials::Shares { has: 0., need: None }, |b| shares_of(&b, has))
+}
+
+fn shares_of(b: &Bar, has: f64) -> dials::Shares {
+    match b.need {
+        Some(need) if b.ratio => dials::Shares { has: dials::factor(has, need), need: Some(0.5) },
+        need => dials::Shares { has: (has / b.scale.max(1e-12)).clamp(0., 1.) as f32, need: need.map(|n| (n / b.scale.max(1e-12)) as f32) },
+    }
+}
+
+/// What the page of a check is about: the load picked, read off a dial, with the others it can be
+/// picked from beside it. `rings` are the speeds it rings at, which then are the dial.
+fn dial(ui: &mut Ui, t: &Theme, all: &[Row], on: usize, rings: Option<&Rings>) -> Option<Pick> {
+    const LINE: f32 = 26.;
+    let row = &all[on];
+    let one = all.len() == 1;
+    let how = figure(row);
+    let says = !row.says.is_empty();
+    let tall = (if one { 80. } else { (12. + LINE * all.len() as f32).max(76.) }) + if says { 18. } else { 0. };
+    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), tall), Sense::hover());
+    let id = ui.scope_id().with("dial");
+    let p = ui.painter().clone();
+    p.rect(r, 14., t.surface, Stroke::new(1., t.line), StrokeKind::Inside);
+    let face = r.with_max_y(r.bottom() - if says { 18. } else { 0. });
+    // (One with nothing to hold it to, or that is only estimated, is neither right nor wrong.)
+    let told = |how: How| matches!(how, How::Fails | How::ToFix | How::Close | How::Passes);
+    let hue = widgets::tween_color(ui.ctx(), id.with("hue"), if told(how) { hue(t, how) } else { t.text }, 0.3, widgets::ease);
+    let ink = |r: &Row| if told(figure(r)) { said(t, figure(r)) } else { t.text };
+    let share = |r: &Row| r.bar.map(|b| shares(r, b.has).has);
+    let wide = if rings.is_none() { dials::ARC.x } else if one { 164. } else { 122. };
+    let on_dial = Rect::from_center_size(pos2(r.right() - 12. - wide / 2., face.center().y), vec2(wide, dials::ARC.y));
+    if let Some(x) = rings {
+        dials::rings(ui, &p, t, on_dial, &x.at, x.need, hue, self::hue(t, How::Fails));
+    } else if let Some(b) = &row.bar {
+        let has = widgets::tween(ui.ctx(), id.with("has"), b.has as f32, 0.5, widgets::ease) as f64;
+        let lim = row.words.trim_start_matches("At least ").trim_start_matches("At most ");
+        let others: Vec<(f32, Color32)> = all.iter().enumerate().filter(|(i, _)| *i != on).filter_map(|(_, r)| Some((share(r)?, if told(figure(r)) { self::hue(t, figure(r)) } else { t.muted }))).collect();
+        dials::arc(ui, &p, t, on_dial, shares(row, has), hue, lim, &others);
+    }
+    let end = on_dial.left() - 10.;
+    let mut out = None;
+    if one {
+        let left = r.left() + 13.;
+        let room = end - left;
+        let mark = if how == How::Plain { 0. } else { 19. };
+        let name = widgets::put(&p, pos2(left, r.top() + 17.), Align2::LEFT_CENTER, widgets::galley_elide(ui, &row.name, sans(13., 600), t.text, room - mark));
+        let mut x = name.right();
+        if mark > 0. {
+            icons::paint(&p, icon(how), pos2(x + 12., r.top() + 17.), 13., said(t, how));
+            x += mark;
+        }
+        if !row.more.is_empty() && how != How::Untested && end - x > 30. {
+            widgets::put(&p, pos2(x + 7., r.top() + 17.), Align2::LEFT_CENTER, widgets::galley_elide(ui, &row.more, sans(12.5, 450), t.text2, end - x - 7.));
+        }
+        // As large as there is room for.
+        let size = (27. * (room / widgets::text_width(ui, &row.value, sans(27., 580)).max(1.)).min(1.)).max(14.);
+        let value = widgets::counted(ui.ctx(), id.with("value"), &row.value);
+        widgets::put(&p, pos2(left, r.top() + 42.), Align2::LEFT_CENTER, widgets::galley_elide(ui, &value, sans(size, 580), ink(row), room));
+        widgets::put(&p, pos2(left, r.top() + 65.), Align2::LEFT_CENTER, widgets::galley_elide(ui, &row.words, sans(12., 450), t.text2, room));
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("{}, {}: {}. {}", row.name, row.more, row.value, row.words)));
+    } else {
+        let top = face.center().y - LINE * all.len() as f32 / 2.;
+        // (Their marks are in a column, however wide the figures.)
+        let most = 0.45 * (end - r.left() - 6.);
+        let widest = all.iter().map(|r| widgets::text_width(ui, &r.value, sans(13., 620))).fold(0., f32::max).min(most);
+        for (i, row) in all.iter().enumerate() {
+            let line = Rect::from_min_max(pos2(r.left() + 6., top + LINE * i as f32), pos2(end, top + LINE * (i + 1) as f32));
+            let resp = ui.interact(line, id.with(i), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+            let lit = widgets::hover_css(ui, &resp);
+            let k = widgets::anim(ui, resp.id.with("on"), i == on, 0.2);
+            p.rect_filled(line.shrink2(vec2(0., 1.)), 8., alpha(t.bg3, k.max(0.5 * lit)));
+            let (x, y) = (line.left() + 8., line.center().y);
+            let v = widgets::put(&p, pos2(line.right() - 8., y), Align2::RIGHT_CENTER, widgets::galley_elide(ui, &row.value, sans(13., 620), ink(row), most));
+            let mut to = v.left() - 6.;
+            if told(figure(row)) {
+                to = line.right() - 8. - widest - 6.;
+                icons::paint(&p, icon(figure(row)), pos2(to - 6., y), 12., ink(row));
+                to -= 18.;
+            }
+            let name = widgets::put(&p, pos2(x, y), Align2::LEFT_CENTER, widgets::galley_elide(ui, &row.name, sans(13., if i == on { 600 } else { 500 }), t.text, to - x));
+            if !row.more.is_empty() && row.how != How::Untested && to - name.right() > 34. {
+                widgets::put(&p, pos2(name.right() + 6., y), Align2::LEFT_CENTER, widgets::galley_elide(ui, &row.more, sans(12., 450), t.muted, to - name.right() - 6.));
+            }
+            resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, i == on, format!("{}, {}: {}", row.name, row.more, row.value)));
+            if resp.clicked() {
+                out = Some(row.pick);
+            }
+            resp.on_hover_text([row.name.as_str(), &row.more, &row.words].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(", "));
+        }
+    }
+    if says {
+        let ink = said(t, if row.says == tested::NEARLY { How::Close } else if row.how == How::ToFix { row.how } else { How::Fails });
+        widgets::put(&p, pos2(r.left() + 13., r.bottom() - 16.), Align2::LEFT_CENTER, widgets::galley_elide(ui, &row.says, sans(12., 600), ink, r.width() - 26.));
+    }
+    out
+}
+
+/// The speeds something rings at, and the one it is held to: whether it must be under that.
+pub(super) struct Rings {
+    pub at: Vec<f64>,
+    pub need: Option<(f64, bool)>,
+}
+
 fn fill(t: &Theme, how: How) -> Color32 {
     if how == How::Plain { mix(t.muted, 0.7, t.bg3) } else { hue(t, how) }
 }
@@ -164,14 +270,27 @@ fn entry(ui: &mut Ui, t: &Theme, f: &Found, solving: bool) -> bool {
         _ => None,
     };
     let line = if f.note.is_empty() || !counts.is_empty() { &f.line } else { &f.note };
-    let tall = if f.untested { 47. } else { 18. + 18. + if counts.is_empty() && measured.is_none() { 0. } else { 18. } + if counts.is_empty() { 0. } else { 12. } + 19. };
+    // What there is to know goes beside its name and counts, on one line or two, where it has room.
+    let wide = ui.available_width() - 39. - 20.;
+    let long = |words: &str, font| widgets::text_width(ui, words, font);
+    let left = if counts.is_empty() { measured.as_ref().map_or(0., |m| long(m, sans(13., 500))) } else { counts.iter().map(|c| long(&c.0, sans(13., 600)) + 10.).sum::<f32>() - 10. };
+    let room = wide - left.max(long(f.group.name(), sans(13., 600))) - 14.;
+    let beside = (!f.untested && left > 0. && !line.is_empty()).then(|| {
+        let mut job = egui::text::LayoutJob::default();
+        job.append(line, 0., egui::TextFormat { font_id: sans(12.5, 400), color: t.text2, line_height: Some(18.), ..Default::default() });
+        job.halign = egui::Align::RIGHT;
+        job.wrap = egui::text::TextWrapping { max_width: room.max(1.), max_rows: 2, break_anywhere: false, overflow_character: Some('…') };
+        ui.fonts_mut(|f| f.layout_job(job))
+    }).filter(|g| room > 90. && !g.elided);
+    let third = beside.is_none() && !line.is_empty() || left == 0.;
+    let tall = if f.untested { 47. } else { 18. + if third { 18. } else { 0. } + if left == 0. { 0. } else { 18. } + if counts.is_empty() { 0. } else { 12. } + 19. };
     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), tall), Sense::click());
     let lit = widgets::hover_css(ui, &resp);
     let press = widgets::anim(ui, resp.id.with("press"), resp.is_pointer_button_down_on(), 0.16);
     ui.painter().rect_filled(r.expand2(vec2(6., 0.)), 12., alpha(t.bg2, 0.6 * lit));
     let x = r.left() + 39.;
     let right = r.right() - 20.;
-    let cut = !f.untested && widgets::text_width(ui, line, sans(12.5, 400)) > right - x;
+    let cut = !f.untested && beside.is_none() && widgets::text_width(ui, line, sans(12.5, 400)) > right - x;
     widgets::scaled(ui, r.center(), 1. - 0.012 * press, |ui| {
         let p = ui.painter();
         let mid = if f.untested { r.center().y } else { r.top() + 9. + 15.5 };
@@ -195,7 +314,15 @@ fn entry(ui: &mut Ui, t: &Theme, f: &Found, solving: bool) -> bool {
             widgets::put(p, pos2(x, y), Align2::LEFT_CENTER, widgets::galley(ui, m, sans(13., 500), t.text2));
             y += 18.;
         }
-        widgets::put(p, pos2(x, y), Align2::LEFT_CENTER, widgets::galley_elide(ui, line, sans(12.5, 400), t.text2, right - x));
+        if let Some(g) = beside {
+            // (Its last line is level with the counts.)
+            p.galley(pos2(right, y - 9. - g.size().y), g, t.text2);
+        }
+        if third {
+            widgets::put(p, pos2(x, y), Align2::LEFT_CENTER, widgets::galley_elide(ui, line, sans(12.5, 400), t.text2, right - x));
+        } else {
+            y -= 18.;
+        }
         if !counts.is_empty() {
             strip(p, t, Rect::from_min_size(pos2(x, y + 9. + 5.), vec2(right - x, 5.)), &f.counts());
         }
@@ -768,6 +895,7 @@ pub(super) fn spot_list(ui: &mut Ui, t: &Theme, all: &[Row], salt: &str, lit: Op
         if live {
             p.rect_filled(eye, 8., alpha(t.bg3, near));
             icons::paint(p, icons::FOCUS, eye.center(), 14., lerp_color(t.muted, t.text, near.max(0.7 * k)));
+            widgets::ring(p, &to, eye, 8., t.accent);
         }
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, live, format!("{}: {}", row.name, row.value)));
         if live {
@@ -794,12 +922,22 @@ fn figure(r: &Row) -> How {
 }
 
 pub(super) fn load_cards(ui: &mut Ui, t: &Theme, all: &[Row], picked: Option<Pick>) -> Option<Pick> {
+    ring_cards(ui, t, all, picked, None)
+}
+
+/// The same, with the speeds it rings at.
+pub(super) fn ring_cards(ui: &mut Ui, t: &Theme, all: &[Row], picked: Option<Pick>, rings: Option<&Rings>) -> Option<Pick> {
     const GAP: f32 = 9.;
     const PAD: f32 = 12.;
     let w = (ui.available_width() - GAP) / 2.;
     let wide = w - 2. * PAD;
     let mut out = None;
     ui.add_space(4.);
+    if let Some(on) = all.iter().position(|r| Some(r.pick) == picked).or((all.len() == 1).then_some(0)).filter(|i| all[*i].bar.is_some() || all.len() > 1 && all.iter().any(|r| r.bar.is_some())) {
+        let out = dial(ui, t, all, on, rings);
+        ui.add_space(6.);
+        return out;
+    }
     for (n, pair) in all.chunks(2).enumerate() {
         if n > 0 {
             ui.add_space(GAP);
@@ -901,6 +1039,7 @@ fn meter(ui: &mut Ui, t: &Theme, row: &Row, salt: (&str, usize), live: bool, on:
         let near = widgets::hover_css(ui, &resp);
         ui.painter().rect_filled(eye, 8., alpha(t.bg3, near));
         icons::paint(ui.painter(), icons::FOCUS, eye.center(), 14., lerp_color(t.muted, t.text, near.max(0.7 * k)));
+        widgets::ring(ui.painter(), &resp, eye, 8., t.accent);
         go = resp.on_hover_text("Go to it").clicked();
     }
     let p = ui.painter();

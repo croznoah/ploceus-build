@@ -72,7 +72,7 @@ fn first_sentence(text: &str) -> String {
 /// What came of the chat `items`, or, while Ploceus works there, what it is doing.
 pub(super) fn outcome(items: &[Item], working: bool) -> Outcome {
     let good = |text: String| Outcome { text, bad: false };
-    let mut said = items.iter().rev().filter(|i| !queued(i));
+    let mut said = items.iter().rev();
     if working {
         return good(
             said.find_map(|i| match i {
@@ -341,7 +341,7 @@ mod tests {
     }
 
     fn committed(id: u64, output: &str, error: bool) -> Item {
-        Item::Tool { id, name: "commit", label: "Committing".into(), detail: "Widen the arm".into(), status: Status::Done, writing: false, args: None, output: Some(output.into()), error, built: None }
+        Item::Tool { id, name: "commit", label: "Committing".into(), detail: "Widen the arm".into(), status: Status::Done, writing: false, args: None, output: Some(output.into()), error, built: None, pictures: vec![] }
     }
 
     #[test]
@@ -367,7 +367,7 @@ mod tests {
             (o.text, o.bad)
         };
         let error = |id| Item::Notice { id, text: "Your plan's usage limit is reached. Try later.".into(), error: true };
-        assert_eq!(of(&[asked(1, None), said(2, "Made the arm wider."), turn(3, false), asked(4, Some("queued"))], false), ("Made the arm wider".into(), false));
+        assert_eq!(of(&[asked(1, None), said(2, "Made the arm wider."), turn(3, false)], false), ("Made the arm wider".into(), false));
         assert_eq!(of(&[asked(1, None), said(2, "Looking at it."), error(3), turn(4, false)], false), ("Your plan's usage limit is reached".into(), true));
         // A problem it got past is over.
         assert_eq!(of(&[asked(1, None), error(2), said(3, "Made the arm wider."), turn(4, false)], false), ("Made the arm wider".into(), false));

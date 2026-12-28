@@ -19,7 +19,7 @@ use crate::chat::replies::Replies;
 use crate::chat::{self, ImportBox, Imported as Chat, Said};
 use crate::data::ModelKind;
 use crate::icons;
-use crate::theme::{Theme, sans};
+use crate::theme::{Theme, alpha, sans};
 use crate::viewer::{RenderOpts, View};
 use crate::widgets::{self, IconBtn, Pill, SegOpt, cr, ease, galley, galley_elide, galley_ls, put};
 
@@ -720,6 +720,11 @@ fn looks(all: &Incoming) -> crate::real::Build {
     crate::real::Build { parts, ..crate::real::Build::empty() }
 }
 
+/// The window's own color.
+fn ground(t: &Theme) -> egui::Color32 {
+    if t.dark { t.bg1 } else { t.surface }
+}
+
 const HEAD: f32 = 58.0;
 /// The chat, beside the picture.
 const ASKS: f32 = 440.0;
@@ -814,7 +819,7 @@ pub fn show(app: &mut App, ctx: &Context) {
     let grow = widgets::tween(ctx, Id::NULL.with("import-grow"), if any { 1.0 } else { 0.0 }, 0.3, ease);
     let wide = widgets::tween(ctx, Id::NULL.with("import-wide"), if cad { 1.0 } else { 0.0 }, 0.3, ease);
     let w = (540.0 + 440.0 * wide).min(screen.width() * 0.94);
-    let h = (400.0 + 320.0 * grow).min(screen.height() * 0.92);
+    let h = (466.0 + 254.0 * grow).min(screen.height() * 0.92);
     let rect = Rect::from_center_size(screen.center(), vec2(w, h));
     let layer = LayerId::new(Order::Foreground, Id::NULL.with("import-dialog"));
     let c = rect.center().to_vec2();
@@ -828,7 +833,7 @@ pub fn show(app: &mut App, ctx: &Context) {
     egui::Area::new(Id::NULL.with("import-dialog")).order(Order::Foreground).fixed_pos(rect.min).show(ctx, |ui: &mut Ui| {
         ui.set_opacity(op);
         ui.allocate_exact_size(rect.size(), Sense::click());
-        widgets::card(ui.painter(), rect, 24.0, t.bg1, Some(t.line2), &t.shadow_lg());
+        widgets::card(ui.painter(), rect, 24.0, ground(&t), Some(t.line2), &t.shadow_lg());
         let y = rect.top() + 1.0 + HEAD / 2.0;
         put(ui.painter(), pos2(rect.left() + PAD, y), Align2::LEFT_CENTER, galley_ls(ui, "Import", sans(18.0, 680), t.text, -0.3 / 18.0));
         close |= IconBtn::new(icons::X).icon_size(17.0).show(ui, pos2(rect.right() - 34.0, y), "import-close").on_hover_text("Close").clicked();
@@ -873,22 +878,74 @@ fn choose(ui: &Ui, st: &mut Import) {
 
 /// Nothing in it yet: where to drop files.
 fn empty(ui: &mut Ui, st: &mut Import, r: Rect, over: bool, t: &Theme) {
-    let r = Rect::from_min_max(r.min, pos2(r.right(), r.bottom() - 2.0));
     let resp = ui.interact(r, ui.scope_id().with("import-drop"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
-    let k = widgets::anim(ui, resp.id.with("over"), over, 0.15);
+    let k = widgets::anim(ui, resp.id.with("over"), over, 0.2);
     let p = ui.painter().clone();
-    p.rect(r, cr(16.0), widgets::lerp_color(t.tile, t.accent_bg, k), Stroke::new(1.0 + k, widgets::lerp_color(t.line2, t.accent, k)), StrokeKind::Inside);
-    let c = r.center();
-    icons::paint(&p, icons::UPLOAD, pos2(c.x, c.y - 72.0), 28.0, t.text2);
-    put(&p, pos2(c.x, c.y - 34.0), Align2::CENTER_CENTER, galley(ui, "Drop your files here", sans(16.0, 620), t.text));
-    put(&p, pos2(c.x, c.y - 8.0), Align2::CENTER_CENTER, galley(ui, "STEP, IGES, BREP, FreeCAD, STL, 3MF, OBJ, PLY, AMF or DXF", sans(13.0, 450), t.text2));
-    put(&p, pos2(c.x, c.y + 13.0), Align2::CENTER_CENTER, galley(ui, "Add photos, data sheets or notes to go with them", sans(13.0, 450), t.text2));
-    let b = Pill::new("Choose files").primary().show_at(ui, pos2(c.x, c.y + 58.0), Align2::CENTER_CENTER);
+    // (Its edge shows only while there is something to drop.)
+    if k > 0.0 {
+        p.rect_filled(r, cr(16.0), alpha(t.accent_bg, 0.5 * k));
+        chat::dashed(&p, r, 16.0, Stroke::new(2.0, alpha(t.accent, k)));
+    }
+    let (c, y) = (r.center().x, r.center().y + 20.0);
+    fan(&p, pos2(c, y - 114.0), k, t);
+    put(&p, pos2(c, y), Align2::CENTER_CENTER, galley(ui, if over { "Drop to import" } else { "Drop your files here" }, sans(19.0, 660), t.text));
+    put(&p, pos2(c, y + 27.0), Align2::CENTER_CENTER, galley_elide(ui, "CAD models, with any photos, data sheets or notes", sans(14.0, 450), t.text2, r.width() - 24.0));
+    let b = Pill::new("Choose files").icon(icons::FOLDER_OPEN).primary().show_at(ui, pos2(c, y + 90.0), Align2::CENTER_CENTER);
+    let last = pos2(c, y + 132.0);
+    if let Some(e) = &st.problem {
+        put(&p, last, Align2::CENTER_CENTER, galley_elide(ui, e, sans(12.5, 520), t.bad, r.width() - 24.0));
+    } else {
+        let at = put(&p, last, Align2::CENTER_CENTER, galley(ui, format!("STEP, STL, 3MF and {} more", Format::ENDINGS.len() - 3), sans(12.5, 480), t.muted));
+        ui.interact(at.expand(4.0), resp.id.with("formats"), Sense::hover()).on_hover_text("STEP, IGES, BREP, FreeCAD, STL, 3MF, OBJ, PLY, AMF or DXF");
+    }
     if b.clicked() || resp.clicked() {
         choose(ui, st);
     }
-    if let Some(e) = &st.problem {
-        put(&p, pos2(c.x, r.bottom() - 22.0), Align2::CENTER_CENTER, galley_elide(ui, e, sans(12.5, 520), t.bad, r.width() - 24.0));
+}
+
+/// What can come in, as papers: a photo, a model and a data sheet. They spread as files come over (`k`).
+fn fan(p: &egui::Painter, c: egui::Pos2, k: f32, t: &Theme) {
+    // (Grays between the paper and the ink.)
+    let g = |x: f32| {
+        let c = widgets::lerp_color(t.surface, t.text2, x);
+        format!("#{:02x}{:02x}{:02x}", c.r(), c.g(), c.b())
+    };
+    let (faint, soft, mid, ink) = (g(0.10), g(0.17), g(0.30), g(0.50));
+    let photo = format!(
+        r##"<rect x="10" y="10" width="80" height="76" rx="7" fill="{soft}"/><circle cx="68" cy="31" r="7" fill="{mid}"/>
+<path d="M10 74 L34 45 L54 68 L65 57 L90 79 a7 7 0 0 1 -7 7 H17 a7 7 0 0 1 -7 -7 Z" fill="{mid}"/><rect x="10" y="98" width="46" height="5" rx="2.5" fill="{soft}"/>"##
+    );
+    // An angle bracket with a hole in each leg, seen from a corner: each face is drawn flat, in its own plane.
+    let model = format!(
+        r##"<defs><clipPath id="a"><circle cx="17" cy="28" r="7.5"/></clipPath><clipPath id="b"><circle cx="29" cy="17" r="7.5"/></clipPath></defs>
+<g transform="translate(44.8 64)"><g transform="matrix(.866 .5 0 -1 -29.44 17)"><path d="M0 0 H46 V10 H10 V44 H0 Z" fill="{mid}" stroke="{mid}" stroke-width=".6"/></g>
+<g transform="matrix(-.866 .5 0 -1 39.84 23)"><rect width="34" height="10" fill="{ink}" stroke="{ink}" stroke-width=".6"/></g>
+<g transform="matrix(.866 .5 -.866 .5 0 -10)"><rect x="10" width="36" height="34" fill="{faint}"/><g clip-path="url(#b)"><rect x="10" width="36" height="34" fill="{ink}"/><circle cx="33.5" cy="21.5" r="7.5" fill="{paper}"/></g></g>
+<g transform="matrix(-.866 .5 0 -1 8.66 5)"><rect y="10" width="34" height="34" fill="{soft}"/><g clip-path="url(#a)"><rect y="10" width="34" height="34" fill="{ink}"/><circle cx="20.5" cy="25" r="7.5" fill="{paper}"/></g></g>
+<g transform="matrix(.866 .5 -.866 .5 0 -44)"><rect width="10" height="34" fill="{faint}"/></g></g>"##,
+        paper = g(0.0)
+    );
+    let notes = format!(
+        r##"<g fill="{soft}"><rect x="12" y="14" width="44" height="6" rx="3" fill="{mid}"/><rect x="12" y="28" width="76" height="4.5" rx="2"/><rect x="12" y="38" width="66" height="4.5" rx="2"/></g>
+<g fill="none" stroke="{ink}" stroke-width="1.6"><rect x="28" y="58" width="44" height="30" rx="3"/><circle cx="50" cy="73" r="7"/><path d="M28 99 H72 M28 95 V103 M72 95 V103 M83 58 V88 M79 58 H87 M79 88 H87"/></g>"##
+    );
+    let c = c - vec2(0.0, 6.0 * k);
+    let (out, turn) = (76.0 + 20.0 * k, (9.0 + 4.0 * k).to_radians());
+    for (name, inside, at, turn) in [("photo", photo, vec2(-out, 9.0), -turn), ("notes", notes, vec2(out, 9.0), turn), ("model", model, vec2(0.0, 0.0), 0.0)] {
+        let r = Rect::from_center_size(c + at, vec2(200.0, 200.0));
+        let sheet = |lit: bool, a: f32| {
+            let line = if lit { g(1.0) } else { g(0.22) };
+            let doc = format!(
+                r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="-50 -38 200 200"><defs><filter id="s" x="-40%" y="-40%" width="180%" height="180%"><feDropShadow dx="0" dy="5" stdDeviation="7" flood-color="#101014" flood-opacity="{}"/></filter></defs><rect width="100" height="124" rx="13" fill="{}" stroke="{line}" filter="url(#s)"/>{inside}</svg>"##,
+                if t.dark { 0.45 } else { 0.10 },
+                g(0.0)
+            );
+            icons::paint_svg_turned(p, &format!("import-{name}-{lit}-{}", t.dark), &doc, r, egui::Color32::WHITE.gamma_multiply(a), turn);
+        };
+        sheet(false, 1.0);
+        if k > 0.0 {
+            sheet(true, k);
+        }
     }
 }
 
@@ -918,7 +975,7 @@ fn picture(ui: &mut Ui, app: &mut App, st: &mut Import, r: Rect, t: &Theme) {
         widgets::spinner(ui, r.center(), 22.0, t.muted);
         ui.ctx().request_repaint();
     }
-    crate::assemble::dialog::corners(ui, r, t);
+    crate::assemble::dialog::corners(ui, r, ground(t), t);
 }
 
 /// The chat, and the box to write in under it. True when Import was pressed.
@@ -1037,16 +1094,21 @@ fn steps(ui: &mut Ui, st: &mut Import, r: Rect, t: &Theme) -> f32 {
 }
 
 /// The files added after `after` answers, as the chat shows the ones sent with a message.
-fn sent(ui: &mut Ui, st: &mut Import, after: usize) {
+/// A click opens one large.
+fn sent(ui: &mut Ui, app: &mut App, st: &mut Import, after: usize) {
     let on: Vec<usize> = st.files.iter().enumerate().filter(|(_, f)| f.after == after).map(|(i, _)| i).collect();
     if on.is_empty() {
         return;
     }
     let (top, w) = (ui.cursor().min, ui.available_width());
-    let mut drop = None;
+    let (mut drop, mut open) = (None, None);
     let saving = st.saving.is_some();
+    let accent = crate::widgets::theme(ui.ctx()).accent;
     let items: Vec<&Sent> = on.iter().map(|&i| &st.files[i].sent).collect();
-    let end = sent_each(ui, &items, 0x1_0000 + after as u64, top.x + w, top.y, w, |k, r| {
+    let end = sent_each(ui, &items, 0x1_0000 + after as u64, top.x + w, top.y, w, |_, _| (true, false), |k, r, hit| {
+        if hit {
+            open = Some((on[k], r));
+        }
         // As a file in the composer is taken off again.
         if saving || !ui.rect_contains_pointer(r) {
             return;
@@ -1055,12 +1117,16 @@ fn sent(ui: &mut Ui, st: &mut Import, after: usize) {
         let resp = ui.interact(Rect::from_center_size(c, vec2(23.0, 23.0)), Id::NULL.with(("import-remove", &st.files[on[k]].path)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand).on_hover_text("Remove");
         ui.painter().circle_filled(c, 10.0, egui::Color32::from_black_alpha(if resp.hovered() { 230 } else { 165 }));
         icons::paint(ui.painter(), icons::X, c, 12.0, egui::Color32::WHITE);
+        widgets::ring(ui.painter(), &resp, Rect::from_center_size(c, vec2(20.0, 20.0)), 10.0, accent);
         if resp.clicked() {
             drop = Some(on[k]);
         }
     });
     ui.allocate_exact_size(vec2(w, end - top.y), Sense::hover());
     ui.add_space(8.0);
+    if let Some((i, r)) = open.filter(|_| drop.is_none()) {
+        app.editor.chat.look_at(ui.ctx(), st.files.iter().map(|f| f.path.clone()).collect(), i, r);
+    }
     if let Some(i) = drop {
         st.files.remove(i);
         // (What was said names files by their place.)
@@ -1076,7 +1142,7 @@ fn said(ui: &mut Ui, app: &mut App, st: &mut Import, asked: Option<Q>, waits: bo
     let w = ui.available_width();
     let (mut again, mut wanted) = (vec![], vec![]);
     let gap = |ui: &mut Ui| ui.add_space(8.0);
-    sent(ui, st, 0);
+    sent(ui, app, st, 0);
     let says = st.says.clone();
     for s in says.iter().filter(|s| s.q.is_none()) {
         say(ui, st, s, &mut again, &mut wanted, t);
@@ -1089,14 +1155,14 @@ fn said(ui: &mut Ui, app: &mut App, st: &mut Import, asked: Option<Q>, waits: bo
         }
         gap(ui);
         let at = ui.cursor().min;
-        let b = chat::bubble(ui, text, pos2(at.x + w, at.y), w, false, ("import-answer", i));
+        let b = chat::bubble(ui, text, pos2(at.x + w, at.y), w, ("import-answer", i));
         let row = Rect::from_min_max(at, pos2(at.x + w, b.bottom()));
         if st.saving.is_none() && ui.rect_contains_pointer(row) && IconBtn::new(icons::PENCIL).ghost().size(28.0).icon_size(14.0).show(ui, pos2(b.left() - 20.0, b.center().y), ("import-change", i)).on_hover_text("Change this answer").clicked() {
             back = Some(i);
         }
         ui.allocate_exact_size(vec2(w, b.height()), Sense::hover());
         gap(ui);
-        sent(ui, st, i + 1);
+        sent(ui, app, st, i + 1);
     }
     if waits {
         let (r, _) = ui.allocate_exact_size(vec2(w, 26.0), Sense::hover());

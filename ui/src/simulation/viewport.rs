@@ -913,6 +913,7 @@ fn callout(ui: &mut Ui, t: &Theme, at: Pos2, text: &str, k: f32, seen: f32, free
     p.rect(r, 15., alpha(lerp_color(t.raised, t.bg3, lit), k), Stroke::new(1., alpha(t.line2, k)), egui::StrokeKind::Inside);
     icons::paint(&p, icons::FOCUS, r.left_center() + vec2(18., 0.), 13.5, alpha(t.text, k));
     widgets::put(&p, r.left_center() + vec2(32., 0.), Align2::LEFT_CENTER, g);
+    widgets::ring(&p, &resp, r, 15., alpha(t.accent, k));
     resp.on_hover_text("Go to it").clicked()
 }
 
@@ -958,6 +959,7 @@ fn legend(ui: &mut Ui, t: &Theme, sim: &mut Sim, free: Rect, k: f32) {
     p.rect_filled(r, 10., alpha(t.bg2, lit.max(if sim.metric_open { 1. } else { 0. })));
     icons::paint(&p, if sim.metric == field::Metric::Temperature { icons::THERMOMETER } else { icons::LAYERS }, pos2(inner.left() + 7.5, y), 15., t.text);
     p.text(pos2(inner.left() + 23., y), Align2::LEFT_CENTER, name, sans(13.5, 600), t.text);
+    widgets::ring(&p, &resp, r, 10., t.accent);
     if choose {
         panel::chevron(ui, t, pos2(r.right() - 15., y), sim.metric_open, lit, "metric");
     }
@@ -973,6 +975,7 @@ fn legend(ui: &mut Ui, t: &Theme, sim: &mut Sim, free: Rect, k: f32) {
         let on = widgets::anim(ui, resp.id.with("on"), on, 0.2);
         ui.painter().rect_filled(r, 10., alpha(t.bg2, lit.max(on)));
         icons::paint(ui.painter(), icon, r.center(), 15., lerp_color(t.text2, t.text, lit.max(on)));
+        widgets::ring(ui.painter(), &resp, r, 10., t.accent);
         resp.on_hover_text(tip).clicked()
     };
     if button(ui, inner.right() - 7., icons::CROSSHAIR, false, "peak", "Go to where it is highest") {
@@ -986,7 +989,20 @@ fn legend(ui: &mut Ui, t: &Theme, sim: &mut Sim, free: Rect, k: f32) {
 
     // The scale. Its numbers run to a new range.
     let bar = Rect::from_min_size(pos2(inner.left(), card.top() + 52.), vec2(inner.width(), 7.));
-    ramp(&p, bar);
+    if let Some(f) = &sim.study.result {
+        // (Kept: it is a walk over every triangle.)
+        let of = (format!("{:?} {:?} {:?}", sim.metric, sim.study.current.as_ref().map(|r| r.id), f.veil), f.scale(sim.metric).1.to_bits(), f.frames.now.to_bits());
+        let kept = id.with("spread");
+        let much = ui.data(|d| d.get_temp::<((String, u32, u32), std::sync::Arc<Vec<f32>>)>(kept)).filter(|k| k.0 == of).map(|k| k.1).unwrap_or_else(|| {
+            let much = std::sync::Arc::new(f.spread(sim.metric, 90));
+            ui.data_mut(|d| d.insert_temp(kept, (of, much.clone())));
+            much
+        });
+        // (Into the room there is over the scale, between its name and the button.)
+        crate::dials::spread(&p, bar.with_min_y(card.top() + 38.), &much, field::palette);
+    } else {
+        ramp(&p, bar);
+    }
     let (min, max) = sim.study.result.as_ref().map_or((0., 0.), |f| f.scale(sim.metric));
     let min = if min < 0.004 * max { 0. } else { min };
     let max = widgets::tween(&ctx, id.with("max"), max, 0.45, widgets::ease);
@@ -1118,7 +1134,7 @@ fn ramp(p: &egui::Painter, bar: Rect) {
 pub(crate) fn track(ui: &mut Ui, r: Rect, id: &str, value: &mut f32, min: f32, max: f32, playing: &mut bool) -> egui::Response {
     // (Its ends are where the knob's middle goes.)
     let mut at = (*value - min) / (max - min);
-    let drag = slider::show(ui, r.expand2(vec2(slider::KNOB, 0.)), ui.scope_id().with(id), &mut at, &Default::default());
+    let drag = slider::show(ui, r.expand2(vec2(slider::KNOB, 0.)), ui.scope_id().with(id), &mut at, &slider::Look { ruler: true, ..Default::default() });
     if drag.changed() {
         *playing = false;
         *value = min + (max - min) * at;

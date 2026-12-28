@@ -1,6 +1,6 @@
-//! What is being simulated, on a card over the composer for as long as it runs: by the agent's
-//! commands, or by the app where the user asked for it. It looks as its row in Checks does. Once
-//! one is over, the chat says how it came out (`strength.rs`).
+//! What the agent is simulating, on a card over the composer for as long as it runs. It looks as its
+//! row in Checks does, which alone tells of what the app solves by itself. Once one is over, the chat
+//! says how it came out (`strength.rs`).
 use super::*;
 use crate::simulation::{Group, working_badge, case_name, group_of, part_title};
 use ploceus_eval::running::{self, Asked, Now, Sim};
@@ -13,6 +13,9 @@ const WORTH: f64 = 0.6;
 const BETWEEN: f64 = 1.2;
 const PAD: f32 = 12.0;
 const ROW: f32 = 44.0;
+/// How many it lists, those begun first; under them, how many more there are.
+const MOST: usize = 3;
+const MORE: f32 = 24.0;
 /// The bar of the checks, with the room over it.
 const BAR: f32 = 5.0;
 /// Between the card and the composer.
@@ -21,7 +24,7 @@ const FOOT: f32 = 10.0;
 #[derive(Default)]
 pub(super) struct Sims {
     design: u32,
-    /// What is shown, and when each came.
+    /// What runs, and when each came to be listed (never yet: past the first [`MOST`]).
     shown: Vec<(Sim, f64)>,
     /// Those that made way, with their row and since when.
     gone: Vec<(Sim, usize, f64)>,
@@ -43,26 +46,20 @@ fn same(a: &Sim, b: &Sim) -> bool {
 }
 
 impl Sims {
-    /// Look up what runs of `design`: what the app itself solves (`own`), and what the agent's
-    /// commands do.
-    pub fn look(&mut self, ctx: &egui::Context, design: u32, own: bool, agents: bool) {
+    /// Look up what the agent's commands simulate, while it works on `design` (`agents`).
+    pub fn look(&mut self, ctx: &egui::Context, design: u32, agents: bool) {
         let now = ctx.input(|i| i.time);
         if self.design != design {
             *self = Sims { design, at: f64::NEG_INFINITY, told: std::mem::take(&mut self.told), ..Default::default() };
         }
-        let mut all = if own { running::now() } else { Now::default() };
-        if agents || !all.sims.is_empty() || self.on(now) {
+        if agents || self.on(now) {
             ctx.request_repaint_after(std::time::Duration::from_secs_f64(OFTEN));
         }
         if now - self.at < OFTEN {
             return;
         }
         self.at = now;
-        if agents {
-            let theirs = running::read(agent::running());
-            all.sims.extend(theirs.sims);
-            all.checks.extend(theirs.checks);
-        }
+        let all = if agents { running::read(agent::running()) } else { Now::default() };
         self.end(&all.checks);
         self.take(all, now);
     }
@@ -100,10 +97,17 @@ impl Sims {
         }
         self.seen = Some(now);
         self.checks = all.checks;
-        for (i, (s, _)) in self.shown.iter().enumerate().filter(|x| !sims.iter().any(|s| same(s, &x.1.0))) {
+        for (i, (s, _)) in self.shown.iter().enumerate().take(MOST).filter(|x| !sims.iter().any(|s| same(s, &x.1.0))) {
             self.gone.push((s.clone(), i, now));
         }
-        self.shown = sims.into_iter().map(|s| { let came = self.shown.iter().find(|o| same(&o.0, &s)).map_or(now, |o| o.1); (s, came) }).collect();
+        let came = |i: usize, s: &Sim| if i < MOST { self.shown.iter().find(|o| same(&o.0, s)).map_or(now, |o| o.1.min(now)) } else { f64::INFINITY };
+        self.shown = sims.into_iter().enumerate().map(|(i, s)| { let came = came(i, &s); (s, came) }).collect();
+    }
+
+    /// Those listed, and how many are not.
+    fn listed(&self) -> (&[(Sim, f64)], usize) {
+        let n = self.shown.len().min(MOST);
+        (&self.shown[..n], self.shown.len() - n)
     }
 
     pub fn on(&self, now: f64) -> bool {
@@ -128,7 +132,8 @@ pub(super) fn show(st: &mut ChatState, ui: &mut Ui, body: Rect) -> f32 {
     }
     let t = theme(ui.ctx());
     let sims = &st.sims;
-    let full = 2.0 * PAD + ROW * sims.shown.len() as f32 + BAR;
+    let (listed, more) = sims.listed();
+    let full = 2.0 * PAD + ROW * listed.len() as f32 + if more > 0 { MORE } else { 0.0 } + BAR;
     let tall = widgets::tween(ui.ctx(), id.with("tall"), full, 0.3, widgets::ease);
     let w = (body.width() - 40.0).min(760.0);
     let card = Rect::from_min_size(pos2(body.center().x - w / 2.0, body.bottom() - (tall + FOOT) * k), vec2(w, tall));
@@ -149,7 +154,7 @@ pub(super) fn show(st: &mut ChatState, ui: &mut Ui, body: Rect) -> f32 {
         }
     }
     let mut open = None;
-    for (i, (s, came)) in sims.shown.iter().enumerate() {
+    for (i, (s, came)) in listed.iter().enumerate() {
         let r = place(i);
         let q = EASE.at((now - came) as f32 / 0.32);
         let resp = widgets::click_area(ui, r.expand2(vec2(6.0, 0.0)), ("sim", i));
@@ -160,6 +165,10 @@ pub(super) fn show(st: &mut ChatState, ui: &mut Ui, body: Rect) -> f32 {
         if resp.clicked() && on {
             open = Some(group);
         }
+    }
+
+    if more > 0 {
+        put(&p, pos2(inner.left() + 39.0, place(listed.len()).top() + 7.0), Align2::LEFT_CENTER, galley(ui, format!("And {more} more"), sans(12.5, 500), t.text2));
     }
 
     // A piece for each check, in the colour of how it did; the one that is solved now runs.
@@ -233,6 +242,20 @@ mod tests {
         // The next run tells its own.
         end(asked(3, "s"));
         assert_eq!(end(asked(3, "S")), [(Group::Strength, 1)]);
+    }
+
+    #[test]
+    fn it_lists_the_three_begun_first_and_counts_the_rest() {
+        let mut s = Sims::default();
+        let of = |cases: &[&str]| Now { sims: cases.iter().map(|c| sim("safety_factor", c, 2.0)).collect(), checks: vec![] };
+        let said = |s: &Sims| (s.listed().0.iter().map(|x| x.0.case.clone()).collect::<Vec<_>>().join(" "), s.listed().1);
+        s.take(of(&["a", "b", "c"]), 10.0);
+        assert_eq!(said(&s), ("a b c".into(), 0));
+        s.take(of(&["a", "b", "c", "d", "e"]), 11.0);
+        assert_eq!(said(&s), ("a b c".into(), 2));
+        // One is over: the next in turn comes into the list, and comes in now.
+        s.take(of(&["a", "c", "d", "e"]), 12.0);
+        assert_eq!((said(&s), s.shown[2].1, s.gone.len()), (("a c d".into(), 1), 12.0, 1));
     }
 
     #[test]

@@ -37,11 +37,13 @@ pub struct Bar {
     pub less: bool,
     /// What the whole length stands for.
     pub scale: f64,
+    /// How many times over it holds, which counts for less the further it is past its limit.
+    pub ratio: bool,
 }
 
 impl Bar {
     pub fn against(has: f64, need: f64, less: bool, ratio: bool) -> Bar {
-        Bar { has, need: Some(need), less, scale: if ratio { need * 4. } else { has.max(need) * 1.18 } }
+        Bar { has, need: Some(need), less, scale: if ratio { need * 4. } else { has.max(need) * 1.18 }, ratio }
     }
     /// How many times over it holds.
     fn spare(&self) -> f64 {
@@ -736,7 +738,7 @@ fn row(b: &Build, c: &Check, r: &Read, i: usize) -> Row {
     }
     if name == Some("moves") && !pass && c.detail.contains("comes loose") {
         row.value = LOOSE.into();
-        row.bar = Some(Bar { has: 1., need: None, less: true, scale: 1. });
+        row.bar = Some(Bar { has: 1., need: None, less: true, scale: 1., ratio: false });
     }
     row
 }
@@ -1706,7 +1708,7 @@ fn weights(b: &Build, by: &mut By) {
         if !alone {
             let share = (100. * g / total).round();
             row.says = if share < 1. { "Under 1% of the weight".into() } else { format!("{share}% of the weight") };
-            row.bar = Some(Bar { has: g, need: None, less: true, scale: most });
+            row.bar = Some(Bar { has: g, need: None, less: true, scale: most, ratio: false });
         }
         // (What a check weighs is said by that.)
         if !by.blocks(part).iter().flat_map(|b| &b.rows).any(|r| r.name.starts_with("Weight")) {

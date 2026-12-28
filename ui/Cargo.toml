@@ -52,6 +52,13 @@ gix = { version = "0.91.0", default-features = false, features = ["sha1", "index
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+# The pages of PDFs, which macOS draws itself. (The tests try it there too.)
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+hayro = "0.10"
+
+[dev-dependencies]
+hayro = "0.10"
+
 # The desktop's settings portal, for the System theme (accesskit has it built already).
 [target.'cfg(target_os = "linux")'.dependencies]
 zbus = "5"

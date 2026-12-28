@@ -7,6 +7,7 @@ use std::{
     fs,
     io::{self, BufRead, BufReader, BufWriter, Write},
     path::{Path, PathBuf},
+    sync::Arc,
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -111,7 +112,30 @@ pub struct Snapshot {
     pub warning: Option<String>,
 }
 impl Snapshot {
+    /// Its colours: as they were saved, where they were, else solved. Asked for twice at once (the
+    /// load is left and come back to before it is done), the second waits for the first.
     pub fn solve(model: &ploceus_eval::Model, part: String, case: String, dir: &Path, revision: String) -> Result<Self, String> {
+        type Of = (PathBuf, String, String, String);
+        static UNDER_WAY: std::sync::Mutex<Vec<(Of, Arc<std::sync::Mutex<()>>)>> = std::sync::Mutex::new(Vec::new());
+        let of = (dir.to_owned(), revision.clone(), part.clone(), case.clone());
+        let turn = {
+            let mut all = UNDER_WAY.lock().unwrap_or_else(|e| e.into_inner());
+            all.retain(|x| Arc::strong_count(&x.1) > 1);
+            match all.iter().find(|x| x.0 == of) {
+                Some(x) => x.1.clone(),
+                None => {
+                    let new = Arc::<std::sync::Mutex<()>>::default();
+                    all.push((of, new.clone()));
+                    new
+                }
+            }
+        };
+        let _turn = turn.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(run) = Archive::read(dir.to_owned(), &revision).latest(&part, &case)
+            && let Ok(saved) = Self::restore(run.clone(), dir)
+        {
+            return Ok(saved);
+        }
         let field = Field::solve(model, &part, &case)?;
         let run = Run { id: now(), engine: ENGINE, revision, part, case, peaks: field.range.map(|r| r.1) };
         let warning = run.save(dir, &field).err().map(|e| format!("Run could not be saved · {e}"));
@@ -126,6 +150,21 @@ impl Snapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn what_was_saved_is_not_solved_again() {
+        let dir = std::env::temp_dir().join(format!("ploceus-saved-{}-{}", std::process::id(), now()));
+        let node = |pos| field::Node { pos, displacement: Vec3::ZERO, values: [1., 0.] };
+        let f = Field { nodes: [Vec3::ZERO, Vec3::X, Vec3::Y].map(node).into(), triangles: vec![[0, 1, 2]], range: [(1., 1.), (0., 0.)], ..Default::default() };
+        let run = Run { id: 7, revision: "a".into(), part: "arm".into(), case: "lean".into(), peaks: [1., 0.], engine: ENGINE };
+        run.save(&dir, &f).unwrap();
+        // (A design with no such part: solving it would fail.)
+        let none = ploceus_eval::evaluate("design d \"d\"");
+        let of = |case: &str, revision: &str| Snapshot::solve(&none, "arm".into(), case.into(), &dir, revision.into());
+        assert_eq!(of("lean", "a").map(|s| s.run).unwrap(), run);
+        assert!(of("lean", "b").is_err() && of("knock", "a").is_err());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn saved_surface_reopens_and_different_revisions_stay_separate() {
         let dir =

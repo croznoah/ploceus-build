@@ -911,16 +911,12 @@ impl Doc {
         }
         let (tx, done) = mpsc::channel();
         let (src, path, asked, c) = (self.text.clone(), self.path.clone(), named.clone(), ctx.clone());
-        // (For the chat to show how far it is.)
-        let lot: Vec<String> = self.latest.iter().flat_map(|b| &b.checks).filter(|c| if named.is_empty() { c.waits } else { named.contains(&c.text) }).map(|c| c.text.clone()).collect();
         self.testing = Some(Testing { named, of: src.clone(), done });
         std::thread::Builder::new()
             .name("ploceus-test".into())
             .spawn(move || {
-                let lot = ploceus_eval::running::lot(lot);
                 // (One that stops short leaves the design as it was, its checks not run.)
                 if let Ok(b) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| test(&src, &path, &asked))) {
-                    lot.solved(b.checks.iter().filter(|c| !c.waits).map(|c| (c.text.as_str(), c.pass, c.detail.as_str())));
                     let _ = tx.send(b);
                 }
                 drop(tx);

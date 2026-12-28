@@ -2462,6 +2462,40 @@ impl FeaResult {
         self.mesh.bytes() + 80 * self.stress.len() + 192 * self.elem_stress.len()
     }
 
+    /// Without what only the solve itself needed: what is left is what it is shown with.
+    pub fn lean(mut self) -> FeaResult {
+        self.elem_stress = Vec::new();
+        self
+    }
+
+    /// What the same loads do at `k` times their size.
+    pub fn times(&self, k: f64) -> FeaResult {
+        let p3 = |v: P3| v.map(|x| x * k);
+        let s6 = |s: [f64; 6]| s.map(|x| x * k);
+        let peak = |p: Peak| Peak { value: p.value * k, at: p.at };
+        FeaResult {
+            displacement: self.displacement.iter().map(|d| p3(*d)).collect(),
+            stress: self.stress.iter().map(|s| s6(*s)).collect(),
+            von_mises: self.von_mises.iter().map(|x| x * k).collect(),
+            max_displacement: peak(self.max_displacement),
+            max_von_mises: peak(self.max_von_mises),
+            max_von_mises_away_from_sharp_edges: self.max_von_mises_away_from_sharp_edges.map(peak),
+            max_principal: peak(self.max_principal),
+            min_principal: peak(self.min_principal),
+            max_layer_tension: self.max_layer_tension.map(peak),
+            ways: self.ways.map(|w| w.map(peak)),
+            weakest: self.weakest.map(|(p, s)| (peak(p), s6(s))),
+            lasts: self.lasts.map(peak),
+            of: (s6(self.of.0), s6(self.of.1)),
+            reactions: self.reactions.iter().map(|r| Reaction { support: r.support.clone(), force: p3(r.force) }).collect(),
+            applied_total: p3(self.applied_total),
+            applied_turn: p3(self.applied_turn),
+            applied_size: self.applied_size * k,
+            elem_stress: self.elem_stress.iter().map(|e| e.map(s6)).collect(),
+            ..self.clone()
+        }
+    }
+
     /// By how much the reactions fail to balance the loads, as a share of the loads' sizes (their
     /// sum may be nothing: the two forces of a twist, the pressure in a closed vessel).
     pub fn imbalance(&self) -> f64 {

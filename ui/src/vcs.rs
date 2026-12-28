@@ -474,6 +474,11 @@ pub fn log(folder: &Path, max: usize) -> Result<Vec<Version>> {
     Ok(out)
 }
 
+/// The version the folder is at.
+pub fn head(folder: &Path) -> Option<String> {
+    (status(folder) == Repo::Own).then(|| gix::open(folder).ok()?.head_commit().ok().map(|c| c.id.to_string())).flatten()
+}
+
 // ---------------------------------------------------------------- the origin
 
 /// Where the design is shared: the `origin` remote's URL, if one is set.

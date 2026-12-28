@@ -354,6 +354,7 @@ pub(super) fn unit(ui: &mut Ui, t: &Theme, id: Id, unit: usize, right: f32, cy: 
     ui.painter().rect_filled(r, cr(8.0), alpha(t.accent_bg, hv));
     put(ui.painter(), pos2(r.left() + 8.0, cy), Align2::LEFT_CENTER, g);
     icons::paint(ui.painter(), icons::CHEVRON_DOWN, pos2(r.right() - 13.0, cy), 12.0, t.muted);
+    widgets::ring(ui.painter(), &resp, r, 8.0, t.accent);
     resp.clicked().then(|| pos2(r.left(), r.bottom() + 6.0))
 }
 

@@ -451,6 +451,7 @@ pub(crate) mod motion {
         }
         p.rect_filled(Rect::from_center_size(center, Vec2::splat(34.0 * s)), cr(17.0 * s), bg);
         icons::paint(&p, icon.into(), center, icon_size * s, fg);
+        crate::widgets::ring(&p, &resp, Rect::from_center_size(center, Vec2::splat(34.0 * s)), 17.0 * s, t.accent);
         if enabled { resp.on_hover_cursor(CursorIcon::PointingHand) } else { resp }
     }
 

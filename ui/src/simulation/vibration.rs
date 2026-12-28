@@ -65,6 +65,12 @@ pub(super) struct Shook {
     facts: Vec<(String, String)>,
 }
 
+/// The speeds a check found the part to ring at, slowest first, as it says them.
+fn ways(detail: &str) -> Vec<f64> {
+    let Some((_, all)) = detail.split_once("slowest ways to ring: ") else { return vec![] };
+    all.split(" Hz").next().unwrap_or_default().split(", ").filter_map(|x| x.trim().parse().ok()).filter(|x| *x > 0.).collect()
+}
+
 /// Whether what is given as a speed is in turns a minute.
 fn turns(text: &str) -> bool {
     text.contains("rpm")
@@ -86,8 +92,12 @@ pub(super) fn page(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, p: 
     let b = frame.build;
     let cards: Vec<Row> = p.blocks.iter().filter(|x| x.title == tested::SHAKES).flat_map(|x| x.rows.clone()).map(|r| Row { name: tested::whole_figures(&r.name), ..r }).collect();
     let on = picked(sim, b, &cards);
+    let rings = on.map(|i| parts::Rings {
+        at: ways(&b.checks[i].detail),
+        need: answers::reading(&b.checks[i], &frame.reads[i]).filter(|r| r.name == "natural_frequency" && r.limit.0 > 0.).map(|r| (if r.limit.1 == "rpm" { r.limit.0 / 60. } else { r.limit.0 }, r.less)),
+    });
     if !cards.is_empty()
-        && let Some(i) = parts::load_cards(ui, t, &cards, on.map(Pick::Check)).and_then(|p| if let Pick::Check(i) = p { Some(i) } else { None }).or_else(|| if told.is_some() { sim.wants_card.take() } else { None })
+        && let Some(i) = parts::ring_cards(ui, t, &cards, on.map(Pick::Check), rings.as_ref().filter(|r| r.at.len() > 1)).and_then(|p| if let Pick::Check(i) = p { Some(i) } else { None }).or_else(|| if told.is_some() { sim.wants_card.take() } else { None })
         && on != Some(i)
         && let Some(asks) = study::of_check(b, i)
     {
@@ -238,7 +248,7 @@ fn shaken(sim: &Sim, frame: &Frame<'_>, on: Option<usize>, f: &Told) -> Vec<List
     let found: Vec<f64> = field.places_of(field::Metric::Used).iter().map(|p| p.value as f64).collect();
     let scale = found.iter().copied().fold(limit.unwrap_or(0.), f64::max) * 1.18;
     let row = |(i, (s, &v)): (usize, (&answers::Spot, &f64))| {
-        let bar = limit.map(|l| Bar { has: v, need: Some(l), less: true, scale });
+        let bar = limit.map(|l| Bar { has: v, need: Some(l), less: true, scale, ratio: false });
         Row { bar, pick: Pick::Spot(i), ..Row::plain(&s.name, s.value.clone(), limit.map_or(How::Plain, |l| tested::against(v, l, v <= l))) }
     };
     let rows: Vec<Row> = sim.spots.iter().zip(&found).enumerate().map(row).collect();
@@ -368,6 +378,12 @@ mod tests {
         assert_eq!(thicker("; fix: make it about 1.82× as stiff (it rings as the square root of that: some 1.22× as thick where it bends"), Some("1.22"));
         assert_eq!(thicker("some 1× as thick"), None);
         assert_eq!(thicker("nothing of that"), None);
+    }
+
+    #[test]
+    fn the_speeds_it_rings_at_are_read_off_the_check() {
+        assert_eq!(ways("rings at 69.2 Hz [its slowest ways to ring: 69.2, 161, 2306.5 Hz; 1200 quadratic tets]"), [69.2, 161., 2306.5]);
+        assert_eq!(ways("nothing of that"), [0f64; 0]);
     }
 
     #[test]

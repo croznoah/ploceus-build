@@ -1,7 +1,8 @@
 //! The agent's tools that live in the app: the research browser (`web_search`,
 //! `browser_open`, `browser_read`, `browser_action`, `download`) and
-//! pictures (`view_image`, `compare`, `rectify`, in `agent_tools/images.rs`), and `commit`,
-//! which keeps what the agent changed in the design's history, in its own words.
+//! pictures (`view_image`, `compare`, `rectify`, in `agent_tools/images.rs`), `commit`,
+//! which keeps what the agent changed in the design's history, in its own words, and `plan`, which
+//! the chat shows.
 //!
 //! The agent (Claude Code, run by the sidecar in `ui/agent/`) reaches them as the
 //! MCP server `app` (tools `mcp__app__<name>`) over HTTP on 127.0.0.1, beside its shell. The app starts
@@ -364,6 +365,9 @@ fn call(ctx: &Ctx, name: &str, a: &Value) -> Reply {
         "compare" => images::compare(ctx, a),
         "rectify" => images::rectify(ctx, a),
         "commit" => commit(ctx, &s("message")),
+        // (The chat shows it, from the call itself.)
+        "plan" if a["steps"].is_array() => Reply { text: "ok".into(), ..Default::default() },
+        "plan" => Reply::error("plan needs steps: the whole list, each with its text and state."),
         _ => Reply::error(format!("Unknown tool {name}")),
     }
 }
@@ -543,6 +547,24 @@ fn tools() -> Vec<Value> {
             json!({"message": {"type": "string"}}),
             &["message"],
         ),
+        tool(
+            "plan",
+            "Show the user your plan: the steps of this request, and which are done. Each call replaces the whole list, so send every step each time. Call it before you start, whenever a step begins or is done, and when the plan changes.",
+            json!({
+                "steps": {
+                    "type": "array", "maxItems": 12,
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "text": {"type": "string", "description": "What it does to the design, in two to six words."},
+                            "state": {"type": "string", "enum": ["todo", "doing", "done"], "description": "One step is doing at a time."}
+                        },
+                        "required": ["text", "state"]
+                    }
+                }
+            }),
+            &["steps"],
+        ),
     ]
 }
 
@@ -574,7 +596,9 @@ mod tests {
         assert_eq!(status, 202);
         let (_, r) = post(&s.url, &s.token, &json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}));
         let names: Vec<&str> = r["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-        assert_eq!(names, ["web_search", "browser_open", "browser_read", "browser_action", "download", "view_image", "compare", "rectify", "commit"]);
+        assert_eq!(names, ["web_search", "browser_open", "browser_read", "browser_action", "download", "view_image", "compare", "rectify", "commit", "plan"]);
+        let (_, r) = post(&s.url, &s.token, &json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "plan", "arguments": {"steps": [{"text": "Widen the arm", "state": "doing"}]}}}));
+        assert_eq!((r["result"]["content"][0]["text"].as_str(), r["result"]["isError"].as_bool().unwrap_or(false)), (Some("ok"), false));
     }
 
     #[test]

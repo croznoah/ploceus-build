@@ -724,6 +724,7 @@ pub(super) fn eye(ui: &mut Ui, t: &Theme, line: Rect, shown: bool, what: &str) -
     let ink = lerp_color(t.text2, t.text, lit);
     icons::paint(ui.painter(), icons::EYE, r.center(), 15., alpha(ink, k));
     icons::paint(ui.painter(), icons::EYE_OFF, r.center(), 15., alpha(mix(ink, 0.75, t.muted), 1. - k));
+    widgets::ring(ui.painter(), &resp, r, 8., t.accent);
     resp.on_hover_text(format!("{} {what}", if shown { "Hide" } else { "Show" })).clicked()
 }
 

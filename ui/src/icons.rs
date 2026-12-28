@@ -139,6 +139,11 @@ thread_local! {
 /// Paint a whole SVG document (logo, glyphs) into `rect`, rasterised at device resolution.
 /// `key` must change whenever the document does.
 pub fn paint_svg(painter: &egui::Painter, key: &str, doc: &str, rect: Rect, tint: Color32) {
+    paint_svg_turned(painter, key, doc, rect, tint, 0.0)
+}
+
+/// [`paint_svg`], turned by `angle` (radians) about its middle.
+pub fn paint_svg_turned(painter: &egui::Painter, key: &str, doc: &str, rect: Rect, tint: Color32, angle: f32) {
     let ctx = painter.ctx();
     let ppp = ctx.pixels_per_point();
     let (w, h) = ((rect.width() * ppp).round().max(1.0) as u32, (rect.height() * ppp).round().max(1.0) as u32);
@@ -156,7 +161,12 @@ pub fn paint_svg(painter: &egui::Painter, key: &str, doc: &str, rect: Rect, tint
             })
             .clone()
     });
-    painter.image(tex.id(), rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), tint);
+    let mut mesh = Mesh::with_texture(tex.id());
+    mesh.add_rect_with_uv(rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), tint);
+    if angle != 0.0 {
+        mesh.rotate(egui::emath::Rot2::from_angle(angle), rect.center());
+    }
+    painter.add(mesh);
 }
 
 /// The Ploceus mark in `rect`: `assets/logo.svg`, the full-size drawing (`icon.svg` is the OS

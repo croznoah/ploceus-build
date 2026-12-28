@@ -188,6 +188,8 @@ struct Sim {
     /// Checks this design was solved for already, by their text: one that stays without an answer is
     /// not solved over and over.
     sought: HashSet<String>,
+    /// The text of the design those are of.
+    sought_of: String,
     /// The build shown before, to tell what another one says otherwise.
     last: Option<std::sync::Arc<Build>>,
     /// The text of the last build shown, as its revision.
@@ -269,6 +271,13 @@ impl Source {
 }
 
 impl Sim {
+    /// What was solved for already is of this text of the design: of another, nothing was.
+    fn seek_in(&mut self, revision: &str) {
+        if self.sought_of != revision {
+            self.sought_of = revision.into();
+            self.sought.clear();
+        }
+    }
     /// Whether the view marks a reading's place: not a check's, nor a warning's.
     fn on_spot(&self) -> bool {
         // (Nor one on a part that is partly gone.)
@@ -544,6 +553,8 @@ pub(crate) fn held(kind: crate::data::ModelKind) -> Vec<Held> {
 #[derive(Default)]
 pub struct SimulationState {
     sims: HashMap<u32, Sim>,
+    /// Checks was drawn since [`ahead`] last looked: it solves what its page needs first by itself.
+    live: bool,
 }
 
 impl SimulationState {
@@ -738,6 +749,11 @@ fn read(c: &Check, b: &Build) -> Read {
 
 type Case = ploceus_eval::loads::LoadCase;
 
+/// A speed as its page has it: "440 Hz".
+pub(crate) fn hz(x: f64) -> String {
+    format!("{} Hz", answers::figures(x))
+}
+
 /// Data shared by the viewport and panel during one frame.
 struct Frame<'a> {
     project: &'a crate::data::Project,
@@ -858,7 +874,9 @@ pub(crate) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
     let shown = crate::real::get(project.model);
 
     let mut st = std::mem::take(&mut app.editor.simulation);
+    st.live = stage.live;
     let sim = st.sims.entry(project.id).or_default();
+    sim.seek_in(&b.revision);
     let reads: Vec<_> = b.checks.iter().map(|c| read(c, &b)).collect();
     let valid = b.errors == 0 && shown.as_ref().is_some_and(|model| std::sync::Arc::ptr_eq(model, &b));
     let cases = b.analysis.as_ref().map(|m| m.loads.as_slice()).unwrap_or_default();
@@ -881,7 +899,6 @@ pub(crate) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
         if sim.built_of != b.revision {
             sim.built_of = b.revision.clone();
             sim.subject = None;
-            sim.sought.clear();
         }
         sim.case = sim.case.min(cases.len().saturating_sub(1));
         sim.choice = sim.choice.min(choices.len().saturating_sub(1));
@@ -1093,6 +1110,40 @@ pub(crate) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
         app.notify(format!("Added {} to the design{saved}", if line.contains('\n') { "the load".into() } else { format!("`{line}`") }));
     }
     app.editor.simulation = st;
+}
+
+/// Solve what the open design's checks still wait for, wherever in it the user is: one simulation
+/// after another. Answers kept from before are in its build already, and are not solved again.
+pub(crate) fn ahead(app: &mut App, ctx: &egui::Context) {
+    // (Not in the tour, nor for a screenshot.)
+    if std::mem::take(&mut app.editor.simulation.live) || app.editor.tour || cfg!(test) || std::env::var_os("PLOCEUS_SCENE").is_some() {
+        return;
+    }
+    let Some(project) = app.current().map(|p| p.id) else { return };
+    let ModelKind::File { id, .. } = app.current().map_or(ModelKind::Empty, |p| p.model) else { return };
+    if app.editor.chat.working_on(project) {
+        return;
+    }
+    let Some(doc) = app.docs.get_mut(&id) else { return };
+    let Some(b) = doc.latest.clone().filter(|b| b.errors == 0) else { return };
+    // (Text that is not saved is still being worked on.)
+    if doc.building().is_some() || doc.testing(None) || doc.dirty() {
+        return;
+    }
+    let sim = app.editor.simulation.sims.entry(project).or_default();
+    sim.seek_in(&b.revision);
+    let lot = next_lot(&b.checks, &sim.sought);
+    if !lot.is_empty() {
+        sim.sought.extend(lot.iter().cloned());
+        doc.test(ctx, lot);
+    }
+}
+
+/// Of the checks that wait and were not solved for already, those of the first one's simulation.
+fn next_lot(checks: &[Check], sought: &HashSet<String>) -> Vec<String> {
+    let open = || checks.iter().filter(|c| c.waits && !sought.contains(&c.text));
+    let Some(g) = open().next().map(|c| group_of(&c.text)) else { return vec![] };
+    open().filter(|c| group_of(&c.text) == g).map(|c| c.text.clone()).collect()
 }
 
 /// The checks of a page to solve for it, by their text.
@@ -1558,6 +1609,25 @@ pub(crate) fn view_cube(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_waits_is_solved_one_simulation_at_a_time_and_once() {
+        let check = |text: &str, waits: bool| Check { text: text.into(), pass: (!waits).then_some(true), detail: String::new(), waits, with: Default::default() };
+        let checks = [check("mass(arm) <= 90 g", false), check("safety_factor(arm) >= 2", true), check("temperature(arm) <= 65 degC", true), check("safety_factor(hook) >= 2", true)];
+        let mut sim = Sim::default();
+        let mut lots = vec![];
+        sim.seek_in("a");
+        while let lot = next_lot(&checks, &sim.sought) && !lot.is_empty() {
+            sim.sought.extend(lot.iter().cloned());
+            lots.push(lot.len());
+        }
+        assert_eq!(lots, [2, 1]);
+        // The same text is not gone through again, another is.
+        sim.seek_in("a");
+        assert!(next_lot(&checks, &sim.sought).is_empty());
+        sim.seek_in("b");
+        assert_eq!(next_lot(&checks, &sim.sought).len(), 2);
+    }
 
     #[test]
     fn a_part_with_nothing_to_solve_does_not_wait_for_the_last_ones_result() {
