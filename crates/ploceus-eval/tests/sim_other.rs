@@ -560,3 +560,19 @@ fn a_press_fit_counts_the_layers_and_the_hole_through_the_shaft() {
     let holds = |s: &str| s.split("MPa, holds ").nth(1).and_then(|t| t.split("..").next()).and_then(|t| t.parse::<f64>().ok()).unwrap();
     assert!(holds(&tube) < 0.96 * holds(&up_said), "{tube}\n{up_said}");
 }
+
+/// A bar between two walls is found whichever way it lies, and two parts that only touch are not said to have play.
+#[test]
+fn a_bar_between_walls_is_found_at_any_angle_and_no_play_is_made_up() {
+    // 40 mm of PLA in steel grows 40 * (68 - 11.1)e-6 * 25 = 0.057 mm more than its room by 45 degC.
+    let src = |room: f64, spin: f64| format!("part bar material PLA {{\n  b = box(40, 12, h: 8) at {{x: 0, y: 0, z: 10}} spin {spin}\n}}\npart frame material steel {{\n  b = box(70, 12, h: 30) spin {spin}\n  opening = cut box({}, 14, h: 40) at {{x: 0, y: 0, z: 10}} spin {spin}\n}}\ncheck thermal_fit(bar, frame, 20 degC..45 degC)\n", 40.0 + room);
+    for spin in [0.0, 30.0] {
+        for (room, holds) in [(0.05, false), (0.065, true)] {
+            let c = check(&evaluate(&src(room, spin)), "thermal_fit").clone();
+            assert_eq!(c.pass, Some(holds), "{spin} {room}: {}", c.detail);
+            assert!(c.detail.contains("between the walls"), "{}", c.detail);
+        }
+    }
+    let c = check(&evaluate("part bar material PLA {\n  b = box(40, 12, h: 8) at {x: 0, y: 0, z: 10}\n}\npart plate material steel {\n  b = box(70, 12, h: 10)\n}\ncheck thermal_fit(bar, plate, 20 degC..45 degC)\n"), "thermal_fit").clone();
+    assert!(c.pass.is_none() && c.detail.contains("not known"), "{:?} {}", c.pass, c.detail);
+}

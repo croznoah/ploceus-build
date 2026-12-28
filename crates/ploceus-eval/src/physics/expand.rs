@@ -107,15 +107,45 @@ fn wall_d(cx: &Cx, i: usize, (mid, z, len): (Vec3, Vec3, f64), r: f64, outside: 
     at.is_finite().then_some(2.0 * at)
 }
 
+/// The ways the flat faces of two parts look, each once and along one of either sign, x, y and z
+/// first, with two more across each (along another of them where one lies so).
+fn ways(cx: &Cx, a: usize, b: usize) -> Vec<[Vec3; 3]> {
+    let mut all = vec![Vec3::X, Vec3::Y, Vec3::Z];
+    for i in [a, b] {
+        let Some(b) = cx.ev.parts[i].body.as_ref() else { continue };
+        for fi in 0..b.faces.len() {
+            let Surface::Plane { frame, .. } = b.surface_of(ploceus_kernel::FaceId(fi as u32)) else { continue };
+            let n = frame.z.normalized();
+            if all.len() < 24 && all.iter().all(|o| o.dot(n).abs() < 0.99999) {
+                all.push(n);
+            }
+        }
+    }
+    all.iter().map(|&d| { let p = all.iter().copied().find(|o| o.dot(d).abs() < 1e-6).unwrap_or_else(|| d.any_perpendicular().normalized()); [d, p, d.cross(p)] }).collect()
+}
+
+/// How far a part reaches each of three ways square to each other.
+fn reach(cx: &Cx, i: usize, w: &[Vec3; 3]) -> Option<([f64; 3], [f64; 3])> {
+    let m = cx.mesh(i)?;
+    let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+    for q in &m.positions {
+        for k in 0..3 {
+            let t = q.dot(w[k]);
+            (lo[k], hi[k]) = (lo[k].min(t), hi[k].max(t));
+        }
+    }
+    lo[0].is_finite().then_some((lo, hi))
+}
+
 /// One of the parts between two walls of the other (a bar in its slot): how much further it grows
 /// than the room it has, the way that is tightest. None where neither stands so.
 fn slot(cx: &Cx, a: (usize, &ThermalMaterial), b: (usize, &ThermalMaterial), t_low: f64, t_high: f64) -> Option<(bool, String)> {
     let mut worst: Option<(f64, bool, String)> = None;
     for ((i, mi), (o, mo)) in [(a, b), (b, a)] {
         let (inner, outer) = (cx.ev.parts[i].body.as_ref()?, cx.ev.parts[o].body.as_ref()?);
-        let ((lo, hi), (ol, oh)) = (inner.bounds()?, outer.bounds()?);
-        for (k, dir) in [Vec3::X, Vec3::Y, Vec3::Z].into_iter().enumerate() {
-            let (p, q) = ((k + 1) % 3, (k + 2) % 3);
+        for w in ways(cx, a.0, b.0) {
+            let ((lo, hi), (ol, oh)) = (reach(cx, i, &w)?, reach(cx, o, &w)?);
+            let (k, p, q, dir) = (0, 1, 2, w[0]);
             let least = |n: usize| lo[n].max(ol[n]);
             let most = |n: usize| hi[n].min(oh[n]);
             if most(p) - least(p) < 0.1 || most(q) - least(q) < 0.1 {
@@ -128,7 +158,7 @@ fn slot(cx: &Cx, a: (usize, &ThermalMaterial), b: (usize, &ThermalMaterial), t_l
                 from[k] = lo[k].min(ol[k]) - 1.0;
                 from[p] = least(p) + (most(p) - least(p)) * (0.1 + 0.2 * x);
                 from[q] = least(q) + (most(q) - least(q)) * (0.1 + 0.2 * y);
-                let from = Vec3 { x: from[0], y: from[1], z: from[2] };
+                let from = w[0] * from[0] + w[1] * from[1] + w[2] * from[2];
                 let ends = |b: &ploceus_kernel::Body| { let mut t: Vec<f64> = ploceus_kernel::ray_hits(b, from, dir).into_iter().map(|h| h.0).collect(); t.sort_by(f64::total_cmp); t };
                 let (own, walls) = (ends(inner), ends(outer));
                 let (Some(&s), Some(&e)) = (own.first(), own.last()) else { continue };
@@ -147,7 +177,10 @@ fn slot(cx: &Cx, a: (usize, &ThermalMaterial), b: (usize, &ThermalMaterial), t_l
             let (more, at) = if grows(t_low) > grows(t_high) { (grows(t_low), t_low) } else { (grows(t_high), t_high) };
             let pass = more <= room + 1e-6;
             let (n, w) = (&cx.ev.parts[i].name, &cx.ev.parts[o].name);
-            let way = ["x", "y", "z"][k];
+            let way = match [Vec3::X, Vec3::Y, Vec3::Z].iter().position(|o| o.dot(dir).abs() > 0.99999) {
+                Some(n) => ["x", "y", "z"][n].to_string(),
+                None => format!("({}, {}, {})", trim((dir.x * 100.0).round() / 100.0), trim((dir.y * 100.0).round() / 100.0), trim((dir.z * 100.0).round() / 100.0)),
+            };
             let um = |v: f64| trim((v * 1000.0).round() / 1000.0);
             let line = if more <= 0.0 {
                 format!("`{n}` ({} mm along {way}, {}) between the walls of `{w}` ({}) with {} mm of room: it never grows more than the room does: PASS", um(long), mi.name, mo.name, um(room))
@@ -232,11 +265,17 @@ pub(crate) fn check(cx: &Cx, args: &[ploceus_lang::ast::Arg]) -> Res<Answer> {
                 slack = Some(slack.map_or(d - screw, |s: f64| s.max(d - screw)));
             }
         }
+        // (With no screws and no walls nothing tells how much they can give each other: 0.1 mm is a
+        // guess, too little for what moves further and no proof for what moves less.)
+        let guessed = slack.is_none();
         let (slack, play) = match slack {
             Some(s) => (s.max(0.0), "the screw holes' play"),
             None => (0.1, "0.1 mm of play assumed (no screw holes)"),
         };
         let r = span(&format!("{} on {}", cx.ev.parts[a].name, cx.ev.parts[b].name), length, &ma, &mb, 20.0, t_low, t_high, slack);
+        if guessed && r.ok && soft.is_none() && r.mismatch.abs() > 0.001 {
+            return Err(format!("not proven: `{}` and `{}` touch, and move {} mm against each other over {} mm by {} °C; how much play they have is not known: draw the screws' clearance holes, or the walls it stands between with their room", cx.ev.parts[a].name, cx.ev.parts[b].name, trim((r.mismatch.abs() * 1000.0).round() / 1000.0), trim(length.round()), trim(r.at_c)));
+        }
         let line = match &soft { Some(w) => format!("{}; FAIL: {w}", r.line), None => r.line.clone() };
         return Ok(Answer::Verdict(r.ok && soft.is_none(), format!("no round fit between them; as a span fixed at both ends over {} mm with {play}: {line} [{tier}{assumed}]", trim(length.round()))));
     }

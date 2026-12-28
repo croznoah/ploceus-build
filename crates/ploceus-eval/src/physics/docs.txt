@@ -133,7 +133,8 @@ Expansion:
   check thermal_fit(axle, wheel, -20 degC..60 degC)
       round fits found from the geometry: binds, works loose, a press fit lets go or splits
       its hub; a bar between two walls has the room it is drawn with; parts that only touch
-      are checked as a span fixed at both ends.
+      are checked as a span fixed at both ends, with the play of their screw holes (not
+      proven where nothing tells it).
 
 Standing and falling:
   check stays_upright(lamp, push: 5 N)         `toward: +x`, `at: lamp.shade.top` or `at: 90 mm`, `with: [shade]`,
