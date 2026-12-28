@@ -38,6 +38,10 @@ const BESIDE: [f64; 4] = [-0.12, -0.06, 0.06, 0.12];
 /// is where the nearest stress is taken that a welded joint is judged by (Niemi, Fricke and Maddox 2018;
 /// Hobbacher 2016, the recommendations of the International Institute of Welding).
 const REACH_AT_JOINT: f64 = 0.4;
+/// How many elements the reach of a spike has across it on a face that goes on past a glued joint: what goes through
+/// that wall is read right beside the edge. With three a block under a rod came out 7 to 12% low on two meshes
+/// running; with six it is within 3% of meshes of CalculiX's three times as fine.
+const ACROSS_AT_JOINT: f64 = 6.0;
 /// How far off a joint's edge its wall is still looked through, of the wall, and at how many places from
 /// `REACH_AT_JOINT` to there.
 const SECTIONS_TO: f64 = 2.0;
@@ -113,6 +117,8 @@ struct Line {
     /// Whether what carries on past it is glued on: a wall that ends there, read from further off. (Not where
     /// parts only touch: what they press on each other with is most right beside that edge.)
     glued: bool,
+    /// Whether what ends there only presses on it.
+    presses: bool,
     /// How thick the thinner of them is, once asked.
     wall: OnceLock<f64>,
     /// How far off it the wall is still about as thick, once asked.
@@ -186,7 +192,7 @@ impl<'a> Judge<'a> {
         let mut lines: Vec<Line> = Vec::new();
         for (&(a, b), &(n1, n2)) in sharp.segs.iter().zip(&sharp.normals) {
             // Through the wall under each of the two faces, from beside the edge.
-            lines.push(Line { a, b, kind: Kind::Corner, walls: vec![(along(n2, n1), scale(n1, -1.0)), (along(n1, n2), scale(n2, -1.0))], faces: Some((n1, n2)), over: None, sag: 0.0, past: None, wall: OnceLock::new(), even: OnceLock::new(), even_at_joint: OnceLock::new(), glued: false });
+            lines.push(Line { a, b, kind: Kind::Corner, walls: vec![(along(n2, n1), scale(n1, -1.0)), (along(n1, n2), scale(n2, -1.0))], faces: Some((n1, n2)), over: None, sag: 0.0, past: None, wall: OnceLock::new(), even: OnceLock::new(), even_at_joint: OnceLock::new(), glued: false, presses: false });
         }
         let nrm = |t: &[u32; 3]| {
             let p = t.map(|i| problem.vertices[i as usize]);
@@ -219,7 +225,7 @@ impl<'a> Judge<'a> {
                     if sup.kind != SupportKind::Fixed && dot3(n, free) < 0.5 {
                         continue;
                     }
-                    lines.push(Line { a, b, kind: Kind::Rim(s), walls: vec![if dot3(n, free) > 0.7 { (scale(n, -1.0), scale(free, -1.0)) } else { (along(scale(n, -1.0), free), along(scale(free, -1.0), n)) }], faces: None, over: Some(if dot3(n, free) > 0.7 { unit(cross(sub(b, a), n)) } else { n }), sag: s1.max(s2), past: (dot3(n, free) > 0.7).then(|| unit(cross(sub(b, a), n))), wall: OnceLock::new(), even: OnceLock::new(), even_at_joint: OnceLock::new(), glued: false });
+                    lines.push(Line { a, b, kind: Kind::Rim(s), walls: vec![if dot3(n, free) > 0.7 { (scale(n, -1.0), scale(free, -1.0)) } else { (along(scale(n, -1.0), free), along(scale(free, -1.0), n)) }], faces: None, over: Some(if dot3(n, free) > 0.7 { unit(cross(sub(b, a), n)) } else { n }), sag: s1.max(s2), past: (dot3(n, free) > 0.7).then(|| unit(cross(sub(b, a), n))), wall: OnceLock::new(), even: OnceLock::new(), even_at_joint: OnceLock::new(), glued: false, presses: false });
                 }
             }
         }
@@ -230,7 +236,7 @@ impl<'a> Judge<'a> {
                 let out = unit(cross(sub(j.b, j.a), j.joined));
                 walls = vec![(out, scale(j.free, -1.0))];
             }
-            lines.push(Line { a: j.a, b: j.b, kind: Kind::Joint, walls, faces: None, over: None, sag: j.sag, past: (dot3(j.joined, j.free) > 0.5).then(|| unit(cross(sub(j.b, j.a), j.joined))), wall: OnceLock::new(), even: OnceLock::new(), even_at_joint: OnceLock::new(), glued: j.glued && dot3(j.joined, j.free) <= 0.5 });
+            lines.push(Line { a: j.a, b: j.b, kind: Kind::Joint, walls, faces: None, over: None, sag: j.sag, past: (dot3(j.joined, j.free) > 0.5).then(|| unit(cross(sub(j.b, j.a), j.joined))), wall: OnceLock::new(), even: OnceLock::new(), even_at_joint: OnceLock::new(), glued: j.glued && dot3(j.joined, j.free) <= 0.5, presses: !j.glued });
         }
         let mut judge = Judge { problem, lines, hollow: sharp.hollow, grid: HashMap::default(), rounds: HashMap::default(), cell: 1.0 };
         let reach = crate::pool::runs(judge.lines.len(), 16, |i| judge.stretch(i, REACH));
@@ -348,7 +354,8 @@ impl<'a> Judge<'a> {
         let reach = self.reach(i, self.share(p));
         let o = &self.problem.options;
         let depth = o.carries.map_or(0.0, |d| o.carries_across.into_iter().chain(o.lasts).fold(d, f64::min).min(self.wall(i)));
-        (reach > 0.0 && seg_dist(p, self.lines[i].a, self.lines[i].b) < 1.5 * self.stretch(i, self.share(p))).then_some((reach / 3.0).max(depth / 6.0))
+        let l = &self.lines[i];
+        (reach > 0.0 && seg_dist(p, l.a, l.b) < 1.5 * self.stretch(i, self.share(p))).then_some((reach / if l.kind == Kind::Joint && l.past.is_some() && !l.presses { ACROSS_AT_JOINT } else { 3.0 }).max(depth / 6.0))
     }
 
     /// Whether what goes through the wall at `p` runs along another such line, all of it in that

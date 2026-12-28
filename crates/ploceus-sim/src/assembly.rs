@@ -852,6 +852,10 @@ pub fn solve(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Ass
         }
         if std::env::var_os("PLOCEUS_SIM_DEBUG").is_some() {
             eprintln!("  assembly step {step}: {} tets, judged by {:?}, changed {:?}, {:?}", now.bodies.iter().map(|b| b.stats.tets).sum::<usize>(), reads.iter().map(|r| (r.figures.vm.peak.value, r.figures.vm.peak.at, r.figures.vm.at)).collect::<Vec<_>>(), now.change, start.elapsed());
+            for i in 0..bodies.len() {
+                let p = reads[i].figures.vm.peak.at;
+                eprintln!("    part {i}: {} tets, elements {:.3} there, facets {:?}, moved {:?}", now.bodies[i].stats.tets, used[i].at(p), curved[i].facet_size_near(p, 1.5 * used[i].at(p)), now.moved.get(i));
+            }
         }
         // (What comes off has no stress to settle.)
         now.settled |= !now.loose.is_empty() && step > 0;

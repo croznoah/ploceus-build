@@ -2824,6 +2824,12 @@ impl Figures {
         if let (Some(l), Some(o)) = (self.last, out.last_mut()) {
             *o = near(&von_mises, l.peak.value);
         }
+        // (And where it is what a wall carries, that place itself: beside it the stress of a spot may be far less.)
+        for (o, f) in out.iter_mut().zip(self.judged()) {
+            if f.wall.is_some() && judge.fine_enough(f.peak.at).is_some() {
+                o.push(f.peak.at);
+            }
+        }
         out
     }
 
