@@ -125,6 +125,8 @@ Six known bolted designs are held against CalculiX with solid screws, heads and 
 
 Vibration: six ways of ringing of each of 59 unseen single parts are within 0.6% of CalculiX. Buckling agrees where a part really does buckle. At a sharp corner the stress has no end, so the corner alone wrinkled, sooner on every finer mesh; the stress there is now held to what counts for strength. Where CalculiX's figure is lower, it is that corner: on 12 unseen straps the two agree to a tenth of a percent in 11 of 25 cases, and in the other 14 only 1 to 19 points out of tens of thousands move in CalculiX's answer, all at the corner where the strap is held. Asked for forty ways, the worst of those has none in which the strap itself moves below 12 times its load (CalculiX's lowest is 4.8, ours 15.6).
 
+Stress from heat, 52 unseen single parts held by a face or a bore and warmed from 23 to 60 °C, each on a mesh made elsewhere and solved by CalculiX: how far they move is within 0.2% (straps held over part of a face within 1.2%). Stress was within 4%, but up to 13% low on those straps: two meshes finer all over happened to agree, and it was called certain. It is now refined where it is judged, as strength is: within 3%, those straps up to 7% low (CalculiX's own figure there still falls 1% on a finer mesh).
+
 Printed parts after many loads (fatigue) are still judged at the highest stress. That answer is only an estimate, but it needs the same fix.
 
 **Every type also needs:** a run of new random designs, frozen before we look at the results, with no wrong verdicts and at most 5% "not proven".

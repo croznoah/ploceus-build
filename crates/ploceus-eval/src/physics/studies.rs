@@ -451,6 +451,7 @@ impl Asked<'_, '_> {
             let more = |value, dim, detail| Found { value, dim, detail, case: String::new(), ask: Ask::Hot(by.clone()), off: None };
             self.asks(c, Ask::Hot(by.clone()));
             let r = studies::warm_stress(self.shop, self.part, &c.name, &warm, level)?;
+            let more = |value, dim, detail| Found { off: r.off.map(|o| if dim == Dim::LENGTH { o.1 } else { o.0 }), ..more(value, dim, detail) };
             let peak = r.result.max_von_mises_away_from_sharp_edges.unwrap_or(r.result.max_von_mises);
             let far = r.result.max_displacement;
             let loaded = c.loads.iter().any(|l| l.part == self.part);

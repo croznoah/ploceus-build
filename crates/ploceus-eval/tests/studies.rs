@@ -176,6 +176,27 @@ fn heat_presses_a_held_plate_and_softens_it() {
     assert!(c.pass.is_none() && c.detail.contains("at: 60 degC"), "{}", c.detail);
 }
 
+/// Held by a stretch of a wide face and warmed, a strap is stressed most at the end of that stretch, steeply so.
+/// Two meshes finer all over agreed on 147 MPa there; CalculiX, on a mesh made elsewhere and read by the same rule, has 169.
+#[test]
+fn a_warmed_strap_held_by_a_stretch_of_its_face_is_not_said_to_take_more() {
+    let m = built(
+        "part strap material al6061 {
+  bar = box(149.54373, 36.82101, h: 6.30092) at {x: 74.77186, y: 0, z: 0}
+  rib = add box(52.34031, 9.20525, h: 6.30092) at {x: 107.67149, y: 0, z: -6.30092}
+  hole = cut cylinder(d: 9.64653, h: 25.20367) at {x: 37.77921, y: 0, z: -12.60184} along +z
+}
+fixed strap.bar.bottom within x 0..30.062
+check heat_stress(strap, at: 60 degC) <= 153 MPa
+check heat_stress(strap, at: 60 degC) <= 200 MPa
+",
+    );
+    let (close, clear) = (check(&m, "heat_stress(strap, at: 60 degC) <= 153"), check(&m, "heat_stress(strap, at: 60 degC) <= 200"));
+    assert!(close.pass != Some(true), "{}", close.detail);
+    assert_eq!(clear.pass, Some(true), "{}", clear.detail);
+    near(value(clear), 169.0, 0.08, "its stress");
+}
+
 #[test]
 fn a_strip_bent_far_follows_the_elastica() {
     // 100 x 12 x 1 mm: bent by F L² / EI = 3, its end goes down 0.6033 of its length.

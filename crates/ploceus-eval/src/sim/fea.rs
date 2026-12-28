@@ -852,6 +852,12 @@ pub(crate) fn weakest(mat: &SimMat, r: &ploceus_sim::fea::FeaResult) -> Option<(
     Some((p.value * mat.yield_along(dir) / mat.m.yield_xy, v3(p.at[0], p.at[1], p.at[2]), dir))
 }
 
+/// By how much of themselves its stress and how far it moves may still be off, from what the last finer mesh
+/// changed of them.
+pub(crate) fn may_be_off(converged: bool, changed: (Option<f64>, Option<f64>)) -> (Option<f64>, Option<f64>) {
+    if converged { changed } else { (changed.0.map(unsure), changed.1.map(|c| if c <= 0.03 { 3.0 * c } else { unsure(c) })) }
+}
+
 /// A part under one load case, set up for a study.
 ///
 /// `plain`: small rounds are one flat facet a quarter turn and elements may be twice as wide as a
@@ -1414,7 +1420,7 @@ pub(crate) fn answer(o: &FeaOut, mat: &SimMat) -> Answer {
     }
     // It holds no more than what buckles it.
     // (How far it moves settles long before its stress does.)
-    let mut off = if o.converged { o.changed } else { (o.changed.0.map(unsure), o.changed.1.map(|c| if c <= 0.03 { 3.0 * c } else { unsure(c) })) };
+    let mut off = may_be_off(o.converged, o.changed);
     let leans = o.leans;
     let buckling_off = if o.buckling_least { Some(LEAST_OFF) } else { o.buckling_changed };
     if let Some(b) = o.buckling.filter(|b| b.is_finite()) {

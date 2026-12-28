@@ -856,6 +856,9 @@ pub struct HeatStress {
     pub hottest: f64,
     pub mean: f64,
     pub material: String,
+    /// By how much of themselves its stress and how far it moves may still be off (`None` of either: not
+    /// known). None: where it is weakest is not where the mesh was made finer, and only finer ones tell.
+    pub off: Option<(Option<f64>, Option<f64>)>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -869,6 +872,10 @@ pub struct Weak {
 
 pub fn heat_stress(model: &Model, part: &str, case: &str, warm: &Warm) -> Res<Arc<HeatStress>> {
     let shop = Shop::of(model);
+    let first = warm_stress(&shop, part, case, warm, 0)?;
+    if first.off.is_some() {
+        return Ok(first);
+    }
     settled(|level| warm_stress(&shop, part, case, warm, level), |r| vec![r.weakest.safety]).map(|r| r.0)
 }
 
@@ -877,7 +884,11 @@ pub(crate) fn warm_stress(shop: &Shop, part: &str, case: &str, warm: &Warm, leve
     let case = shop.case(case)?;
     let (mat, mut s) = shop.setting(part, case, finer(14_000, level))?;
     let tm: ThermalMaterial = crate::physics::thermal_of(shop.part(part)?)?.0;
+    // Finer where it is judged until that settles, as for its strength: two meshes alike all over can agree
+    // on a stress that climbs steeply to a clamp's rim, and both be an eighth low.
+    s.problem.options.adaptive = true;
     let mut k = key(22, &s);
+    k.text("finer where judged");
     k.text(tm.name);
     let at: Arc<dyn Fn([f64; 3]) -> f64 + Send + Sync> = match warm {
         Warm::Even(t) => {
@@ -904,6 +915,7 @@ pub(crate) fn warm_stress(shop: &Shop, part: &str, case: &str, warm: &Warm, leve
         let takes: Vec<f64> = each(64, n, |i| mat.takes(&r.stress[i], r.von_mises[i]) * keeps[i]);
         let safety: Vec<f64> = (0..n).map(|i| takes[i] / r.von_mises[i].min(peak).max(1e-9)).collect();
         let i = (0..n).filter(|&i| r.von_mises[i] <= peak * 1.000001).min_by(|&a, &b| safety[a].total_cmp(&safety[b])).unwrap_or(0);
+        let off = (r.von_mises[i] >= 0.9 * peak).then(|| fea::may_be_off(r.converged, (r.peak_change, r.movement_change)));
         let weakest = Weak { safety: safety[i], at: vec(r.mesh.nodes[i]), stress: r.von_mises[i], temp: temps[i], takes: takes[i] };
         Ok(Arc::new(HeatStress {
             hottest: temps.iter().fold(f64::NEG_INFINITY, |a, b| a.max(*b)),
@@ -913,6 +925,7 @@ pub(crate) fn warm_stress(shop: &Shop, part: &str, case: &str, warm: &Warm, leve
             safety: safety.iter().map(|t| t.min(1e6) as f32).collect(),
             weakest,
             material: mat.name.clone(),
+            off,
             result: r,
         }))
     };
