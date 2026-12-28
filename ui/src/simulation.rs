@@ -21,12 +21,17 @@ mod flexing;
 mod spare;
 mod heat;
 mod motion;
+mod moves;
 mod stability;
 mod hot;
 mod vibration;
 mod viewport;
 mod water;
 mod welds;
+
+pub(crate) use answers::{Group, case_name, group_of};
+pub(crate) use parts::working_badge;
+pub(crate) use tested::{How, title as part_title};
 
 pub(crate) use answers::unmade_spot;
 pub(crate) use panel::spoken;
@@ -466,6 +471,65 @@ pub(crate) struct Held {
     pub place: Option<String>,
 }
 
+/// The load cases a part made here is held and loaded in, by their number, with that part.
+fn choices(b: &Build) -> Vec<(usize, &'static str)> {
+    let cases = b.analysis.as_ref().map(|m| m.loads.as_slice()).unwrap_or_default();
+    cases
+        .iter()
+        .enumerate()
+        .flat_map(|(index, c)| {
+            b.parts
+                .iter()
+                .filter(move |p| {
+                    p.made_here()
+                        && c.supports.iter().any(|s| s.part == p.name)
+                        && (c.loads.iter().any(|l| l.part == p.name) || c.gravity.as_ref().is_some_and(|g| g.parts.iter().any(|x| x.0 == p.name)))
+                })
+                .map(move |p| (index, p.name))
+        })
+        .collect()
+}
+
+/// How a simulation came out, for the design's chat: the worst of what it was asked.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Told {
+    pub group: Group,
+    pub how: How,
+}
+
+/// How checks that were just solved came out, by their simulation, judged as Checks does. `asked`:
+/// their text, whether they passed, and what was found.
+pub(crate) fn came_out(b: &Build, asked: &[(String, Option<bool>, String)]) -> Vec<Told> {
+    let mut out: Vec<Told> = Vec::new();
+    for (text, pass, detail) in asked {
+        let c = Check { text: text.clone(), pass: *pass, detail: detail.clone(), waits: false, with: vec![] };
+        let (group, how) = (group_of(text), tested::how(b, &c, &read(&c, b)));
+        match out.iter_mut().find(|t| t.group == group) {
+            Some(t) => t.how = t.how.min(how),
+            None => out.push(Told { group, how }),
+        }
+    }
+    out.retain(|t| tested::SIMULATIONS.contains(&t.group) && !matches!(t.how, How::Untested | How::Plain));
+    out
+}
+
+/// Every simulation of a design that was made, as the last build found it.
+pub(crate) fn told(kind: crate::data::ModelKind) -> Vec<Told> {
+    let Some(b) = crate::real::get(kind) else { return Vec::new() };
+    let reads: Vec<_> = b.checks.iter().map(|c| read(c, &b)).collect();
+    let (summary, choices) = (answers::summary(&b, &reads), choices(&b));
+    let several = choices.iter().any(|c| c.1 != choices[0].1);
+    let cases = b.analysis.as_ref().map(|m| m.loads.as_slice()).unwrap_or_default();
+    let held: Vec<_> = choices.iter().map(|&(i, part)| answers::case(&b, part, &cases[i].name, several)).collect();
+    let found = tested::all(&b, &reads, &summary, &held);
+    // (In the order of the list. What was not solved says nothing yet.)
+    let how = |f: &tested::Found| match f.how() {
+        How::Unsolved | How::Untested | How::Plain => None,
+        how => Some(Told { group: f.group, how }),
+    };
+    tested::SIMULATIONS.iter().filter_map(|g| found.iter().find(|f| f.group == *g && !f.untested)).filter_map(how).collect()
+}
+
 /// Every load case of a design, as the last build found it.
 pub(crate) fn held(kind: crate::data::ModelKind) -> Vec<Held> {
     let Some(b) = crate::real::get(kind) else { return Vec::new() };
@@ -475,11 +539,6 @@ pub(crate) fn held(kind: crate::data::ModelKind) -> Vec<Held> {
         Held { part: c.part, case: c.case, name: c.name, amount: c.amount, safety: c.safety, good: !c.status.trouble(), place }
     };
     answers::cases(&b).into_iter().map(of).collect()
-}
-
-/// A safety factor in few digits: "0.8", "12".
-pub(crate) fn factor(v: f64) -> String {
-    answers::times(v).trim_end_matches('×').to_string()
 }
 
 #[derive(Default)]
@@ -523,6 +582,13 @@ impl SimulationState {
         let sim = self.sims.entry(design).or_default();
         sim.go(Page::Group(answers::Group::Strength), now);
         sim.wanted = case.map(String::from);
+    }
+
+    /// Show what a simulation found (from its chat).
+    pub(crate) fn open_check(&mut self, design: u32, group: Group, now: f64) {
+        let sim = self.sims.entry(design).or_default();
+        let page = sim.found.iter().find(|f| f.group == group).map_or(Page::Group(group), |f| f.page());
+        sim.go(page, now);
     }
 
     /// Show what a part runs into as it moves (from the Motion menu): the card of `other`, as the
@@ -791,20 +857,7 @@ pub(crate) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
     let reads: Vec<_> = b.checks.iter().map(|c| read(c, &b)).collect();
     let valid = b.errors == 0 && shown.as_ref().is_some_and(|model| std::sync::Arc::ptr_eq(model, &b));
     let cases = b.analysis.as_ref().map(|m| m.loads.as_slice()).unwrap_or_default();
-    let choices: Vec<_> = cases
-        .iter()
-        .enumerate()
-        .flat_map(|(index, c)| {
-            b.parts
-                .iter()
-                .filter(move |p| {
-                    p.made_here()
-                        && c.supports.iter().any(|s| s.part == p.name)
-                        && (c.loads.iter().any(|l| l.part == p.name) || c.gravity.as_ref().is_some_and(|g| g.parts.iter().any(|x| x.0 == p.name)))
-                })
-                .map(move |p| (index, p.name))
-        })
-        .collect();
+    let choices = choices(&b);
     let open = sim.wants_open.take();
     let fresh = sim.build != Some(doc.builds_done);
     if fresh {
@@ -1115,7 +1168,7 @@ fn number(v: f32) -> String {
     if v != 0. && v.abs() < 0.001 { format!("{v:.2e}") } else { trim(v as f64) }
 }
 
-fn intersection([a, b, c]: [Vec3; 3], o: Vec3, d: Vec3, clip: Option<(Vec3, f32)>) -> Option<(f32, f32, f32)> {
+pub(crate) fn intersection([a, b, c]: [Vec3; 3], o: Vec3, d: Vec3, clip: Option<(Vec3, f32)>) -> Option<(f32, f32, f32)> {
     let (e1, e2) = (b - a, c - a);
     let h = d.cross(e2);
     let det = e1.dot(h);
@@ -1357,16 +1410,15 @@ pub(crate) const CUBE: f32 = 0.85;
 /// the face clicked (lowercase), which the caller turns to with `viewOrbit`'s tween.
 pub(crate) fn view_cube(
     ui: &mut Ui,
-    cam: &mut Camera,
+    view: &mut crate::viewer::View,
     c: Pos2,
     t: &Theme,
     drag: &mut Option<(Pos2, bool)>,
     tween: &mut Option<(f64, Camera, Camera)>,
 ) -> Option<&'static str> {
+    let cam = view.cam;
     let dir = cam.dir();
-    let fwd = -dir;
-    let right = fwd.cross(Vec3::Z).normalize_or(Vec3::X);
-    let up = right.cross(fwd).normalize_or(Vec3::Z);
+    let (right, up) = (cam.right(), cam.up());
     let proj = |p: Vec3| c + vec2(p.dot(right), -p.dot(up)) * CUBE;
     // label, normal, text right, text up, fill (0 odd, 1 even, 2 plain)
     let faces: [(&str, Vec3, Vec3, Vec3, u8); 6] = [
@@ -1405,6 +1457,7 @@ pub(crate) fn view_cube(
     // Drag orbits (after 4px), click turns to the face.
     if resp.drag_started() {
         *drag = resp.interact_pointer_pos().map(|p| (p, false));
+        view.take_cube();
     }
     if resp.dragged()
         && let (Some((start, moved)), Some(pp)) = (drag.as_mut(), resp.interact_pointer_pos())
@@ -1415,8 +1468,7 @@ pub(crate) fn view_cube(
         if *moved {
             let dd = resp.drag_delta();
             *tween = None;
-            cam.yaw -= dd.x * 0.018;
-            cam.pitch = (cam.pitch + dd.y * 0.018).clamp(-1.55, 1.55);
+            view.turn(dd, 0.018);
         }
     }
     if resp.drag_stopped() {

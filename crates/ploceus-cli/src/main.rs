@@ -11,6 +11,7 @@
 //!                                            build and draw four labelled views (or one)
 //!   ploceus split <design.weave> [--dry-run]   one file per part under parts/, shared definitions in
 //!                                            params.weave, the design the assembly; parts unchanged
+//!   ploceus import <file|folder|design> ... [-o <folder>]    CAD files as a design: what they bring in, what they leave out
 //!   ploceus edit <file.weave> <op> <target> [text] [--then <op> <target> [text]]... [--dry-run]
 //!                                            change lines by name (replace, insert-after, insert-before,
 //!                                            append, delete, rename, set), then build
@@ -29,6 +30,7 @@ mod gate;
 mod hardware;
 mod limit;
 mod history;
+mod import;
 mod mcp;
 mod mcp_edit;
 mod png_fit;
@@ -67,6 +69,9 @@ fn main() -> ExitCode {
     if args.first().is_some_and(|c| c == "mcp") {
         warm::stays();
         return mcp::serve();
+    }
+    if args.first().is_some_and(|c| c == "import") {
+        return import::run(&args[1..]);
     }
     if args.first().is_some_and(|c| c == "hardware") {
         return hardware::run(&args[1..]);
@@ -558,7 +563,9 @@ fn command(mut args: Vec<String>, o: &mut String, ew: &mut String) -> ExitCode {
             let words: Vec<String> = args[2..].iter().filter(|a| !a.starts_with("--")).cloned().collect();
             let mut run = ploceus_eval::asked::Run::named(&words);
             run.kept = !args.iter().any(|a| a == "--again");
+            let lot = ploceus_eval::running::lot(before.checks.iter().filter(|c| c.waits() || !run.kept && c.look.is_none()).map(|c| c.text.clone()).filter(|c| words.is_empty() || words.iter().any(|w| ploceus_eval::asked::names(w, c))));
             let model = ploceus_eval::asked::with(run, || ploceus_eval::evaluate_in(&src, dir));
+            lot.solved(model.checks.iter().filter(|c| !c.waits()).map(|c| (c.text.as_str(), c.pass, c.detail.as_str())));
             let _ = write!(o, "{}", ploceus_eval::digest::tested(&model, &before, &words, &src, &name));
             let named = |c: &&ploceus_eval::CheckReport| words.is_empty() || words.iter().any(|w| ploceus_eval::asked::names(w, &c.text));
             let missed = words.iter().any(|w| !model.checks.iter().any(|c| ploceus_eval::asked::names(w, &c.text)));
@@ -1089,6 +1096,8 @@ CLI COMMANDS
                [--at x,y,z] [--zoom <factor>] [--max-dim WxH] [--then <out2.png> ...]  (reuses the same build for extra renders)
   ploceus drawing <file.weave> <out.svg> [--part name] [--sheet A4|A3] [--png]
   ploceus probe <file.weave> x,y,z [...] [--pose p=val,...]  (each point inside a part, or empty; posed: closed loops solved)
+  ploceus import <file> ... [-o <folder>] [--scale 25.4] [--h 3]   CAD files (STEP, IGES, BREP, FCStd, STL, 3MF, OBJ, DXF …) as
+               a design, a part for each solid (a folder or a design: the files it has); says what they leave out (-o writes it; --scale: a mesh's unit; --h: an outline's depth)
   ploceus split <design.weave> [--dry-run]   one file per part in parts/, shared sizes in params.weave; parts unchanged
   ploceus sweep <file.weave> --param name=start:end:step [--require \"<check>\"] [--time 60s]
   ploceus optimize <file.weave> --vary name,... --minimize volume|mass [--require checks] [--require \"<check>\" ...]

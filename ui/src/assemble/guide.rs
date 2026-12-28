@@ -419,7 +419,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx, st: &mut AssembleState, ws: Rect, edges: b
     let (part, most) = if side.is_some() { (0.18, 72.0) } else { (0.2, 72.0) };
     let mid = mid.shrink2(vec2(0.0, (free_r.height() * part).min(most))).translate(-ws.min.to_vec2());
     let resp = ui.interact(ws, ui.scope_id().with("guide-view"), Sense::click_and_drag());
-    if resp.dragged() || resp.hovered() && ui.input(|i| i.smooth_scroll_delta.y != 0.0) {
+    if resp.dragged() || resp.hovered() && ui.input(crate::viewer::gesturing) {
         g.mine = true;
         g.turn = None;
         g.jump = None;
@@ -485,7 +485,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx, st: &mut AssembleState, ws: Rect, edges: b
     if free_r.height() > 200.0 {
         // (Where it is in the Model tab.)
         let corner = pos2(ws.right() - EDGE - 59.0, ws.top() + EDGE + 54.0);
-        if let Some(face) = crate::simulation::view_cube(ui, &mut g.view.cam, corner, &t, &mut g.cube_drag, &mut g.turn) {
+        if let Some(face) = crate::simulation::view_cube(ui, &mut g.view, corner, &t, &mut g.cube_drag, &mut g.turn) {
             let mut to = g.view.cam;
             to.face(face);
             let pts = if g.done { points(cx, &names, to.dir()) } else { outline(cx, &mut g.outlines, g.step, beat, to.dir()) };

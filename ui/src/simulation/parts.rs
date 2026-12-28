@@ -138,6 +138,22 @@ fn untested(f: &Found) -> &'static str {
     if f.lacks.is_empty() { "Not tested" } else { "Not applicable" }
 }
 
+/// A simulation's icon on its tile.
+fn badge(p: &egui::Painter, t: &Theme, icon: &'static str, center: Pos2, lit: f32, color: Color32) {
+    tile(p, t, center, lit);
+    icons::paint(p, icon, center, 15., lerp_color(color, t.text, 0.6 * lit));
+}
+
+fn tile(p: &egui::Painter, t: &Theme, center: Pos2, lit: f32) {
+    p.rect_filled(Rect::from_center_size(center, vec2(31., 31.)), 9., lerp_color(t.bg2, t.bg3, lit));
+}
+
+/// The same while it is solved: its icon moves.
+pub(crate) fn working_badge(ui: &Ui, p: &egui::Painter, t: &Theme, g: Group, center: Pos2, lit: f32) {
+    tile(p, t, center, lit);
+    icons::paint_moved(p, g.icon(), center, 15., t.text, g.moves(ui.input(|i| i.time)));
+}
+
 /// One check: how many of its parts passed and failed, and the one thing to know. One that was not
 /// tested, or cannot be, is only its name.
 fn entry(ui: &mut Ui, t: &Theme, f: &Found, solving: bool) -> bool {
@@ -159,9 +175,7 @@ fn entry(ui: &mut Ui, t: &Theme, f: &Found, solving: bool) -> bool {
     widgets::scaled(ui, r.center(), 1. - 0.012 * press, |ui| {
         let p = ui.painter();
         let mid = if f.untested { r.center().y } else { r.top() + 9. + 15.5 };
-        let tile = Rect::from_center_size(pos2(r.left() + 15.5, mid), vec2(31., 31.));
-        p.rect_filled(tile, 9., lerp_color(t.bg2, t.bg3, lit));
-        icons::paint(p, f.group.icon(), tile.center(), 15., lerp_color(if f.untested { t.muted } else { t.text2 }, t.text, 0.6 * lit));
+        badge(p, t, f.group.icon(), pos2(r.left() + 15.5, mid), lit, if f.untested { t.muted } else { t.text2 });
         icons::paint(p, icons::CHEVRON_RIGHT, pos2(r.right() - 6. + 2. * lit, mid), 13., lerp_color(t.muted, t.text, lit));
         if f.untested {
             let word = widgets::put(p, pos2(right, mid), Align2::RIGHT_CENTER, widgets::galley(ui, untested(f), sans(12.5, 400), t.muted));
@@ -401,7 +415,8 @@ pub(super) fn part(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, g: 
         return not_tested(ui, t, "Not tested", &why.iter().map(String::as_str).collect::<Vec<_>>());
     }
     match (&told, late(frame, sim.page).filter(|_| on)) {
-        (_, Some(true)) => result(ui, t, "Solving…", How::Unsolved, true),
+        // (The button at the foot says so.)
+        (_, Some(true)) => ui.add_space(2.),
         (_, Some(false)) => result(ui, t, "Not solved yet", How::Unsolved, false),
         // (Its page has all of that under its cards.)
         _ if matches!(g, Group::Vibration | Group::Heat | Group::HeatStress | Group::Fatigue | Group::Together | Group::Welds | Group::Flexing | Group::Spare | Group::Motion | Group::Size) => ui.add_space(2.),
@@ -419,11 +434,6 @@ pub(super) fn part(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, g: 
     }
     if g.studied() && a.checks.is_empty() {
         offered(ui, t, sim, b, g, name);
-    }
-    if p.how == How::Unsolved && frame.solving {
-        ui.add_space(4.);
-        note(ui, t, "This one can take a while. The rest of the results stay up while it runs.");
-        ui.add_space(8.);
     }
     if g == Group::Vibration {
         vibration::page(ui, t, sim, frame, p, a, told.as_deref());

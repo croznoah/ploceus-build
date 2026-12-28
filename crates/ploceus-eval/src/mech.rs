@@ -1885,6 +1885,49 @@ pub(crate) fn sampled_in_both(lo: Vec3, hi: Vec3, n: usize, both: impl Fn(Vec3) 
     (count > 2).then(|| ((count as f64 * step.x * step.y * step.z * 10.0).round() / 10.0, r(blo - step * 0.5), r(bhi + step * 0.5)))
 }
 
+/// What two solids share where the kernel cannot work it out: about how much, and where.
+pub(crate) struct Measured {
+    pub volume: f64,
+    pub lo: Vec3,
+    pub hi: Vec3,
+    /// A ring round nothing shared: a screw drawn at its full width in its tapped hole.
+    pub ring: bool,
+}
+
+/// As [`Measured`], by points of a grid over the box both are in; `None` where they share nothing.
+/// Each solid with its mesh and where it stands. The meshes find the points, the solids have the
+/// say: by its mesh alone a snug pin is a hair into the wall of its hole.
+pub(crate) fn measured((a, ta, pa): (&Body, &crate::checks::Bvh, &Frame), (b, tb, pb): (&Body, &crate::checks::Bvh, &Frame)) -> Option<Measured> {
+    const N: usize = 48;
+    const ASKED: usize = 200;
+    let ((alo, ahi), (blo, bhi)) = (a.placed(pa).bounds()?, b.placed(pb).bounds()?);
+    let (lo, hi) = (alo.max(blo), ahi.min(bhi));
+    if hi.x <= lo.x || hi.y <= lo.y || hi.z <= lo.z {
+        return None;
+    }
+    let step = (hi - lo) / N as f64;
+    let layers: Vec<usize> = (0..N).collect();
+    let points = ploceus_kernel::par::map(&layers, |&i| {
+        let at = |c: usize| lo + v3((i as f64 + 0.5) * step.x, ((c / N) as f64 + 0.5) * step.y, ((c % N) as f64 + 0.5) * step.z);
+        (0..N * N).map(at).filter(|&p| ta.holds(pa.to_local(p)) && tb.holds(pb.to_local(p))).collect::<Vec<Vec3>>()
+    })
+    .concat();
+    let asked: Vec<Vec3> = points.iter().copied().step_by(points.len().div_ceil(ASKED).max(1)).collect();
+    let inside: Vec<Vec3> = ploceus_kernel::par::map(&asked, |&p| (crate::inside_body(a, pa.to_local(p)) && crate::inside_body(b, pb.to_local(p))).then_some(p)).into_iter().flatten().collect();
+    if inside.len() < 3 {
+        return None;
+    }
+    let volume = points.len() as f64 * step.x * step.y * step.z * inside.len() as f64 / asked.len() as f64;
+    let of = if inside.len() == asked.len() { &points } else { &inside };
+    let (lo, hi) = of.iter().fold((of[0], of[0]), |(l, h), p| (l.min(*p), h.max(*p)));
+    let (mid, half) = ((lo + hi) * 0.5, (hi - lo) * 0.5 + step * 0.5);
+    let ring = (0..3).any(|k| {
+        let (u, v) = ((k + 1) % 3, (k + 2) % 3);
+        of.iter().all(|p| ((p[u] - mid[u]) / half[u]).hypot((p[v] - mid[v]) / half[v]) > 0.6)
+    });
+    Some(Measured { volume, lo: lo - step * 0.5, hi: hi + step * 0.5, ring })
+}
+
 /// Features thin by design: living hinge strips and flexure blades.
 pub(crate) fn thin_on_purpose(pm: &PartModel) -> Vec<String> {
     pm.mechs.iter().filter(|r| matches!(r.spec.as_ref(), MechSpec::Hinge(_) | MechSpec::Flexure(_))).map(|r| r.feature.clone()).collect()

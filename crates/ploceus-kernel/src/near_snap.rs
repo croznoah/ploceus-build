@@ -5,7 +5,8 @@
 //! resolves) are seen touching at one place and apart at the next, and the boolean fails or
 //! leaves a contact of zero thickness. What the shapes mean is clear from the geometry:
 //! - faces that lie flat on each other (offset planes) meet: the second shape is moved
-//!   onto the first, exactly (a block standing 1e-6 mm above another joins it);
+//!   onto the first, exactly (a block standing 1e-6 mm above another joins it), and so do
+//!   rounds of one size a hair off one centre (two holes for one pin);
 //! - surfaces that touch along a line or at a point (a cylinder lying on a face, two
 //!   cylinders side by side, a ball on a face, an edge grazing a cylinder) and stand apart
 //!   are apart: the gap is widened to `CLEAR`, which the kernel resolves, by moving the
@@ -78,7 +79,8 @@ fn radius(r: &Round) -> f64 {
 enum Move {
     /// Tangent contact: (direction moving b away, signed gap).
     Tangent(Vec3, f64),
-    /// Flat faces on each other: the move putting b's face on a's.
+    /// Flat faces on each other, or rounds of one size on one centre: the move putting b's face
+    /// on a's.
     Onto(Vec3),
 }
 
@@ -88,6 +90,19 @@ fn pair_move(a: &Body, fa: FaceId, b: &Body, fb: FaceId) -> Option<Move> {
         // Opposite outward normals (faces against each other) or the same (flush faces).
         let off = (q.origin - p.origin).dot(p.z);
         return Some(Move::Onto(p.z * -off));
+    }
+    // Rounds of one size a hair off each other's centre (two holes for one pin, an eye in its
+    // fork), hollow or not: one round.
+    let one_round = match (sa, sb) {
+        (Surface::Cylinder { frame: f, radius: r }, Surface::Cylinder { frame: g, radius: q }) if (r - q).abs() <= LO && f.z.cross(g.z).length() <= 1e-9 => {
+            let d = f.origin - g.origin;
+            Some(d - f.z * d.dot(f.z))
+        }
+        (Surface::Sphere { frame: f, radius: r }, Surface::Sphere { frame: g, radius: q }) if (r - q).abs() <= LO => Some(f.origin - g.origin),
+        _ => None,
+    };
+    if let Some(d) = one_round.filter(|d| d.length() <= HI) {
+        return Some(Move::Onto(d));
     }
     // A plane and a convex round (either way round).
     let plane_round = |pl: &Body, pf: FaceId, rb: &Body, rf: FaceId| -> Option<(Vec3, f64)> {

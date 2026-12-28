@@ -35,6 +35,8 @@ Status: **done** = built, tried and working · **planned** = not written yet
 
 | What a part is made of, and how (materials) | `part arm material al6061 made: machined { … }`, `grain: x` for wood, `include "arm.step" material al6061` | Weight, strength and heat need to know it, and `made:` checks that a shop can make it | done |
 | A material of your own (materials) | `material my_alloy from al6061 { yield: 310 MPa }` | Only the built-in table could be named | done |
+| Files from other CAD programs (import) | `import("arm.igs")`, also BREP, FCStd, STL, OBJ, 3MF, PLY and AMF, `scale: 25.4` where the file does not say its unit, and `import("plate.dxf", h: 3)` for an outline. A solid that cannot be read is left out and said (W0615), not the whole file refused; `ploceus import a.step b.stl -o folder` makes a design of them | People come from other programs with whatever those export | done |
+| A face by its number (import) | `fixed arm.body.face(7)`, `load 20 N on arm.body.face(7) toward -z`: the number that messages and `ploceus import` give | An imported hole has no name and faces no way, so nothing could be held or loaded there | done |
 | Welds (materials) | `weld arm to base fillet 5 mm`, `weld a to b butt checked`, `check weld_safety(arm) >= 1.5` | Welded parts could only be glued together in a check | done |
 | Shaking welded parts (before round 9) | `weld rib to base fillet 5 mm` then `check shake_safety(rib, by: truck) >= 2`, with only `base` held | "Nothing holds `rib`": a weld did not count | done |
 | How exact a part has to be (materials) | `datum A arm.base.bottom`, `tolerance arm.bore H7`, `tolerance arm.holes position 0.2 to A`, `finish arm.base.top Ra 1.6` | A shop could not be told | done |

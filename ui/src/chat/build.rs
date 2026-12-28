@@ -20,8 +20,8 @@ pub(super) enum Built {
 }
 
 /// What a build came to: its mark, and its colour.
-#[derive(Clone, Copy, PartialEq)]
-enum Mark {
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Mark {
     Good,
     Doubt,
     Bad,
@@ -199,18 +199,31 @@ pub(super) fn is_build(item: &Item) -> bool {
     matches!(item, Item::Tool { name: "build" | "render" | "test", args: Some(a), writing: false, .. } if a.starts_with("$ "))
 }
 
-const HEIGHT: f32 = 40.0;
+pub(super) const HEIGHT: f32 = 40.0;
 /// What the bar adds while it runs.
 const BAR: f32 = 12.0;
-const PAD: f32 = 16.0;
+pub(super) const PAD: f32 = 16.0;
 /// The bar keeps clear of the pill's round ends.
 const BAR_PAD: f32 = 22.0;
 /// A build shows for this long, however fast it was: the bar would only flash by.
 const SHOWN: f64 = 0.7;
 
-/// `run`: the first call of its run of tool calls. The next build of the run takes over the card.
+/// While the simulations it runs are on their own card (`sims.rs`), it makes room for that.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, item: &Item, run: u64, pos: Pos2, w: f32) -> f32 {
+    let on = matches!(item, Item::Tool { name: "test", status: Status::Running, .. }) && st.sims.on(ctx.now);
+    let away = tb(ui, gid(("b-away", run)), on, 0.3, EASE).clamp(0.0, 1.0);
+    if away <= 0.0 {
+        return card(st, ui, ctx, item, run, pos, w);
+    }
+    let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(ui.max_rect()).id_salt(("b-away-ui", run)));
+    cui.set_opacity(cui.opacity() * (1.0 - away));
+    card(st, &mut cui, ctx, item, run, pos, w) * (1.0 - away)
+}
+
+/// `run`: the first call of its run of tool calls. The next build of the run takes over the card.
+#[allow(clippy::too_many_arguments)]
+fn card(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, item: &Item, run: u64, pos: Pos2, w: f32) -> f32 {
     let t = &ctx.t;
     let Item::Tool { id, name, status, args, output, built, .. } = item else { return 0.0 };
     let born = appear(&mut st.seen, format!("b-{run}"), true, ctx.now).unwrap_or(ctx.now);
@@ -343,7 +356,7 @@ pub(super) fn row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, item: &Item, run: 
 
 /// A bar with no end in sight: two runners, half a lap apart, that stretch as they set off and
 /// gather as they arrive.
-fn bar(p: &Painter, track: Rect, color: Color32, age: f32) {
+pub(super) fn bar(p: &Painter, track: Rect, color: Color32, age: f32) {
     for lap in [0.0, 0.5] {
         let x = age / 1.7 - lap;
         if x < 0.0 {
@@ -358,7 +371,7 @@ fn bar(p: &Painter, track: Rect, color: Color32, age: f32) {
 }
 
 /// The mark of an ending, drawn as with a pen, `k` of the way: its ring, then what is in it.
-fn sign(p: &Painter, mark: Mark, c: Pos2, color: Color32, k: f32) {
+pub(super) fn sign(p: &Painter, mark: Mark, c: Pos2, color: Color32, k: f32) {
     let u = 16.0 / 24.0;
     let width = 1.7;
     let round = (k / 0.6).min(1.0);

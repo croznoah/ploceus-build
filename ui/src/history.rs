@@ -578,14 +578,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
             fit::keep(&mut st.fits, to, size, room);
             let (t0, from, to) = (*t0, *from, *to);
             let k = ((now - t0) as f32 / 0.48).min(1.0);
-            let e = widgets::smoothstep(k);
-            let pi = std::f32::consts::PI;
-            let turn = (to.yaw - from.yaw + pi).rem_euclid(std::f32::consts::TAU) - pi;
-            let cam = &mut st.view.cam;
-            cam.yaw = from.yaw + turn * e;
-            cam.pitch = from.pitch + (to.pitch - from.pitch) * e;
-            cam.dist = from.dist + (to.dist - from.dist) * e;
-            cam.target = from.target.lerp(to.target, e);
+            st.view.cam = Camera { shift: st.view.cam.shift, ..crate::model_view::glide_at(&from, &to, k) };
             st.view.stop_tween();
             if k >= 1.0 {
                 st.view.cam = to;
@@ -640,7 +633,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         let mut refit = again.then_some(st.view.cam);
         // View cube, top right of the view.
         let c = pos2(free.right() - 16.0 - 59.0, free.top() + 16.0 + 54.0);
-        if let Some(face) = crate::simulation::view_cube(ui, &mut st.view.cam, c, &t, &mut st.cube_drag, &mut st.tween) {
+        if let Some(face) = crate::simulation::view_cube(ui, &mut st.view, c, &t, &mut st.cube_drag, &mut st.tween) {
             let mut to = st.view.cam;
             to.face(face);
             refit = Some(to);

@@ -38,6 +38,7 @@ mod files;
 mod hardware;
 mod history;
 mod icons;
+mod import;
 mod lucide;
 mod mark;
 mod model_view;

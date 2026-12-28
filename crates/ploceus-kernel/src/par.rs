@@ -394,6 +394,31 @@ struct Slot {
     mark: usize,
 }
 
+static WAITS: std::sync::OnceLock<fn(bool)> = std::sync::OnceLock::new();
+
+/// Tells `f`, on the thread it is about, that it begins to wait for what another is at (`true`),
+/// and that it has it (the first call counts).
+pub fn on_wait(f: fn(bool)) {
+    let _ = WAITS.set(f);
+}
+
+struct Waits;
+impl Waits {
+    fn begin() -> Waits {
+        if let Some(f) = WAITS.get() {
+            f(true);
+        }
+        Waits
+    }
+}
+impl Drop for Waits {
+    fn drop(&mut self) {
+        if let Some(f) = WAITS.get() {
+            f(false);
+        }
+    }
+}
+
 impl Default for Doing {
     fn default() -> Doing {
         Doing::new()
@@ -441,6 +466,7 @@ impl Doing {
             let Some(other) = other else { break };
             let out_of_time = std::cell::Cell::new(false);
             if other.by != me {
+                let _waits = Waits::begin();
                 POOL.wait(other.mark as *const Job, || {
                     out_of_time.set(crate::budget::over("waiting for a result"));
                     other.done.load(Ordering::Acquire) || out_of_time.get()

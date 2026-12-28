@@ -123,9 +123,12 @@ and have no colours.
 
 Keep the pages short: cards (`panel::cards`), tags and rows, not paragraphs. The agent explains.
 
-A turn of the agent that built the design ends with a card of its load cases in the
-chat (`chat/strength.rs`); each opens here. **Ask agent**, and what the chat offers
-when a case fails, fill the composer.
+While something is simulated, by the app or by the agent's commands, a card over the chat's
+composer says what (`chat/sims.rs`): only what is worked on now, not what waits its turn. The
+commands note it in a folder the app names in `PLOCEUS_RUNNING` (`ploceus_eval::running`). As a
+simulation is over, the chat says whether it passed, came close or failed (`chat/strength.rs`),
+and a click opens it here. **Ask agent**, and what the chat offers when a load case fails, fill
+the composer.
 
 How the parts print (the printer's build volume, infill, walls, and each part's material and side
 on the bed) is in the `.weave` source: the agent writes it, or the Code tab. What Checks changes is

@@ -374,7 +374,7 @@ pub fn act(app: &mut App, ctx: &egui::Context, name: &str, arg: &str) {
             if let Some(id) = app.active {
                 let kind = app.current().map_or(crate::data::ModelKind::Empty, |p| p.model);
                 let now = ctx.input(|i| i.time);
-                app.editor.chat.strength_scene(id, arg, crate::simulation::held(kind), now);
+                app.editor.chat.strength_scene(id, arg, (crate::simulation::held(kind), crate::simulation::told(kind)), now);
             }
         }
         "list" => e.chat.list = !e.chat.list,
@@ -603,8 +603,7 @@ fn menu_picks(app: &mut App, ctx: &egui::Context) {
     match app.take_pick(ADD) {
         Some(0) => crate::home::new_design(app),
         Some(1) => crate::home::open_design(app),
-        // TODO: it does nothing yet.
-        Some(2) => {}
+        Some(2) => crate::import::open(app, ctx, vec![]),
         Some(i) => open_recent(app, ctx, i.saturating_sub(4)),
         None => {}
     }

@@ -605,6 +605,40 @@ fn own(printer: &ploceus_eval::printer::Printer, name: &str) -> Option<&'static 
 }
 
 fn part(pm: &ploceus_eval::PartModel, body: &ploceus_kernel::Body, scene_mm: f64) -> Part {
+    let features = pm
+        .features
+        .iter()
+        .enumerate()
+        .map(|(i, f)| (f, f.volume.map(|v| v - pm.features[..i].iter().rev().find_map(|f| f.volume).unwrap_or(0.0))))
+        .map(|(f, more)| Feature {
+            name: f.name.clone(),
+            volume: more.map(f64::abs),
+            cuts: more.is_some_and(|v| v < 0.0),
+            status: match &f.status {
+                ploceus_eval::Status::Ok => String::new(),
+                ploceus_eval::Status::Failed => "failed".into(),
+                ploceus_eval::Status::Skipped(why) => format!("skipped: {why}"),
+                ploceus_eval::Status::Unsupported => "not built yet".into(),
+            },
+        })
+        .collect();
+    Part {
+        reference: pm.outside(),
+        bought: pm.bought,
+        ours: !pm.given && !pm.fixed,
+        said: pm.weighs.filter(|_| pm.bought),
+        of: pm.of,
+        material: pm.material.clone(),
+        made: pm.made,
+        volume: ploceus_kernel::mass_props(body).volume,
+        weighs: ploceus_eval::material::weight_of(pm).map(|w| (w.grams, v(w.at))),
+        features,
+        ..shape(&pm.name, pm.color.as_deref(), body, scene_mm)
+    }
+}
+
+/// What a body looks like, in a design `scene_mm` across, and nothing else known of it.
+pub fn shape(name: &str, color: Option<&str>, body: &ploceus_kernel::Body, scene_mm: f64) -> Part {
     use ploceus_kernel::{EdgeId, FaceId};
     // Display quality follows how big the design is on screen (half a pixel of chord error
     // with the whole design filling a 2400 px view), never coarser than 0.05 mm so zooming
@@ -684,33 +718,16 @@ fn part(pm: &ploceus_eval::PartModel, body: &ploceus_kernel::Body, scene_mm: f64
         }
     }
     let (lo, hi) = body.bounds().map(|(a, b)| (v(a), v(b))).unwrap_or((Vec3::ZERO, Vec3::ZERO));
-    let features = pm
-        .features
-        .iter()
-        .enumerate()
-        .map(|(i, f)| (f, f.volume.map(|v| v - pm.features[..i].iter().rev().find_map(|f| f.volume).unwrap_or(0.0))))
-        .map(|(f, more)| Feature {
-            name: f.name.clone(),
-            volume: more.map(f64::abs),
-            cuts: more.is_some_and(|v| v < 0.0),
-            status: match &f.status {
-                ploceus_eval::Status::Ok => String::new(),
-                ploceus_eval::Status::Failed => "failed".into(),
-                ploceus_eval::Status::Skipped(why) => format!("skipped: {why}"),
-                ploceus_eval::Status::Unsupported => "not built yet".into(),
-            },
-        })
-        .collect();
     Part {
-        name: intern(&pm.name),
-        reference: pm.outside(),
-        bought: pm.bought,
-        ours: !pm.given && !pm.fixed,
-        said: pm.weighs.filter(|_| pm.bought),
-        of: pm.of,
-        material: pm.material.clone(),
-        made: pm.made,
-        color: pm.color.as_deref().and_then(|c| u32::from_str_radix(c.trim_start_matches('#'), 16).ok()).map(crate::theme::hex),
+        name: intern(name),
+        reference: false,
+        bought: false,
+        ours: true,
+        said: None,
+        of: None,
+        material: None,
+        made: None,
+        color: color.and_then(|c| u32::from_str_radix(c.trim_start_matches('#'), 16).ok()).map(crate::theme::hex),
         look: vec![],
         tris,
         normals,
@@ -721,9 +738,9 @@ fn part(pm: &ploceus_eval::PartModel, body: &ploceus_kernel::Body, scene_mm: f64
         edge_faces,
         lo,
         hi,
-        volume: ploceus_kernel::mass_props(body).volume,
-        weighs: ploceus_eval::material::weight_of(pm).map(|w| (w.grams, v(w.at))),
-        features,
+        volume: 0.0,
+        weighs: None,
+        features: vec![],
     }
 }
 
@@ -894,12 +911,16 @@ impl Doc {
         }
         let (tx, done) = mpsc::channel();
         let (src, path, asked, c) = (self.text.clone(), self.path.clone(), named.clone(), ctx.clone());
+        // (For the chat to show how far it is.)
+        let lot: Vec<String> = self.latest.iter().flat_map(|b| &b.checks).filter(|c| if named.is_empty() { c.waits } else { named.contains(&c.text) }).map(|c| c.text.clone()).collect();
         self.testing = Some(Testing { named, of: src.clone(), done });
         std::thread::Builder::new()
             .name("ploceus-test".into())
             .spawn(move || {
+                let lot = ploceus_eval::running::lot(lot);
                 // (One that stops short leaves the design as it was, its checks not run.)
                 if let Ok(b) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| test(&src, &path, &asked))) {
+                    lot.solved(b.checks.iter().filter(|c| !c.waits).map(|c| (c.text.as_str(), c.pass, c.detail.as_str())));
                     let _ = tx.send(b);
                 }
                 drop(tx);

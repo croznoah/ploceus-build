@@ -1,11 +1,12 @@
-//! `import("pi4.step")`: solids from a STEP file (AP203, AP214, AP242), mostly as reference
-//! parts (a board, a phone, a motor) to fit around and check clearances against. The file's
+//! `import("pi4.step")`: solids from a CAD file (every kind of [`ploceus_kernel::read`]: STEP,
+//! IGES, BREP, FreeCAD's own, meshes, and with a thickness a DXF outline). The file's
 //! coordinates are kept: as a part's first feature it sits where the file puts it; `at`,
 //! `spin` and `on` move it like any other shape.
 //!
 //! A file of several solids (an assembly) is one shape that way. `include "robot.step"` brings
 //! it in as parts instead, one named part for each solid: the file stands for the Ploceus
-//! design [`as_design`] writes, a `part` with an `import("robot.step", solid: 3)` for each.
+//! design [`as_design`] writes, a `part` with an `import("robot.step", solid: 3)` for each,
+//! made or bought and of its material as far as the file tells ([`crate::incoming`]).
 
 use crate::Fail;
 use crate::expr::{Args, R};
@@ -13,6 +14,7 @@ use crate::freeform::Spec;
 use crate::value::{Shape, ShapeKind, Value};
 use ploceus_geom::Frame;
 use ploceus_kernel::Body;
+use ploceus_kernel::read::{Asked, Format};
 use ploceus_kernel::step_read::Imported;
 use ploceus_lang::Diag;
 use ploceus_lang::ast::{Arg, ExprKind, FeatureOp, Part};
@@ -32,13 +34,38 @@ pub struct ImportSpec {
     pub healed: Vec<String>,
 }
 
-/// Is this a STEP file's name?
-pub fn is_step(file: &str) -> bool {
-    let lower = file.to_ascii_lowercase();
-    lower.ends_with(".step") || lower.ends_with(".stp")
+/// Is this the name of a CAD file Ploceus reads?
+pub fn is_cad(file: &str) -> bool {
+    Format::of(file).is_some()
 }
 
-/// Why a STEP file was not read: an error's code, words and fix.
+/// The files only the program they are from reads: their ending, the program, and how it gives
+/// out one that Ploceus reads.
+const CLOSED: &[(&[&str], &str, &str)] = &[
+    (&["sldprt", "sldasm", "slddrw"], "SolidWorks", "File > Save As, type STEP AP214"),
+    (&["ipt", "iam"], "Inventor", "File > Export > CAD Format, type STEP"),
+    (&["f3d", "f3z"], "Fusion", "File > Export, type STEP"),
+    (&["catpart", "catproduct"], "CATIA", "File > Save As, type stp"),
+    (&["prt", "asm"], "Creo or NX", "File > Save a Copy (Creo) or File > Export > STEP (NX)"),
+    (&["par", "psm"], "Solid Edge", "File > Save As, type STEP"),
+    (&["3dm"], "Rhino", "File > Export Selected, type STEP"),
+    (&["skp"], "SketchUp", "File > Export > 3D Model, type STL"),
+    (&["x_t", "x_b", "xmt_txt"], "Parasolid", "open it in the program it is from and export it as STEP"),
+    (&["sat", "sab"], "ACIS", "open it in the program it is from and export it as STEP"),
+    (&["jt"], "JT", "open it in the program it is from and export it as STEP"),
+    (&["dwg"], "AutoCAD", "File > Save As, type DXF for an outline, or File > Export for a solid"),
+    (&["blend"], "Blender", "File > Export > STL"),
+    (&["scad"], "OpenSCAD", "File > Export > Export as STL"),
+    (&["glb", "gltf", "fbx", "dae", "vrml", "wrl"], "a drawing program", "export it as STL or 3MF"),
+];
+
+/// How to get a file Ploceus reads out of the program that made this one.
+pub fn closed(file: &str) -> Option<(&'static str, &'static str)> {
+    let end = file.rsplit_once('.')?.1.to_ascii_lowercase();
+    CLOSED.iter().find(|c| c.0.contains(&end.as_str())).map(|c| (c.1, c.2))
+}
+
+/// Why a CAD file was not read: an error's code, words and fix.
 #[derive(Clone, Debug)]
 pub struct Unread {
     pub code: &'static str,
@@ -62,12 +89,18 @@ impl Unread {
 }
 
 type Read = Result<Arc<Imported>, Unread>;
-/// A file read before: where it is, its size and time.
-type Stamp = (PathBuf, u64, Option<std::time::SystemTime>);
+/// A file read before: where it is, its size and time, and what it was asked as.
+type Stamp = (PathBuf, u64, Option<std::time::SystemTime>, Asked);
 
-/// Read a STEP file. The last few are kept: every part of an assembly reads the same file.
+/// Read a CAD file. The last few are kept: every part of an assembly reads the same file.
 pub fn read(path: &Path) -> Read {
-    const KEPT: usize = 4;
+    read_as(path, Asked::default())
+}
+
+/// [`read`], with what the file itself does not say: a mesh's unit, an outline's thickness.
+pub fn read_as(path: &Path, asked: Asked) -> Read {
+    // (A design may be put together from a dozen of them.)
+    const KEPT: usize = 16;
     static FILES: Mutex<Vec<(Stamp, Arc<OnceLock<Read>>)>> = Mutex::new(Vec::new());
     let unread = |e: std::io::Error| Unread {
         code: "E0610",
@@ -76,7 +109,7 @@ pub fn read(path: &Path) -> Read {
         fault: None,
     };
     let m = std::fs::metadata(path).map_err(unread)?;
-    let stamp: Stamp = (std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf()), m.len(), m.modified().ok());
+    let stamp: Stamp = (std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf()), m.len(), m.modified().ok(), asked);
     // Read once, however many parts ask at the same time.
     let slot = {
         let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
@@ -92,7 +125,8 @@ pub fn read(path: &Path) -> Read {
     };
     let got = slot.get_or_init(|| {
         let bytes = std::fs::read(path).map_err(unread)?;
-        ploceus_kernel::step_read::read_step(&String::from_utf8_lossy(&bytes)).map(Arc::new).map_err(|e| {
+        let kind = Format::of(&path.to_string_lossy()).unwrap_or(Format::Step);
+        ploceus_kernel::read::read(kind, &bytes, &asked).map(Arc::new).map_err(|e| {
             use ploceus_kernel::FaultKind as K;
             Unread {
                 code: match e.fault.kind {
@@ -115,13 +149,13 @@ pub fn read(path: &Path) -> Read {
     got.clone()
 }
 
-fn hex(c: [f64; 3]) -> String {
+pub(crate) fn hex(c: [f64; 3]) -> String {
     let h = |x: f64| (x.clamp(0.0, 1.0) * 255.0).round() as u8;
     format!("#{:02x}{:02x}{:02x}", h(c[0]), h(c[1]), h(c[2]))
 }
 
 /// A name exporters fill in by themselves, which says nothing about the part.
-fn filler(name: &str) -> bool {
+pub(crate) fn filler(name: &str) -> bool {
     let n = name.trim().to_ascii_lowercase();
     n.is_empty() || n == "none" || n == "unknown" || n.contains("translator")
 }
@@ -129,7 +163,7 @@ fn filler(name: &str) -> bool {
 /// A name from the file as a part's name: `M4 x 12 Bolt` is `m4_x_12_bolt`.
 fn identifier(name: &str) -> String {
     let mut out = String::new();
-    for c in name.chars() {
+    for c in crate::incoming::plain(name).chars() {
         if c.is_ascii_alphanumeric() {
             out.push(c.to_ascii_lowercase());
         } else if !out.is_empty() && !out.ends_with('_') {
@@ -184,25 +218,39 @@ pub fn part_names(imp: &Imported, stem: &str) -> Vec<String> {
         .collect()
 }
 
-/// The design a STEP file stands for: one part for each of its solids, where the file puts
+/// The design a CAD file stands for: one part for each of its solids, where the file puts
 /// it, named and coloured as the file has it. `file` is how the parts name the file (next to
 /// them); `stem` names solids the file does not.
-pub fn as_design(imp: &Imported, file: &str, stem: &str) -> String {
-    let mut out = String::new();
-    let names = part_names(imp, stem);
-    for (k, (p, name)) in imp.parts.iter().zip(&names).enumerate() {
-        let colour = p.colour.map(|c| format!(" color \"{}\"", hex(c))).unwrap_or_default();
-        let which = if imp.parts.len() > 1 { format!(", solid: {}", k + 1) } else { String::new() };
-        // The file's own words for it, when the part's name does not say them already.
-        let said: String = p.name.split_whitespace().collect::<Vec<_>>().join(" ").chars().filter(|c| !c.is_control()).take(80).collect();
-        let note = if filler(&said) || name == &said || name.strip_prefix(said.as_str()).is_some_and(|r| r.starts_with('_')) { String::new() } else { format!("  // {said}") };
-        out += &format!("part {name}{colour} {{{note}\n  body = import(\"{file}\"{which})\n}}\n");
-    }
-    out
+pub fn as_design(imp: &Arc<Imported>, file: &str, stem: &str) -> String {
+    let mut all = crate::incoming::Incoming::default();
+    all.take(imp.clone(), file, stem, Asked::default());
+    all.text()
+}
+
+/// E0613, for a file taken whole of which a solid could not be read: never the rest of it as if
+/// it were all.
+fn missing(file: &str, imp: &Imported, span: Span) -> Option<Diag> {
+    let s = imp.skipped.first()?;
+    let more = if imp.skipped.len() > 1 { format!(" (and {} more)", imp.skipped.len() - 1) } else { String::new() };
+    let d = Diag::error("E0613", format!("\"{file}\": {} could not be read{more}: {}", called(s), s.why.message), span);
+    Some(crate::part::with_fault(d, &s.why).fix(format!("`include \"{file}\"` brings in the solids that could be, or export that one again")))
+}
+
+fn called(s: &ploceus_kernel::step_read::Skipped) -> String {
+    if filler(&s.name) { format!("solid {}", s.number) } else { format!("solid {} (\"{}\")", s.number, s.name.trim()) }
+}
+
+/// W0615, for an included file: each solid that is not among its parts, and why.
+pub(crate) fn left_out(file: &str, path: &Path, span: Span) -> Vec<Diag> {
+    let Ok(imp) = read(path) else { return vec![] };
+    imp.skipped.iter().map(|s| {
+        Diag::warning("W0615", format!("\"{file}\": {} is left out: {}", called(s), s.why.message), span)
+            .fix(s.why.hint.clone().map_or("export it again from its CAD program, or model it here".to_string(), Into::into))
+    }).collect()
 }
 
 /// `import("file.step")`, the path relative to the design's folder; with `solid: 3`, one of
-/// its solids.
+/// its solids; `scale: 25.4` for a mesh drawn in inches, `h: 3` for a flat outline.
 pub(crate) fn call(base_dir: Option<&Path>, a: &mut Args, s: Span) -> R<Value> {
     let (file, fs) = match a.take(Some("file"), Some(0)) {
         Some((Value::Str(f), fs)) => (f, fs),
@@ -210,28 +258,50 @@ pub(crate) fn call(base_dir: Option<&Path>, a: &mut Args, s: Span) -> R<Value> {
         None => return Err(Fail::D(Diag::error("E0610", "`import` needs a file", s).fix("e.g. import(\"pi4.step\"), next to the design"))),
     };
     let solid = a.take(Some("solid"), None);
-    a.finish(&["file", "solid"])?;
-    if !is_step(&file) {
-        return Err(Fail::D(Diag::error("E0610", format!("Ploceus imports STEP files (.step, .stp), not \"{file}\""), fs).fix("export the part from its CAD program as STEP (AP214 or AP242)")));
-    }
-    let path = base_dir.map_or_else(|| PathBuf::from(&file), |d| d.join(&file));
-    let imp = read(&path).map_err(|e| Fail::D(e.diag(&file, fs)))?;
-    if let Some((v, vs)) = solid {
-        let n = imp.parts.len();
-        let asked = if let Value::Num(x, None) = &v { x.to_string() } else { v.describe() };
-        let k = match v {
-            Value::Num(x, None) if x.fract() == 0.0 && x >= 1.0 && x <= n as f64 => x as usize - 1,
-            _ => {
-                let which = if n == 1 { "it has one, `solid: 1`".to_string() } else { format!("they are numbered 1 to {n}") };
-                return Err(Fail::D(Diag::error("E0614", format!("\"{file}\" has no solid {asked}: {which}"), vs).fix(format!("`include \"{file}\"` brings in every solid as a part of its own"))));
-            }
+    let mut above = |name: &str| match a.take(Some(name), None) {
+        None => Ok(None),
+        Some((Value::Num(x, _), vs)) if x > 0.0 && x.is_finite() => Ok(Some((x, vs))),
+        Some((v, vs)) => Err(Fail::D(Diag::error("E0610", format!("`{name}:` is a number above 0, got {}", v.describe()), vs))),
+    };
+    let (scale, h) = (above("scale")?, above("h")?);
+    a.finish(&["file", "solid", "scale", "h"])?;
+    let Some(kind) = Format::of(&file) else {
+        let d = match closed(&file) {
+            Some((program, how)) => Diag::error("E0610", format!("\"{file}\" is {program}'s own kind of file, which only it reads"), fs).fix(format!("export it as STEP there ({how})")),
+            None => Diag::error("E0610", format!("\"{file}\" is not a kind of file Ploceus imports"), fs).fix("STEP is best (.step, .stp); also .igs, .brep, .FCStd, .stl, .3mf, .obj, .ply, .amf, and .dxf with a thickness"),
         };
-        let p = &imp.parts[k];
+        return Err(Fail::D(d));
+    };
+    if let Some((_, vs)) = scale.filter(|_| !kind.unitless()) {
+        return Err(Fail::D(Diag::error("E0610", format!("a {} file says its own unit: `scale:` is for meshes that do not (.stl, .obj, .ply)", kind.name()), vs).fix("leave `scale:` out")));
+    }
+    if let Some((_, vs)) = h.filter(|_| !kind.is_flat()) {
+        return Err(Fail::D(Diag::error("E0610", format!("a {} file has its own depth: `h:` is for a flat outline (.dxf)", kind.name()), vs).fix("leave `h:` out")));
+    }
+    let asked = Asked { unit: scale.map(|x| x.0), thick: h.map(|x| x.0) };
+    let path = base_dir.map_or_else(|| PathBuf::from(&file), |d| d.join(&file));
+    let imp = read_as(&path, asked).map_err(|e| Fail::D(e.diag(&file, fs)))?;
+    if let Some((v, vs)) = solid {
+        let n = imp.parts.len() + imp.skipped.len();
+        let asked = if let Value::Num(x, None) = &v { x.to_string() } else { v.describe() };
+        let number = if let Value::Num(x, None) = v && x.fract() == 0.0 && x >= 1.0 { x as usize } else { 0 };
+        if let Some(s) = imp.skipped.iter().find(|s| s.number == number) {
+            let d = Diag::error("E0613", format!("\"{file}\": {} could not be read: {}", called(s), s.why.message), vs);
+            let d = crate::part::with_fault(d, &s.why);
+            return Err(Fail::D(match &s.why.hint { Some(h) => d.fix(h.clone()), None => d }));
+        }
+        let Some(p) = imp.parts.iter().enumerate().find(|(i, p)| if p.number > 0 { p.number == number } else { i + 1 == number }).map(|x| x.1) else {
+            let which = if n == 1 { "it has one, `solid: 1`".to_string() } else { format!("they are numbered 1 to {n}") };
+            return Err(Fail::D(Diag::error("E0614", format!("\"{file}\" has no solid {asked}: {which}"), vs).fix(format!("`include \"{file}\"` brings in every solid as a part of its own"))));
+        };
         let name = if filler(&p.name) { String::new() } else { format!(": {}", p.name.trim()) };
         let colour = p.colour.map(|c| format!(", colour {}", hex(c))).unwrap_or_default();
-        let desc = format!("import \"{file}\" (solid {} of {n}, {} faces{name}{colour})", k + 1, p.body.faces.len());
+        let desc = format!("import \"{file}\" (solid {number} of {n}, {} faces{name}{colour})", p.body.faces.len());
         let spec = ImportSpec { file, body: Arc::new(p.body.clone()), healed: p.healed.clone() };
         return Ok(Value::Shape(Box::new(Shape { kind: ShapeKind::Freeform(Arc::new(Spec::Import(Arc::new(spec)))), h: None, desc })));
+    }
+    if let Some(d) = missing(&file, &imp, fs) {
+        return Err(Fail::D(d));
     }
     // The products' names, leaving out the ones exporters fill in by themselves.
     let mut names: Vec<&str> = imp.names.iter().map(|n| n.trim()).filter(|n| !filler(n)).collect();
@@ -254,14 +324,19 @@ pub(crate) fn call(base_dir: Option<&Path>, a: &mut Args, s: Span) -> R<Value> {
     Ok(Value::Shape(Box::new(Shape { kind: ShapeKind::Freeform(Arc::new(Spec::Import(Arc::new(spec)))), h: None, desc })))
 }
 
-/// The STEP file a part is all of (`body = import("robot.step", solid: 3)`), as written: none
+/// The CAD file a part is all of (`body = import("robot.step", solid: 3)`), as written: none
 /// when the design puts it elsewhere, or cuts it or adds to it.
 pub(crate) fn file_of(p: &Part) -> Option<&str> {
     let [f] = p.features.as_slice() else { return None };
-    let FeatureOp::Shape { shape, clauses, .. } = &f.op else { return None };
-    if !clauses.is_empty() {
+    if matches!(&f.op, FeatureOp::Shape { clauses, .. } if !clauses.is_empty()) {
         return None;
     }
+    taken(&f.op)
+}
+
+/// The CAD file a feature line takes its shape from, wherever it puts it.
+fn taken(op: &FeatureOp) -> Option<&str> {
+    let FeatureOp::Shape { shape, .. } = op else { return None };
     let ExprKind::Call { callee, args } = &shape.kind else { return None };
     if !matches!(&callee.kind, ExprKind::Name(n) if n == "import") {
         return None;
@@ -269,7 +344,18 @@ pub(crate) fn file_of(p: &Part) -> Option<&str> {
     args.iter().find_map(|a| if let ExprKind::Str(f) = &a.value.kind { Some(f.as_str()) } else { None })
 }
 
-/// The STEP file of several solids a feature line takes whole (`import("robot.step")`), if it
+/// What was mended in the CAD files of a design that leaves their shapes as they are.
+pub(crate) fn mended(file: &ploceus_lang::ast::File, dir: Option<&Path>) -> Option<crate::Note> {
+    let names: std::collections::BTreeSet<&str> = file.items.iter().filter_map(|i| if let ploceus_lang::ast::Item::Part(p) = i { Some(p) } else { None }).flat_map(|p| p.features.iter().filter_map(|f| taken(&f.op))).filter(|f| Format::of(f).is_some_and(|k| !k.is_mesh() && !k.is_flat())).collect();
+    let said: Vec<String> = names.into_iter().filter_map(|f| {
+        let imp = read(&dir.map_or_else(|| PathBuf::from(f), |d| d.join(f))).ok()?;
+        let l: Vec<&str> = imp.healed.iter().map(String::as_str).filter(|h| ploceus_kernel::step_heal::same_shape(h)).collect();
+        (!l.is_empty()).then(|| format!("\"{f}\": {}", l.join("; ")))
+    }).collect();
+    (!said.is_empty()).then(|| crate::Note::new("N0314", format!("imported, its shapes as they are in the file: {}", said.join(". "))))
+}
+
+/// The CAD file of several solids a feature line takes whole (`import("robot.step")`), if it
 /// is one, as written.
 pub(crate) fn whole_file<'a>(op: &'a FeatureOp, dir: Option<&Path>) -> Option<&'a str> {
     let FeatureOp::Shape { shape, .. } = op else { return None };
@@ -296,11 +382,13 @@ pub(crate) fn build(t: &ImportSpec, feature: &str, cutting: bool) -> R<Body> {
 pub(crate) fn notes(sh: &crate::value::Shape, path: &str, span: Span) -> Vec<Diag> {
     let ShapeKind::Freeform(spec) = &sh.kind else { return Vec::new() };
     let Spec::Import(t) = spec.as_ref() else { return Vec::new() };
-    if t.healed.is_empty() {
+    // (What changes nothing of the shape is said in a note, N0314.)
+    let may: Vec<&str> = t.healed.iter().map(String::as_str).filter(|h| !ploceus_kernel::step_heal::same_shape(h)).collect();
+    if may.is_empty() {
         return Vec::new();
     }
     vec![
-        Diag::warning("W0614", format!("\"{}\" needed mending on the way in: {}", t.file, t.healed.join("; ")), span)
+        Diag::warning("W0614", format!("\"{}\" needed mending on the way in: {}", t.file, may.join("; ")), span)
             .path(path.to_string())
             .fix("nothing to change if the part measures right (`ploceus inspect`); for an exact copy, export it again from its CAD program as a solid (STEP AP214 or AP242)"),
     ]

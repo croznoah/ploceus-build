@@ -143,6 +143,13 @@ pub struct Providers {
     pub changed: bool,
     /// Screenshot scenes have fixed ones.
     fake: bool,
+    /// What those that can be used said last, by provider: kept for the next start, so that there
+    /// are models to pick from before the CLIs have answered.
+    heard: serde_json::Map<String, Value>,
+}
+
+fn heard_file() -> Option<std::path::PathBuf> {
+    crate::app::config_dir().map(|d| d.join("models.json"))
 }
 
 impl Providers {
@@ -176,7 +183,11 @@ impl Providers {
             asked: false,
             changed: false,
             fake,
+            heard: Default::default(),
         };
+        if !fake && !cfg!(test) {
+            s.recall(heard_file().and_then(|f| serde_json::from_str(&std::fs::read_to_string(f).ok()?).ok()).unwrap_or_default());
+        }
         if fake || endpoint::load().is_none() {
             s.list[3].state = State::NotSetUp;
         }
@@ -196,6 +207,17 @@ impl Providers {
             }
         }
         s
+    }
+
+    /// Start from what was heard the last time, till the CLIs say how it is now.
+    fn recall(&mut self, heard: serde_json::Map<String, Value>) {
+        self.heard = heard.clone();
+        for ev in heard.values() {
+            self.apply(ev);
+        }
+        for p in self.list.iter_mut().filter(|p| p.state != State::NotSetUp) {
+            p.state = State::Checking;
+        }
     }
 
     fn at(&mut self, id: &str) -> Option<&mut Provider> {
@@ -268,6 +290,13 @@ impl Providers {
     /// Ask the CLIs, the first time it is wanted.
     pub fn want(&mut self) {
         if !self.asked {
+            self.refresh(None);
+        }
+    }
+
+    /// The same, and again while none can be used: one may have been signed in to since.
+    pub fn want_one(&mut self) {
+        if !self.asked || !self.checking() && !self.list.iter().any(Provider::connected) {
             self.refresh(None);
         }
     }
@@ -379,6 +408,8 @@ impl Providers {
                 if !models.is_empty() {
                     p.models = models;
                 }
+                let (id, ready) = (p.id, p.known);
+                self.hear(id, ready.then_some(ev));
             }
             "login" => {
                 let Some(l) = self.login.as_mut().filter(|l| ev["provider"] == l.provider) else { return };
@@ -398,6 +429,28 @@ impl Providers {
             }
             "exit" => self.give_up("Ploceus's agent helper stopped. Check again.".into()),
             _ => {}
+        }
+    }
+
+    /// Keep what a provider said: its models, and nothing of whose account it is.
+    fn hear(&mut self, id: &str, ev: Option<&Value>) {
+        // (The endpoint's are in its own file.)
+        if self.fake || id == ENDPOINT {
+            return;
+        }
+        let new = ev.map(|ev| json!({"type": "provider", "id": id, "installed": true, "signed_in": true, "models": ev["models"]}));
+        if self.heard.get(id) == new.as_ref() {
+            return;
+        }
+        match new {
+            Some(new) => self.heard.insert(id.into(), new),
+            None => self.heard.remove(id),
+        };
+        if !cfg!(test)
+            && let Some(f) = heard_file()
+        {
+            let _ = f.parent().map(std::fs::create_dir_all);
+            let _ = std::fs::write(f, Value::Object(self.heard.clone()).to_string());
         }
     }
 
@@ -649,6 +702,19 @@ mod tests {
 
     fn ready(s: &mut Providers, id: &str, models: Value) {
         s.apply(&json!({"type": "provider", "id": id, "installed": true, "signed_in": true, "version": "1.2.3", "account": "Plan", "models": models}));
+    }
+
+    /// The models of the last time are there from the start, till a CLI says it is signed out.
+    #[test]
+    fn models_heard_before_are_there_while_the_clis_are_asked() {
+        let mut s = Providers::new(false);
+        ready(&mut s, "claude", json!([{"id": "opus", "label": "Opus"}]));
+        assert!(!Value::Object(s.heard.clone()).to_string().contains("Plan"));
+        let mut next = Providers::new(false);
+        next.recall(s.heard.clone());
+        assert!(next.checking() && next.has("claude:opus") && !next.has("codex:"));
+        next.apply(&json!({"type": "provider", "id": "claude", "installed": true, "signed_in": false}));
+        assert!(!next.has("claude:opus") && next.heard.is_empty());
     }
 
     #[test]

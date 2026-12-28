@@ -444,6 +444,11 @@ ENV_KEPT = ("HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "
             "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP")
 
 
+# Where `ploceus` notes what it simulates, for the app to show. (Read here: the sidecar clears its
+# environment before any command runs.)
+RUNNING = os.environ.get("PLOCEUS_RUNNING")
+
+
 @functools.lru_cache(maxsize=1)
 def bash():
     """Bash on this computer, or None. On Windows, Git's: the `bash` on PATH there can be WSL's,
@@ -475,6 +480,8 @@ def shell_env(binary, docs=None):
     })
     if docs:
         env["PLOCEUS_DOCS"] = Path(docs).as_posix()
+    if RUNNING:
+        env["PLOCEUS_RUNNING"] = RUNNING
     return env
 
 
@@ -622,6 +629,17 @@ class Session:
                 blocks.append(image(Path(item["preview"]).read_bytes()))
         return blocks
 
+    def imports(self):
+        """Whether parts of the design are the user's own, brought in from CAD files."""
+        lines = (line.split("//")[0] for line in self.path.read_text(errors="replace").splitlines())
+        parts, bought = [], False
+        for line in lines:
+            if re.match(r"\s*part\s", line):
+                bought = bool(re.search(r"\b(bought|reference)\b", line.split('"')[0]))
+            if re.search(r"\bimport\s*\(", line):
+                parts.append(not bought)
+        return any(parts)
+
     def check(self):
         """Lightweight universal clean-gate: zero cost when clean, one nudge on errors/warnings/failed checks."""
         if not self.cfg.exists():
@@ -668,8 +686,16 @@ class Session:
             save(self.receipt, {"revision": now, "clean": True})
             return []
         save(self.receipt, {"revision": now, "clean": False})
+        found = f"{self.file} has {errs} errors, {warns} warnings, {len(failed)} failed checks ({codes}). "
+        if self.imports():
+            return [text(
+                f"{found}Fix what your own lines cause: a missing material, a wrong axis, range or place. The imported parts' shapes "
+                "are the user's own: do not cut, trim, fill or redraw one to clear a warning, and do not `accept` it, unless the user "
+                "asked for that change. If an imported shape causes a warning (a thin wall, parts that run into each other), leave both "
+                "as they are and tell the user in your reply, with the numbers. Then build again to verify before finishing."
+            )]
         return [text(
-            f"{self.file} has {errs} errors, {warns} warnings, {len(failed)} failed checks ({codes}). "
+            f"{found}"
             "Fix them without removing anything the request asked for. If a warning cannot be cleared without "
             "breaking a requirement, accept it with the reason (`accept W0752 part.feature \"why\"`) and say so in "
             "your reply. Then build again to verify before finishing."

@@ -8,7 +8,7 @@
 //! Each included file keeps its own params; an include of a file whose parts are in the design
 //! already (the same file, the same `as`) uses those parts, so a lid's file may include the
 //! box it fits, and the assembly that includes both builds the box once.
-//! `include "robot.step"` brings in a STEP file the same way, a part for each of its solids
+//! `include "robot.step"` brings in a CAD file the same way, a part for each of its solids
 //! (see [`crate::import::as_design`]).
 //!
 //! Every file is parsed with its spans offset by a base of its own, so a span says which file
@@ -300,29 +300,29 @@ struct Loader {
     stack: Vec<PathBuf>,
 }
 
-/// Why a file was not read: a STEP file's reasons are its reader's.
+/// Why a file was not read: a CAD file's reasons are its reader's.
 #[derive(Clone)]
 enum Unread {
     Io(String),
-    Step(crate::import::Unread),
+    Cad(crate::import::Unread),
 }
 
 impl Unread {
     fn diag(&self, path: &str, at: Span) -> Diag {
         match self {
             Unread::Io(e) => Diag::error("E0563", format!("cannot read `{path}`: {e}"), at).fix("the path is relative to this design's file"),
-            Unread::Step(e) => e.diag(path, at),
+            Unread::Cad(e) => e.diag(path, at),
         }
     }
 }
 
-/// A file's text; a STEP file's is the design it stands for.
+/// A file's text; a CAD file's is the design it stands for.
 fn text_of(full: &Path) -> Result<String, Unread> {
     let name = full.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    if !crate::import::is_step(&name) || !full.is_file() {
+    if !crate::import::is_cad(&name) || !full.is_file() {
         return std::fs::read_to_string(full).map_err(|e| Unread::Io(e.to_string()));
     }
-    let imp = crate::import::read(full).map_err(Unread::Step)?;
+    let imp = crate::import::read(full).map_err(Unread::Cad)?;
     let stem = full.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     Ok(crate::import::as_design(&imp, &name, &stem))
 }
@@ -364,7 +364,7 @@ pub(crate) fn elsewhere(src: &str, dir: Option<&Path>) -> Elsewhere {
         }
         let open = |path: &str| {
             let full = dir.map_or_else(|| PathBuf::from(path), |d| d.join(path));
-            (!crate::import::is_step(path)).then(|| std::fs::read_to_string(&full).ok()).flatten().map(|t| (t, full))
+            (!crate::import::is_cad(path)).then(|| std::fs::read_to_string(&full).ok()).flatten().map(|t| (t, full))
         };
         for line in src.lines() {
             if let Some((path, _)) = named_by(line, "use")
@@ -534,6 +534,10 @@ impl Loader {
                 return None;
             }
         };
+        let cad = crate::import::is_cad(path);
+        if cad {
+            self.plan.diags.extend(crate::import::left_out(path, &full, at));
+        }
         let own: Vec<String> = f.items.iter().filter_map(|i| if let Item::Part(p) = i { Some(p.name.name.clone()) } else { None }).collect();
         let as_name = name.map(|n| n.name.clone());
         let inst = (key.clone(), as_name.clone());
@@ -584,6 +588,10 @@ impl Loader {
         }
         for it in &mut ast.items {
             let Item::Part(p) = it else { continue };
+            // (A line that says the material knows better than the file from the other program.)
+            if cad && modifiers.iter().any(|(k, _)| k.name == "material") {
+                p.modifiers.retain(|(k, _)| k.name != "material");
+            }
             let says = |w: &str| p.modifiers.iter().any(|(k, _)| k.name == w);
             let new: Vec<_> = modifiers.iter().filter(|(k, _)| !says(&k.name)).cloned().collect();
             p.modifiers.extend(new);

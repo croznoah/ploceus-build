@@ -87,12 +87,13 @@ A face keeps its name when later features trim it or merge it with a flush neigh
 | W0600 | lettering with strokes or gaps under two nozzle lines, 0.8 mm for 0.4 mm (where, along the text) | a larger `size`, `bold: true`, or `spacing:` for gaps |
 | W0603 | lettering runs off its face | the `size` it gives, `fit: <mm>` for the largest that goes in, or two lines with `\n` |
 | W0601 | characters the font does not have (left out) | other characters, or a `font:` that has them |
-| E0610 | `import(…)`: the file is missing or is not a STEP file | the path is relative to the design; export as STEP (AP214/AP242) |
-| E0611 | the STEP file uses something Ploceus cannot read yet (named, with its `#` number) | export the part again as a solid; or model its outline with boxes |
+| E0610 | `import(…)`: the file is missing, or is of a kind Ploceus does not read (a program's own, like `.sldprt`: the fix says how to export it there) | the path is relative to the design; export as STEP (AP214/AP242) |
+| E0611 | the CAD file uses something Ploceus cannot read yet (named, with its `#` number) | export the part again as a solid; or model its outline with boxes |
 | E0612 | the STEP file has no solids (only surfaces, wires or a mesh) | export a solid body |
 | E0613 | a solid in the STEP file is not closed or its edges miss its faces | repair or re-export it in its CAD program |
 | E0614 | `import(…, solid: …)`: the file has no solid of that number | the numbers are in the digest of `include "file.step"` |
-| W0614 | the STEP file needed mending on the way in: what (gaps joined, faces turned over, splines refitted, domes split) and by how much | nothing if the part measures right; else re-export it as a solid |
+| W0614 | the CAD file needed mending on the way in, and the shape may not be quite its own: what (gaps joined, faces turned over, splines refitted, open surfaces left out) and by how much | nothing if the part measures right; else re-export it as a solid |
+| W0615 | a solid of an included CAD file could not be read, so it is not in the design: which, and why | tell the user; export that part again as a solid (see `ploceus-import`) |
 | E0534 | `pocket` on a round face | cut a `box` or `slot` instead |
 | E0535 | `angle`, `lat` or `tube` on a flat face, or a bad key in a round-face `at` | `angle` is only for round faces, `lat` for spheres, `tube` for tori; use x, y, z |
 | E0536 | the spot is past the end of the round face | the hint gives the face's range along its axis |

@@ -188,7 +188,7 @@ fn fit_round_an_imported_part() {
 fn import_failures_are_plain() {
     for (call, code, word) in [
         ("import(\"missing.step\")", "E0610", "no such file"),
-        ("import(\"rounded_box.vol\")", "E0610", "STEP"),
+        ("import(\"rounded_box.vol\")", "E0610", "not a kind of file"),
         ("import(\"../dialects/unsupported_surface.step\")", "E0611", "CURVE_BOUNDED_SURFACE"),
         ("import(\"../dialects/fusion_open_surface.step\")", "E0612", "only surfaces"),
     ] {
@@ -200,7 +200,8 @@ fn import_failures_are_plain() {
 }
 
 /// Files that used to be refused: a hemisphere (its face covers a pole) and a degree-14 loft
-/// read with their closed-form volumes, and the digest says what was mended (W0614).
+/// read with their closed-form volumes, and the digest says what was mended: what may have changed
+/// the shape as a warning (W0614), the rest as a note (N0314).
 #[test]
 fn imports_say_what_was_mended() {
     let src = "part dome reference {\n  body = import(\"dome.step\")\n}\npart loft reference {\n  body = import(\"loft.step\") at {x: 40}\n}\npart sloppy reference {\n  body = import(\"../dialects/heal_box.step\") at {y: 40}\n}\npart plate reference {\n  body = import(\"../dialects/solidworks_block_inch.step\") at {y: -40}\n}\n";
@@ -211,10 +212,11 @@ fn imports_say_what_was_mended() {
     close(volume(&m, "sloppy"), 1000.0, 1e-6);
     let w: Vec<&ploceus_lang::Diag> = m.diags.iter().filter(|d| d.code == "W0614").collect();
     let find = |what: &str| w.iter().find(|d| d.message.contains(what)).unwrap_or_else(|| panic!("no W0614 saying {what}: {}", rendered(&m, src)));
-    assert!(find("dome.step").message.contains("split into 4 pieces"));
+    let noted = |what: &str| m.notes.iter().any(|n| n.contains(what));
+    assert!(noted("split into 4 pieces"), "{:?}", m.notes);
     assert!(find("loft.step").message.contains("refitted at degree 5"));
     let sloppy = find("heal_box.step");
-    assert!(sloppy.message.contains("joined") && sloppy.message.contains("turned over"), "{}", sloppy.message);
+    assert!(noted("joined") && sloppy.message.contains("turned over"), "{}", sloppy.message);
     assert!(sloppy.fix.is_some() && sloppy.path.as_deref() == Some("sloppy.body"), "{sloppy:?}");
     // A clean file says nothing; its colour is in the feature's summary.
     assert!(!w.iter().any(|d| d.message.contains("solidworks_block_inch")));
@@ -231,8 +233,8 @@ fn seamless_faces_mend_and_big_gaps_refuse() {
     let m = evaluate_in(src, Some(&occ()));
     assert!(m.errors() == 0, "{}", rendered(&m, src));
     close(volume(&m, "plate"), 20.0 * 20.0 * 5.0 - std::f64::consts::PI * 9.0 * 5.0, 1e-6);
-    let w = m.diags.iter().find(|d| d.code == "W0614").unwrap_or_else(|| panic!("no W0614: {}", rendered(&m, src)));
-    assert!(w.message.contains("written without a seam edge") && w.fix.is_some(), "{w:?}");
+    assert!(m.notes.iter().any(|n| n.contains("written without a seam edge")), "{:?}", m.notes);
+    assert!(!m.diags.iter().any(|d| d.code == "W0614"), "{}", rendered(&m, src));
     let src = "part p reference {\n  body = import(\"../dialects/box_gap_2mm.step\")\n}\n";
     let m = evaluate_in(src, Some(&occ()));
     let d = m.diags.iter().find(|d| d.code == "E0613").unwrap_or_else(|| panic!("no E0613: {}", rendered(&m, src)));

@@ -3,7 +3,9 @@
 //! solid inside out).
 
 use crate::topo::{Body, CoedgeId, EdgeId, FaceId, ShellId, VertexId};
+use ploceus_geom::{Curve, PCurve, Surface, Vec3, tol};
 use std::collections::BTreeMap;
+use std::f64::consts::TAU;
 
 /// What was healed: each kind of repair with how many, the largest size involved (a gap, a
 /// deviation), and the first few STEP instances it was made on.
@@ -49,6 +51,9 @@ pub enum Kind {
     /// An edge used by more than two faces, where surfaces of a solid touch along a line (a
     /// ball in its race): each surface given its own.
     Touching,
+    /// An edge written near where its two faces meet, put where they do (value: how far off it
+    /// was, mm).
+    Onto,
 }
 
 impl Heals {
@@ -115,11 +120,22 @@ impl Heals {
                 Kind::SurfaceModel => format!("{n} closed shell{s} of a surface model read as solid{s}{at}"),
                 Kind::Seam => format!("{n} round face{s} written without a seam edge given one{at}"),
                 Kind::OpenLeftOut => format!("{n} open shell{s} of a surface model (surfaces, not a closed solid) left out{at}"),
+                Kind::Onto => format!("{n} edge{s} up to {} off {} faces put exactly where the faces meet{at}", mm(*v), if n == 1 { "its" } else { "their" }),
                 Kind::Touching => format!("{n} edge{s} shared by surfaces that only touch there (a ball in its race) made separate{at}"),
             });
         }
         out
     }
+}
+
+/// Whether a line of [`Heals::lines`] is of how the file was written alone: the shape is the one it
+/// says, to a hundredth of a millimetre.
+pub fn same_shape(line: &str) -> bool {
+    if line.contains("apart") || line.contains("kept with that tolerance") || line.contains("exactly where the faces meet") {
+        let far = line.split_whitespace().zip(line.split_whitespace().skip(1)).find(|w| w.1.trim_matches(',') == "mm").and_then(|w| w.0.parse::<f64>().ok());
+        return far.is_some_and(|x| x <= 0.01);
+    }
+    ["read exactly", "over a pole", "of no length", "turned round to meet", "written inside out", "closed shell", "without a seam edge", "only touch there"].iter().any(|w| line.contains(w))
 }
 
 /// Turn a face over: its normal the other way, every loop run backwards.
@@ -191,6 +207,141 @@ pub fn orient_faces(b: &mut Body) -> Vec<FaceId> {
         flip_face(b, *f);
     }
     out
+}
+
+/// How far edge `e` strays from the farther of surfaces `on`.
+fn off(c: &Curve, (t0, t1): (f64, f64), on: &[Surface]) -> f64 {
+    (0..=48).map(|k| c.eval(t0 + (t1 - t0) * k as f64 / 48.0)).flat_map(|p| on.iter().map(move |s| {
+        let uv = s.project(p);
+        s.eval(uv.x, uv.y).distance(p)
+    })).fold(0.0, f64::max)
+}
+
+/// Put each edge that lies near its two faces, not on them, where they meet: files carry such
+/// curves as splines fitted to a thousandth or so, and what crosses one a hair off its face crosses
+/// nothing by the kernel's reckoning. Left alone where the faces meet in no curve that runs along
+/// it (they are tangent there), or the solid would not hold. Returns the faces of the edges moved
+/// and how far off each edge was.
+pub fn edges_onto_faces(b: &mut Body) -> Vec<(FaceId, f64)> {
+    // (Fitted curves the kernel makes are this near.)
+    const NEAR: f64 = 0.1 * tol::LINEAR;
+    let uses = b.edge_uses();
+    let mut to: Vec<(EdgeId, [CoedgeId; 2], f64, Curve, f64, f64, bool)> = Vec::new();
+    for (ei, us) in uses.iter().enumerate() {
+        let &[c0, c1] = &us[..] else { continue };
+        let (f0, f1) = (b.face_of_coedge(c0), b.face_of_coedge(c1));
+        let e = &b.edges[ei];
+        if f0 == f1 || e.start == e.end || !matches!(e.curve, Curve::Spline(_)) {
+            continue;
+        }
+        let on = [b.surface_of(f0).clone(), b.surface_of(f1).clone()];
+        let was = off(&e.curve, (e.t0, e.t1), &on);
+        if was <= NEAR {
+            continue;
+        }
+        if let Some((c, t0, t1, back)) = meeting(&e.curve, (e.t0, e.t1), [b.vertices[e.start.ix()].point, b.vertices[e.end.ix()].point], &on, was) {
+            to.push((EdgeId(ei as u32), [c0, c1], was, c, t0, t1, back));
+        }
+    }
+    let mut out = Vec::new();
+    let mut done = b.clone();
+    let mut put = |done: &mut Body, (e, cs, was, c, t0, t1, back): &(EdgeId, [CoedgeId; 2], f64, Curve, f64, f64, bool)| -> Option<()> {
+        let old = done.edges[e.ix()].clone();
+        let mid = (t0 + t1) / 2.0;
+        // The parameters of the old curve's middle, for the turn a round face is taken in.
+        let pcs: Vec<PCurve> = cs.iter().map(|k| {
+            let s = done.surface_of(done.face_of_coedge(*k)).clone();
+            let near = done.coedges[k.ix()].pcurve.eval(old.t0 + (old.t1 - old.t0) * 0.5);
+            let at = c.eval(mid);
+            // (The two curves' middles may lie a little apart.)
+            let hint = done.coedges[k.ix()].pcurve.eval(old.curve.project(at).clamp(old.t0, old.t1));
+            let hint = if hint.x.is_finite() && hint.y.is_finite() { hint } else { near };
+            if matches!(c, Curve::Spline(_)) || matches!(s, Surface::Spline(_)) {
+                crate::march::pcurve_projected_in(c, &s, mid, hint, Some((*t0, *t1)))
+            } else {
+                crate::intersect::pcurve_for(c, &s, mid, hint)
+            }
+        }).collect::<Option<_>>()?;
+        let mut worst: f64 = 0.0;
+        for (k, pc) in cs.iter().zip(&pcs) {
+            let s = done.surface_of(done.face_of_coedge(*k));
+            for i in 0..=16 {
+                let t = t0 + (t1 - t0) * i as f64 / 16.0;
+                let uv = pc.eval(t);
+                worst = worst.max(s.eval(uv.x, uv.y).distance(c.eval(t)));
+            }
+        }
+        if worst > tol::LINEAR {
+            return None;
+        }
+        let new = &mut done.edges[e.ix()];
+        (new.curve, new.t0, new.t1) = (c.clone(), *t0, *t1);
+        if *back {
+            (new.start, new.end) = (old.end, old.start);
+        }
+        new.tol = tol::LINEAR.max(1.5 * worst);
+        for (k, pc) in cs.iter().zip(pcs) {
+            done.coedges[k.ix()].pcurve = pc;
+            done.coedges[k.ix()].forward ^= *back;
+        }
+        out.extend(cs.iter().map(|k| (done.face_of_coedge(*k), *was)));
+        Some(())
+    };
+    for one in &to {
+        put(&mut done, one);
+    }
+    if out.is_empty() || !crate::check::check(&done).is_valid() {
+        return Vec::new();
+    }
+    *b = done;
+    out
+}
+
+/// The curve in which surfaces `on` meet along curve `c` over `over`, from vertex to vertex: with
+/// its range, and whether it runs the other way. `was`: how far `c` is off them.
+fn meeting(c: &Curve, over: (f64, f64), ends: [Vec3; 2], on: &[Surface; 2], was: f64) -> Option<(Curve, f64, f64, bool)> {
+    let at = |k: f64| c.eval(over.0 + (over.1 - over.0) * k);
+    let mid = at(0.5);
+    let runs = |n: &Curve| -> Option<(Curve, f64, f64, bool)> {
+        let [mut t0, mut t1] = ends.map(|p| n.project(p));
+        if n.eval(t0).distance(ends[0]) > tol::LINEAR || n.eval(t1).distance(ends[1]) > tol::LINEAR {
+            return None;
+        }
+        if n.is_periodic() {
+            // (Which way round: through the middle.)
+            let tm = n.project(mid);
+            let up = |x: f64, from: f64| from + (x - from).rem_euclid(TAU);
+            if up(tm, t0) < up(t1, t0) { t1 = up(t1, t0) } else { t0 = up(t0, t1) }
+        }
+        let back = t1 < t0;
+        let (lo, hi) = if back { (t1, t0) } else { (t0, t1) };
+        // All along the old one, and all of it.
+        let far = 4.0 * was + tol::LINEAR;
+        let within = (0..=16).all(|k| {
+            let p = n.eval(lo + (hi - lo) * k as f64 / 16.0);
+            c.eval(c.project(p)).distance(p) <= far
+        }) && (1..16).all(|k| {
+            let p = at(k as f64 / 16.0);
+            let t = n.project(p);
+            let t = if n.is_periodic() { lo + (t - lo).rem_euclid(TAU) } else { t };
+            t > lo - 1e-9 && t < hi + 1e-9 && n.eval(t).distance(p) <= far
+        });
+        (hi > lo && within && off(n, (lo, hi), on) <= 0.1 * tol::LINEAR).then(|| (n.clone(), lo, hi, back))
+    };
+    if let crate::intersect::Ssi::Curves(cs) = crate::intersect::surfaces(&on[0], &on[1])
+        && let Some(found) = cs.iter().find_map(runs)
+    {
+        return Some(found);
+    }
+    let (mut lo, mut hi) = (mid, mid);
+    for k in 0..=48 {
+        let p = at(k as f64 / 48.0);
+        (lo, hi) = (lo.min(p), hi.max(p));
+    }
+    let pad = 0.05 * (hi - lo).length();
+    let pad = Vec3 { x: pad, y: pad, z: pad };
+    let of = |surf| crate::march::FaceDomain { surf, uv_lo: Default::default(), uv_hi: Default::default(), lo: lo - pad, hi: hi + pad, edges: &[] };
+    runs(&crate::march::follow(&of(&on[0]), &of(&on[1]), mid)?)
 }
 
 /// Take surfaces apart that touch along a line and were written sharing its edge (four faces
@@ -334,4 +485,27 @@ pub fn orient_shells(b: &mut Body, pieces: &[(usize, usize)]) -> usize {
         }
     }
     n
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mending_that_changes_nothing_is_told_from_what_may() {
+        let line = |k: Kind, v: f64| {
+            let mut h = Heals::default();
+            h.add(k, 7, v);
+            h.lines().remove(0)
+        };
+        for k in [Kind::OffsetExact, Kind::PoleSplit, Kind::Degenerate, Kind::EdgeFlip, Kind::InsideOut, Kind::SurfaceModel, Kind::Seam, Kind::Touching] {
+            assert!(same_shape(&line(k, 2.0)), "{k:?}");
+        }
+        for k in [Kind::Refit, Kind::OffsetFit, Kind::FaceFlip, Kind::LoopFlip, Kind::OpenLeftOut] {
+            assert!(!same_shape(&line(k, 0.001)), "{k:?}");
+        }
+        for k in [Kind::VertexJoin, Kind::EdgeJoin, Kind::Tolerant] {
+            assert!(same_shape(&line(k, 2e-4)) && same_shape(&line(k, 0.009)) && !same_shape(&line(k, 0.03)), "{k:?}: {}", line(k, 0.03));
+        }
+    }
 }

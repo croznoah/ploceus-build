@@ -18,7 +18,7 @@ use ploceus_geom::math::Math;
 use crate::KernelError;
 use crate::check::{check, loop_uv_area};
 use crate::text::append;
-use crate::topo::{Body, EdgeId, ShellId, SurfId, Tag, VertexId};
+use crate::topo::{Body, EdgeId, FaceId, ShellId, SurfId, Tag, VertexId};
 use ploceus_geom::nurbs::{arc_nurbs, clamped_knots};
 use ploceus_geom::{Curve, Frame, PCurve, SplineCurve, SplineSurface, Surface, Track, Vec2, Vec3, v2, v3};
 use std::cell::RefCell;
@@ -285,6 +285,7 @@ fn parse(s: &str) -> Result<HashMap<u32, Ent<'_>>, String> {
 // What came in
 
 /// A STEP file read into one body.
+#[derive(Debug)]
 pub struct Imported {
     pub body: Body,
     /// Solids read (one per closed outer shell), and how many placed copies.
@@ -298,11 +299,33 @@ pub struct Imported {
     /// Each solid by itself, where the assembly puts it, in the order of `body` (whose faces
     /// are numbered through all of them; these are each numbered from 1).
     pub parts: Vec<ImportedSolid>,
+    /// Solids of the file that could not be read, when others could.
+    pub skipped: Vec<Skipped>,
 }
 
-/// One solid of a STEP file: a part, or one placed copy of a part used several times.
+/// A solid that was left out of what came in.
 #[derive(Clone, Debug)]
+pub struct Skipped {
+    /// Its number in the file, among all of its solids.
+    pub number: usize,
+    pub name: String,
+    pub why: KernelError,
+}
+
+/// One solid of a CAD file: a part, or one placed copy of a part used several times.
+#[derive(Clone, Debug, Default)]
 pub struct ImportedSolid {
+    /// Its number in the file from 1, those that could not be read counted too: it stays what it
+    /// is when a later version reads more of them.
+    pub number: usize,
+    /// Copies of one shape have the same number here.
+    pub shape: usize,
+    /// The assemblies it is in, the outermost first.
+    pub within: Vec<String>,
+    /// What the file says it is made of, in its own words.
+    pub material: Option<String>,
+    /// g/cm3, when the file gives it.
+    pub density: Option<f64>,
     /// What the file calls it: its product's name, or its own when the product has several
     /// solids and names them. Empty when the file does not say. Copies have the same name.
     pub name: String,
@@ -339,6 +362,14 @@ const MAX_DEPTH: u32 = 32;
 
 /// Decode ISO 10303-21 Part 21 string escapes (`''`, `\X\<hex>`, `\X2\<utf16be>\X0\`, `\S\<c>`).
 fn decode_step_str(raw: &str) -> String {
+    // (Writers break long lines inside a string too: the break is not part of it.)
+    let joined: String;
+    let raw = if raw.contains(['\n', '\r']) {
+        joined = raw.replace(['\n', '\r'], "");
+        joined.as_str()
+    } else {
+        raw
+    };
     if !raw.contains('\\') && !raw.contains("''") {
         return raw.to_string();
     }
@@ -1045,7 +1076,7 @@ impl<'a, 'b> Reader<'a, 'b> {
                 // basis gets a B-spline within the offset tolerance.
                 let base_id = Self::refp(&a[1])?;
                 let base = self.surface_new_d(base_id, near, depth + 1)?;
-                let d = Self::num(&a[2])? * self.len;
+                let d = Self::num(&a[2])? * self.len * if self.looks_back(base_id, 0) { -1.0 } else { 1.0 };
                 let s = crate::offset::offset_surface(&base, d).map_err(|e| {
                     let m = format!("offset surface #{id} ({d:.3} mm from #{base_id}) cannot be made: {}", e.message);
                     KernelError { hint: None, ..e.reworded(m).within(crate::FaultOp::Import) }
@@ -1061,6 +1092,94 @@ impl<'a, 'b> Reader<'a, 'b> {
             }
             "BEZIER_SURFACE" | "UNIFORM_SURFACE" | "QUASI_UNIFORM_SURFACE" => self.special_spline_surface(id),
             _ => self.unsupported(id, "a face's surface"),
+        }
+    }
+
+    /// Does a swept surface that is read as the plane, cylinder, cone, ball or ring it is look
+    /// the other way than that does? (Its own way out is the sweep's: an arc drawn downwards
+    /// and turned about an axis makes a ball that looks inwards.)
+    fn looks_back(&self, id: u32, depth: u32) -> bool {
+        let Ok(e) = self.get(id) else { return false };
+        let a = e.parts[0].1.as_slice();
+        let to = |k: usize| a.get(k).and_then(|p| Self::refp(p).ok());
+        match e.name() {
+            "OFFSET_SURFACE" | "RECTANGULAR_TRIMMED_SURFACE" if depth < MAX_DEPTH => to(1).is_some_and(|b| self.looks_back(b, depth + 1)),
+            n @ ("SURFACE_OF_LINEAR_EXTRUSION" | "SURFACE_OF_REVOLUTION") => {
+                let made = || -> Option<bool> {
+                    let c = self.curve(to(1)?).ok()?;
+                    if !matches!(c, Curve::Line { .. } | Curve::Circle { .. }) {
+                        return None;
+                    }
+                    let s = self.surface_new(id, &[]).ok()?;
+                    // Where the sweep and the curve run along it, and which way is out of it.
+                    let sweep: Box<dyn Fn(Vec3) -> Vec3> = if n == "SURFACE_OF_REVOLUTION" {
+                        let (_, ax) = self.args(to(2)?, &["AXIS1_PLACEMENT"]).ok()?;
+                        let o = self.point(Self::refp(ax.get(1)?).ok()?).ok()?;
+                        let z = if let Some(P::Ref(r)) = ax.get(2) { self.direction(*r).ok()? } else { Vec3::Z };
+                        Box::new(move |p| z.cross(p - o))
+                    } else {
+                        let (_, v) = self.args(to(2)?, &["VECTOR"]).ok()?;
+                        let d = self.direction(Self::refp(v.get(1)?).ok()?).ok()?;
+                        Box::new(move |_| -d)
+                    };
+                    let around = |f: &Frame, p: Vec3| {
+                        let l = f.to_local(p);
+                        f.dir_to_world(v3(l.x, l.y, 0.0)).try_normalized()
+                    };
+                    let out = |p: Vec3| match &s {
+                        Surface::Plane { frame } => Some(frame.z),
+                        Surface::Cylinder { frame, .. } => around(frame, p),
+                        Surface::Cone { frame, half_angle, .. } => around(frame, p).map(|r| r * half_angle.dcos() - frame.z * half_angle.dsin()),
+                        Surface::Sphere { frame, .. } => Some(p - frame.origin),
+                        Surface::Torus { frame, major, .. } => around(frame, p).map(|r| p - frame.origin - r * *major),
+                        Surface::Spline(_) => None,
+                    };
+                    // (On the arc that is swept: a circle about a point of the axis covers the
+                    // ball twice, once from each side. A whole one is taken for its first half.)
+                    let (t0, t1, back) = self.swept_arc(to(1)?, &c, 0);
+                    let best = (0..8).filter_map(|k| {
+                        let t = t0 + (t1 - t0) * (k as f64 + 0.5) / 8.0;
+                        let (p, step) = (c.eval(t), (c.eval(t + 1e-4) - c.eval(t - 1e-4)) * if back { -1.0 } else { 1.0 });
+                        Some((sweep(p).cross(step), out(p)?))
+                    }).max_by(|a, b| a.0.length().total_cmp(&b.0.length()))?;
+                    Some(best.0.dot(best.1) < 0.0)
+                };
+                made().unwrap_or(false)
+            }
+            _ => false,
+        }
+    }
+
+    /// The part of a swept line or circle that its trims leave, and whether they turn it round.
+    fn swept_arc(&self, id: u32, c: &Curve, depth: u32) -> (f64, f64, bool) {
+        let whole = (0.0, PI, false);
+        let Ok(e) = self.get(id) else { return whole };
+        let a = e.parts[0].1.as_slice();
+        let of = |k: usize| a.get(k).and_then(|p| Self::refp(p).ok());
+        match e.name() {
+            "SURFACE_CURVE" | "SEAM_CURVE" | "INTERSECTION_CURVE" | "BOUNDED_SURFACE_CURVE" if depth < MAX_DEPTH => {
+                of(1).map_or(whole, |b| self.swept_arc(b, c, depth + 1))
+            }
+            "TRIMMED_CURVE" => {
+                let back = a.get(4).is_some_and(|s| !Self::logical(s));
+                let Curve::Circle { frame, .. } = c else { return (0.0, PI, back) };
+                let at = |k: usize| -> Option<f64> {
+                    Self::list(a.get(k)?).ok()?.iter().find_map(|t| match t {
+                        P::Ref(r) => {
+                            let l = frame.to_local(self.point(*r).ok()?);
+                            Some(l.y.datan2(l.x))
+                        }
+                        P::Typed(_, v) => Some(Self::num(v.first()?).ok()? * self.ang),
+                        _ => None,
+                    })
+                };
+                let (Some(p), Some(q)) = (at(2), at(3)) else { return (0.0, PI, back) };
+                let (p, q) = if back { (q, p) } else { (p, q) };
+                let turn = (q - p).rem_euclid(TAU);
+                // (All the way round: its first half.)
+                (p, p + if turn < 1e-9 || turn > TAU - 1e-9 { PI } else { turn }, back)
+            }
+            _ => whole,
         }
     }
 
@@ -1285,15 +1404,18 @@ impl<'a, 'b> Reader<'a, 'b> {
         let mut parts: Vec<ImportedSolid> = Vec::new();
         let mut done: Vec<(u32, [i64; 9])> = Vec::new();
         let mut any = false;
+        let mut skipped: Vec<Skipped> = Vec::new();
+        let mut shapes = 0;
         // The products' representations, by group: their names. A solid may also be listed
         // in a representation of something about the part (a shape aspect, a property): that
         // is the same solid again, where nothing places it, not another one.
-        let mut product: HashMap<u32, String> = HashMap::new();
+        let mut product: HashMap<u32, (String, u32)> = HashMap::new();
         for &id in &ids {
-            if let Some((rep, name)) = self.product_of(id) {
-                product.entry(find(&mut group, rep)).or_insert(name);
+            if let Some((rep, name, definition)) = self.product_of(id) {
+                product.entry(find(&mut group, rep)).or_insert((name, definition));
             }
         }
+        let made_of = self.materials(&ids);
         let is_solid = |r: &Self, i: &u32| r.e.get(i).is_some_and(|x| solid_kinds.iter().any(|k| x.has(k)));
         let mut of_product: std::collections::HashSet<u32> = std::collections::HashSet::new();
         for (rid, (items, _)) in &rep_items {
@@ -1303,7 +1425,7 @@ impl<'a, 'b> Reader<'a, 'b> {
         }
         for &rid in &ids {
             let Some((items, ctx)) = rep_items.get(&rid).cloned() else { continue };
-            let named = product.get(&find(&mut group, rid)).cloned();
+            let (named, definition) = product.get(&find(&mut group, rid)).cloned().unzip();
             let placed = up.contains_key(&find(&mut group, rid));
             let breps: Vec<u32> = items.iter().copied().filter(|i| is_solid(self, i) && (named.is_some() || placed || !of_product.contains(i))).collect();
             if breps.is_empty() {
@@ -1313,15 +1435,21 @@ impl<'a, 'b> Reader<'a, 'b> {
             // Several solids in one product: their own names, when they tell them apart.
             let own: Vec<String> = breps.iter().map(|b| self.own_name(*b)).collect();
             let by_own = named.as_ref().is_none_or(String::is_empty) || (own.len() > 1 && own.iter().all(|n| !n.is_empty()) && own.iter().any(|n| *n != own[0]));
-            let places = self.world_places(find(&mut group, rid), &up, &rep_items);
+            let places = self.world_places(find(&mut group, rid), &up, &product);
+            let (material, density) = definition.and_then(|d| made_of.get(&d).cloned()).unwrap_or_default();
             if let Some(c) = ctx {
                 self.units(c);
             }
             for (k, &b) in breps.iter().enumerate() {
-                let (found, mut healed) = self.solids_healed(b)?;
-                let colour = self.colour_of(b, &colours);
                 let name = if by_own { own[k].clone() } else { named.clone().unwrap_or_default() };
-                for p in &places {
+                // One that cannot be read does not take the others with it.
+                let (found, mut healed, why) = match self.solids_healed(b) {
+                    Ok((found, healed)) => (found, healed, None),
+                    Err(e) if crate::budget::spent() => return Err(e),
+                    Err(e) => (Vec::new(), Vec::new(), Some(e)),
+                };
+                let colour = self.colour_of(b, &colours);
+                for (p, within) in &places {
                     // The same solid at the same spot, turned the same way, through two
                     // routes: once. (The whole frame: two instances at one origin turned
                     // differently are two solids.)
@@ -1330,14 +1458,28 @@ impl<'a, 'b> Reader<'a, 'b> {
                         continue;
                     }
                     done.push(key);
-                    for solid in &found {
+                    if let Some(why) = &why {
+                        skipped.push(Skipped { number: parts.len() + skipped.len() + 1, name: name.clone(), why: why.clone() });
+                    }
+                    for (n, solid) in found.iter().enumerate() {
                         let placed = solid.placed(p);
                         append(&mut body, &placed);
                         solids += 1;
                         solid_colours.push(colour);
-                        parts.push(ImportedSolid { name: name.clone(), body: placed, colour, healed: std::mem::take(&mut healed) });
+                        parts.push(ImportedSolid {
+                            number: parts.len() + skipped.len() + 1,
+                            shape: shapes + n,
+                            within: within.clone(),
+                            material: material.clone(),
+                            density,
+                            name: name.clone(),
+                            body: placed,
+                            colour,
+                            healed: std::mem::take(&mut healed),
+                        });
                     }
                 }
+                shapes += found.len();
             }
         }
         if !any {
@@ -1345,17 +1487,28 @@ impl<'a, 'b> Reader<'a, 'b> {
             for &id in &ids {
                 if solid_kinds.iter().any(|k| self.e[&id].has(k)) {
                     let colour = self.colour_of(id, &colours);
-                    let (found, mut healed) = self.solids_healed(id)?;
+                    let (found, mut healed) = match self.solids_healed(id) {
+                        Ok(x) => x,
+                        Err(e) if crate::budget::spent() => return Err(e),
+                        Err(why) => {
+                            skipped.push(Skipped { number: parts.len() + skipped.len() + 1, name: self.own_name(id), why });
+                            continue;
+                        }
+                    };
                     for solid in found {
                         append(&mut body, &solid);
                         solids += 1;
                         solid_colours.push(colour);
-                        parts.push(ImportedSolid { name: self.own_name(id), body: solid, colour, healed: std::mem::take(&mut healed) });
+                        let (number, shape) = (parts.len() + skipped.len() + 1, parts.len());
+                        parts.push(ImportedSolid { number, shape, name: self.own_name(id), body: solid, colour, healed: std::mem::take(&mut healed), ..Default::default() });
                     }
                 }
             }
         }
         if solids == 0 {
+            if let Some(s) = skipped.into_iter().next() {
+                return Err(s.why);
+            }
             return Err(if open_shells > 0 {
                 KernelError::new("the STEP file holds only surfaces (open shells), not closed solids").kind(crate::FaultKind::NoSolids).hint("export it again as a solid body")
             } else {
@@ -1368,12 +1521,12 @@ impl<'a, 'b> Reader<'a, 'b> {
                 f.tag = Tag::new("import", &format!("face({})", i + 1));
             }
         }
-        Ok(Imported { body, solids, names, healed: self.heals.borrow().lines(), colours: solid_colours, parts })
+        Ok(Imported { body, solids, names, healed: self.heals.borrow().lines(), colours: solid_colours, parts, skipped })
     }
 
     /// A SHAPE_DEFINITION_REPRESENTATION of a product (not of an aspect of its shape, or of
-    /// where an assembly uses it): the representation, and the product's name.
-    fn product_of(&self, id: u32) -> Option<(u32, String)> {
+    /// where an assembly uses it): the representation, the product's name, and its definition.
+    fn product_of(&self, id: u32) -> Option<(u32, String, u32)> {
         let a = self.e.get(&id)?.part("SHAPE_DEFINITION_REPRESENTATION")?;
         let at = |id: u32, kind: &[&str], k: usize| -> Option<u32> { Self::refp(self.args(id, kind).ok()?.1.get(k)?).ok() };
         let definition = at(Self::refp(a.first()?).ok()?, &["PRODUCT_DEFINITION_SHAPE"], 2)?;
@@ -1382,7 +1535,105 @@ impl<'a, 'b> Reader<'a, 'b> {
         let (_, p) = self.args(product, &["PRODUCT"]).ok()?;
         // Its name, or its number when it has none.
         let name = [1, 0].iter().filter_map(|k| if let Some(P::Str(s)) = p.get(*k) { Some(decode_step_str(s).trim().to_string()) } else { None }).find(|s| !s.is_empty());
-        Some((Self::refp(a.get(1)?).ok()?, name.unwrap_or_default()))
+        Some((Self::refp(a.get(1)?).ok()?, name.unwrap_or_default(), definition))
+    }
+
+    /// What the products are made of, by their definition: the material's name and its density
+    /// (g/cm3), as the CAx-IF recommendations have them (Inventor, SolidWorks, Creo, CATIA and
+    /// OpenCascade all write them so), or in a MATERIAL_DESIGNATION.
+    fn materials(&self, ids: &[u32]) -> HashMap<u32, (Option<String>, Option<f64>)> {
+        let mut out: HashMap<u32, (Option<String>, Option<f64>)> = HashMap::new();
+        let said = |p: Option<&P>| if let Some(P::Str(s)) = p { decode_step_str(s).trim().to_string() } else { String::new() };
+        // The product's definition, also through its shape.
+        let definition = |mut id: u32| {
+            for _ in 0..4 {
+                let e = self.e.get(&id)?;
+                if e.has("PRODUCT_DEFINITION") || e.has("PRODUCT_DEFINITION_WITH_ASSOCIATED_DOCUMENTS") {
+                    return Some(id);
+                }
+                id = Self::refp(e.part("PRODUCT_DEFINITION_SHAPE")?.get(2)?).ok()?;
+            }
+            None
+        };
+        for id in ids {
+            let e = &self.e[id];
+            if let Some(a) = e.part("MATERIAL_DESIGNATION") {
+                let name = said(a.first());
+                for d in a.get(1).and_then(|l| Self::list(l).ok()).unwrap_or_default() {
+                    if let (Some(d), false) = (Self::refp(d).ok().and_then(definition), name.is_empty()) {
+                        out.entry(d).or_default().0.get_or_insert(name.clone());
+                    }
+                }
+            }
+            let Some(a) = e.part("PROPERTY_DEFINITION_REPRESENTATION") else { continue };
+            let of = |k: usize| a.get(k).and_then(|p| Self::refp(p).ok()).and_then(|r| self.e.get(&r));
+            let (Some(prop), Some(rep)) = (of(0).and_then(|e| e.part("PROPERTY_DEFINITION")), of(1)) else { continue };
+            if !said(prop.first()).to_ascii_lowercase().contains("material") {
+                continue;
+            }
+            let Some(d) = prop.get(2).and_then(|p| Self::refp(p).ok()).and_then(definition) else { continue };
+            let Some((_, items)) = rep.parts.iter().find(|(n, a)| n.ends_with("REPRESENTATION") && a.len() >= 2) else { continue };
+            for it in Self::list(&items[1]).unwrap_or_default() {
+                let Some(it) = Self::refp(it).ok().and_then(|i| self.e.get(&i)) else { continue };
+                if let Some(x) = it.part("DESCRIPTIVE_REPRESENTATION_ITEM") {
+                    // Its name, in the first place or (behind the word "material name") in the second.
+                    let (first, second) = (said(x.first()), said(x.get(1)));
+                    let label = matches!(first.to_ascii_lowercase().as_str(), "" | "name" | "material" | "material name");
+                    let name = if label { second } else { first };
+                    if !name.is_empty() {
+                        out.entry(d).or_default().0.get_or_insert(name);
+                    }
+                } else if let Some(x) = it.part("MEASURE_REPRESENTATION_ITEM").or(it.part("MEASURE_WITH_UNIT"))
+                    && (said(items.first()).to_ascii_lowercase().contains("density") || said(prop.get(1)).to_ascii_lowercase().contains("density"))
+                    && let Some(v) = x.iter().find_map(|p| Self::num(p).ok())
+                {
+                    let unit = x.iter().rev().find_map(|p| Self::refp(p).ok()).and_then(|u| self.density_unit(u));
+                    let v = match unit {
+                        Some(f) => v * f,
+                        // (Inventor's unit is of no dimension. The number tells: g/cm3, kg/m3, kg/mm3.)
+                        None if v >= 30.0 => v / 1000.0,
+                        None if v < 1e-3 => v * 1e6,
+                        None => v,
+                    };
+                    if v > 1e-3 && v < 25.0 {
+                        out.entry(d).or_default().1.get_or_insert(v);
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// g/cm3 in one of a unit of mass by volume.
+    fn density_unit(&self, id: u32) -> Option<f64> {
+        let (mut f, mut mass, mut length) = (1.0, 0.0, 0.0);
+        for el in Self::list(self.e.get(&id)?.part("DERIVED_UNIT")?.first()?).ok()? {
+            let a = self.e.get(&Self::refp(el).ok()?)?.part("DERIVED_UNIT_ELEMENT")?;
+            let (unit, n) = (Self::refp(a.first()?).ok()?, Self::num(a.get(1)?).ok()?);
+            if let Some(("LENGTH", mm)) = self.unit(unit, 0) {
+                length += n;
+                f *= (mm / 10.0).dpowf(n);
+            } else {
+                mass += n;
+                f *= self.grams(unit, 0)?.dpowf(n);
+            }
+        }
+        (mass == 1.0 && length == -3.0).then_some(f)
+    }
+
+    fn grams(&self, id: u32, depth: u32) -> Option<f64> {
+        let e = self.e.get(&id)?;
+        if let Some(a) = e.part("SI_UNIT") {
+            return Some(match a.first() {
+                Some(P::Enum(p)) if p.eq_ignore_ascii_case("KILO") => 1e3,
+                Some(P::Enum(p)) if p.eq_ignore_ascii_case("MILLI") => 1e-3,
+                Some(P::Enum(p)) if p.eq_ignore_ascii_case("MEGA") => 1e6,
+                _ => 1.0,
+            });
+        }
+        let m = self.e.get(&Self::refp(e.part("CONVERSION_BASED_UNIT")?.get(1)?).ok()?)?.parts.first()?.1.as_slice();
+        (depth < 4).then_some(())?;
+        Some(Self::num(m.first()?).ok()? * self.grams(Self::refp(m.get(1)?).ok()?, depth + 1)?)
     }
 
     /// The name a solid has of its own (`MANIFOLD_SOLID_BREP('Lid',…)`), often empty.
@@ -1548,24 +1799,28 @@ impl<'a, 'b> Reader<'a, 'b> {
     }
 
     /// Where a representation's shapes go in the world: one frame per route up the
-    /// assembly to a representation nothing places.
-    fn world_places(&self, rid: u32, up: &HashMap<u32, Vec<(u32, Frame)>>, reps: &HashMap<u32, (Vec<u32>, Option<u32>)>) -> Vec<Frame> {
+    /// assembly to a representation nothing places, with the assemblies on the way (the
+    /// outermost first).
+    fn world_places(&self, rid: u32, up: &HashMap<u32, Vec<(u32, Frame)>>, product: &HashMap<u32, (String, u32)>) -> Vec<(Frame, Vec<String>)> {
         let mut out = Vec::new();
-        let mut stack = vec![(rid, Frame::WORLD, 0u32)];
-        while let Some((r, f, depth)) = stack.pop() {
+        let mut stack = vec![(rid, Frame::WORLD, 0u32, Vec::<String>::new())];
+        while let Some((r, f, depth, within)) = stack.pop() {
             match up.get(&r) {
                 Some(ps) if depth < 32 => {
                     for (parent, t) in ps {
-                        stack.push((*parent, compose(t, &f), depth + 1));
+                        let mut within = within.clone();
+                        if let Some((name, _)) = product.get(parent).filter(|p| !p.0.is_empty()) {
+                            within.insert(0, name.clone());
+                        }
+                        stack.push((*parent, compose(t, &f), depth + 1, within));
                     }
                 }
-                _ => out.push(f),
+                _ => out.push((f, within)),
             }
             if out.len() > 10_000 {
                 break;
             }
         }
-        let _ = reps;
         out
     }
 
@@ -1930,7 +2185,8 @@ impl<'a, 'b> Reader<'a, 'b> {
     fn face(&mut self, b: &mut Builder, shell: ShellId, fid: u32, shell_sense: bool) -> R<Option<(Surface, bool)>> {
         let (_, a) = self.args(fid, &["ADVANCED_FACE", "FACE_SURFACE", "FACE"])?;
         let bounds = Self::list(&a[1])?;
-        let sense = a.get(3).is_none_or(Self::logical) == shell_sense;
+        let looks_back = a.get(2).and_then(|s| Self::refp(s).ok()).is_some_and(|s| self.looks_back(s, 0));
+        let sense = (a.get(3).is_none_or(Self::logical) == shell_sense) != looks_back;
         // Loops: each a list of (edge curve id, forward along it), and whether it is the outer one.
         let mut loops: Vec<(Vec<(u32, bool)>, bool)> = Vec::new();
         let mut poly_loops: Vec<Vec<Vec3>> = Vec::new();
@@ -3699,10 +3955,7 @@ impl Builder {
                 // On a sphere, an edge that touches a pole (where u means nothing) needs the
                 // sphere turned.
                 if let Surface::Sphere { frame, .. } = surf
-                    && (0..=16).any(|k| {
-                        let d = (c.eval(tf + (tt - tf) * k as f64 / 16.0) - frame.origin).normalized();
-                        d.dot(frame.z).abs() > 1.0 - 1e-9
-                    })
+                    && over_pole(&c, (tf, tt), frame)
                 {
                     return Ok(None);
                 }
@@ -3777,8 +4030,17 @@ impl Builder {
         if crate::step_heal::orient_shells(&mut b, &pieces) > 0 {
             heals.borrow_mut().add(Kind::InsideOut, id, 0.0);
         }
+        let id_of = |f: FaceId| self.face_ids.get(f.ix()).copied().unwrap_or(0);
+        let onto = crate::step_heal::edges_onto_faces(&mut b);
+        // (One within the kernel's own resolution was no fault of the file's.)
+        for (f, d) in onto.iter().filter(|o| o.1 > ploceus_geom::tol::LINEAR) {
+            heals.borrow_mut().add(Kind::Onto, id_of(*f), *d);
+        }
         for (f, d) in &self.tolerant {
-            heals.borrow_mut().add(Kind::Tolerant, *f, *d);
+            // (Not where its edge was put right.)
+            if !onto.iter().any(|o| id_of(o.0) == *f && o.1 >= *d * 0.9) {
+                heals.borrow_mut().add(Kind::Tolerant, *f, *d);
+            }
         }
         for (i, f) in b.faces.iter_mut().enumerate() {
             f.tag = Tag::new("import", &format!("face({})", i + 1));
@@ -3791,6 +4053,24 @@ impl Builder {
         }
         Ok(b)
     }
+}
+
+/// Whether curve `c` between `ends` passes over a pole of a sphere set up on `frame`, or so close
+/// that which side it passes on is round-off. (Anywhere along it: a fillet's corner can have one
+/// in the middle of an edge.)
+fn over_pole(c: &Curve, ends: (f64, f64), frame: &Frame) -> bool {
+    const N: usize = 16;
+    // The sine of the angle from the poles' axis.
+    let off = |k: f64| (c.eval(ends.0 + (ends.1 - ends.0) * k / N as f64) - frame.origin).normalized().cross(frame.z).length();
+    let at: Vec<f64> = (0..=N).map(|k| off(k as f64)).collect();
+    (0..=N).filter(|&k| at[k] <= at[k.saturating_sub(1)] && at[k] <= at[(k + 1).min(N)]).any(|k| {
+        let (mut lo, mut hi) = ((k as f64 - 1.0).max(0.0), (k as f64 + 1.0).min(N as f64));
+        for _ in 0..48 {
+            let (x, y) = (lo + (hi - lo) * 0.382, lo + (hi - lo) * 0.618);
+            if off(x) < off(y) { hi = y } else { lo = x }
+        }
+        off((lo + hi) / 2.0).min(at[k]) < 1e-4
+    })
 }
 
 /// Which of the spherical faces `big` (each read as most of a ball) make the solid run
@@ -3938,6 +4218,25 @@ mod tests {
         let r = Reader::new(&e);
         assert_eq!(r.point(1).unwrap(), v3(1.0, 25.0, -3.0));
         assert!(matches!(e[&3].parts[0].1[4], P::Typed("LENGTH_MEASURE", _)));
+    }
+
+    /// A fillet's corner can have its sphere's pole in the middle of an edge, between any places
+    /// one looks at.
+    #[test]
+    fn an_edge_over_a_pole_is_seen_wherever_on_it_the_pole_is() {
+        let arc = |tilt: f64| {
+            let z = v3(tilt.cos(), 0.0, tilt.sin());
+            Curve::Circle { frame: Frame::from_normal(Vec3::ZERO, z), radius: 2.0 }
+        };
+        let pole = |c: &Curve| c.project(v3(0.0, 0.0, 2.0));
+        for by in [0.1, 0.317, 0.5, 0.8713] {
+            let c = arc(0.0);
+            let t = pole(&c);
+            assert!(over_pole(&c, (t - by, t + 1.0 - by), &Frame::WORLD), "{by}");
+            let c = arc(1e-3);
+            let t = pole(&c);
+            assert!(!over_pole(&c, (t - by, t + 1.0 - by), &Frame::WORLD), "{by}");
+        }
     }
 
     #[test]

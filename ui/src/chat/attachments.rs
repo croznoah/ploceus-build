@@ -81,30 +81,31 @@ fn prepare(src: Source) -> Result<Tile, String> {
     Ok(Tile { part, ..Tile::new(name, upload, texture) })
 }
 
-fn choose() -> Result<Vec<Source>, String> {
+/// Ask for files with the system's own picker (none: it was cancelled).
+pub(crate) fn choose_files() -> Result<Vec<PathBuf>, String> {
     let output = if cfg!(target_os="macos") {
         Command::new("osascript").args(["-e", "set names to \"\"\nrepeat with f in (choose file with multiple selections allowed)\nset names to names & POSIX path of f & linefeed\nend repeat\nreturn names"]).output()
     } else if cfg!(windows) {
         Command::new("powershell").args(["-NoProfile","-STA","-Command",r#"Add-Type -AssemblyName System.Windows.Forms; $d=New-Object System.Windows.Forms.OpenFileDialog; $d.Multiselect=$true; if($d.ShowDialog() -eq 'OK'){[Console]::OutputEncoding=[Text.UTF8Encoding]::new(); $d.FileNames}"#]).output()
     } else {
-        Command::new("zenity").args(["--file-selection","--multiple","--title=Attach files","--separator=\n"]).output()
+        Command::new("zenity").args(["--file-selection","--multiple","--title=Add files","--separator=\n"]).output()
             .or_else(|_| Command::new("kdialog").args(["--getopenfilename",".","*","--multiple","--separate-output"]).output())
-    }.map_err(|_| "Couldn't open a file picker. Drop files onto the composer.".to_string())?;
+    }.map_err(|_| "Couldn't open a file picker. Drop the files here instead.".to_string())?;
     if !output.status.success() {
         return Ok(vec![]);
     }
-    Ok(String::from_utf8(output.stdout).map_err(|e| e.to_string())?.lines().filter(|s| !s.is_empty()).map(|s| Source::File(s.into())).collect())
+    Ok(String::from_utf8(output.stdout).map_err(|e| e.to_string())?.lines().filter(|s| !s.is_empty()).map(PathBuf::from).collect())
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
-struct Thumbnail {
+pub(super) struct Thumbnail {
     png: String,
-    size: [u32; 2],
+    pub(super) size: [u32; 2],
     #[serde(skip)]
     texture: std::sync::OnceLock<Option<egui::TextureHandle>>,
 }
 impl Thumbnail {
-    fn new(image: image::RgbaImage) -> Self {
+    pub(super) fn new(image: image::RgbaImage) -> Self {
         let mut data = Cursor::new(Vec::new());
         image.write_to(&mut data, image::ImageFormat::Png).expect("encoding an RGBA thumbnail");
         Self { png: BASE64_STANDARD.encode(data.get_ref()), size: [image.width(), image.height()], texture: Default::default() }
@@ -114,7 +115,7 @@ impl Thumbnail {
         let size = vec2(self.size[0].max(1) as f32, self.size[1].max(1) as f32);
         Rect::from_center_size(room.center(), size * (room.width() / size.x).min(room.height() / size.y))
     }
-    fn paint(&self, p: &Painter, r: Rect, radius: u8) {
+    pub(super) fn paint(&self, p: &Painter, r: Rect, radius: u8) {
         if !p.clip_rect().intersects(r) {
             return;
         }
@@ -138,7 +139,7 @@ impl Thumbnail {
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
-pub(super) struct Sent {
+pub(crate) struct Sent {
     pub(super) name: String,
     thumbnail: Option<Thumbnail>,
     // Retain previews from chats saved with the old face picker.
@@ -204,7 +205,7 @@ impl Draft {
         let (tx, rx) = mpsc::channel();
         self.pending.push(rx);
         std::thread::spawn(move || {
-            match sources.map(Ok).unwrap_or_else(choose) {
+            match sources.map(Ok).unwrap_or_else(|| Ok(choose_files()?.into_iter().map(Source::File).collect())) {
                 Ok(files) => {
                     for src in files {
                         if tx.send(prepare(src)).is_err() {
@@ -296,7 +297,7 @@ impl Draft {
                 }
             } else {
                 let ext = Path::new(&a.name).extension().and_then(|s| s.to_str()).unwrap_or("file").to_uppercase();
-                paint(&tp, if matches!(ext.as_str(), "STL" | "STEP" | "STP" | "OBJ" | "3MF" | "WEAVE") { icons::BOX } else { icons::FILE_TEXT }, c - vec2(0., 13.), 25., t.text2);
+                paint(&tp, if matches!(ext.as_str(), "STL" | "STEP" | "STP" | "IGES" | "IGS" | "BREP" | "BRP" | "FCSTD" | "PLY" | "AMF" | "DXF" | "OBJ" | "3MF" | "WEAVE") { icons::BOX } else { icons::FILE_TEXT }, c - vec2(0., 13.), 25., t.text2);
                 put(&tp, c + vec2(0., 9.), Align2::CENTER_CENTER, galley_elide(ui, &ext, sans(10., 600), t.muted, size - 12.));
                 let band = Rect::from_min_max(pos2(tile.left(), tile.bottom() - 22.), tile.max);
                 tp.rect_filled(band, corners(false, true, TILE_R as u8), alpha(t.surface, 0.86));
@@ -344,7 +345,7 @@ impl ChatState {
     }
     pub(super) fn tray_height(&self, ui: &Ui, design: u32) -> f32 {
         let show = self.drafts.get(&self.draft_key(design)).is_some_and(|d| d.active().next().is_some());
-        widgets::anim(ui, gid("tray-height"), show, 0.24) * (88. + TILE_IN)
+        widgets::anim(ui, gid(("tray-height", design == IMPORT)), show, 0.24) * (88. + TILE_IN)
     }
     pub(super) fn take_attachments(&mut self, key: Key) -> (Arc<[Sent]>, Vec<Upload>, Vec<serde_json::Value>) {
         let mut display = vec![];
@@ -368,6 +369,20 @@ impl ChatState {
 }
 
 impl Sent {
+    /// A file as itself, with no picture of it.
+    pub(crate) fn file(path: &Path) -> Sent {
+        Sent { name: path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), thumbnail: None, face: None, part: None, bytes: path.metadata().map_or(0, |m| m.len()) }
+    }
+    /// The same, with its picture where it is one.
+    pub(crate) fn pictured(path: &Path) -> Sent {
+        let img = image::ImageReader::open(path).ok().and_then(|r| r.with_guessed_format().ok()).and_then(|mut r| {
+            let mut limits = image::Limits::default();
+            limits.max_alloc = Some(256 << 20);
+            r.limits(limits);
+            r.decode().ok()
+        });
+        Sent { thumbnail: img.map(|i| Thumbnail::new(i.thumbnail(304, 304).into_rgba8())), ..Sent::file(path) }
+    }
     fn visual(&self) -> bool {
         self.face.is_some() || self.thumbnail.is_some()
     }
@@ -409,7 +424,7 @@ impl Sent {
             pic.paint(p, r, 14);
         } else {
             let ext = Path::new(&self.name).extension().and_then(|s| s.to_str()).unwrap_or("File").to_uppercase();
-            let cad = matches!(ext.as_str(), "STL" | "STEP" | "STP" | "OBJ" | "3MF" | "WEAVE");
+            let cad = matches!(ext.as_str(), "STL" | "STEP" | "STP" | "IGES" | "IGS" | "BREP" | "BRP" | "FCSTD" | "PLY" | "AMF" | "DXF" | "OBJ" | "3MF" | "WEAVE");
             let color = if cad {
                 hex(0x5377d1)
             } else if ext == "PDF" {
@@ -437,7 +452,12 @@ impl Sent {
 }
 
 /// Pack previews and file cards into separate rows and align their right edge with the message bubble.
-pub(super) fn sent_rows(ui: &Ui, items: &[Sent], id: u64, right: f32, mut y: f32, width: f32) -> f32 {
+pub(super) fn sent_rows(ui: &Ui, items: &[Sent], id: u64, right: f32, y: f32, width: f32) -> f32 {
+    sent_each(ui, &items.iter().collect::<Vec<_>>(), id, right, y, width, |_, _| {})
+}
+
+/// The same, and what else there is to each, by its number and where it is.
+pub(crate) fn sent_each(ui: &Ui, items: &[&Sent], id: u64, right: f32, mut y: f32, width: f32, mut each: impl FnMut(usize, Rect)) -> f32 {
     let mut i = 0;
     while i < items.len() {
         let start = i;
@@ -458,6 +478,7 @@ pub(super) fn sent_rows(ui: &Ui, items: &[Sent], id: u64, right: f32, mut y: f32
             let s = item.size(width);
             let r = Rect::from_min_size(pos2(x, y + h - s.y), s);
             item.show(ui, r, gid(("sent", id, start + j)));
+            each(start + j, r);
             x += s.x + 8.;
         }
         y += h + 8.;

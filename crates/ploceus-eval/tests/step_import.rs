@@ -312,3 +312,170 @@ fn only_parts_of_one_include_are_taken_as_the_file_has_them() {
     assert!(one.0, "{:?}", one.1);
     assert!(!two.0, "{:?}", two.1);
 }
+
+fn codes(m: &ploceus_eval::Model) -> Vec<&'static str> {
+    m.diags.iter().map(|d| d.code).filter(|c| c.starts_with("E") || *c == "W0615").collect()
+}
+
+/// A folder of its own for a test, taken away after it.
+struct Dir(PathBuf);
+
+impl Dir {
+    fn new(name: &str) -> Dir {
+        let d = std::env::temp_dir().join(format!("ploceus-import-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        Dir(d)
+    }
+}
+
+impl Drop for Dir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn cad(name: &str) -> PathBuf {
+    root().join("crates/ploceus-kernel/tests/cad").join(name)
+}
+
+/// What the file tells of its parts is written in the design it makes: a screw is bought, and of
+/// steel; the material a line gives is the one that counts.
+#[test]
+fn screws_are_bought_and_materials_are_the_files_own() {
+    let d = Dir::new("told");
+    let m = ploceus_eval::evaluate("part a { b = box(40, 30, h: 5) }\npart b { b = cylinder(d: 3, h: 10) }\npart c { b = cylinder(d: 3, h: 10) at {x: 9} }\n");
+    let body = |k: usize| m.parts[k].body.as_ref().unwrap();
+    let text = step_string("asm", &[
+        StepPart { name: "Kormány ház", body: body(0), colour: None },
+        StepPart { name: "ISO 4762 M3x10", body: body(1), colour: None },
+        StepPart { name: "ISO 4762 M3x10", body: body(2), colour: None },
+    ]);
+    std::fs::write(d.0.join("asm.step"), text).unwrap();
+    let m = built(&d.0, "include \"asm.step\"\n");
+    assert_eq!(m.parts.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["kormany_haz", "iso_4762_m3x10_1", "iso_4762_m3x10_2"]);
+    // Only the made part has no material.
+    let e: Vec<_> = m.diags.iter().filter(|d| d.code == "E0622").collect();
+    assert!(e.len() == 1 && e[0].message.contains("kormany_haz") && !e[0].message.contains("iso"), "{:?}", e.iter().map(|d| &d.message).collect::<Vec<_>>());
+    assert_eq!(m.parts[1].material.as_deref(), Some("s235"));
+    let m = built(&d.0, "include \"asm.step\" material al6061\n");
+    assert!(codes(&m).is_empty(), "{:?}", codes(&m));
+}
+
+#[test]
+fn every_kind_of_file_is_a_shape() {
+    let d = Dir::new("kinds");
+    for f in ["plate.brep", "tilted.faces.igs", "plate.stl"] {
+        std::fs::copy(cad(f), d.0.join(f)).unwrap();
+    }
+    std::fs::write(d.0.join("sq.dxf"), "0\nSECTION\n2\nENTITIES\n0\nLWPOLYLINE\n90\n4\n70\n1\n10\n0\n20\n0\n10\n10\n20\n0\n10\n10\n20\n10\n10\n0\n20\n10\n0\nENDSEC\n0\nEOF\n").unwrap();
+    let m = built(&d.0, "part a material PLA { b = import(\"plate.brep\")\n c = cut box(5, 5, h: 30) at {x: 30, y: 5, z: -1} }\npart b material PLA { b = import(\"tilted.faces.igs\") }\npart c material PLA { b = import(\"plate.stl\", scale: 25.4) }\npart d material PLA { b = import(\"sq.dxf\", h: 3) }\n");
+    assert!(codes(&m).is_empty(), "{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
+    let v = |k: usize| mass_props(m.parts[k].body.as_ref().unwrap()).volume;
+    let plate = 17625.473031928967;
+    assert!((v(0) - (plate - 5.0 * 5.0 * 8.0)).abs() < 1e-3, "{}", v(0));
+    assert!((v(1) - 5717.2566611769225).abs() < 1e-2);
+    assert!((v(2) - plate * 25.4f64.powi(3)).abs() < 1.0, "{}", v(2));
+    assert!((v(3) - 300.0).abs() < 1e-9);
+    // What a file does not say is asked for, what it does say is not taken twice.
+    let said = |src: &str| { let m = built(&d.0, src); let e = m.diags.iter().find(|d| d.severity == ploceus_lang::Severity::Error).unwrap(); format!("{} {} {:?}", e.code, e.message, e.fix) };
+    assert!(said("part a material PLA { b = import(\"sq.dxf\") }").contains("h: 3"));
+    assert!(said("part a material PLA { b = import(\"plate.brep\", scale: 2) }").contains("own unit"));
+    let own = said("part a material PLA { b = import(\"arm.SLDPRT\") }");
+    assert!(own.contains("SolidWorks") && own.contains("STEP"), "{own}");
+}
+
+/// A solid that cannot be read is said to be missing, and never taken for all there is.
+#[test]
+fn a_solid_left_out_is_said() {
+    let d = Dir::new("left");
+    let m = ploceus_eval::evaluate("part a material PLA { b = box(4, 3, h: 5) }\npart b material PLA { b = box(4, 3, h: 5) at {x: 20} }\npart c material PLA { b = box(4, 3, h: 5) at {x: 40} }\n");
+    let parts: Vec<StepPart> = m.parts.iter().map(|p| StepPart { name: &p.name, body: p.body.as_ref().unwrap(), colour: None }).collect();
+    let text = step_string("asm", &parts);
+    // The second solid loses a face.
+    let shells: Vec<usize> = text.match_indices("CLOSED_SHELL('',(").map(|x| x.0 + 17).collect();
+    let comma = shells[1] + text[shells[1]..].find(',').unwrap() + 1;
+    std::fs::write(d.0.join("asm.step"), format!("{}{}", &text[..shells[1]], &text[comma..])).unwrap();
+    let m = built(&d.0, "include \"asm.step\" material PLA\n");
+    assert_eq!(codes(&m), ["W0615"]);
+    assert_eq!(m.parts.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["a", "c"]);
+    assert!((mass_props(m.parts[1].body.as_ref().unwrap()).centroid.x - 40.0).abs() < 1e-6, "the third solid is the third still");
+    for src in ["part x material PLA { b = import(\"asm.step\") }", "part x material PLA { b = import(\"asm.step\", solid: 2) }"] {
+        assert_eq!(codes(&built(&d.0, src)), ["E0613"], "{src}");
+    }
+    assert!(codes(&built(&d.0, "part x material PLA { b = import(\"asm.step\", solid: 3) }")).is_empty());
+}
+
+/// Files as a design of their own, folder and all: what is missing is found, answered and built.
+#[test]
+fn files_make_a_design_and_say_what_they_leave_out() {
+    use ploceus_eval::incoming::{Incoming, side_by_side};
+    let d = Dir::new("design");
+    let m = ploceus_eval::evaluate("part post { b = cylinder(d: 8, h: 30) }\npart arm { b = box(40, 20, h: 6) at {z: 10}\n hole = cut cylinder(d: 8.2, h: 6) at {z: 10} }\n");
+    let parts: Vec<StepPart> = m.parts.iter().map(|p| StepPart { name: &p.name, body: p.body.as_ref().unwrap(), colour: None }).collect();
+    std::fs::create_dir_all(d.0.join("other")).unwrap();
+    let files = vec![d.0.join("crane.step"), d.0.join("other/crane.step")];
+    files.iter().for_each(|f| std::fs::write(f, step_string("crane", &parts)).unwrap());
+    let names = side_by_side(&files);
+    assert_eq!(names, ["crane.step", "crane_2.step"]);
+    let mut all = Incoming::default();
+    files.iter().zip(&names).for_each(|(f, n)| all.add(f, n, Default::default()).unwrap());
+    assert_eq!(all.parts.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["post", "arm", "post_2", "arm_2"]);
+    // Copies are asked about once.
+    let open = all.no_material();
+    assert_eq!(open.iter().map(|u| (u.label.as_str(), u.parts.clone())).collect::<Vec<_>>(), [("post", vec![0, 2]), ("arm", vec![1, 3])]);
+    // The post in the arm's hole is what may turn.
+    let f = all.fits();
+    let one = f.iter().find(|f| (f.shaft, f.hole) == (0, 1)).unwrap();
+    assert!((one.d - 8.0).abs() < 1e-9 && (one.play - 0.2).abs() < 1e-9 && one.along.z.abs() > 0.999 && (one.at.z - 13.0).abs() < 1e-6, "{one:?}");
+    assert!(all.brief().contains("`post` (face 1), 8 mm, in `arm` (face 7) with 0.2 mm of play"), "{}", all.brief());
+    all.parts.iter_mut().for_each(|p| p.material = Some("PETG".into()));
+    let to = all.save(&d.0.join("Crane"), &files, "My crane").unwrap();
+    let m = built(to.parent().unwrap(), &std::fs::read_to_string(&to).unwrap());
+    assert!(codes(&m).is_empty(), "{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
+    assert_eq!(m.parts.len(), 4);
+    assert!(all.save(&d.0.join("Crane"), &files, "My crane").is_err(), "a design is never written over");
+}
+
+/// Bolts and bearings drawn into their seats in one file are how CAD programs draw them; a bolt
+/// where there is no hole is not.
+#[test]
+fn a_screw_in_its_thread_there_is_no_overlap() {
+    let d = Dir::new("seats");
+    let m = ploceus_eval::evaluate("part block { b = box(40, 20, h: 12)\n tapped = cut cylinder(d: 4.7, h: 20) at {x: -12, y: 0, z: -1} }\npart one { b = cylinder(d: 6, h: 20) at {x: -12, y: 0, z: 4} }\npart two { b = cylinder(d: 6, h: 20) at {x: 12, y: 0, z: 4} }\n");
+    let names = ["Block", "ISO 4762 M6x20", "ISO 4762 M6x20"];
+    let parts: Vec<StepPart> = m.parts.iter().zip(names).map(|(p, name)| StepPart { name, body: p.body.as_ref().unwrap(), colour: None }).collect();
+    std::fs::write(d.0.join("asm.step"), step_string("asm", &parts)).unwrap();
+    let of = |src: &str| built(&d.0, src).diags.iter().filter(|d| d.code == "W0520").map(|d| d.message.clone()).collect::<Vec<_>>();
+    let said = of("include \"asm.step\" material al6061\n");
+    assert!(said.len() == 1 && said[0].contains("m6x20_2"), "{said:?}");
+    // Put there by the design, it is the design's to answer for.
+    let moved = of("part block material al6061 { b = import(\"asm.step\", solid: 1) }\npart pin bought \"pin\" { b = cylinder(d: 6.6, h: 20) at {x: -12, y: 0, z: 4} }\n");
+    assert_eq!(moved.len(), 1, "{moved:?}");
+}
+
+/// A hole of an imported part is held or loaded by its number, the one `ploceus import` gives.
+#[test]
+fn an_imported_hole_is_picked_by_its_number() {
+    let d = Dir::new("face");
+    let m = ploceus_eval::evaluate("part arm { b = box(40, 20, h: 6)\n hole = cut cylinder(d: 8, h: 6) at {x: 0, y: 0, z: 0} }\n");
+    let body = m.parts[0].body.as_ref().unwrap();
+    std::fs::write(d.0.join("arm.step"), step_string("arm", &[StepPart { name: "arm", body, colour: None }])).unwrap();
+    let with = |line: &str| built(&d.0, &format!("part arm material al6061 {{ body = import(\"arm.step\") }}\n{line}\nload 20 N on arm.body.facing(+x) toward -z\ncheck safety_factor(arm) >= 2\n"));
+    let imp = ploceus_eval::import::read(&d.0.join("arm.step")).unwrap();
+    let bore = 1 + imp.body.faces.iter().position(|f| matches!(imp.body.surfaces[f.surface.ix()], ploceus_geom::Surface::Cylinder { .. })).unwrap();
+    assert!(codes(&with(&format!("fixed arm.body.face({bore})"))).is_empty());
+    assert_eq!(codes(&with("fixed arm.body.face(99)")), ["E0312"]);
+    // A drawn shape's faces have names.
+    let m = ploceus_eval::evaluate("part arm material al6061 { b = box(40, 20, h: 6) }\nfixed arm.b.face(1)\n");
+    assert_eq!(codes(&m), ["E0311"]);
+}
+
+/// A pad that is a little tilted faces no axis: what is said of it names that pad first.
+#[test]
+fn the_face_that_is_nearest_to_what_was_asked_is_named_first() {
+    let m = ploceus_eval::evaluate("part wedge material al6061 { b = polygon([0, 0], [40, 0], [38, 20], [0, 20], h: 5) }\nfixed wedge.b.facing(+x)\n");
+    let e = m.diags.iter().find(|d| d.code == "E0312").unwrap();
+    let fix = e.fix.clone().unwrap_or_default();
+    assert!(fix.split_once("nearest first: ").and_then(|f| f.1.split(", ").next()).is_some_and(|f| f.contains("faces +x tilted")), "{fix}");
+}

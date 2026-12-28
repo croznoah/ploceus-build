@@ -82,6 +82,35 @@ pub fn paint(painter: &egui::Painter, icon: impl Into<Icon>, center: Pos2, size:
     paint_rotated(painter, icon, center, size, color, 0.0)
 }
 
+/// An icon out of its place, in parts of its size: moved, turned (radians) and stretched about a
+/// point from its centre.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Moved {
+    pub by: Vec2,
+    pub turn: f32,
+    pub size: Vec2,
+    pub about: Vec2,
+}
+
+impl Default for Moved {
+    fn default() -> Self {
+        Moved { by: Vec2::ZERO, turn: 0.0, size: Vec2::splat(1.0), about: Vec2::ZERO }
+    }
+}
+
+/// Paint it as it moves.
+pub fn paint_moved(painter: &egui::Painter, icon: impl Into<Icon>, center: Pos2, size: f32, color: Color32, m: Moved) {
+    let tex = CACHE.with(|c| c.borrow_mut().texture(painter.ctx(), icon.into(), size));
+    let about = center + m.about * size;
+    let rect = Rect::from_center_size(center, Vec2::splat(size));
+    let place = |p: Pos2| about + (p - about) * m.size;
+    let mut mesh = Mesh::with_texture(tex.id());
+    mesh.add_rect_with_uv(Rect::from_min_max(place(rect.min), place(rect.max)), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), color);
+    mesh.rotate(egui::emath::Rot2::from_angle(m.turn), about);
+    mesh.translate(m.by * size);
+    painter.add(mesh);
+}
+
 /// Paint rotated by `angle` radians about its centre (spinners, flipping chevrons).
 pub fn paint_rotated(painter: &egui::Painter, icon: impl Into<Icon>, center: Pos2, size: f32, color: Color32, angle: f32) {
     let icon = icon.into();

@@ -230,6 +230,7 @@ impl Around {
         if ploceus_kernel::par::is_spare() {
             return;
         }
+        crate::running::answered(r);
         // (One that was stopped is no answer to keep.)
         if r.detail.contains("did not finish within its budget") || r.detail.contains("processor time") {
             return;

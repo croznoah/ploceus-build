@@ -24,6 +24,8 @@ impl Place {
             c.env_remove(k);
         }
         c.current_dir(&self.0).args(args).env("PLOCEUS_WARM_DIR", self.0.join("run")).env("PLOCEUS_HISTORY_DIR", self.0.join("history"));
+        // (What an earlier run of these tests solved is not known here.)
+        c.env("PLOCEUS_SIM_CACHE", self.0.join("sim"));
         c
     }
     /// Exit code, stdout (without how long it took) and stderr.

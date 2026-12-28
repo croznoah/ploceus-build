@@ -271,8 +271,18 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     if open.clicked() {
         pick_file(app, false);
     }
-    // TODO: it does nothing yet.
-    button(ui, &t, pos2(open.rect.right() + 10.0, y), "home-import", icons::IMPORT, "Import", false);
+    if button(ui, &t, pos2(open.rect.right() + 10.0, y), "home-import", icons::IMPORT, "Import", false).clicked() {
+        crate::import::open(app, ui.ctx(), vec![]);
+    }
+    // Files dropped here come in too; a design opens.
+    if seen && app.import.is_none() {
+        let dropped: Vec<PathBuf> = ui.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_owned()).collect());
+        match dropped.as_slice() {
+            [] => {}
+            [one] if one.extension().is_some_and(|e| e == "weave") || !designs_in(one).is_empty() => open_path(app, ui.ctx(), one),
+            _ => crate::import::open(app, ui.ctx(), dropped),
+        }
+    }
 
     let mut y = top + TOP;
 
@@ -477,7 +487,8 @@ const panel = $.NSOpenPanel.openPanel;
 panel.canChooseFiles = true;
 panel.canChooseDirectories = true;
 panel.allowsMultipleSelection = false;
-panel.message = 'Open a design, its folder, or a STEP file';
+panel.allowedFileTypes = $(['weave']);
+panel.message = 'Open a Ploceus design or its folder';
 app.activateIgnoringOtherApps(true);
 if (panel.runModal != 1) throw 'cancelled';
 panel.URL.path.js;
@@ -505,12 +516,12 @@ fn pick_file(app: &mut App, save: bool) {
         if save {
             a.extend(["--save".into(), "--title=New design: name its folder".into(), format!("--filename={start}")]);
         } else {
-            a.extend(["--title=Open a Ploceus design or a STEP file".into(), "--file-filter=Designs and STEP files | *.weave *.step *.stp *.STEP *.STP".into(), "--file-filter=All files | *".into()]);
+            a.extend(["--title=Open a Ploceus design".into(), "--file-filter=Ploceus designs | *.weave".into()]);
         }
         Some(("zenity", a))
     } else if cfg!(unix) && which("kdialog") {
         let op = if save { "--getsavefilename" } else { "--getopenfilename" };
-        Some(("kdialog", vec![op.into(), if save { start.clone() } else { folder.display().to_string() }, if save { "*.weave|Ploceus designs" } else { "*.weave *.step *.stp *.STEP *.STP|Designs and STEP files" }.into()]))
+        Some(("kdialog", vec![op.into(), if save { start.clone() } else { folder.display().to_string() }, "*.weave|Ploceus designs".into()]))
     } else {
         None
     };
@@ -633,17 +644,6 @@ static PICKED: std::sync::OnceLock<Slot> = std::sync::OnceLock::new();
 /// Take the file picker's answer, if it came: open the file (making it first for
 /// a new design), or fall back when the picker could not run.
 pub fn poll_pick(app: &mut App, ctx: &egui::Context) {
-    let imported = std::mem::take(&mut *IMPORTED.lock().unwrap_or_else(|e| e.into_inner()));
-    for made in imported {
-        match made {
-            Ok(folder) => {
-                if let Some(id) = create_design(app, &folder) {
-                    app.navigate(ctx, Nav::Open(id));
-                }
-            }
-            Err(e) => app.notify(e),
-        }
-    }
     let Some(slot) = PICKED.get() else { return };
     let Some(pick) = slot.lock().unwrap().take() else { return };
     match pick {
@@ -665,69 +665,6 @@ pub fn poll_pick(app: &mut App, ctx: &egui::Context) {
     }
 }
 
-/// A STEP file read on its own thread: the folder of the design made from it, or why not.
-type Imports = std::sync::Mutex<Vec<Result<PathBuf, String>>>;
-static IMPORTED: Imports = Imports::new(Vec::new());
-
-/// Open a STEP file: a new design in a folder of its own, holding a copy of the file and a
-/// part for each of its solids. Read on its own thread (a big assembly takes many seconds);
-/// `poll_pick` opens it when it is ready.
-pub fn open_step(app: &mut App, ctx: &egui::Context, f: &Path) {
-    let name = f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    app.notify(format!("Reading {name}…"));
-    let designs = crate::agent::new_design_folder().parent().map(Path::to_path_buf).unwrap_or_default();
-    let (ctx, f) = (ctx.clone(), f.to_path_buf());
-    std::thread::spawn(move || {
-        let made = std::panic::catch_unwind(|| design_from_step(&f, &designs)).unwrap_or_else(|_| Err(format!("Can't read {name}: something in it stopped the reader.")));
-        IMPORTED.lock().unwrap_or_else(|e| e.into_inner()).push(made);
-        ctx.request_repaint();
-    });
-}
-
-/// Write the design a STEP file makes into a folder of `designs` named after it. The folder
-/// made from the same file before is used again, as it is now (its design may have been
-/// worked on since); another folder of that name is left alone.
-fn design_from_step(file: &Path, designs: &Path) -> Result<PathBuf, String> {
-    let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let stem = file.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let title = stem.replace(['_', '-', '"'], " ").split_whitespace().collect::<Vec<_>>().join(" ");
-    let title = if title.is_empty() { "Imported design".to_string() } else { title };
-    let same = |copy: &Path| {
-        let size = |p: &Path| std::fs::metadata(p).map(|m| m.len()).ok();
-        size(copy).is_some() && size(copy) == size(file) && std::fs::read(copy).ok() == std::fs::read(file).ok()
-    };
-    let mut folder = designs.join(&title);
-    for n in 2.. {
-        if !folder.exists() {
-            break;
-        }
-        if folder.join(ENTRY).is_file() && same(&folder.join(&name)) {
-            return Ok(folder);
-        }
-        folder = designs.join(format!("{title} {n}"));
-    }
-    let imp = ploceus_eval::import::read(file).map_err(|e| {
-        let fix = e.fix.map(|f| format!(" To fix it: {f}.")).unwrap_or_default();
-        crate::american::american(&format!("Can't open {name}: {}.{fix}", e.message)).into_owned()
-    })?;
-    let parts = ploceus_eval::import::as_design(&imp, &name, &stem);
-    let what = if imp.parts.len() == 1 { "1 solid".to_string() } else { format!("{} solids, each a part where the file puts it", imp.parts.len()) };
-    let text = format!("design {} \"{title}\"\n\n// From {name}: {what}.\n\n{}", design_name(&stem), parts.replace("}\npart ", "}\n\npart "));
-    let written = std::fs::create_dir_all(&folder).and_then(|_| std::fs::copy(file, folder.join(&name))).and_then(|_| std::fs::write(folder.join(ENTRY), text));
-    written.map_err(|e| format!("Couldn't create {}: {e}", folder.display()))?;
-    Ok(folder)
-}
-
-/// A folder's or file's name as a design's: `Bird feeder` is `bird_feeder`.
-fn design_name(stem: &str) -> String {
-    let mut name: String = stem.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' }).collect();
-    while name.contains("__") {
-        name = name.replace("__", "_");
-    }
-    let n = name.trim_matches('_').to_string();
-    if n.is_empty() || n.starts_with(|c: char| c.is_ascii_digit()) { format!("design_{n}").trim_end_matches('_').to_string() } else { n }
-}
-
 fn open_path(app: &mut App, ctx: &egui::Context, f: &Path) {
     // A folder: the design in it. Of several, the first, which is the one named after the folder.
     if f.is_dir() {
@@ -741,8 +678,8 @@ fn open_path(app: &mut App, ctx: &egui::Context, f: &Path) {
         }
         return open_path(app, ctx, first);
     }
-    if ploceus_eval::import::is_step(&f.to_string_lossy()) && f.is_file() {
-        open_step(app, ctx, f);
+    if f.extension().is_none_or(|e| e != "weave") {
+        app.notify(format!("{} is not a Ploceus design. To bring in a file from another program, use Import.", f.file_name().unwrap_or_default().to_string_lossy()));
         return;
     }
     match app.open_file(f, false) {
@@ -760,9 +697,9 @@ fn open_path(app: &mut App, ctx: &egui::Context, f: &Path) {
 /// line named after the folder) and a git repository holding that first version;
 /// then add it and remember it. A folder that already holds a design is opened
 /// as it is (nothing is overwritten).
-fn create_design(app: &mut App, folder: &Path) -> Option<u32> {
+pub fn create_design(app: &mut App, folder: &Path) -> Option<u32> {
     let stem = folder.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "design".into());
-    let name = design_name(&stem);
+    let name = ploceus_eval::incoming::design_name(&stem);
     if folder.is_file() {
         app.notify(format!("{} is a file: pick a name for a new folder.", folder.display()));
         return None;
@@ -862,35 +799,5 @@ mod tests {
         // With no `design` line it is called what its folder is.
         assert_eq!(file_title(&folder.join(ENTRY)), "bird feeder");
         assert_eq!(file_title(&folder.join("arm.weave")), "arm");
-    }
-
-    /// Opening a STEP file makes a design of its own with a part for each solid; opening it
-    /// again finds that design, with the work done on it since.
-    #[test]
-    fn a_step_file_opens_as_a_design_of_its_parts() {
-        let dir = tempfile::tempdir().unwrap();
-        let designs = dir.path().join("designs");
-        let step = dir.path().join("Pin-holder.STEP");
-        std::fs::write(&step, include_str!("../../crates/ploceus-kernel/tests/dialects/onshape_assembly_m.step")).unwrap();
-        let folder = design_from_step(&step, &designs).unwrap();
-        assert_eq!(folder, designs.join("Pin holder"));
-        let src = std::fs::read_to_string(folder.join(ENTRY)).unwrap();
-        let m = ploceus_eval::evaluate_in(&src, Some(&folder));
-        // (The file does not say what they are made of: that is all that is missing.)
-        let errors: Vec<_> = m.diags.iter().filter(|d| d.severity == ploceus_lang::Severity::Error).map(|d| d.message.as_str()).collect();
-        assert_eq!(errors, ["`block_1`, `block_2` and `pin` have no material"]);
-        assert_eq!(m.parts.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["block_1", "block_2", "pin"]);
-        assert_eq!(file_title(&folder.join(ENTRY)), "Pin holder");
-        // The same file again: the same design, its changes kept.
-        std::fs::write(folder.join(ENTRY), format!("{src}// mine\n")).unwrap();
-        assert_eq!(design_from_step(&step, &designs).unwrap(), folder);
-        assert!(std::fs::read_to_string(folder.join(ENTRY)).unwrap().ends_with("// mine\n"));
-        // Another file of that name: a folder beside it.
-        std::fs::write(&step, include_str!("../../crates/ploceus-kernel/tests/dialects/listed_twice.step")).unwrap();
-        assert_eq!(design_from_step(&step, &designs).unwrap(), designs.join("Pin holder 2"));
-        // One that cannot be read leaves nothing behind.
-        std::fs::write(&step, "not a STEP file").unwrap();
-        assert!(design_from_step(&step, &designs).unwrap_err().starts_with("Can't open Pin-holder.STEP"));
-        assert!(!designs.join("Pin holder 3").exists());
     }
 }

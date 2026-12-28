@@ -8,6 +8,7 @@ pub const TOPICS: &[(&str, &str)] = &[
     ("syntax", "the core: parts, features, faces, placement, rules"),
     ("std", "the catalogue of bought parts (`ploceus hardware`), boards, devices"),
     ("assembly", "joints, mates (`on`, `align`, `mate`), hardware, bill of materials"),
+    ("import", "a design from another CAD program: what its files leave out, and filling that in"),
     ("checks", "check and require lines"),
     ("sims", "loads, supports, load cases, strength checks; heat, air, water, motion"),
     ("materials", "every material by name, giving your own, how a part is made (`made: machined`)"),
@@ -39,6 +40,7 @@ pub fn topic(name: &str) -> String {
         "tolerances" | "tolerance" | "datum" | "datums" | "finish" | "fit" | "drawing" | "drawings" => tolerances().to_string(),
         "edit" | "edits" => EDIT.to_string(),
         "assemblies" | "mates" | "joints" => crate::docs_text("assembly").to_string(),
+        "import" | "imports" | "step" | "iges" | "stl" | "3mf" | "cad" => skill(include_str!("../../../agent-eval/kit/skills/ploceus-import/SKILL.md")).to_string(),
         "topics" => listing(),
         other => crate::docs_text(other).to_string(),
     }
