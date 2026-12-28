@@ -34,6 +34,17 @@ const PLACES: usize = 24;
 const OFF_ENDS: f64 = 0.1;
 /// Where else along a joint's edge the wall is looked through for each of them, of the wall.
 const BESIDE: [f64; 4] = [-0.12, -0.06, 0.06, 0.12];
+/// How far the edge of a glued joint disturbs the stress round it, of the wall: as far as the toe of a weld does, which
+/// is where the nearest stress is taken that a welded joint is judged by (Niemi, Fricke and Maddox 2018;
+/// Hobbacher 2016, the recommendations of the International Institute of Welding).
+const REACH_AT_JOINT: f64 = 0.4;
+/// How far off a joint's edge its wall is still looked through, of the wall, and at how many places from
+/// `REACH_AT_JOINT` to there.
+const SECTIONS_TO: f64 = 2.0;
+const SECTIONS: usize = 9;
+/// The most what is read at those places may count for at the edge, the squares of each one's share added
+/// up: 3.5 for all nine, 9.4 for the six nearest or the eight furthest, 80 for the six furthest.
+const AMISS: f64 = 10.0;
 /// How fast the stress falls away from a sharp inside edge, as the distance to that power, by how far
 /// the faces there turn: 0 for none and 180 degrees for a crack (Williams 1952).
 const FALLS: [(f64, f64); 9] = [(0.0, 0.0), (30.0, 0.248), (45.0, 0.3264), (60.0, 0.3843), (90.0, 0.4555), (120.0, 0.4878), (135.0, 0.495), (150.0, 0.4985), (180.0, 0.5)];
@@ -99,10 +110,15 @@ struct Line {
     /// Where the face goes on past the line, or curves away from it: over the line, along the face. What is
     /// straight in from there may be the whole length of a bar held by its rounded end.
     past: Option<P3>,
+    /// Whether what carries on past it is glued on: a wall that ends there, read from further off. (Not where
+    /// parts only touch: what they press on each other with is most right beside that edge.)
+    glued: bool,
     /// How thick the thinner of them is, once asked.
     wall: OnceLock<f64>,
     /// How far off it the wall is still about as thick, once asked.
     even: OnceLock<f64>,
+    /// The same for as far as a glued joint's edge disturbs it.
+    even_at_joint: OnceLock<f64>,
 }
 
 /// An edge a part has besides its own: where a joint with another ends. The way out of the joined
@@ -111,6 +127,8 @@ struct Line {
 pub struct JointRim {
     pub a: P3,
     pub b: P3,
+    /// Whether the two are glued there, or only touch.
+    pub glued: bool,
     pub joined: P3,
     pub free: P3,
     pub sag: f64,
@@ -168,7 +186,7 @@ impl<'a> Judge<'a> {
         let mut lines: Vec<Line> = Vec::new();
         for (&(a, b), &(n1, n2)) in sharp.segs.iter().zip(&sharp.normals) {
             // Through the wall under each of the two faces, from beside the edge.
-            lines.push(Line { a, b, kind: Kind::Corner, walls: vec![(along(n2, n1), scale(n1, -1.0)), (along(n1, n2), scale(n2, -1.0))], faces: Some((n1, n2)), over: None, sag: 0.0, past: None, wall: OnceLock::new(), even: OnceLock::new() });
+            lines.push(Line { a, b, kind: Kind::Corner, walls: vec![(along(n2, n1), scale(n1, -1.0)), (along(n1, n2), scale(n2, -1.0))], faces: Some((n1, n2)), over: None, sag: 0.0, past: None, wall: OnceLock::new(), even: OnceLock::new(), even_at_joint: OnceLock::new(), glued: false });
         }
         let nrm = |t: &[u32; 3]| {
             let p = t.map(|i| problem.vertices[i as usize]);
@@ -201,7 +219,7 @@ impl<'a> Judge<'a> {
                     if sup.kind != SupportKind::Fixed && dot3(n, free) < 0.5 {
                         continue;
                     }
-                    lines.push(Line { a, b, kind: Kind::Rim(s), walls: vec![if dot3(n, free) > 0.7 { (scale(n, -1.0), scale(free, -1.0)) } else { (along(scale(n, -1.0), free), along(scale(free, -1.0), n)) }], faces: None, over: Some(if dot3(n, free) > 0.7 { unit(cross(sub(b, a), n)) } else { n }), sag: s1.max(s2), past: (dot3(n, free) > 0.7).then(|| unit(cross(sub(b, a), n))), wall: OnceLock::new(), even: OnceLock::new() });
+                    lines.push(Line { a, b, kind: Kind::Rim(s), walls: vec![if dot3(n, free) > 0.7 { (scale(n, -1.0), scale(free, -1.0)) } else { (along(scale(n, -1.0), free), along(scale(free, -1.0), n)) }], faces: None, over: Some(if dot3(n, free) > 0.7 { unit(cross(sub(b, a), n)) } else { n }), sag: s1.max(s2), past: (dot3(n, free) > 0.7).then(|| unit(cross(sub(b, a), n))), wall: OnceLock::new(), even: OnceLock::new(), even_at_joint: OnceLock::new(), glued: false });
                 }
             }
         }
@@ -212,10 +230,10 @@ impl<'a> Judge<'a> {
                 let out = unit(cross(sub(j.b, j.a), j.joined));
                 walls = vec![(out, scale(j.free, -1.0))];
             }
-            lines.push(Line { a: j.a, b: j.b, kind: Kind::Joint, walls, faces: None, over: None, sag: j.sag, past: (dot3(j.joined, j.free) > 0.5).then(|| unit(cross(sub(j.b, j.a), j.joined))), wall: OnceLock::new(), even: OnceLock::new() });
+            lines.push(Line { a: j.a, b: j.b, kind: Kind::Joint, walls, faces: None, over: None, sag: j.sag, past: (dot3(j.joined, j.free) > 0.5).then(|| unit(cross(sub(j.b, j.a), j.joined))), wall: OnceLock::new(), even: OnceLock::new(), even_at_joint: OnceLock::new(), glued: j.glued && dot3(j.joined, j.free) <= 0.5 });
         }
         let mut judge = Judge { problem, lines, hollow: sharp.hollow, grid: HashMap::default(), rounds: HashMap::default(), cell: 1.0 };
-        let reach = crate::pool::runs(judge.lines.len(), 16, |i| judge.reach(i, REACH));
+        let reach = crate::pool::runs(judge.lines.len(), 16, |i| judge.stretch(i, REACH));
         // (Cells about as large as the middling reach: a grid no line fills many cells of.)
         let mut some: Vec<f64> = reach.iter().copied().filter(|r| *r > 0.0).collect();
         some.sort_by(f64::total_cmp);
@@ -257,12 +275,25 @@ impl<'a> Judge<'a> {
     /// there goes on as thick: at the foot of a bracket whose back is held, a quarter of the back's height
     /// took in the root of the arm beside it, which is where it breaks.
     fn reach(&self, i: usize, share: f64) -> f64 {
+        self.as_far(i, share, REACH, &self.lines[i].even)
+    }
+
+    /// How far from a line the stress of a spot does not count: as far as its spike reaches, and beside a joint
+    /// as far as its edge disturbs the wall, which is read from there on ([`Judge::carried_on`]).
+    fn stretch(&self, i: usize, share: f64) -> f64 {
+        let l = &self.lines[i];
+        if l.glued { self.as_far(i, share * REACH_AT_JOINT / REACH, REACH_AT_JOINT, &l.even_at_joint) } else { self.reach(i, share) }
+    }
+
+    /// `share` of the wall at a line, or less where the wall does not go on as thick: no further than where
+    /// `whole` of it there is less than the way to there.
+    fn as_far(&self, i: usize, share: f64, whole: f64, even: &OnceLock<f64>) -> f64 {
         let l = &self.lines[i];
         let most = share * self.wall(i);
-        most.min(*l.even.get_or_init(|| {
+        most.min(*even.get_or_init(|| {
             let mid = scale(add(l.a, l.b), 0.5);
-            let far = REACH * self.wall(i);
-            let ends = |s: f64| l.walls.iter().any(|&(off, into)| fea::through(self.problem, add(add(mid, scale(off, s)), scale(into, 2.0 * l.sag)), into, 0.01).is_some_and(|(a, b)| REACH * (b - a) < s));
+            let far = whole * self.wall(i);
+            let ends = |s: f64| l.walls.iter().any(|&(off, into)| fea::through(self.problem, add(add(mid, scale(off, s)), scale(into, 2.0 * l.sag)), into, 0.01).is_some_and(|(a, b)| whole * (b - a) < s));
             const STEPS: usize = 12;
             let Some(k) = (1..=STEPS).find(|&k| ends(far * k as f64 / STEPS as f64)) else { return f64::INFINITY };
             let (mut lo, mut hi) = (far * (k - 1) as f64 / STEPS as f64, far * k as f64 / STEPS as f64);
@@ -298,7 +329,7 @@ impl<'a> Judge<'a> {
         lines
             .iter()
             .filter_map(|&i| {
-                let r = self.reach(i as usize, share);
+                let r = self.stretch(i as usize, share);
                 let d = seg_dist(p, self.lines[i as usize].a, self.lines[i as usize].b);
                 (r > 0.0 && d < r).then_some((i as usize, d / r))
             })
@@ -307,7 +338,8 @@ impl<'a> Judge<'a> {
 
     /// How small elements near `p` need be for what is read there, and no smaller: a third of how far
     /// the spike beside it reaches, or a sixth of the depth that counts there, which is a mean and does not
-    /// hang on less. None where nothing near it has a spike.
+    /// hang on less. None where nothing near it has a spike. (As far from a joint's edge as the nearest
+    /// spots that count there are, and half as far again.)
     pub fn fine_enough(&self, p: P3) -> Option<f64> {
         let i = self.at(&self.grid, p).iter().copied().min_by(|&a, &b| {
             let d = |i: u32| seg_dist(p, self.lines[i as usize].a, self.lines[i as usize].b);
@@ -316,7 +348,7 @@ impl<'a> Judge<'a> {
         let reach = self.reach(i, self.share(p));
         let o = &self.problem.options;
         let depth = o.carries.map_or(0.0, |d| o.carries_across.into_iter().chain(o.lasts).fold(d, f64::min).min(self.wall(i)));
-        (reach > 0.0 && seg_dist(p, self.lines[i].a, self.lines[i].b) < 1.5 * reach).then_some((reach / 3.0).max(depth / 6.0))
+        (reach > 0.0 && seg_dist(p, self.lines[i].a, self.lines[i].b) < 1.5 * self.stretch(i, self.share(p))).then_some((reach / 3.0).max(depth / 6.0))
     }
 
     /// Whether what goes through the wall at `p` runs along another such line, all of it in that
@@ -359,6 +391,64 @@ impl<'a> Judge<'a> {
             .map(|(i, l)| (i, on_seg(p, l.a, l.b)))
             .min_by(|a, b| dist(p, a.1).total_cmp(&dist(p, b.1)).then(a.0.cmp(&b.0)))
             .filter(|q| dist(p, q.1) < far)
+    }
+
+    /// Where a way through the wall begins that sets out from `q`, off a joint's edge: on the face there. None
+    /// where the wall is no longer the one at the edge (it is thicker or thinner there, or its face has gone
+    /// another way), or where either end of the way is within what another such line disturbs.
+    fn section(&self, q: P3, into: P3, wall: f64) -> Option<P3> {
+        let back = sub(q, scale(into, 0.05 * wall));
+        let (a, b) = fea::through(self.problem, back, into, 0.2 * wall)?;
+        // (No face found to go in by: it begins where it stands, which is nowhere on the part.)
+        if a == 0.0 || !(0.8 * wall..1.25 * wall).contains(&(b - a)) {
+            return None;
+        }
+        let clear = |p: P3| self.spike(p).is_none_or(|s| s.1 > 0.9);
+        let (from, to) = (add(back, scale(into, a)), add(back, scale(into, b)));
+        (clear(from) && clear(to)).then_some(from)
+    }
+
+    /// What the wall carries at a joint's edge, by what it carries further off, for each of `through` that is
+    /// such a wall (in `whole`, in place of what was read beside the edge).
+    ///
+    /// Beside the edge the stress is the spike's own. A way through the wall there lies in the elements that
+    /// touch the edge, and ends in them at the wall's other face too, where the next such edge is: what they
+    /// have is theirs and no figure of the part, and its bending part weighs both ends most. Read there, a
+    /// tube glued by its end came out 1.14 to 1.25 times its even stress on three meshes, and 4% apart for
+    /// facets that lean four degrees. Further off the stress is smooth and what the wall carries changes
+    /// slowly: read at `SECTIONS` places from `REACH_AT_JOINT` to `SECTIONS_TO` walls off the edge, and each of
+    /// its parts carried on to the edge by the parabola nearest all of them, the same tube is 1.23 to 1.24
+    /// on each of those meshes, and 1.20 to 1.25 with elements of 1/2000 of the wall at the edge, by how
+    /// far the block reaches. (As a welded joint is judged by what its wall carries, read off the toe and
+    /// carried on to it from 0.4, 0.9 and 1.4 thicknesses: Hobbacher 2016. A straight line from 0.4 and
+    /// 1.0 falls 5% short where a thick tube's wall bends at its end.)
+    fn carried_on(&self, mesh: &QuadMesh, own: &fea::Within, through: &[(usize, P3, (P3, P3))], whole: &mut [Option<[f64; 6]>]) {
+        let (mut lines, mut off, mut of): (Vec<(P3, P3)>, Vec<f64>, Vec<(usize, Vec<(f64, usize)>)>) = Default::default();
+        for (k, &(l, p, (from, into))) in through.iter().enumerate() {
+            let (line, wall) = (&self.lines[l], self.wall(l));
+            if !line.glued || !(wall > 0.0 && wall.is_finite()) || dist(from, p) < 1e-9 * wall {
+                continue;
+            }
+            let away = unit(sub(from, p));
+            let mut mine = Vec::new();
+            for j in 0..SECTIONS {
+                let s = REACH_AT_JOINT + (SECTIONS_TO - REACH_AT_JOINT) * j as f64 / (SECTIONS - 1) as f64;
+                if let Some(at) = self.section(add(p, scale(away, s * wall)), into, wall) {
+                    mine.push((s, lines.len()));
+                    lines.push((at, into));
+                    off.push(0.1 * wall);
+                }
+            }
+            of.push((k, mine));
+        }
+        let all = vec![f64::INFINITY; lines.len()];
+        let got = fea::read(mesh, own, self.problem, &lines, &off, &all);
+        for (k, mine) in of {
+            let read: Vec<(f64, [f64; 6])> = mine.iter().filter_map(|&(s, i)| got[i].as_ref().map(|a| { let (mean, bend) = a.carries(); (s, std::array::from_fn(|c| mean[c] + bend[c])) })).collect();
+            if let Some(s) = at_edge(&read) {
+                whole[k] = Some(s);
+            }
+        }
     }
 
     /// The most of each of `of` that counts, over a mesh's recovered stresses.
@@ -452,6 +542,7 @@ impl<'a> Judge<'a> {
                 let off: Vec<f64> = which.iter().map(|&k| 0.1 * self.wall(through[k].0)).collect();
                 which.iter().zip(fea::across(mesh, by, self.problem, &only, &off)).for_each(|(&k, s)| out[k] = s);
             }
+            self.carried_on(mesh, &own, &through, &mut out);
             out
         };
         // With a depth, sharp inside edges are read in the plane a crack there would open in: across the pull
@@ -806,6 +897,45 @@ fn only_over(s: &[f64; 6], n: P3) -> [f64; 6] {
     [at(0, 0), at(1, 1), at(2, 2), at(1, 2), at(0, 2), at(0, 1)]
 }
 
+/// What stresses read at distances from an edge come to at the edge: each part of them by the parabola that
+/// is nearest all of them (least squares), or by the straight line where they are too few for one or it
+/// hangs too much on each. None of fewer than three, or of such as say nothing of the edge.
+fn at_edge(read: &[(f64, [f64; 6])]) -> Option<[f64; 6]> {
+    // What each counts for at the edge: the first row of the inverse of the sums of powers, times its own
+    // powers. (All far off, or close together, each counts for many times itself, one more and the next
+    // less: a little amiss in any is much at the edge.)
+    let counts = |terms: usize| -> Option<Vec<f64>> {
+        let mut m = [[0.0f64; 4]; 3];
+        for &(s, _) in read {
+            let p = [1.0, s, s * s];
+            (0..terms).for_each(|i| (0..terms).for_each(|j| m[i][j] += p[i] * p[j]));
+        }
+        m[0][3] = 1.0;
+        for c in 0..terms {
+            let top = (c..terms).max_by(|&a, &b| m[a][c].abs().total_cmp(&m[b][c].abs()))?;
+            m.swap(c, top);
+            if m[c][c].abs() < 1e-12 {
+                return None;
+            }
+            for r in 0..terms {
+                if r != c {
+                    let by = m[r][c] / m[c][c];
+                    (c..4).for_each(|j| m[r][j] -= by * m[c][j]);
+                }
+            }
+        }
+        let x: [f64; 3] = std::array::from_fn(|i| if i < terms { m[i][3] / m[i][i] } else { 0.0 });
+        let w: Vec<f64> = read.iter().map(|&(s, _)| x[0] + x[1] * s + x[2] * s * s).collect();
+        (w.iter().map(|w| w * w).sum::<f64>() <= AMISS).then_some(w)
+    };
+    let w = Some(3).filter(|_| read.len() >= 6).and_then(counts).or_else(|| Some(2).filter(|_| read.len() >= 3).and_then(counts))?;
+    let mut out = [0.0; 6];
+    for (w, (_, t)) in w.iter().zip(read) {
+        (0..6).for_each(|c| out[c] += w * t[c]);
+    }
+    Some(out)
+}
+
 /// The way on a face with normal `n` that goes most toward `d`: away from an edge, whatever the angle
 /// the faces there meet at.
 fn along(d: P3, n: P3) -> P3 {
@@ -842,5 +972,20 @@ mod tests {
             }
         }
         assert!(aslant > 0, "none was turned back");
+    }
+
+    /// What is read off an edge comes to what the parabola through it has at the edge, each part of the
+    /// stress by itself; of too few for a parabola, to what the straight line has; of two, to nothing.
+    #[test]
+    fn what_is_read_off_an_edge_is_carried_on_to_it() {
+        let bent = |s: f64| -> [f64; 6] { std::array::from_fn(|c| (c as f64 + 1.0) * (2.0 - 0.7 * s + 0.2 * s * s)) };
+        let nine: Vec<(f64, [f64; 6])> = (0..9).map(|j| 0.4 + 0.2 * j as f64).map(|s| (s, bent(s))).collect();
+        let got = at_edge(&nine).expect("nine");
+        (0..6).for_each(|c| assert!((got[c] - 2.0 * (c as f64 + 1.0)).abs() < 1e-9, "{got:?}"));
+        let four: Vec<(f64, [f64; 6])> = nine[..4].iter().map(|r| (r.0, [3.0 - r.0; 6])).collect();
+        assert!((at_edge(&four).expect("four")[0] - 3.0).abs() < 1e-9);
+        assert!(at_edge(&nine[..2]).is_none());
+        // (The three furthest say nothing of the edge.)
+        assert!(at_edge(&nine[6..]).is_none());
     }
 }

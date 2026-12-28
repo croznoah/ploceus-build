@@ -690,7 +690,7 @@ const SAG: f64 = 0.2;
 /// (`on`: as near as that they are joined. Glued where one curves away from the other, that goes on
 /// until they are too far apart for it. `play`: the same on a round face, where a pin lies in its hole on one
 /// side however much play it has: twice as large with twice the play, the peak under the hole's edge counted.)
-fn rims(a: &FeaProblem, b: &FeaProblem, on: f64, play: f64) -> (Vec<JointRim>, Vec<JointRim>) {
+fn rims(a: &FeaProblem, b: &FeaProblem, on: f64, play: f64, glued: bool) -> (Vec<JointRim>, Vec<JointRim>) {
     let (mut on_a, mut on_b) = (Vec::new(), Vec::new());
     let index = TriIndex::new(&b.vertices, &b.triangles);
     let (lo, hi) = fea::bbox(&b.vertices);
@@ -746,8 +746,8 @@ fn rims(a: &FeaProblem, b: &FeaProblem, on: f64, play: f64) -> (Vec<JointRim>, V
             let face = index.normals[index.nearest_by(mid, |t| if faces(t) { 0.0 } else { 10.0 * ON }).0 as usize];
             let Some((mine, free)) = [((n1, t), (n2, o)), ((n2, o), (n1, t))].into_iter().find(|m| dot(m.0.0, face) < -0.9) else { continue };
             let ((mine, s1), (free, s2)) = (outward(a, mine.1 as u32, mine.0, mid), outward(a, free.1 as u32, free.0, mid));
-            on_a.push(JointRim { a: s, b: e, joined: mine, free, sag: s1.max(s2) });
-            on_b.push(JointRim { a: s, b: e, joined: face, free: face, sag: 0.0 });
+            on_a.push(JointRim { a: s, b: e, glued, joined: mine, free, sag: s1.max(s2) });
+            on_b.push(JointRim { a: s, b: e, glued, joined: face, free: face, sag: 0.0 });
         }
     }
     (on_a, on_b)
@@ -765,7 +765,7 @@ pub fn solve(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Ass
         for (a, b) in [j.parts, (j.parts.1, j.parts.0)] {
             let (on_a, on_b) = {
                 let on = if j.glued { opts.reach.min(GLUED) } else { ON };
-                rims(&bodies[a], &bodies[b], on, if j.glued { on } else { opts.reach })
+                rims(&bodies[a], &bodies[b], on, if j.glued { on } else { opts.reach }, j.glued)
             };
             ends[a].extend(on_a);
             ends[b].extend(on_b);
