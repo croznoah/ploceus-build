@@ -176,8 +176,8 @@ pub struct AssemblyResult {
     pub settled: bool,
     /// Which parts have settled by themselves.
     pub sure: Vec<bool>,
-    /// Whether the loads went on in steps: something came to press from across a gap.
-    stepped: bool,
+    /// In how many steps the loads went on, if they did: something came to press from across a gap.
+    stepped: Option<usize>,
     pub time: Duration,
 }
 
@@ -284,13 +284,15 @@ const WANDERS: usize = 8;
 /// go at. On one mesh of a pinned fork two steps read 9% more at its most stressed spot than eight, four 1.2%.
 /// But with elements small beside the strip a loose pin lies on, all that the second of five steps rubbed lay
 /// on what the first had pressed, a ridge a fifth of a millimetre wide on a pin of 12: its skin read 123 MPa
-/// as it lay and 138 turned a quarter in five steps, 122 and 131 in nine, 125 and 127 in seventeen.)
-const STEPS: usize = 17;
+/// as it lay and 138 turned a quarter in five steps, 122 and 131 in nine, 125 and 127 in seventeen. So many
+/// from the mesh on after one shows a part is judged there, and else five: under bolts none is.)
+const STEPS: usize = 5;
+const STEPS_ON_A_STRIP: usize = 17;
 
 /// How much of the loads is on at the end of a step. (The first only closes the play: how far a pin goes to
 /// reach its hole is no rubbing, and next to no load.)
-fn on_by(step: usize) -> f64 {
-    if step == 0 { 1.0 / 64.0 } else { step as f64 / (STEPS - 1) as f64 }
+fn on_by(step: usize, steps: usize) -> f64 {
+    if step == 0 { 1.0 / 64.0 } else { step as f64 / (steps - 1) as f64 }
 }
 /// So little of what presses on a joint may have come to press from across a gap, and the loads still go on
 /// at once: as much as may be on the wrong side when a solve is taken as settled.
@@ -780,6 +782,9 @@ pub fn solve(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Ass
     let mut sizes: Option<Vec<SizeGrid>> = None;
     let mut before: Option<(AssemblyResult, Vec<Read>)> = None;
     let mut made = 0;
+    let mut steps = STEPS;
+    // Whether the mesh before had the loads on in too few steps, which the same one again puts right.
+    let mut over = false;
     // What the sizes asked for now were made from, and how much each figure had moved there.
     let mut from: Option<(Vec<SizeGrid>, Option<Vec<Vec<f64>>>)> = None;
     let compare = |r: &AssemblyResult, reads: &[Read]| {
@@ -792,7 +797,7 @@ pub fn solve(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Ass
         // (How it buckles settles long before the stress at a corner does.)
         let known = before.as_ref().and_then(|b| b.0.buckles.clone()).filter(|b| b.as_ref().is_ok_and(|b| b.at_least || b.will_do || b.factor.is_infinite() || b.change.is_some_and(|c| c <= SETTLED)));
         let enough = opts.enough.filter(|_| known.is_none());
-        let mut one = || once(bodies, joints, bolts, opts, &judges, sizes.take(), before.as_ref().map(|b| &b.0).filter(|b| b.loose.is_empty()), enough, start);
+        let mut one = || once(bodies, joints, bolts, opts, &judges, sizes.take(), before.as_ref().map(|b| &b.0).filter(|b| b.loose.is_empty()), enough, steps, start);
         let done = if made > fea::ALONE_TETS / 2 { crate::pool::alone(one) } else { one() };
         let (mut now, mut reads, used) = match done {
             Ok(r) => r,
@@ -812,7 +817,7 @@ pub fn solve(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Ass
             Err(e) => return Err(e),
         };
         // (The meshes before, over again: nothing was made finer, and nothing is shown by it.)
-        if !opts.forces && before.as_ref().is_some_and(|(b, _)| b.bodies.iter().zip(&now.bodies).all(|(b, n)| b.mesh.tets == n.mesh.tets)) {
+        if !opts.forces && !over && before.as_ref().is_some_and(|(b, _)| b.bodies.iter().zip(&now.bodies).all(|(b, n)| b.mesh.tets == n.mesh.tets)) {
             break;
         }
         now.refinements = step;
@@ -838,6 +843,7 @@ pub fn solve(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Ass
             continue;
         }
         let under = pressed(bodies, &judges, &now, &mut reads);
+        over = steps < STEPS_ON_A_STRIP && under.iter().any(|u| !u.is_empty());
         let mut moved: Option<Vec<Vec<f64>>> = None;
         if let Some((b, was)) = &before {
             // (A part hardly stressed beside the others says nothing by its own few percent.)
@@ -852,7 +858,7 @@ pub fn solve(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Ass
             now.change = Some((0..bodies.len()).filter(asked).map(|i| now.moved[i]).fold(pulls, f64::max));
             // (Nor is a part sure while one that presses on it where it is judged is too coarse there.)
             let coarse: Vec<bool> = (0..bodies.len()).map(|i| fea::coarse(&judges[i], &curved[i], &used[i], &reads[i])).collect();
-            now.sure = (0..bodies.len()).map(|i| now.moved[i] <= SETTLED && !coarse[i] && !under[i].iter().any(|&o| coarse[o])).collect();
+            now.sure = (0..bodies.len()).map(|i| now.moved[i] <= SETTLED && !coarse[i] && !under[i].iter().any(|&o| coarse[o]) && !(over && !under[i].is_empty())).collect();
             now.settled = now.change.is_some_and(|c| c <= SETTLED) && (0..bodies.len()).filter(asked).all(|i| now.sure[i]);
             moved = Some(m);
         }
@@ -862,6 +868,9 @@ pub fn solve(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Ass
                 let p = reads[i].figures.vm.peak.at;
                 eprintln!("    part {i}: {} tets, elements {:.3} there, facets {:?}, moved {:?}", now.bodies[i].stats.tets, used[i].at(p), curved[i].facet_size_near(p, 1.5 * used[i].at(p)), now.moved.get(i));
             }
+        }
+        if over {
+            steps = STEPS_ON_A_STRIP;
         }
         // (What comes off has no stress to settle.)
         now.settled |= !now.loose.is_empty() && step > 0;
@@ -879,7 +888,7 @@ pub fn solve(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Ass
         from = Some((used.clone(), moved));
         sizes = Some(next.into_iter().zip(used).map(|(n, u)| n.unwrap_or(u)).collect());
         before = Some((now, reads));
-        if done {
+        if done && !over {
             break;
         }
     }
@@ -1124,7 +1133,7 @@ fn buckles(models: &[&Model], bodies: &[FeaProblem], judges: &[Judge], from: &[u
 
 /// One solve, on meshes of the given sizes. `before`: what came of it on coarser ones.
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
-fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &AssemblyOptions, judges: &[Judge], sizes: Option<Vec<SizeGrid>>, before: Option<&AssemblyResult>, enough: Option<f64>, start: Instant) -> Result<(AssemblyResult, Vec<Read>, Vec<SizeGrid>), FeaError> {
+fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &AssemblyOptions, judges: &[Judge], sizes: Option<Vec<SizeGrid>>, before: Option<&AssemblyResult>, enough: Option<f64>, steps: usize, start: Instant) -> Result<(AssemblyResult, Vec<Read>, Vec<SizeGrid>), FeaError> {
     let deadline = start + opts.budget;
     let dbg = std::env::var_os("PLOCEUS_SIM_DEBUG").is_some();
     let out_of_time = |stage: &str| FeaError::OutOfTime { stage: stage.to_string(), budget: opts.budget, used: None };
@@ -1213,7 +1222,8 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Assembly
             (p.on, p.grip) = if joint.glued { (true, 1.0) } else { was.map_or((p.gap <= TOUCH, joint.friction), |s| if tightened { s.tight } else { s.end }) };
             p.ends = was.map(|s| s.end);
             p.held = joint.glued || p.gap <= TOUCH;
-            p.stepped = was.filter(|_| before.is_some_and(|b| b.stepped)).map(|s| s.steps);
+            // (In as many steps as now: what pressed at the end of the one of those that has as much on, or more.)
+            p.stepped = was.zip(before.and_then(|b| b.stepped)).map(|(s, had)| if had == steps { s.steps } else { (0..steps).filter(|&k| s.steps >> (k * (had - 1)).div_ceil(steps - 1) & 1 == 1).map(|k| 1 << k).sum() });
             if joint.glued {
                 p.gap = 0.0;
             }
@@ -1367,8 +1377,8 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Assembly
         let began: Vec<(bool, P3)> = points.iter().map(|p| (p.held, p.met)).collect();
         // Which step of the loads is on (none: all of them at once), and how much of them that is.
         // (In steps from the start where the mesh before needed them.)
-        let mut step: Option<usize> = (loaded && before.is_some_and(|b| b.stepped)).then_some(0);
-        let mut part = step.map_or(1.0, on_by);
+        let mut step: Option<usize> = (loaded && before.is_some_and(|b| b.stepped.is_some())).then_some(0);
+        let mut part = step.map_or(1.0, |s| on_by(s, steps));
         // Whether what came to press in this step grips from where it touched.
         let mut gripped = false;
         loop {
@@ -1540,7 +1550,7 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Assembly
                 unsettled = if balanced { 0.0 } else { last };
                 found |= last <= 0.05;
                 if dbg {
-                    eprintln!("  assembly: round {round}{}, firm {by}: {:.3}% of the push on the wrong side, {} iterations, {} of {} points on, {:?}", if !loaded { " (tightening)".to_string() } else if let Some(s) = step { format!(" (step {} of {STEPS})", s + 1) } else { String::new() }, 100.0 * last, cg.iterations, points.iter().filter(|p| p.on).count(), points.len(), start.elapsed());
+                    eprintln!("  assembly: round {round}{}, firm {by}: {:.3}% of the push on the wrong side, {} iterations, {} of {} points on, {:?}", if !loaded { " (tightening)".to_string() } else if let Some(s) = step { format!(" (step {} of {steps})", s + 1) } else { String::new() }, 100.0 * last, cg.iterations, points.iter().filter(|p| p.on).count(), points.len(), start.elapsed());
                 }
                 // One that comes off goes many times farther each round, as ever fewer points touch it:
                 // which of them are the last changes nothing.
@@ -1626,7 +1636,7 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Assembly
                         (p.met, p.grip) = (b.1, joints[p.joint].friction);
                     }
                 }
-                (step, part, again) = (Some(0), on_by(0), true);
+                (step, part, again) = (Some(0), on_by(0, steps), true);
                 continue;
             }
             // What came to press in this step touched somewhere in it, and rubs from there on: the step again with
@@ -1638,7 +1648,7 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Assembly
                 let mut most = vec![0.0f64; joints.len()];
                 let deep = |p: &Point| -(p.gap + dot(p.apart(&u), p.n)) * p.k;
                 points.iter().filter(|p| p.on).for_each(|p| most[p.joint] = most[p.joint].max(deep(p)));
-                let (from, to) = (on_by(s - 1), on_by(s));
+                let (from, to) = (on_by(s - 1, steps), on_by(s, steps));
                 for p in points.iter_mut().filter(|p| p.on && !p.held && !joints[p.joint].glued) {
                     let x = (deep(p) / most[p.joint].max(1e-300)).clamp(0.0, 1.0);
                     let when = (((1.0 - x * x) * to - from) / (to - from)).clamp(0.0, 1.0);
@@ -1655,7 +1665,7 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Assembly
             if let Some(s) = step {
                 points.iter_mut().for_each(|p| p.steps |= (p.on as u32) << s);
             }
-            if step.is_some_and(|s| s + 1 == STEPS) {
+            if step.is_some_and(|s| s + 1 == steps) {
                 break;
             }
             // What pressed at the end of this step is held in the next, from where it is now; what let go is not.
@@ -1686,7 +1696,7 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Assembly
                 }
             }
             let Some(s) = step.filter(|_| loaded) else { break };
-            (step, part, gripped) = (Some(s + 1), on_by(s + 1), false);
+            (step, part, gripped) = (Some(s + 1), on_by(s + 1, steps), false);
         }
         stepped |= step.is_some();
     }
@@ -1839,7 +1849,7 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Assembly
         });
         crate::calculix::write_pressed(Some(&to), &models, &meets.into_values().collect::<Vec<_>>(), &shut, &tight, &now, &u);
     }
-    let result = AssemblyResult { bodies: results, joints, bolts, buckles, loose, unsettled, rounds, iterations, refinements: 0, change: None, moved: Vec::new(), pulled: None, settled: false, sure: Vec::new(), stepped, time: start.elapsed() };
+    let result = AssemblyResult { bodies: results, joints, bolts, buckles, loose, unsettled, rounds, iterations, refinements: 0, change: None, moved: Vec::new(), pulled: None, settled: false, sure: Vec::new(), stepped: stepped.then_some(steps), time: start.elapsed() };
     Ok((result, reads, made.into_iter().map(|m| m.1).collect()))
 }
 
