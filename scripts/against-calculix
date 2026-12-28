@@ -113,7 +113,7 @@ def main():
     a.add_argument("--ccx", default=f"{ROOT}/.scratch/ccx/bin/ccx")
     a.add_argument("--bin", default=f"{ROOT}/target/release/ploceus")
     a.add_argument("--keep", help="leave the files here")
-    a.add_argument("--threads", type=int, default=4)
+    a.add_argument("--threads", type=int, default=1, help="on several, some builds of CalculiX have now and then given a wrong answer without a word")
     a.add_argument("--most", type=int, default=150000, help="leave out solves of more nodes")
     a = a.parse_args()
     bad = 0

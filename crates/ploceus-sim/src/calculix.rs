@@ -164,6 +164,7 @@ pub(crate) fn write_pressed(to: Option<&PathBuf>, models: &[&Model], meets: &[Me
         let _ = write!(o, "*SURFACE, NAME=A{j}, TYPE=ELEMENT\n{a}*SURFACE, NAME=B{j}, TYPE=ELEMENT\n{b}");
         let _ = match m.friction {
             None => writeln!(o, "*TIE, NAME=T{j}, ADJUST=NO, POSITION TOLERANCE=0.3\nA{j}, B{j}"),
+            // (How hard it sticks is always told: without that, CalculiX 2.24 leaves friction out and says nothing.)
             Some(f) => writeln!(o, "*SURFACE INTERACTION, NAME=I{j}\n*SURFACE BEHAVIOR, PRESSURE-OVERCLOSURE=LINEAR\n{k:.6e}\n*FRICTION\n{f}, {:.6e}\n*CONTACT PAIR, INTERACTION=I{j}, TYPE=SURFACE TO SURFACE\nA{j}, B{j}", f * m.firm, k = m.firm),
         };
     }

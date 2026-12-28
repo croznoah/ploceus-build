@@ -282,7 +282,13 @@ const WANDERS: usize = 8;
 /// sliding, and cannot be told from where it ends up: the least way that closes the gaps, and how the one
 /// sinks on into the other, were each off by more than the hundred-thousandth of a millimetre friction lets
 /// go at. On one mesh of a pinned fork two steps read 9% more at its most stressed spot than eight, four 1.2%.)
-const STEPS: usize = 4;
+const STEPS: usize = 5;
+
+/// How much of the loads is on at the end of a step. (The first only closes the play: how far a pin goes to
+/// reach its hole is no rubbing, and next to no load.)
+fn on_by(step: usize) -> f64 {
+    if step == 0 { 1.0 / 64.0 } else { step as f64 / (STEPS - 1) as f64 }
+}
 /// So little of what presses on a joint may have come to press from across a gap, and the loads still go on
 /// at once: as much as may be on the wrong side when a solve is taken as settled.
 const FRESH: f64 = 1e-3;
@@ -1279,10 +1285,12 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Assembly
         // Which step of the loads is on (none: all of them at once), and how much of them that is.
         // (In steps from the start where the mesh before needed them.)
         let mut step: Option<usize> = (loaded && before.is_some_and(|b| b.stepped)).then_some(0);
-        let mut part = if step.is_some() { 1.0 / STEPS as f64 } else { 1.0 };
+        let mut part = step.map_or(1.0, on_by);
+        // Whether what came to press in this step grips from where it touched.
+        let mut gripped = false;
         loop {
             // (On a finer mesh: what pressed at this step on the one before, most of it does again.)
-            if let Some(s) = step {
+            if let Some(s) = step.filter(|_| !gripped) {
                 for p in points.iter_mut().filter(|p| !joints[p.joint].glued && !off[joints[p.joint].parts.0] && !off[joints[p.joint].parts.1]) {
                     if let Some(bits) = p.stepped {
                         p.on = bits >> s & 1 == 1;
@@ -1535,8 +1543,31 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Assembly
                         (p.met, p.grip) = (b.1, joints[p.joint].friction);
                     }
                 }
-                (step, part, again) = (Some(0), 1.0 / STEPS as f64, true);
+                (step, part, again) = (Some(0), on_by(0), true);
                 continue;
+            }
+            // What came to press in this step touched somewhere in it, and rubs from there on: the step again with
+            // that. When it touched is told by how hard it presses beside the hardest spot of its joint: what is
+            // pressed on grows with the root of the load, so a spot at the edge of it now had none before, and
+            // one that presses `x` of the most touched with 1 - x² of the load on. (Gripping only from the next
+            // step on, a loose pin's skin under its link read 80 MPa in four steps and 113 in sixteen; so, 125 in four.)
+            if let Some(s) = step.filter(|&s| s > 0 && !gripped) {
+                let mut most = vec![0.0f64; joints.len()];
+                let deep = |p: &Point| -(p.gap + dot(p.apart(&u), p.n)) * p.k;
+                points.iter().filter(|p| p.on).for_each(|p| most[p.joint] = most[p.joint].max(deep(p)));
+                let (from, to) = (on_by(s - 1), on_by(s));
+                for p in points.iter_mut().filter(|p| p.on && !p.held && !joints[p.joint].glued) {
+                    let x = (deep(p) / most[p.joint].max(1e-300)).clamp(0.0, 1.0);
+                    let when = (((1.0 - x * x) * to - from) / (to - from)).clamp(0.0, 1.0);
+                    let a = p.apart(&u);
+                    let into = dot(a, p.n);
+                    p.met = std::array::from_fn(|k| p.met[k] + when * (a[k] - into * p.n[k] - p.met[k]));
+                    (p.held, p.grip, p.crept) = (true, joints[p.joint].friction, 0.0);
+                    gripped = true;
+                }
+                if gripped {
+                    continue;
+                }
             }
             if let Some(s) = step {
                 points.iter_mut().for_each(|p| p.steps |= (p.on as u32) << s);
@@ -1572,7 +1603,7 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Assembly
                 }
             }
             let Some(s) = step.filter(|_| loaded) else { break };
-            (step, part) = (Some(s + 1), (s + 2) as f64 / STEPS as f64);
+            (step, part, gripped) = (Some(s + 1), on_by(s + 1), false);
         }
         stepped |= step.is_some();
     }
