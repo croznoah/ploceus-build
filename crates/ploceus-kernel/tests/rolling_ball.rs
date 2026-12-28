@@ -899,3 +899,27 @@ fn fillet_outline_of_a_loft_with_sharp_corners() {
     // Mirror images.
     close(removed[0], removed[1], 1e-6);
 }
+
+/// A hipped roof, its corners rounded more at the foot than at the flat on top, so the seams
+/// between its flat sides and its corners lean away from the top's outline: a chamfer round
+/// the top crosses each of them past the outline's own corner.
+#[test]
+fn a_chamfer_crosses_seams_that_lean() {
+    let at = |z: f64| Frame::WORLD.offset(v3(0.0, 0.0, z));
+    for (foot, top) in [(8.0, 2.0), (2.0, 7.0)] {
+        let b = loft(&[(Profile::rounded_rect(40.0, 40.0, foot), at(0.0)), (Profile::rounded_rect(16.0, 16.0, top), at(12.0))], false, &SweepNames::new("roof")).unwrap();
+        let flat = |b: &Body| (0..b.faces.len() as u32).map(FaceId).find(|&f| b.faces[f.ix()].tag.to_string() == "roof.top").unwrap();
+        let edges = b.edges_of_face(flat(&b));
+        for size in [0.4, 1.0] {
+            let out = blend(&b, &edges, BlendKind::Chamfer, size, "soft").unwrap();
+            valid(&out);
+            // The flat is the outline moved in by the size, all round.
+            let (w, r) = (16.0 - 2.0 * size, top - size);
+            close(ploceus_kernel::mass::face_area(&out, flat(&out)), w * w - (4.0 - PI) * r * r, 1e-6);
+            // The sides fall at 45 degrees; the corners less, the more they are rounded on top.
+            let around = 4.0 * (16.0 - 2.0 * top) + TAU * top;
+            let taken = (vol(&b) - vol(&out)) / (0.5 * size * size * 0.5f64.sqrt() * around);
+            assert!((0.8..1.03).contains(&taken), "{taken} of the triangle carried round");
+        }
+    }
+}

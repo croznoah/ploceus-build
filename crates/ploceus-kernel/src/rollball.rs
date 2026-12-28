@@ -1368,7 +1368,34 @@ pub fn chain_tools(b: &Body, chain: &Chain, kind: BlendKind, size: Size, feature
             }
         }
     }
-    build_tool(b, &segs, &orig, ran_on, &cxs, chain.closed, kind, !size.varies(), feature).map(|t| vec![t])
+    // Where a chamfer's contact crosses from one side face to the next past the vertex or
+    // before it: a segment of the edge there against the face across, up to the seam.
+    let mut turned: Vec<Option<(St, (St, St))>> = vec![None; segs.len() + 1];
+    if !size.varies() {
+        let mut j = usize::from(!chain.closed);
+        while j < segs.len() {
+            let kp = (j + segs.len() - 1) % segs.len();
+            // (A ball mostly crosses as one that both segments see.)
+            let over = if kind == BlendKind::Fillet && crossing(b, &segs, &cxs, kp, j, kind).is_some() { None } else { turned_over(b, &segs, &cxs, kp, j) };
+            let Some((after, st, ps, pcx, on)) = over else {
+                j += 1;
+                continue;
+            };
+            // (Between `kp` and `j`; the seam is at its far end, or at its near one.)
+            segs.insert(j, ps);
+            orig.insert(j, (0.0, 0.0));
+            cxs.insert(j, pcx);
+            turned.insert(if after { j + 1 } else { j }, Some((st, on)));
+            j += 2;
+        }
+        turned.truncate(segs.len() + 1);
+        if chain.closed {
+            // (The segment put in before the first is not left at the end, nor its seam.)
+            let m = segs.len();
+            turned[m] = turned[0];
+        }
+    }
+    build_tool(b, &segs, &orig, ran_on, &cxs, chain.closed, kind, !size.varies(), feature, &turned).map(|t| vec![t])
 }
 
 /// Is `p` on face `f` (within `tol`)?
@@ -1681,6 +1708,132 @@ fn crossing(b: &Body, segs: &[Seg], cxs: &[SegCx], kp: usize, k: usize, kind: Bl
     Some((St { q: vp, ..y }, St { q: vp, ..x }))
 }
 
+/// Whether the stations `p`, where `cp` ends, and `a`, where `ca` starts, are one but for what is
+/// known of the edges there: a marched edge's direction at its end is good to a millionth or
+/// so, and a section square to it lands as far off as that is long.
+fn as_known(cp: &SegCx, p: &St, ca: &SegCx, a: &St) -> bool {
+    let turn = cp.tangent(p.t).distance(ca.tangent(a.t));
+    let off = 4.0 * (a.q.distance(p.q) + a.r.max((a.c - a.q).length()) * turn);
+    turn < 1e-5 && [(a.c, p.c), (a.p1, p.p1), (a.p2, p.p2)].into_iter().all(|(x, y)| x.distance(y) <= off.min(2.0 * ploceus_geom::tol::LINEAR))
+}
+
+/// Where a chamfer runs on smoothly from segment `kp` into `k` but the face on one side changes
+/// across a seam that leans away from the edge: its contact there, square to the edge, crosses
+/// the seam past the vertex or before it. Between the two the edge is of one face and the
+/// contact on the other: a segment of that piece of edge against the face across (as `phantom`,
+/// all its topology is at the vertex). Whether it lies after the vertex, the station
+/// on the seam, the segment, and that station as the segments either side see it.
+fn turned_over(b: &Body, segs: &[Seg], cxs: &[SegCx], kp: usize, k: usize) -> Option<(bool, St, Seg, SegCx, (St, St))> {
+    let (sp, sn) = (&segs[kp], &segs[k]);
+    let first = sp.left != sn.left;
+    if first == (sp.right != sn.right) || cxs[kp].vertex.is_some() || cxs[k].vertex.is_some() {
+        return None;
+    }
+    if let (Some(p), Some(a)) = (cxs[kp].solve(sp.tb, None), cxs[k].solve(sn.ta, None))
+        && (a.p1.distance(p.p1) <= fit_tol()
+        && a.p2.distance(p.p2) <= fit_tol()
+        || as_known(&cxs[kp], &p, &cxs[k], &a))
+    {
+        return None;
+    }
+    let ed = &b.edges[sn.edge.ix()];
+    let v = if sn.tb > sn.ta { ed.start } else { ed.end };
+    let vp = b.vertices[v.ix()].point;
+    let (fp, fnx) = if first { (sp.left, sn.left) } else { (sp.right, sn.right) };
+    let seam = b.edges_at(v).iter().copied().find(|&o| {
+        let fs = b.edge_faces(o);
+        fs.contains(&fp) && fs.contains(&fnx)
+    })?;
+    let se = &b.edges[seam.ix()];
+    let on_seam = |p: Vec3| {
+        let s = se.curve.project(p).clamp(se.t0, se.t1);
+        (s, se.curve.eval(s))
+    };
+    // Along `k` from the vertex, then back along `kp`: the first whose contact starts off across
+    // the seam, up to where it comes onto its own face.
+    for after in [true, false] {
+        let (own, other, seg) = if after { (&cxs[k], &cxs[kp], sn) } else { (&cxs[kp], &cxs[k], sp) };
+        let (t0, far, way) = if after { (own.ta, own.tb, 1.0) } else { (own.tb, own.ta, -1.0) };
+        let sup = |c: &SegCx| if first { c.s1.clone() } else { c.s2.clone() };
+        let across = sup(other);
+        let r = (own.size)(t0);
+        let pcx = |ta: f64, tb: f64| SegCx {
+            curve: own.curve.clone(),
+            dir: own.dir,
+            ta,
+            tb,
+            s1: if first { across.clone() } else { own.s1.clone() },
+            s2: if first { own.s2.clone() } else { across.clone() },
+            convex: own.convex,
+            kind: own.kind,
+            size: Box::new(move |_| r),
+            hairs: own.hairs.clone(),
+            vertex: Some(v),
+            law: None,
+            bends: Vec::new(),
+            g2: own.g2,
+            turns: [None, None],
+        };
+        let whole = pcx(own.ta, own.tb);
+        let contact = |st: &St| if first { st.p1 } else { st.p2 };
+        let into = own.tangent(t0) * way;
+        let mine = sup(own);
+        let w0 = mine.normal(mine.seed(vp)).cross(se.curve.deriv(if se.start == v { se.t0 } else { se.t1 }));
+        // How far the contact of the segment across is past the seam, onto this one's face.
+        let side = |st: &St| {
+            let p = contact(st);
+            let (s, at) = on_seam(p);
+            let w = across.normal(across.seed(at)).cross(se.curve.deriv(s)).try_normalized()?;
+            Some((p - at).dot(w) * w0.dot(into).signum())
+        };
+        let at = |t: f64, g: Option<&St>| past(|| whole.solve(t, g)).and_then(|st| Some((side(&st)?, st)));
+        let Some((d0, st0)) = at(t0, None) else { continue };
+        if d0 > 0.0 {
+            continue;
+        }
+        let step = (far - t0).signum() * 0.05 * r / own.d_at(t0).length().max(1e-12);
+        let (mut near, mut hit) = (st0, None);
+        for i in 1..=100 {
+            let t = t0 + step * i as f64;
+            if (t - far) * step >= 0.0 {
+                break;
+            }
+            let Some((d, st)) = at(t, Some(&near)) else { break };
+            if d > 0.0 {
+                hit = Some(t);
+                break;
+            }
+            near = st;
+        }
+        let Some(mut hi) = hit else { continue };
+        for _ in 0..80 {
+            let t = 0.5 * (near.t + hi);
+            if t == near.t || t == hi {
+                break;
+            }
+            match at(t, Some(&near)) {
+                Some((d, st)) if d <= 0.0 => near = st,
+                _ => hi = t,
+            }
+        }
+        let (_, p) = on_seam(contact(&near));
+        let mut mine = past(|| own.solve(near.t, None))?;
+        if p.distance(contact(&near)) > ploceus_geom::tol::LINEAR || p.distance(contact(&mine)) > 2.0 * ploceus_geom::tol::LINEAR {
+            continue;
+        }
+        (near.q, mine.q) = (vp, vp);
+        // (An earlier blend's seam is a fitted curve, a hair off its faces: each side is fitted to
+        // its own contact, and the corner they share is on the seam.)
+        let mut shared = if after { mine } else { near };
+        *(if first { &mut shared.p1 } else { &mut shared.p2 }) = p;
+        let (ta, tb) = if after { (own.ta, near.t) } else { (near.t, own.tb) };
+        let (left, right) = if first { (if after { fp } else { fnx }, seg.right) } else { (seg.left, if after { fp } else { fnx }) };
+        let on = if after { (near, mine) } else { (mine, near) };
+        return Some((after, shared, Seg { edge: seg.edge, ta, tb, left, right }, pcx(ta, tb), on));
+    }
+    None
+}
+
 fn kind_name(k: BlendKind) -> &'static str {
     match k {
         BlendKind::Fillet => "fillet",
@@ -1966,18 +2119,18 @@ fn joint_curve(st: &St, kind: BlendKind) -> Option<(Curve, f64, f64)> {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn build_tool(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2], cxs: &[SegCx], closed: bool, kind: BlendKind, constant: bool, feature: &str) -> Result<Tool, KernelError> {
-    let first = build_tool_with(b, segs, orig, ran_on, cxs, closed, kind, constant, feature, false);
+fn build_tool(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2], cxs: &[SegCx], closed: bool, kind: BlendKind, constant: bool, feature: &str, turned: &[Option<(St, (St, St))>]) -> Result<Tool, KernelError> {
+    let first = build_tool_with(b, segs, orig, ran_on, cxs, closed, kind, constant, feature, turned, false);
     // Where the ball leaves a face over a smooth edge that leans away from the vertex: joined
     // where it crosses that edge instead.
     match first {
-        Err(e) if kind == BlendKind::Fillet => build_tool_with(b, segs, orig, ran_on, cxs, closed, kind, constant, feature, true).map_err(|_| e),
+        Err(e) if kind == BlendKind::Fillet => build_tool_with(b, segs, orig, ran_on, cxs, closed, kind, constant, feature, turned, true).map_err(|_| e),
         r => r,
     }
 }
 
 #[allow(clippy::too_many_arguments)]
-fn build_tool_with(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2], cxs: &[SegCx], closed: bool, kind: BlendKind, constant: bool, feature: &str, seams: bool) -> Result<Tool, KernelError> {
+fn build_tool_with(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2], cxs: &[SegCx], closed: bool, kind: BlendKind, constant: bool, feature: &str, turned: &[Option<(St, (St, St))>], seams: bool) -> Result<Tool, KernelError> {
     let m = segs.len();
     let name = |f: FaceId| b.faces[f.ix()].tag.to_string();
     let nofit = |k: usize, why: String| {
@@ -1992,6 +2145,8 @@ fn build_tool_with(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2
     // before and the segment after see it (on their edges' parameters).
     let mut joints: Vec<St> = Vec::new();
     let mut jt: Vec<Option<(St, St)>> = vec![None; m + 1];
+    // Where the two are the same but for how well the edges' own directions are known there.
+    let mut ends: Vec<Option<(St, St)>> = vec![None; m + 1];
     // The vertex at joint j (a chain's end, or where two segments meet), and its point.
     let vertex_at = |j: usize| -> VertexId {
         let k = j.min(m - 1);
@@ -2017,9 +2172,15 @@ fn build_tool_with(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2
         if closed && j == m {
             joints.push(joints[0]);
             jt[m] = jt[0];
+            ends[m] = ends[0];
             continue;
         }
         let interior = closed || (j > 0 && j < m);
+        if let Some((st, on)) = turned[j] {
+            jt[j] = Some(on);
+            joints.push(st);
+            continue;
+        }
         let st = if !interior && j == 0 {
             cap_station(&cxs[0], segs[0].ta, end_point(0), None)
         } else if !interior {
@@ -2040,7 +2201,7 @@ fn build_tool_with(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2
             };
             let same = |a: &St, p: &St| a.c.distance(p.c) <= near && a.p1.distance(p.p1) <= near && a.p2.distance(p.p2) <= near;
             match (a, p) {
-                (Some(a), Some(p)) if same(&a, &p) => {
+                (Some(a), Some(p)) if same(&a, &p) || as_known(&cxs[kp], &p, &cxs[k], &a) => {
                     // Between two pieces of one smooth surface the ball is the same on both,
                     // but where their seam leans away from the edge it touches it elsewhere.
                     let off = seams && off_seam(b, segs, cxs, kp, k, &a);
@@ -2049,6 +2210,9 @@ fn build_tool_with(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2
                         jt[j] = Some((before, after));
                         Some(after)
                     } else {
+                        if !same(&a, &p) {
+                            ends[j] = Some((p, a));
+                        }
                         Some(a)
                     }
                 }
@@ -2138,8 +2302,8 @@ fn build_tool_with(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2
     for k in 0..m {
         let (a, z) = (joints[k], joints[k + 1]);
         // A joint's t is in its own segment's parameter; at a shared vertex re-express it.
-        let a = if let Some((_, x)) = jt[k] { x } else { St { t: if k == 0 && !closed { a.t } else { segs[k].ta }, ..a } };
-        let z = if let Some((x, _)) = jt[k + 1] { x } else { St { t: if k == m - 1 && !closed { z.t } else { segs[k].tb }, ..z } };
+        let a = if let Some((_, x)) = jt[k].or(ends[k]) { x } else { St { t: if k == 0 && !closed { a.t } else { segs[k].ta }, ..a } };
+        let z = if let Some((x, _)) = jt[k + 1].or(ends[k + 1]) { x } else { St { t: if k == m - 1 && !closed { z.t } else { segs[k].tb }, ..z } };
         // Differences stay on the edge, or between the crossings where the ball crosses
         // from face to face away from the vertices.
         let lo = if jt[k].is_some() { a.t } else { segs[k].ta };
@@ -2169,7 +2333,7 @@ fn build_tool_with(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2
     // A phantom segment's two joints share its vertex.
     let mut qv: Vec<VertexId> = Vec::new();
     for j in 0..nj {
-        let same = j > 0 && cxs[j - 1].vertex.is_some() && joints[j].q.distance(joints[j - 1].q) < 1e-12;
+        let same = j > 0 && cxs[j - 1].vertex.is_some() && joints[j].q.distance(joints[j - 1].q) < ploceus_geom::tol::LINEAR;
         qv.push(if same { qv[j - 1] } else { t.add_vertex(joints[j].q) });
     }
     let av: Vec<VertexId> = (0..nj).map(|j| t.add_vertex(joints[j].p1)).collect();
