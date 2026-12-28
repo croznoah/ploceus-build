@@ -27,6 +27,11 @@
 //! tightest (`tight_points`). The rounds of its two halves run on smoothly into each other up to
 //! the move that brings the bend to a point, and from there meet in a crease along the points
 //! as far from the one half as from the other (`Meet::fold`).
+//!
+//! The same band with a straight section (`Band::flat`) is a chamfer's, for the outlines whose
+//! sides round away or fold on the way in, which the drafted band cannot follow: planes along
+//! straight sides, cones about round ones, ruled strips elsewhere. Its "psi" runs from 0 at the
+//! face to 1 at the wall, z = r psi and d = r (1 - psi).
 
 use ploceus_geom::math::Math;
 use crate::KernelError;
@@ -214,8 +219,9 @@ fn left(d: Vec2) -> Vec2 {
 /// The band from the face (`frame`'s z = 0, z pointing into the part) down to depth `r`:
 /// `profile` is the walls' section at depth r. Its face at z = 0 is tagged `names.bottom`,
 /// the one at depth r `names.top`, each side's round with its segment's role.
-pub(crate) fn round_band(frame: &Frame, profile: &Profile, r: f64, names: &ExtrudeNames) -> Result<Body, KernelError> {
-    crate::budget::guard("rounding an outline")?;
+/// With `flat` it is a chamfer's band, r wide on the face and on the walls.
+pub(crate) fn round_band(frame: &Frame, profile: &Profile, r: f64, flat: bool, names: &ExtrudeNames) -> Result<Body, KernelError> {
+    crate::budget::guard(if flat { "bevelling an outline" } else { "rounding an outline" })?;
     let profile = profile.clone().normalized();
     let mut b = Body::default();
     let shell = b.add_shell();
@@ -224,7 +230,8 @@ pub(crate) fn round_band(frame: &Frame, profile: &Profile, r: f64, names: &Extru
     let top_surf = b.add_surface(Surface::Plane { frame: top_frame });
     let mut bottom_loops = Vec::new();
     let mut top_loops = Vec::new();
-    let band = Band { f: frame, r };
+    let band = Band { f: frame, r, flat };
+    let what = band.what();
     for lp in std::iter::once(&profile.outer).chain(&profile.holes) {
         let ring = band.ring(&mut b, shell, lp, names)?;
         bottom_loops.push(ring.iter().rev().filter_map(|x| x.0.map(|e| (e, !x.2, pcurve_on_plane(&b.edges[e.ix()].curve, frame)))).collect::<Vec<_>>());
@@ -253,7 +260,7 @@ pub(crate) fn round_band(frame: &Frame, profile: &Profile, r: f64, names: &Extru
             let swapped = if j == 0 { passed(&lines[i], &lines[0], true) } else { passed(&lines[i], &lines[j], false).or_else(|| passed(&lines[j], &lines[i], false)) };
             if let Some(q) = swapped.or_else(|| too_close(&lines[i], &lines[j], 1e-5)) {
                 let q = band.at(q, 0.0);
-                return Err(KernelError::new(format!("a fillet of {r} mm does not fit round these outlines: it leaves nothing of the face between two of them near ({:.2}, {:.2}, {:.2})", q.x, q.y, q.z))
+                return Err(KernelError::new(format!("a {what} of {r} mm does not fit round these outlines: it leaves nothing of the face between two of them near ({:.2}, {:.2}, {:.2})", q.x, q.y, q.z))
                     .place(q)
                     .kind(crate::FaultKind::OutlineTooSmall)
                     .hint("use a smaller radius"));
@@ -279,6 +286,8 @@ fn quarter_v(psi: f64) -> f64 {
 struct Band<'a> {
     f: &'a Frame,
     r: f64,
+    /// A chamfer's: straight across.
+    flat: bool,
 }
 
 /// The meeting point of two sides moved `d` into the material, followed from the solutions
@@ -402,15 +411,38 @@ struct Crease<'s> {
 }
 
 impl Band<'_> {
+    fn what(&self) -> &'static str {
+        if self.flat { "chamfer" } else { "fillet" }
+    }
     fn d(&self, psi: f64) -> f64 {
-        self.r * (1.0 - psi.dsin())
+        self.r * (1.0 - if self.flat { psi } else { psi.dsin() })
     }
     fn z(&self, psi: f64) -> f64 {
-        self.r * (1.0 - psi.dcos())
+        self.r * if self.flat { psi } else { 1.0 - psi.dcos() }
+    }
+    /// How fast the move and the depth change with psi.
+    fn rates(&self, psi: f64) -> (f64, f64) {
+        if self.flat { (-self.r, self.r) } else { (-self.r * psi.dcos(), self.r * psi.dsin()) }
     }
     /// psi where the sides are moved `d`.
     fn psi(&self, d: f64) -> f64 {
-        (1.0 - d / self.r).clamp(-1.0, 1.0).dasin()
+        let x = (1.0 - d / self.r).clamp(-1.0, 1.0);
+        if self.flat { x } else { x.dasin() }
+    }
+    /// psi at the wall.
+    fn psi_wall(&self) -> f64 {
+        if self.flat { 1.0 } else { FRAC_PI_2 }
+    }
+    /// A crease's parameter at psi, and back: tan(psi / 2) round a ball, else psi.
+    fn param(&self, psi: f64) -> f64 {
+        if self.flat { psi } else { (psi / 2.0).dtan() }
+    }
+    fn psi_at(&self, t: f64) -> f64 {
+        if self.flat { t } else { 2.0 * t.datan() }
+    }
+    /// The parameter across a spline side's surface at psi.
+    fn across(&self, psi: f64) -> f64 {
+        if self.flat { psi } else { quarter_v(psi) }
     }
     fn at(&self, p: Vec2, z: f64) -> Vec3 {
         self.f.to_world(v3(p.x, p.y, z))
@@ -432,14 +464,19 @@ impl Band<'_> {
                 (na + nb) * (1.0 / (1.0 + na.dot(nb)))
             } else {
                 corner_rate(prev, cur, sp, sc, d)
-            } * (-self.r * psi.dcos());
-            Ok((self.at(pt, self.z(psi)), self.dir(rate, self.r * psi.dsin())))
+            } * self.rates(psi).0;
+            Ok((self.at(pt, self.z(psi)), self.dir(rate, self.rates(psi).1)))
         };
         let (pa, pz) = (self.psi(c.hi), self.psi(c.lo));
         let (p, q) = (b.vertices[va.ix()].point, b.vertices[vz.ix()].point);
         let scale = p.length().max(q.length()).max(1.0);
         let shifted = |x: f64| point(pa + x);
         let bent = m.fold.filter(|&f| f > c.lo && f < c.hi);
+        // Between straight sides a chamfer's crease is straight.
+        if self.flat && matches!((prev, cur), (Seg::Line { .. }, Seg::Line { .. })) {
+            let len = p.distance(q);
+            return Ok(b.add_edge(Curve::Line { origin: p, dir: (q - p) * (1.0 / len) }, 0.0, len, va, vz));
+        }
         if bent.is_none()
             && let Some(cv) = conic(&shifted, pz - pa, scale)?
         {
@@ -451,7 +488,10 @@ impl Band<'_> {
         // halved until within tolerance. (Between straight sides the corner moves with d along
         // a line, and the path is exactly the conic found above.)
         let hom = |t: f64| -> Result<([f64; 4], [f64; 4]), KernelError> {
-            let (pt, dp) = point(2.0 * t.datan())?;
+            let (pt, dp) = point(self.psi_at(t))?;
+            if self.flat {
+                return Ok(([pt.x, pt.y, pt.z, 1.0], [dp.x, dp.y, dp.z, 0.0]));
+            }
             let dp = dp * (2.0 / (1.0 + t * t));
             let w = 1.0 + t * t;
             let (x, dx) = (pt * w, dp * w + pt * (2.0 * t));
@@ -476,18 +516,18 @@ impl Band<'_> {
             }
             Ok((t, x, dx))
         };
-        let (ta, tz) = ((pa / 2.0).dtan(), (pz / 2.0).dtan());
+        let (ta, tz) = (self.param(pa), self.param(pz));
         let mut done = vec![node(ta, Some(p))?];
         let mut todo = vec![node(tz, Some(q))?];
         if let Some(f) = bent {
-            todo.push(node((self.psi(f) / 2.0).dtan(), None)?);
+            todo.push(node(self.param(self.psi(f)), None)?);
         }
         while let Some(z) = todo.last().copied() {
             let a = *done.last().expect("a start");
             let mut err: f64 = 0.0;
             for f in [0.25, 0.5, 0.75] {
                 let t = a.0 + (z.0 - a.0) * f;
-                err = err.max(bez(&a, &z, f).distance(point(2.0 * t.datan())?.0));
+                err = err.max(bez(&a, &z, f).distance(point(self.psi_at(t))?.0));
             }
             if err < 0.25 * FIT_TOL {
                 done.push(z);
@@ -523,7 +563,7 @@ impl Band<'_> {
     fn creases<'s>(&self, b: &mut Body, segs: &'s [Seg]) -> Result<(Vec<Crease<'s>>, Vec<usize>, Vec<usize>), KernelError> {
         let n = segs.len();
         let r = self.r;
-        let too_big = |why: &str| KernelError::new(format!("a fillet of {r} mm does not fit round this outline: {why}")).kind(crate::FaultKind::OutlineTooSmall).hint("use a smaller radius");
+        let too_big = |why: &str| KernelError::new(format!("a {} of {r} mm does not fit round this outline: {why}", self.what())).kind(crate::FaultKind::OutlineTooSmall).hint(format!("use a smaller {}", self.what()));
         let vt: Vec<VertexId> = (0..n).map(|i| b.add_vertex(self.at(segs[i].start(), r))).collect();
         let mut cr: Vec<Crease<'s>> = (0..n)
             .map(|i| {
@@ -556,6 +596,12 @@ impl Band<'_> {
             let mut stuck: Option<f64> = None;
             for k in 0..na {
                 let (i, j) = (active[k], active[(k + 1) % na]);
+                // Nothing left of it where another has just rounded away (a notch in a straight
+                // side: its two walls go together).
+                if d_cur > 0.0 && len(&cr, &left, i, j, d_cur).is_ok_and(|l| l * segs[i].length() <= 1e-9) {
+                    best = Some((d_cur, i));
+                    break;
+                }
                 let mut prev_d = d_cur;
                 for q in 1..=8 {
                     if best.is_some_and(|(bd, _)| prev_d >= bd) {
@@ -595,7 +641,18 @@ impl Band<'_> {
                 for q in 1..=16 {
                     self.uncrossed(segs, &cr, &active, &left, d_cur + (x - d_cur) * q as f64 / 16.0)?;
                 }
-                return Err(KernelError::new("the corners where an outline's rounds meet could not be followed"));
+                // Two neighbours that no longer meet: what is left between them there (a neck,
+                // where an outline comes near itself) has closed.
+                let lost = (0..na).map(|k| left[active[k]]).find(|&c| cr[c].m.at(x).is_err());
+                let q = lost.map(|c| self.at(segs[cr[c].b].start(), 0.0));
+                let mut e = too_big(&match q {
+                    Some(q) => format!("near ({:.2}, {:.2}, {:.2}) nothing is left between its two sides, a detail narrower than twice that", q.x, q.y, q.z),
+                    None => "nothing is left of it at a detail narrower than twice that".into(),
+                });
+                if let Some(q) = q {
+                    e = e.place(q);
+                }
+                return Err(e);
             }
             let Some((ds, i)) = best else { break };
             let ds = if ds > r * (1.0 - 1e-9) { r } else { ds };
@@ -608,7 +665,8 @@ impl Band<'_> {
             let (lc, rc) = (left[i], left[j]);
             let (sa, _, x) = cr[lc].m.at(ds)?;
             let (_, sb, _) = cr[rc].m.at(ds)?;
-            let v = b.add_vertex(self.at(x, self.z(self.psi(ds))));
+            // (Where another rounded away at the same move, they end at the one point.)
+            let v = [lc, rc].into_iter().find(|&c| ds > 0.0 && cr[c].lo == ds).map_or_else(|| b.add_vertex(self.at(x, self.z(self.psi(ds)))), |c| cr[c].v_lo);
             for c in [lc, rc] {
                 cr[c].hi = ds;
                 cr[c].v_hi = Some(v);
@@ -659,8 +717,8 @@ impl Band<'_> {
             Some(x) => {
                 let p = self.at(x, 0.0);
                 Err(KernelError::new(format!(
-                    "a fillet of {} mm does not fit round this outline: moved in by the round it crosses itself near ({:.2}, {:.2}, {:.2}), where a side bends tighter than the radius or a gap or detail is narrower than twice it",
-                    self.r, p.x, p.y, p.z
+                    "a {} of {} mm does not fit round this outline: moved in by the round it crosses itself near ({:.2}, {:.2}, {:.2}), where a side bends tighter than the radius or a gap or detail is narrower than twice it",
+                    self.what(), self.r, p.x, p.y, p.z
                 )).place(p).kind(crate::FaultKind::OutlineTooSmall)
                 .hint("use a smaller radius"))
             }
@@ -712,11 +770,24 @@ impl Band<'_> {
             let role = seg.role().to_string();
             // Per side: its surface, its edges along it (forward or not), and where a crease
             // at fraction s and angle psi is on it, to unwrap its pcurve next to.
-            let (surf, bottom, top, fwd, hint): (Surface, Option<EdgeId>, EdgeId, bool, Box<dyn Fn(f64, f64, Vec3) -> Vec2>) = match seg {
+            let (surf, bottom, top, fwd, hint): (Surface, Option<EdgeId>, EdgeId, bool, Box<dyn Fn(f64, f64, Vec3) -> Vec2>) = 'side: { match seg {
                 Seg::Line { a, b: bb, .. } => {
                     let t = (*bb - *a).normalized();
                     let nl = left(t);
                     let (zd, nd, ed) = (self.dir(t, 0.0), self.dir(nl, 0.0), self.f.z);
+                    let line = |b: &mut Body, va: VertexId, vz: VertexId| {
+                        let (pa, pz) = (b.vertices[va.ix()].point, b.vertices[vz.ix()].point);
+                        b.add_edge(Curve::Line { origin: pa, dir: zd }, 0.0, pa.distance(pz), va, vz)
+                    };
+                    let bottom = face_s.map(|(.., va, vz)| line(b, va, vz));
+                    let top = line(b, vti, vtj);
+                    if self.flat {
+                        // Leaning halfway between the wall (-nd) and the face (-ed).
+                        let z = (nd + ed).normalized() * -1.0;
+                        let surf = Surface::Plane { frame: Frame { origin: self.at(*a, r), x: zd, y: z.cross(zd), z } };
+                        let s2 = surf.clone();
+                        break 'side (surf, bottom, top, true, Box::new(move |_: f64, _: f64, p: Vec3| s2.project(p)) as Box<dyn Fn(f64, f64, Vec3) -> Vec2>);
+                    }
                     let o = self.at(*a + nl * r, r);
                     // The quarter round from the wall (-nd) to the face (-ed) at u from 0.05
                     // to 0.05 + pi/2 (short integrals from the seam).
@@ -724,12 +795,6 @@ impl Band<'_> {
                     let x = bis * uc.dcos() - zd.cross(bis) * uc.dsin();
                     let cf = Frame { origin: o, x, y: zd.cross(x), z: zd };
                     let surf = Surface::Cylinder { frame: cf, radius: r };
-                    let line = |b: &mut Body, va: VertexId, vz: VertexId| {
-                        let (pa, pz) = (b.vertices[va.ix()].point, b.vertices[vz.ix()].point);
-                        b.add_edge(Curve::Line { origin: pa, dir: zd }, 0.0, pa.distance(pz), va, vz)
-                    };
-                    let bottom = face_s.map(|(.., va, vz)| line(b, va, vz));
-                    let top = line(b, vti, vtj);
                     let s2 = surf.clone();
                     let hint = move |_: f64, _: f64, p: Vec3| {
                         let mut uv = s2.project(p);
@@ -752,7 +817,7 @@ impl Band<'_> {
                     let xang = if full { *a0 } else { a0 + sweep / 2.0 + c0 };
                     let x = self.dir(v2(xang.dcos(), xang.dsin()), 0.0);
                     let tf = Frame { origin: self.at(*c, r), x, y: zt.cross(x), z: zt };
-                    let surf = Surface::Torus { frame: tf, major, minor: r };
+                    let surf = if self.flat { Surface::Cone { frame: tf, radius: *ra, half_angle: -sg * FRAC_PI_4 } } else { Surface::Torus { frame: tf, major, minor: r } };
                     // The angle about zt at a fraction along the arc (turning against the
                     // outline's own angles, zt being the face's outward normal).
                     let (sw, full_) = (*sweep, full);
@@ -771,7 +836,8 @@ impl Band<'_> {
                     };
                     let bottom = face_s.map(|(s0, s1, va, vz)| circle(b, 0.0, major, s0, s1, va, vz));
                     let top = circle(b, r, *ra, st0, st1, vti, vtj);
-                    let hint = move |s: f64, psi: f64, _: Vec3| v2(u_at(s), if sg > 0.0 { FRAC_PI_2 - psi } else { FRAC_PI_2 + psi });
+                    let flat = self.flat;
+                    let hint = move |s: f64, psi: f64, _: Vec3| v2(u_at(s), if flat { r * (1.0 - psi) } else if sg > 0.0 { FRAC_PI_2 - psi } else { FRAC_PI_2 + psi });
                     (surf, bottom, top, fwd, Box::new(hint) as Box<dyn Fn(f64, f64, Vec3) -> Vec2>)
                 }
                 _ => {
@@ -796,7 +862,7 @@ impl Band<'_> {
                     let hint = |s: f64, _: f64, _: Vec3| v2(s, 0.5);
                     (surf, bottom, top, true, Box::new(hint) as Box<dyn Fn(f64, f64, Vec3) -> Vec2>)
                 }
-            };
+            } };
             let sid = b.add_surface(surf.clone());
             let fail = || KernelError::new("a round's edge does not lie on its face");
             let pc = |b: &Body, e: EdgeId, h: Vec2| -> Result<PCurve, KernelError> {
@@ -810,7 +876,7 @@ impl Band<'_> {
             let edge_hint = |b: &Body, e: EdgeId, s: f64, psi: f64| -> Vec2 {
                 match &surf {
                     Surface::Spline(_) => v2(s, if psi < 0.1 { 0.0 } else { 1.0 }),
-                    Surface::Torus { .. } => {
+                    Surface::Torus { .. } | Surface::Cone { .. } => {
                         let ed = &b.edges[e.ix()];
                         v2(0.5 * (ed.t0 + ed.t1), hint(s, psi, mid(b, e)).y)
                     }
@@ -824,7 +890,7 @@ impl Band<'_> {
             };
             let pct = match &surf {
                 Surface::Spline(_) => PCurve::Line { origin: v2(0.0, 1.0), dir: v2(1.0, 0.0) },
-                _ => pc(b, top, edge_hint(b, top, 0.5 * (st0 + st1), FRAC_PI_2))?,
+                _ => pc(b, top, edge_hint(b, top, 0.5 * (st0 + st1), self.psi_wall()))?,
             };
             let crease_pc = |b: &Body, c: &Crease, on_right: bool| -> Result<PCurve, KernelError> {
                 let e = c.edge.expect("an edge");
@@ -838,8 +904,8 @@ impl Band<'_> {
                     const N: usize = 256;
                     let uv = (0..=N)
                         .map(|k| {
-                            let psi = 2.0 * (ed.t0 + (ed.t1 - ed.t0) * k as f64 / N as f64).datan();
-                            Ok(v2(s_on(c, self.d(psi).clamp(c.lo, c.hi), on_right)?, quarter_v(psi)))
+                            let psi = self.psi_at(ed.t0 + (ed.t1 - ed.t0) * k as f64 / N as f64);
+                            Ok(v2(s_on(c, self.d(psi).clamp(c.lo, c.hi), on_right)?, self.across(psi)))
                         })
                         .collect::<Result<Vec<_>, KernelError>>()?;
                     let track = ploceus_geom::Track { t0: ed.t0, t1: ed.t1, uv };
@@ -857,6 +923,8 @@ impl Band<'_> {
                     let centre = self.at(off(seg, u, r).0, r);
                     su.cross(sv).dot(p - centre) > 0.0
                 }
+                // (A cone's is away from its axis.)
+                Surface::Cone { .. } => matches!(seg, Seg::Arc { sweep, .. } if *sweep > 0.0),
                 _ => true,
             };
             let mut lp_edges: Vec<(EdgeId, bool, PCurve)> = Vec::new();
@@ -932,7 +1000,7 @@ impl Band<'_> {
                     if std::env::var_os("PLOCEUS_DEBUG_ROUND").is_some() {
                         eprintln!("    fold at s {s} in {lo}..{hi}: {:?} {:?}", dp, off(seg, s, 0.0));
                     }
-                    return Err(KernelError::new(format!("a fillet of {r} mm does not fit round this outline: a side bends tighter than the radius")).kind(crate::FaultKind::OutlineTooSmall).hint("use a smaller radius"));
+                    return Err(KernelError::new(format!("a {} of {r} mm does not fit round this outline: a side bends tighter than that", self.what())).kind(crate::FaultKind::OutlineTooSmall).hint("use a smaller radius"));
                 }
             }
         }
@@ -992,6 +1060,11 @@ impl Band<'_> {
             hermite_c0(&ss, &pts, &dl, &dr)
         };
         let rows = [fit(0), fit(1), fit(2)];
+        if self.flat {
+            let nu = rows[0].ctrl.len();
+            let ctrl: Vec<Vec3> = (0..nu).flat_map(|i| [rows[0].ctrl[i], rows[2].ctrl[i]]).collect();
+            return Ok(SplineSurface::new(3, 1, rows[0].knots.clone(), vec![0.0, 0.0, 1.0, 1.0], nu, 2, ctrl, vec![1.0; 2 * nu], false, false, FIT_TOL));
+        }
         let nu = rows[0].ctrl.len();
         let w = 0.5 * SQRT_2;
         let mut ctrl = Vec::with_capacity(3 * nu);

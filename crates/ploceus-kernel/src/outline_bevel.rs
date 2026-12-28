@@ -646,6 +646,13 @@ fn build(b: &Body, f: FaceId, loops: &[LoopId], s: f64, feature: &str, round: bo
             return Err(refuse(&format!("{} comes within the size of the face (chamfer before adding it, or use a smaller size)", b.faces[i].tag)));
         }
     }
+    // An outline a side of which vanishes on the way in, or which folds (a chamfer): the band
+    // that follows such sides (`outline_round`), as every round's does.
+    let follows = round || loops.iter().any(|&l| {
+        let raw = &b.loops[l.ix()].coedges;
+        let segs: Option<Vec<Seg>> = raw.iter().map(|&c| seg_of(b, c, &fr)).collect();
+        segs.is_some_and(|segs| offset_loop(&join_split_sides(b, f, raw, segs).1, s).is_none())
+    });
     // The part from the size in: cut on the plane there.
     let (lo, hi) = b.bounds().ok_or_else(|| refuse("the part is empty"))?;
     // (`span` below also sizes the half the part beyond the face is taken from.)
@@ -670,7 +677,7 @@ fn build(b: &Body, f: FaceId, loops: &[LoopId], s: f64, feature: &str, round: bo
         let tag = |k: usize| format!("bevel{}", index + k);
         // (A round's band moves the sides itself, letting a side round away where its
         // neighbours meet beyond it: `outline_round`.)
-        let off = if round { Some(Vec::new()) } else { offset_loop(&segs, s) };
+        let off = if follows { Some(Vec::new()) } else { offset_loop(&segs, s) };
         let off = off.ok_or_else(|| refuse("the setback outline would cross itself or lose a side (a detail narrower than twice the size)"))?;
         let off: Vec<Seg> = off.into_iter().enumerate().map(|(k, g)| with_role(g, tag(k))).collect();
         // Where each corner's wall edge crosses the plane.
@@ -748,7 +755,7 @@ fn build(b: &Body, f: FaceId, loops: &[LoopId], s: f64, feature: &str, round: bo
             // (the cut's line is fitted, a spline side's in hundreds of pieces, each of which
             // the band's faces would carry), and the cut's edge glued onto it.
             let seg = match &wall {
-                Some(w) if round && segs[k].start().distance(seg.start()) < 1e-7 && segs[k].end().distance(seg.end()) < 1e-7 && segs[k].sample(16).iter().all(|q| {
+                Some(w) if follows && segs[k].start().distance(seg.start()) < 1e-7 && segs[k].end().distance(seg.end()) < 1e-7 && segs[k].sample(16).iter().all(|q| {
                     let p = deep.to_world(v3(q.x, q.y, 0.0));
                     let uv = w.project(p);
                     w.eval(uv.x, uv.y).distance(p) <= 1e-9 * (1.0 + p.length())
@@ -758,8 +765,8 @@ fn build(b: &Body, f: FaceId, loops: &[LoopId], s: f64, feature: &str, round: bo
             // A spline side bending tighter than the round is split there, and one that closes
             // on itself in three (the band's rounds meet at the ends of sides). The face lies
             // to the right of travel.
-            let mut cuts = if round { crate::outline_round::tight_points(&seg, s, false) } else { Vec::new() };
-            if round && n == 1 && matches!(seg, Seg::Spline { .. }) {
+            let mut cuts = if follows { crate::outline_round::tight_points(&seg, s, false) } else { Vec::new() };
+            if follows && n == 1 && matches!(seg, Seg::Spline { .. }) {
                 while cuts.len() < 2 {
                     let mut ends = vec![0.0];
                     ends.extend(&cuts);
@@ -801,8 +808,8 @@ fn build(b: &Body, f: FaceId, loops: &[LoopId], s: f64, feature: &str, round: bo
     // further where a corner's two sides set back by different spans). A loft where the
     // draft does not build.
     let dnames = crate::extrude::ExtrudeNames { feature, top: "bevel_top", bottom: "bevel_floor" };
-    let taper = if round {
-        crate::outline_round::round_band(&fr, &walls_at, s, &dnames)?
+    let taper = if follows {
+        crate::outline_round::round_band(&fr, &walls_at, s, !round, &dnames)?
     } else {
         match crate::draft::extrude_drafted(&fr, &walls_at, s, -1.0, s, &dnames) {
             Ok(t) => t,

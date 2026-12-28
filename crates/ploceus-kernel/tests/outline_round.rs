@@ -469,3 +469,29 @@ fn an_outline_round_takes_off_no_more_than_a_round() {
         assert!(off > 20.0 && off < 150.0, "{off}");
     }
 }
+
+/// A plate with a small pointed bump on one edge, and a half disc on another (its corners sharp,
+/// beside a round wall): the bump's sides vanish 0.24 of the way in to a bevel of 0.8. What is
+/// left of the bump is known exactly.
+#[test]
+fn sides_that_vanish_on_the_way_in_are_bevelled() {
+    let plate = |bump: bool| {
+        let mut pts = vec![(15.0, 20.0), (0.0, 20.0), (0.0, 0.0), (18.0, 0.0), (18.15, -0.3), (18.3, 0.0), (40.0, 0.0), (40.0, 20.0), (25.0, 20.0)];
+        if !bump {
+            pts.drain(3..6);
+        }
+        let mut segs: Vec<Seg> = pts.windows(2).enumerate().map(|(k, w)| Seg::Line { a: v2(w[0].0, w[0].1), b: v2(w[1].0, w[1].1), role: format!("s{k}") }).collect();
+        segs.push(Seg::Arc { c: v2(20.0, 20.0), r: 5.0, a0: 0.0, sweep: PI, role: "arc".into() });
+        let b = extrude(&Frame::WORLD, &Profile { outer: ProfileLoop { segs }, holes: vec![] }, 5.0, &ExtrudeNames::new("p")).unwrap();
+        let top: Vec<EdgeId> = (0..b.edges.len() as u32).map(EdgeId).filter(|&e| b.edge_faces(e).iter().any(|f| b.faces[f.ix()].tag.to_string() == "p.top")).collect();
+        let out = blend(&b, &top, BlendKind::Chamfer, 0.8, "soft").unwrap();
+        assert!(check(&out).is_valid() && tessellate(&out, &MeshParams::default()).is_watertight());
+        assert!(ploceus_kernel::validate::validate(&out).problems.is_empty());
+        ploceus_kernel::mass_props(&out).volume
+    };
+    // Moved in d, the bump stands 0.3 - (sqrt 5 - 1) d proud, and is as wide as that.
+    let rate = 5f64.sqrt() - 1.0;
+    let want = 0.045 * 4.2 + 0.3f64.powi(3) / (6.0 * rate);
+    let got = plate(true) - plate(false);
+    assert!((got - want).abs() < 1e-6, "{got} for {want}");
+}

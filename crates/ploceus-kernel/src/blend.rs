@@ -608,9 +608,12 @@ fn blend_kept(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: 
     // (a gear's bottom edges): one ruled loft (`outline_bevel`). Where the loft cannot be built
     // (a setback narrower than the size, as between a knurl's grooves), the edge-by-edge blend
     // below may still build it, as it did before the loft existed.
+    let mut closes = None;
     if kind == BlendKind::Chamfer {
         match crate::outline_bevel::bevel(b, edges, size, feature, false) {
             Some(Ok(r)) => return Ok(r),
+            // (The edges one by one may still build it; where they do not, that is why.)
+            Some(Err(e)) if e.is(crate::FaultKind::OutlineTooSmall) => closes = Some(e),
             Some(Err(e)) if std::env::var_os("PLOCEUS_DEBUG_ROUND").is_some() => eprintln!("  outline bevel: {}", e.message),
             _ => {}
         }
@@ -638,7 +641,7 @@ fn blend_kept(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: 
         // The outline by itself, the holes in the face left as they are or done after.
         BlendKind::Chamfer if !crate::budget::over("bevelling an outline") => match crate::outline_bevel::bevel(b, edges, size, feature, true) {
             Some(Ok(r)) if crate::check::check(&r).is_valid() && change(b, edges, kind, size, &r) < 2.0 => Ok(r),
-            _ => Err(e),
+            _ => Err(closes.unwrap_or(e)),
         },
         _ => Err(e),
     })
