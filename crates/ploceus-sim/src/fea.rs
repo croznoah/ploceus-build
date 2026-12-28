@@ -467,6 +467,8 @@ pub struct FeaOptions {
     pub carries_across: Option<f64>,
     /// The same of what breaks after many loads, when that is to be read too.
     pub lasts: Option<f64>,
+    /// As small as another solve of the same part ended with ([`FeaResult::sizes`]), for the same mesh.
+    pub sizes: Option<std::sync::Arc<SizeGrid>>,
 }
 
 /// The exact surface behind an input triangulation (the kernel's B-rep faces).
@@ -513,6 +515,7 @@ impl Default for FeaOptions {
             carries: None,
             carries_across: None,
             lasts: None,
+            sizes: None,
             grips: false,
             surface: None,
             layer: None,
@@ -2439,6 +2442,8 @@ pub struct FeaResult {
     pub movement_change: Option<f64>,
     /// The solve converged and (if adaptive) the peak settled within tolerance.
     pub converged: bool,
+    /// How small its elements were asked to be.
+    pub sizes: std::sync::Arc<SizeGrid>,
     /// The peak keeps rising under refinement (likely a sharp inside corner).
     pub singular_peak: bool,
     pub notes: Vec<String>,
@@ -4120,12 +4125,12 @@ pub(crate) fn result_of(model: &Model, problem: &FeaProblem, judge: &Judge, size
     }
     let figures = Figures::read(judge, problem, mesh, &rec.stress, &es);
     let read = Read { hot: figures.hot(judge, problem, mesh, &rec.stress), pressed: Vec::new(), figures, errs: rec.elem_err.clone(), total: rec.total_err };
-    (result(model, problem, judge, &read.figures, displacement, es, rec, cg, u), read)
+    (result(model, problem, &std::sync::Arc::new(size.clone()), judge, &read.figures, displacement, es, rec, cg, u), read)
 }
 
 /// What a solve on one mesh comes to.
 #[allow(clippy::too_many_arguments)]
-fn result(model: &Model, problem: &FeaProblem, judge: &Judge, f: &Figures, displacement: Vec<P3>, es: Vec<[[f64; 6]; 4]>, rec: Recovered, cg: &sparse::CgReport, u: &[f64]) -> FeaResult {
+fn result(model: &Model, problem: &FeaProblem, size: &std::sync::Arc<SizeGrid>, judge: &Judge, f: &Figures, displacement: Vec<P3>, es: Vec<[[f64; 6]; 4]>, rec: Recovered, cg: &sparse::CgReport, u: &[f64]) -> FeaResult {
     let mesh = &model.mesh;
     let n = mesh.nodes.len();
     let load = judge.under_load(f.vm.peak.at);
@@ -4153,6 +4158,7 @@ fn result(model: &Model, problem: &FeaProblem, judge: &Judge, f: &Figures, displ
         peak_change: None,
         movement_change: None,
         converged: cg.converged,
+        sizes: size.clone(),
         singular_peak: f.vm.raw.value > 1.15 * f.vm.peak.value && f.vm.spike == Some(Kind::Corner),
         notes: Vec::new(),
         stats: FeaStats { tets: mesh.tets.len(), nodes: n, dofs: 3 * n, cg_iterations: cg.iterations, cg_residual: cg.rel_residual, ..Default::default() },
@@ -4188,6 +4194,9 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
     let patched = patched(problem, volume);
     let problem = patched.as_ref().unwrap_or(problem);
     finer_at_patches(problem, &mut size);
+    if let Some(s) = &opts.sizes {
+        size = (**s).clone();
+    }
     let judge = Judge::new(problem, &[]);
     // Curved onto the exact surface, the elements follow it below the facet size too.
     let curved = if opts.surface.is_some() { CurvedFacets::find(&[], &[]) } else { CurvedFacets::of(problem) };
@@ -4250,7 +4259,7 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
         }
         let figures = Figures::read(&judge, problem, mesh, &rec.stress, &es);
         let read = Read { hot: figures.hot(&judge, problem, mesh, &rec.stress), pressed: Vec::new(), figures, errs: rec.elem_err.clone(), total: rec.total_err };
-        let mut now = result(&s.model, problem, &judge, &read.figures, up, es, rec, &s.cg, &s.u);
+        let mut now = result(&s.model, problem, &std::sync::Arc::new(size.clone()), &judge, &read.figures, up, es, rec, &s.cg, &s.u);
         let stats = &mut now.stats;
         stats.min_dihedral_deg = s.mesh_stats.min_dihedral_deg;
         (stats.curved_tets, stats.straight_tets) = s.model.curved;

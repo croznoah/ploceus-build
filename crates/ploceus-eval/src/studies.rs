@@ -612,6 +612,8 @@ pub struct Shaken {
     pub material: String,
     /// Time ran out before all the ways it rings that were looked for were found.
     pub cut: bool,
+    /// By how much of itself its stress may still be off, when finer meshes did not settle it.
+    pub off: Option<Option<f64>>,
 }
 
 impl Shaken {
@@ -637,9 +639,12 @@ pub(crate) fn shake(shop: &Shop, part: &str, case: &str, by: &Shaking, level: Le
     let case = shop.case(case)?;
     let time = crate::sim::within();
     // How it swings, on a plain mesh; and the stress of that, on one that has its rounds.
-    let (mat, s) = shop.setting(part, case, finer(14_000, level))?;
+    // (That one finer where it is judged until it settles, as for its strength.)
+    let (mat, mut s) = shop.setting(part, case, finer(14_000, level))?;
+    s.problem.options.adaptive = true;
     let swallows = by.damping.unwrap_or_else(|| damping(&mat.m));
     let mut k = key(26, &s);
+    k.text("finer where judged");
     k.text(&format!("{:?} {:?} {swallows} {:?}", by.by, by.along, by.lasts));
     let (on, carried) = riding(case, part, &s, &mut k);
     // What pushes and pulls, and what only lies on it.
@@ -675,23 +680,20 @@ pub(crate) fn shake(shop: &Shop, part: &str, case: &str, by: &Shaking, level: Le
         let (push, rest) = split(&s);
         let mut loads: Vec<Load> = push.into_iter().map(|l| times(l, r.pushed)).collect();
         loads.push(Load::Pull(Pull { at: r.pull.clone(), carried: on.clone() }));
-        let solve = |loads: Vec<Load>| ploceus_sim::fea::solve(&ploceus_sim::fea::FeaProblem { loads, ..s.problem.clone() }).map_err(late);
-        // (At once: loads on the same equations take little longer than one.)
-        let mut both = ploceus_kernel::par::map(&[true, false], |&swings| -> Res<Option<Arc<FeaResult>>> {
-            if swings {
-                return solve(loads.clone()).map(|r| Some(Arc::new(r)));
+        let solve = |loads: Vec<Load>, options: ploceus_sim::fea::FeaOptions| ploceus_sim::fea::solve(&ploceus_sim::fea::FeaProblem { loads, options, ..s.problem.clone() }).map_err(late);
+        let plain = || ploceus_sim::fea::FeaOptions { adaptive: false, ..s.problem.options.clone() };
+        let mut swing = solve(loads.clone(), s.problem.options.clone())?;
+        // How it rests, on the mesh it swings on: the two are added up node by node.
+        let mut rests = None;
+        if !rest.is_empty() {
+            let mut r = solve(rest.clone(), ploceus_sim::fea::FeaOptions { sizes: Some(swing.sizes.clone()), ..plain() })?;
+            // (Loads at a point make the mesh finer round them. Then both on the first mesh, which is the same.)
+            if r.mesh.tets != swing.mesh.tets {
+                (swing, r) = (solve(loads.clone(), plain())?, solve(rest.clone(), plain())?);
             }
-            if rest.is_empty() {
-                return Ok(None);
-            }
-            static RESTS: Kept<Res<Arc<FeaResult>>> = Kept::large(16, |r| r.as_ref().map_or(0, |r| r.bytes()));
-            let mut k = key(27, &s);
-            k.word(pushes as u64);
-            (*RESTS.get_or_failed(k, || solve(rest.clone()).map(Arc::new), |r| r.is_ok())).clone().map(Some)
-        });
-        let (rest, swing) = (both.pop().expect("two"), both.pop().expect("two"));
-        let swing = swing?.and_then(Arc::into_inner).expect("solved, and nobody else's");
-        let rest = rest?;
+            rests = Some(Arc::new(r));
+        }
+        let rest = rests;
         let peak = if matches!(by.by, ShakenBy::Ride(_)) { PEAKS } else { 1.0 };
         // (A spike at a sharp corner or a clamp's rim has no finite value: judged off it.)
         let top = |r: &FeaResult| r.max_von_mises_away_from_sharp_edges.unwrap_or(r.max_von_mises);
@@ -751,6 +753,7 @@ pub(crate) fn shake(shop: &Shop, part: &str, case: &str, by: &Shaking, level: Le
             carried: carried.clone(),
             material: mat.name.clone(),
             cut: how.modes.cut,
+            off: (swing.peak_change.is_some() && !swing.converged).then(|| fea::may_be_off(false, (swing.peak_change, None)).0),
             used,
             peak,
             swing,

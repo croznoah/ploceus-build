@@ -377,7 +377,7 @@ impl Asked<'_, '_> {
                 let away = if ride { "make it stiffer or lighter at its far end".to_string() } else { format!("move what it rings at ({} Hz) away from what shakes it: thicker where it bends, a rib, or held nearer its end", g(near)) };
                 format!("{away}; or shake it less (rubber feet between it and what shakes)")
             };
-            let more = |value, dim, detail| Found { value, dim, detail, case: String::new(), ask: ask(), off: None };
+            let more = |value, dim, detail| Found { value, dim, detail, case: String::new(), ask: ask(), off: r.off.filter(|_| dim != Dim::LENGTH) };
             Ok(match self.name {
                 "shake_distance" => more(r.far.0, Dim::LENGTH, format!(" each way at {}, {what}{with}{}{tier}", pt(r.far.1), self.fix(r.far.0, |_| ease()))),
                 "shake_stress" => more(r.stress.0, Dim::PRESSURE, format!(" each way at {}, {what}{with}{}{tier}", pt(r.stress.1), self.fix(r.stress.0, |_| ease()))),

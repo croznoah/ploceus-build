@@ -197,6 +197,23 @@ check heat_stress(strap, at: 60 degC) <= 200 MPa
     near(value(clear), 169.0, 0.08, "its stress");
 }
 
+/// Shaken far slower than it rings, a part is loaded as by its own weight that many times over: the two are solved
+/// apart, and say the same. (On meshes finer all over, the shaking read 8% more.)
+#[test]
+fn slow_shaking_is_weight_so_many_times_over() {
+    let part = "part arm material al6061 {
+  bush = box(26.06479, 70.08219, h: 26.06479) at {x: 0, y: 0, z: 0}
+  front = add cylinder(d: 17.37653, h: 292.62908) at {x: 0, y: 22.0087, z: 13.0324} along +x
+  rear = add cylinder(d: 17.37653, h: 292.62908) at {x: 0, y: -22.0087, z: 13.0324} along +x
+  joint = add box(26.06479, 70.08219, h: 26.06479) at {x: 292.62908, y: 0, z: 0}
+}
+fixed arm.bush.side(-x)
+";
+    let weight = built(&format!("{part}gravity 100 toward -z\ncheck stress(arm) <= 80 MPa\n"));
+    let shaken = built(&format!("{part}check shake_stress(arm, at: 0.5 Hz, by: 100 gee, along: +z) <= 80 MPa\n"));
+    near(value(check(&shaken, "shake_stress")), value(check(&weight, "stress")), 0.04, "its stress");
+}
+
 #[test]
 fn a_strip_bent_far_follows_the_elastica() {
     // 100 x 12 x 1 mm: bent by F L² / EI = 3, its end goes down 0.6033 of its length.
