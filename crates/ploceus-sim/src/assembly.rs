@@ -962,10 +962,10 @@ pub const STAYS: f64 = 0.05;
 /// How the parts buckle as they are joined at the end of a solve: what presses on each other stays so.
 #[allow(clippy::too_many_arguments)]
 fn buckles(models: &[&Model], bodies: &[FeaProblem], judges: &[Judge], from: &[u32], proj: &[[f64; 9]], nodes: &[P3], system: &System, by_factor: &dyn Fn() -> Option<System>, spine: Option<&crate::spine::Spine>, u: &[f64], enough: f64, deadline: Instant, budget: Duration) -> Result<Buckled, FeaError> {
-    use crate::buckling::{BucklingOptions, Pressed, by_node, furthest, geometric_stiffness, lowest};
+    use crate::buckling::{BucklingOptions, Pressed, by_node, furthest, geometric_stiffness, lowest, no_more_than};
     let of = |i: usize| 3 * from[i] as usize..3 * from[i + 1] as usize;
     let stresses = |i: usize, u: &[f64]| fea::element_stresses(&models[i].mesh, &models[i].d, &by_node(&u[of(i)]), models[i].threads);
-    let pressed: Vec<_> = (0..models.len()).map(|i| geometric_stiffness(models[i], &stresses(i, u))).collect();
+    let pressed: Vec<_> = (0..models.len()).map(|i| { let es = stresses(i, u); geometric_stiffness(models[i], &no_more_than(fea::hardest(&judges[i], &bodies[i], &models[i].mesh, &es), es)) }).collect();
     let presses = |x: &[f64], y: &mut [f64]| {
         for (i, k) in pressed.iter().enumerate() {
             crate::sparse::par_mul(k, &x[of(i)], &mut y[of(i)], models[i].threads);

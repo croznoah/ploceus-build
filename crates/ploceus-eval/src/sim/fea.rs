@@ -1460,7 +1460,7 @@ pub(crate) fn answer(o: &FeaOut, mat: &SimMat) -> Answer {
         assumptions: vec!["linear elastic, small deflection, quadratic tetrahedra curved onto the exact faces; held faces fully fixed; each part on its own".into()],
         notes,
         probe: Probe::Points(o.probes.clone()),
-        buckling: o.buckling.map(|b| (b, if o.notes.iter().any(|n| n == ploceus_sim::buckling::PULLS) { "at least: the loads pull far more than they press".into() } else if o.buckling_least { "at least".into() } else { "linear eigenvalue buckling (FEA)".into() })),
+        buckling: o.buckling.map(|b| (b, if o.notes.iter().any(|n| n == ploceus_sim::buckling::PULLS) { "at least: the loads pull far more than they press".into() } else if o.buckling_least { "roughly: far more than asked, so not looked at closer".into() } else { "linear eigenvalue buckling (FEA)".into() })),
         corners: Vec::new(),
     }
 }

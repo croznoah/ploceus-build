@@ -169,6 +169,19 @@ impl BucklingResult {
     }
 }
 
+/// No more anywhere than `most`, which is what counts of it (as for strength). At a sharp corner the stress has
+/// no end, and where it nears how stiff the material is, the corner wrinkles by itself: sooner the smaller the
+/// elements are, at a load that says nothing of the part. (One strap, by its mesh: 50, 57, 43, 29. It is 166.)
+pub(crate) fn no_more_than(most: f64, mut es: Vec<[[f64; 6]; 4]>) -> Vec<[[f64; 6]; 4]> {
+    for s in es.iter_mut().flatten() {
+        let by = most / fea::von_mises(s).max(1e-300);
+        if most > 0.0 && by < 1.0 {
+            s.iter_mut().for_each(|x| *x *= by);
+        }
+    }
+    es
+}
+
 /// Geometric stiffness from element stresses: K_G[a, b] = (grad N_a . sigma . grad N_b) I.
 pub(crate) fn geometric_stiffness(model: &fea::Model, es: &[[[f64; 6]; 4]]) -> BlockCsr {
     let mut kg = fea::assemble(&model.mesh, model.threads, |e| turned(&model.mesh, e, &es[e]));
@@ -310,7 +323,8 @@ fn once(problem: &FeaProblem, opts: &BucklingOptions) -> Result<BucklingResult, 
     let threads = model.threads;
     let stresses = |u: &[f64]| fea::element_stresses(&model.mesh, &model.d, &by_node(u), threads);
     let es = stresses(&u);
-    let kg = geometric_stiffness(&model, &es);
+    let judge = crate::judge::Judge::new(problem, &[]);
+    let kg = geometric_stiffness(&model, &no_more_than(fea::hardest(&judge, problem, &model.mesh, &es), es));
     let k = model.system();
     // -K_G x
     let presses = |x: &[f64], y: &mut [f64]| {
@@ -325,7 +339,6 @@ fn once(problem: &FeaProblem, opts: &BucklingOptions) -> Result<BucklingResult, 
     }
     let leans = found.leans.as_ref().map_or(Leans::default(), |added| {
         let x: Vec<f64> = u.iter().zip(added).map(|(u, a)| u + a).collect();
-        let judge = crate::judge::Judge::new(problem, &[]);
         let most = |u: &[f64]| fea::hardest(&judge, problem, &model.mesh, &stresses(u));
         let alone = most(&u).max(1e-300);
         Leans { bends: (furthest(&x) / furthest(&u).max(1e-300) - 1.0).max(0.0), strains: (most(&x) / alone - 1.0).max(0.0), most: most(added) / alone }
