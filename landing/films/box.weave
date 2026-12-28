@@ -1,0 +1,7 @@
+design sensor_box "Sensor box"
+
+param wall = 2 in 1.6..4
+
+part box material PETG color "#3fa7f5" {
+  body   = rounded_box(50, 40, h: 14, r: 5)
+}

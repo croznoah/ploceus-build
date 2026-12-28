@@ -540,6 +540,11 @@ impl SimulationState {
         self.sims.get(&design).is_some_and(|s| s.built_of == of && s.study.result.is_some() && !s.study.busy() && !s.playing && s.fraction == 1.)
     }
 
+    /// Whether something it shows is still being solved.
+    pub(crate) fn working(&self, design: u32) -> bool {
+        self.sims.get(&design).is_some_and(|s| s.study.busy())
+    }
+
     /// Have it bend and come back, over and over, from as far as it is bent now.
     pub(crate) fn sway(&mut self, design: u32) {
         if let Some(s) = self.sims.get_mut(&design) {

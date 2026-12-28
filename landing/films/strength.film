@@ -1,0 +1,43 @@
+# design: ui/assets/tour/bike_crank.weave
+# It bends for good; the agent makes it deeper, and it holds.
+# poster: 2
+0    solves
+0    act check:run
+0.2  hold 3
+0.5  act tab:simulation
+0.5  act check:strength
+1    hold 3
+2.5  roll
+2.9  move 849 699 0.8
+3.8  click
+6.6  move 590 583 0.8
+7.6  click
+8.4  move 362 759 0.7
+9.2  send
+9.5  say {"type": "tool_use", "id": "b", "name": "mcp__ploceus__shell", "input": {"command": "ploceus build bike_crank.weave"}}
+9.6  move 620 690 0.9
+10.3 param deep 28
+10.3 hold 3
+11.3 say {"type": "tool_result", "id": "b", "text": "end: 0 errors, 0 warnings; 1 check pass"}
+11.50 say {"type": "text_delta", "text": "The "}
+11.55 say {"type": "text_delta", "text": "arm "}
+11.60 say {"type": "text_delta", "text": "is "}
+11.65 say {"type": "text_delta", "text": "28 "}
+11.70 say {"type": "text_delta", "text": "mm "}
+11.75 say {"type": "text_delta", "text": "deep "}
+11.80 say {"type": "text_delta", "text": "now, "}
+11.85 say {"type": "text_delta", "text": "up "}
+11.90 say {"type": "text_delta", "text": "from "}
+11.95 say {"type": "text_delta", "text": "16. "}
+12.00 say {"type": "text_delta", "text": "It "}
+12.05 say {"type": "text_delta", "text": "takes "}
+12.10 say {"type": "text_delta", "text": "twice "}
+12.15 say {"type": "text_delta", "text": "the "}
+12.20 say {"type": "text_delta", "text": "load "}
+12.25 say {"type": "text_delta", "text": "before "}
+12.30 say {"type": "text_delta", "text": "it "}
+12.35 say {"type": "text_delta", "text": "bends "}
+12.40 say {"type": "text_delta", "text": "for "}
+12.45 say {"type": "text_delta", "text": "good. "}
+12.5 say {"type": "result"}
+14.5 end

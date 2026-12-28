@@ -1,0 +1,145 @@
+design actuator "Robot joint actuator, 4.5 to 1"
+
+// A brushless motor turns the sun of a planetary gearbox, whose carrier is the output.
+// Everything is on one axis, z, from the cover at the back to the output at the front.
+
+// ---- gearbox ----
+let m        = 1.5
+let sun_n    = 12
+let planet_n = 15
+let ring_n   = sun_n + 2 * planet_n       // so the teeth fit; (sun_n + ring_n) / 3 is whole, for three planets
+let rc       = m * (sun_n + planet_n) / 2 // from the middle to a planet's
+
+// ---- motor ----
+let slots = 12
+let poles = 14
+
+// ---- round the outside ----
+let od     = 84
+let bolt_r = 38.6
+
+part cover material al6061 color "#5b4bd6" {
+  disc  = cylinder(d: od, h: 4)
+  vents = cut slot(14, 5) on disc.top at [for i in 0..5: {x: 23 * cos(i * 60 + 30), y: 23 * sin(i * 60 + 30)}] spin outward through
+  holes = cut hole(d: 3.4) on disc.top at circle(6, r: bolt_r) through
+  ease  = chamfer disc.bottom.edges 0.8
+}
+
+// ---- what the motor turns ----
+part bell material al6061 color "#3fa7f5" {
+  cup   = cylinder(d: 69, h: 26) at {x: 0, y: 0, z: 8}
+  room  = cut hole(d: 62, depth: 23) on cup.top
+  hub   = add cylinder(d: 14, h: 2) at {x: 0, y: 0, z: 11}
+  fan   = cut slot(14, 7) at [for i in 0..6: {x: 20 * cos(i * 360 / 7), y: 20 * sin(i * 360 / 7), z: 11}] spin outward through
+  bore  = cut hole(d: 8) on cup.bottom through
+}
+part shaft material steel color "#d5d9e0" {
+  rod  = cylinder(d: 8, h: 47) at {x: 0, y: 0, z: 8}
+  ease = chamfer rod.top.edges 0.6
+}
+for i in 1..poles / 2 {
+  part north[i] material steel color "#ff4d6d" {
+    let n = 2 * i
+    let r = [for k in 0..9: 31 - 2.2 * floor(k / 5)]                        // out along 31, back along 28.8
+    let a = [for k in 0..9: (n + 0.21 * (k - 2 + floor(k / 5) * (9 - 2 * k))) * 360 / poles]
+    arc = polygon([for k in 1..10: [r[k] * cos(a[k]), r[k] * sin(a[k])]], h: 18) at {x: 0, y: 0, z: 14.5}
+  }
+}
+for i in 1..poles / 2 {
+  part south[i] material steel color "#f4f1ea" {
+    let n = 2 * i - 1
+    let r = [for k in 0..9: 31 - 2.2 * floor(k / 5)]                        // out along 31, back along 28.8
+    let a = [for k in 0..9: (n + 0.21 * (k - 2 + floor(k / 5) * (9 - 2 * k))) * 360 / poles]
+    arc = polygon([for k in 1..10: [r[k] * cos(a[k]), r[k] * sin(a[k])]], h: 18) at {x: 0, y: 0, z: 14.5}
+  }
+}
+
+// ---- what stands still inside it ----
+part stator material steel color "#8e97a8" {
+  core  = tube(d: 30, id: 20, h: 16) at {x: 0, y: 0, z: 16}
+  teeth = add box(14, 4, h: 16) at [for i in 0..slots - 1: {x: 20.5 * cos(i * 360 / slots), y: 20.5 * sin(i * 360 / slots), z: 16}] spin outward
+  shoes = add tube(d: 56, id: 52, h: 16) at {x: 0, y: 0, z: 16}
+  gaps  = cut box(6, 3, h: 20) at [for i in 0..slots - 1: {x: 27 * cos((i + 0.5) * 360 / slots), y: 27 * sin((i + 0.5) * 360 / slots), z: 14}] spin outward
+}
+for i in 1..slots {
+  part coil[i] material copper color "#f0813a" {
+    let a = i * 360 / slots
+    turns = rounded_box(8, 8, h: 20, r: 1.5) at {x: 21 * cos(a), y: 21 * sin(a), z: 14} spin a
+    tooth = cut box(10, 4, h: 16) at {x: 21 * cos(a), y: 21 * sin(a), z: 16} spin a
+  }
+}
+part frame material al6061 color "#5b4bd6" {
+  wall   = tube(d: od, id: 72, h: 32) at {x: 0, y: 0, z: 4}
+  plate  = add cylinder(d: od, h: 4) at {x: 0, y: 0, z: 36}
+  post   = add cylinder(d: 20, h: 22) at {x: 0, y: 0, z: 14}
+  bore   = cut hole(d: 12) on plate.top through
+  seat   = cut hole(d: 16, depth: 5) on plate.top
+  seat2  = cut hole(d: 16, depth: 5) on post.bottom
+  window = cut box(20, 22, h: 20) at [for i in 0..5: {x: 39 * cos(i * 60 + 30), y: 39 * sin(i * 60 + 30), z: 11}] spin outward
+  front  = cut hole(M3 tap, depth: 11) on plate.top at circle(6, r: bolt_r)
+  back   = cut hole(M3 tap, depth: 6.5) on wall.bottom at circle(6, r: bolt_r)
+}
+part bearing_back  bought { b = std.ball_bearing("688") at {x: 0, y: 0, z: 14} }
+part bearing_front bought { b = std.ball_bearing("688") at {x: 0, y: 0, z: 35} }
+
+// ---- the gears ----
+part sun material steel color "#f0452e" {
+  g    = gear(teeth: sun_n, module: m, h: 12, chamfer: 0.4) at {x: 0, y: 0, z: 43}
+  bore = cut hole(d: 8) on g.top through
+}
+for i in 1..3 {
+  part planet[i] material POM color "#ffc21a" {
+    g    = gear(teeth: planet_n, module: m, h: 12, backlash: 0.2, chamfer: 0.4) at {x: rc * cos(i * 120), y: rc * sin(i * 120), z: 43}
+    bore = cut hole(d: 8.3) on g.top through
+  }
+}
+part ring material al6061 color "#12b5a0" {
+  teeth = ring_gear(teeth: ring_n, module: m, h: 18, rim: od / 2 - m * (ring_n / 2 + 1.25)) at {x: 0, y: 0, z: 40}
+  holes = cut hole(d: 3.4) on teeth.top at circle(6, r: bolt_r) through
+}
+part carrier material al6061 color "#f4f1ea" {
+  disc  = cylinder(d: 58, h: 4) at {x: 0, y: 0, z: 56}
+  pins  = add cylinder(d: 8, h: 13) on disc.bottom at circle(3, r: rc)
+  step  = add cylinder(d: 44, h: 2) on disc.top
+  neck  = add cylinder(d: 40, h: 10) on step.top
+  bore  = cut hole(d: 14) on neck.top through
+  taps  = cut hole(M3 tap, depth: 9) on neck.top at circle(6, r: 14)
+}
+
+// ---- the front ----
+part bearing_out bought { b = std.ball_bearing("6808") at {x: 0, y: 0, z: 62} }
+part cap material al6061 color "#5b4bd6" {
+  body  = cylinder(d: od, h: 13) at {x: 0, y: 0, z: 58}
+  lip   = cut hole(d: 46) on body.top through
+  seat  = cut hole(d: 52, depth: 11) on body.bottom
+  room  = cut hole(d: 62, depth: 3) on body.bottom
+  holes = cut hole(M3 clearance) on body.top at circle(6, r: bolt_r) through
+  ease  = chamfer body.top.edges 0.6
+}
+part output material al6061 color "#f0452e" {
+  disc  = cylinder(d: 56, h: 6) at {x: 0, y: 0, z: 72}
+  bore  = cut hole(d: 14) on disc.top through
+  holes = cut hole(M3 counterbore) on disc.top at circle(6, r: 14) through
+  taps  = cut hole(d: 4.2) on disc.top at circle(12, r: 23) through
+  ease  = chamfer disc.top.edges 1
+}
+
+hardware M3x8 button x6 at cover.holes
+hardware M3x40 socket x6 at cap.holes
+hardware M3x10 socket x6 at output.holes
+
+assembly {
+  shaft hinge +z at {x: 0, y: 0, z: 0} continuous "Run the motor"
+  bell with shaft
+  sun with shaft
+  for i in 1..poles / 2 { north[i] with bell }
+  for i in 1..poles / 2 { south[i] with bell }
+  carrier hinge +z at {x: 0, y: 0, z: 0} follows shaft ratio sun_n / (sun_n + ring_n)
+  output with carrier
+  for i in 1..3 {
+    planet[i] hinge +z at {x: rc * cos(i * 120), y: rc * sin(i * 120), z: 0} on carrier gear ring
+  }
+}
+accept W0577 "the coils are wound onto the teeth"
+check meshes(sun.g, planet[1].g)
+check meshes(planet[1].g, ring.teeth)

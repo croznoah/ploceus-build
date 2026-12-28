@@ -233,7 +233,10 @@ fn asks(sim: &Sim, frame: &Frame<'_>, g: Group, part: Option<&str>) -> (&'static
         let bends = c.moved.zip(c.most).filter(|(m, most)| m > most).map(|(m, most)| format!(" It bends {} mm, over the {} mm allowed.", answers::bend(m), answers::figures(most))).unwrap_or_default();
         let at = sim.spots.first().map(|s| format!(" It is most stressed at the {}.", answers::lower(&s.name))).unwrap_or_default();
         let of = if frame.found.iter().any(|f| f.group == g && f.parts.len() > 1) { format!("The {} of {title}", answers::lower(&p.name())) } else { title };
-        return (FIX, format!("{of} fails the {} load of {}: the safety factor is {}{need}.{bends}{at} Fix it, and keep everything else as it is.", answers::lower(&answers::case_name(&c.case)), c.amount, answers::times(f)));
+        let case = answers::lower(&answers::case_name(&c.case));
+        // (Many are named so already: "Main load".)
+        let case = case.strip_suffix(" load").unwrap_or(&case);
+        return (FIX, format!("{of} fails the {case} load of {}: the safety factor is {}{need}.{bends}{at} Fix it, and keep everything else as it is.", c.amount, answers::times(f)));
     }
     let of = if p.part.is_empty() { title } else { format!("the {} of {title}", answers::lower(&p.name())) };
     if let Some(r) = p.rows().next().filter(|_| p.how == tested::How::Untested) {

@@ -1,0 +1,17 @@
+# design: ui/assets/tour/macro_pad.weave
+# It is taken apart, turned round, and one of what it is made of looked at.
+# poster: 3
+0    act collapse
+0    hold 3
+1    roll
+1.4  move 712 756 0.8
+2.3  click
+3.8  move 1000 640 0.6
+4.5  down
+4.5  move 880 625 1.8
+6.4  up
+6.7  move 60 146 0.8
+7.6  click
+8.3  move 160 468 0.7
+9.6  click
+12   end

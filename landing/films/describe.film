@@ -1,0 +1,44 @@
+# A part is asked for in the chat, and built a feature at a time.
+# poster: 11
+0    act blank
+1    roll
+1.2  move 150 720 0.7
+2    click
+2.2  type Make a block that holds an 8 mm shaft in a 608 bearing, bolted down with two M6 screws.
+4.5  move 362 759 0.5
+5.1  send
+5.4  say {"type": "tool_use", "id": "b", "name": "mcp__ploceus__shell", "input": {"command": "ploceus build design.weave"}}
+5.5  move 900 690 0.9
+5.80 write ui/assets/tour/bearing_block.weave 1
+5.80 frame
+6.25 write ui/assets/tour/bearing_block.weave 2
+6.25 frame
+6.70 write ui/assets/tour/bearing_block.weave 3
+6.70 frame
+7.15 write ui/assets/tour/bearing_block.weave 4
+7.15 frame
+7.60 write ui/assets/tour/bearing_block.weave 5
+7.60 frame
+8.05 write ui/assets/tour/bearing_block.weave 6
+8.05 frame
+8.50 write ui/assets/tour/bearing_block.weave 7
+8.50 frame
+8.95 write ui/assets/tour/bearing_block.weave 8
+8.95 frame
+9.3  say {"type": "tool_result", "id": "b", "text": "end: 0 errors, 0 warnings; 1 check pass"}
+9.60 say {"type": "text_delta", "text": "The "}
+9.65 say {"type": "text_delta", "text": "bearing "}
+9.70 say {"type": "text_delta", "text": "presses "}
+9.75 say {"type": "text_delta", "text": "in "}
+9.80 say {"type": "text_delta", "text": "from "}
+9.85 say {"type": "text_delta", "text": "one "}
+9.90 say {"type": "text_delta", "text": "side, "}
+9.95 say {"type": "text_delta", "text": "against "}
+10.00 say {"type": "text_delta", "text": "a "}
+10.05 say {"type": "text_delta", "text": "shoulder. "}
+10.2 say {"type": "result"}
+10.4 down
+10.4 move 650 640 1.6
+10.5 wheel -70 1.2
+12.1 up
+13.4 end

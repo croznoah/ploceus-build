@@ -8,6 +8,7 @@ mod desk;
 use egui::{Align2, Color32, Context, CursorIcon, Id, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
 use crate::app::App;
+pub(crate) use desk::{features, with_param};
 use desk::{INSET, MARK_ROOM, PANEL};
 use crate::icons;
 use crate::theme::{Theme, sans};

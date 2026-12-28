@@ -181,8 +181,12 @@ fn write(folder: &Path) -> Result<(), String> {
 }
 
 /// The bearing block's text as it is written, a feature at a time.
-fn block(features: usize) -> String {
-    let text = DESIGNS[BLOCK].text;
+fn block(n: usize) -> String {
+    features(DESIGNS[BLOCK].text, n)
+}
+
+/// `text` with only the first `n` features of its part.
+pub(crate) fn features(text: &str, n: usize) -> String {
     let ends: Vec<usize> = text
         .split_inclusive('\n')
         .scan(0, |at, l| {
@@ -191,7 +195,7 @@ fn block(features: usize) -> String {
         })
         .filter_map(|(at, is)| is.then_some(at))
         .collect();
-    if features >= ends.len() { text.into() } else { format!("{}}}\n", &text[..ends[features.max(1) - 1]]) }
+    if n >= ends.len() { text.into() } else { format!("{}}}\n", &text[..ends[n.max(1) - 1]]) }
 }
 const FEATURES: usize = 7;
 
@@ -228,7 +232,7 @@ fn number_at(text: &str, name: &str) -> Option<usize> {
 }
 
 /// `text` with the number of `param name` changed.
-fn with_param(text: &str, name: &str, to: f32) -> String {
+pub(crate) fn with_param(text: &str, name: &str, to: f32) -> String {
     let mut out = String::with_capacity(text.len());
     for l in text.split_inclusive('\n') {
         let is = l.strip_prefix("param ").is_some_and(|r| r.split_whitespace().next() == Some(name));
