@@ -578,6 +578,12 @@ impl App {
         }
         // Keep watching the files while idle.
         ctx.request_repaint_after(std::time::Duration::from_millis(500));
+        self.settle_docs(events);
+        crate::simulation::ahead(self, ctx);
+    }
+
+    /// Take what came of the builds.
+    fn settle_docs(&mut self, events: Vec<crate::real::Event>) {
         for ev in events {
             match ev {
                 crate::real::Event::Swapped { id, old, new } => {

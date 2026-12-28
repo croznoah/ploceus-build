@@ -2767,12 +2767,10 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect, foot: f32) {
     let bare = app.docs.get(&design).is_none_or(|d| d.building().is_none() && d.latest.is_some()) && app.current().is_none_or(|p| crate::data::parts(p.model).is_empty());
     let failed = bare && app.docs.get(&design).and_then(|d| d.latest.as_ref()).is_some_and(|b| b.errors > 0);
     let asks: &[_] = if failed { &FIXES } else if bare { &[] } else { &ASKS };
-    // (What this app solves is told of all designs at once: of another's, nothing is said here.)
-    let own = !app.docs.iter().any(|(id, d)| *id != design && d.testing(None));
     let st = &mut app.editor.chat;
     st.advance(now);
     let agents = st.working_on(design);
-    st.sims.look(ui.ctx(), design, own, agents);
+    st.sims.look(ui.ctx(), design, agents);
     let over = st.sims.over();
     if !over.is_empty()
         && let Some(b) = app.projects.iter().find(|p| p.id == design).and_then(|p| crate::real::get(p.model))

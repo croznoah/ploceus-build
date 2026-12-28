@@ -76,6 +76,8 @@ fn main() {
         std::process::exit(agent_tools::serve_headless());
     }
     reset::finish();
+    // (What a check solved is what its page shows.)
+    ploceus_eval::sim::fea::keep_whole();
     let icon = image::load_from_memory(include_bytes!("../assets/icon.png")).ok().map(|i| {
         let i = i.to_rgba8();
         egui::IconData { width: i.width(), height: i.height(), rgba: i.into_raw() }
