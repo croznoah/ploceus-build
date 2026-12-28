@@ -576,3 +576,21 @@ fn a_bar_between_walls_is_found_at_any_angle_and_no_play_is_made_up() {
     let c = check(&evaluate("part bar material PLA {\n  b = box(40, 12, h: 8) at {x: 0, y: 0, z: 10}\n}\npart plate material steel {\n  b = box(70, 12, h: 10)\n}\ncheck thermal_fit(bar, plate, 20 degC..45 degC)\n"), "thermal_fit").clone();
     assert!(c.pass.is_none() && c.detail.contains("not known"), "{:?} {}", c.pass, c.detail);
 }
+
+/// Small holes in a big tray: each is as big as it is drawn, whatever the grid the water is worked out on, and equal
+/// ones run dry together.
+#[test]
+fn small_holes_in_a_big_tray_drain_it_as_fast_as_they_are_big() {
+    for holes in [&[(31.3, 12.7)][..], &[(-61.3, 8.2), (2.9, -7.7), (70.1, 3.4)]] {
+        let cut: String = holes.iter().enumerate().map(|(k, (x, y))| format!("  d{k} = cut cylinder(d: 4, h: 20) at {{x: {x}, y: {y}, z: -5}}\n")).collect();
+        let feet: String = [(-1, -1), (1, -1), (-1, 1), (1, 1)].iter().enumerate().map(|(k, (x, y))| format!("  f{k} = add box(4, 4, h: 6) at {{x: {}, y: {}, z: -5}}\n", 90 * x, 60 * y)).collect();
+        let src = format!("part tray material PLA {{\n  b = box(226, 166, h: 28)\n  opening = cut box(220, 160, h: 30) at {{x: 0, y: 0, z: 3}}\n{cut}{feet}}}\ncheck drain_time(tray) <= 1000 s\n");
+        let m = evaluate(&src);
+        let c = check(&m, "drain_time");
+        // Torricelli over what surface tension holds back: 4 * 0.072 / (rho g d) = 7.34 mm.
+        let exact = 220.0 * 160.0 / (0.61 * holes.len() as f64 * std::f64::consts::PI * 4.0) * (2.0 * (25.0 - 7.34) / 9806.65f64).sqrt();
+        let read = |t: &str, unit: &str, s: f64| t.split_once(unit).and_then(|n| n.0.parse::<f64>().ok()).map(|n| n * s);
+        let after = c.detail.split(" in ").find_map(|t| read(t, " s,", 1.0).or(read(t, " min,", 60.0))).unwrap_or(0.0);
+        close(after, exact, 0.03, &c.detail);
+    }
+}

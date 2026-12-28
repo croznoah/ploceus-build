@@ -386,6 +386,36 @@ pub fn analyse(mesh: &SolidMesh, opts: &WaterOptions) -> WaterResult {
             holes.push(cells);
         }
     }
+    // Each hole's area, on a grid of its own (counted in the map's cells, a small one is up to a
+    // fifth out): what is open of its cells and those round them.
+    let mut hole_area: Vec<f64> = holes.iter().enumerate().map(|(h, cells)| {
+        let (mut i, mut j) = ((usize::MAX, 0), (usize::MAX, 0));
+        for &k in cells {
+            i = (i.0.min(k % nx), i.1.max(k % nx));
+            j = (j.0.min(k / nx), j.1.max(k / nx));
+        }
+        let (wi, wj) = (i.1 - i.0 + 3, j.1 - j.0 + 3);
+        let n = (160 / wi.max(wj)).max(1);
+        let fine = cell / n as f64;
+        // (The middles of its cells, each of the map's cells being n of them each way.)
+        let at = |o: f64, i: usize| o + (i as f64 - 1.5) * cell + 0.5 * fine;
+        let (from, _) = m.crossings(at(x0, i.0), at(y0, j.0), fine, wi * n, wj * n);
+        let mine = |c: usize| {
+            let k = (j.0 - 1 + c / (wi * n) / n) * nx + i.0 - 1 + c % (wi * n) / n;
+            hole_id[k] == h || (hole_id[k] == usize::MAX && !outside[k] && nb(k).any(|q| hole_id[q] == h))
+        };
+        (0..wi * n * wj * n).filter(|&c| from[c] == from[c + 1] && mine(c)).count() as f64 * fine * fine
+    }).collect();
+    // Holes of one size are told alike, or the largest by a hair would seem to run on alone.
+    let mut by_area: Vec<usize> = (0..holes.len()).collect();
+    by_area.sort_by(|&a, &b| hole_area[a].total_cmp(&hole_area[b]).then(a.cmp(&b)));
+    let mut rest = &by_area[..];
+    while let Some(&first) = rest.first() {
+        let n = rest.iter().take_while(|&&h| hole_area[h] <= 1.02 * hole_area[first]).count();
+        let mean = rest[..n].iter().map(|&h| hole_area[h]).sum::<f64>() / n as f64;
+        rest[..n].iter().for_each(|&h| hole_area[h] = mean);
+        rest = &rest[n..];
+    }
     // Plug each hole at the lowest top surface around it.
     let mut plug = vec![f64::INFINITY; holes.len()];
     for (h, cells) in holes.iter().enumerate() {
@@ -533,7 +563,7 @@ pub fn analyse(mesh: &SolidMesh, opts: &WaterOptions) -> WaterResult {
                 ));
                 continue;
             }
-            let area = holes[h].len() as f64 * a_cell;
+            let area = hole_area[h];
             let (sx, sy) = holes[h].iter().fold((0.0, 0.0), |(a, b), &k| (a + open.xy(k).0, b + open.xy(k).1));
             let c = v3(sx / holes[h].len() as f64, sy / holes[h].len() as f64, plug[h]);
             let d = (4.0 * area / std::f64::consts::PI).sqrt();

@@ -86,7 +86,7 @@ fn cup_drains_through_its_floor_hole_in_torricelli_time() {
     let b = &r.basins[0];
     assert!(near(b.volume, 900.0 * 25.0, 1e-6));
     assert_eq!(b.drains.len(), 1);
-    assert!(near(b.drains[0].area_mm2, 16.0, 1e-9));
+    assert!(near(b.drains[0].area_mm2, 16.0, 0.01));
     let exact = 900.0 / (0.61 * 16.0) * (2.0 * 25.0 / 9806.65f64).sqrt();
     let t = b.drain_time_s.unwrap();
     assert!(near(t, exact, 0.01), "{t} vs {exact}");

@@ -141,6 +141,8 @@ Press fits over temperature (`thermal_fit`) against the two rings solved exactly
 
 Loose fits, 120 with the play set near the limit: shafts in holes and bars between walls along x, y or z all right. 8 of the first 15 bars turned at an angle were wrong, 6 of them passed: walls were only looked for along x, y and z, and where none was found 0.1 mm of play was made up. Walls are found whichever way they face now, all 120 are right, and two parts that only touch are "not proven" where they move and nothing says how much play they have.
 
+Draining (`drain_time`, `water_left`) against the exact integral, 60 trays and cups on feet: 24 were more than 3% out, from 17% too short to twice too long, as a hole was as big as the grid cells it covered and the largest of equal holes seemed to run on alone. Holes are measured on a grid of their own now, and 108 of 120 basins, half of them fresh, are within 3% (3 more are 3.1% short, 9 hold all their water by surface tension). A colander of 400 holes: 0.67 s where it said 17, exactly 0.66. What surface tension holds back (7 mm over a 4 mm hole) is the most it can, so real parts may drain better.
+
 Drops (`survives_drop`) take all of the energy into the 10 mm round a corner. No test or theory stands behind that figure, so it now reads as an estimate and is no pass.
 
 Standing and tipping: a push was tried 16 ways round and measured to the corner that reaches furthest, not to the edge the part goes over. A narrow wall turned by 11 degrees was said to hold three times the push it does. Now every edge counts, at the distance it has. On 40 unseen shapes with slanted feet, pushed and on slopes from half to twice what theory gives, 19 of 480 answers were wrong before and none after, and none on 40 more.
