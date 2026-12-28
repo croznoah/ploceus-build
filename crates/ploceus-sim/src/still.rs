@@ -6,8 +6,10 @@
 //! s.film(40.0)     // 5 W/(m² K), where a wall by itself has 7
 //! ```
 //!
-//! An open wall, floor or ceiling goes by the usual formulas for laminar air (Incropera, Principles
-//! of Heat and Mass Transfer, ch. 9); a gap between two walls by Bar-Cohen and Rohsenow's fit
+//! An open wall goes by Churchill and Chu's formula for laminar air and what faces down by Radziemska
+//! and Lewandowski's (both in Incropera, Principles of Heat and Mass Transfer, ch. 9). What faces up is
+//! not cooled as those books' plate is, which is warm on its top alone: it stands in the air that the
+//! sides and the bottom have warmed (see [`Spot::Floor`]). A gap between two walls by Bar-Cohen and Rohsenow's fit
 //! to Elenbaas's measurements, which gives the wall by itself when it is wide.
 
 use crate::planes::Planes;
@@ -18,8 +20,11 @@ use ploceus_geom::math::Math;
 pub enum Spot {
     /// Upright, this high.
     Wall { high: f64 },
-    /// Facing up: its area over its edge's length.
-    Floor { size: f64 },
+    /// Facing up: its area over its edge's length, and how far its sides go down from there. The air
+    /// that comes up along these is warm already: the higher they are, the less it takes. (Fitted to the
+    /// air's flow round eight blocks and plates worked out in full, 20 to 120 mm, within a sixth; the
+    /// whole of a block then agrees with Yovanovich's formula for whole bodies.)
+    Floor { size: f64, high: f64 },
     /// Facing down.
     Ceiling { size: f64 },
     /// Another wall is this far off across from it, and air goes this long a way between them.
@@ -35,19 +40,20 @@ impl Spot {
     /// W/(m² K) by the air, for a surface so many degrees warmer (or cooler) than it.
     pub fn film(&self, over: f64) -> f64 {
         let over = over.abs().max(0.5);
-        // (Of a size `mm`: `c` times the fourth root of its Rayleigh number.)
-        let plate = |c: f64, mm: f64| {
+        // (Of a size `mm`: `at_rest`, and `c` times its Rayleigh number to the power `p`.)
+        let plate = |at_rest: f64, c: f64, p: f64, mm: f64| {
             let l = mm.max(5.0) * 1e-3;
-            c * (LIFT * over * l.powi(3)).dpowf(0.25) * K / l
+            (at_rest + c * (LIFT * over * l.powi(3)).dpowf(p)) * K / l
         };
         match *self {
-            Spot::Wall { high } => plate(0.59, high),
-            Spot::Floor { size } => plate(0.54, size),
-            Spot::Ceiling { size } => plate(0.27, size),
+            Spot::Wall { high } => plate(0.68, 0.515, 0.25, high),
+            Spot::Floor { size, high } => plate(0.0, 0.09 + 0.12 / (1.0 + high / size.max(5.0)), 0.25, size),
+            Spot::Ceiling { size } => plate(0.0, 0.52, 0.2, size),
             Spot::Gap { wide, path, rises } => {
                 let (s, l) = (wide * 1e-3, path.max(wide).max(5.0) * 1e-3);
                 let el = (rises * LIFT * over * s.powi(4) / l).max(1e-9);
-                K / s / (576.0 / (el * el) + 2.873 / el.sqrt()).sqrt()
+                // (Never better than a wall by itself.)
+                (K / s / (576.0 / (el * el) + 2.873 / el.sqrt()).sqrt()).min(Spot::Wall { high: path.max(wide) }.film(over))
             }
         }
     }
@@ -137,7 +143,7 @@ impl Cells<'_> {
                 let size = a * b / (2.0 * (a + b));
                 match (shut.is_finite(), dir == 5) {
                     (true, up) => Spot::Gap { wide: shut, path: a.max(b).max(FAR), rises: if up { 1.0 } else { 0.1 } },
-                    (_, true) => Spot::Floor { size },
+                    (_, true) => Spot::Floor { size, high: self.sides(at, [x, y]) },
                     (_, false) => Spot::Ceiling { size },
                 }
             }
@@ -158,6 +164,27 @@ impl Cells<'_> {
             Spot::Wall { high: long(2, both(2, &behind)) }
         };
         (spot, self.open(c, mine, dir, &sides))
+    }
+
+    /// How far down what holds up the floor under `at` goes at its edges, where it has one: `runs` are how
+    /// far the floor goes each way from there.
+    fn sides(&self, at: At, runs: [[(i64, f64, bool); 2]; 2]) -> f64 {
+        let (mut sum, mut n) = (0.0, 0);
+        for (a, two) in runs.iter().enumerate() {
+            for (s, r) in [-1, 1].into_iter().zip(two).filter(|(_, r)| !r.2) {
+                let mut p = at;
+                p[a] += s * r.0;
+                p[2] -= 1;
+                let mut out = p;
+                out[a] += s;
+                while p[2] >= 0 && self.is(p) == Some(true) && self.is(out) != Some(true) {
+                    sum += self.planes.width(2, p[2] as usize);
+                    (p[2], out[2]) = (p[2] - 1, out[2] - 1);
+                }
+                n += 1;
+            }
+        }
+        sum / f64::from(n.max(1))
     }
 
     /// The share of what a face radiates that does not land on its own part again.
@@ -213,10 +240,15 @@ mod tests {
 
     #[test]
     fn walls_and_gaps_are_cooled_as_the_books_say() {
-        // Simplified for air: 1.42 (ΔT / L)^¼ upright, 1.32 facing up, 0.59 (more lately 0.66) down.
-        near(Spot::Wall { high: 100.0 }.film(30.0), 1.42 * 300f64.dpowf(0.25), 0.03);
-        near(Spot::Floor { size: 25.0 }.film(30.0), 1.32 * 1200f64.dpowf(0.25), 0.03);
-        near(Spot::Ceiling { size: 25.0 }.film(30.0), 0.66 * 1200f64.dpowf(0.25), 0.03);
+        // Simplified for air: 1.42 (ΔT / L)^¼ upright, of which Churchill and Chu have a tenth less.
+        near(Spot::Wall { high: 100.0 }.film(30.0), 0.9 * 1.42 * 300f64.dpowf(0.25), 0.03);
+        // The air's flow round a block worked out in full (OpenFOAM), W/(m² K): size, sides, how much warmer,
+        // and the bottom, the sides and the top.
+        for (size, high, over, under, beside, on) in [(30.0, 30.0, 30.0, 4.14, 6.58, 1.93), (12.0, 50.0, 50.0, 6.79, 7.22, 1.99), (12.5, 50.0, 30.0, 5.92, 6.41, 1.95), (7.5, 120.0, 30.0, 7.31, 5.61, 1.75)] {
+            near(Spot::Ceiling { size }.film(over), under, 0.05);
+            near(Spot::Wall { high }.film(over), beside, 0.17);
+            near(Spot::Floor { size, high }.film(over), on, 0.17);
+        }
         // Far apart it is a wall by itself; very near, what fully developed flow gives, El / 24.
         near(Spot::Gap { wide: 100.0, path: 100.0, rises: 1.0 }.film(30.0), Spot::Wall { high: 100.0 }.film(30.0), 0.02);
         let el = LIFT * 30.0 * 0.002f64.powi(4) / 0.1;
