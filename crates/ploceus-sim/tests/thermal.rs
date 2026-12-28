@@ -287,3 +287,36 @@ fn a_hot_plate_warms_the_one_across_from_it() {
     // Bare metal gives and takes far less.
     assert!(with(0.1, 10.0).parts[1].mean_c < 60.0);
 }
+
+/// A round rod held warm at one end and cooled by the air along it: as warm at the other as the formula for a fin says.
+/// (Its surface is steps of cells, a quarter larger than itself: cooled by all of that, the end was a tenth too cool,
+/// on every finer grid.)
+#[test]
+fn a_round_rod_gives_the_air_heat_by_its_own_surface() {
+    let (d, l, k, h) = (17.0, 200.0, 54.0, 10.0);
+    // (Aslant to the cells what passes along it is a matter of their size: 4.6% off at 1.4 mm, 1.4% at half a mm.)
+    for (along, turned, cell, by) in [("z", false, 1.4, 0.01), ("aslant", true, 0.5, 0.02)] {
+        let mut mesh = SolidMesh::cylinder(v3(0.0, 0.0, 0.0), d / 2.0, l, 96);
+        let way = if turned { v3(1.0, 1.0, 1.0).normalized() } else { v3(0.0, 0.0, 1.0) };
+        if turned {
+            let x = way.any_perpendicular();
+            let y = way.cross(x);
+            mesh.positions.iter_mut().for_each(|p| *p = x * p.x + y * p.y + way * p.z);
+        }
+        let mut p = ThermalPart::new("rod", mesh, k);
+        p.emissivity = 0.0;
+        let mut s = ThermalSetup::new(vec![p], 0.0);
+        s.h_outside = h;
+        s.sources = vec![HeatSource { name: "end".into(), part: 0, watts: 5.0, region: Region::Sphere { center: way * 4.0, radius: 6.0 } }];
+        let r = solve(&s, &ThermalOptions { cell: Some(cell), max_cells: 2_000_000, ..Default::default() }).unwrap();
+        // (By the heat that goes in: all of it leaves by the surface.)
+        let m = (4.0 * h / (k * d * 1e-3)).sqrt();
+        let (at, to) = (r.temp_at(way * 40.0).unwrap(), r.temp_at(way * (l - 3.0)).unwrap());
+        let fin = |x: f64| { let c = (l + d / 4.0 - x) * 1e-3 * m; c.exp() + (-c).exp() };
+        let want = fin(l - 3.0) / fin(40.0);
+        assert!((to / at / want - 1.0).abs() < by, "{along}: {to:.3} of {at:.3} is {:.4}, by the formula {want:.4}", to / at);
+        let area = std::f64::consts::PI * (d * l + d * d / 2.0) * 1e-6;
+        let mean = r.parts[0].mean_c;
+        assert!((mean * h * area / 5.0 - 1.0).abs() < 0.015, "{along}: gives off {:.3} W of 5", mean * h * area);
+    }
+}

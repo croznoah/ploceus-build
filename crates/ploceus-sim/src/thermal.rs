@@ -473,6 +473,10 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
     }).collect();
     // Where a part begins and ends in its first and last cell along each axis, mm.
     let mut ends = vec![[[f32::NAN; 2]; 3]; owner.len()];
+    // How squarely the surface that ends it there faces that axis. (A round surface is steps of cells here, with up to
+    // half as much again to give the air heat by. It lies between the middles of a cell and of the one beside it: of
+    // each side, the share it stands for adds up to the surface itself.)
+    let mut faces_way = vec![[[1.0f32; 2]; 3]; owner.len()];
     // How far each cell of a part with infill is from its surface, along each axis.
     let mut deep = vec![[f32::INFINITY; 3]; if setup.parts.iter().any(|p| p.core.is_some()) { owner.len() } else { 0 }];
     for (pi, p) in setup.parts.iter().enumerate() {
@@ -483,11 +487,13 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
             let comp = |v: Vec3, i: usize| [v.x, v.y, v.z][i];
             let turned = SolidMesh::new(p.mesh.positions.iter().map(|&q| v3(comp(q, a), comp(q, b), comp(q, axis))).collect(), p.mesh.triangles.clone());
             let (na, nb) = (n[a], n[b]);
-            let cols = turned.crossings_at(&mids[a], &mids[b]);
+            let cols = turned.crossings_faced(&mids[a], &mids[b]);
             let lo_h = comp(lo, axis);
             for jb in 0..nb {
                 for ia in 0..na {
-                    for (za, zb) in solid_intervals(&cols[jb * na + ia]) {
+                    let col = &cols[jb * na + ia];
+                    let squarely = |z: f64| col.iter().find(|c| c.0 == z).map_or(1.0, |c| c.1 as f32);
+                    for (za, zb) in solid_intervals(&col.iter().map(|c| c.0).collect::<Vec<_>>()) {
                         if let Some(f) = films[pi].as_mut().filter(|f| f.axis == axis) {
                             f.mid[jb * na + ia] = (za + zb) / 2.0;
                         }
@@ -515,6 +521,7 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
                                 let c = at(k);
                                 if owner[c] == pi as u16 {
                                     ends[c][axis][to] = (end - lo_h) as f32;
+                                    faces_way[c][axis][to] = squarely(end);
                                 }
                             }
                             if p.core.is_some() {
@@ -540,6 +547,7 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
                         }
                         if owner[c] == pi as u16 {
                             ends[c][axis] = [(za - lo_h) as f32, (zb - lo_h) as f32];
+                            faces_way[c][axis] = [squarely(za), squarely(zb)];
                         }
                     }
                 }
@@ -826,6 +834,9 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
         eps: f64,
         /// m².
         area: f64,
+        /// How much of that the surface itself has, for the air on it. (Of what it radiates, the steps it is made of
+        /// land on each other what is too much.)
+        skin: f64,
     }
     enum FaceKind {
         Room,
@@ -866,10 +877,11 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
                     }
                     let size = grid.size(c);
                     let area = side(c, dir);
+                    let skin = f64::from(faces_way[c][dir / 2][dir % 2]);
                     let eps = setup.parts[owner[c] as usize].emissivity;
                     let r_half = half(u, dir);
                     if air[d] != Regions::ROOM {
-                        faces.push(Face { u: u as u32, at: (d, dir), r_half, kind: FaceKind::Cavity(air[d]), eps, area });
+                        faces.push(Face { u: u as u32, at: (d, dir), r_half, kind: FaceKind::Cavity(air[d]), eps, area, skin });
                         continue;
                     }
                     // Within a cell of it the way it looks, and hardly past its rim.
@@ -907,7 +919,7 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
                     if matches!(kind, FaceKind::Film(h, _) if h == 0.0) {
                         continue;
                     }
-                    faces.push(Face { u: u as u32, at: (d, dir), r_half, kind, eps, area });
+                    faces.push(Face { u: u as u32, at: (d, dir), r_half, kind, eps, area, skin });
                 }
             }
             faces
@@ -1009,7 +1021,7 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
     let mut sinks_out: Vec<(u32, f64, f64, bool)> = Vec::new(); // (unknown, conductance, sink temp, fixed)
     // What passes between two unknowns is the same at every pass; only the ways out change.
     let inside = |f: &Face| match f.kind {
-        FaceKind::Cavity(m) if setup.h_inside > 0.0 => Some((f.u, m, f.area / (f.r_half + 1.0 / setup.h_inside))),
+        FaceKind::Cavity(m) if setup.h_inside > 0.0 => Some((f.u, m, f.area / (f.r_half + 1.0 / (f.skin * setup.h_inside).max(1e-12)))),
         _ => None,
     };
     let mut a = Cells::new(&unknown_coords(&cells_of, nx, ny), cavities.len(), &beside, &faces.iter().filter_map(inside).collect::<Vec<_>>());
@@ -1046,7 +1058,8 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
                         if h > 0.0 {
                             sinks_out.push((f.u, f.area / (f.r_half + 1.0 / h), ht / h, false));
                         }
-                        skin[i] = (t[u] / f.r_half + setup.h_inside * air + ht) / (1.0 / f.r_half + setup.h_inside + h);
+                        let film = f.skin * setup.h_inside;
+                        skin[i] = (t[u] / f.r_half + film * air + ht) / (1.0 / f.r_half + film + h);
                         continue;
                     }
                     FaceKind::Fixed(tf) => {
@@ -1055,17 +1068,17 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
                         continue;
                     }
                     FaceKind::Room => {
-                        let out = setup.h_outside + room(sees(1.0), setup.ambient_c);
+                        let out = f.skin * setup.h_outside + room(sees(f.skin), setup.ambient_c);
                         (h, ht) = (h + out, ht + out * setup.ambient_c);
                     }
                     FaceKind::Still(air, spot, open) => {
                         let air = if off { setup.ambient_c } else { air };
-                        let out = spot.film(skin[i] - air) + room(sees(open), air);
+                        let out = f.skin * spot.film(skin[i] - air) + room(sees(open), air);
                         (h, ht) = (h + out, ht + out * air);
                     }
                     FaceKind::Film(film, air) => {
                         let air = if off { setup.ambient_c } else { air };
-                        (h, ht) = (h + film, ht + film * air);
+                        (h, ht) = (h + f.skin * film, ht + f.skin * film * air);
                     }
                 }
                 if h > 0.0 {
@@ -1080,18 +1093,18 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
                 FaceKind::Room => {
                     let ts = t[u] + 273.15;
                     let hr = if f.eps > 0.0 { f.eps * SIGMA * (ts * ts + ta_k * ta_k) * (ts + ta_k) } else { 0.0 };
-                    let h = setup.h_outside + hr;
+                    let h = f.skin * (setup.h_outside + hr);
                     if h > 0.0 {
                         sinks_out.push((f.u, f.area / (f.r_half + 1.0 / h), setup.ambient_c, false));
                     }
                 }
                 FaceKind::Still(air, spot, open) => {
                     let (ts, ta) = (t[u] + 273.15, air + 273.15);
-                    let h = spot.film(t[u] - air) + open * f.eps * SIGMA * (ts * ts + ta * ta) * (ts + ta);
+                    let h = f.skin * spot.film(t[u] - air) + open * f.eps * SIGMA * (ts * ts + ta * ta) * (ts + ta);
                     sinks_out.push((f.u, f.area / (f.r_half + 1.0 / h), air, false));
                 }
                 FaceKind::Fixed(tf) => sinks_out.push((f.u, f.area / f.r_half, tf, true)),
-                FaceKind::Film(h, ta) => sinks_out.push((f.u, f.area / (f.r_half + 1.0 / h), ta, false)),
+                FaceKind::Film(h, ta) => sinks_out.push((f.u, f.area / (f.r_half + 1.0 / (f.skin * h).max(1e-12)), ta, false)),
                 FaceKind::Cavity(_) => {}
             }
         }
@@ -1333,10 +1346,10 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
         for f in &faces {
             if let FaceKind::Still(air, spot, open) = f.kind {
                 let (ts, ta) = (t[f.u as usize] + 273.15, air + 273.15);
-                let h = spot.film(ts - ta) + open * f.eps * SIGMA * (ts * ts + ta * ta) * (ts + ta);
-                all = (all.0 + h * f.area, all.1 + f.area);
+                let (on, h) = (f.skin * f.area, f.skin * spot.film(ts - ta) + open * f.eps * SIGMA * (ts * ts + ta * ta) * (ts + ta));
+                all = (all.0 + h * f.area, all.1 + on);
                 if let crate::still::Spot::Gap { wide: w, .. } = spot {
-                    near = (near.0 + h * f.area, near.1 + f.area);
+                    near = (near.0 + h * f.area, near.1 + on);
                     wide.push(w);
                 }
             }

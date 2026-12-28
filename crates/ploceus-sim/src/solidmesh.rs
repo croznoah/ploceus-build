@@ -166,11 +166,17 @@ impl SolidMesh {
             let (a, b) = (((lo - x0) / cell).ceil().max(0.0) as usize, ((hi - x0) / cell).floor());
             if b < 0.0 { 1..=0 } else { a..=(b as usize).min(n - 1) }
         };
-        self.crossed([nx, ny], |i, j| (x0 + i as f64 * cell, y0 + j as f64 * cell), |lo, hi| span(x0, nx, lo, hi), |lo, hi| span(y0, ny, lo, hi))
+        let (start, z) = self.crossed([nx, ny], |i, j| (x0 + i as f64 * cell, y0 + j as f64 * cell), |lo, hi| span(x0, nx, lo, hi), |lo, hi| span(y0, ny, lo, hi));
+        (start, z.into_iter().map(|z| z.0).collect())
     }
 
     /// [`Self::column_crossings`] over the points of a grid that need not be even.
     pub fn crossings_at(&self, xs: &[f64], ys: &[f64]) -> Vec<Vec<f64>> {
+        self.crossings_faced(xs, ys).into_iter().map(|c| c.into_iter().map(|z| z.0).collect()).collect()
+    }
+
+    /// [`Self::crossings_at`], each with how squarely the surface faces the line there: 1 across it, 0 along it.
+    pub fn crossings_faced(&self, xs: &[f64], ys: &[f64]) -> Vec<Vec<(f64, f64)>> {
         let span = |of: &[f64], lo: f64, hi: f64| {
             let (a, b) = (of.partition_point(|x| *x < lo), of.partition_point(|x| *x <= hi));
             if b <= a { 1..=0 } else { a..=b - 1 }
@@ -185,18 +191,19 @@ impl SolidMesh {
         point: impl Fn(usize, usize) -> (f64, f64),
         across: impl Fn(f64, f64) -> std::ops::RangeInclusive<usize>,
         along: impl Fn(f64, f64) -> std::ops::RangeInclusive<usize>,
-    ) -> (Vec<usize>, Vec<f64>) {
+    ) -> (Vec<usize>, Vec<(f64, f64)>) {
         let mut start = vec![0; nx * ny + 1];
         if nx == 0 || ny == 0 {
             return (start, Vec::new());
         }
-        let mut hits: Vec<(u32, f64)> = Vec::with_capacity(2 * nx * ny);
+        let mut hits: Vec<(u32, (f64, f64))> = Vec::with_capacity(2 * nx * ny);
         for t in &self.triangles {
             let [a, b, c] = t.map(|i| self.positions[i as usize]);
             let det = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
             if det.abs() < 1e-12 {
                 continue;
             }
+            let faces = det.abs() / (b - a).cross(c - a).length();
             let is = across(a.x.min(b.x).min(c.x), a.x.max(b.x).max(c.x));
             let js = along(a.y.min(b.y).min(c.y), a.y.max(b.y).max(c.y));
             for j in js {
@@ -207,13 +214,13 @@ impl SolidMesh {
                     if u < -1e-9 || v < -1e-9 || u + v > 1.0 + 1e-9 {
                         continue;
                     }
-                    hits.push(((j * nx + i) as u32, a.z + u * (b.z - a.z) + v * (c.z - a.z)));
+                    hits.push(((j * nx + i) as u32, (a.z + u * (b.z - a.z) + v * (c.z - a.z), faces)));
                 }
             }
         }
         hits.iter().for_each(|h| start[h.0 as usize + 1] += 1);
         (0..nx * ny).for_each(|k| start[k + 1] += start[k]);
-        let (mut next, mut z) = (start.clone(), vec![0.0; hits.len()]);
+        let (mut next, mut z) = (start.clone(), vec![(0.0, 0.0); hits.len()]);
         for (k, h) in hits {
             z[next[k as usize]] = h;
             next[k as usize] += 1;
@@ -222,10 +229,10 @@ impl SolidMesh {
         let (mut to, mut from) = (0, 0);
         for k in 0..nx * ny {
             let end = start[k + 1];
-            z[from..end].sort_by(f64::total_cmp);
+            z[from..end].sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
             let first = to;
             for i in from..end {
-                if to == first || (z[i] - z[to - 1]).abs() >= 1e-7 {
+                if to == first || (z[i].0 - z[to - 1].0).abs() >= 1e-7 {
                     z[to] = z[i];
                     to += 1;
                 }

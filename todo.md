@@ -127,6 +127,8 @@ Vibration: six ways of ringing of each of 59 unseen single parts are within 0.6%
 
 Stress from heat, 52 unseen single parts held by a face or a bore and warmed from 23 to 60 °C, each on a mesh made elsewhere and solved by CalculiX: how far they move is within 0.2% (straps held over part of a face within 1.2%). Stress was within 4%, but up to 13% low on those straps: two meshes finer all over happened to agree, and it was called certain. It is now refined where it is judged, as strength is: within 3%, those straps up to 7% low (CalculiX's own figure there still falls 1% on a finer mesh). Shaking refined the same old way: far slower than it rings a part is loaded as by its own weight, and against that it read from 4% low to 11% high. It too is refined where it is judged now, and the twelve cases that were widest are within 2%.
 
+Heat through solids, 48 unseen single parts held at 100 °C by a face or a bore in a room of 20 °C, cooled at the same rate in both programs: parts with flat sides agreed with CalculiX, round ones read up to 4 °C too cool and were called certain. Heat is solved on small cells, and a round surface made of their steps has up to a half more area to cool by, on every finer grid too. Each side now cools by the share of the true surface it stands for. The mean over a part is within 0.4 °C, of 2 to 80 °C between its warmest and coldest. Checked with a set cooling rate only: how fast still air really cools a part rests on published formulas.
+
 Printed parts after many loads (fatigue) are still judged at the highest stress. That answer is only an estimate, but it needs the same fix.
 
 **Every type also needs:** a run of new random designs, frozen before we look at the results, with no wrong verdicts and at most 5% "not proven".
