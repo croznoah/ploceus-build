@@ -49,6 +49,8 @@ pub struct Bolt {
     /// How far it goes before its thread holds, and how far its thread goes in.
     pub free: f64,
     pub thread: f64,
+    /// How wide what presses is, across: its head, its nut, or the washer under either.
+    pub seats: [f64; 2],
     /// How wide the hole its thread holds in is, where that is wider than the screw: an insert's.
     pub bore: f64,
     /// It goes through both, and a nut `free` along it pulls on the second part's face there.
@@ -1242,9 +1244,9 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Assembly
             // (The first turns of a thread take the most and the last hardly any. All alike, it would end at
             // the screw's tip as sharply as a joint does, with a stress there that never settles.)
             let turns = |p: P3| { let t = (off(p).0 - b.free) / b.thread.max(1e-9); if (0.0..1.0).contains(&t) { 1.0 - t } else { 0.0 } };
-            let head = round(models[i], |c, n| { let (t, r) = off(c); t.abs() < 0.3 * b.d && r < 1.1 * b.d && dot(n, b.way) < -0.7 }, |c| { let (t, r) = off(c); (0.0..0.5 * b.d).contains(&t) && r < 0.9 * b.d }, None, b.head);
+            let head = round(models[i], |c, n| { let (t, r) = off(c); t.abs() < 0.3 * b.d && r < 1.1 * b.d && dot(n, b.way) < -0.7 }, |c| { let (t, r) = off(c); (0.0..0.5 * b.d).contains(&t) && r < 0.9 * b.d }, Some(&|p: P3| if off(p).1 < 0.5 * b.seats[0] { 1.0 } else { 0.0 }), b.head);
             let hold: P3 = std::array::from_fn(|k| b.head[k] + b.way[k] * (b.free + 0.5 * b.thread));
-            let thread = if b.nut { round(models[j], |c, n| { let (t, r) = off(c); (t - b.free).abs() < 0.3 * b.d && r < 1.1 * b.d && dot(n, b.way) > 0.7 }, |c| { let (t, r) = off(c); (b.free - 0.5 * b.d..b.free).contains(&t) && r < 0.9 * b.d }, None, hold) } else { round(models[j], |c, n| { let (t, r) = off(c); t > b.free - b.thread && t < b.free + 2.0 * b.thread && r < (0.8 * b.d).max(0.5 * b.bore + 0.3) && dot(n, b.way).abs() < 0.5 }, |c| { let (t, r) = off(c); (b.free..b.free + b.thread).contains(&t) && r < 0.7 * b.d }, Some(&turns), hold) };
+            let thread = if b.nut { round(models[j], |c, n| { let (t, r) = off(c); (t - b.free).abs() < 0.3 * b.d && r < 1.1 * b.d && dot(n, b.way) > 0.7 }, |c| { let (t, r) = off(c); (b.free - 0.5 * b.d..b.free).contains(&t) && r < 0.9 * b.d }, Some(&|p: P3| if off(p).1 < 0.5 * b.seats[1] { 1.0 } else { 0.0 }), hold) } else { round(models[j], |c, n| { let (t, r) = off(c); t > b.free - b.thread && t < b.free + 2.0 * b.thread && r < (0.8 * b.d).max(0.5 * b.bore + 0.3) && dot(n, b.way).abs() < 0.5 }, |c| { let (t, r) = off(c); (b.free..b.free + b.thread).contains(&t) && r < 0.7 * b.d }, Some(&turns), hold) };
             let nodes = thread.into_iter().map(|(v, w)| (from[j] + v, w)).chain(head.into_iter().map(|(v, w)| (from[i] + v, -w))).collect();
             // The rod between, about half way into the thread; sideways as much as the plastic
             // round it gives way.

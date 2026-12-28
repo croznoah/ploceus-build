@@ -230,6 +230,25 @@ impl<'a> Shop<'a> {
             })
             .min_by(|a, b| a.0.total_cmp(&b.0))
     }
+    /// How wide what presses is where a screw's head sits and, `free` along it, its nut: the washer there, or
+    /// the head or nut itself. (No more than an ordinary washer: a wide thin one bends, and presses no further out.)
+    fn seats(&self, part: &str, feat: &str, head: Vec3, way: Vec3, d: f64, free: f64) -> [f64; 2] {
+        let of = |l: &crate::hardware::Line, n: &[&str]| n.iter().find_map(|n| l.dims.iter().find(|x| x.0 == *n).map(|x| x.1));
+        let own = self
+            .hardware
+            .iter()
+            .filter(|l| l.kind == "screw" && l.at.iter().any(|a| a.0 == part && crate::value::split_copy(&a.1).0 == feat))
+            .find_map(|l| of(l, &["flange d", "head d", "flats"]));
+        let washer = |t: f64| {
+            self.hardware
+                .iter()
+                .filter(|l| l.kind == "washer")
+                .filter(|l| l.placed.iter().any(|(_, f)| { let off = f.origin - head; let along = off.dot(way); (off - way * along).length() < 0.5 && (along - t).abs() < 2.0 }))
+                .filter_map(|l| of(l, &["outside"]))
+                .reduce(f64::max)
+        };
+        [washer(0.0).or(own).unwrap_or(5.0 / 3.0 * d), washer(free).or(crate::catalog::nut_for(d).map(|n| n.0)).unwrap_or(5.0 / 3.0 * d)].map(|w| w.clamp(1.3 * d, 2.2 * d))
+    }
     /// The threaded insert the design's hardware lines put on a screw's axis: how far along the
     /// screw it starts, how long it is, how wide its hole, and the part it is in.
     fn insert_on(&self, head: Vec3, way: Vec3, d: f64) -> Option<(f64, f64, f64, usize)> {
@@ -1229,7 +1248,7 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
                     let (Ok(own), Ok(m)) = ((shop.mat)(p), (shop.mat)(&shop.parts[j])) else { continue };
                     let head = std::f64::consts::FRAC_PI_4 * ((1.8 * d).powi(2) - (1.1 * d).powi(2));
                     let preload = tight.unwrap_or(if own.m.class.is_metal() && m.m.class.is_metal() { in_metal(own.m.yield_xy.min(m.m.yield_xy), *d, head) } else { 0.2 * own.m.yield_xy.min(m.m.yield_xy).min(60.0) * head });
-                    let bolt = Bolt { name: format!("{}.{feat}", p.name), parts: (i, j), head: p3(fr.origin + way * sunk), way: p3(way), d: *d, free: (free - sunk).max(0.5), thread: 0.0, bore: 0.0, nut: true, preload, e: 200_000.0, by_hold: false };
+                    let bolt = Bolt { name: format!("{}.{feat}", p.name), parts: (i, j), head: p3(fr.origin + way * sunk), way: p3(way), d: *d, seats: shop.seats(&p.name, crate::value::split_copy(feat).0, fr.origin + way * sunk, way, *d, free - sunk), free: (free - sunk).max(0.5), thread: 0.0, bore: 0.0, nut: true, preload, e: 200_000.0, by_hold: false };
                     screws.push(Screw { from: i, into: j, size: size.clone(), bolt });
                     continue;
                 }
@@ -1279,7 +1298,7 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
                     let pull = ploceus_sim::fasteners::self_tapping(&m.m, d.max(bore), 0.15 * d, thread).pullout;
                     (0.2 * own.m.yield_xy.min(60.0) * head).min(pull / 3.0)
                 });
-                let bolt = Bolt { name: format!("{}.{feat}", p.name), parts: (i, j), head: p3(fr.origin + way * sunk), way: p3(way), d: *d, free: (free - sunk).max(0.0), thread, bore, nut: false, preload, e: 200_000.0, by_hold: long.is_some() && m.m.class == ploceus_sim::material::Class::Wood && own.m.class == ploceus_sim::material::Class::Wood };
+                let bolt = Bolt { name: format!("{}.{feat}", p.name), parts: (i, j), head: p3(fr.origin + way * sunk), way: p3(way), d: *d, seats: shop.seats(&p.name, crate::value::split_copy(feat).0, fr.origin + way * sunk, way, *d, free - sunk), free: (free - sunk).max(0.0), thread, bore, nut: false, preload, e: 200_000.0, by_hold: long.is_some() && m.m.class == ploceus_sim::material::Class::Wood && own.m.class == ploceus_sim::material::Class::Wood };
                 screws.push(Screw { from: i, into: j, size: size.clone(), bolt });
             }
         }
