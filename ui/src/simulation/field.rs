@@ -761,6 +761,21 @@ impl Field {
         self.surfaces.push((m, made.clone()));
         made
     }
+    /// How much of what is drawn (its area) is at each stretch of the scale.
+    pub fn spread(&self, m: Metric, n: usize) -> Vec<f32> {
+        let (lo, hi) = self.scale(m);
+        let mut out = vec![0f32; n];
+        for t in self.seen(m) {
+            let v = t.iter().map(|i| self.value(*i as usize, m)).sum::<f32>() / 3.;
+            if v.is_nan() || hi <= lo {
+                continue;
+            }
+            let [a, b, c] = t.map(|i| self.nodes[i as usize].pos);
+            let at = ((v - lo) / (hi - lo) * n as f32).clamp(0., n as f32 - 1.);
+            out[at as usize] += (b - a).cross(c - a).length();
+        }
+        out
+    }
     /// The highest stress (0) or displacement (1).
     pub fn peak(&self, k: usize, scale: f32) -> Vec3 {
         let n = &self.nodes[self.peaks[k]];
@@ -965,6 +980,18 @@ mod tests {
         assert_eq!(f.sample(Metric::Stress, 2., origin, -Vec3::Z, None), Some((Vec3::new(0.25, 0.25, 0.), 0.75)));
         assert_eq!(f.sample(Metric::Stress, 2., origin, -Vec3::Z, Some((Vec3::Z, 1.))), None);
         assert_eq!(f.peak(0, 2.), Vec3::Y + 2. * Vec3::Z);
+    }
+
+    #[test]
+    fn what_is_hidden_is_not_counted_in_the_scale() {
+        // Two triangles, the second four times the size, one at each end of the scale.
+        let at = [(Vec3::ZERO, 0.), (Vec3::X, 0.), (Vec3::Y, 0.), (Vec3::ZERO, 8.), (2. * Vec3::X, 8.), (2. * Vec3::Y, 8.)];
+        let nodes = at.into_iter().map(|(pos, v)| Node { pos, displacement: Vec3::ZERO, values: [v, 0.] }).collect();
+        let warm = |name, at| Warm { name, mean: 0., hides: vec![], at };
+        let mut f = Field { nodes, triangles: vec![[0, 1, 2], [3, 4, 5]], range: [(0., 8.), (0., 0.)], parts: vec![warm("a", 0..1), warm("b", 1..2)], ..Default::default() };
+        assert_eq!(f.spread(Metric::Stress, 4), [1., 0., 0., 4.]);
+        f.veil(&["b"]);
+        assert_eq!(f.spread(Metric::Stress, 4), [1., 0., 0., 0.]);
     }
 
     #[test]

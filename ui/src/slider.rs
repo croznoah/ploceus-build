@@ -28,6 +28,8 @@ pub struct Look<'a> {
     /// between them are then each in their colour, full from there to the knob, with a line where a
     /// mark is first come to.
     pub free: Option<(f32, Color32)>,
+    /// Drawn as a ruler, for what is gone through: ticks, and a marker over them.
+    pub ruler: bool,
 }
 
 /// A slider in `rect`, over the whole of its height, at `at` (0..1): set, and so `changed`, for as
@@ -61,6 +63,28 @@ pub fn show(ui: &mut Ui, rect: Rect, id: Id, at: &mut f32, look: &Look<'_>) -> R
     let near = widgets::anim_with(ui, id.with("near"), resp.hovered() || held, 0.15, widgets::css_ease);
     let taken = widgets::anim_with(ui, id.with("taken"), held, 0.15, widgets::css_ease);
     let halo = widgets::anim_with(ui, id.with("halo"), over || held, 0.15, widgets::css_ease);
+
+    if look.ruler {
+        let p = ui.painter();
+        let x = place(*at);
+        let n = ((r - l) / 5.0).round().max(1.0) as usize;
+        for i in 0..=n {
+            let k = i as f32 / n as f32;
+            let tx = l + (r - l) * k;
+            // (They rise under the marker as it goes by.)
+            let up = (1.0 - (tx - x).abs() / 16.0).max(0.0) * (2.0 + 2.0 * near);
+            let h = if i % 5 == 0 { 6.5 } else { 4.0 } + up;
+            p.line_segment([pos2(tx, cy - h), pos2(tx, cy + h)], Stroke::new(1.5, if k <= *at { t.text } else { t.line2 }));
+        }
+        let mark = Rect::from_center_size(pos2(x, cy), egui::vec2(5.0 + taken, 24.0 + 2.0 * near));
+        let ink = t.text;
+        p.rect_filled(mark.expand(2.0), 4.5, t.surface);
+        if halo > 0.0 {
+            p.rect_filled(mark.expand(4.0 * halo), 7.0, alpha(ink, 0.14 * halo));
+        }
+        p.rect_filled(mark, 3.0, ink);
+        return resp;
+    }
 
     let p = ui.painter();
     let marked = look.marks.iter().any(|(a, b)| (*a - 1e-3..=*b + 1e-3).contains(at));

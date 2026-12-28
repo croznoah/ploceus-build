@@ -738,6 +738,11 @@ fn read(c: &Check, b: &Build) -> Read {
 
 type Case = ploceus_eval::loads::LoadCase;
 
+/// A speed as its page has it: "440 Hz".
+pub(crate) fn hz(x: f64) -> String {
+    format!("{} Hz", answers::figures(x))
+}
+
 /// Data shared by the viewport and panel during one frame.
 struct Frame<'a> {
     project: &'a crate::data::Project,

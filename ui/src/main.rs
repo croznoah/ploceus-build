@@ -26,6 +26,7 @@ mod chat;
 mod chrome;
 mod code;
 mod data;
+mod dials;
 mod draft;
 mod home;
 mod vcs;

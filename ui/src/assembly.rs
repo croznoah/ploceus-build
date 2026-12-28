@@ -16,6 +16,7 @@ use ploceus_eval::motion::JointKind;
 
 use crate::app::App;
 use crate::data::ModelKind;
+use crate::dials;
 use crate::icons;
 use crate::slider;
 use crate::theme::{alpha, mono, sans};
@@ -295,6 +296,48 @@ fn span(j: &Joint) -> f32 {
     if s == 0.0 { 1.0 } else { s }
 }
 
+/// It turns, and so it is turned on a dial; what slides has a slider.
+fn dialled(j: &Joint) -> bool {
+    j.kind != JointKind::Slide && span(j).abs() >= 8.0 && (j.endless || span(j).abs() <= 360.0)
+}
+
+/// How a joint's dial is drawn: one that turns less than half round as wide as there is room for
+/// beside its name, any other as a small wheel.
+struct Dialled {
+    r: f32,
+    round: bool,
+    /// From the top of the row to it, how far down its ends are, how wide it is.
+    top: f32,
+    sag: f32,
+    wide: f32,
+}
+
+impl Dialled {
+    fn of(j: &Joint) -> Dialled {
+        let span = span(j).abs();
+        if j.endless || span > 180.0 {
+            return Dialled { r: 23.0, round: true, top: 4.0, sag: 46.0, wide: 50.0 };
+        }
+        let half = (span / 2.0).to_radians();
+        let r = (62.0 / half.sin()).min(46.0 / (1.0 - half.cos())).min(240.0);
+        Dialled { r, round: false, top: 11.0, sag: r * (1.0 - half.cos()), wide: 2.0 * r * half.sin() }
+    }
+}
+
+/// How tall a movement's row is.
+fn row_height(j: &Joint) -> f32 {
+    if !dialled(j) {
+        return ROW;
+    }
+    let d = Dialled::of(j);
+    if d.round { ROW } else { (d.top + (d.sag + 25.0).max(33.0)).max(ROW) }
+}
+
+/// Where a dial ends, at the right: before what folds the row out, if that is there.
+fn dial_end(j: &Joint, r: Rect) -> f32 {
+    r.right() - if j.moves.is_empty() { IN + 2.0 } else { FOLD + 15.0 }
+}
+
 /// Whole degrees; slides in steps that suit their travel.
 fn step_of(j: &Joint) -> f32 {
     let s = span(j).abs();
@@ -383,9 +426,12 @@ impl Draw<'_> {
             icons::paint_rotated(p, icons::CHEVRON_RIGHT, pos2(r.right() - FOLD, cy), 14.0, lerp_color(t.muted, t.text, hv), open * std::f32::consts::FRAC_PI_2);
             end = r.right() - FOLD - 7.0 - 8.0;
         }
-        if !j.endless {
+        if !j.endless && !dialled(j) {
             let g = galley(ui, format!("{}{}", fixed1(v).replace('-', "−"), unit(j)), mono(12.5, 500), lerp_color(t.text2, t.warn, warn));
             end = put(p, pos2(end, cy), Align2::RIGHT_CENTER, g).left() - 8.0;
+        }
+        if dialled(j) {
+            end = dial_end(j, r) - Dialled::of(j).wide - 14.0;
         }
         let x = r.left() + NAME;
         let name = galley_elide(ui, &j.label, sans(14.0, 600), t.text, end - x);
@@ -439,6 +485,36 @@ impl Draw<'_> {
         }
         st.speed.insert(j.name.to_string(), to);
         put(&p, s.center(), Align2::CENTER_CENTER, galley(ui, format!("{} rpm", SPEEDS[to]), sans(12.5, 560), t.text));
+    }
+
+    /// A dial as wide as the joint really turns, at the right of its row, and how far it is.
+    fn dial(&self, ui: &mut Ui, st: &mut AssemblyState, joints: &[Joint], j: &Joint, v: f32, r: Rect, now: f64) {
+        let t = theme(ui.ctx());
+        let d = Dialled::of(j);
+        let c = pos2(self::dial_end(j, r) - d.wide / 2.0, r.top() + d.top + d.r);
+        let marks: Vec<(f32, f32)> = j.clashes.iter().map(|c| (c.from, c.to)).collect();
+        let of = dials::Turn { range: (j.range.0.min(j.range.1), j.range.0.max(j.range.1)), endless: j.endless, step: step_of(j), marks: &marks, mark: slider::AMBER };
+        let mut nv = v;
+        let resp = dials::turn(ui, &t, c, d.r, sid(("assembly-dial", j.name)), &mut nv, &of);
+        resp.widget_info(|| egui::WidgetInfo::slider(true, v as f64, &j.label));
+        if resp.double_clicked() {
+            st.start_reset(joints, Some(j.name), now);
+        } else if resp.changed() {
+            st.reset = None;
+            st.playing.remove(j.name);
+            st.values.insert(j.name.to_string(), nv);
+        }
+        let p = ui.painter();
+        if d.round {
+            let shown = if j.endless { v.rem_euclid(360.0) } else { v };
+            // (Centred on its figures: the degree sign hangs.)
+            put(p, c + vec2(1.5, 0.0), Align2::CENTER_CENTER, galley(ui, format!("{shown:.0}°").replace('-', "−"), sans(11.5, 620), t.text));
+            return;
+        }
+        put(p, pos2(c.x + 2.0, r.top() + d.top + d.sag.max(23.0)), Align2::CENTER_CENTER, galley(ui, format!("{}°", fixed1(v)), sans(15.0, 620), t.text));
+        for (x, k) in [(j.range.0, -1.0f32), (j.range.1, 1.0)] {
+            put(p, pos2(c.x + k * (d.wide / 2.0 - 8.0), r.top() + d.top + d.sag + 17.0), Align2::CENTER_CENTER, galley(ui, format!("{}°", fixed1(x)), sans(10.5, 500), t.muted));
+        }
     }
 
     /// A slider between the ends of its range.
@@ -689,16 +765,20 @@ pub fn show(app: &mut App, ui: &mut Ui, slot: &Slot) -> Option<&'static str> {
         let ck = widgets::anim(ui, sid(("assembly-clash", j.name)), clash, 0.16);
         let on = !j.moves.is_empty() && st.unfolded.as_deref() == Some(j.name);
         let ok = widgets::anim(ui, sid(("motion-unfold", j.name)), on, 0.2);
-        if draw.title(ui, j, v, row(y, ROW), ck, ok) {
+        let tall = row_height(j);
+        if draw.title(ui, j, v, row(y, tall), ck, ok) {
             st.unfolded = (!on).then(|| j.name.to_string());
         }
-        y += ROW;
+        if dialled(j) {
+            draw.dial(ui, st, &joints, j, v, row(y, tall), now);
+        }
+        y += tall;
         if j.endless {
             draw.play(ui, st, j, row(y, CONTROL));
-        } else {
+        } else if !dialled(j) {
             draw.slider(ui, st, &joints, j, v, row(y, CONTROL), now);
         }
-        y += if j.endless { CONTROL } else { CONTROL - 6.0 };
+        y += if j.endless { CONTROL } else if dialled(j) { 0.0 } else { CONTROL - 6.0 };
         for (i, (text, other)) in warnings(j).into_iter().enumerate() {
             let asked = st.wants_hit.take_if(|n| n == j.name).is_some();
             if draw.hit(ui, row(y, HIT), &text, &format!("{}-{i}", j.name)) || asked {

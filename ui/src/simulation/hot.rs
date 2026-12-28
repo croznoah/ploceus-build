@@ -341,7 +341,7 @@ fn lists(sim: &Sim, frame: &Frame<'_>, p: &Tested, on: Option<usize>, w: &Warmth
         let found: Vec<f64> = f.places_of(m).iter().map(|p| p.value as f64).collect();
         let scale = found.iter().copied().fold(limit.unwrap_or(0.), f64::max) * 1.18;
         let row = |(k, (s, &v)): (usize, (&answers::Spot, &f64))| {
-            let bar = limit.map(|l| Bar { has: v, need: Some(l), less: true, scale });
+            let bar = limit.map(|l| Bar { has: v, need: Some(l), less: true, scale, ratio: false });
             Row { bar, pick: Pick::Spot(k), ..Row::plain(&s.name, s.value.clone(), limit.map_or(How::Plain, |l| tested::against(v, l, v <= l))) }
         };
         let rows: Vec<Row> = sim.spots.iter().zip(&found).enumerate().map(row).collect();

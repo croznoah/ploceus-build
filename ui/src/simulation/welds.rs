@@ -224,7 +224,7 @@ fn lists(b: &Build, part: &str, w: &Welded, spots: &[answers::Spot], most: Optio
     let of = if w.cycles.is_some() { "limit" } else { "strength" };
     let scale = w.seams.iter().map(|s| s.used).fold(most.unwrap_or(0.), f64::max).min(field::MOST as f64) * 1.18;
     let row = |(k, (s, spot)): (usize, (&Seam, &answers::Spot))| {
-        let bar = most.map(|l| Bar { has: s.used.min(field::MOST as f64), need: Some(l), less: true, scale });
+        let bar = most.map(|l| Bar { has: s.used.min(field::MOST as f64), need: Some(l), less: true, scale, ratio: false });
         let how = most.map_or(How::Plain, |l| tested::against(s.used, l, s.used <= l * 1.0001));
         let words = match s.beside {
             Some(p) if w.cycles.is_none() => format!("{} gives first, softened by the heat.", tested::title(&format!("the {p}"))),
