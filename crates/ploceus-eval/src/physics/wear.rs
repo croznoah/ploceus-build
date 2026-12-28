@@ -174,7 +174,7 @@ fn worn(cx: &Cx, args: &[ploceus_lang::ast::Arg]) -> Res<Answer> {
         let mut search = parts.clone();
         if js.a.is_none() {
             let links: Vec<usize> = mech.links.iter().filter_map(|l| cx.ev.part_index.get(&l.name).copied()).collect();
-            search.extend((0..cx.ev.parts.len()).filter(|i| !links.contains(i) && !cx.ev.parts[*i].fixed && !cx.model.joints.iter().any(|j| j.carries.iter().any(|c| cx.ev.part_index.get(c) == Some(i)))));
+            search.extend((0..cx.ev.parts.len()).filter(|i| !links.contains(i) && !cx.model.joints.iter().any(|j| j.carries.iter().any(|c| cx.ev.part_index.get(c) == Some(i)))));
         }
         let (pin, assumed) = match pin_of(cx, &search, js.point, axis) {
             Some((d, l)) => (Journal { d, length: l }, false),

@@ -106,7 +106,7 @@ fn an_answer_about_a_part_of_another_file_goes_by_that_file() {
     let (_g, dir) = alone("files");
     let at = std::env::temp_dir().join(format!("ploceus_asked_design_{}", std::process::id()));
     std::fs::create_dir_all(&at).unwrap();
-    let arm = "part a material PLA { up = box(6, 20, h: 30) }\ncheck stays_put(a, slope: 3 deg)\ncheck survives_drop(a, from: 0.1 m)\n";
+    let arm = "part a material PLA { up = box(6, 20, h: 30) }\ncheck stays_put(a, slope: 3 deg)\ncheck stays_put(a, slope: 5 deg)\n";
     let src = "include \"arm.weave\"\npart b material PLA { b = box(5, 5, h: 5) at {x: 50, y: 0, z: 0} }\ncheck stays_put(b, slope: 5 deg)\n";
     std::fs::write(at.join("arm.weave"), arm).unwrap();
     let ask = |run: Run| with(run, || evaluate_in(src, Some(&at)));

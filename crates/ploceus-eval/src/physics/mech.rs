@@ -57,7 +57,7 @@ pub(super) fn mechanism(cx: &Cx, drive: Option<usize>) -> Res<(Mechanism, Vec<us
     // The ground: every other part.
     let mut ground = ploceus_sim::dynamics::TriMesh::default();
     for i in 0..cx.ev.parts.len() {
-        if moving.contains(&i) || cx.ev.parts[i].fixed {
+        if moving.contains(&i) {
             continue;
         }
         let Some(m) = cx.mesh(i) else { continue };

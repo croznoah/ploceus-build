@@ -529,3 +529,20 @@ fn a_narrow_wall_tips_as_easily_turned() {
         assert!(slope.pass == Some(false) && (num_after(&slope.detail, "tips past") - 9.5).abs() < 0.06, "turned {turned}: {}", slope.detail);
     }
 }
+
+/// A linkage's bar that grazes a post by 0.3 mm in passing runs into it, fixed or not, and one that clears it by as much
+/// is said to by how much. (A part marked `fixed` was left out, and the rest only looked at every 12 degrees.)
+#[test]
+fn a_linkage_sees_what_it_grazes() {
+    // A parallelogram: the bar goes round without turning, its top at 3 mm over the pins, 33 at most.
+    for (fixed, gap) in [("fixed ", -0.3), ("", -0.3), ("fixed ", 0.3), ("", 0.3)] {
+        let src = format!("part crank material PLA {{\n  b = box(36, 4, h: 6) at {{x: 15, y: 0, z: -3}}\n}}\npart bar material PLA {{\n  b = box(96, 4, h: 6) at {{x: 75, y: 6, z: -3}}\n}}\npart rocker material PLA {{\n  b = box(36, 4, h: 6) at {{x: 105, y: 0, z: -3}}\n}}\npart post material PLA {fixed}{{\n  b = box(4, 4, h: 10) at {{x: 45, y: 6, z: {}}}\n}}\nassembly {{\n  crank hinge -y at {{x: 0, y: 0, z: 0}} range [0, 360]\n  bar hinge -y at {{x: 30, y: 0, z: 0}} on crank\n  rocker hinge -y at {{x: 90, y: 0, z: 0}}\n  bar hinge -y at {{x: 120, y: 0, z: 0}} on rocker\n}}\ncheck cycle(crank)\n", 33.0 + gap);
+        let m = evaluate(&src);
+        let c = check(&m, "cycle");
+        assert_eq!(c.pass, Some(gap > 0.0), "{fixed}{gap}: {}", c.detail);
+        assert_eq!(m.diags.iter().any(|d| d.code == "W0720"), gap < 0.0, "{fixed}{gap}: {}", rendered(&m, &src));
+        if gap > 0.0 {
+            assert!(c.detail.contains("at 0.3 mm when"), "{fixed}: {}", c.detail);
+        }
+    }
+}

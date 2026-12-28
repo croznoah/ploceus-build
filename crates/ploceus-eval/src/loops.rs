@@ -294,7 +294,7 @@ pub(crate) fn build(parts: &[crate::PartModel], tree: &[Joint], l: &Loop, meshes
         link_of.insert(m.clone(), mech.add_link(link));
     }
     if let Some(elsewhere) = meshes {
-        let rest: Vec<String> = parts.iter().filter(|p| !moving.contains(&p.name) && !elsewhere.contains(&p.name) && !p.fixed && p.body.is_some()).map(|p| p.name.clone()).collect();
+        let rest: Vec<String> = parts.iter().filter(|p| !moving.contains(&p.name) && !elsewhere.contains(&p.name) && p.body.is_some()).map(|p| p.name.clone()).collect();
         let g = mesh_of(parts, &rest);
         if !g.triangles.is_empty() {
             mech.ground_mesh = Some(g);
@@ -606,7 +606,7 @@ pub(crate) fn check(ev: &mut Ev, file: &File, model: &mut crate::Model, tree: &[
         // moving part, at its own joint line (a part that stands still is named by where the
         // hit is).
         let standing = |p: Vec3| -> String {
-            let hit = ev.parts.iter().filter(|q| !l.members.contains(&q.name) && !elsewhere.contains(&q.name) && !q.fixed).find(|q| {
+            let hit = ev.parts.iter().filter(|q| !l.members.contains(&q.name) && !elsewhere.contains(&q.name)).find(|q| {
                 q.body.as_ref().and_then(|b| b.bounds()).is_some_and(|(lo, hi)| p.x >= lo.x - 0.5 && p.y >= lo.y - 0.5 && p.z >= lo.z - 0.5 && p.x <= hi.x + 0.5 && p.y <= hi.y + 0.5 && p.z <= hi.z + 0.5)
             });
             hit.map_or("a part that stands still".to_string(), |q| format!("`{}` (it stands still)", q.name))

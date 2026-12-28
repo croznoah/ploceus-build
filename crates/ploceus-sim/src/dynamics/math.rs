@@ -222,6 +222,12 @@ impl Pose {
     pub fn compose(&self, inner: &Pose) -> Pose {
         Pose { pos: self.to_world(inner.pos), rot: self.rot.mul(&inner.rot).normalized() }
     }
+    /// Between this and `to`, not far from it.
+    pub fn halfway(&self, to: &Pose) -> Pose {
+        let (a, b) = (self.rot, to.rot);
+        let same = if a.w * b.w + a.v.dot(b.v) < 0.0 { -1.0 } else { 1.0 };
+        Pose { pos: (self.pos + to.pos) * 0.5, rot: Quat { w: a.w + b.w * same, v: a.v + b.v * same }.normalized() }
+    }
     pub fn inverse(&self) -> Pose {
         let r = self.rot.conj();
         Pose { pos: -r.rotate(self.pos), rot: r }

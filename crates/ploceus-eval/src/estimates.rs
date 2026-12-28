@@ -3,7 +3,7 @@
 
 use crate::CheckReport;
 
-const ESTIMATED: [&str; 6] = ["airflow", "air_rise", "fatigue", "weld_fatigue", "creep", "wear"];
+const ESTIMATED: [&str; 7] = ["airflow", "air_rise", "fatigue", "weld_fatigue", "creep", "wear", "survives_drop"];
 /// How the answer of such a check begins (the app and the agent go by it).
 pub const ESTIMATE: &str = "not proven: only an estimate, so no pass: ";
 

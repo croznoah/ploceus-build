@@ -1149,6 +1149,145 @@ impl Mechanism {
         best.map(|(_, a, b, j)| (a, b, j))
     }
 
+    /// Two parts between the positions they were looked at (`at`, of the sweep's samples; `seen`: how deep the deepest
+    /// point is there, below zero inside, None out of reach): halved for as long as they may have met in there, by how far
+    /// either moves as seen from the other; then where they first and last meet, or come nearest, closed in on.
+    /// What was found: the joint's value, how deep, and where.
+    #[allow(clippy::too_many_arguments)]
+    fn between(
+        &self, s: &Solver, set: &SweepSettings, out: &Sweep, at: &[usize], pair: (usize, usize), parts: &[(Option<usize>, Collider, String)],
+        look: &dyn Fn(&[&[Pose]], (usize, usize)) -> Vec<Option<(f64, Vec3)>>, meets: &dyn Fn(&[Pose]) -> bool, seen: &[Option<(f64, Vec3)>],
+    ) -> Vec<(f64, f64, Vec3)> {
+        #[derive(Clone)]
+        struct Place {
+            drive: f64,
+            poses: Vec<Pose>,
+            /// Its sample, where it is one.
+            sample: Option<usize>,
+            /// No more than how far apart they are, and how deep if that near.
+            apart: f64,
+            deep: Option<(f64, Vec3)>,
+        }
+        let (a, b) = (&parts[pair.0], &parts[pair.1]);
+        if a.0 == b.0 || !meets(&out.samples[0].poses) || at.len() < 2 {
+            return Vec::new();
+        }
+        let reach = set.near.max(set.touch);
+        let place = |drive: f64, poses: Vec<Pose>, sample: Option<usize>, deep: Option<(f64, Vec3)>| {
+            let bx = |p: &(Option<usize>, Collider, String)| p.1.bounds.transformed(|q| Solver::pose(&poses, p.0).to_world(q));
+            let (x, y) = (bx(a), bx(b));
+            let gap = |lo: f64, hi: f64| (lo - hi).max(0.0);
+            let boxes = ploceus_geom::v3(gap(x.lo.x, y.hi.x) + gap(y.lo.x, x.hi.x), gap(x.lo.y, y.hi.y) + gap(y.lo.y, x.hi.y), gap(x.lo.z, y.hi.z) + gap(y.lo.z, x.hi.z)).length();
+            let apart = deep.map_or(reach.max(boxes), |d| d.0);
+            Place { drive, poses, sample, apart, deep }
+        };
+        // The most any point of one goes, seen from the other, from one place to the next. (The way is a little longer than
+        // straight across, the more so where it turns back.)
+        let gone = |p: &Place, q: &Place| {
+            let way = |x: &(Option<usize>, Collider, String), y: &(Option<usize>, Collider, String)| {
+                let bx = &x.1.bounds;
+                let from = |at: &Place, c: Vec3| Solver::pose(&at.poses, y.0).to_local(Solver::pose(&at.poses, x.0).to_world(c));
+                let most = (0..8).map(|k| ploceus_geom::v3(if k & 1 == 0 { bx.lo.x } else { bx.hi.x }, if k & 2 == 0 { bx.lo.y } else { bx.hi.y }, if k & 4 == 0 { bx.lo.z } else { bx.hi.z }))
+                    .map(|c| (from(p, c) - from(q, c)).length())
+                    .fold(0.0, f64::max);
+                1.2 * most + 0.002 * (bx.hi - bx.lo).length() * ((q.drive - p.drive) / (out.requested.1 - out.requested.0) * at.len() as f64).powi(2).min(1.0)
+            };
+            // (From either: what turns far from its middle, seen from the other, goes further than it need.)
+            way(a, b).min(way(b, a))
+        };
+        // The place halfway: one of the samples if there is one, else solved for from the nearer end.
+        let halfway = |p: &Place, q: &Place| -> Option<(f64, Vec<Pose>, Option<usize>)> {
+            if let (Some(i), Some(j)) = (p.sample, q.sample)
+                && j > i + 1
+            {
+                let k = (i + j) / 2;
+                return Some((out.samples[k].drive, out.samples[k].poses.clone(), Some(k)));
+            }
+            let drive = 0.5 * (p.drive + q.drive);
+            let mid: Vec<Pose> = p.poses.iter().zip(&q.poses).map(|(p, q)| p.halfway(q)).collect();
+            let near = out.samples.iter().min_by(|x, y| (x.drive - drive).abs().total_cmp(&(y.drive - drive).abs()))?;
+            let hints: Vec<f64> = near.values.iter().map(|v| v.unwrap_or(0.0)).collect();
+            Some((drive, s.solve(&mid, &hints, Some((out.drive, drive)))?, None))
+        };
+        let mut found = Vec::new();
+        let mut all: Vec<Place> = at.iter().zip(seen).map(|(&i, d)| place(out.samples[i].drive, out.samples[i].poses.clone(), Some(i), *d)).collect();
+        let into = |p: &Place| p.apart < -set.touch;
+        let flush = |p: &Place| p.apart.abs() <= set.touch;
+        let mut open: Vec<bool> = vec![true; all.len() - 1];
+        for _ in 0..24 {
+            let hit = all.iter().any(into);
+            let mut asked: Vec<usize> = Vec::new();
+            for i in 0..open.len() {
+                let (p, q) = (&all[i], &all[i + 1]);
+                let far = if open[i] { gone(p, q) } else { 0.0 };
+                open[i] = open[i] && if into(p) != into(q) {
+                    far > 0.02
+                } else if hit {
+                    // (That they meet is known: where from and to is all that is left.)
+                    false
+                } else {
+                    0.5 * (p.apart + q.apart - far) < -set.touch && far > if flush(p) && flush(q) { 0.5 } else { 0.05 }
+                };
+                if open[i] {
+                    asked.push(i);
+                }
+            }
+            if asked.is_empty() {
+                break;
+            }
+            let mids: Vec<Option<(f64, Vec<Pose>, Option<usize>)>> = asked.iter().map(|&i| halfway(&all[i], &all[i + 1])).collect();
+            let told = look(&mids.iter().flatten().map(|m| &m.1[..]).collect::<Vec<_>>(), pair);
+            let mut told = told.into_iter();
+            let (mut next, mut still) = (Vec::with_capacity(all.len() + asked.len()), Vec::with_capacity(all.len() + asked.len()));
+            let mut mids = asked.into_iter().zip(mids).peekable();
+            let last = all.len() - 1;
+            for (i, p) in std::mem::take(&mut all).into_iter().enumerate() {
+                next.push(p);
+                if i == last {
+                    break;
+                }
+                match mids.next_if(|m| m.0 == i) {
+                    Some((_, Some((drive, poses, sample)))) => {
+                        let d = told.next().flatten();
+                        if let Some((d, w)) = d {
+                            found.push((drive, d, w));
+                        }
+                        next.push(place(drive, poses, sample, d));
+                        still.extend([true, true]);
+                    }
+                    Some(_) => still.push(false),
+                    None => still.push(open[i]),
+                }
+            }
+            (all, open) = (next, still);
+        }
+        // How near they come, or how deep they go: between the places beside each of the nearest few.
+        let low = |k: usize| all[k].deep.is_some() && (k == 0 || all[k - 1].apart >= all[k].apart) && (k + 1 == all.len() || all[k + 1].apart > all[k].apart);
+        let mut lows: Vec<usize> = (0..all.len()).filter(|&k| low(k)).collect();
+        lows.sort_by(|&x, &y| all[x].apart.total_cmp(&all[y].apart).then(x.cmp(&y)));
+        let way = (out.requested.1 - out.requested.0).signum();
+        for k in lows.into_iter().take(4) {
+            let mut three: Vec<Place> = all[k.saturating_sub(1)..(k + 2).min(all.len())].to_vec();
+            for _ in 0..12 {
+                let ways: Vec<_> = three.windows(2).filter(|w| gone(&w[0], &w[1]) > 0.05).filter_map(|w| halfway(&w[0], &w[1])).collect();
+                if ways.is_empty() {
+                    break;
+                }
+                let told = look(&ways.iter().map(|m| &m.1[..]).collect::<Vec<_>>(), pair);
+                for ((drive, poses, sample), d) in ways.into_iter().zip(told) {
+                    if let Some((d, w)) = d {
+                        found.push((drive, d, w));
+                    }
+                    three.push(place(drive, poses, sample, d));
+                }
+                three.sort_by(|p, q| (p.drive * way).total_cmp(&(q.drive * way)));
+                let k = (0..three.len()).min_by(|&x, &y| three[x].apart.total_cmp(&three[y].apart)).unwrap_or(0);
+                three = three[k.saturating_sub(1)..(k + 2).min(three.len())].to_vec();
+            }
+        }
+        found
+    }
+
     fn mesh_checks(&self, s: &Solver, set: &SweepSettings, out: &mut Sweep) {
         // Participants: ground (None) and links with meshes.
         let mut solids: Vec<(Option<usize>, &TriMesh, &String)> = Vec::new();
@@ -1188,7 +1327,6 @@ impl Mechanism {
                 r < set.joint_zone
             })
         };
-        let _ = s;
         let mut coll: HashMap<(usize, usize), Collision> = HashMap::new();
         let mut near: HashMap<(usize, usize), Clearance> = HashMap::new();
         // Rubbing: per directed pair and cell, the sliding total; per sample point, where it
@@ -1242,24 +1380,24 @@ impl Mechanism {
             lead: Option<(u32, u32)>,
         }
         let trees: Vec<_> = crate::pool::map(parts.len(), |i| parts[i].1.sample_balls());
-        let look = |run: &[usize]| -> Vec<Vec<Near>> {
+        // (`only`: these two alone.)
+        let look = |run: &[&[Pose]], only: Option<(usize, usize)>| -> Vec<Vec<Near>> {
             let mut kept: Vec<Option<Pair>> = (0..parts.len() * parts.len()).map(|_| None).collect();
             let mut stack: Vec<u32> = Vec::new();
-            let mut one = |at: usize| {
-                let smp = &out.samples[at];
+            let mut one = |poses: &[Pose]| {
                 let mut found = Vec::new();
-                let pose = |l: Option<usize>| Solver::pose(&smp.poses, l);
+                let pose = |l: Option<usize>| Solver::pose(poses, l);
                 let boxes: Vec<Aabb> = parts.iter().map(|(l, c, _)| c.bounds.transformed(|p| pose(*l).to_world(p))).collect();
                 for x in 0..parts.len() {
                     for y in 0..parts.len() {
-                        if x == y || !boxes[x].grow(reach).overlaps(&boxes[y]) || trees[x].0.is_empty() {
+                        if x == y || only.is_some_and(|(a, b)| (x.min(y), x.max(y)) != (a, b)) || !boxes[x].grow(reach).overlaps(&boxes[y]) || trees[x].0.is_empty() {
                             continue;
                         }
                         let (lx, cx, _) = &parts[x];
                         let (ly, cy, _) = &parts[y];
                         let (balls, order) = &trees[x];
                         let (px, py) = (pose(*lx), pose(*ly));
-                        let zone = if set.joined_collisions { Some(Vec::new()) } else { zones(*lx, *ly, &smp.poses) };
+                        let zone = if set.joined_collisions { Some(Vec::new()) } else { zones(*lx, *ly, poses) };
                         let Pair { points, balls: seen_balls, lead } =
                             kept[x * parts.len() + y].get_or_insert_with(|| Pair { points: vec![NEVER; order.len()], balls: vec![NEVER; balls.len()], lead: None });
                         // Whether something at least `least` and at most `most` from the surface
@@ -1359,8 +1497,14 @@ impl Mechanism {
             };
             run.iter().map(|&at| one(at)).collect()
         };
-        let runs: Vec<&[usize]> = at.chunks(at.len().div_ceil(8).max(4)).collect();
-        for (&si, found) in at.iter().zip(crate::pool::map(runs.len(), |i| look(runs[i])).into_iter().flatten()) {
+        let runs: Vec<Vec<&[Pose]>> = at.chunks(at.len().div_ceil(8).max(4)).map(|r| r.iter().map(|&i| &out.samples[i].poses[..]).collect()).collect();
+        let seen: Vec<Vec<Near>> = crate::pool::map(runs.len(), |i| look(&runs[i], None)).into_iter().flatten().collect();
+        // Between those positions: two parts that move further than there is between them may have met and parted.
+        let pairs: Vec<(usize, usize)> = (0..parts.len()).flat_map(|x| (x + 1..parts.len()).map(move |y| (x, y))).collect();
+        let between = crate::pool::map(pairs.len(), |k| self.between(s, set, out, &at, pairs[k], &parts, &|poses, only| {
+            look(poses, Some(only)).into_iter().map(|n| n.iter().filter_map(|n| n.deepest).min_by(|a, b| a.0.total_cmp(&b.0))).collect()
+        }, &|poses| set.joined_collisions || zones(parts[pairs[k].0].0, parts[pairs[k].1].0, poses).is_some(), &seen.iter().map(|n| n.iter().filter(|n| (n.x.min(n.y), n.x.max(n.y)) == pairs[k]).filter_map(|n| n.deepest).min_by(|a, b| a.0.total_cmp(&b.0))).collect::<Vec<_>>()));
+        for (&si, found) in at.iter().zip(seen) {
             let smp = &out.samples[si];
             for Near { x, y, deepest, touches } in found {
                 let mut step_rub: HashMap<[i64; 3], (f64, Vec3)> = HashMap::new();
@@ -1397,6 +1541,30 @@ impl Mechanism {
                         e.gap = d;
                         e.drive_at = smp.drive;
                         e.point = w;
+                    }
+                }
+            }
+        }
+        for (&key, more) in pairs.iter().zip(between) {
+            let (a, b) = (&parts[key.0].2, &parts[key.1].2);
+            for (drive, d, w) in more {
+                if d < -set.touch {
+                    let e = coll.entry(key).or_insert(Collision { a: a.clone(), b: b.clone(), first: drive, last: drive, depth: 0.0, point: w, drive_at_deepest: drive });
+                    // (In the order the sweep goes.)
+                    let way = (out.requested.1 - out.requested.0).signum();
+                    if (drive - e.first) * way < 0.0 {
+                        e.first = drive;
+                    }
+                    if (drive - e.last) * way > 0.0 {
+                        e.last = drive;
+                    }
+                    if -d > e.depth {
+                        (e.depth, e.point, e.drive_at_deepest) = (-d, w, drive);
+                    }
+                } else if d > set.touch {
+                    let e = near.entry(key).or_insert(Clearance { a: a.clone(), b: b.clone(), gap: f64::INFINITY, drive_at: drive, point: w });
+                    if d < e.gap {
+                        (e.gap, e.drive_at, e.point) = (d, drive, w);
                     }
                 }
             }
@@ -1842,7 +2010,7 @@ mod tests {
     use ploceus_geom::v3;
 
     /// The deepest and the nearest two parts come over a sweep, against a look at every point of
-    /// each at every position.
+    /// each at positions eight times as close.
     #[test]
     fn mesh_checks_miss_nothing() {
         let (mut hits, mut gaps) = (0, 0);
@@ -1857,6 +2025,7 @@ mod tests {
             m.add_joint(JointSpec::gear("gear", 0, 1, -1.5));
             let set = SweepSettings { steps: 60, joined_collisions: true, near: 6.0, ..SweepSettings::default() };
             let sw = m.sweep(0, 0.0, 2.0, &set);
+            let fine = m.sweep(0, 0.0, 2.0, &SweepSettings { steps: 480, mesh_every: usize::MAX, ..set.clone() });
             let parts = [(None, m.ground_mesh.as_ref().unwrap()), (Some(arm), m.links[arm].mesh.as_ref().unwrap()), (Some(tip), m.links[tip].mesh.as_ref().unwrap())];
             let solids: Vec<(Option<usize>, Collider)> = parts.into_iter().map(|(l, t)| (l, Collider::new(t.clone(), 0.0))).collect();
             let names = ["ground", "arm", "tip"];
@@ -1864,7 +2033,7 @@ mod tests {
                 for y in x + 1..3 {
                     // Least distance from either's points to the other's surface.
                     let mut least = Vec::new();
-                    for s in sw.samples.iter().step_by(set.mesh_every) {
+                    for s in &fine.samples {
                         let pose = |l: Option<usize>| Solver::pose(&s.poses, l);
                         let from = |a: &(Option<usize>, Collider), b: &(Option<usize>, Collider)| {
                             a.1.samples.iter().filter_map(|&p| b.1.nearest(pose(b.0).to_local(pose(a.0).to_world(p)), 200.0)).map(|s| s.dist).fold(f64::INFINITY, f64::min)
@@ -1876,13 +2045,13 @@ mod tests {
                     let gap = sw.clearances.iter().find(|c| (c.a.as_str(), c.b.as_str()) == (names[x], names[y])).map(|c| c.gap);
                     match hit {
                         Some(depth) => {
-                            assert!((depth + least).abs() < 1e-9, "round {round}: {} into {}: {depth} and {least}", names[x], names[y]);
+                            assert!((depth + least).abs() < 0.05, "round {round}: {} into {}: {depth} and {least}", names[x], names[y]);
                             hits += 1;
                         }
-                        None => assert!(least >= -set.touch, "round {round}: missed {} into {}, {least}", names[x], names[y]),
+                        None => assert!(least >= -set.touch - 0.01, "round {round}: missed {} into {}, {least}", names[x], names[y]),
                     }
                     if let Some(gap) = gap {
-                        assert!((gap - least).abs() < 1e-9 || least <= set.touch, "round {round}: {gap} and {least}");
+                        assert!((gap - least).abs() < 0.05 || least <= set.touch, "round {round}: {gap} and {least}");
                         gaps += 1;
                     } else {
                         assert!(hit.is_some() || least > set.near.max(set.touch) || least <= set.touch, "round {round}: no gap told, {least}");
