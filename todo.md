@@ -129,6 +129,8 @@ Stress from heat, 52 unseen single parts held by a face or a bore and warmed fro
 
 Heat through solids, 48 unseen single parts held at 100 °C by a face or a bore in a room of 20 °C, cooled at the same rate in both programs: parts with flat sides agreed with CalculiX, round ones read up to 4 °C too cool and were called certain. Heat is solved on small cells, and a round surface made of their steps has up to a half more area to cool by, on every finer grid too. Each side now cools by the share of the true surface it stands for. The mean over a part is within 0.4 °C, of 2 to 80 °C between its warmest and coldest. Checked with a set cooling rate only: how fast still air really cools a part rests on published formulas.
 
+Bending far, 12 unseen thin strips pushed until they go a sixth to two fifths of their length, plain, with a hole, with a wide end and with a bent end, in five materials: how far they go is within 0.4% of CalculiX with large movement. One never finished: two faces meant to be one were 0.0002 mm out of line, by rounding, and the elements beside so low a step kept the solver from getting anywhere. Steps under a thousandth of a mm are now closed before meshing. (How far the material is stretched has not been compared yet.)
+
 Printed parts after many loads (fatigue) are still judged at the highest stress. That answer is only an estimate, but it needs the same fix.
 
 **Every type also needs:** a run of new random designs, frozen before we look at the results, with no wrong verdicts and at most 5% "not proven".
