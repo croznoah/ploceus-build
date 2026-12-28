@@ -495,3 +495,27 @@ fn sides_that_vanish_on_the_way_in_are_bevelled() {
     let got = plate(true) - plate(false);
     assert!((got - want).abs() < 1e-6, "{got} for {want}");
 }
+
+/// A coin with two finger grooves, blended by exactly its own thickness: nothing is left of its
+/// wall, and the part is the band alone. It runs on evenly from a coin a little thicker.
+#[test]
+fn a_blend_as_high_as_the_wall_leaves_the_band() {
+    let vol = |kind: BlendKind, h: f64| {
+        let mut b = extrude(&Frame::WORLD, &Profile::circle(17.5, "side"), h, &ExtrudeNames::new("body")).unwrap();
+        for x in [18.0, -18.0] {
+            let g = extrude(&Frame::WORLD.offset(v3(x, 0.0, -1.0)), &Profile::circle(1.0, "side"), 5.0, &ExtrudeNames::new("grip")).unwrap();
+            b = boolean(&b, &g, BoolOp::Subtract).unwrap();
+        }
+        let foot: Vec<EdgeId> = (0..b.edges.len() as u32).map(EdgeId).filter(|&e| b.edge_faces(e).iter().any(|f| b.faces[f.ix()].tag.to_string() == "body.bottom")).collect();
+        let out = blend(&b, &foot, kind, 1.0, "t").unwrap();
+        assert!(check(&out).is_valid() && tessellate(&out, &MeshParams::default()).is_watertight());
+        for name in ["body.bottom", "body.top"] {
+            assert_eq!(out.faces.iter().filter(|f| f.tag.to_string() == name).count(), 1, "{name}");
+        }
+        (ploceus_kernel::mass_props(&out).volume, ploceus_kernel::mass_props(&b).volume)
+    };
+    for kind in [BlendKind::Chamfer, BlendKind::Fillet] {
+        let ((thin, thin0), (thick, thick0)) = (vol(kind, 1.0), vol(kind, 1.5));
+        assert!(((thin0 - thin) - (thick0 - thick)).abs() < 1e-5, "{kind:?}: {} and {}", thin0 - thin, thick0 - thick);
+    }
+}
