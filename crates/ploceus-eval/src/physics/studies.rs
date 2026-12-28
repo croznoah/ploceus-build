@@ -678,7 +678,9 @@ impl Asked<'_, '_> {
                     let gives = [me, k].iter().map(|&k| &t.strength[k]).find(|s| s.0 < 1.0 && s.3.contains(": drawn up with ")).map(|s| s.3.clone());
                     let value = if off || r.loose.contains(&k) || gives.is_some() { f64::INFINITY } else { j.opened };
                     let gives = gives.map_or(String::new(), |g| format!("; {g}: it gives"));
-                    more(value, Dim::LENGTH, format!("{}{loose}{gives}{}{tier}", if j.opened > 0.0 { format!(" at {}", pt(Vec3 { x: j.opened_at[0], y: j.opened_at[1], z: j.opened_at[2] })) } else { String::new() }, self.fix(value, |_| "add a screw near there, tighten what there is, or make the parts stiffer between the screws".into())))
+                    // (By how much the gap itself is off, and not by the stress in one of the parts, which it hangs little on.)
+                    let off = if value.is_finite() { t.opens_off(j) } else { t.off() };
+                    Found { off: Some(off), ..more(value, Dim::LENGTH, format!("{}{loose}{gives}{}{tier}", if j.opened > 0.0 { format!(" at {}", pt(Vec3 { x: j.opened_at[0], y: j.opened_at[1], z: j.opened_at[2] })) } else { String::new() }, self.fix(value, |_| "add a screw near there, tighten what there is, or make the parts stiffer between the screws".into()))) }
                 }
                 (n, _) => {
                     let (safety, stress, at, why) = &t.strength[me];

@@ -116,6 +116,8 @@ pub struct JointResult {
     /// The furthest apart two faces come that lay on each other, mm, and where.
     pub opened: f64,
     pub opened_at: P3,
+    /// How much a finer mesh changed that by, of itself, or what goes through the joints and screws.
+    pub opened_otherwise: Option<f64>,
     /// What the parts press on each other with, and pull sideways, N.
     pub press: f64,
     pub shear: f64,
@@ -1120,6 +1122,10 @@ fn solve_all(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[H
             let pulls = now.bolts.iter().zip(&b.bolts).flat_map(|(n, w)| [n.tension - w.tension, n.shear - w.shear]).map(|d| d.abs() / hardest.max(1e-300));
             let pulls = pulls.chain(now.pushes_otherwise(b)).fold(0.0, f64::max);
             now.pulled = Some(pulls);
+            for (n, w) in now.joints.iter_mut().zip(&b.joints) {
+                let by = (n.opened - w.opened).abs();
+                n.opened_otherwise = Some(if by == 0.0 { 0.0 } else { by / n.opened }.max(pulls));
+            }
             now.moved = m.iter().map(|m| m.iter().copied().fold(pulls, f64::max)).collect();
             let asked = |i: &usize| !opts.aside.contains(i);
             now.change = Some((0..bodies.len()).filter(asked).map(|i| now.moved[i]).fold(pulls, f64::max));
@@ -1131,6 +1137,7 @@ fn solve_all(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[H
         }
         if std::env::var_os("PLOCEUS_SIM_DEBUG").is_some() {
             eprintln!("  assembly step {step}: {} tets, judged by {:?}, changed {:?}, {:?}", now.bodies.iter().map(|b| b.stats.tets).sum::<usize>(), reads.iter().map(|r| (r.figures.vm.peak.value, r.figures.vm.peak.at, r.figures.vm.at)).collect::<Vec<_>>(), now.change, start.elapsed());
+            eprintln!("    joints open {:?}, pulls {:?}", now.joints.iter().map(|j| (j.parts, j.opened, j.opened_at, j.opened_otherwise)).collect::<Vec<_>>(), now.pulled);
             for i in 0..bodies.len() {
                 let p = reads[i].figures.vm.peak.at;
                 eprintln!("    part {i}: {} tets, elements {:.3} there, facets {:?}, moved {:?}", now.bodies[i].stats.tets, used[i].at(p), curved[i].facet_size_near(p, 1.5 * used[i].at(p)), now.moved.get(i));
@@ -2067,7 +2074,7 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head],
         .iter()
         .enumerate()
         .map(|(j, joint)| {
-            let mut r = JointResult { parts: joint.parts, glued: joint.glued, area: (0.0, 0.0), opened: 0.0, opened_at: [0.0; 3], press: 0.0, shear: 0.0, hardest: (0.0, [0.0; 3]), glue: 0.0, slides: 0.0, spots: Vec::new() };
+            let mut r = JointResult { parts: joint.parts, glued: joint.glued, area: (0.0, 0.0), opened: 0.0, opened_at: [0.0; 3], opened_otherwise: None, press: 0.0, shear: 0.0, hardest: (0.0, [0.0; 3]), glue: 0.0, slides: 0.0, spots: Vec::new() };
             let (mut push, mut sideways, mut sliding) = ([0.0; 3], [0.0; 3], 0.0);
             let mut held: Vec<(P3, f64, f64, P3)> = Vec::new();
             for p in points.iter().filter(|p| p.joint == j) {

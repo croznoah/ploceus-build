@@ -1118,6 +1118,11 @@ impl Together {
         self.result.change.map(|c| if self.result.settled { c } else { unsure(c) })
     }
 
+    /// And how far a joint of it opens.
+    pub(crate) fn opens_off(&self, joint: &assembly::JointResult) -> Option<f64> {
+        joint.opened_otherwise.map(|c| if c <= 0.05 { c } else { unsure(c) })
+    }
+
     /// And those of one of the parts by itself.
     pub(crate) fn off_of(&self, part: usize) -> Option<f64> {
         // (It may have settled where another part has not.)
