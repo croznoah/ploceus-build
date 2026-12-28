@@ -1436,7 +1436,12 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
     crate::kept::told(&key)?;
     let r = whole.unwrap_or_else(|| KEPT.get_or_failed(
         key,
-        || assembly::solve(&problems, &joints, &bolts, &AssemblyOptions { budget: crate::sim::within(), forces, enough: (asked == Asked::All).then_some(fea::ENOUGH), aside, ..Default::default() }).map(Arc::new).map_err(|e| No { big: matches!(e, FeaError::Mesh(ploceus_sim::tetmesh::MeshError::TooManyElements { .. })), // (Too many even so are too many for a fine run as well.)
+        || assembly::solve(&problems, &joints, &bolts, &AssemblyOptions { budget: crate::sim::within(), forces, enough: (asked == Asked::All).then_some(fea::ENOUGH), aside, ..Default::default() }).map(|mut r| {
+            // (Without what only the solve needed, half of it: two load cases of a million elements are to
+            // fit side by side, or each check solves them all again.)
+            r.bodies = r.bodies.into_iter().map(|b| b.lean()).collect();
+            Arc::new(r)
+        }).map_err(|e| No { big: matches!(e, FeaError::Mesh(ploceus_sim::tetmesh::MeshError::TooManyElements { .. })), // (Too many even so are too many for a fine run as well.)
             why: match e {
                 // (Which of them it was, and how to leave it out.)
                 FeaError::Of { body, error } => {
