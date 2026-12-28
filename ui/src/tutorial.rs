@@ -41,7 +41,7 @@ const STOPS: [Stop; 11] = [Stop::Welcome, Stop::Describe, Stop::Share, Stop::Adj
 impl Stop {
     fn title(self) -> &'static str {
         match self {
-            Stop::Welcome => "Welcome to Ploceus Build",
+            Stop::Welcome => "Welcome to Ploceus",
             Stop::Describe => "Describe what you need",
             Stop::Share => "Built for collaboration",
             Stop::Adjust => "Built from the ground up for LLMs",
