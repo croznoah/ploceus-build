@@ -909,6 +909,8 @@ fn found(cx: &Cx, e: &Expr, text: String) -> CheckReport {
 /// A measure as the digest shows it: `never` for a time that does not end.
 fn shown(v: f64, dim: Dim) -> String {
     match (v.is_finite(), dim == Dim::TIME) {
+        // (A strain of 0.00137 is not 0.001.)
+        (true, _) if dim == Dim::NONE && (1e-6..0.1).contains(&v.abs()) => format!("{v:.2e}").parse::<f64>().map_or_else(|_| v.to_string(), |v| v.to_string()),
         (true, _) => ploceus_lang::units::show(round_sig(v, dim), dim),
         (false, true) => "never".into(),
         (false, false) => if v > 0.0 { "unbounded".into() } else { "-unbounded".into() },
@@ -949,4 +951,17 @@ pub(crate) fn r1(x: f64) -> String {
 /// The language reference for these lines and checks (`ploceus docs sim`).
 pub fn docs() -> &'static str {
     include_str!("docs.txt")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_small_strain_is_not_rounded_away() {
+        assert_eq!(shown(0.000379, Dim::NONE), "0.000379");
+        assert_eq!(shown(0.013719, Dim::NONE), "0.0137");
+        assert_eq!(shown(0.0, Dim::NONE), "0");
+        assert_eq!(shown(1.94, Dim::NONE), "1.94");
+    }
 }

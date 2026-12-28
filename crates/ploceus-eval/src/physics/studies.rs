@@ -496,7 +496,7 @@ impl Asked<'_, '_> {
                 _ => format!("{} takes {}% once{TEARS}", b.material, g(100.0 * once)),
             };
             let force: f64 = r.steps.last().map_or(0.0, |s| s.force.iter().sum());
-            let pushed = if b.pushed.is_empty() { String::new() } else { format!(", pushed {} with {} N", b.pushed.iter().map(|(w, by)| format!("`{w}` {} mm", g(*by))).collect::<Vec<_>>().join(" and "), g(force)) + ", every point of a pushed face by the same (it cannot tilt; a force lets it)" };
+            let pushed = if b.pushed.is_empty() { String::new() } else { format!(", pushed {} with {} N", b.pushed.iter().map(|(w, by)| format!("`{w}` {} mm", g(*by))).collect::<Vec<_>>().join(" and "), g(force)) + ", every point of a pushed face by the same (one pushed square on cannot tilt; a force lets it)" };
             let gave = r.reached < 0.999;
             let gives = if gave { format!("; it gives way (folds or snaps through) at {}% of its load", g((100.0 * r.reached).round())) } else { String::new() };
             let tier = format!(
