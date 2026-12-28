@@ -37,6 +37,7 @@ mod sculpt;
 mod texture;
 mod wrap;
 pub mod import;
+pub mod incoming;
 mod part;
 mod onfree;
 mod blendto;
@@ -97,6 +98,7 @@ mod nnls;
 mod note;
 pub mod fixes;
 pub mod progress;
+pub mod running;
 pub use note::Note;
 
 use ploceus_geom::math::Math;
@@ -861,6 +863,7 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
     }
     lap("phase: validate");
     let (pairs, clashes) = if go(Phase::Overlaps) { overlaps(ev, file) } else { (0, 0) };
+    model.notes.extend(import::mended(file, ev.base_dir.as_deref()));
     lap("phase: overlaps");
     progress::keep(ev, model, true);
     ev.one_thing = hardware::one_thing(ev, file);
@@ -3085,6 +3088,9 @@ fn overlaps(ev: &mut Ev, file: &File) -> (usize, usize) {
     let (mut pairs, mut clashes) = (0, 0);
     let spans: Vec<ploceus_lang::Span> = file.items.iter().filter_map(|i| if let Item::Part(p) = i { Some(p.name.span) } else { None }).collect();
     let n = ev.parts.len().min(spans.len());
+    // The CAD file each part is from: how a bolt sits in its hole there is that file's business.
+    let from: Vec<Option<&str>> = file.items.iter().filter_map(|i| if let Item::Part(p) = i { Some(import::file_of(p)) } else { None }).collect();
+    let seated = |i: usize, j: usize| from[i].is_some() && from[i] == from[j];
     let mut near: Vec<(usize, usize, (Vec3, Vec3), (Vec3, Vec3))> = Vec::new();
     let boxes: Vec<Option<(Vec3, Vec3)>> = (0..n).map(|k| ev.parts.bounds(k)).collect();
     for i in 0..n {
@@ -3110,7 +3116,7 @@ fn overlaps(ev: &mut Ev, file: &File) -> (usize, usize) {
     let mesh = |k: usize| Some(meshes[k].get_or_init(|| checks::cached_bvh(parts[k].body.as_ref().expect("a near pair has bodies"), parts.body(k), &bvh_params)));
     let key = |&(i, j, ..): &(usize, usize, (Vec3, Vec3), (Vec3, Vec3))| {
         let curved = mech::curved_teeth(&parts[i]) || mech::curved_teeth(&parts[j]);
-        reads::Fp::new("overlap").key(parts.body(i)).key(parts.body(j)).int(curved as usize).end()
+        reads::Fp::new("overlap").key(parts.body(i)).key(parts.body(j)).int(curved as usize).int((seated(i, j) && (parts[i].given || parts[j].given)) as usize).end()
     };
     let found = cache::memo_all(&near, key, |&(i, j, (alo, ahi), (blo, bhi))| -> Option<(f64, Vec3, Vec3)> {
         let (ma, mb) = (mesh(i)?, mesh(j)?);
@@ -3122,10 +3128,22 @@ fn overlaps(ev: &mut Ev, file: &File) -> (usize, usize) {
         if mech::curved_teeth(&parts[i]) || mech::curved_teeth(&parts[j]) {
             return mech::sampled_overlap(ma, mb, alo.max(blo), ahi.min(bhi));
         }
-        let common = ploceus_kernel::boolean(parts[i].body.as_ref()?, parts[j].body.as_ref()?, ploceus_kernel::BoolOp::Intersect).ok()?;
+        let (a, b) = (parts[i].body.as_ref()?, parts[j].body.as_ref()?);
         // A screw drawn at its full diameter in its own tapped hole is where it belongs.
         let threaded = |p: &PartModel| p.given || p.threads.iter().any(|t| !t.internal && !t.real);
+        let common = match ploceus_kernel::boolean(a, b, ploceus_kernel::BoolOp::Intersect) {
+            Ok(common) => common,
+            Err(e) if e.is(ploceus_kernel::FaultKind::Empty) => return None,
+            // (No answer is not "nothing": measured.)
+            Err(_) => {
+                let m = mech::measured((a, ma, &Frame::WORLD), (b, mb, &Frame::WORLD))?;
+                return (!m.ring || !(threaded(&parts[i]) || threaded(&parts[j]))).then_some((m.volume, m.lo, m.hi));
+            }
+        };
         if (threaded(&parts[i]) || threaded(&parts[j])) && seals::only_threads(&common, [&parts[i], &parts[j]]) {
+            return None;
+        }
+        if seated(i, j) && (parts[i].given || parts[j].given) && seals::only_a_ring(&common) {
             return None;
         }
         let (lo, hi) = common.bounds().unwrap_or_default();
@@ -3135,7 +3153,8 @@ fn overlaps(ev: &mut Ev, file: &File) -> (usize, usize) {
         let Some((vol, lo, hi)) = found else { continue };
         // Below a hundredth of a cubic millimetre: tangent contact or rounding (meshed
         // gear teeth), far under any printing clearance.
-        if vol <= 1e-2 {
+        // (In a CAD file parts are drawn to touch, and written with less care than that.)
+        if vol <= if seated(i, j) { 0.05 } else { 1e-2 } {
             continue;
         }
         let (na, nb) = (ev.parts[i].name.clone(), ev.parts[j].name.clone());

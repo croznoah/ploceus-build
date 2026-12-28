@@ -796,7 +796,7 @@ fn solid(ui: &mut Ui, d: &mut Dialog, (rs, renderer): (&egui_wgpu::RenderState, 
 const ROUND: f32 = 16.0;
 
 /// Round off the picture in `r`: its corners in the window's colour, and a line round it.
-fn corners(ui: &Ui, r: Rect, t: &Theme) {
+pub(crate) fn corners(ui: &Ui, r: Rect, t: &Theme) {
     let p = ui.painter();
     for (corner, sx, sy) in [(r.left_top(), 1.0, 1.0), (r.right_top(), -1.0, 1.0), (r.right_bottom(), -1.0, -1.0), (r.left_bottom(), 1.0, -1.0)] {
         let c = corner + vec2(sx, sy) * ROUND;

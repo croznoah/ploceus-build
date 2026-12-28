@@ -185,6 +185,17 @@ pub struct Session {
     gone: bool,
 }
 
+/// Where the agent's commands note what they simulate, for the chat to show (`chat/sims.rs`): a
+/// folder of this run of the app.
+pub fn running() -> &'static Path {
+    static DIR: std::sync::LazyLock<PathBuf> = std::sync::LazyLock::new(|| {
+        let dir = std::env::var_os("PLOCEUS_RUNNING").map(PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join(format!("ploceus-running-{}", std::process::id())));
+        let _ = std::fs::create_dir_all(&dir);
+        dir
+    });
+    &DIR
+}
+
 impl Session {
     /// Start the sidecar (the venv must be set up). Errors are for the user.
     pub fn start(ctx: &egui::Context) -> Result<Session, String> {
@@ -197,6 +208,7 @@ impl Session {
         if let Some(f) = crate::endpoint::file() {
             cmd.env("PLOCEUS_ENDPOINT", f);
         }
+        cmd.env("PLOCEUS_RUNNING", running());
         // The app's own agent tools (browser, pictures): `agent_tools.rs`.
         if let Some(tools) = crate::agent_tools::server() {
             cmd.env("PLOCEUS_TOOLS_URL", &tools.url).env("PLOCEUS_TOOLS_TOKEN", &tools.token);

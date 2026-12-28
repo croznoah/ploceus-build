@@ -230,6 +230,9 @@ struct FaceData {
     coedges: Vec<(usize, bool, PCurve)>,
     /// Number of coedges in each original loop of the input face (sum == coedges.len()).
     loop_lens: Vec<usize>,
+    /// Its edges that are good only to a tolerance of their own, by their place in `edges`, and
+    /// that tolerance.
+    loose: Vec<(usize, f64)>,
     /// The face's content fingerprint (`memo::face_key`), for the pair cache (`pair_cache`).
     key: crate::memo::FaceKey,
     geom: std::sync::Arc<FaceGeom>,
@@ -430,7 +433,7 @@ impl FaceData {
         } else {
             FACES.get_at(key, || std::sync::Arc::new(FaceGeom::new(body, f, |ei| exact_edge_box(body, ei, edge_exact))))
         };
-        FaceData { side, surf_id: face.surface, tag: face.tag.clone(), merged: face.merged.clone(), coedges, loop_lens, key, geom }
+        FaceData { side, surf_id: face.surface, tag: face.tag.clone(), merged: face.merged.clone(), coedges, loop_lens, loose: loose_edges(body, f), key, geom }
     }
 
     /// `FaceData::new` for every face of `body`, in their order, the faces' geometry worked
@@ -525,7 +528,7 @@ impl FaceData {
                     (edge_offset + ce.edge.ix(), ce.forward, ce.pcurve.clone())
                 })
                 .collect();
-            out.push(FaceData { side, surf_id: face.surface, tag: face.tag.clone(), merged: face.merged.clone(), coedges, loop_lens, key: keys[i], geom });
+            out.push(FaceData { side, surf_id: face.surface, tag: face.tag.clone(), merged: face.merged.clone(), coedges, loop_lens, loose: loose_edges(body, FaceId(i as u32)), key: keys[i], geom });
         }
         out
     }
@@ -852,6 +855,63 @@ fn rep_in(c: &Curve, t: f64, t0: f64, t1: f64, eps: f64) -> Option<f64> {
 /// the feature an edge is, which bounds how wide its local tolerance may count.
 fn chord_length(c: &Curve, t0: f64, t1: f64) -> f64 {
     (0..8).map(|k| c.eval(t0 + (t1 - t0) * k as f64 / 8.0).distance(c.eval(t0 + (t1 - t0) * (k + 1) as f64 / 8.0))).sum()
+}
+
+/// The edges of a face that carry a tolerance of their own, by their place in its loops. (Never
+/// more than a quarter of the edge, as a boolean counts it.)
+fn loose_edges(body: &Body, f: FaceId) -> Vec<(usize, f64)> {
+    let edges = body.faces[f.ix()].loops.iter().flat_map(|l| &body.loops[l.ix()].coedges).map(|c| &body.edges[body.coedges[c.ix()].edge.ix()]);
+    edges.enumerate().filter(|(_, e)| e.tol > TOL).map(|(k, e)| (k, e.tol.min(0.25 * chord_length(&e.curve, e.t0, e.t1)))).collect()
+}
+
+/// Where `c` passes a boundary edge `(ec, e0, e1)` no farther off than `tol`, the edge's own
+/// tolerance: they may meet nowhere to the kernel's (an edge a file has a hair off its faces, where
+/// they run into each other smoothly and nothing says better where it is).
+fn passes(c: &Curve, (ec, e0, e1): (&Curve, f64, f64), tol: f64) -> Vec<f64> {
+    // (Fine enough to tell the two places where a thin cut goes over the edge and back.)
+    const N: usize = 160;
+    let at = |k: f64| ec.eval(e0 + (e1 - e0) * k / N as f64);
+    // (Where a section runs steeply in its parameter its own nearest point is a rough one.)
+    let nearest = |p: Vec3| {
+        let s = c.project(p);
+        let mut best = (c.eval(s).distance(p), s);
+        for _ in 0..8 {
+            let d = c.deriv(best.1);
+            let s = best.1 + (p - c.eval(best.1)).dot(d) / d.dot(d).max(1e-300);
+            let g = c.eval(s).distance(p);
+            if !(g < best.0) {
+                break;
+            }
+            best = (g, s);
+        }
+        best
+    };
+    let gap = |k: f64| nearest(at(k)).0;
+    let gaps: Vec<f64> = (0..=N).map(|k| gap(k as f64)).collect();
+    let mut out: Vec<f64> = Vec::new();
+    for k in (0..=N).filter(|&k| gaps[k] <= gaps[k.saturating_sub(1)] && gaps[k] <= gaps[(k + 1).min(N)]) {
+        let (mut lo, mut hi) = ((k as f64 - 1.0).max(0.0), (k as f64 + 1.0).min(N as f64));
+        // (Not one as far off as the samples are apart.)
+        if gaps[k] > tol + at(lo).distance(at(hi)) {
+            continue;
+        }
+        for _ in 0..60 {
+            let (x, y) = (lo + (hi - lo) * 0.382, lo + (hi - lo) * 0.618);
+            if gap(x) < gap(y) { hi = y } else { lo = x }
+        }
+        let k = (lo + hi) / 2.0;
+        // (Not where it only runs along the edge: a hole the same size but for that much.)
+        let along = 20.0 * tol / at(0.0).distance(at(1.0)).max(1e-9);
+        let least = gap(k);
+        let crosses = [k - along, k + along].iter().any(|&j| gap(j.clamp(0.0, N as f64)) > least + 0.5 * tol);
+        if least <= tol && crosses {
+            let s = nearest(at(k)).1;
+            if out.iter().all(|&o| c.eval(o).distance(c.eval(s)) > tol) {
+                out.push(s);
+            }
+        }
+    }
+    out
 }
 
 /// For each vertex of `b`: a quarter of its shortest edge, the most its local tolerance may
@@ -1595,8 +1655,17 @@ impl Fuse {
 
     fn add_section(&mut self, ia: usize, ib: usize, within: Option<(Vec3, Vec3)>, c: Curve, t0: f64, t1: f64) {
         let tol = section_tol(&c);
-        self.pool.add_tol(c.eval(t0), tol);
-        self.pool.add_tol(c.eval(t1), tol);
+        for p in [c.eval(t0), c.eval(t1)] {
+            // (Ending on an edge that is good to so much, it is as good as that.)
+            let edge = [ia, ib].iter().flat_map(|&g| {
+                let f = &self.faces[g];
+                f.loose.iter().filter(move |l| {
+                    let (e, a, b) = &f.edges[l.0];
+                    dist_to_edge(e, *a, *b, p) <= l.1
+                })
+            }).map(|l| l.1).fold(tol, f64::max);
+            self.pool.add_tol(p, edge);
+        }
         self.src.push(SrcEdge { curve: c, t0, t1, within, owner: None, tol });
         self.sec_faces.push(Some((ia, ib)));
         let k = self.src.len() - 1;
@@ -3590,7 +3659,7 @@ fn trim(c: &Curve, fa: &FaceData, fb: &FaceData) -> Vec<(f64, f64)> {
         return Vec::new();
     }
     for f in [fa, fb] {
-        for ((ec, e0, e1), eb) in f.edges.iter().zip(f.edge_boxes()) {
+        for (k, ((ec, e0, e1), eb)) in f.edges.iter().zip(f.edge_boxes()).enumerate() {
             let (e0, e1) = (*e0, *e1);
             if let Some(cb) = &cbox
                 && !boxes_meet(cb, eb)
@@ -3609,6 +3678,7 @@ fn trim(c: &Curve, fa: &FaceData, fb: &FaceData) -> Vec<(f64, f64)> {
                     let p = ec.eval(e0 + (e1 - e0) * k);
                     !c.clear_of(p, TOL) && c.eval(c.project(p)).distance(p) <= TOL
                 });
+            let before = ts.len();
             for (s, t) in if along { Vec::new() } else { intersect::curves_near(c, ec, eb) } {
                 if rep_in(&ec, t, e0, e1, param_eps(&ec)).is_some() {
                     ts.push(s);
@@ -3626,6 +3696,14 @@ fn trim(c: &Curve, fa: &FaceData, fb: &FaceData) -> Vec<(f64, f64)> {
                 let s = c.project(p);
                 if c.eval(s).distance(p) <= TOL {
                     ts.push(s);
+                }
+            }
+            if !along && let Some(&(_, tol)) = f.loose.iter().find(|l| l.0 == k) {
+                for s in passes(c, (ec, e0, e1), tol) {
+                    // (Not where they were found to meet already.)
+                    if ts[before..].iter().all(|&t| c.eval(t).distance(c.eval(s)) > 4.0 * tol) {
+                        ts.push(s);
+                    }
                 }
             }
         }

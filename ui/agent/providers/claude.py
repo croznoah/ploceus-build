@@ -59,16 +59,44 @@ async def status() -> dict:
     return out
 
 
+# Clients that are being let go.
+LEAVING: set[asyncio.Task] = set()
+
+
+async def first_answer(c) -> dict:
+    """What a client says of itself, without waiting for it to end: that can take seconds. (It has
+    to end in the task that started it.)"""
+    got = asyncio.get_running_loop().create_future()
+
+    async def ask():
+        try:
+            await c.connect()
+            try:
+                info = await c.get_server_info() or {}
+                if not got.done():
+                    got.set_result(info)
+            finally:
+                await c.disconnect()
+        except Exception as e:
+            if not got.done():
+                got.set_exception(e)
+
+    t = asyncio.create_task(ask())
+    LEAVING.add(t)
+    t.add_done_callback(LEAVING.discard)
+    try:
+        return await got
+    except asyncio.CancelledError:
+        t.cancel()
+        raise
+
+
 async def models(path: str) -> list[dict]:
     """The models Claude Code offers this account (it starts, and no request goes to a model)."""
     from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKClient
 
     c = ClaudeSDKClient(ClaudeAgentOptions(cli_path=path, tools=[], setting_sources=[], strict_mcp_config=True, env=quiet(cli_env(path))))
-    await c.connect()
-    try:
-        info = await c.get_server_info() or {}
-    finally:
-        await c.disconnect()
+    info = await first_answer(c)
     found = [m for m in info.get("models") or [] if m.get("value") and m["value"] != "default"]
     return [{"id": m["value"], "label": m.get("displayName") or m["value"], "resolved": m.get("resolvedModel"), "default": m["value"] == "sonnet",
              "efforts": m.get("supportedEffortLevels") or []} for m in found]

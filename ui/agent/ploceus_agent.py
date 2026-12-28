@@ -71,7 +71,7 @@ import sys
 import threading
 from pathlib import Path
 
-from providers import AGENTS, MODULES
+from providers import AGENTS, MODULES, claude
 from providers.common import Kit, Out, Refused, cli_env
 
 DEFAULT = "claude"
@@ -180,6 +180,9 @@ class Sidecar:
         await asyncio.gather(*self.tasks, return_exceptions=True)
         if self.agent:
             await self.agent.disconnect()
+        # (What is left when the app has waited long enough ends with this.)
+        if claude.LEAVING:
+            await asyncio.wait(claude.LEAVING, timeout=2)
 
 
 def read_stdin(loop: asyncio.AbstractEventLoop, q: asyncio.Queue, stream=None) -> None:

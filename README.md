@@ -25,7 +25,9 @@ Everything is written from scratch in Rust: the language, the geometry kernel, t
 the simulations.
 
 - **Exact solids.** Planes, cylinders, cones, spheres, tori and splines, with real fillets, not
-  a mesh. Exports STEP, STL and 3MF, and reads STEP.
+  a mesh. Exports STEP, STL and 3MF.
+- **Designs from other programs.** Import reads STEP, IGES, BREP, FreeCAD, STL, 3MF, OBJ, PLY, AMF and
+  DXF, each solid a part with its name, colour and material, and Ploceus fills in what they leave out.
 - **Flat patterns.** A bent part is unfolded for the laser: a DXF with its bend lines, and a
   drawing with a table of the bends.
 - **Real materials.** Over 70 metals, plastics, woods, composites, rubbers, ceramics and filaments, each number with

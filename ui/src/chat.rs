@@ -22,12 +22,15 @@ use std::sync::Arc;
 use egui::text::{LayoutJob, TextFormat, TextWrapping};
 use egui::{Align2, Color32, CornerRadius, CursorIcon, FontId, Galley, Id, Painter, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
-mod attachments;
+pub(crate) mod attachments;
 mod build;
 mod capture;
+pub(crate) mod found;
 mod install;
 mod list;
 pub(crate) mod part;
+pub(crate) mod replies;
+mod sims;
 mod replay;
 mod strength;
 use attachments::{Draft, Sent, Source, Upload};
@@ -39,7 +42,7 @@ use crate::providers::Providers;
 use crate::app::App;
 use crate::icons::{self, icon};
 use crate::theme::{Theme, alpha, hex, mix, mono, sans};
-use crate::widgets::{self, cr, galley, galley_elide, galley_ls, lerp_color, put, theme};
+use crate::widgets::{self, Pill, cr, galley, galley_elide, galley_ls, lerp_color, put, theme};
 
 // ================================================================ data
 
@@ -70,12 +73,15 @@ enum Item {
     Tool { id: u64, name: &'static str, label: String, detail: String, status: Status, writing: bool, args: Option<String>, output: Option<String>, error: bool, built: Option<Built> },
     Checks { id: u64, items: Vec<Check> },
     /// What the design a turn built was found to hold.
-    Strength { id: u64, cases: Vec<crate::simulation::Held> },
+    /// `cases`: its load cases; `sims`: how its simulations came out (none in chats from before).
+    Strength { id: u64, cases: Vec<crate::simulation::Held>, sims: Vec<crate::simulation::Told> },
     /// `cost`: what the turn cost (API-equivalent), for real runs; `others`: other
     /// models it used, for the hover text.
     /// The end of a turn: its work folds into one line (`Seg::Worked`). `stopped`: Esc or the
     /// stop button ended it.
     Turn { id: u64, seconds: u32, time: String, model: &'static str, cost: Option<f64>, others: String, stopped: bool },
+    /// What Import found in the files, on a card.
+    Found { id: u64, card: found::Card },
     /// Something the user should know: the agent being set up, or an error in plain words.
     Notice { id: u64, text: String, error: bool },
 }
@@ -93,6 +99,8 @@ struct Thread {
     unread: bool,
     /// Commits the app made of what its turns left; the agent's own are among `items`.
     kept: u32,
+    /// What the agent is told before anything said in it: where an imported design is from.
+    about: Option<String>,
 }
 
 #[derive(Default)]
@@ -100,6 +108,49 @@ struct Design {
     threads: Vec<Thread>,
     /// The chat shown; `None` is the fresh, empty "New chat".
     current: Option<u64>,
+}
+
+/// The import window's chat, by the number of a design that is not there.
+const IMPORT: u32 = u32::MAX;
+
+/// Something said in the import window: what Ploceus said, with the card under it, or the user.
+pub enum Said {
+    Ploceus(String, Option<found::Card>),
+    User(String),
+}
+
+/// What the import window hands over ([`ChatState::imported`]).
+pub struct Imported {
+    pub title: String,
+    pub cad: Vec<PathBuf>,
+    /// Pictures, data sheets and notes: they go with the message.
+    pub files: Vec<PathBuf>,
+    /// What Ploceus said and asked, and what the user answered.
+    pub said: Vec<Said>,
+    /// The user's last message.
+    pub text: String,
+    /// For the agent alone.
+    pub about: String,
+}
+
+/// The composer's place in the import window: its text, and what sending it does.
+pub struct ImportBox<'a> {
+    pub text: &'a mut String,
+    pub placeholder: &'a str,
+    pub ready: bool,
+    /// The button's word, and whether it is the one to press; none: it is Send.
+    pub word: Option<(&'a str, bool)>,
+    /// Enter goes on with nothing written.
+    pub empty: bool,
+    /// Sending it (Enter does) imports: which model finishes the design is asked before that.
+    pub last: bool,
+}
+
+/// What was pressed in it.
+#[derive(Default)]
+pub struct Pressed {
+    pub send: bool,
+    pub add: bool,
 }
 
 /// Whether an error is the user's to settle, not the agent's: a sign-in, or a plan's limit.
@@ -177,11 +228,13 @@ struct Picker {
     /// The models that later ones replaced are listed too.
     more: bool,
     more_at: f64,
+    /// It asks who finishes an import: picking marks one, and its button goes on with that.
+    import: bool,
 }
 
 impl Picker {
     fn new(opened: f64) -> Self {
-        Self { opened, tab: 0, query: String::new(), at: None, tall: 0.0, more: false, more_at: 0.0 }
+        Self { opened, tab: 0, query: String::new(), at: None, tall: 0.0, more: false, more_at: 0.0, import: false }
     }
 }
 
@@ -192,6 +245,8 @@ pub struct ChatState {
     text: String,
     /// What a button elsewhere put there last.
     suggested: String,
+    /// The design whose message goes by itself, once the files with it are in.
+    handed: Option<(u32, String)>,
     /// "<provider>:<model>" (`providers::Model::id`).
     model: String,
     /// By the CLIs' name for it. The model picked may not have it: `effort_now`.
@@ -245,8 +300,12 @@ pub struct ChatState {
     pub turns_done: Vec<TurnDone>,
     /// Turns whose design is still to say what it holds.
     due: Vec<strength::Due>,
+    /// What is being simulated of the design shown.
+    sims: sims::Sims,
     /// A load case to open in Checks (or the page, without one).
     pub open_case: Option<Option<String>>,
+    /// A simulation clicked in a chat: shown in Checks.
+    pub open_check: Option<crate::simulation::Group>,
     pub alerts: Vec<Alert>,
     /// A turn ended in this chat: its first waiting message goes next.
     next_up: Option<(u32, u64)>,
@@ -265,6 +324,8 @@ pub struct ChatState {
     pub open_settings: bool,
     /// Designs whose chats changed since saved, and when each was last saved.
     dirty: HashSet<u32>,
+    /// Chats whose cards have been given their pictures, or have none to give.
+    pictured: HashSet<(u32, u64)>,
     /// The chat a right click in the list opened its menu for.
     menu_for: Option<(u32, u64)>,
     /// What is searched for in the list, while its search is open, and whether that field had
@@ -294,6 +355,7 @@ impl ChatState {
             designs: HashMap::new(),
             text: String::new(),
             suggested: String::new(),
+            handed: None,
             model: model.unwrap_or_else(|| "claude:sonnet".into()),
             providers,
             open_settings: false,
@@ -326,7 +388,9 @@ impl ChatState {
             tested: vec![],
             turns_done: vec![],
             due: vec![],
+            sims: Default::default(),
             open_case: None,
+            open_check: None,
             alerts: vec![],
             next_up: None,
             queued_act: None,
@@ -334,6 +398,7 @@ impl ChatState {
             paths: HashMap::new(),
             fake,
             dirty: HashSet::new(),
+            pictured: HashSet::new(),
             saved_at: HashMap::new(),
         }
     }
@@ -406,6 +471,53 @@ impl ChatState {
         }
         self.text.push_str(prompt);
         self.suggested = prompt.into();
+    }
+
+    /// The chat of the import window becomes the first one of `design`, the design it made: the
+    /// files, what Ploceus said of them, and then what the user wrote, which goes to the agent once
+    /// the files with it are in.
+    pub fn imported(&mut self, ctx: &egui::Context, design: u32, chat: Imported) {
+        let [thread, user] = std::array::from_fn(|_| self.id());
+        let mut items = vec![Item::User { id: user, text: String::new(), attachments: chat.cad.iter().map(|f| Sent::file(f)).collect(), steer: None }];
+        for s in chat.said {
+            match s {
+                Said::Ploceus(text, card) => {
+                    items.push(Item::Assistant { id: self.id(), text });
+                    items.extend(card.map(|card| Item::Found { id: self.id(), card }));
+                }
+                Said::User(text) => items.push(Item::User { id: self.id(), text, attachments: vec![].into(), steer: None }),
+            }
+        }
+        let used = (!self.fake).then(agent::unix_now);
+        let d = self.design(design);
+        d.threads.push(Thread { id: thread, title: title_of(&chat.title), items, used, about: Some(chat.about), ..Default::default() });
+        d.current = Some(thread);
+        let mut draft = self.drafts.remove(&(IMPORT, None)).unwrap_or_default();
+        if !chat.files.is_empty() {
+            draft.load(ctx, Some(chat.files.into_iter().map(Source::File).collect()));
+        }
+        self.drafts.insert((design, Some(thread)), draft);
+        self.dirty.insert(design);
+        self.list = false;
+        self.handed = Some((design, chat.text));
+        ctx.request_repaint();
+    }
+
+    /// The import window was closed: what was put in its box goes.
+    pub fn import_closed(&mut self) {
+        self.drafts.remove(&(IMPORT, None));
+        self.picker = None;
+    }
+
+    #[cfg(test)]
+    pub fn fixed_agents(&mut self) {
+        self.providers = crate::providers::Providers::new(true);
+        self.model = "claude:sonnet".into();
+    }
+
+    /// The model picker is open.
+    pub fn picking(&self) -> bool {
+        self.picker.is_some()
     }
 
     /// Another model or effort for new messages, kept for the next time.
@@ -577,7 +689,7 @@ impl ChatState {
             }
         };
         let Some(th) = d.threads.iter_mut().find(|t| t.id == thread) else { return };
-        let before = if steering { String::new() } else { history(&th.items) };
+        let before = if steering { String::new() } else { [th.about.clone().unwrap_or_default(), history(&th.items)].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n\n") };
         th.items.push(Item::User { id, text: text.clone(), attachments, steer: steering.then_some("pending") });
         queued_last(&mut th.items);
         let saved_session = th.session.clone();
@@ -1276,10 +1388,11 @@ fn save_json(threads: &[Thread]) -> serde_json::Value {
                     json!({"k": "tool", "id": id, "name": name, "label": label, "detail": detail, "args": args, "output": output, "error": error, "built": built.map(Built::save)})
                 }
                 Item::Checks { id, items } => json!({"k": "checks", "id": id, "items": items.iter().map(|c| json!([c.name, c.value, c.target])).collect::<Vec<_>>()}),
-                Item::Strength { id, cases } => json!({"k": "strength", "id": id, "cases": strength::save(cases)}),
+                Item::Strength { id, cases, sims } => json!({"k": "strength", "id": id, "cases": strength::save(cases), "sims": strength::save_sims(sims)}),
                 Item::Turn { id, seconds, time, model, cost, others, stopped } => {
                     json!({"k": "turn", "id": id, "seconds": seconds, "time": time, "model": model, "cost": cost, "others": others, "stopped": stopped})
                 }
+                Item::Found { id, card } => json!({"k": "found", "id": id, "card": card}),
                 Item::Notice { id, text, error } => json!({"k": "notice", "id": id, "text": text, "error": error}),
             })
             .collect()
@@ -1287,7 +1400,7 @@ fn save_json(threads: &[Thread]) -> serde_json::Value {
     let threads: Vec<serde_json::Value> = threads
         .iter()
         .filter(|t| t.used.is_some() && !t.items.is_empty())
-        .map(|t| json!({"id": t.id, "title": t.title, "used": t.used, "session": t.session, "unread": t.unread, "kept": t.kept, "items": items(&t.items)}))
+        .map(|t| json!({"id": t.id, "title": t.title, "used": t.used, "session": t.session, "unread": t.unread, "kept": t.kept, "about": t.about, "items": items(&t.items)}))
         .collect();
     json!({"version": 1, "threads": threads})
 }
@@ -1328,8 +1441,12 @@ fn load_json(v: &serde_json::Value) -> Vec<Thread> {
                     id,
                     items: i["items"].as_array().into_iter().flatten().map(|c| Check { name: st(&c[0]), value: st(&c[1]), target: st(&c[2]) }).collect(),
                 },
-                "strength" => Item::Strength { id, cases: strength::load(&i["cases"]) },
+                "strength" => Item::Strength { id, cases: strength::load(&i["cases"]), sims: strength::load_sims(&i["sims"]) },
                 "turn" => Item::Turn { id, seconds: n("seconds"), time: text(&i["time"]), model: st(&i["model"]), cost: i["cost"].as_f64(), others: text(&i["others"]), stopped: i["stopped"].as_bool().unwrap_or(false) },
+                "found" => match serde_json::from_value(i["card"].clone()) {
+                    Ok(card) => Item::Found { id, card },
+                    Err(_) => continue,
+                },
                 "notice" => Item::Notice { id, text: text(&i["text"]), error: i["error"].as_bool().unwrap_or(false) },
                 _ => continue,
             });
@@ -1350,6 +1467,7 @@ fn load_json(v: &serde_json::Value) -> Vec<Thread> {
             session: opt(&t["session"]),
             used: Some(used),
             unread: t["unread"].as_bool().unwrap_or(false),
+            about: opt(&t["about"]),
             kept: t["kept"].as_u64().unwrap_or(0) as u32,
         });
     }
@@ -1379,6 +1497,7 @@ fn item_id(i: &Item) -> u64 {
         | Item::Checks { id, .. }
         | Item::Strength { id, .. }
         | Item::Turn { id, .. }
+        | Item::Found { id, .. }
         | Item::Notice { id, .. } => *id,
     }
 }
@@ -2597,7 +2716,7 @@ fn paint_rot(p: &Painter, i: impl Into<icons::Icon>, c: Pos2, size: f32, color: 
 /// `born` (when the dots appeared). `working 1.2s ease-in-out infinite`, the
 /// dots delayed 0 / .3 / .6 / .9s: until its delay a dot shows its own style
 /// (opacity .2, no transform).
-fn working_dots(ui: &Ui, p: &Painter, center: Pos2, size: f32, color: Color32, born: f64) {
+pub(crate) fn working_dots(ui: &Ui, p: &Painter, center: Pos2, size: f32, color: Color32, born: f64) {
     let cell = ((size * 0.8) / 2.0).round().max(2.0);
     let gap = (size - cell * 2.0).max(1.0);
     let age = (now(ui.ctx()) - born) as f32;
@@ -2648,8 +2767,20 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect, foot: f32) {
     let bare = app.docs.get(&design).is_none_or(|d| d.building().is_none() && d.latest.is_some()) && app.current().is_none_or(|p| crate::data::parts(p.model).is_empty());
     let failed = bare && app.docs.get(&design).and_then(|d| d.latest.as_ref()).is_some_and(|b| b.errors > 0);
     let asks: &[_] = if failed { &FIXES } else if bare { &[] } else { &ASKS };
+    // (What this app solves is told of all designs at once: of another's, nothing is said here.)
+    let own = !app.docs.iter().any(|(id, d)| *id != design && d.testing(None));
     let st = &mut app.editor.chat;
     st.advance(now);
+    let agents = st.working_on(design);
+    st.sims.look(ui.ctx(), design, own, agents);
+    let over = st.sims.over();
+    if !over.is_empty()
+        && let Some(b) = app.projects.iter().find(|p| p.id == design).and_then(|p| crate::real::get(p.model))
+    {
+        for asked in over {
+            st.simulated(design, crate::simulation::came_out(&b, &asked));
+        }
+    }
     if let Some(r) = st.run.as_ref().filter(|r| !r.live) {
         // The fake run steps on even when nothing on screen animates.
         let next = [1.1, 3.0, 4.2, 5.8].get(r.stage as usize).copied().unwrap_or(0.0);
@@ -2953,6 +3084,13 @@ fn segments(items: &[Item]) -> Vec<Seg> {
     let mut from = 0;
     for (at, it) in items.iter().enumerate() {
         if let Item::Turn { stopped, .. } = it {
+            // What was said before the message that began it is none of its work: the questions of
+            // an import, and their answers. (A chat with work in it before that broke off there.)
+            let asked = (from..at).rev().find(|&i| matches!(items[i], Item::User { steer: None, .. }));
+            if let Some(asked) = asked.filter(|&a| items[from..a].iter().all(|i| matches!(i, Item::User { .. } | Item::Assistant { .. } | Item::Found { .. }))) {
+                out.extend(rows(items, from..asked));
+                from = asked;
+            }
             turn_segments(items, from, at, *stopped, &mut out);
             from = at + 1;
         }
@@ -2972,7 +3110,9 @@ fn turn_segments(items: &[Item], from: usize, turn: usize, stopped: bool, out: &
     let user = |i: usize| matches!(items[i], Item::User { .. });
     let (work, shown): (Vec<usize>, Vec<usize>) = (from..turn).partition(|&i| match &items[i] {
         Item::Assistant { .. } => said(i) && !reply(i),
-        Item::User { .. } | Item::Notice { .. } | Item::Strength { .. } => false,
+        // (Made again later in the turn, an earlier result is part of the work.)
+        Item::Strength { .. } => strength::again(items, i, turn),
+        Item::User { .. } | Item::Notice { .. } | Item::Found { .. } => false,
         _ => true,
     });
     if work.is_empty() && !stopped {
@@ -3053,6 +3193,7 @@ fn chat_body(st: &mut ChatState, ui: &mut Ui, body: Rect, design: u32, asks: &[(
     let items: Vec<Item> = current.and_then(|id| d.threads.iter().find(|t| t.id == id)).map(|t| t.items.clone()).unwrap_or_default();
     let running = st.running_in(design, current);
 
+    let body = Rect::from_min_max(body.min, pos2(body.right(), body.bottom() - sims::show(st, ui, body)));
     let empty = items.is_empty() && !running;
     if let Some(born) = appear(&mut st.seen, "empty".into(), empty, now) {
         appear(&mut st.seen, "status".into(), false, now);
@@ -3251,10 +3392,8 @@ fn item_row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, items: &[Item], i: usize
     let t = &ctx.t;
     match &items[i] {
         Item::User { id, text, attachments, steer } => user_row(st, ui, ctx, *id, text, attachments, *steer, pos, w),
-        Item::Strength { id, cases } => {
-            // (After one with every case, all of them holding is said short.)
-            let short = cases.iter().all(|c| c.good) && items[..i].iter().any(|i| matches!(i, Item::Strength { .. }));
-            strength::row(st, ui, ctx, *id, cases, short, pos, w)
+        Item::Strength { id, cases, sims } => {
+            strength::row(st, ui, ctx, *id, (cases, sims), pos, w)
         }
         Item::Assistant { id, text } => {
             let born = appear(&mut st.seen, format!("a-{id}"), true, ctx.now).unwrap_or(ctx.now);
@@ -3265,6 +3404,16 @@ fn item_row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, items: &[Item], i: usize
         Item::Checks { id, items: checks } => checks_row(st, ui, ctx, *id, checks, pos, w),
         Item::Thinking { .. } => thinking(st, ui, ctx, &items[i], pos, w),
         Item::Tool { .. } | Item::Turn { .. } => 0.0,
+        Item::Found { id, card } => {
+            let born = appear(&mut st.seen, format!("f-{id}"), true, ctx.now).unwrap_or(ctx.now);
+            let (mut rui, pos, _) = row_ui(ui, pos, w, born, 0.4, 6.0, ("found", id));
+            let key = format!("found-{id}");
+            let laid = found::card(&mut rui, pos, w, card, gid(("found", id)), st.open.contains(&key), false, false);
+            if laid.toggled {
+                toggle(&mut st.open, &key);
+            }
+            laid.height
+        }
         Item::Notice { id, text, error } => {
             // An icon in the margin and the words beside it: red for an error.
             let born = appear(&mut st.seen, format!("n-{id}"), true, ctx.now).unwrap_or(ctx.now);
@@ -3287,10 +3436,6 @@ fn user_row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, id: u64, text: &str, att
     let (rui, pos, q) = row_ui(ui, pos, w, born, 0.45, 0.0, ("user", id));
     let m = mark(&rui);
     let p = rui.painter().clone();
-    let max = (w * 0.82).max(120.0);
-    let line = (PROSE * PROSE_LH).round();
-    let g = lh(&rui, text, sans(PROSE, PROSE_WEIGHT), t.text, max - 32.0, line);
-    let size = vec2(g.size().x + 32.0, g.size().y + 22.0);
     let mut y = pos.y;
     if let Some(s) = steer {
         let note = match s {
@@ -3323,17 +3468,8 @@ fn user_row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, id: u64, text: &str, att
         }
         y += 8.;
     }
-    let r = Rect::from_min_size(pos2(pos.x + w - size.x, y), size);
-    let round = (line + 22.0) / 2.0;
-    widgets::shadows(&p, r, cr(round), &t.shadow_sm());
-    p.rect_filled(r, cr(round), t.bg);
-    if steer.is_some() {
-        dashed(&p, r, round, t.line2);
-    } else {
-        p.rect_stroke(r, cr(round), Stroke::new(1.0, t.line), StrokeKind::Inside);
-    }
-    widgets::selectable_galley(&rui, &p, r.min + vec2(16.0, 11.0), g, t.text, ("user", id));
-    let mut end = y + size.y;
+    let r = bubble(&rui, text, pos2(pos.x + w, y), w, steer.is_some(), ("user", id));
+    let mut end = r.bottom();
     if steer == Some("queued") {
         // What can still be done with it, under it.
         let cy = end + 6.0 + 9.0;
@@ -3355,6 +3491,26 @@ fn user_row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, id: u64, text: &str, att
     // Grows in from its top right corner as it lands.
     transform_since(&rui, m, r.right_top(), 0.96 + 0.04 * q, vec2(0.0, 8.0 * (1.0 - q)));
     end - pos.y
+}
+
+/// The words of a message of yours, their top right corner at `at`.
+pub(crate) fn bubble(ui: &Ui, text: &str, at: Pos2, w: f32, steers: bool, salt: impl std::hash::Hash + std::fmt::Debug) -> Rect {
+    let t = theme(ui.ctx());
+    let p = ui.painter();
+    let line = (PROSE * PROSE_LH).round();
+    let g = lh(ui, text, sans(PROSE, PROSE_WEIGHT), t.text, (w * 0.82).max(120.0) - 32.0, line);
+    let size = vec2(g.size().x + 32.0, g.size().y + 22.0);
+    let r = Rect::from_min_size(pos2(at.x - size.x, at.y), size);
+    let round = (line + 22.0) / 2.0;
+    widgets::shadows(p, r, cr(round), &t.shadow_sm());
+    p.rect_filled(r, cr(round), t.bg);
+    if steers {
+        dashed(p, r, round, t.line2);
+    } else {
+        p.rect_stroke(r, cr(round), Stroke::new(1.0, t.line), StrokeKind::Inside);
+    }
+    widgets::selectable_galley(ui, p, r.min + vec2(16.0, 11.0), g, t.text, salt);
+    r
 }
 
 /// A 1.5px dashed rounded border.
@@ -4260,25 +4416,53 @@ pub fn composer_height(app: &App, ui: &Ui, width: f32) -> f32 {
     app.active.map_or(0., |d| st.tray_height(ui, d)) + 1.0 + banner + 6.0 + textarea_height(ui, &st.text, width) + TOOLS_GAP + CONTROLS + BOX_PAD + 1.0
 }
 
+/// The same for the one in the import window.
+pub fn import_height(app: &App, ui: &Ui, text: &str, width: f32) -> f32 {
+    app.editor.chat.tray_height(ui, IMPORT) + 1.0 + 6.0 + textarea_height(ui, text, width) + TOOLS_GAP + CONTROLS + BOX_PAD + 1.0
+}
+
+/// The composer in the import window: it answers what is asked there, and plus adds files to import.
+pub fn import_composer(app: &mut App, ui: &mut Ui, rect: Rect, import: ImportBox) -> Pressed {
+    std::mem::swap(&mut app.editor.chat.text, import.text);
+    let out = compose(app, ui, rect, Some(&import));
+    std::mem::swap(&mut app.editor.chat.text, import.text);
+    out
+}
+
 /// The composer in the foot of the side card, filling `rect`: a rounded box with the text, and
 /// under it plus, the model and send. Plus opens the system's file picker.
 pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
+    compose(app, ui, rect, None);
+}
+
+fn compose(app: &mut App, ui: &mut Ui, rect: Rect, import: Option<&ImportBox>) -> Pressed {
     let t = theme(ui.ctx());
-    let Some(design) = app.active else { return };
+    let mut pressed = Pressed::default();
+    let own = import.is_none();
+    let Some(design) = import.map(|_| IMPORT).or(app.active) else { return pressed };
     let now = now(ui.ctx());
-    part::bring(app, ui.ctx());
+    if own {
+        part::bring(app, ui.ctx());
+        found::restore(app);
+    }
     let kind = app.current().map(|p| p.model).unwrap_or(crate::data::ModelKind::Empty);
     let has_model_shown = !crate::data::parts(kind).is_empty();
     let scene = app.editor.scene.clone();
     let file = app.current().and_then(|p| p.file.clone());
+    // (Files dropped on the import window are its own.)
+    let covered = !own || app.import.is_some();
+    let settings = app.settings.is_some();
     let st = &mut app.editor.chat;
     let elsewhere = busy_elsewhere(st, design);
     let d = st.design(design);
     let current = d.current;
     let has_timeline = current.is_some_and(|id| d.threads.iter().any(|t| t.id == id && !t.items.is_empty()));
     let steering = st.running_in(design, current);
-    st.paths.insert(design, file.clone());
-    if let Some((id, send)) = st.queued_act.take()
+    if own {
+        st.paths.insert(design, file.clone());
+    }
+    if own
+        && let Some((id, send)) = st.queued_act.take()
         && let Some(thread) = current
         && let Some(text) = st.unqueue((design, thread), Some(id))
         && send
@@ -4287,7 +4471,9 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
     }
     let working = crate::prefs::get().while_working;
     let queues = working == WhileWorking::Queue;
-    let placeholder = if steering && queues {
+    let placeholder = if let Some(i) = import {
+        i.placeholder
+    } else if steering && queues {
         "Queue the next message"
     } else if steering {
         "Steer Ploceus: it reads this at its next step"
@@ -4302,7 +4488,7 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
     };
 
     let p = ui.painter().clone();
-    let id = gid("composer-text");
+    let id = gid(if own { "composer-text" } else { "import-text" });
     let focused = ui.ctx().memory(|m| m.has_focus(id));
     let boxr = rect;
     // The box: its border darkens with focus and takes the user colour while steering.
@@ -4335,7 +4521,7 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
 
     // Ploceus works in another chat: a strip across the box's top.
     let mut top = boxr.top() + 1.0;
-    if let Some(born) = appear(&mut st.seen_c, "elsewhere".into(), elsewhere.is_some(), now) {
+    if own && let Some(born) = appear(&mut st.seen_c, "elsewhere".into(), elsewhere.is_some(), now) {
         let title = elsewhere.clone().unwrap_or_default();
         let q = played(ui.ctx(), born, 0.3, EASE);
         let b = Rect::from_min_size(pos2(boxr.left() + 1.0, top), vec2(boxr.width() - 2.0, BANNER));
@@ -4385,7 +4571,9 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
                 }
             });
         }
-        sources.extend(i.raw.dropped_files.iter().map(|f| Source::File(f.path().to_owned())));
+        if !covered {
+            sources.extend(i.raw.dropped_files.iter().map(|f| Source::File(f.path().to_owned())));
+        }
     });
     if !sources.is_empty() {
         if steering {
@@ -4400,7 +4588,7 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
     top += tray_h;
     let pending = draft.pending();
     let attached = draft.active().next().is_some();
-    let dragging = ui.input(|i| !i.raw.hovered_files.is_empty());
+    let dragging = !covered && ui.input(|i| !i.raw.hovered_files.is_empty());
     if dragging {
         p.rect_stroke(boxr, box_r, Stroke::new(2., t.accent), StrokeKind::Inside);
     }
@@ -4446,58 +4634,76 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
     // Stop, or Steer once there's text. Each state pops in as it takes over.
     let cy = boxr.bottom() - 1.0 - BOX_PAD - CONTROLS / 2.0;
     let send_c = pos2(boxr.right() - 1.0 - BOX_PAD - SEND / 2.0, cy);
-    let send_r = Rect::from_center_size(send_c, vec2(SEND, SEND));
+    // (In the import window it may be a word: Skip, Next, Import.)
+    let go = import.and_then(|i| i.word).map(|(word, main)| {
+        let b = Pill::new(word).height(SEND);
+        if main { b.primary() } else { b }
+    });
+    let send_w = go.as_ref().map_or(SEND, |g| g.width(ui));
+    let send_r = Rect::from_min_size(pos2(boxr.right() - 1.0 - BOX_PAD - send_w, cy - SEND / 2.0), vec2(send_w, SEND));
     let has_text = attached || !st.text.trim().is_empty();
-    let can_send = has_text && !pending && elsewhere.is_none() && !st.capturing();
-    let mode = if steering && !has_text { "stop" } else if steering && queues { "queue" } else if steering { "steer" } else { "send" };
-    let mborn = appear(&mut st.seen_c, format!("btn-{mode}"), true, now).unwrap_or(now);
-    for other in ["stop", "queue", "steer", "send"] {
-        if other != mode {
-            appear(&mut st.seen_c, format!("btn-{other}"), false, now);
+    let can_send = import.map_or(has_text, |i| i.ready) && !pending && elsewhere.is_none() && !st.capturing();
+    if own && !pending && !steering && elsewhere.is_none() && !st.providers.checking() && let Some((_, text)) = st.handed.take_if(|d| d.0 == design) {
+        if st.fake || st.providers.has(&st.model) {
+            st.send(design, text, now, file.as_deref());
+        } else {
+            // (With no agent yet it waits in the box.)
+            st.suggest(&text);
         }
     }
-    let resp = ui.interact(send_r, id.with(("send", mode)), if mode == "stop" || can_send { Sense::click() } else { Sense::hover() });
-    let tip = match mode {
-        "stop" => "Stop (Esc)",
-        "steer" => "Steer: Ploceus reads it at its next step (Enter). {keys} sends it when Ploceus finishes",
-        "queue" => "Queue: it goes when Ploceus finishes (Enter). {keys} steers with it now",
-        _ if elsewhere.is_some() => "Ploceus is working in another chat",
-        _ => "Send (Enter)",
-    };
-    let resp = resp.on_hover_text(tip.replace("{keys}", &crate::chrome::keys("Enter")));
-    let live = mode == "stop" || can_send;
     let quiet = if t.dark { t.bg2 } else { mix(t.bg2, 0.7, t.surface) };
-    let (bg, fg) = match mode {
-        "stop" => (if resp.hovered() { t.line2 } else { t.bg3 }, t.text),
-        _ if can_send => (if resp.hovered() { t.accent_hover } else { t.accent }, t.on_accent),
-        // (As quiet as the plus, with nothing to send.)
-        _ => (quiet, alpha(t.muted, 0.65)),
-    };
-    let bg = tc(ui, id.with("send-bg"), bg, 0.2, EASE);
-    let fg = tc(ui, id.with("send-fg"), fg, 0.2, EASE);
-    let press = tween(ui.ctx(), id.with("send-press"), if resp.is_pointer_button_down_on() && live { 0.9 } else { 1.0 }, 0.25, 0.0, SPRING);
-    // The icon swaps with a quick spin and pop when the button changes role.
-    let q = played(ui.ctx(), mborn, 0.35, SPRING);
-    let m = mark(ui);
-    p.circle_filled(send_c, SEND / 2.0, bg);
-    let (send_icon, size) = match mode {
-        "stop" => (icon(icons::SQUARE).filled(), 11.0),
-        "steer" => (icon(icons::CORNER_DOWN_RIGHT).stroke(2.4), 16.0),
-        "queue" => (icon(icons::CLOCK3).stroke(2.2), 16.0),
-        _ => (icon(icons::ARROW_UP), GLYPH),
-    };
-    let mut ip = p.clone();
-    ip.multiply_opacity(q.clamp(0.0, 1.0));
-    icons::paint_rotated(&ip, send_icon, send_c, size * (0.6 + 0.4 * q), fg, (1.0 - q) * -1.2);
-    transform_since(ui, m, send_c, press, egui::Vec2::ZERO);
-    if live && resp.hovered() {
-        ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
-    }
-    if resp.clicked() {
-        if mode == "stop" {
-            st.stop(now);
-        } else {
-            send = true;
+    if let Some(go) = go {
+        send = go.enabled(can_send).show_at(ui, send_r.right_center(), Align2::RIGHT_CENTER).clicked() || send && import.is_some_and(|i| i.empty || i.last);
+    } else {
+        let mode = if steering && !has_text { "stop" } else if steering && queues { "queue" } else if steering { "steer" } else { "send" };
+        let mborn = appear(&mut st.seen_c, format!("btn-{own}-{mode}"), true, now).unwrap_or(now);
+        for other in ["stop", "queue", "steer", "send"] {
+            if other != mode {
+                appear(&mut st.seen_c, format!("btn-{own}-{other}"), false, now);
+            }
+        }
+        let resp = ui.interact(send_r, id.with(("send", mode)), if mode == "stop" || can_send { Sense::click() } else { Sense::hover() });
+        let tip = match mode {
+            "stop" => "Stop (Esc)",
+            "steer" => "Steer: Ploceus reads it at its next step (Enter). {keys} sends it when Ploceus finishes",
+            "queue" => "Queue: it goes when Ploceus finishes (Enter). {keys} steers with it now",
+            _ if elsewhere.is_some() => "Ploceus is working in another chat",
+            _ => "Send (Enter)",
+        };
+        let resp = resp.on_hover_text(tip.replace("{keys}", &crate::chrome::keys("Enter")));
+        let live = mode == "stop" || can_send;
+        let (bg, fg) = match mode {
+            "stop" => (if resp.hovered() { t.line2 } else { t.bg3 }, t.text),
+            _ if can_send => (if resp.hovered() { t.accent_hover } else { t.accent }, t.on_accent),
+            // (As quiet as the plus, with nothing to send.)
+            _ => (quiet, alpha(t.muted, 0.65)),
+        };
+        let bg = tc(ui, id.with("send-bg"), bg, 0.2, EASE);
+        let fg = tc(ui, id.with("send-fg"), fg, 0.2, EASE);
+        let press = tween(ui.ctx(), id.with("send-press"), if resp.is_pointer_button_down_on() && live { 0.9 } else { 1.0 }, 0.25, 0.0, SPRING);
+        // The icon swaps with a quick spin and pop when the button changes role.
+        let q = played(ui.ctx(), mborn, 0.35, SPRING);
+        let m = mark(ui);
+        p.circle_filled(send_c, SEND / 2.0, bg);
+        let (send_icon, size) = match mode {
+            "stop" => (icon(icons::SQUARE).filled(), 11.0),
+            "steer" => (icon(icons::CORNER_DOWN_RIGHT).stroke(2.4), 16.0),
+            "queue" => (icon(icons::CLOCK3).stroke(2.2), 16.0),
+            _ => (icon(icons::ARROW_UP), GLYPH),
+        };
+        let mut ip = p.clone();
+        ip.multiply_opacity(q.clamp(0.0, 1.0));
+        icons::paint_rotated(&ip, send_icon, send_c, size * (0.6 + 0.4 * q), fg, (1.0 - q) * -1.2);
+        transform_since(ui, m, send_c, press, egui::Vec2::ZERO);
+        if live && resp.hovered() {
+            ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+        }
+        if resp.clicked() {
+            if mode == "stop" {
+                st.stop(now);
+            } else {
+                send = true;
+            }
         }
     }
 
@@ -4527,10 +4733,15 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
     let add = add.on_hover_text(if steering { "Add files after this turn" } else { "Add files" });
     if add.clicked() {
         st.picker = None;
-        st.drafts.entry(key).or_default().load(ui.ctx(), None);
+        if own {
+            st.drafts.entry(key).or_default().load(ui.ctx(), None);
+        } else {
+            pressed.add = true;
+        }
         ui.ctx().memory_mut(|m| m.request_focus(id));
     }
 
+    let has_model = st.providers.has(&st.model);
     // Model and effort: "Sonnet 5.5 Medium", one quiet button, in the type of what is written over it.
     let nf = sans(TA_FONT, PROSE_WEIGHT);
     let shown_label = st.model_label();
@@ -4544,8 +4755,10 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
         eg = effort(ui, String::new());
     }
     let trig = Rect::from_min_size(pos2(tx, cy - PICK / 2.0), vec2(wide(&eg).min(send_r.left() - 6.0 - tx), PICK));
-    let has_model = st.providers.has(&st.model);
-    let trig = if has_model {
+    let trig = if !own {
+        // (An import asks for it once it goes.)
+        send_r
+    } else if has_model {
         let tresp = widgets::click_area(ui, trig, "model-picker").on_hover_text("Model and effort for the next message");
         let th = tb(ui, tresp.id.with("hover"), tresp.hovered() || st.picker.is_some(), 0.15, EASE);
         p.rect_filled(trig, cr(PICK / 2.0), alpha(quiet, th));
@@ -4570,7 +4783,7 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
     };
 
     // While Ploceus works: what Enter and Esc do, if there's room.
-    if let Some(born) = appear(&mut st.seen_c, "keys".into(), steering, now) {
+    if own && let Some(born) = appear(&mut st.seen_c, "keys".into(), steering, now) {
         let q = played(ui.ctx(), born, 0.3, EASE);
         let hint = if has_text && queues { "Enter to queue" } else if has_text { "Enter to steer" } else { "Esc to stop" };
         let g = galley(ui, hint, sans(12.0, 450), t.muted);
@@ -4583,7 +4796,7 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
     }
 
     // Screenshot scenes open the menus on the first frame.
-    if !st.menus_done {
+    if own && !st.menus_done {
         st.menus_done = true;
         match scene.as_deref() {
             Some("menu-model-picker") => st.picker = Some(Picker::new(now)),
@@ -4597,7 +4810,14 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
         }
     }
 
-    if send && can_send && !steering && !has_model && !st.providers.checking() {
+    if let Some(i) = import {
+        let go = send && can_send;
+        if go && i.last {
+            st.picker.get_or_insert_with(|| Picker { import: true, ..Picker::new(now) });
+        } else {
+            pressed.send = go;
+        }
+    } else if send && can_send && !steering && !has_model && !st.providers.checking() {
         // (What was written stays, to be sent once there is an agent.)
         st.open_settings = true;
     } else if send && can_send {
@@ -4610,12 +4830,15 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
         }
     }
 
-    if st.picker.is_some() {
-        picker_popup(st, ui.ctx(), &t, now, trig, rect);
+    // (Under the import window, it is that one's.)
+    // (Settings opens over an import's, which is there again after it.)
+    if st.picker.is_some() && own != covered && !settings {
+        pressed.send |= picker_popup(st, ui.ctx(), &t, now, trig, rect);
     }
     for n in notes {
         app.notify(n);
     }
+    pressed
 }
 
 // ---------------------------------------------------------------- ModelPicker.svelte
@@ -4623,8 +4846,9 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
 /// The model picker over its button, as wide as the chat (`panel`) and in line with it: the models used lately and each agent's under tabs, a search
 /// over all of them, and the efforts. A tab lists the latest of each line of models, and the
 /// others once "See more" is clicked. The search has the keyboard: the arrows move through the
-/// list, Enter picks, Esc closes.
-fn picker_popup(st: &mut ChatState, ctx: &egui::Context, t: &Theme, now: f64, trig: Rect, panel: Rect) {
+/// list, Enter picks, Esc closes. In the import window it asks which is to finish the design, and
+/// stays until its button is pressed: true then.
+fn picker_popup(st: &mut ChatState, ctx: &egui::Context, t: &Theme, now: f64, trig: Rect, panel: Rect) -> bool {
     let width = panel.width();
     const TABS: f32 = 50.0;
     const FIND: f32 = 44.0;
@@ -4633,7 +4857,15 @@ fn picker_popup(st: &mut ChatState, ctx: &egui::Context, t: &Theme, now: f64, tr
     const LEAST: f32 = 5.0;
     const SHOWN: f32 = 6.5;
     const EFFORT: f32 = 60.0;
-    let Some(mut pk) = st.picker.take() else { return };
+    let Some(mut pk) = st.picker.take() else { return false };
+    let import = pk.import;
+    // What an import has over the tabs and under the efforts.
+    let (ask, foot) = if import { (46.0, 52.0) } else { (0.0, 0.0) };
+    let mut go = false;
+    // Whether the button can be pressed: with no agent at all it can too, and the design's own chat
+    // asks to connect one.
+    let none = !st.providers.has(&st.model) && !st.providers.checking();
+    let can = none || st.providers.has(&st.model);
     // Only those that are connected have a tab.
     let tabs: Vec<usize> = std::iter::once(0).chain(st.providers.list.iter().enumerate().filter(|(_, p)| p.connected()).map(|(i, _)| i + 1)).collect();
     if !tabs.contains(&pk.tab) {
@@ -4673,19 +4905,25 @@ fn picker_popup(st: &mut ChatState, ctx: &egui::Context, t: &Theme, now: f64, tr
     if enter {
         match on.map(|i| rows[i].clone()) {
             Some(None) => pk.more = !pk.more,
-            m => (picked, close) = (m.flatten(), true),
+            // (With none marked, Enter is the button.)
+            None if import => go = !searching && can,
+            m => (picked, close) = (m.flatten(), !import),
         }
     }
 
     let want = 12.0 + ROW * (n as f32).clamp(LEAST, SHOWN);
     pk.tall = pk.tall.max(want);
     let list_h = tween(ctx, gid(("picker-h", pk.opened.to_bits())), pk.tall, 0.22, 0.0, EASE);
-    let size = vec2(width, TABS + FIND + list_h + EFFORT);
+    let size = vec2(width, ask + TABS + FIND + list_h + EFFORT + foot);
     let screen = ctx.content_rect();
-    let at = pos2(panel.left(), (trig.top() - 6.0 - size.y).max(screen.top() + 8.0));
+    // (An import's own button takes the place of the one that was pressed.)
+    let end = if import { panel.bottom() } else { trig.top() - 6.0 };
+    let at = pos2(panel.left(), (end - size.y).max(screen.top() + 8.0));
     // .picker: pop .18s --ease from the bottom right.
     let (op, sc, dy) = pop(played(ctx, pk.opened, 0.18, EASE));
     let rect = Rect::from_min_size(at, size);
+    // (The import window goes to the top whenever nothing is open over it, and would stay there.)
+    ctx.move_to_top(egui::LayerId::new(egui::Order::Foreground, gid("model-picker-popup")));
     egui::Area::new(gid("model-picker-popup")).order(egui::Order::Foreground).fixed_pos(at).constrain(false).show(ctx, |ui| {
         ui.set_opacity(op);
         let m = mark(ui);
@@ -4693,6 +4931,13 @@ fn picker_popup(st: &mut ChatState, ctx: &egui::Context, t: &Theme, now: f64, tr
         let p = ui.painter().clone();
         widgets::card(&p, rect, 18.0, t.surface, Some(t.line2), &t.shadow_lg());
         let line = |y: f32| widgets::hline(&p, rect.left() + 1.0, rect.right() - 1.0, y, t.line);
+
+        let (card, rect) = (rect, Rect::from_min_max(pos2(rect.left(), rect.top() + ask), pos2(rect.right(), rect.bottom() - foot)));
+        if import {
+            put(&p, pos2(rect.left() + 18.0, card.top() + 4.0 + ask / 2.0), Align2::LEFT_CENTER, galley(ui, "Which model should finish it?", sans(15.0, 620), t.text));
+            let b = Rect::from_min_max(pos2(rect.left() + 12.0, rect.bottom()), pos2(rect.right() - 12.0, card.bottom() - 12.0));
+            go |= widgets::Pill::new(if none { "Import without an agent" } else { "Import" }).primary().height(b.height()).enabled(can).show_in(ui, b).clicked();
+        }
 
         // ---- the tabs, and Settings
         let cy = rect.top() + TABS / 2.0;
@@ -4739,8 +4984,11 @@ fn picker_popup(st: &mut ChatState, ctx: &egui::Context, t: &Theme, now: f64, tr
 
         // ---- the list
         let view = Rect::from_min_size(pos2(rect.left() + 6.0, rect.top() + TABS + FIND + 6.0), vec2(width - 12.0, list_h - 12.0));
-        if rows.is_empty() {
-            let none = if searching { "No model matches" } else { "Looking for its models…" };
+        if none && rows.is_empty() && !searching {
+            put(&p, view.center() - vec2(0.0, 24.0), Align2::CENTER_CENTER, galley(ui, "No agent is connected", sans(13.5, 480), t.text2));
+            settings |= widgets::Pill::new("Connect an agent").height(32.0).show_at(ui, view.center() + vec2(0.0, 12.0), Align2::CENTER_CENTER).clicked();
+        } else if rows.is_empty() {
+            let none = if searching { "No model matches" } else if pk.tab == 0 { "Looking for models…" } else { "Looking for its models…" };
             put(&p, pos2(view.center().x, view.top() + ROW / 2.0), Align2::CENTER_CENTER, galley(ui, none, sans(13.5, 480), t.muted));
         }
         let mut lui = widgets::child(ui, view, "picker-list");
@@ -4799,7 +5047,7 @@ fn picker_popup(st: &mut ChatState, ctx: &egui::Context, t: &Theme, now: f64, tr
                 put(p, pos2(x, r.center().y), Align2::LEFT_CENTER, galley_elide(ui, &name, sans(14.0, if current { 580 } else { 480 }), t.text, right - x));
                 if resp.clicked() {
                     picked = Some(model.clone());
-                    close = true;
+                    close = !import;
                 }
             }
         });
@@ -4858,7 +5106,7 @@ fn picker_popup(st: &mut ChatState, ctx: &egui::Context, t: &Theme, now: f64, tr
                 st.pick(st.model.clone(), id.to_string());
             }
         }
-        transform_since(ui, m, rect.max, sc, vec2(0.0, dy));
+        transform_since(ui, m, card.max, sc, vec2(0.0, dy));
     });
 
     // A click outside closes it (its button toggles it).
@@ -4870,17 +5118,22 @@ fn picker_popup(st: &mut ChatState, ctx: &egui::Context, t: &Theme, now: f64, tr
     }
     if let Some(model) = picked {
         st.pick(model, st.effort.clone());
+        pk.at = None;
+        if import {
+            pk.query.clear();
+        }
     }
     if settings {
         st.open_settings = true;
-        close = true;
+        close = !import;
     }
-    if close {
+    if close || go {
         // Back to writing.
-        ctx.memory_mut(|m| m.request_focus(gid("composer-text")));
+        ctx.memory_mut(|m| m.request_focus(gid(if import { "import-text" } else { "composer-text" })));
     } else {
         st.picker = Some(pk);
     }
+    go
 }
 
 /// A stable id from a salt.
@@ -4976,6 +5229,61 @@ mod tests {
         st.model = "claude:haiku".into();
         assert_eq!(st.listed(0)[0], "claude:haiku");
         assert_eq!((st.listed(1).len(), st.listed(2).len()), (3, 0));
+    }
+
+    /// Sending the last answer asks which model finishes the import; one that is picked waits for
+    /// the button.
+    #[test]
+    fn an_import_asks_for_the_model_before_it_goes() {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let mut app = crate::app::App::bare();
+        app.editor.chat.providers = crate::providers::Providers::new(true);
+        app.editor.chat.model = "claude:sonnet".into();
+        let (mut text, mut time) = (String::from("It is blue."), 0.0);
+        let mut frame = |app: &mut crate::app::App, last: bool, key: Option<egui::Key>| {
+            time += 0.5;
+            let events = key.map(|key| egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE }).into_iter().collect();
+            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(700.0, 900.0))), time: Some(time), events, ..Default::default() };
+            let mut sent = false;
+            ctx.run_ui(input, |ui| {
+                if !app.editor.chat.picking() {
+                    ui.ctx().memory_mut(|m| m.request_focus(super::gid("import-text")));
+                }
+                let r = Rect::from_min_size(pos2(100.0, 760.0), vec2(440.0, 100.0));
+                sent |= super::import_composer(app, ui, r, super::ImportBox { text: &mut text, placeholder: "", ready: true, word: Some(("Import", true)), empty: !last, last }).send;
+            }).textures_delta.clear();
+            (sent, app.editor.chat.picking(), app.editor.chat.model.clone())
+        };
+        let on = |m: &str, sent, picking| (sent, picking, m.to_string());
+        use egui::Key::{ArrowDown, Enter, Escape};
+        frame(&mut app, false, None);
+        assert_eq!(frame(&mut app, false, Some(Enter)), on("claude:sonnet", true, false), "an answer before the last");
+        assert_eq!(frame(&mut app, true, Some(Enter)), on("claude:sonnet", false, true));
+        assert_eq!(frame(&mut app, true, Some(Escape)), on("claude:sonnet", false, false));
+        frame(&mut app, true, None);
+        frame(&mut app, true, Some(Enter));
+        app.editor.chat.picker.as_mut().unwrap().query = "opus".into();
+        let (sent, picking, model) = frame(&mut app, true, Some(Enter));
+        assert!(!sent && picking && model.contains("opus"), "{model}");
+        frame(&mut app, true, Some(ArrowDown));
+        frame(&mut app, true, Some(Enter));
+        let model = app.editor.chat.model.clone();
+        assert_eq!(frame(&mut app, true, Some(Enter)), on(&model, true, false));
+        // With no agent it says so, and goes on without one.
+        app.editor.chat.providers.list.iter_mut().for_each(|p| p.state = crate::providers::State::SignedOut);
+        frame(&mut app, true, None);
+        assert!(!frame(&mut app, true, Some(Enter)).0);
+        assert!(frame(&mut app, true, Some(Enter)).0);
+        // Settings opens over it, and leaves it as it was.
+        app.editor.chat.providers.list[0].state = crate::providers::State::Ready;
+        frame(&mut app, true, None);
+        frame(&mut app, true, Some(Enter));
+        app.settings = Some(Default::default());
+        let (sent, picking, _) = frame(&mut app, true, Some(Escape));
+        assert!(!sent && picking);
+        app.settings = None;
+        assert!(frame(&mut app, true, Some(Enter)).0);
     }
 
     #[test]
@@ -5249,6 +5557,44 @@ mod md_tests {
         let saved = st.saves(0.0);
         let ids: Vec<_> = saved[0].1["threads"].as_array().unwrap().iter().map(|t| t["id"].as_u64().unwrap()).collect();
         assert_eq!(ids, [1]);
+    }
+
+    /// What was said in the import window is the start of the design's chat: the files, the answer,
+    /// then the user's message with what goes along; the agent is told where the design is from.
+    #[test]
+    fn an_import_goes_on_as_the_designs_chat() {
+        let dir = tempfile::tempdir().unwrap();
+        let (cad, about) = (dir.path().join("arm.step"), dir.path().join("notes.txt"));
+        std::fs::write(&cad, "ISO").unwrap();
+        std::fs::write(&about, "it swings").unwrap();
+        let mut st = super::ChatState::default();
+        st.imported(&egui::Context::default(), 3, super::Imported { title: "Import arm".into(), cad: vec![cad], files: vec![about], said: vec![super::Said::Ploceus("It has 2 parts.".into(), Some(super::found::Card { title: "No material".into(), count: 1, rows: vec![super::found::Row { name: "Arm".into(), ..Default::default() }] })), super::Said::User("It swings.".into())], text: "All steel.".into(), about: "From arm.step.".into() });
+        let th = st.designs[&3].threads[0].clone();
+        assert!(matches!(&th.items[..], [super::Item::User { attachments, .. }, super::Item::Assistant { text, .. }, super::Item::Found { .. }, super::Item::User { text: answer, .. }] if answer == "It swings." && attachments.len() == 1 && text == "It has 2 parts."));
+        assert_eq!((st.designs[&3].current, st.handed.clone()), (Some(th.id), Some((3, "All steel.".into()))));
+        assert!(st.drafts.contains_key(&(3, Some(th.id))) && !st.drafts.contains_key(&(super::IMPORT, None)));
+        let again = super::load_json(&super::save_json(&[super::Thread { used: Some(1), ..th }]));
+        assert_eq!(again[0].about.as_deref(), Some("From arm.step."));
+        assert!(matches!(&again[0].items[2], super::Item::Found { card, .. } if card.rows[0].name == "Arm"));
+    }
+
+    /// Once its turn is over an import's questions are still there, each over its answer: only what
+    /// the agent did after the last of them is folded.
+    #[test]
+    fn an_imports_questions_stay_when_its_turn_ends() {
+        use super::{Item, Seg};
+        let user = |id: u64, text: &str| Item::User { id, text: text.into(), attachments: vec![].into(), steer: None };
+        let says = |id: u64, text: &str| Item::Assistant { id, text: text.into() };
+        let work = |id: u64| Item::Thinking { id, text: "…".into(), seconds: 1, streaming: false, started: 0.0 };
+        let card = Item::Found { id: 4, card: super::found::Card { title: "No material".into(), count: 1, rows: vec![] } };
+        let turn = |id: u64| Item::Turn { id, seconds: 9, time: String::new(), model: "", cost: None, others: String::new(), stopped: true };
+        let items = [user(1, ""), says(2, "It has 2 parts."), says(3, "What is it made of?"), card, user(5, "PLA"), says(6, "Anything else?"), user(7, "No."), says(8, "I’ll look."), work(9), says(10, "Done."), turn(11), user(12, "Thanks"), work(13), says(14, "Sure."), turn(15)];
+        let seen: Vec<String> = super::segments(&items).iter().map(|s| match s {
+            Seg::Item(i) => super::item_id(&items[*i]).to_string(),
+            Seg::Worked { inner, .. } => format!("work of {}", inner.len()),
+            _ => "other".into(),
+        }).collect();
+        assert_eq!(seen, ["1", "2", "3", "4", "5", "6", "7", "work of 2", "10", "12", "work of 1", "14"]);
     }
 
     #[test]

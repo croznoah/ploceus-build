@@ -69,6 +69,8 @@ pub fn cli(args: Vec<String>, o: &mut String, ew: &mut String) -> ExitCode {
     }
     if !STAYS.load(Ordering::Relaxed) {
         let a = args.clone();
+        // (The app shows what the agent's commands simulate.)
+        let _telling = std::env::var_os("PLOCEUS_RUNNING").map(|d| ploceus_eval::running::tell(std::path::Path::new(&d)));
         return crate::limit::watched(&a, || crate::cli(args, o, ew));
     }
     crate::cli(args, o, ew)

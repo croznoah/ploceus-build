@@ -339,6 +339,7 @@ struct Start {
 
 fn run_or_coarser(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, probes: &[Vec3], eff: Effort, mut field: Option<&mut Option<ploceus_sim::fea::FeaResult>>) -> Result<FeaOut, String> {
     let _doing = ploceus_kernel::times::doing(|| format!("strength of `{}` in load case {}", pm.name, case.name));
+    let _running = (!eff.cache_only).then(|| crate::running::start(&pm.name, "safety_factor", &case.name));
     let mut start = Start { fine_facets: true, of: 1.0, walls: 1.0, most: FIRST_TETS, layer: None };
     if let Some(t) = one_layer(body, SHEET_TETS) {
         match run_with(pm, body, case, mat, probes, eff, Start { fine_facets: false, layer: Some(t), ..start }, field.as_deref_mut()) {

@@ -761,6 +761,33 @@ class CliTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.lines("result")[0]["idle"])
         self.assertIn(["u2"], [t["uuids"] for t in self.lines("taken")])
 
+    async def test_the_models_do_not_wait_for_the_cli_to_end(self):
+        ends = asyncio.Event()
+
+        class Slow:
+            async def connect(self):
+                pass
+
+            async def get_server_info(self):
+                return {"models": ["a"]}
+
+            async def disconnect(self):
+                await ends.wait()
+
+        self.assertEqual(await asyncio.wait_for(pa.claude.first_answer(Slow()), 1), {"models": ["a"]})
+        self.assertEqual(len(pa.claude.LEAVING), 1)
+        ends.set()
+        await asyncio.wait(pa.claude.LEAVING, timeout=1)
+        await asyncio.sleep(0)
+        self.assertFalse(pa.claude.LEAVING)
+
+        class Broken(Slow):
+            async def connect(self):
+                raise OSError("gone")
+
+        with self.assertRaises(OSError):
+            await pa.claude.first_answer(Broken())
+
     async def test_sidecar_keeps_each_session_to_its_provider(self):
         made = []
 
@@ -913,6 +940,30 @@ class AppToolsTest(unittest.TestCase):
         self.assertEqual(server["headers"]["X-Ploceus-File"], "box.weave")
         self.assertEqual(common.app_server({"PLOCEUS_TOOLS_URL": "u", "PLOCEUS_TOOLS_TOKEN": "t"}, bench, bench.root, None, "3/7")["headers"]["X-Ploceus-Chat"], "3/7")
         self.assertIsNone(common.app_server({"PATH": "/bin"}, bench, bench.root, None))
+
+    def follow_up(self, design):
+        """What the agent is told of a design that built with two warnings."""
+        root = Path(tempfile.mkdtemp())
+        fake = root / "ploceus"
+        fake.write_text("#!/bin/sh\necho '" + json.dumps({"errors": 0, "warnings": 2, "parts": [{"name": "arm"}], "diags": [{"code": "W0520"}, {"code": "W0530"}]}) + "'\n")
+        fake.chmod(0o755)
+        work = root / "work"
+        work.mkdir()
+        bench = workbench.Session(str(fake), work, tempfile.mkdtemp(), "box.weave", docs=str(KIT / "skills"))
+        workbench.save(bench.cfg, {"initial": "before", "file": bench.file})
+        bench.path.write_text(design)
+        return bench.check()[0]["text"]
+
+    @unittest.skipIf(os.name == "nt", "a shell script stands in for the CLI")
+    def test_an_imported_shape_is_not_changed_to_clear_a_warning(self):
+        yours = self.follow_up('part arm material steel { // the lever\n  body = import("arm.STEP", solid: 1)\n}\n')
+        self.assertIn("do not cut, trim, fill or redraw", yours)
+        self.assertIn("2 warnings", yours)
+        self.assertNotIn("Fix them", yours)
+        # Drawn here, or a bought part's own file beside what is drawn: the agent's to put right.
+        for drawn in ('part arm material steel {\n  body = box(1, 2, 3) // import("arm.step")\n}\n',
+                      'part arm { body = box(1, 2, 3) }\npart motor bought "Motor" {\n  body = import("motor.step")\n}\n'):
+            self.assertIn("Fix them", self.follow_up(drawn))
 
     def test_prompt_names_the_tools_only_with_the_app(self):
         kit = common.Kit(KIT, Path(sys.executable), Path(tempfile.mkdtemp()))

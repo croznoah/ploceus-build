@@ -852,6 +852,10 @@ fn args_of(e: &mut Expr) -> Option<&mut Vec<Arg>> {
 
 /// One deferred check.
 fn answer(cx: &Cx, e: &Expr, text: String) -> CheckReport {
+    let _running = call_of(e).map(|(what, args, _)| {
+        let word = |e: Option<&Expr>| e.and_then(|e| if let ExprKind::Name(n) = &e.kind { Some(n.clone()) } else { None }).unwrap_or_default();
+        crate::running::start(&word(args.first().map(|a| &a.value)), what, &word(named(args, "case")))
+    });
     crate::estimates::told(found(cx, e, text))
 }
 

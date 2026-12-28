@@ -333,6 +333,7 @@ fn srgb(c: Color32) -> [f32; 4] {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Camera {
     pub yaw: f32,
+    /// Past a quarter turn either way it has gone over the top or the bottom, and is upside down.
     pub pitch: f32,
     pub dist: f32,
     pub target: Vec3,
@@ -355,6 +356,21 @@ impl Camera {
 
     pub fn eye(&self) -> Vec3 {
         self.target + self.dir() * self.dist
+    }
+
+    /// What is to the right in the view, and up. (Not from the world's up: that turns round at the
+    /// top and the bottom.)
+    pub fn right(&self) -> Vec3 {
+        vec3(-self.yaw.sin(), self.yaw.cos(), 0.0)
+    }
+
+    pub fn up(&self) -> Vec3 {
+        self.dir().cross(self.right())
+    }
+
+    /// Whether it is upside down.
+    pub fn over(&self) -> bool {
+        self.pitch.cos() < -1e-3
     }
 
     pub(crate) fn vfov(&self, aspect: f32) -> f32 {
@@ -382,7 +398,7 @@ impl Camera {
     /// Looking from `dir`.
     pub fn from_dir(dir: Vec3) -> Self {
         let d = dir.normalize_or(Self::iso().dir());
-        Self { yaw: d.y.atan2(d.x), pitch: d.z.clamp(-1.0, 1.0).asin().clamp(-1.55, 1.55), ..Self::iso() }
+        Self { yaw: d.y.atan2(d.x), pitch: d.z.clamp(-1.0, 1.0).asin(), ..Self::iso() }
     }
 
     /// As near as these points fit the part `free` of a view `size` big, seen as it looks now, and
@@ -407,7 +423,7 @@ impl Camera {
                 (a.min(n), b.max(n))
             });
             let off = (a + b) / 2.0 - self.shift;
-            self.pan(-off.x * size.x / 2.0, off.y * size.y / 2.0, size.y);
+            self.pan(-off.x * size.x / 2.0, off.y * size.y / 2.0, size);
             let k = ((b - a) / 2.0 / half).max_element();
             self.dist *= k.clamp(0.2, 5.0);
         }
@@ -421,28 +437,42 @@ impl Camera {
     }
 
     pub fn view_proj(&self, aspect: f32) -> Mat4 {
-        let view = look_at_rh(self.eye(), self.target, Vec3::Z);
+        let view = look_at_rh(self.eye(), self.target, self.up());
         let near = (self.dist * 0.02).max(0.05);
         let proj = perspective_rh(self.vfov(aspect), aspect, near, self.dist * 50.0 + 2000.0);
         Mat4::from_translation(self.shift.extend(0.0)) * proj * view
     }
 
-    /// Orbit by a pointer drag in points.
-    pub fn orbit(&mut self, dx: f32, dy: f32) {
-        self.yaw -= dx * 0.008;
-        self.pitch = (self.pitch + dy * 0.008).clamp(-1.55, 1.55);
+    /// Turn round `about`, which stays where it is in the view. There is no end to it: it goes over
+    /// the top and the bottom, and on round.
+    pub fn turn(&mut self, about: Vec3, yaw: f32, pitch: f32) {
+        let off = self.target - about;
+        let (x, y, z) = (off.dot(self.right()), off.dot(self.up()), off.dot(self.dir()));
+        self.yaw += yaw;
+        self.pitch = half_turn(self.pitch + pitch);
+        self.target = about + self.right() * x + self.up() * y + self.dir() * z;
     }
 
-    pub fn pan(&mut self, dx: f32, dy: f32, height_px: f32) {
-        let per_px = 2.0 * self.dist * (self.fov.to_radians() / 2.0).tan() / height_px.max(1.0);
-        let fwd = -self.dir();
-        let right = fwd.cross(Vec3::Z).normalize_or_zero();
-        let up = right.cross(fwd).normalize_or_zero();
-        self.target += (-right * dx + up * dy) * per_px;
+    /// Move with a pointer drag in points, in a view `size` big.
+    pub fn pan(&mut self, dx: f32, dy: f32, size: egui::Vec2) {
+        let h = size.y.max(1.0);
+        let per_px = 2.0 * self.dist * (self.vfov(size.x.max(1.0) / h) / 2.0).tan() / h;
+        self.target += (-self.right() * dx + self.up() * dy) * per_px;
     }
 
-    pub fn zoom(&mut self, factor: f32) {
-        self.dist = (self.dist * factor).clamp(5.0, 20000.0);
+    /// Nearer to `at` or further from it, which stays where it is in the view. It is never passed.
+    pub fn zoom_to(&mut self, at: Vec3, factor: f32) {
+        let dist = (self.dist * factor).clamp(5.0, 20000.0);
+        self.target = at + (self.target - at) * (dist / self.dist);
+        self.dist = dist;
+    }
+
+    /// What is under a point of a view `size` big, as deep as the target is.
+    fn at_depth(&self, at: egui::Pos2, size: egui::Vec2) -> Vec3 {
+        let (o, d) = self.ray(at, size);
+        let n = self.dir();
+        let k = (self.target - o).dot(n) / d.dot(n);
+        if k.is_finite() { o + d * k } else { self.target }
     }
 
     /// Project a world point into a rect of `size` (points), y down.
@@ -473,13 +503,19 @@ impl Camera {
             "back" => (std::f32::consts::FRAC_PI_2, 0.0),
             "right" => (0.0, 0.0),
             "left" => (std::f32::consts::PI, 0.0),
-            "top" => (-std::f32::consts::FRAC_PI_2, 1.55),
-            "bottom" => (-std::f32::consts::FRAC_PI_2, -1.55),
+            "top" => (-std::f32::consts::FRAC_PI_2, std::f32::consts::FRAC_PI_2),
+            "bottom" => (-std::f32::consts::FRAC_PI_2, -std::f32::consts::FRAC_PI_2),
             _ => return,
         };
         self.yaw = yaw;
         self.pitch = pitch;
     }
+}
+
+/// An angle as at most half a turn either way.
+pub(crate) fn half_turn(a: f32) -> f32 {
+    use std::f32::consts::{PI, TAU};
+    (a + PI).rem_euclid(TAU) - PI
 }
 
 /// Clip space of a `crop` of a view `size` big, from the whole view's.
@@ -1439,6 +1475,15 @@ pub struct View {
     /// The coast after a drag: orbit and pan (pointer points) still to apply.
     /// Each 60th of a second applies `DAMPING` of it and keeps the rest.
     inertia: (egui::Vec2, egui::Vec2),
+    /// The drag under way: whether it pans, and how fast it goes.
+    drag: Option<(bool, Speed)>,
+    /// What the view turns round, and whether it was upside down as the drag began: what is dragged
+    /// goes with the pointer then too, and does not turn back half way.
+    grip: (Vec3, bool),
+    /// The middle of what is drawn, and how far it reaches from there.
+    middle: Option<(Vec3, f32)>,
+    /// What the wheel is zooming to, and when it last did.
+    toward: Option<(Vec3, f64)>,
     /// Blurred copies of the last render for surfaces over it, per CSS blur px.
     blurs: Vec<(f32, Option<crate::blur::Blurred>, bool)>,
     /// Publish the blurred copies for `backdrop::paint` (off for a view that
@@ -1448,7 +1493,7 @@ pub struct View {
 
 impl Default for View {
     fn default() -> Self {
-        Self { cam: Camera::iso(), target: None, fitted: false, last: None, inertia: Default::default(), blurs: vec![], backdrop: true }
+        Self { cam: Camera::iso(), target: None, fitted: false, last: None, inertia: Default::default(), drag: None, grip: Default::default(), middle: None, toward: None, blurs: vec![], backdrop: true }
     }
 }
 
@@ -1475,15 +1520,78 @@ pub fn two_fingers(i: &egui::InputState) -> Option<(egui::Vec2, f32)> {
     i.multi_touch().filter(|m| m.num_touches >= 2).map(|m| (m.translation_delta, m.zoom_delta))
 }
 
-/// Whether the wheel or a touch gesture moves the camera this frame.
+/// How much a trackpad was pinched this frame (> 1 apart, < 1 together).
+fn pinched(i: &egui::InputState) -> f32 {
+    i.raw.events.iter().map(|e| if let egui::Event::Zoom(z) = e { *z } else { 1.0 }).product()
+}
+
+/// Whether the wheel, a pinch or a touch gesture moves the camera this frame.
 pub fn gesturing(i: &egui::InputState) -> bool {
-    wheel_y(i) != 0.0 || two_fingers(i).is_some_and(|(d, z)| d != egui::Vec2::ZERO || z != 1.0)
+    wheel_y(i) != 0.0 || pinched(i) != 1.0 || two_fingers(i).is_some_and(|(d, z)| d != egui::Vec2::ZERO || z != 1.0)
 }
 
 /// OrbitControls `dampingFactor`: how fast the coast after a drag dies away.
 const DAMPING: f32 = 0.09;
 /// How far a released drag coasts, in 60ths of a second at its last speed.
 const COAST: f32 = 3.0;
+/// Radians a point of a drag turns the view.
+const TURN: f32 = 0.008;
+
+/// How fast a drag goes, in points per 60th of a second: over its last few frames, as one alone
+/// can have none of it or twice as much.
+#[derive(Clone, Copy, Default)]
+struct Speed {
+    v: egui::Vec2,
+    moved: f64,
+}
+
+impl Speed {
+    fn step(&mut self, d: egui::Vec2, dt: f32, now: f64) {
+        self.v += (d / (dt * 60.0) - self.v) * (1.0 - (-dt / 0.03).exp());
+        if d != egui::Vec2::ZERO {
+            self.moved = now;
+        }
+    }
+
+    /// What is left to coast. Nothing after holding still: no frames may have been drawn since.
+    fn coast(&self, now: f64) -> egui::Vec2 {
+        if now - self.moved > 0.06 { egui::Vec2::ZERO } else { self.v * COAST }
+    }
+}
+
+/// The parts drawn, and where they are.
+fn drawn<'a>(b: &'a crate::real::Build, o: &'a RenderOpts) -> impl Iterator<Item = (&'a crate::real::Part, glam::Quat, Vec3)> {
+    b.parts.iter().filter(|p| !o.hidden.contains(&p.name) && part_opacity(o, p.name) > 0.1).map(|p| {
+        let turn = o.rotations.iter().find(|x| x.0 == p.name).map_or(glam::Quat::IDENTITY, |x| x.1);
+        (p, turn, o.offsets.iter().find(|x| x.0 == p.name).map_or(Vec3::ZERO, |x| x.1))
+    })
+}
+
+/// The middle of the parts drawn, and how far they reach from it.
+fn middle(b: &crate::real::Build, o: &RenderOpts) -> Option<(Vec3, f32)> {
+    let corners = |(p, turn, off): (&crate::real::Part, glam::Quat, Vec3)| {
+        let (lo, hi) = (p.lo, p.hi);
+        (0..8).map(move |i| turn * vec3(if i & 1 > 0 { hi.x } else { lo.x }, if i & 2 > 0 { hi.y } else { lo.y }, if i & 4 > 0 { hi.z } else { lo.z }) + off)
+    };
+    let (lo, hi) = drawn(b, o).filter(|p| !p.0.reference).flat_map(corners).fold((Vec3::MAX, Vec3::MIN), |(lo, hi), p| (lo.min(p), hi.max(p)));
+    (lo.x <= hi.x).then(|| ((lo + hi) / 2.0, (hi - lo).length() / 2.0))
+}
+
+/// Where a ray first meets a part drawn.
+fn surface(b: &crate::real::Build, o: &RenderOpts, from: Vec3, d: Vec3) -> Option<Vec3> {
+    let mut near = f32::MAX;
+    for (p, turn, off) in drawn(b, o) {
+        let back = turn.inverse();
+        let (f, d) = (back * (from - off), back * d);
+        let clip = o.clip.map(|(n, k)| (back * n, k - n.dot(off)));
+        let (a, z) = ((p.lo - 0.01 - f) / d, (p.hi + 0.01 - f) / d);
+        if a.min(z).max_element() > a.max(z).min_element().min(near) {
+            continue;
+        }
+        near = p.tris.iter().filter_map(|t| crate::simulation::intersection(*t, f, d, clip)).fold(near, |n, h| n.min(h.0));
+    }
+    (near < f32::MAX).then(|| from + d * near)
+}
 
 impl View {
     /// One whose camera is set by who shows it.
@@ -1494,6 +1602,36 @@ impl View {
     /// Not coasting on from a drag.
     pub fn still(&self) -> bool {
         self.inertia == Default::default()
+    }
+
+    /// A drag that turns it begins, on `at` if that is on the design. The design turns round its
+    /// middle; from near, where that is out of sight or far behind, round what was taken hold of.
+    fn take(&mut self, at: impl FnOnce(&Camera) -> Option<Vec3>) {
+        let far = self.middle.filter(|(m, r)| self.cam.eye().distance(*m) > 2.0 * r && (*m - self.cam.eye()).dot(self.cam.dir()) < 0.0);
+        self.grip = (far.map(|m| m.0).or_else(|| at(&self.cam)).unwrap_or(self.cam.target), self.cam.over());
+    }
+
+    /// A drag of the view cube begins.
+    pub fn take_cube(&mut self) {
+        self.stop_tween();
+        self.take(|_| None);
+    }
+
+    /// Turn with a drag of `d` points, `by` radians a point.
+    pub fn turn(&mut self, d: egui::Vec2, by: f32) {
+        let (about, over) = self.grip;
+        self.cam.turn(about, if over { d.x } else { -d.x } * by, d.y * by);
+    }
+
+    /// Zoom to what is under `at`, a point of the view. (The same all through one turn of the wheel.)
+    fn zoom_at(&mut self, at: egui::Pos2, size: egui::Vec2, factor: f32, now: f64, b: Option<&crate::real::Build>, o: &RenderOpts) {
+        let same = self.toward.filter(|(p, t)| now - t < 0.4 && self.cam.project(*p, size).is_some_and(|p| p.distance(at) < 1.5));
+        let to = same.map(|s| s.0).unwrap_or_else(|| {
+            let (from, d) = self.cam.ray(at, size);
+            b.and_then(|b| surface(b, o, from, d)).unwrap_or_else(|| self.cam.at_depth(at, size))
+        });
+        self.toward = Some((to, now));
+        self.cam.zoom_to(to, factor);
     }
 
     /// Render if anything changed, then paint into `rect`. Handles orbit/pan/zoom on `resp`.
@@ -1520,17 +1658,22 @@ impl View {
         // leaves a little motion (the last moment's speed) that coasts to a stop.
         // Shift + drag pans, as in other 3D viewers.
         let shift = ui.input(|i| i.modifiers.shift);
-        let dt = ui.input(|i| i.stable_dt).clamp(1.0 / 240.0, 0.1);
+        let (dt, now) = ui.input(|i| (i.stable_dt.clamp(1.0 / 240.0, 0.1), i.time));
+        let build = crate::real::get(kind);
+        let build = build.as_deref();
+        self.middle = build.and_then(|b| middle(b, &o));
+        let local = |p: egui::Pos2| (p - rect.min).to_pos2();
         // A touch screen: one finger orbits (it drives the pointer), two or more
         // dragged together pan, moving the model with them, and pinching zooms.
         let touch = if resp.hovered() || resp.dragged() { ui.input(two_fingers) } else { None };
         if let Some((d, z)) = touch {
             self.inertia = Default::default();
             if d != egui::Vec2::ZERO {
-                self.cam.pan(d.x, d.y, rect.height());
+                self.cam.pan(d.x, d.y, rect.size());
             }
             if z != 1.0 && z.is_finite() && z > 0.0 {
-                self.cam.zoom(1.0 / z);
+                let at = ui.input(|i| i.multi_touch().map(|m| m.center_pos)).unwrap_or(rect.center());
+                self.zoom_at(local(at), rect.size(), 1.0 / z, now, build, &o);
             }
         }
         let orbiting = touch.is_none() && resp.dragged_by(egui::PointerButton::Primary) && !shift;
@@ -1538,20 +1681,39 @@ impl View {
         let panning = panning && touch.is_none();
         if orbiting || panning {
             let d = resp.drag_delta();
-            // What is left to coast: about three 60ths of a second at the current speed.
-            let coast = d / (dt * 60.0) * COAST;
-            if orbiting {
-                self.cam.orbit(d.x, d.y);
-                self.inertia = (coast, egui::Vec2::ZERO);
-            } else {
-                self.cam.pan(d.x, d.y, rect.height());
-                self.inertia = (egui::Vec2::ZERO, coast);
+            self.inertia = Default::default();
+            if self.drag.is_none_or(|g| g.0 != panning) {
+                if orbiting {
+                    let at = ui.input(|i| i.pointer.press_origin()).or(resp.interact_pointer_pos());
+                    self.take(|cam| {
+                        let (from, d) = cam.ray(local(at?), rect.size());
+                        surface(build?, &o, from, d)
+                    });
+                }
+                self.drag = Some((panning, Speed::default()));
             }
+            if let Some((_, s)) = &mut self.drag {
+                s.step(d, dt, now);
+            }
+            if orbiting {
+                self.turn(d, TURN);
+            } else {
+                self.cam.pan(d.x, d.y, rect.size());
+            }
+        } else if let Some((pan, s)) = self.drag.take() {
+            if touch.is_none() {
+                let left = s.coast(now);
+                self.inertia = if pan { (egui::Vec2::ZERO, left) } else { (left, egui::Vec2::ZERO) };
+                ui.ctx().request_repaint();
+            }
+        } else if resp.is_pointer_button_down_on() {
+            // A hand on it stops it.
+            self.inertia = Default::default();
         } else if self.inertia.0 != egui::Vec2::ZERO || self.inertia.1 != egui::Vec2::ZERO {
             let keep = (1.0 - DAMPING).powf(dt * 60.0);
             let (o_now, p_now) = (self.inertia.0 * (1.0 - keep), self.inertia.1 * (1.0 - keep));
-            self.cam.orbit(o_now.x, o_now.y);
-            self.cam.pan(p_now.x, p_now.y, rect.height());
+            self.turn(o_now, TURN);
+            self.cam.pan(p_now.x, p_now.y, rect.size());
             self.inertia.0 *= keep;
             self.inertia.1 *= keep;
             // Stop once what is left would move the model well under a pixel.
@@ -1563,10 +1725,10 @@ impl View {
         }
         // Zoom follows the wheel or trackpad as it turns: the raw scroll, not egui's
         // eased copy of it (which trails the wheel over several frames).
-        if resp.hovered() {
-            let s = ui.input(wheel_y);
-            if s != 0.0 {
-                self.cam.zoom((-s * 0.0015).exp());
+        if let Some(at) = resp.hover_pos() {
+            let by = ui.input(|i| (-wheel_y(i) * 0.0015).exp() / pinched(i).max(0.01));
+            if by != 1.0 {
+                self.zoom_at(local(at), rect.size(), by, now, build, &o);
             }
         }
         let key = Scene { cam: self.cam, size, kind, theme, opts: o.clone() };
@@ -1616,7 +1778,7 @@ impl View {
         let mut cam = Camera::iso();
         let d = dir.normalize();
         cam.yaw = d.y.atan2(d.x);
-        cam.pitch = d.z.clamp(-1.0, 1.0).asin().clamp(-1.55, 1.55);
+        cam.pitch = d.z.clamp(-1.0, 1.0).asin();
         let (lo, hi) = renderer.content_bounds(kind, theme).filter(|_| kind != ModelKind::Empty).unwrap_or((Vec3::splat(-50.0), Vec3::splat(50.0)));
         cam.target = (lo + hi) / 2.0;
         let radius = ((hi - lo).length() / 2.0).max(15.0);
@@ -1627,6 +1789,7 @@ impl View {
     /// Stop the damped motion left by a drag (a glide or the view cube takes over).
     pub fn stop_tween(&mut self) {
         self.inertia = Default::default();
+        self.toward = None;
     }
 }
 
@@ -1680,7 +1843,7 @@ fn frame_thumb(points: &[Vec3], from: Camera, size_pt: f32, ppp: f32) -> (Camera
         for _ in 0..3 {
             let (a, b) = ext(cam);
             let c = (a + b) / 2.0;
-            cam.pan(-c.x * 500.0, c.y * 500.0, 1000.0);
+            cam.pan(-c.x * 500.0, c.y * 500.0, egui::Vec2::splat(1000.0));
         }
     };
     for _ in 0..6 {
@@ -1747,7 +1910,6 @@ impl Renderer {
 mod tests {
     use super::*;
 
-    /// Tall, flat, wide and round designs all touch the picture's sides, less the shadow's room.
     #[test]
     fn a_crop_is_the_same_view_closer() {
         let cam = Camera::iso();
@@ -1761,6 +1923,102 @@ mod tests {
         assert!(at.distance(on_screen) < 0.01, "{at:?} {on_screen:?}");
     }
 
+    fn near(a: egui::Pos2, b: egui::Pos2) {
+        assert!(a.distance(b) < 0.1, "{a:?} {b:?}");
+    }
+
+    #[test]
+    fn the_view_turns_over_the_top_and_the_bottom_and_on_round() {
+        for way in [1.0, -1.0] {
+            let mut cam = Camera::iso();
+            let start = cam;
+            let mut over = 0;
+            for _ in 0..360 {
+                let (right, up) = (cam.right(), cam.up());
+                cam.turn(Vec3::ZERO, 0.0, way * 1f32.to_radians());
+                // (Nothing jumps as it goes over.)
+                assert!(right.distance(cam.right()) < 0.02 && up.distance(cam.up()) < 0.02, "at {}", cam.pitch.to_degrees());
+                assert!(cam.view_proj(1.5).is_finite());
+                over += cam.over() as u32;
+            }
+            assert!((175..185).contains(&over), "{over}");
+            assert!((cam.pitch - start.pitch).abs() < 1e-3 && cam.target.length() < 1e-2);
+        }
+        // Straight down is straight down.
+        let mut top = Camera::iso();
+        top.face("top");
+        assert!(top.dir().distance(Vec3::Z) < 1e-5 && top.up().distance(Vec3::Y) < 1e-5 && !top.over());
+    }
+
+    #[test]
+    fn what_is_dragged_goes_with_the_pointer_upside_down_too() {
+        let size = egui::vec2(800.0, 500.0);
+        for pitch in [0.5f32, 2.6, -0.5, -2.6] {
+            let mut v = View { cam: Camera { pitch, ..Camera::iso() }, ..Default::default() };
+            let front = v.cam.dir() * 20.0;
+            let was = v.cam.project(front, size).unwrap();
+            v.take(|_| None);
+            v.turn(egui::vec2(10.0, 0.0), TURN);
+            assert!(v.cam.project(front, size).unwrap().x > was.x + 1.0, "to the side at {pitch}");
+            let was = v.cam.project(front, size).unwrap();
+            v.turn(egui::vec2(0.0, 10.0), TURN);
+            assert!(v.cam.project(front, size).unwrap().y > was.y + 1.0, "down at {pitch}");
+        }
+    }
+
+    #[test]
+    fn it_turns_round_and_zooms_to_what_stays_where_it_is() {
+        let size = egui::vec2(500.0, 800.0);
+        let cam = Camera { shift: glam::vec2(0.2, -0.1), ..Camera::iso() };
+        let p = vec3(14.0, -9.0, 6.0);
+        let at = cam.project(p, size).unwrap();
+        let mut c = cam;
+        c.turn(p, 1.1, 2.0);
+        near(c.project(p, size).unwrap(), at);
+        let mut c = cam;
+        for _ in 0..200 {
+            c.zoom_to(p, 0.9);
+            near(c.project(p, size).unwrap(), at);
+            assert!((c.eye() - p).dot(c.dir()) > 0.0, "it went through it");
+        }
+        // Over nothing, what is under the pointer stays there as well; and a pan goes with it.
+        let mut c = cam;
+        let q = c.at_depth(egui::pos2(60.0, 700.0), size);
+        c.zoom_to(q, 0.5);
+        near(c.project(q, size).unwrap(), egui::pos2(60.0, 700.0));
+        let mut c = cam;
+        let was = c.project(c.target, size).unwrap();
+        let t = c.target;
+        c.pan(30.0, -20.0, size);
+        near(c.project(t, size).unwrap(), was + egui::vec2(30.0, -20.0));
+    }
+
+    #[test]
+    fn the_design_turns_round_its_middle_and_from_near_round_what_is_held() {
+        let (mid, held) = (vec3(5.0, 0.0, 0.0), vec3(5.0, -9.0, 2.0));
+        let mut v = View { middle: Some((mid, 20.0)), ..Default::default() };
+        v.take(|_| Some(held));
+        assert_eq!(v.grip.0, mid);
+        v.cam.dist = 25.0;
+        v.take(|_| Some(held));
+        assert_eq!(v.grip.0, held);
+        v.take(|_| None);
+        assert_eq!(v.grip.0, v.cam.target);
+    }
+
+    #[test]
+    fn a_drag_coasts_unless_it_was_held_still() {
+        let mut s = Speed::default();
+        for i in 0..20 {
+            // (Every other frame has all of the movement.)
+            s.step(egui::vec2(if i % 2 == 0 { 8.0 } else { 0.0 }, 0.0), 1.0 / 120.0, i as f64 / 120.0);
+        }
+        let left = s.coast(20.0 / 120.0).x;
+        assert!((8.0 * COAST * 0.7..8.0 * COAST * 1.3).contains(&left), "{left}");
+        assert_eq!(s.coast(1.0), egui::Vec2::ZERO);
+    }
+
+    /// Tall, flat, wide and round designs all touch the picture's sides, less the shadow's room.
     #[test]
     fn thumbnails_fit_the_outline() {
         let boxed = |x: f32, y: f32, z: f32| (0..8).map(|i| vec3(if i & 1 == 0 { 0.0 } else { x }, if i & 2 == 0 { 0.0 } else { y }, if i & 4 == 0 { 0.0 } else { z })).collect::<Vec<_>>();

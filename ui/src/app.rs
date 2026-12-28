@@ -109,6 +109,8 @@ pub struct App {
     awake: crate::awake::Awake,
     pub tutorial: Option<crate::tutorial::TutorialState>,
     pub rename: Option<crate::rename::RenameState>,
+    /// Files from other programs on their way in: open over the page.
+    pub import: Option<Box<crate::import::Import>>,
     /// A part looked at closely, or what an export writes: open over the page.
     pub assemble: Option<crate::assemble::dialog::Dialog>,
     /// The page behind an open modal, blurred (`::backdrop { backdrop-filter: blur(6px) }`).
@@ -159,7 +161,7 @@ struct Shot {
 
 impl App {
     /// With nothing open.
-    fn bare() -> Self {
+    pub(crate) fn bare() -> Self {
         Self {
             mode: crate::prefs::get().theme,
             // Designs come from `.weave` files only (Home's Open/New design, the recent list, the command line).
@@ -172,6 +174,7 @@ impl App {
             awake: Default::default(),
             tutorial: None,
             rename: None,
+            import: None,
             assemble: None,
             page_blur: Default::default(),
             toast: None,
@@ -239,8 +242,8 @@ impl App {
                 for f in home::designs_in(&path).iter().rev() {
                     let _ = app.open_file(f, false);
                 }
-            } else if path.is_file() && ploceus_eval::import::is_step(&path.to_string_lossy()) {
-                home::open_step(&mut app, ctx, &path);
+            } else if path.is_file() && ploceus_eval::import::is_cad(&path.to_string_lossy()) {
+                crate::import::open(&mut app, ctx, vec![path]);
             } else if let Err(e) = app.open_file(&path, true) {
                 eprintln!("ploceus-build: {e}");
                 app.notify(e);
@@ -1007,10 +1010,6 @@ impl App {
                 self.notify(format!("Added {n} design{} from {}.", if n == 1 { "" } else { "s" }, p.display()));
                 return;
             }
-            if p.is_file() && ploceus_eval::import::is_step(&p.to_string_lossy()) {
-                home::open_step(self, ctx, &p);
-                return;
-            }
             match self.open_file(&p, false) {
                 Ok(id) => {
                     if let Some(path) = self.projects.iter().find(|x| x.id == id).and_then(|x| x.file.clone()) {
@@ -1043,6 +1042,11 @@ impl App {
             }
             // `tab:assembly`: switch the stage tab once the opened files have built.
             "tab" => self.editor.go(arg),
+            // `import:drill.step+photo.jpg` opens the window with those; `import-go` presses its button.
+            "import" => crate::import::open(self, ctx, arg.split('+').filter(|f| !f.is_empty()).map(Into::into).collect()),
+            // `import-answer:All PETG` answers what is asked next; with nothing, it is skipped.
+            "import-answer" => crate::import::reply(self, arg),
+            "import-go" => crate::import::press(self),
             // `settings:about`: a page of Settings.
             "settings" => self.settings = Some(settings::SettingsState::named(arg)),
             "tutorial" => self.tutorial = Some(Default::default()),
@@ -1400,9 +1404,9 @@ impl eframe::App for App {
                 let p = projects.iter().find(|p| p.id == design).filter(|_| !busy)?;
                 // (A last build with errors has no answers: the ones shown are of the one before.)
                 if docs.get(&design).and_then(|d| d.latest.as_ref()).is_some_and(|b| b.errors > 0) {
-                    return Some(Vec::new());
+                    return Some(Default::default());
                 }
-                Some(crate::simulation::held(p.model))
+                Some((crate::simulation::held(p.model), crate::simulation::told(p.model)))
             });
             ctx.request_repaint_after(std::time::Duration::from_millis(250));
         }
@@ -1410,6 +1414,11 @@ impl eframe::App for App {
             self.editor.go("simulation");
             self.editor.model.deck.unfold();
             self.editor.simulation.open_case(design, case.as_deref(), now);
+        }
+        if let (Some(group), Some(design)) = (self.editor.chat.open_check.take(), self.active) {
+            self.editor.go("simulation");
+            self.editor.model.deck.unfold();
+            self.editor.simulation.open_check(design, group, now);
         }
         for (id, chats) in self.editor.chat.saves(now) {
             if let Some(file) = self.projects.iter().find(|p| p.id == id).and_then(|p| p.file.as_ref()) {
@@ -1459,7 +1468,7 @@ impl eframe::App for App {
 
         // A modal's backdrop: the page just painted, blurred (only when it changed).
         // (The tour has a plain shadow, no blur.)
-        if self.settings.is_some() || self.rename.is_some() || self.assemble.is_some() {
+        if self.settings.is_some() || self.rename.is_some() || self.assemble.is_some() || self.import.is_some() {
             if let (Some(rs), Some(r)) = (&self.rs, &self.renderer) {
                 self.page_blur.update(ctx, rs, &r.blur, root_layer);
             }
@@ -1473,6 +1482,9 @@ impl eframe::App for App {
         }
         if self.assemble.is_some() {
             crate::assemble::dialog::show(self, ctx);
+        }
+        if self.import.is_some() {
+            crate::import::show(self, ctx);
         }
         if let Some(st) = &mut self.rename {
             match crate::rename::show(ctx, st, &t) {

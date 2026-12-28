@@ -340,6 +340,18 @@ pub(crate) fn short_of(ev: &crate::Ev, pi: usize, fr: &Frame, l: f64, down: f64)
     own.then(|| (at - tip, ev.parts[k].name.clone(), at))
 }
 
+/// A screw, pin or bearing of a CAD file drawn into its seat there: the two share a ring round one
+/// axis, no thicker than a thread is deep, and nothing else.
+pub(crate) fn only_a_ring(common: &Body) -> bool {
+    let walls: Vec<(Frame, f64)> = (0..common.faces.len()).filter_map(|f| if let Surface::Cylinder { frame, radius } = common.surface_of(FaceId(f as u32)) { Some((*frame, *radius)) } else { None }).collect();
+    let off = |f: &Frame, p: Vec3| ((p - f.origin) - f.z * (p - f.origin).dot(f.z)).length();
+    walls.iter().any(|(f, outer)| {
+        walls.iter().filter(|(g, inner)| *inner < *outer && *inner >= 0.7 * outer && g.z.dot(f.z).abs() > 0.9999 && off(f, g.origin) < 0.05).any(|(_, inner)| {
+            common.edges.iter().all(|e| (0..5).all(|k| (inner - 0.05..=outer + 0.05).contains(&off(f, e.curve.eval(e.t0 + (e.t1 - e.t0) * k as f64 / 4.0)))))
+        })
+    })
+}
+
 /// A thread drawn at its full diameter in its own tapped hole: the two share the rings of
 /// material the thread cuts, and nothing else. `own`: the parts whose threads they may be, for
 /// those of no size in the tables (`thread(d: 16, pitch: 1.5)`).

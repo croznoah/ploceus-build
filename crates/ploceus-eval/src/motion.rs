@@ -838,6 +838,17 @@ fn shared(a: &Body, b: &Body) -> Result<Option<(f64, Vec3, Body)>, ()> {
     Ok((mp.volume > 1e-2).then_some((mp.volume, mp.centroid, common)))
 }
 
+/// Whether two bodies share more than `least` mm³: measured where the kernel cannot tell.
+fn shares_over(a: &Body, b: &Body, least: f64) -> bool {
+    match shared(a, b) {
+        Ok(s) => s.is_some_and(|s| s.0 > least),
+        Err(()) => {
+            let mesh = |x: &Body| crate::checks::Bvh::new(ploceus_kernel::tessellate(x, &ploceus_kernel::MeshParams { chord_tol: 0.02, max_angle: 0.3 }));
+            crate::mech::measured((a, &mesh(a), &Frame::WORLD), (b, &mesh(b), &Frame::WORLD)).is_some_and(|m| m.volume > least)
+        }
+    }
+}
+
 /// What two bodies whose meshes meet share, as `overlap`, with how deep the catch is across the
 /// motion there (`catch_depth`); an error where the kernel could not tell.
 #[allow(clippy::type_complexity)]
@@ -1024,6 +1035,8 @@ enum Step {
     Exact((f64, Vec3, f64, Body)),
     /// The volume by `threads_share`.
     Sampled(f64),
+    /// By points: the kernel could not tell.
+    Measured(crate::mech::Measured),
 }
 
 /// The two sides of a sweep, part by part, with where the meshes of each pair meet.
@@ -1044,14 +1057,27 @@ impl<'s> Pairs<'s> {
     fn at(&self, k: usize) -> impl Iterator<Item = usize> + '_ {
         (0..self.each.len()).filter(move |&p| self.met[p][k])
     }
-    /// What the sides share at step `k`, exactly.
+    /// What the sides share at step `k`, exactly; measured where the kernel cannot tell.
     fn exact(&self, k: usize, j: &Joint, pa: &Frame, pb: &Frame) -> Option<Step> {
-        self.first(k, pa, pb, |a, b| overlap_moving(a, b, j)).map(Step::Exact)
+        match self.first(k, pa, pb, |a, b| overlap_moving(a, b, j)) {
+            Ok(hit) => hit.map(Step::Exact),
+            // (A screw drawn plain is as wide as its thread, its hole as narrow as the drill.)
+            Err(()) => self.measured(k, pa, pb).filter(|m| !(m.ring && j.kind == JointKind::Screw)).map(Step::Measured),
+        }
     }
-    /// What `share` says of the sides at step `k`, pair by pair, or as joined.
-    fn first<T>(&self, k: usize, pa: &Frame, pb: &Frame, share: impl Fn(&Body, &Body) -> Result<Option<T>, ()>) -> Option<T> {
-        let whole = || share(&posed(self.sides.0.solid.joined(), pa), &posed(self.sides.1.solid.joined(), pb)).ok().flatten();
-        let mut found = None;
+    /// What the pair that shares most at step `k` shares, by points.
+    fn measured(&self, k: usize, pa: &Frame, pb: &Frame) -> Option<crate::mech::Measured> {
+        let each = self.at(k).filter_map(|p| {
+            let (x, y) = (self.each[p].0.solid, self.each[p].1.solid);
+            crate::mech::measured((x.own, x.bvh(), pa), (y.own, y.bvh(), pb))
+        });
+        each.max_by(|x, y| x.volume.total_cmp(&y.volume))
+    }
+    /// What `share` says of the sides at step `k`, pair by pair, or as joined; an error where it
+    /// finds nothing but could not tell of all of them.
+    fn first<T>(&self, k: usize, pa: &Frame, pb: &Frame, share: impl Fn(&Body, &Body) -> Result<Option<T>, ()>) -> Result<Option<T>, ()> {
+        let whole = || share(&posed(self.sides.0.solid.joined(), pa), &posed(self.sides.1.solid.joined(), pb));
+        let (mut found, mut unsure) = (None, false);
         // (Two pairs that plainly share something: the joined solids are asked in the end.)
         if self.at(k).nth(1).is_some() && self.at(k).filter(|&p| self.shares(p, pa, pb)).nth(1).is_some() {
             return whole();
@@ -1064,10 +1090,10 @@ impl<'s> Pairs<'s> {
                 Ok(None) => {}
                 // (One that failed may do better as one solid.)
                 Err(()) if self.each.len() > 1 => return whole(),
-                Err(()) => {}
+                Err(()) => unsure = true,
             }
         }
-        found
+        if unsure && found.is_none() { Err(()) } else { Ok(found) }
     }
     /// Whether a pair plainly shares something, by a few points of their meshes.
     fn shares(&self, p: usize, pa: &Frame, pb: &Frame) -> bool {
@@ -1084,6 +1110,12 @@ impl<'s> Pairs<'s> {
     fn contacts(&self, common: &Body, pa: &Frame, pb: &Frame) -> String {
         let (a, b) = self.sides;
         contacts(common, &posed(a.solid.joined(), pa), &posed(b.solid.joined(), pb), a.name, b.name)
+    }
+    /// As `contacts`, of a step that was measured.
+    fn contact_in(&self, m: &crate::mech::Measured, pa: &Frame, pb: &Frame) -> String {
+        let (a, b) = self.sides;
+        let on = |s: Swept, pose: &Frame| holding(&feature_boxes(&posed(s.solid.joined(), pose)), m.lo, m.hi);
+        contact_words((a.name, &on(a, pa)), (b.name, &on(b, pb)), m.lo, m.hi)
     }
 }
 
@@ -1126,12 +1158,19 @@ pub(crate) fn first_hits(ev: &Ev, soft: &[&str], frames: &[Vec<Frame>]) -> Vec<H
         let share = |k: usize| pairs.first(k, &frames[i][k], &frames[j][k], shared);
         let mut first = None;
         for k in (0..vals.len()).filter(|&k| pairs.at(k).next().is_some()) {
-            if let Some((volume, _, common)) = share(k) {
-                if k > 0 {
-                    first = Some(Hit { a: a.name.into(), b: b.name.into(), look: k, volume, at: pairs.contacts(&common, &frames[i][k], &frames[j][k]) });
-                }
-                break;
+            let (pa, pb) = (&frames[i][k], &frames[j][k]);
+            let (volume, at) = match share(k) {
+                Ok(None) => continue,
+                Ok(Some((volume, _, common))) => (volume, if k > 0 { pairs.contacts(&common, pa, pb) } else { String::new() }),
+                Err(()) => match pairs.measured(k, pa, pb) {
+                    Some(m) => (m.volume, pairs.contact_in(&m, pa, pb)),
+                    None => continue,
+                },
+            };
+            if k > 0 {
+                first = Some(Hit { a: a.name.into(), b: b.name.into(), look: k, volume, at });
             }
+            break;
         }
         first
     });
@@ -1211,6 +1250,7 @@ fn runs(vals: &[f64], j: &Joint, a: Swept, pose_a: &(dyn Fn(f64) -> Frame + Sync
     let volume = |k: usize| match &found[k] {
         Some(Step::Sampled(v)) => *v,
         Some(Step::Exact(hit)) => hit.0,
+        Some(Step::Measured(m)) => m.volume,
         None => 0.0,
     };
     let mut runs: Vec<Run> = Vec::new();
@@ -1223,8 +1263,11 @@ fn runs(vals: &[f64], j: &Joint, a: Swept, pose_a: &(dyn Fn(f64) -> Frame + Sync
         let from = k;
         let (mut worst, mut thin) = (k, 0.0f64);
         while let Some(Some(hit)) = found.get(k) {
-            if let Step::Exact(hit) = hit {
-                thin = thin.max(hit.2);
+            match hit {
+                Step::Exact(hit) => thin = thin.max(hit.2),
+                // (No deeper than it is wide.)
+                Step::Measured(m) => thin = thin.max((0..3).map(|k| m.hi[k] - m.lo[k]).fold(f64::INFINITY, f64::min)),
+                Step::Sampled(_) => {}
             }
             if volume(k) > volume(worst) {
                 worst = k;
@@ -1235,17 +1278,23 @@ fn runs(vals: &[f64], j: &Joint, a: Swept, pose_a: &(dyn Fn(f64) -> Frame + Sync
         // samples as if they shared something: then every step is asked exactly.)
         let known;
         let hit = match &found[worst] {
-            Some(Step::Exact(hit)) => hit,
-            _ => {
-                let Some(Step::Exact(hit)) = exact(&pairs, worst) else { return self::runs(vals, j, a, pose_a, b, pose_b, false) };
+            Some(Step::Sampled(_)) | None => {
+                let Some(hit) = exact(&pairs, worst) else { return self::runs(vals, j, a, pose_a, b, pose_b, false) };
+                if let Step::Exact(hit) = &hit {
+                    thin = thin.max(hit.2);
+                }
                 known = hit;
-                thin = thin.max(known.2);
                 &known
             }
+            Some(hit) => hit,
         };
         // Named only at the worst step of the run: it is the one reported.
-        let at = pairs.contacts(&hit.3, &pose_a(vals[worst]), &pose_b(vals[worst]));
-        runs.push((from, k - 1, hit.0, hit.1, thin, at));
+        let (pa, pb) = (pose_a(vals[worst]), pose_b(vals[worst]));
+        runs.push(match hit {
+            Step::Exact(hit) => (from, k - 1, hit.0, hit.1, thin, pairs.contacts(&hit.3, &pa, &pb)),
+            Step::Measured(m) => (from, k - 1, m.volume, (m.lo + m.hi) * 0.5, thin, pairs.contact_in(m, &pa, &pb)),
+            Step::Sampled(_) => unreachable!("told exactly"),
+        });
     }
     runs
 }
@@ -1255,7 +1304,10 @@ fn meets_at(mover: Swept, still: Swept, poses: &[Frame]) -> Vec<bool> {
     let key = |p: &Frame| Fp::new("meets").key(mover.solid.key()).key(still.solid.key()).of(p).end();
     crate::cache::memo_all(poses, key, |p| {
         let pairs = Pairs::new(&[0.0], mover, &|_| *p, still, &|_| Frame::WORLD);
-        pairs.threads(0, p, &Frame::WORLD).is_some() || pairs.first(0, p, &Frame::WORLD, shared).is_some()
+        pairs.threads(0, p, &Frame::WORLD).is_some() || match pairs.first(0, p, &Frame::WORLD, shared) {
+            Ok(hit) => hit.is_some(),
+            Err(()) => pairs.measured(0, p, &Frame::WORLD).is_some(),
+        }
     })
 }
 
@@ -1583,7 +1635,7 @@ fn first_block(a: &Body, b: &Body, dirs: &[Vec3]) -> Option<(Vec3, f64, Body)> {
     let span = (bb.1 - bb.0).length() + (ba.1 - ba.0).length();
     let step = (span / 60.0).max(0.25);
     let free = std::sync::atomic::AtomicBool::new(false);
-    let at = |d: Vec3, t: f64| overlap(&a.placed(&Frame { origin: d * t, ..Frame::WORLD }), b).map(|x| x.2);
+    let at = |d: Vec3, t: f64| shared(&a.placed(&Frame { origin: d * t, ..Frame::WORLD }), b).map(|s| s.map(|x| x.2));
     // Where both are thick they surely meet, and what they share there is cut only for the way that
     // is told in the end.
     let (thick_a, thick_b) = ploceus_kernel::par::both(|| Thick::new(a), || Thick::new(b));
@@ -1593,8 +1645,11 @@ fn first_block(a: &Body, b: &Body, dirs: &[Vec3]) -> Option<(Vec3, f64, Body)> {
             if thick_a.meets(&thick_b, d * t) {
                 return Some((t, None));
             }
-            if let Some(common) = at(d, t) {
-                return Some((t, Some(common)));
+            match at(d, t) {
+                Ok(Some(common)) => return Some((t, Some(common))),
+                Ok(None) => {}
+                Err(()) if crate::mech::measured((a, &thick_a.bvh, &Frame { origin: d * t, ..Frame::WORLD }), (b, &thick_b.bvh, &Frame::WORLD)).is_some() => return Some((t, None)),
+                Err(()) => {}
             }
             t += step;
         }
@@ -1609,7 +1664,17 @@ fn first_block(a: &Body, b: &Body, dirs: &[Vec3]) -> Option<(Vec3, f64, Body)> {
     // The furthest first (the first of those equally far); the next where the kernel cannot tell
     // what they share.
     ways.sort_by(|x, y| y.1.total_cmp(&x.1));
-    ways.into_iter().find_map(|(d, t, common)| Some((d, t, common.or_else(|| at(d, t))?)))
+    ways.into_iter().find_map(|(d, t, common)| Some((d, t, common.or_else(|| at(d, t).ok().flatten())?)))
+}
+
+/// One place where two parts meet, by the features of each that are there.
+fn contact_words(a: (&str, &[String]), b: (&str, &[String]), lo: Vec3, hi: Vec3) -> String {
+    let name = |(p, v): (&str, &[String])| if v.is_empty() { format!("`{p}`") } else { v.iter().take(2).map(|f| format!("`{p}.{f}`")).collect::<Vec<_>>().join(", ") };
+    let sp = |a: f64, b: f64| {
+        let (a, b) = (trim(r2(a)), trim(r2(b)));
+        if a == b { a } else { format!("{a}..{b}") }
+    };
+    format!("{} against {} within [x {}, y {}, z {}]", name(a), name(b), sp(lo.x, hi.x), sp(lo.y, hi.y), sp(lo.z, hi.z))
 }
 
 /// Where two parts meet, one place at a time (each separate piece of what they share), by
@@ -1631,12 +1696,7 @@ pub(crate) fn contacts(common: &Body, a: &Body, b: &Body, an: &str, bn: &str) ->
         // face merged across coplanar features carries one tag; names may repeat across parts).
         let (by_a, by_b) = (holding(&boxes_a, lo, hi), holding(&boxes_b, lo, hi));
         if !by_a.is_empty() || !by_b.is_empty() {
-            let name = |p: &str, v: &[String]| if v.is_empty() { format!("`{p}`") } else { v.iter().take(2).map(|f| format!("`{p}.{f}`")).collect::<Vec<_>>().join(", ") };
-            let sp = |a: f64, b: f64| {
-                let (a, b) = (trim(r2(a)), trim(r2(b)));
-                if a == b { a } else { format!("{a}..{b}") }
-            };
-            out.push(format!("{} against {} within [x {}, y {}, z {}]", name(an, &by_a), name(bn, &by_b), sp(lo.x, hi.x), sp(lo.y, hi.y), sp(lo.z, hi.z)));
+            out.push(contact_words((an, &by_a), (bn, &by_b), lo, hi));
             continue;
         }
         let mut mine: Vec<String> = Vec::new();
@@ -1650,12 +1710,7 @@ pub(crate) fn contacts(common: &Body, a: &Body, b: &Body, an: &str, bn: &str) ->
                 theirs.push(n);
             }
         }
-        let name = |p: &str, v: &[String]| if v.is_empty() { format!("`{p}`") } else { v.iter().take(2).map(|f| format!("`{p}.{f}`")).collect::<Vec<_>>().join(", ") };
-        let sp = |a: f64, b: f64| {
-            let (a, b) = (trim(r2(a)), trim(r2(b)));
-            if a == b { a } else { format!("{a}..{b}") }
-        };
-        out.push(format!("{} against {} within [x {}, y {}, z {}]", name(an, &mine), name(bn, &theirs), sp(lo.x, hi.x), sp(lo.y, hi.y), sp(lo.z, hi.z)));
+        out.push(contact_words((an, &mine), (bn, &theirs), lo, hi));
     }
     let n = out.len();
     out.truncate(3);
@@ -1918,7 +1973,7 @@ fn ends_together(ev: &Ev, file: &ploceus_lang::ast::File, joints: &[Joint], soli
         }
         let hit: Vec<String> = pairs.iter().take(6).filter(|&&(i, j)| {
             let (Some(a), Some(b)) = (&solids[i], &solids[j]) else { return false };
-            overlap(&posed(a.own, &at[i]), &posed(b.own, &at[j])).is_some_and(|o| o.0 > 1.0)
+            shares_over(&posed(a.own, &at[i]), &posed(b.own, &at[j]), 1.0)
         }).map(|&(i, j)| format!("`{}` meets `{}`", ev.parts[i].name, ev.parts[j].name)).collect();
         if !hit.is_empty() {
             let who = if free.len() <= 4 { free.iter().map(|j| format!("`{}` at {}{}", j.part, trim(r2(end(j))), if j.turns() { "°" } else { " mm" })).collect::<Vec<_>>().join(", ") } else { format!("all {} joints at their {} ends", free.len(), if far { "upper" } else { "lower" }) };
@@ -3304,6 +3359,28 @@ mod tests {
     fn hinge(axis: Vec3, point: Vec3) -> Joint {
         let (part, kind) = ("a".to_string(), JointKind::Hinge);
         Joint { part, kind, axis, point, range: (0.0, 360.0), label: None, carries: Vec::new(), follows: None, parent: None, lead: 0.0, cam: None, coupling: None, endless: false, stops: None, roller: None, tilt: None, cone: None, span: Span::default() }
+    }
+
+    /// Where the kernel cannot tell what two parts share, that is no "nothing": it is measured. A
+    /// snug pin in its hole shares nothing by that either, and a screw drawn plain only its ring.
+    #[test]
+    fn what_the_kernel_cannot_tell_is_measured() {
+        let body = |src: &str| crate::evaluate(&format!("part a material steel {{ {src} }}\n")).parts[0].body.clone().unwrap();
+        let plate = body("b = box(40, 30, h: 10)\n hole = cut cylinder(d: 8, h: 10) at {x: 0, y: 0, z: 0}");
+        let (snug, wide, long) = (body("b = cylinder(d: 8, h: 10)"), body("b = cylinder(d: 9, h: 10)"), body("b = box(4, 4, h: 10)"));
+        let ask = |x: &Body, by: Vec3| {
+            let (x, plate) = (Solid::new(x), Solid::new(&plate));
+            let at = Frame { origin: by, ..Frame::WORLD };
+            let pairs = Pairs::new(&[0.0], Swept { solid: &x, name: "x" }, &|_| at, Swept { solid: &plate, name: "plate" }, &|_| Frame::WORLD);
+            assert!(!pairs.met[0][0] || pairs.first(0, &at, &Frame::WORLD, |_, _| Err::<Option<()>, ()>(())).is_err());
+            pairs.met[0][0].then(|| pairs.measured(0, &at, &Frame::WORLD)).flatten()
+        };
+        assert!(ask(&snug, Vec3::ZERO).is_none());
+        let ring = ask(&wide, Vec3::ZERO).unwrap();
+        assert!(ring.ring && (ring.volume - 133.5).abs() < 15.0, "{}", ring.volume);
+        let hit = ask(&long, v3(12.0, 3.0, 2.0)).unwrap();
+        assert!(!hit.ring && (hit.volume - 128.0).abs() < 3.0, "{}", hit.volume);
+        assert!(hit.lo.distance(v3(10.0, 1.0, 2.0)) < 0.5 && hit.hi.distance(v3(14.0, 5.0, 10.0)) < 0.5, "{:?} {:?}", hit.lo, hit.hi);
     }
 
     /// Pushing a part off past its catch, the ways and steps taken in any order at once, finds what

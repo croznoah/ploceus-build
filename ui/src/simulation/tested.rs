@@ -664,6 +664,11 @@ pub fn against(has: f64, need: f64, pass: bool) -> How {
     }
 }
 
+/// How one check came out.
+pub fn how(b: &Build, c: &Check, r: &Read) -> How {
+    row(b, c, r, 0).how
+}
+
 /// One check of the design as a row.
 fn row(b: &Build, c: &Check, r: &Read, i: usize) -> Row {
     let name = answers::measure(&c.text);

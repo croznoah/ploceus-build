@@ -173,8 +173,14 @@ fn buttons(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, page: Page,
         }
         // (There is nothing to ask about or to export yet.)
         _ if let Some(trying) = parts::late(frame, page) => {
-            let word = if trying { "Solving…" } else { "Solve it again" };
-            if widgets::Pill::new(word).icon(icons::ROTATE_CW).primary().height(36.).enabled(!trying).show_in(ui, row).clicked() {
+            let mut pill = widgets::Pill::new(if trying { "Solving…" } else { "Solve it again" }).icon(icons::ROTATE_CW);
+            if let Page::Group(g) | Page::Part(g, _) = page
+                && trying
+            {
+                pill = pill.icon(g.icon()).icon_moved(g.moves(ui.input(|i| i.time)));
+                ui.ctx().request_repaint();
+            }
+            if pill.primary().height(36.).enabled(!trying).show_in(ui, row).clicked() {
                 actions.solve = true;
                 sim.reset_field();
             }

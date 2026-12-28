@@ -1011,6 +1011,30 @@ impl Ev {
                 }
                 Ok(Value::Faces(pr, name, roles))
             }
+            // A face of an imported part by its number, as messages and `ploceus import` give it:
+            // a hole's wall faces no way, and has no name in its file.
+            "face" => {
+                let fi = self.feat_info(pr, &name, cur).expect("feature exists");
+                let has: Vec<&str> = fi.first(crate::value::split_copy(&name).1).faces.iter().map(|f| f.0.as_str()).filter(|r| r.starts_with("face(")).collect();
+                if has.is_empty() {
+                    return Err(err("E0311", format!("the faces of `{name}` have names, not numbers"), ms).with_fix("numbers are for imported shapes; faces are named like body.top, body.side(+x)"));
+                }
+                let mut roles = Vec::new();
+                for a in args {
+                    let role = match self.eval(&a.value, cur, false)? {
+                        Value::Num(i, None) if i >= 1.0 && i.fract() == 0.0 => format!("face({i})"),
+                        v => return Err(err("E0312", format!("`face(…)` takes a face's number, got {}", v.describe()), a.value.span)),
+                    };
+                    if !has.contains(&role.as_str()) {
+                        return Err(err("E0312", format!("`{name}` has no `{role}`"), a.value.span).with_fix(&format!("it has {} faces, numbered from 1; flat ones can be picked by where they look, `{name}.facing(+z)`", has.len())));
+                    }
+                    roles.push(role);
+                }
+                if roles.is_empty() {
+                    return Err(err("E0312", "`face(…)` takes a face's number, like 7", ms));
+                }
+                Ok(Value::Faces(pr, name, roles))
+            }
             // Faces by the way they face in the world, whatever the feature's placement made of
             // its names (`ledge.top` of a block laid along -y faces -y; `ledge.facing(+z)` is
             // its upper face).
@@ -1041,11 +1065,13 @@ impl Ev {
                 let faces: Vec<&(String, Option<ploceus_kernel::FacePlace>)> = inst.faces.iter().filter(|(r, _)| alive(r)).collect();
                 let roles: Vec<String> = faces.iter().filter(|(_, p)| p.as_ref().is_some_and(|p| p.frame.z.dot(want) > 1.0 - 1e-6)).map(|(r, _)| r.clone()).collect();
                 if roles.is_empty() {
-                    let ways: Vec<String> = faces
-                        .iter()
-                        .filter_map(|(r, p)| p.as_ref().map(|p| format!("{name}.{r} faces {}", crate::part::lean_name(p.frame.z))))
-                        .collect();
-                    return Err(err("E0312", format!("`{name}` has no flat face facing {d}"), ms).with_fix(&format!("its flat faces: {}", ways.join(", "))));
+                    // The nearest to it first: that is most likely the one meant (a tilted pad).
+                    let mut flat: Vec<_> = faces.iter().filter_map(|(r, p)| p.as_ref().map(|p| (r, p.frame.z))).collect();
+                    flat.sort_by(|a, b| b.1.dot(want).total_cmp(&a.1.dot(want)));
+                    let more = flat.len().saturating_sub(8);
+                    let ways: Vec<String> = flat.iter().take(8).map(|(r, z)| format!("{name}.{r} faces {}", crate::part::lean_name(*z))).collect();
+                    let more = if more > 0 { format!(", and {more} that face further away") } else { String::new() };
+                    return Err(err("E0312", format!("`{name}` has no flat face facing {d}"), ms).with_fix(&format!("its flat faces, the nearest first: {}{more}", ways.join(", "))));
                 }
                 Ok(Value::Faces(pr, name, roles))
             }

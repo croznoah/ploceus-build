@@ -213,7 +213,7 @@ mod tests {
         cam.shift = Camera::shift_to(size, all);
         in_middle(&cam, size, all);
         // Zoomed by hand, it is left alone.
-        cam.zoom(0.8);
+        cam.dist *= 0.8;
         let by_hand = cam;
         keep(&mut fits, &mut cam, size, beside);
         assert_eq!(cam, by_hand);

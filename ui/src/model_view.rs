@@ -310,8 +310,8 @@ impl ModelState {
     }
 }
 
-/// `viewOrbit`: 480ms, smoothstep; azimuth the short way round, polar angle,
-/// distance and target linearly.
+/// `viewOrbit`: 480ms, smoothstep; both angles the short way round, distance
+/// and target linearly.
 pub(crate) const GLIDE: f32 = 0.48;
 
 pub(crate) fn glide_at(from: &Camera, to: &Camera, k: f32) -> Camera {
@@ -319,7 +319,7 @@ pub(crate) fn glide_at(from: &Camera, to: &Camera, k: f32) -> Camera {
     let mut c = *to;
     c.target = from.target.lerp(to.target, e);
     c.dist = from.dist + (to.dist - from.dist) * e;
-    c.pitch = from.pitch + (to.pitch - from.pitch) * e;
+    c.pitch = viewer::half_turn(from.pitch + viewer::half_turn(to.pitch - from.pitch) * e);
     let dy = (to.yaw - from.yaw).sin().atan2((to.yaw - from.yaw).cos());
     c.yaw = from.yaw + dy * e;
     c
@@ -407,7 +407,7 @@ pub fn act(app: &mut App, ctx: &egui::Context, name: &str, arg: &str) {
             if let Some(v) = st.views.get(&id) {
                 let mut to = v.cam;
                 let (yaw, pitch) = match arg {
-                    "top" => (-std::f32::consts::FRAC_PI_2, 1.55),
+                    "top" => (-std::f32::consts::FRAC_PI_2, std::f32::consts::FRAC_PI_2),
                     "front" => (-std::f32::consts::FRAC_PI_2, 0.0),
                     "right" => (0.0, 0.0),
                     _ => (std::f32::consts::FRAC_PI_2, 0.0),
@@ -944,9 +944,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
             1.0
         };
         // From the lower left of the view to its upper right.
-        let ahead = (view.cam.target - view.cam.eye()).normalize_or_zero();
-        let right = ahead.cross(Vec3::Z).try_normalize().unwrap_or(Vec3::X);
-        let way = (right + right.cross(ahead) * 0.6).normalize();
+        let way = (view.cam.right() + view.cam.up() * 0.6).normalize();
         let at = if run < 1.0 { st.pick_cache.get(&kind).and_then(|p| reach(p, &st.lit, real.as_deref(), &offsets, &rotations, way)).map_or(FAR, |(lo, hi)| lo + (hi - lo) * run) } else { FAR };
         (lerp_color(PEACH, ORANGE, 0.7), area, way, at)
     });
@@ -2027,10 +2025,10 @@ fn view_cube(ui: &mut Ui, t: &Theme, ws: Rect, view: &mut viewer::View) -> Cube 
     }
     // Drag orbits (0.018 rad/px); a click turns to the face.
     if resp.dragged() {
-        view.stop_tween();
-        let d = resp.drag_delta();
-        view.cam.yaw -= d.x * 0.018;
-        view.cam.pitch = (view.cam.pitch + d.y * 0.018).clamp(-1.55, 1.55);
+        if resp.drag_started() {
+            view.take_cube();
+        }
+        view.turn(resp.drag_delta(), 0.018);
         return Cube::Dragged;
     }
     if resp.clicked() {

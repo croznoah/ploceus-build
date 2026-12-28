@@ -609,6 +609,8 @@ pub struct Pill<'a> {
     pub on: Option<bool>,
     /// Rotation of the right icon (radians): the sort menu's chevron turns while open.
     pub icon_right_rot: f32,
+    /// Where the icon is while it moves.
+    pub icon_moved: icons::Moved,
 }
 
 impl<'a> Pill<'a> {
@@ -628,6 +630,7 @@ impl<'a> Pill<'a> {
             shadow: false,
             on: None,
             icon_right_rot: 0.0,
+            icon_moved: Default::default(),
         }
     }
     pub fn primary(mut self) -> Self {
@@ -644,6 +647,11 @@ impl<'a> Pill<'a> {
     }
     pub fn icon(mut self, i: impl Into<Icon>) -> Self {
         self.icon = Some(i.into());
+        self
+    }
+    /// The icon, in motion.
+    pub fn icon_moved(mut self, m: icons::Moved) -> Self {
+        self.icon_moved = m;
         self
     }
     pub fn icon_right(mut self, i: impl Into<Icon>) -> Self {
@@ -744,7 +752,12 @@ impl<'a> Pill<'a> {
             let mut x = r.center().x - content / 2.0;
             let cy = r.center().y;
             if let Some(i) = self.icon {
-                icons::paint(p, i, pos2(x + self.icon_size / 2.0, cy), self.icon_size, fg);
+                let at = pos2(x + self.icon_size / 2.0, cy);
+                if self.icon_moved == icons::Moved::default() {
+                    icons::paint(p, i, at, self.icon_size, fg);
+                } else {
+                    icons::paint_moved(p, i, at, self.icon_size, fg, self.icon_moved);
+                }
                 x += self.icon_size + self.gap;
             }
             if !self.label.is_empty() {

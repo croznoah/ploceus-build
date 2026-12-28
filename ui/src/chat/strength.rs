@@ -1,11 +1,11 @@
-//! What a design was found to hold, in its chat: a card of its load cases after a turn that built
-//! it, each opening the Checks tab there; what to ask next when one fails; and what a message is
-//! about, on the composer and over the message.
+//! How a design's simulations came out, in its chat: a pill for each as it is over (or after the
+//! turn that built it), which opens it in Checks; and what to ask next when a load case fails.
 use super::*;
-use crate::simulation::Held;
+use crate::simulation::{Group, Held, How, Told};
+use build::Mark;
 
-const HEAD: f32 = 44.0;
-const ROW: f32 = 37.0;
+/// Between one pill and the next.
+const GAP: f32 = 8.0;
 /// One offer over the composer.
 const OFFER: f32 = 38.0;
 
@@ -27,14 +27,53 @@ pub(super) fn load(v: &serde_json::Value) -> Vec<Held> {
     v.as_array().into_iter().flatten().map(read).collect()
 }
 
+const HOWS: [How; 5] = [How::Fails, How::ToFix, How::Unproven, How::Close, How::Passes];
+
+pub(super) fn save_sims(sims: &[Told]) -> serde_json::Value {
+    sims.iter().map(|s| serde_json::json!([s.group.name(), HOWS.iter().position(|h| *h == s.how)])).collect()
+}
+
+pub(super) fn load_sims(v: &serde_json::Value) -> Vec<Told> {
+    let read = |s: &serde_json::Value| Some(Told { group: *Group::ALL.iter().find(|g| Some(g.name()) == s[0].as_str())?, how: *HOWS.get(s[1].as_u64()? as usize)? });
+    v.as_array().into_iter().flatten().filter_map(read).collect()
+}
+
+/// What an item says. (One from before there were others than Strength has only load cases.)
+fn sims_of(cases: &[Held], sims: &[Told]) -> Vec<Told> {
+    if !sims.is_empty() {
+        return sims.to_vec();
+    }
+    let how = if cases.iter().any(|c| !c.good && c.safety.is_some()) { How::Fails } else { How::Passes };
+    vec![Told { group: Group::Strength, how }]
+}
+
+fn sims_in(i: &Item) -> Vec<Told> {
+    if let Item::Strength { cases, sims, .. } = i { sims_of(cases, sims) } else { vec![] }
+}
+
+/// Everything `items[i]` says is said anew before `end`.
+pub(super) fn again(items: &[Item], i: usize, end: usize) -> bool {
+    let later = |t: &Told| items[i + 1..end].iter().any(|o| sims_in(o).iter().any(|s| s.group == t.group));
+    sims_in(&items[i]).iter().all(later)
+}
+
+/// In a word, and its mark.
+fn verdict(how: How) -> (&'static str, Mark) {
+    match how {
+        How::Fails | How::ToFix => ("Failed", Mark::Bad),
+        How::Unproven | How::Close => ("Close", Mark::Doubt),
+        _ => ("Passed", Mark::Good),
+    }
+}
+
 impl ChatState {
     /// `turn` of a chat built its design: say what it holds.
     pub(super) fn strength_due(&mut self, (design, thread): (u32, u64), turn: u64, now: f64) {
         self.due.push(Due { design, thread, turn, at: now });
     }
 
-    /// Read what is due. `held`: the load cases of a design, none while it builds.
-    pub fn strengths(&mut self, now: f64, held: impl Fn(u32) -> Option<Vec<Held>>) {
+    /// Read what is due. `held`: the load cases and simulations of a design, none while it builds.
+    pub fn strengths(&mut self, now: f64, held: impl Fn(u32) -> Option<(Vec<Held>, Vec<Told>)>) {
         // (A file just written is seen, and starts building, within half a second.)
         for d in std::mem::take(&mut self.due) {
             let cases = if now - d.at < 0.9 { None } else { held(d.design) };
@@ -46,21 +85,39 @@ impl ChatState {
         }
     }
 
-    fn add_strength(&mut self, d: Due, cases: Vec<Held>) {
-        if !cases.iter().any(|c| c.safety.is_some()) {
-            return;
+    /// Simulations of `design` are over: say so in the chat that is worked in, or that is open.
+    pub(super) fn simulated(&mut self, design: u32, sims: Vec<Told>) {
+        let working = self.run.as_ref().filter(|r| r.design == design).map(|r| r.thread);
+        let Some(thread) = working.or_else(|| self.designs.get(&design)?.current) else { return };
+        for told in sims {
+            let id = self.id();
+            let Some(th) = self.thread_mut((design, thread)) else { return };
+            // (What is still being written goes on after it.)
+            let writes = working.is_some() && matches!(th.items.last(), Some(Item::Assistant { .. } | Item::Thinking { .. }));
+            th.items.insert(th.items.len() - writes as usize, Item::Strength { id, cases: vec![], sims: vec![told] });
+            self.dirty.insert(design);
         }
-        let id = self.id();
+    }
+
+    fn add_strength(&mut self, d: Due, (cases, sims): (Vec<Held>, Vec<Told>)) {
+        let ids: Vec<u64> = sims.iter().map(|_| self.id()).collect();
         let Some(th) = self.thread_mut((d.design, d.thread)) else { return };
-        // The same answers as last time are not news.
-        let last = th.items.iter().rev().find_map(|i| if let Item::Strength { cases, .. } = i { Some(cases) } else { None });
-        if last == Some(&cases) {
-            return;
+        let Some(mut end) = th.items.iter().position(|i| item_id(i) == d.turn) else { return };
+        for (told, id) in sims.into_iter().zip(ids) {
+            // The same answer as last time is not news.
+            let last = th.items[..end].iter().rev().find_map(|i| sims_in(i).into_iter().find(|s| s.group == told.group));
+            if last != Some(told) {
+                th.items.insert(end, Item::Strength { id, cases: vec![], sims: vec![told] });
+                end += 1;
+            }
         }
-        if let Some(i) = th.items.iter().position(|i| item_id(i) == d.turn) {
-            th.items.insert(i, Item::Strength { id, cases });
-            self.dirty.insert(d.design);
+        // Which load case fails, for what to ask next.
+        let from = th.items[..end].iter().rposition(|i| matches!(i, Item::Turn { .. })).map_or(0, |i| i + 1);
+        let strength = th.items[from..end].iter_mut().rev().find(|i| sims_in(i).iter().any(|s| s.group == Group::Strength));
+        if let Some(Item::Strength { cases: c, .. }) = strength {
+            *c = cases;
         }
+        self.dirty.insert(d.design);
     }
 
     pub fn waits_for_strength(&self) -> bool {
@@ -69,7 +126,7 @@ impl ChatState {
 
     /// `PLOCEUS_ACT=chat:strength` (or `chat:again`, once it was made to hold): a chat about what
     /// the open design holds, with its own load cases, for screenshots.
-    pub fn strength_scene(&mut self, design: u32, state: &str, cases: Vec<Held>, now: f64) {
+    pub fn strength_scene(&mut self, design: u32, state: &str, (cases, sims): (Vec<Held>, Vec<Told>), now: f64) {
         let mut ids = (0..9).map(|_| self.id()).collect::<Vec<_>>().into_iter();
         let mut id = move || ids.next().unwrap_or_default();
         let user = |id: u64, text: &str| Item::User { id, text: text.into(), attachments: vec![].into(), steer: None };
@@ -81,14 +138,14 @@ impl ChatState {
         if state == "again" {
             items.push(user(id(), "Reinforce this so it holds."));
             items.push(said(id(), "The arm is thicker where it meets the plate now, with a wider round. Every load case has the margin you asked for.".into()));
-            items.push(Item::Strength { id: id(), cases });
+            items.push(Item::Strength { id: id(), cases, sims });
         } else {
             items.push(user(id(), "Can you check how much weight this hook can hold?"));
             items.push(said(id(), match &bad {
                 Some(c) => format!("{} of {} load cases hold. The **{} pull** puts too much stress where the arm meets the plate.", cases.iter().filter(|c| c.good).count(), cases.len(), c.amount),
                 None => "It holds every load case with the margin you asked for.".into(),
             }));
-            items.push(Item::Strength { id: id(), cases });
+            items.push(Item::Strength { id: id(), cases, sims });
             if bad.is_some() {
                 items.push(said(id(), "I’d widen the round at the base to spread the load.".into()));
             }
@@ -103,71 +160,63 @@ impl ChatState {
     }
 }
 
-/// "Checked 4 load cases", and the card: each with its safety factor, opening it in Checks. When
-/// all of them hold and an earlier card is above it, one button does.
-pub(super) fn row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, id: u64, cases: &[Held], short: bool, pos: Pos2, w: f32) -> f32 {
+/// A pill for each, as a build's: what was simulated, and how it came out. The rest is in Checks,
+/// a click away.
+pub(super) fn row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, id: u64, (cases, sims): (&[Held], &[Told]), pos: Pos2, w: f32) -> f32 {
     let t = &ctx.t;
     let born = appear(&mut st.seen, format!("s-{id}"), true, ctx.now).unwrap_or(ctx.now);
-    let (mut rui, pos, _) = row_ui(ui, pos, w, born, 0.4, 6.0, ("strength", id));
+    let (mut rui, pos, _) = row_ui(ui, pos, w, born, 0.35, 6.0, ("strength", id));
     let ui = &mut rui;
-    let p = ui.painter().clone();
-    let cy = pos.y + LINE / 2.0;
-    paint(&p, icons::LIST_CHECKS, pos2(pos.x + 8.0, cy), 15.0, t.text2);
-    let n = cases.iter().filter(|c| c.safety.is_some()).count();
-    put(&p, pos2(pos.x + 25.0, cy), Align2::LEFT_CENTER, galley(ui, format!("Checked {n} load case{}", if n == 1 { "" } else { "s" }), sans(13.5, 500), t.text2));
-    let y = pos.y + LINE + 8.0;
-    if short {
-        let g = galley(ui, "View strength", sans(13.5, 560), t.text);
-        let r = Rect::from_min_size(pos2(pos.x, y), vec2(g.size().x + 47.0, 36.0));
-        let resp = widgets::click_area(ui, r, ("strength-all", id));
-        let h = tb(ui, resp.id.with("hover"), resp.hovered(), 0.15, CSS_EASE);
-        p.rect(r, cr(18.0), alpha(t.bg2, h), Stroke::new(1.0, t.line2), StrokeKind::Inside);
-        paint(&p, icons::ARROW_UP_RIGHT, pos2(r.left() + 20.0 + h, r.center().y - h), 15.0, t.text);
-        put(&p, pos2(r.left() + 33.0, r.center().y), Align2::LEFT_CENTER, g);
-        if resp.clicked() {
-            st.open_case = Some(None);
-        }
-        return LINE + 8.0 + 36.0;
-    }
-    let card = Rect::from_min_size(pos2(pos.x, y), vec2(w, HEAD + ROW * cases.len() as f32 + 8.0));
-    p.rect(card, cr(18.0), alpha(t.bg2, 0.35), Stroke::new(1.0, t.line), StrokeKind::Inside);
-    let hy = card.top() + HEAD / 2.0 + 2.0;
-    put(&p, pos2(card.left() + 17.0, hy), Align2::LEFT_CENTER, galley(ui, "Strength", sans(14.0, 600), t.text));
-    put(&p, pos2(card.right() - 17.0, hy), Align2::RIGHT_CENTER, galley(ui, "Safety factor", sans(12.5, 500), t.text2));
-    for (i, c) in cases.iter().enumerate() {
-        // Each comes in after the one above it.
-        let q = played(ui.ctx(), born + 0.1 + 0.05 * i as f64, 0.4, EASE).clamp(0.0, 1.0);
-        let r = Rect::from_min_size(pos2(card.left() + 6.0, card.top() + HEAD + ROW * i as f32), vec2(w - 12.0, ROW));
-        let resp = widgets::click_area(ui, r, ("strength-case", id, i));
-        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &c.name));
-        let h = tb(ui, resp.id.with("hover"), resp.hovered(), 0.15, CSS_EASE);
-        let mut rp = p.clone();
-        rp.multiply_opacity(q);
-        rp.rect_filled(r.shrink2(vec2(0.0, 1.0)), cr(12.0), alpha(t.bg3, 0.7 * h));
-        let y = r.center().y + 4.0 * (1.0 - q);
-        let (icon, col) = match c {
-            Held { safety: None, .. } => (icons::MINUS, t.muted),
-            Held { good: true, .. } => (icons::CIRCLE_CHECK, t.ok),
-            _ => (icons::CIRCLE_X, t.bad),
+    let sims = sims_of(cases, sims);
+    for (i, s) in sims.iter().enumerate() {
+        let (word, mark) = verdict(s.how);
+        let color = match mark {
+            Mark::Good => t.ok,
+            Mark::Doubt => t.warn,
+            Mark::Bad => t.bad,
+            Mark::Neutral => t.muted,
         };
-        paint(&rp, icon, pos2(r.left() + 19.0, y), 15.0, col);
-        paint(&rp, icons::ARROW_UP_RIGHT, pos2(r.right() - 18.0 + h, y - h), 14.0, lerp_color(t.muted, t.text, h));
-        let v = c.safety.map_or("–".into(), |s| format!("{}×", crate::simulation::factor(s)));
-        let v = put(&rp, pos2(r.right() - 33.0, y), Align2::RIGHT_CENTER, galley(ui, v, sans(13.5, 600), t.text));
-        put(&rp, pos2(r.left() + 36.0, y), Align2::LEFT_CENTER, galley_elide(ui, &c.name, sans(13.5, 520), t.text, v.left() - r.left() - 46.0));
+        let card = Rect::from_min_size(pos + vec2(0.0, (build::HEIGHT + GAP) * i as f32), vec2(w, build::HEIGHT));
+        let resp = widgets::click_area(ui, card, ("sim-over", id, i));
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{}: {word}", s.group.name())));
+        let h = tb(ui, resp.id.with("hover"), resp.hovered(), 0.15, CSS_EASE);
+        let p = ui.painter().clone();
+        p.rect(card, cr(card.height() / 2.0), lerp_color(t.bg, t.bg1, h), Stroke::new(1.0, t.line2), StrokeKind::Inside);
+        let (cy, font) = (card.center().y, sans(PROSE, 560));
+        paint(&p, s.group.icon(), pos2(card.left() + build::PAD + 8.0, cy), 16.0, lerp_color(t.text2, t.text, h));
+        // The mark draws itself as the word rises in.
+        let at = born + 0.1 + 0.06 * i as f64;
+        build::sign(&p, mark, pos2(card.right() - build::PAD - 8.0, cy), color, played(ui.ctx(), at, 0.5, EASE_OUT).clamp(0.0, 1.0));
+        let q = played(ui.ctx(), at, 0.32, EASE).clamp(0.0, 1.0);
+        let mut wp = p.clone();
+        wp.multiply_opacity(q);
+        let said = put(&wp, pos2(card.right() - build::PAD - 24.0, cy + 6.0 * (1.0 - q)), Align2::RIGHT_CENTER, galley(ui, word, font.clone(), color));
+        let x = card.left() + build::PAD + 26.0;
+        let name = put(&p, pos2(x, cy), Align2::LEFT_CENTER, galley_elide(ui, s.group.name(), font, t.text, said.left() - x - 24.0));
+        if h > 0.0 {
+            paint(&p, icons::CHEVRON_RIGHT, pos2(name.right() + 11.0 + 2.0 * h, cy), 14.0, alpha(t.text2, 0.8 * h));
+        }
         if resp.clicked() {
-            st.open_case = Some(Some(c.case.clone()));
+            // (Of strength, at the load it is too weak for.)
+            match worst(cases).filter(|_| s.group == Group::Strength) {
+                Some(c) => st.open_case = Some(Some(c.case.clone())),
+                None => st.open_check = Some(s.group),
+            }
         }
     }
-    LINE + 8.0 + card.height()
+    (build::HEIGHT + GAP) * sims.len() as f32 - GAP
 }
 
-/// The load case the last card shows failing, while nothing was said since.
+fn worst(cases: &[Held]) -> Option<&Held> {
+    let bad = cases.iter().filter(|c| !c.good && c.safety.is_some());
+    bad.min_by(|a, b| a.safety.unwrap_or(0.0).total_cmp(&b.safety.unwrap_or(0.0)))
+}
+
+/// The load case that was last found to fail, while nothing was said since.
 fn failing(items: &[Item]) -> Option<&Held> {
-    let after = items.iter().rposition(|i| matches!(i, Item::Strength { .. } | Item::User { .. }))?;
-    let Item::Strength { cases, .. } = &items[after] else { return None };
-    let worst = cases.iter().filter(|c| !c.good && c.safety.is_some());
-    worst.min_by(|a, b| a.safety.unwrap_or(0.0).total_cmp(&b.safety.unwrap_or(0.0)))
+    let from = items.iter().rposition(|i| matches!(i, Item::User { .. })).map_or(0, |i| i + 1);
+    let last = items[from..].iter().rev().find(|i| sims_in(i).iter().any(|s| s.group == Group::Strength))?;
+    if let Item::Strength { cases, .. } = last { worst(cases) } else { None }
 }
 
 /// What to ask next, over the composer, when a load case fails: how much of the chat's foot they
@@ -218,27 +267,60 @@ mod tests {
         Item::Turn { id, seconds: 1, time: String::new(), model: "", cost: None, others: String::new(), stopped: false }
     }
 
+    fn told(group: Group, how: How) -> Told {
+        Told { group, how }
+    }
+
+    fn said(items: &[Item]) -> Vec<(Group, How)> {
+        items.iter().flat_map(sims_in).map(|s| (s.group, s.how)).collect()
+    }
+
     #[test]
-    fn a_turn_that_built_says_once_what_the_design_holds() {
+    fn a_turn_that_built_says_once_how_its_simulations_came_out() {
         let mut st = ChatState::default();
         st.design(1).threads.push(Thread { id: 5, title: String::new(), items: vec![Item::Assistant { id: 2, text: "Done.".into() }, turn(3)], session: None, used: None, ..Default::default() });
         st.strength_due((1, 5), 3, 0.0);
         let cases = vec![held("light", 3.0, true), held("heavy", 0.8, false)];
-        st.strengths(0.2, |_| Some(cases.clone()));
+        let sims = vec![told(Group::Strength, How::Fails), told(Group::Heat, How::Close)];
+        let found = |_| Some((cases.clone(), sims.clone()));
+        st.strengths(0.2, found);
         assert!(st.waits_for_strength(), "its last build may not have started");
         st.strengths(1.0, |_| None);
         assert!(st.waits_for_strength(), "it still builds");
-        st.strengths(2.0, |_| Some(cases.clone()));
+        st.strengths(2.0, found);
         let items = st.thread_mut((1, 5)).unwrap().items.clone();
-        assert!(matches!(items.as_slice(), [Item::Assistant { .. }, Item::Strength { .. }, Item::Turn { .. }]));
+        assert!(matches!(items.as_slice(), [Item::Assistant { .. }, Item::Strength { .. }, Item::Strength { .. }, Item::Turn { .. }]));
+        assert_eq!(said(&items), [(Group::Strength, How::Fails), (Group::Heat, How::Close)]);
         assert_eq!(failing(&items).map(|c| c.case.as_str()), Some("heavy"));
         // The next turn finds the same: nothing to add.
-        st.thread_mut((1, 5)).unwrap().items.push(turn(4));
-        st.strength_due((1, 5), 4, 2.0);
-        st.strengths(4.0, |_| Some(cases.clone()));
-        assert_eq!(st.thread_mut((1, 5)).unwrap().items.len(), 4);
+        st.thread_mut((1, 5)).unwrap().items.push(turn(40));
+        st.strength_due((1, 5), 40, 2.0);
+        st.strengths(4.0, found);
+        assert_eq!(st.thread_mut((1, 5)).unwrap().items.len(), 5);
         assert!(!st.waits_for_strength());
         // And it is kept with the chat.
         assert_eq!(load(&save(&cases)), cases);
+        assert_eq!(load_sims(&save_sims(&sims)), sims);
+        // (A chat from before has only the load cases.)
+        assert_eq!(sims_of(&cases, &[]), [told(Group::Strength, How::Fails)]);
+    }
+
+    #[test]
+    fn a_simulation_that_is_over_is_said_at_once_and_not_again_at_the_end() {
+        let mut st = ChatState::default();
+        st.design(1).threads.push(Thread { id: 5, title: String::new(), items: vec![Item::User { id: 1, text: "Make it hold".into(), attachments: vec![].into(), steer: None }], session: None, used: None, ..Default::default() });
+        st.design(1).current = Some(5);
+        st.simulated(1, vec![told(Group::Strength, How::Fails)]);
+        st.thread_mut((1, 5)).unwrap().items.push(Item::Assistant { id: 7, text: "Thicker now.".into() });
+        st.simulated(1, vec![told(Group::Strength, How::Passes)]);
+        st.thread_mut((1, 5)).unwrap().items.push(turn(80));
+        st.strength_due((1, 5), 80, 0.0);
+        st.strengths(2.0, |_| Some((vec![held("heavy", 2.4, true)], vec![told(Group::Strength, How::Passes), told(Group::Vibration, How::Passes)])));
+        let items = st.thread_mut((1, 5)).unwrap().items.clone();
+        assert_eq!(said(&items), [(Group::Strength, How::Fails), (Group::Strength, How::Passes), (Group::Vibration, How::Passes)]);
+        // Of the finished turn, only how it came out in the end stays in view.
+        let end = items.len() - 1;
+        assert_eq!((1..end).filter(|&i| matches!(items[i], Item::Strength { .. })).map(|i| again(&items, i, end)).collect::<Vec<_>>(), [true, false, false]);
+        assert!(failing(&items).is_none());
     }
 }
