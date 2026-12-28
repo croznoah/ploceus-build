@@ -457,3 +457,36 @@ fn closed_ellipse_extrusion_is_periodic() {
     assert!(imp.body.surfaces.iter().any(|s| matches!(s, Surface::Spline(sp) if sp.closed_u)));
     assert!(ploceus_kernel::check(&imp.body).is_valid());
 }
+
+/// Some writers (SolidWorks) have the assembly first where a part is placed in it, and the part
+/// second. Which is which is for the products to say: the parts go to the same places either way.
+#[test]
+fn an_assembly_named_before_its_part_places_it_the_same() {
+    // The two representations, or the two items, the other way round.
+    fn swap(text: &str, before: &str) -> String {
+        let mut out = String::new();
+        let mut rest = text;
+        while let Some(i) = rest.find(before) {
+            let (head, tail) = rest.split_at(i + before.len());
+            let end = tail.find(')').unwrap();
+            let args: Vec<&str> = tail[..end].split(',').collect();
+            out += &format!("{head}{},{},{},{}", args[0], args[1], args[3], args[2]);
+            rest = &tail[end..];
+        }
+        out + rest
+    }
+    for text in [include_str!("dialects/onshape_assembly_m.step"), include_str!("occ/assembly.step")] {
+        let text = &text.replace("( ", "(");
+        // (Only where one places the other: two of the same shape have no order.)
+        let other = swap(&swap(text, "(REPRESENTATION_RELATIONSHIP("), "ITEM_DEFINED_TRANSFORMATION(");
+        assert_ne!(&other, text);
+        let [a, b] = [text, &other].map(|t| read_step(t).unwrap());
+        assert!(a.parts.len() > 1 && a.parts.len() == b.parts.len());
+        for (a, b) in a.parts.iter().zip(&b.parts) {
+            assert_eq!((&a.name, &a.within), (&b.name, &b.within));
+            assert!(a.body.vertices.iter().zip(&b.body.vertices).all(|(p, q)| p.point.distance(q.point) < 1e-9), "{} is elsewhere", a.name);
+        }
+        // (And they are not all where they were drawn.)
+        assert!(a.parts.iter().any(|p| p.body.vertices.iter().zip(&a.parts[0].body.vertices).any(|(p, q)| p.point.distance(q.point) > 1.0)));
+    }
+}

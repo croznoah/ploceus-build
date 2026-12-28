@@ -1299,7 +1299,7 @@ impl<'a, 'b> Reader<'a, 'b> {
         let mut open_shells = 0;
         let mut same: Vec<(u32, u32)> = Vec::new();
         // Store pending transform relationships so their representation contexts are known.
-        let mut pending_rel: Vec<(u32, u32, Result<(u32, u32), u32>)> = Vec::new();
+        let mut pending_rel: Vec<(u32, u32, u32, Result<(u32, u32), u32>)> = Vec::new();
         for &id in &ids {
             let e = &self.e[&id];
             if let Some(a) = e.part("PRODUCT") {
@@ -1338,33 +1338,16 @@ impl<'a, 'b> Reader<'a, 'b> {
                     Some(t) => {
                         let tid = Self::refp(&t[0])?;
                         if self.get(tid)?.has("CARTESIAN_TRANSFORMATION_OPERATOR_3D") {
-                            pending_rel.push((r1, r2, Err(tid)));
+                            pending_rel.push((id, r1, r2, Err(tid)));
                         } else {
                             let (_, ida) = self.args(tid, &["ITEM_DEFINED_TRANSFORMATION"])?;
                             let (i1, i2) = (Self::refp(&ida[2])?, Self::refp(&ida[3])?);
-                            pending_rel.push((r1, r2, Ok((i1, i2))));
+                            pending_rel.push((id, r1, r2, Ok((i1, i2))));
                         }
                     }
                     // Without a placement the two describe the same shape in the same place
                     // (writers put either one first).
                     None => same.push((r1, r2)),
-                }
-            }
-        }
-        for (r1, r2, xform) in pending_rel {
-            let c1 = rep_items.get(&r1).and_then(|x| x.1);
-            let c2 = rep_items.get(&r2).and_then(|x| x.1);
-            match xform {
-                Ok((i1, i2)) => {
-                    // Item 1 is in the child (rep 1), item 2 in the parent (rep 2): the
-                    // child goes where its item 1 lands on item 2 (as OpenCascade and
-                    // the CAx-IF recommendations read it).
-                    let (f1, f2) = (self.placement(i1, c1.or(c2))?, self.placement(i2, c2.or(c1))?);
-                    up.entry(r1).or_default().push((r2, compose(&f2, &inverse(&f1))));
-                }
-                Err(op) => {
-                    let f = self.placement(op, c1.or(c2))?;
-                    up.entry(r1).or_default().push((r2, f));
                 }
             }
         }
@@ -1386,6 +1369,33 @@ impl<'a, 'b> Reader<'a, 'b> {
             if ra != rb {
                 group.insert(ra, rb);
             }
+        }
+        // What each product is shaped by, to tell which way round a placement is written.
+        let shaped: HashMap<u32, u32> = ids.iter().filter_map(|id| self.product_of(*id)).map(|(rep, _, definition)| (definition, find(&mut group, rep))).collect();
+        let backwards: std::collections::HashSet<u32> = ids
+            .iter()
+            .filter_map(|id| {
+                let (relation, assembly, part) = self.used_in(*id)?;
+                let (_, a) = self.args(relation, &["REPRESENTATION_RELATIONSHIP", "SHAPE_REPRESENTATION_RELATIONSHIP"]).ok()?;
+                let (r1, r2) = (find(&mut group, Self::refp(a.get(2)?).ok()?), find(&mut group, Self::refp(a.get(3)?).ok()?));
+                let (assembly, part) = (*shaped.get(&assembly)?, *shaped.get(&part)?);
+                (r1 != r2 && r1 == assembly && r2 == part).then_some(relation)
+            })
+            .collect();
+        for (relation, r1, r2, xform) in pending_rel {
+            let c1 = rep_items.get(&r1).and_then(|x| x.1);
+            let c2 = rep_items.get(&r2).and_then(|x| x.1);
+            // How what is in rep 1 lies in rep 2: its item 1 lands on item 2 (as OpenCascade
+            // and the CAx-IF recommendations read it).
+            let t = match xform {
+                Ok((i1, i2)) => compose(&self.placement(i2, c2.or(c1))?, &inverse(&self.placement(i1, c1.or(c2))?)),
+                Err(op) => self.placement(op, c1.or(c2))?,
+            };
+            // Rep 1 is the part and rep 2 the assembly, but for writers that put the assembly
+            // first (SolidWorks does): what the products say of each other is taken then,
+            // or every part would stay where it was drawn.
+            let (part, assembly, t) = if backwards.contains(&relation) { (r2, r1, inverse(&t)) } else { (r1, r2, t) };
+            up.entry(part).or_default().push((assembly, t));
         }
         let mut up_g: HashMap<u32, Vec<(u32, Frame)>> = HashMap::new();
         // (In the file's order: the copies' names and numbers follow it.)
@@ -1536,6 +1546,15 @@ impl<'a, 'b> Reader<'a, 'b> {
         // Its name, or its number when it has none.
         let name = [1, 0].iter().filter_map(|k| if let Some(P::Str(s)) = p.get(*k) { Some(decode_step_str(s).trim().to_string()) } else { None }).find(|s| !s.is_empty());
         Some((Self::refp(a.get(1)?).ok()?, name.unwrap_or_default(), definition))
+    }
+
+    /// A CONTEXT_DEPENDENT_SHAPE_REPRESENTATION, where an assembly uses a part: the relation that
+    /// places it, and the definitions of the assembly and of the part.
+    fn used_in(&self, id: u32) -> Option<(u32, u32, u32)> {
+        let a = self.e.get(&id)?.part("CONTEXT_DEPENDENT_SHAPE_REPRESENTATION")?;
+        let (_, shape) = self.args(Self::refp(a.get(1)?).ok()?, &["PRODUCT_DEFINITION_SHAPE"]).ok()?;
+        let (_, usage) = self.args(Self::refp(shape.get(2)?).ok()?, &["NEXT_ASSEMBLY_USAGE_OCCURRENCE"]).ok()?;
+        Some((Self::refp(a.first()?).ok()?, Self::refp(usage.get(3)?).ok()?, Self::refp(usage.get(4)?).ok()?))
     }
 
     /// What the products are made of, by their definition: the material's name and its density
