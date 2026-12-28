@@ -259,7 +259,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     if let (Some(renderer), Some(rs)) = (app.renderer.as_mut(), app.rs.as_ref()) {
         app.home.mark.show(ui, renderer, rs, pos2(mid, top + 56.0), MARK, &t, seen);
     }
-    put(&p, pos2(mid, top + 158.0), Align2::CENTER_CENTER, galley(ui, "Ploceus Build", sans(36.0, 560), t.h_ink));
+    put(&p, pos2(mid, top + 158.0), Align2::CENTER_CENTER, galley(ui, "Ploceus", sans(36.0, 560), t.h_ink));
     put(&p, pos2(mid, top + 193.0), Align2::CENTER_CENTER, galley(ui, "Design real parts by describing them", sans(16.0, 400), t.h_muted));
     let all = ["New", "Open", "Import"].map(|l| button_size(ui, l).x).iter().sum::<f32>() + 2.0 * 10.0;
     let (x, y) = ((mid - all / 2.0).round(), top + 222.0);

@@ -1,4 +1,4 @@
-# Ploceus Build landing page
+# Ploceus landing page
 
 Serve this directory as a static site: opened as a file, the page cannot load its scripts and
 models. It uses relative URLs and local assets. There is no frontend build or package installation.
@@ -30,7 +30,7 @@ window, or of the film's own `# window:`, so film again and look after the app's
 
 ## The machine beside the headline
 
-[designs/actuator.weave](designs/actuator.weave) is its design: a robot joint, open it in Ploceus Build to
+[designs/actuator.weave](designs/actuator.weave) is its design: a robot joint, open it in Ploceus to
 change it. The page draws a mesh of it, [models/actuator.bin](models), which
 [landing-models](../tools/landing-models) writes with the kernel: the parts and hardware, and how each
 moves. After a change, from the repository root:
