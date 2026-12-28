@@ -438,7 +438,17 @@ pub fn bend(problem: &FeaProblem, opts: &LargeOptions) -> Result<LargeResult, Fe
     if std::env::var_os("PLOCEUS_SIM_DEBUG").is_some() {
         eprintln!("    bend: {} tets of {h0:.2} mm for {} asked, {n} nodes, {} faces, at {:?}", mesh.tets.len(), problem.options.initial_tets, problem.triangles.len(), start.elapsed());
     }
+    // An element next to flat is nothing of the part, but turns inside out at a touch (or lies so from
+    // the start), as if the part gave way: left out, where others hold all its nodes.
+    let flat = crate::pool::runs(mesh.tets.len(), 2048, |e| mesh.tamed(e) < 1.0);
+    let mut held_by_others = vec![false; if flat.contains(&true) { n } else { 0 }];
+    if !held_by_others.is_empty() {
+        mesh.tets.iter().zip(&flat).filter(|x| !*x.1).for_each(|(t, _)| t.iter().for_each(|&v| held_by_others[v as usize] = true));
+    }
     let points = crate::pool::runs(mesh.tets.len(), 128, |e| {
+        if flat[e] && mesh.tets[e].iter().all(|&v| held_by_others[v as usize]) {
+            return [([[0.0; 3]; 10], 0.0); 4];
+        }
         let x: [P3; 10] = std::array::from_fn(|a| mesh.nodes[mesh.tets[e][a] as usize]);
         let scale = mesh.scale_of(e) * mesh.printed.as_ref().map_or(1.0, |p| p.mean_stiffness(e));
         GAUSS4.map(|l| {
@@ -473,6 +483,9 @@ pub fn bend(problem: &FeaProblem, opts: &LargeOptions) -> Result<LargeResult, Fe
         }).collect()
     };
     let body = Body { model: &model, law: opts.law, points, pressure, behind, rests: Rests::of(&model, &p).0.into_iter().map(|(v, n, _)| (v, n)).collect() };
+    if body.all(&vec![0.0; dim], false, None).is_none() {
+        return Err(FeaError::Mesh(crate::tetmesh::MeshError::NotConforming { volume_error: 0.0, missing: 1 }));
+    }
     // The loads that keep their direction: all of them, less pressure as the part lies unloaded.
     let mut dead = model.f_full.clone();
     body.press(&vec![0.0; dim], &mut dead, -1.0);

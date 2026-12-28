@@ -230,6 +230,25 @@ fn a_strip_bent_far_follows_the_elastica() {
     assert!(check(&m, "flex_force").pass.is_none());
 }
 
+/// A shallow arch goes sideways before it snaps straight down: at 604 N, by a beam that is followed as
+/// it turns. (Its mesh has an element with nothing in it, which once ended the program.)
+#[test]
+fn an_arch_gives_way_where_it_first_loses_its_stiffness() {
+    let m = built("part arch material al6061 {
+  s = polygon([-50, -1.0072], [0, 4.9928], [50, -1.0072], [50, 1.0072], [0, 7.0072], [-50, 1.0072], h: 8) at {x: 0, y: 0, z: 0} along -y
+  nub = add box(1, 8, h: 1.2) at {x: 0, y: -4, z: 6.8072}
+}
+fixed arch.s.side(-x)
+fixed arch.s.side(+x)
+load 920.909 N on arch.nub.top toward -z
+check flex(arch) <= 1000 mm
+");
+    let c = check(&m, "flex(arch)");
+    assert_eq!(c.pass, Some(false), "{}", c.detail);
+    let at: f64 = c.detail.split("snaps through) at ").nth(1).and_then(|x| x.split('%').next()).unwrap().parse().unwrap();
+    near(at * 9.20909, 604.4, 0.05, "where it gives way");
+}
+
 #[test]
 fn a_snap_arm_pushed_a_set_way_says_the_force_it_takes() {
     let m = built("printer { nozzle: 0.4 mm, layer: 0.2 mm, material: PETG }
