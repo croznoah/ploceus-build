@@ -509,3 +509,23 @@ fn a_cam_is_what_its_follower_rides_on() {
         assert!(c.detail.contains("`lifter` ranges -5 mm to 5 mm"), "{disc}: {} {}", c.detail, rendered(&m, &src));
     }
 }
+
+/// A narrow wall goes over its long side however it is turned: 1.24 g/cm3, 10 x 100 x 60 mm, pushed at the top. (Tried
+/// 22.5 degrees apart and measured to the corner that reaches furthest, turned by 11 it held three times as much.)
+#[test]
+fn a_narrow_wall_tips_as_easily_turned() {
+    let tips = 1.24e-6 * 60_000.0 * G * 1e3 / 1e3 * 5.0 / 60.0;
+    for turned in [0.0, 11.25, 37.0, 80.0] {
+        let src = format!("part wall material PLA {{\n  b = box(10, 100, h: 60) spin {turned} deg\n}}\ncheck stays_upright(wall, push: 0.12 N)\ncheck stays_upright(wall, push: 0.12 N, toward: +x)\ncheck stays_put(wall, slope: 12 deg)\n");
+        let m = evaluate(&src);
+        let push = check(&m, "stays_upright(wall, push: 0.12 N)");
+        assert_eq!(push.pass, Some(false), "turned {turned}: {}", push.detail);
+        assert!((num_after(&push.detail, "tips at") - tips).abs() < 0.006, "turned {turned}, {tips} N: {}", push.detail);
+        // Straight along x it goes over the same edge, at a slant: as far as the edge is that way (or the short side's).
+        let slant = f64::to_radians(turned);
+        let far = (5.0 / slant.cos()).min(50.0 / slant.sin().max(1e-9));
+        close(num_after(&check(&m, "stays_upright(wall, push: 0.12 N, toward").detail, "centre of mass is"), far, 0.02, "to the edge along x");
+        let slope = check(&m, "stays_put(wall, slope: 12 deg)");
+        assert!(slope.pass == Some(false) && (num_after(&slope.detail, "tips past") - 9.5).abs() < 0.06, "turned {turned}: {}", slope.detail);
+    }
+}

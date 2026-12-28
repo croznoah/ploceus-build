@@ -172,9 +172,32 @@ impl Group {
     fn weight(&self) -> f64 {
         self.mass * G
     }
-    /// How far the footprint reaches past the centre of mass toward `d` (horizontal, unit).
+    /// The footprint's edges: which way each faces (horizontal, unit), and how far it is from the centre of mass.
+    fn edges(&self) -> impl Iterator<Item = (Vec3, f64)> + '_ {
+        let n = self.hull.len();
+        (0..n).filter_map(move |i| {
+            let ((ax, ay), (bx, by)) = (self.hull[i], self.hull[(i + 1) % n]);
+            let out = v3(by - ay, ax - bx, 0.0);
+            (out.length() > 1e-9).then(|| {
+                let out = out.normalized();
+                (out, (ax - self.com.x) * out.x + (ay - self.com.y) * out.y)
+            })
+        })
+    }
+    /// How far the footprint goes on from under the centre of mass toward `d` (horizontal, unit): to the edge it would
+    /// go over, which need not lie across `d`, and not to the corner that reaches furthest that way.
     fn lever(&self, d: Vec3) -> f64 {
-        self.hull.iter().map(|&(x, y)| (x - self.com.x) * d.x + (y - self.com.y) * d.y).fold(f64::NEG_INFINITY, f64::max)
+        self.edges().filter(|(out, _)| out.dot(d) > 1e-9).map(|(out, far)| far / out.dot(d)).fold(f64::INFINITY, f64::min)
+    }
+    /// The way it goes over most easily, and [`Self::lever`] that way: straight over the nearest edge.
+    fn easiest(&self) -> (f64, Vec3) {
+        let round = (0..16).map(|k| {
+            let a = std::f64::consts::TAU * k as f64 / 16.0;
+            v3(a.dcos(), a.dsin(), 0.0)
+        });
+        // (Round ones first: the edges of a round foot are its mesh's, and one is as good as the next.)
+        let best = round.map(|d| (self.lever(d), d)).min_by(|a, b| a.0.total_cmp(&b.0)).expect("a direction");
+        self.edges().map(|(d, far)| (far, d)).fold(best, |a, b| if b.0 < a.0 - 1e-3 * a.0.abs() - 1e-9 { b } else { a })
     }
     fn body(&self, name: &str) -> BodySpec {
         BodySpec::new(name, self.mesh.clone()).density(self.density).friction(self.mu).centre(self.com)
@@ -210,18 +233,18 @@ pub(crate) fn stays_upright(cx: &Cx, args: &[Arg]) -> Res<Answer> {
         None => v3(g.com.x, g.com.y, g.top),
     };
     let h = (at.z - g.floor).max(1e-6);
-    let dirs: Vec<Vec3> = match named(args, "toward") {
+    let w = g.weight();
+    let (lever, d) = match named(args, "toward") {
         Some(e) => match cx.eval(e)? {
-            crate::Value::Dir(s) => vec![horizontal(super::heat::dir(&s).ok_or("`toward` takes a direction like +x")?).ok_or("a push along z does not tip it: give a sideways direction (`toward +x`)")?],
+            crate::Value::Dir(s) => {
+                let d = horizontal(super::heat::dir(&s).ok_or("`toward` takes a direction like +x")?).ok_or("a push along z does not tip it: give a sideways direction (`toward +x`)")?;
+                (g.lever(d), d)
+            }
             _ => return Err("`toward` takes a direction like +x".into()),
         },
-        None => (0..16).map(|k| {
-            let a = std::f64::consts::TAU * k as f64 / 16.0;
-            v3(a.dcos(), a.dsin(), 0.0)
-        }).collect(),
+        None => g.easiest(),
     };
-    let w = g.weight();
-    let (tip_f, d) = dirs.iter().map(|&d| (w * g.lever(d).max(0.0) / h, d)).min_by(|a, b| a.0.total_cmp(&b.0)).expect("a direction");
+    let tip_f = w * lever.max(0.0) / h;
     let slide_f = g.mu * w;
     let toward = crate::checks::heading(d);
     let mut detail = format!(
@@ -352,11 +375,7 @@ pub(crate) fn stays_put(cx: &Cx, args: &[Arg]) -> Res<Answer> {
     }
     let h = (g.com.z - g.floor).max(1e-6);
     // The way it tips most easily.
-    let (lever, d) = (0..16).map(|k| {
-        let a = std::f64::consts::TAU * k as f64 / 16.0;
-        let d = v3(a.dcos(), a.dsin(), 0.0);
-        (g.lever(d), d)
-    }).min_by(|a, b| a.0.total_cmp(&b.0)).expect("a direction");
+    let (lever, d) = g.easiest();
     let tip = lever.max(0.0).datan2(h);
     let mut detail = format!(
         "{} on a {} deg slope: tips past {} deg ({}), slides past {} deg (friction {})",
