@@ -134,7 +134,9 @@ pub struct ThermalSetup {
     pub contact: f64,
     /// Pairs of parts (by index) with something else between them.
     pub joints: Vec<(usize, usize, Joint)>,
-    /// Film coefficient from walls to the air sealed inside an enclosure, W/(m²·K).
+    /// Film coefficient from walls to the air sealed inside an enclosure, W/(m²·K). Where the room's air is
+    /// [`still`](Self::still), what is in there goes by how each surface lies in it as well, and this is only
+    /// where that starts from.
     pub h_inside: f64,
     /// Air exchange of each enclosed pocket with the room, W/K (= mass flow × cp; from
     /// `airflow` for a vented box). 0 for a sealed box.
@@ -844,7 +846,7 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
         Film(f64, f64),
         /// In still air of this temperature.
         Still(f64, crate::still::Spot, f64),
-        Cavity(u32),
+        Cavity(u32, crate::still::Spot),
     }
     let whose = |c: usize| (owner[c] != EMPTY).then_some(owner[c]);
     let air_cells = crate::still::Cells { planes: &grid, cell, whose: &whose };
@@ -881,7 +883,7 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
                     let eps = setup.parts[owner[c] as usize].emissivity;
                     let r_half = half(u, dir);
                     if air[d] != Regions::ROOM {
-                        faces.push(Face { u: u as u32, at: (d, dir), r_half, kind: FaceKind::Cavity(air[d]), eps, area, skin });
+                        faces.push(Face { u: u as u32, at: (d, dir), r_half, kind: FaceKind::Cavity(air[d], air_cells.look_within(d, dir)), eps, area, skin });
                         continue;
                     }
                     // Within a cell of it the way it looks, and hardly past its rim.
@@ -983,7 +985,7 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
             }
             i
         }
-        let cavity = |f: &Face| if let FaceKind::Cavity(m) = f.kind { Some((f.u, n_solid as u32 + m)) } else { None };
+        let cavity = |f: &Face| if let FaceKind::Cavity(m, _) = f.kind { Some((f.u, n_solid as u32 + m)) } else { None };
         let cells = beside.iter().enumerate().flat_map(|(u, b)| b.0.iter().map(move |&v| (u as u32, v)).filter(|e| e.1 > e.0));
         for (a, b) in cells.chain(faces.iter().filter_map(cavity)) {
             let (p, q) = (root(&mut up, a), root(&mut up, b));
@@ -992,7 +994,7 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
         let mut sink = vec![false; n_unk];
         for f in &faces {
             match f.kind {
-                FaceKind::Cavity(_) => {}
+                FaceKind::Cavity(..) => {}
                 FaceKind::Room => sink[root(&mut up, f.u) as usize] |= setup.h_outside > 0.0 || f.eps > 0.0,
                 _ => sink[root(&mut up, f.u) as usize] = true,
             }
@@ -1020,12 +1022,16 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
     let passes = if glow.is_some() { 24 } else if any_rad { 4 } else { 1 };
     let mut sinks_out: Vec<(u32, f64, f64, bool)> = Vec::new(); // (unknown, conductance, sink temp, fixed)
     // What passes between two unknowns is the same at every pass; only the ways out change.
-    let inside = |f: &Face| match f.kind {
-        FaceKind::Cavity(m) if setup.h_inside > 0.0 => Some((f.u, m, f.area / (f.r_half + 1.0 / (f.skin * setup.h_inside).max(1e-12)))),
+    // (But for the films in air shut in, which go by how warm it all is: all of it again until they settle.)
+    let within: Vec<std::cell::Cell<f64>> = vec![std::cell::Cell::new(setup.h_inside); faces.len()];
+    let inside = |(f, film): (&Face, &std::cell::Cell<f64>)| match f.kind {
+        FaceKind::Cavity(m, _) if film.get() > 0.0 => Some((f.u, m, f.area / (f.r_half + 1.0 / (f.skin * film.get()).max(1e-12)))),
         _ => None,
     };
-    let mut a = Cells::new(&unknown_coords(&cells_of, nx, ny), cavities.len(), &beside, &faces.iter().filter_map(inside).collect::<Vec<_>>());
-    let between = a.between();
+    let coords = unknown_coords(&cells_of, nx, ny);
+    let tied = || Cells::new(&coords, cavities.len(), &beside, &faces.iter().zip(&within).filter_map(inside).collect::<Vec<_>>());
+    let mut a = tied();
+    let mut between = a.between();
     let pockets = cavities.len();
     let mut skin: Vec<f64> = if glow.is_some() { faces.iter().map(|f| if let FaceKind::Fixed(tf) = f.kind { tf } else { setup.ambient_c }).collect() } else { Vec::new() };
     // The ways out for a surface as warm as `t`: (unknown, conductance, where to, fixed). `off`:
@@ -1053,12 +1059,12 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
                 let room = |share: f64, air: f64| share * f.eps * SIGMA * (ts * ts + (air + 273.15).powi(2)) * (ts + air + 273.15);
                 match f.kind {
                     // (What it gives the air shut in with it is in the equations already.)
-                    FaceKind::Cavity(m) => {
+                    FaceKind::Cavity(m, _) => {
                         let air = t[n_solid + m as usize];
                         if h > 0.0 {
                             sinks_out.push((f.u, f.area / (f.r_half + 1.0 / h), ht / h, false));
                         }
-                        let film = f.skin * setup.h_inside;
+                        let film = f.skin * within[i].get();
                         skin[i] = (t[u] / f.r_half + film * air + ht) / (1.0 / f.r_half + film + h);
                         continue;
                     }
@@ -1105,7 +1111,7 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
                 }
                 FaceKind::Fixed(tf) => sinks_out.push((f.u, f.area / f.r_half, tf, true)),
                 FaceKind::Film(h, ta) => sinks_out.push((f.u, f.area / (f.r_half + 1.0 / (f.skin * h).max(1e-12)), ta, false)),
-                FaceKind::Cavity(_) => {}
+                FaceKind::Cavity(..) => {}
             }
         }
         if setup.vent_w_per_k > 0.0 {
@@ -1118,59 +1124,80 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
     // one step back): what they came to, and how far each went.
     let mut back: Option<(Vec<f64>, Vec<f64>)> = None;
     let mut far = f64::INFINITY;
-    for pass in 0..passes {
-        let mut diag = vec![0.0; n_unk];
-        let mut rhs = q.clone();
-        // (Surfaces settle a little first: how warm they are goes by each other.)
-        for _ in 0..if glow.is_some() { 3 } else { 1 } {
-            ways_out(&t, &mut skin, false, &mut sinks_out);
-        }
-        let was = if glow.is_some() { t.clone() } else { Vec::new() };
-        for &(u, g, ts, _) in &sinks_out {
-            diag[u as usize] += g;
-            rhs[u as usize] += g * ts;
-        }
-        diag.iter_mut().zip(&between).for_each(|(d, b)| *d += b);
-        // An isolated, unheated group (a part touching nothing, h = 0): tie it loosely to
-        // the room so the system stays definite.
-        for u in 0..n_unk {
-            if diag[u] == 0.0 {
-                diag[u] = 1e-12;
-                rhs[u] = 1e-12 * setup.ambient_c;
+    let rounds = if setup.still && !cavities.is_empty() { 12 } else { 1 };
+    for round in 0..rounds {
+        for pass in 0..passes {
+            let mut diag = vec![0.0; n_unk];
+            let mut rhs = q.clone();
+            // (Surfaces settle a little first: how warm they are goes by each other.)
+            for _ in 0..if glow.is_some() { 3 } else { 1 } {
+                ways_out(&t, &mut skin, false, &mut sinks_out);
             }
-        }
-        a.set(&diag);
-        let r = a.solve(&rhs, &mut t, false, if glow.is_some() && far > 1.0 { opts.tol.max(1e-5) } else { opts.tol }, t0 + opts.budget);
-        if r.timed_out {
-            return Err(ThermalError::OutOfTime { budget: opts.budget });
-        }
-        iterations += r.iterations;
-        (residual, converged) = (r.residual, r.converged);
-        if glow.is_some() && converged {
-            let went: Vec<f64> = t.iter().zip(&was).map(|(a, b)| a - b).collect();
-            let loose = far > 1.0;
-            far = went.iter().fold(0.0, |m: f64, d| m.max(d.abs()));
-            if far < 0.03 && !loose {
+            let was = if glow.is_some() { t.clone() } else { Vec::new() };
+            for &(u, g, ts, _) in &sinks_out {
+                diag[u as usize] += g;
+                rhs[u as usize] += g * ts;
+            }
+            diag.iter_mut().zip(&between).for_each(|(d, b)| *d += b);
+            // An isolated, unheated group (a part touching nothing, h = 0): tie it loosely to
+            // the room so the system stays definite.
+            for u in 0..n_unk {
+                if diag[u] == 0.0 {
+                    diag[u] = 1e-12;
+                    rhs[u] = 1e-12 * setup.ambient_c;
+                }
+            }
+            a.set(&diag);
+            let r = a.solve(&rhs, &mut t, false, if glow.is_some() && far > 1.0 { opts.tol.max(1e-5) } else { opts.tol }, t0 + opts.budget);
+            if r.timed_out {
+                return Err(ThermalError::OutOfTime { budget: opts.budget });
+            }
+            iterations += r.iterations;
+            (residual, converged) = (r.residual, r.converged);
+            if glow.is_some() && converged {
+                let went: Vec<f64> = t.iter().zip(&was).map(|(a, b)| a - b).collect();
+                let loose = far > 1.0;
+                far = went.iter().fold(0.0, |m: f64, d| m.max(d.abs()));
+                if far < 0.03 && !loose {
+                    break;
+                }
+                if pass + 1 < passes {
+                    let came = t.clone();
+                    if let Some((came0, went0)) = &back {
+                        let (mut num, mut den) = (0.0, 0.0);
+                        for (f, f0) in went.iter().zip(went0) {
+                            num += f * (f - f0);
+                            den += (f - f0) * (f - f0);
+                        }
+                        let by = if den > 0.0 { (num / den).clamp(-1.0, 0.5) } else { 0.0 };
+                        t.iter_mut().zip(came0).for_each(|(g, g0)| *g -= by * (*g - g0));
+                    }
+                    back = Some((came, went));
+                }
+            }
+            if !converged {
+                notes.push(format!("the solve did not converge on pass {} of {} (residual {residual:.1e} after {} iterations)", pass + 1, passes, r.iterations));
                 break;
             }
-            if pass + 1 < passes {
-                let came = t.clone();
-                if let Some((came0, went0)) = &back {
-                    let (mut num, mut den) = (0.0, 0.0);
-                    for (f, f0) in went.iter().zip(went0) {
-                        num += f * (f - f0);
-                        den += (f - f0) * (f - f0);
-                    }
-                    let by = if den > 0.0 { (num / den).clamp(-1.0, 0.5) } else { 0.0 };
-                    t.iter_mut().zip(came0).for_each(|(g, g0)| *g -= by * (*g - g0));
-                }
-                back = Some((came, went));
-            }
         }
-        if !converged {
-            notes.push(format!("the solve did not converge on pass {} of {} (residual {residual:.1e} after {} iterations)", pass + 1, passes, r.iterations));
+        if round + 1 == rounds || !converged {
             break;
         }
+        let mut most = 0.0f64;
+        for ((i, f), film) in faces.iter().enumerate().zip(&within) {
+            if let FaceKind::Cavity(m, spot) = f.kind {
+                let own = if glow.is_some() { skin[i] } else { t[f.u as usize] };
+                let new = spot.film_within(own - t[n_solid + m as usize]);
+                most = most.max((new / film.get() - 1.0).abs());
+                film.set((new * film.get()).sqrt());
+            }
+        }
+        if most < 0.02 {
+            break;
+        }
+        a = tied();
+        between = a.between();
+        (back, far) = (None, f64::INFINITY);
     }
     let flow = |fixed: bool| -> f64 { sinks_out.iter().filter(|s| s.3 == fixed).map(|&(u, g, ts, _)| g * (t[u as usize] - ts)).sum() };
     // What goes from surface to surface: all of it, and what of it comes from held faces.

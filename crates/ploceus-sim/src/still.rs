@@ -60,9 +60,28 @@ impl Spot {
     }
 }
 
+impl Spot {
+    /// The same in air shut in with it, which may be the warmer of the two: a cold ceiling sheds its air as
+    /// a warm floor by itself does (Incropera, ch. 9), and on a cold floor it lies still, as under a warm
+    /// ceiling.
+    pub fn film_within(&self, over: f64) -> f64 {
+        match *self {
+            Spot::Floor { size, .. } if over < 0.0 => Spot::Ceiling { size }.film(over),
+            Spot::Ceiling { size } if over < 0.0 => {
+                let l = size.max(5.0) * 1e-3;
+                0.54 * (LIFT * (-over).max(0.5) * l.powi(3)).dpowf(0.25) * K / l
+            }
+            _ => self.film(over),
+        }
+    }
+}
+
 /// Walls further apart than this do not feel each other, and what is this far off is not seen as
 /// a wall for radiation, mm.
 pub const FAR: f64 = 50.0;
+
+/// Walls of one part nearer than this are fins, in a box, mm.
+const FINS: f64 = 12.0;
 
 /// A grid of cells, some of them solid, with z up.
 ///
@@ -175,6 +194,30 @@ impl Cells<'_> {
             Spot::Wall { high: long(2, both(2, &behind)) }
         };
         (spot, self.open(c, mine, dir, &sides))
+    }
+
+    /// What is round a face that looks into air shut in: as [`Cells::look`], but that what lies across is as
+    /// a rule not as warm as it, and holds it back only between fins.
+    pub fn look_within(&self, c: usize, dir: usize) -> Spot {
+        let at = self.planes.split(c).map(|k| k as i64);
+        let here = self.planes.size(c);
+        let axis = dir / 2;
+        let along = |a: usize, s: i64| -> At { std::array::from_fn(|k| if k == a { s } else { 0 }) };
+        let out = along(axis, if dir % 2 == 1 { 1 } else { -1 });
+        let behind = |p: At| self.is(plus(p, out.map(|x| -x))) == Some(true);
+        let (across, off, wall) = self.run(at, out, FINS, |_| true);
+        if wall && off + here[axis] < FINS && self.at(plus(at, out.map(|x| x * (across + 1)))) == self.at(plus(at, out.map(|x| -x))) {
+            return self.look(c, dir).0;
+        }
+        let both = |a: usize| [self.run(at, along(a, -1), f64::INFINITY, behind), self.run(at, along(a, 1), f64::INFINITY, behind)];
+        let long = |a: usize, r: &[(i64, f64, bool); 2]| r[0].1 + r[1].1 + here[a];
+        if axis != 2 {
+            return Spot::Wall { high: long(2, &both(2)) };
+        }
+        let (x, y) = (both(0), both(1));
+        let (a, b) = (long(0, &x), long(1, &y));
+        let size = a * b / (2.0 * (a + b));
+        if dir == 5 { Spot::Floor { size, high: self.sides(at, [x, y]) } } else { Spot::Ceiling { size } }
     }
 
     /// How far down what holds up the floor under `at` goes at its edges, where it has one: `runs` are how
