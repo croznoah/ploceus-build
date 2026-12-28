@@ -3495,7 +3495,8 @@ fn iso_pcurve(p: &Piece, s: &Surface, hint: Vec2) -> Option<PCurve> {
         Some(per) => x + ((h - x) / per).round() * per,
         None => x,
     };
-    if uvs.iter().zip(&ts).all(|(uv, &t)| close(uv.x, uvs[0].x) && close(uv.y, t)) {
+    // (On a closed face's seam the projection lands on either side of it, a whole turn apart.)
+    if uvs.iter().zip(&ts).all(|(uv, &t)| close(periodic(uv.x, uvs[0].x, s.u_period()), uvs[0].x) && close(uv.y, t)) {
         let u = periodic(uvs[0].x, hint.x, s.u_period());
         let tm = 0.5 * (p.t0 + p.t1);
         let shift = s.v_period().map_or(0.0, |per| ((hint.y - tm) / per).round() * per);
