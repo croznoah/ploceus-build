@@ -368,3 +368,31 @@ fn a_blend_runs_out_into_a_hole_beside_it() {
     let post = boolean(&b, &disk("h", v3(17.4, 3.0, 5.0), 2.0, 20.0), BoolOp::Union).unwrap();
     assert!(blend(&post, &between(&post, "b.top", "b.side(+x)"), BlendKind::Fillet, 2.5, "round").is_err());
 }
+
+/// A screw hole nearer the rim than two chamfers are wide, on a plate whose slots turn sharp
+/// corners beside round walls: the two bevels meet in a ridge, as when the hole is countersunk
+/// after the plate is chamfered.
+#[test]
+fn bevels_nearer_than_their_width_meet_in_a_ridge() {
+    let plate = block("b", Vec3::ZERO, 40.0, 30.0, 3.0);
+    let ring = boolean(&disk("g", v3(0.0, 0.0, -1.0), 10.0, 5.0), &disk("g", v3(0.0, 0.0, -2.0), 7.0, 7.0), BoolOp::Subtract).unwrap();
+    let slots = boolean(&ring, &block("bar", v3(0.0, 0.0, -2.0), 30.0, 2.4, 7.0), BoolOp::Subtract).unwrap();
+    let plate = boolean(&plate, &slots, BoolOp::Subtract).unwrap();
+    let top = |b: &Body| -> Vec<EdgeId> {
+        (0..b.edges.len()).map(|i| EdgeId(i as u32)).filter(|&e| b.edge_faces(e).iter().any(|f| b.faces[f.ix()].tag.to_string() == "b.top")).collect()
+    };
+    let chamfer = |b: &Body| blend(b, &top(b), BlendKind::Chamfer, 0.8, "soft").unwrap();
+    for gap in [2.0, 1.5, 1.1, 0.5] {
+        let at = v3(16.0, 13.3 - gap, -1.0);
+        let hole = disk("s", at, 1.7, 5.0);
+        let got = chamfer(&boolean(&plate, &hole, BoolOp::Subtract).unwrap());
+        valid(&got);
+        assert!(ploceus_kernel::validate::validate(&got).problems.is_empty());
+        let ps = [(0.0, 2.2), (1.7, 2.2), (2.5, 3.0), (0.0, 3.0)].map(|(x, y)| ploceus_geom::v2(x, y));
+        let segs = (0..4).map(|k| Seg::Line { a: ps[k], b: ps[(k + 1) % 4], role: format!("s{k}") }).collect();
+        let cone = Profile { outer: ProfileLoop { segs }, holes: vec![] };
+        let sink = revolve(&Frame::WORLD.offset(v3(at.x, at.y, 0.0)), &cone, 2.0 * PI, &RevolveNames::new("sink")).unwrap();
+        let after = boolean(&boolean(&chamfer(&plate), &hole, BoolOp::Subtract).unwrap(), &sink, BoolOp::Subtract).unwrap();
+        assert!((vol(&got) - vol(&after)).abs() < 2e-3, "{gap}: {} for {}", vol(&got), vol(&after));
+    }
+}

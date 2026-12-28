@@ -384,7 +384,53 @@ pub fn bevel(b: &Body, edges: &[EdgeId], size: f64, feature: &str, keep: bool) -
     if !loops.iter().any(|&l| sharp_by_curved(b, f, l)) {
         return None;
     }
-    Some(build(b, f, &loops, size, feature, false, keep))
+    // Outlines nearer each other than twice the size, their bevels meeting in a ridge: one band
+    // round both would run through itself. The band takes those that turn sharp corners, no two
+    // of them that near; the others are bevelled edge by edge on what it leaves.
+    let lines: Vec<Vec<Vec3>> = loops.iter().map(|&l| outline(b, l)).collect();
+    let clear = |i: usize, k: usize| apart(&lines[i], &lines[k]) >= 2.0 * size - 1e-9;
+    if (0..loops.len()).all(|i| (0..i).all(|k| clear(i, k))) {
+        return Some(build(b, f, &loops, size, feature, false, keep));
+    }
+    let mut first: Vec<usize> = Vec::new();
+    for i in (0..loops.len()).filter(|&i| sharp_by_curved(b, f, loops[i])) {
+        if first.iter().all(|&k| clear(i, k)) {
+            first.push(i);
+        }
+    }
+    let (one, rest): (Vec<usize>, Vec<usize>) = (0..loops.len()).partition(|i| first.contains(i));
+    let of = |is: &[usize]| -> Vec<LoopId> { is.iter().map(|&i| loops[i]).collect() };
+    let edges_of = |ls: &[LoopId]| -> Vec<EdgeId> { ls.iter().flat_map(|&l| &b.loops[l.ix()].coedges).map(|&c| b.coedges[c.ix()].edge).collect() };
+    Some(build(b, f, &of(&one), size, feature, false, true).and_then(|mid| {
+        let next = crate::blend::follow(b, &edges_of(&of(&rest)), &mid, feature);
+        bevel(&mid, &next, size, feature, true).unwrap_or_else(|| crate::blend::blend_edges(&mid, &next, crate::BlendKind::Chamfer, size, feature))
+    }))
+}
+
+/// The points of a loop, close together, back to the first.
+fn outline(b: &Body, l: LoopId) -> Vec<Vec3> {
+    let mut out: Vec<Vec3> = b.loops[l.ix()].coedges.iter().flat_map(|&c| {
+        let ce = &b.coedges[c.ix()];
+        let e = &b.edges[ce.edge.ix()];
+        let n = if matches!(e.curve, ploceus_geom::Curve::Line { .. }) { 1 } else { 24 };
+        (0..n).map(move |k| {
+            let s = k as f64 / n as f64;
+            e.curve.eval(e.t0 + (e.t1 - e.t0) * if ce.forward { s } else { 1.0 - s })
+        })
+    }).collect();
+    out.extend(out.first().copied());
+    out
+}
+
+/// The least distance between two outlines of one flat face.
+fn apart(a: &[Vec3], b: &[Vec3]) -> f64 {
+    let one = |p: &[Vec3], q: &[Vec3]| {
+        p.iter().flat_map(|&x| q.windows(2).map(move |w| {
+            let d = w[1] - w[0];
+            x.distance(w[0] + d * ((x - w[0]).dot(d) / d.dot(d).max(1e-300)).clamp(0.0, 1.0))
+        })).fold(f64::INFINITY, f64::min)
+    };
+    one(a, b).min(one(b, a))
 }
 
 /// The fillet of radius `r` round every loop that `edges` take whole of flat faces whose walls
