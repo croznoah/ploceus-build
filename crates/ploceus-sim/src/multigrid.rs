@@ -1034,6 +1034,12 @@ fn largest<const N: usize>(team: &Team, a: &Bsr<N, N>, inv: &[[f64; N]]) -> f64 
 
 /// The last level has at most this many blocks (a dense solve).
 const LAST: usize = 48;
+/// From where two groups of a coarse level are strongly joined: the first of these by which it gets smaller.
+/// (Vanek, Mandel and Brezina 1996 ask for half as much from level to level.)
+const STRONG: [f64; 4] = [0.04, 0.02, 0.01, 0.0];
+/// How much of a coarse level the next one is at the most, if any of those does it. (On that tube 0.7 took 37 s
+/// to set up, 0.35 took 9 to 34 and a fifth 6 to 10.)
+const ENOUGH: f64 = 0.2;
 
 impl Below {
     /// `a` is between the corners in another order: corner `place[i]` in its row `i`.
@@ -1052,10 +1058,20 @@ impl Below {
         let mut levels = Vec::new();
         let mut sizes = vec![6 * m.rows()];
         while m.rows() > LAST && levels.len() < 8 {
-            let (p, next, r) = coarsen(team, &m, &rigid, 0.04);
-            if next.rows() as f64 > 0.7 * m.rows() as f64 {
-                break; // not getting smaller
+            // (Where too little is that strongly joined to get smaller by, what is joined less will do. A level
+            // that hardly shrinks fills up, and what is left at the end goes into one dense solve: a tube of
+            // thin wall came to one of 6,804 that took minutes.)
+            let mut least: Option<(Bsr<6, 6>, Bsr<6, 6>, Vec<[[f64; 6]; 6]>)> = None;
+            for theta in STRONG {
+                let c = coarsen(team, &m, &rigid, theta);
+                if least.as_ref().is_none_or(|l| c.1.rows() < l.1.rows()) {
+                    least = Some(c);
+                }
+                if least.as_ref().is_some_and(|l| l.1.rows() as f64 <= ENOUGH * m.rows() as f64) {
+                    break;
+                }
             }
+            let Some((p, next, r)) = least.filter(|l| l.1.rows() as f64 <= 0.7 * m.rows() as f64) else { break };
             levels.push((Small::new(team, &std::mem::replace(&mut m, next)), Rows::of(&p, |_, _| true), Rows::of(&p.turned(), |_, _| true)));
             rigid = r;
             sizes.push(6 * m.rows());
@@ -2454,4 +2470,32 @@ fn dot(a: &[f64], b: &[f64]) -> f64 {
         }
     }
     (s[0] + s[2]) + (s[1] + s[3]) + rest
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Each of 100 nodes on a ring is joined to all the others alike: to none of them strongly. A thin tube's
+    /// levels came near that, and what was left went into one dense solve of 6,804.
+    #[test]
+    fn levels_get_smaller_where_nothing_is_strongly_joined() {
+        let n = 100usize;
+        let at = |i: usize| {
+            let (s, c) = ploceus_geom::math::Math::dsin_cos(i as f64 * std::f64::consts::TAU / n as f64);
+            [40.0 * c, 40.0 * s, (i % 7) as f64]
+        };
+        let rigid: Vec<[[f64; 6]; 3]> = (0..n).map(at).map(|[x, y, z]| [[1.0, 0.0, 0.0, 0.0, z, -y], [0.0, 1.0, 0.0, -z, 0.0, x], [0.0, 0.0, 1.0, y, -x, 0.0]]).collect();
+        let place: Vec<u32> = (0..n as u32).collect();
+        Team::with(2, |team| {
+            let a = Bsr::<3, 3>::build(team, n, n, |i, put| {
+                for j in (0..n).filter(|&j| j != i) {
+                    (0..3).for_each(|r| put.at(j)[r][r] = -1.0);
+                }
+                (0..3).for_each(|r| put.at(i)[r][r] = n as f64);
+            });
+            let below = Below::new(team, &a, &rigid, &place);
+            assert!(below.last <= 6 * LAST, "levels {:?}", below.sizes);
+        });
+    }
 }
