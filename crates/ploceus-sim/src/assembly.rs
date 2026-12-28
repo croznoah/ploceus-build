@@ -647,6 +647,24 @@ fn true_gaps(points: &mut [Point], a: &FeaProblem, b: &FeaProblem) {
     }
 }
 
+/// What a thread `d` wide and `long` deep takes `t` down it, of what it takes at its top, in what is as stiff
+/// as `stiff` when held from the side. The first turns take the most, the more so the stiffer that is: it
+/// falls off as the screw and the part beside it stretch alike. (Worked out with the thread's teeth as rings,
+/// M4 to M8 in steel to plastic, 1 to 3 times as deep as wide: each turn within 5% of the whole. The first is
+/// as the second, its outer tooth having nothing behind it. At the screw's tip it runs out: ending sharply it
+/// has a stress there that never settles.)
+fn turn(t: f64, d: f64, long: f64, stiff: f64) -> f64 {
+    if !(0.0..long).contains(&t) {
+        return 0.0;
+    }
+    let lag = 2.2 * (stiff / 270_000.0).max(1e-3).dpowf(0.26) / d;
+    let end = (d / 3.0).min(long);
+    let down = t.max(end);
+    // (cosh of how far it is from the tip, of what that is at the top.)
+    let falls = ((-lag * down).dexp() + (-lag * (2.0 * long - down)).dexp()) / (1.0 + (-2.0 * lag * long).dexp());
+    falls * ((long - t) / end).min(1.0)
+}
+
 /// The nodes round a screw's head or thread, each with its share. `within`: where a hole that is not
 /// modelled has the screw all the same: all the material there takes its share, however many nodes
 /// that is (a pull on the few nearest ones is a point's, whose stress grows with the mesh).
@@ -1241,9 +1259,7 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Assembly
                 let t = dot(r, b.way);
                 (t, norm(std::array::from_fn(|k| r[k] - t * b.way[k])))
             };
-            // (The first turns of a thread take the most and the last hardly any. All alike, it would end at
-            // the screw's tip as sharply as a joint does, with a stress there that never settles.)
-            let turns = |p: P3| { let t = (off(p).0 - b.free) / b.thread.max(1e-9); if (0.0..1.0).contains(&t) { 1.0 - t } else { 0.0 } };
+            let turns = |p: P3| turn(off(p).0 - b.free, b.d, b.thread, stiff[j]);
             let head = round(models[i], |c, n| { let (t, r) = off(c); t.abs() < 0.3 * b.d && r < 1.1 * b.d && dot(n, b.way) < -0.7 }, |c| { let (t, r) = off(c); (0.0..0.5 * b.d).contains(&t) && r < 0.9 * b.d }, Some(&|p: P3| if off(p).1 < 0.5 * b.seats[0] { 1.0 } else { 0.0 }), b.head);
             let hold: P3 = std::array::from_fn(|k| b.head[k] + b.way[k] * (b.free + 0.5 * b.thread));
             let thread = if b.nut { round(models[j], |c, n| { let (t, r) = off(c); (t - b.free).abs() < 0.3 * b.d && r < 1.1 * b.d && dot(n, b.way) > 0.7 }, |c| { let (t, r) = off(c); (b.free - 0.5 * b.d..b.free).contains(&t) && r < 0.9 * b.d }, Some(&|p: P3| if off(p).1 < 0.5 * b.seats[1] { 1.0 } else { 0.0 }), hold) } else { round(models[j], |c, n| { let (t, r) = off(c); t > b.free - b.thread && t < b.free + 2.0 * b.thread && r < (0.8 * b.d).max(0.5 * b.bore + 0.3) && dot(n, b.way).abs() < 0.5 }, |c| { let (t, r) = off(c); (b.free..b.free + b.thread).contains(&t) && r < 0.7 * b.d }, Some(&turns), hold) };
@@ -1875,6 +1891,23 @@ mod tests {
     fn faces(vertices: Vec<P3>, triangles: Vec<[u32; 3]>) -> FeaProblem {
         let options = fea::FeaOptions { surface: Some(fea::SurfaceRef(std::sync::Arc::new(Seat))), ..Default::default() };
         FeaProblem { vertices, triangles, material: fea::Elastic::isotropic(70_000.0, 0.3, 2700.0), supports: vec![], loads: vec![], options }
+    }
+
+    /// Each turn of an M6 takes what a slice with the thread's teeth has it take, in steel and in plastic. (All
+    /// but evenly less towards the tip, steel's first two took 31% for 45%, and beside a tapped hole it read
+    /// 28 MPa for 39.)
+    #[test]
+    fn the_first_turns_of_a_thread_take_the_most() {
+        let steel = [20.1, 25.0, 16.3, 10.9, 7.5, 5.3, 3.8, 2.9, 2.4, 2.1, 2.0, 1.8];
+        let plastic = [11.5, 15.4, 10.9, 8.6, 7.3, 6.5, 6.0, 5.7, 5.7, 5.9, 6.6, 9.8];
+        for (stiff, of) in [(283_000.0, steel), (4_300.0, plastic)] {
+            let each: Vec<f64> = (0..12).map(|k| (0..50).map(|i| turn(k as f64 + (i as f64 + 0.5) / 50.0, 6.0, 12.0, stiff)).sum()).collect();
+            let all: f64 = each.iter().sum();
+            let got: Vec<f64> = each.iter().map(|x| 100.0 * x / all).collect();
+            // (All but the last: it runs out there, where the slice's still takes a tenth in plastic.)
+            assert!(got.iter().zip(of).take(11).all(|(g, o)| (g - o).abs() < 5.0), "{got:.1?}");
+            assert!((got[0] + got[1] - of[0] - of[1]).abs() < 4.0, "{got:.1?}");
+        }
     }
 
     /// Beside a chamfer the chamfer's facet may be nearer than the coarse one of the face that is pressed.
