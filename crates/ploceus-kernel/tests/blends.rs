@@ -278,3 +278,32 @@ fn rounds_of_a_handle_end_at_the_mug() {
     let ((lo, hi), (lo0, hi0)) = (r.bounds().unwrap(), whole.bounds().unwrap());
     assert!(lo.distance(lo0) < 1e-6 && hi.distance(hi0) < 1e-6, "{lo:?} {hi:?}");
 }
+
+/// A flat top whose outline turns sharp corners beside a round wall (a disc with ears) and that
+/// has a countersunk hole: the outline is bevelled as one, though the hole's wall leans, and the
+/// hole's rim by itself, or not at all if it was not picked.
+#[test]
+fn an_outline_is_bevelled_round_a_countersunk_hole() {
+    let cap = boolean(&disk("disc", Vec3::ZERO, 26.0, 8.0), &block("ears", Vec3::ZERO, 63.0, 20.0, 8.0), BoolOp::Union).unwrap();
+    let holed = boolean(&cap, &disk("hole", v3(10.0, 0.0, -1.0), 1.7, 10.0), BoolOp::Subtract).unwrap();
+    let on_top = |b: &Body| -> Vec<EdgeId> {
+        (0..b.edges.len() as u32).map(EdgeId).filter(|e| [b.edges[e.ix()].start, b.edges[e.ix()].end].iter().all(|v| (b.vertices[v.ix()].point.z - 8.0).abs() < 1e-9)).collect()
+    };
+    let rim = |b: &Body| -> Vec<EdgeId> { on_top(b).into_iter().filter(|e| b.edges[e.ix()].start == b.edges[e.ix()].end).collect() };
+    let sunk = blend(&holed, &rim(&holed), BlendKind::Chamfer, 1.45, "sink").unwrap();
+    let (all, hole) = (on_top(&sunk), rim(&sunk));
+    assert_eq!((all.len(), hole.len()), (9, 1));
+    let outline: Vec<EdgeId> = all.iter().copied().filter(|e| !hole.contains(e)).collect();
+    let cut = |b: &Body, es: &[EdgeId]| {
+        let r = blend(b, es, BlendKind::Chamfer, 0.8, "soft").unwrap_or_else(|e| panic!("{e}"));
+        valid(&r);
+        (vol(b) - vol(&r), r.faces.len() - b.faces.len())
+    };
+    let (plain, plain_faces) = cut(&cap, &on_top(&cap));
+    let (alone, _) = cut(&sunk, &hole);
+    let (round_it, faces) = cut(&sunk, &outline);
+    let (both, _) = cut(&sunk, &all);
+    assert!((round_it - plain).abs() < 1e-6 && (both - plain - alone).abs() < 1e-6, "{plain} {alone} {round_it} {both}");
+    // The hole's own walls stay whole.
+    assert_eq!(faces, plain_faces);
+}

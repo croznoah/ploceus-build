@@ -588,7 +588,7 @@ fn blend_kept(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: 
     // (a setback narrower than the size, as between a knurl's grooves), the edge-by-edge blend
     // below may still build it, as it did before the loft existed.
     if kind == BlendKind::Chamfer {
-        match crate::outline_bevel::bevel(b, edges, size, feature) {
+        match crate::outline_bevel::bevel(b, edges, size, feature, false) {
             Some(Ok(r)) => return Ok(r),
             Some(Err(e)) if std::env::var_os("PLOCEUS_DEBUG_ROUND").is_some() => eprintln!("  outline bevel: {}", e.message),
             _ => {}
@@ -614,6 +614,11 @@ fn blend_kept(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: 
             Some(Err(r)) if r.is(crate::FaultKind::OutlineTooSmall) && !e.is(crate::FaultKind::ZeroThickness) => Err(r),
             _ => Err(e),
         },
+        // The outline by itself, the holes in the face left as they are or done after.
+        BlendKind::Chamfer if !crate::budget::over("bevelling an outline") => match crate::outline_bevel::bevel(b, edges, size, feature, true) {
+            Some(Ok(r)) if crate::check::check(&r).is_valid() => Ok(r),
+            _ => Err(e),
+        },
         _ => Err(e),
     })
 }
@@ -631,7 +636,7 @@ fn outline_round(b: &Body, edges: &[EdgeId], size: f64, feature: &str, any: bool
 }
 
 /// `blend_kept` edge by edge (a chamfer's outline bevel aside).
-fn blend_edges(b: &Body, edges: &[EdgeId], kind: BlendKind, size: f64, feature: &str) -> Result<Body, KernelError> {
+pub(crate) fn blend_edges(b: &Body, edges: &[EdgeId], kind: BlendKind, size: f64, feature: &str) -> Result<Body, KernelError> {
     // An edge that runs into the sharp crease where two earlier blends meet (the mitre of a
     // rounded outline): its round runs on through them (below), unless the edge is curved,
     // when the crease would stand proud at its end.
