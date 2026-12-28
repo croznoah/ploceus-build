@@ -281,8 +281,11 @@ const WANDERS: usize = 8;
 /// touches in one step is held by friction from the next. (How far each spot came before it touched is no
 /// sliding, and cannot be told from where it ends up: the least way that closes the gaps, and how the one
 /// sinks on into the other, were each off by more than the hundred-thousandth of a millimetre friction lets
-/// go at. On one mesh of a pinned fork two steps read 9% more at its most stressed spot than eight, four 1.2%.)
-const STEPS: usize = 5;
+/// go at. On one mesh of a pinned fork two steps read 9% more at its most stressed spot than eight, four 1.2%.
+/// But with elements small beside the strip a loose pin lies on, all that the second of five steps rubbed lay
+/// on what the first had pressed, a ridge a fifth of a millimetre wide on a pin of 12: its skin read 123 MPa
+/// as it lay and 138 turned a quarter in five steps, 122 and 131 in nine, 125 and 127 in seventeen.)
+const STEPS: usize = 17;
 
 /// How much of the loads is on at the end of a step. (The first only closes the play: how far a pin goes to
 /// reach its hole is no rubbing, and next to no load.)
@@ -791,7 +794,7 @@ pub fn solve(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Ass
         let enough = opts.enough.filter(|_| known.is_none());
         let mut one = || once(bodies, joints, bolts, opts, &judges, sizes.take(), before.as_ref().map(|b| &b.0).filter(|b| b.loose.is_empty()), enough, start);
         let done = if made > fea::ALONE_TETS / 2 { crate::pool::alone(one) } else { one() };
-        let (mut now, reads, used) = match done {
+        let (mut now, mut reads, used) = match done {
             Ok(r) => r,
             // (Past what there is room for: the mesh before answers, and says how far it still moved.)
             // (But first finer only where each part is judged.)
@@ -834,6 +837,7 @@ pub fn solve(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Ass
             before = Some((now, reads));
             continue;
         }
+        let under = pressed(bodies, &judges, &now, &mut reads);
         let mut moved: Option<Vec<Vec<f64>>> = None;
         if let Some((b, was)) = &before {
             // (A part hardly stressed beside the others says nothing by its own few percent.)
@@ -846,7 +850,9 @@ pub fn solve(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Ass
             now.moved = m.iter().map(|m| m.iter().copied().fold(pulls, f64::max)).collect();
             let asked = |i: &usize| !opts.aside.contains(i);
             now.change = Some((0..bodies.len()).filter(asked).map(|i| now.moved[i]).fold(pulls, f64::max));
-            now.sure = (0..bodies.len()).map(|i| now.moved[i] <= SETTLED && !fea::coarse(&judges[i], &curved[i], &used[i], &reads[i])).collect();
+            // (Nor is a part sure while one that presses on it where it is judged is too coarse there.)
+            let coarse: Vec<bool> = (0..bodies.len()).map(|i| fea::coarse(&judges[i], &curved[i], &used[i], &reads[i])).collect();
+            now.sure = (0..bodies.len()).map(|i| now.moved[i] <= SETTLED && !coarse[i] && !under[i].iter().any(|&o| coarse[o])).collect();
             now.settled = now.change.is_some_and(|c| c <= SETTLED) && (0..bodies.len()).filter(asked).all(|i| now.sure[i]);
             moved = Some(m);
         }
@@ -957,6 +963,76 @@ impl<'a> Nearest<'a> {
         }
         best.map(|b| &self.spots[b.1 as usize])
     }
+}
+
+/// How many elements the half of what presses is wide, at the least, where a part is judged by its skin
+/// there. (What rubbing makes of that skin falls off within an eighth of that half to either side of where
+/// a pin lies, and to half of it a twelfth of that half under the skin. With eight, a pin of 12 that is
+/// pressed on 1.5 each way read 125 MPa as it lay and 127 turned a quarter; with two or three, 103.)
+const ACROSS: f64 = 8.0;
+
+/// Where a part is judged at a face that another came to press on as the loads went on: those places, for
+/// the [`Read`]s of both, each with how small the elements there have to be; and for each part, the parts
+/// that press on it so. (A pin with play lies in its hole along a strip a few elements wide and is rubbed
+/// there as the strip widens, the one way on one side of where it lies and the other way on the other. That
+/// makes the stress of its skin, and it is read right only when the elements of both are small beside the
+/// strip: with the pin's alone ever finer round its peak, the same pin came to 143 MPa as it lay and to 103
+/// turned a quarter, both called settled. Not where the faces lay on each other from the start: a block
+/// under a screwed plate read 17.4 MPa with 19 thousand elements and with 204 thousand.)
+fn pressed(bodies: &[FeaProblem], judges: &[Judge], now: &AssemblyResult, reads: &mut [Read]) -> Vec<Vec<usize>> {
+    let mut under = vec![Vec::new(); bodies.len()];
+    let hot: Vec<Vec<P3>> = (0..bodies.len()).map(|i| reads[i].nearly(&judges[i], &bodies[i], &now.bodies[i].mesh, &now.bodies[i].stress)).collect();
+    for joint in now.joints.iter().filter(|j| !j.glued && !(hot[j.parts.0].is_empty() && hot[j.parts.1].is_empty())) {
+        // (Most of what presses in the end did not yet at the end of the first step, which only closes the play.)
+        let on = |late: bool| joint.spots.iter().filter(|s| s.press > 0.0 && (!late || s.steps > 1 && s.steps & 1 == 0)).map(|s| s.area).sum::<f64>();
+        if on(true) <= 0.5 * on(false) {
+            continue;
+        }
+        // The spots by cells a few of them wide, and how much of each presses. (One by one they say nothing:
+        // where two meshes lie on each other there are slivers that do not press in the middle of what does.)
+        let cell = (2.0 * (joint.spots.iter().map(|s| s.area).sum::<f64>() / joint.spots.len().max(1) as f64).sqrt()).max(1e-6);
+        let cell_of = |p: P3| p.map(|x| (x / cell).floor() as i64);
+        let mut cells: std::collections::BTreeMap<[i64; 3], (f64, f64, P3)> = Default::default();
+        for s in &joint.spots {
+            let c = cells.entry(cell_of(s.at)).or_insert((0.0, 0.0, [0.0; 3]));
+            c.0 += if s.press > 0.0 { s.area } else { 0.0 };
+            c.1 += s.area;
+            (0..3).for_each(|k| c.2[k] += s.area * s.at[k]);
+        }
+        let full = cells.values().filter(|c| c.1 >= 0.25 * cell * cell);
+        let (on, free): (Vec<_>, Vec<_>) = full.map(|c| (c.0 > 0.5 * c.1, c.2.map(|x| x / c.1))).partition(|c| c.0);
+        // (Where all of it presses, nothing is narrow.)
+        if on.is_empty() || free.is_empty() {
+            continue;
+        }
+        // How far round each cell all of it presses.
+        let round: Vec<f64> = crate::pool::runs(on.len(), 16, |k| free.iter().map(|f| norm(sub(f.1, on[k].1))).fold(f64::INFINITY, f64::min));
+        for (i, o) in [joint.parts, (joint.parts.1, joint.parts.0)] {
+            let places: Vec<(P3, f64)> = hot[i]
+                .iter()
+                .filter(|&&p| {
+                    // (On the face itself, not under it.)
+                    let c = cell_of(p);
+                    let by = (0..27).filter_map(|d| cells.get(&[c[0] + d % 3 - 1, c[1] + d / 3 % 3 - 1, c[2] + d / 9 - 1])).fold((0.0, 0.0), |t, c| (t.0 + c.0, t.1 + c.1));
+                    by.0 > 0.5 * by.1
+                })
+                // (Half of how wide it presses at a place: the largest such round that the place lies in.)
+                .map(|&p| (p, (0..on.len()).filter(|&c| norm(sub(on[c].1, p)) <= round[c]).map(|c| round[c]).fold(0.0, f64::max) / ACROSS))
+                .filter(|p| p.1 > 0.0)
+                .collect();
+            if places.is_empty() {
+                continue;
+            }
+            if std::env::var_os("PLOCEUS_SIM_DEBUG").is_some() {
+                let wide = places.iter().map(|p| p.1 * ACROSS);
+                eprintln!("    part {i} is judged where part {o} presses on it: {} places, pressed {:.3} to {:.3} each way", places.len(), wide.clone().fold(f64::INFINITY, f64::min), wide.fold(0.0, f64::max));
+            }
+            reads[i].presses(&bodies[i], &places);
+            reads[o].presses(&bodies[o], &places);
+            under[i].push(o);
+        }
+    }
+    under
 }
 
 /// What still changes sides of a joint that is all but left by what it joins, over all that pushes: as good

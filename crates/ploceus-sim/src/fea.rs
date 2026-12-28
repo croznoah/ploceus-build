@@ -2846,8 +2846,36 @@ pub(crate) struct Read {
     pub figures: Figures,
     /// For each of those judged, the places by a sharp edge or a rim stressed nearly as much.
     hot: Vec<Vec<P3>>,
+    /// Where another part only presses on this one, or this one on a part judged there: the places stressed
+    /// nearly as much as that part is judged by, each with how small the elements of both have to be.
+    pressed: Vec<(P3, f64)>,
     errs: Vec<f64>,
     total: f64,
+}
+
+impl Read {
+    /// The places that count on their own and are stressed nearly as much as the part is judged by.
+    pub(crate) fn nearly(&self, judge: &Judge, problem: &FeaProblem, mesh: &QuadMesh, stress: &[[f64; 6]]) -> Vec<P3> {
+        // (Sheet one element through is read right through it.)
+        if problem.options.layer.is_some() {
+            return Vec::new();
+        }
+        let least = HOT * self.figures.vm.peak.value;
+        (0..stress.len()).filter(|&i| von_mises(&stress[i]) >= least).map(|i| mesh.nodes[i]).filter(|&p| judge.spike(p).is_none()).collect()
+    }
+
+    /// `places` where parts press on each other and one is judged, with how small the elements there have to
+    /// be. They go to both parts: what is read at such a face hangs on the elements of the other as much as
+    /// on its own.
+    pub(crate) fn presses(&mut self, problem: &FeaProblem, places: &[(P3, f64)]) {
+        let o = &problem.options;
+        if o.layer.is_some() {
+            return;
+        }
+        // (A mean over a depth does not hang on less than a sixth of it, here as beside a spike.)
+        let depth = o.carries.map_or(0.0, |d| o.carries_across.into_iter().chain(o.lasts).fold(d, f64::min));
+        self.pressed.extend(places.iter().map(|&(p, fine)| (p, fine.max(depth / 6.0))));
+    }
 }
 
 /// The sizes for a finer mesh: the elements that carry half of the estimated error (Doerfler) about
@@ -2917,6 +2945,16 @@ pub(crate) fn finer_by(problem: &FeaProblem, judge: &Judge, curved: &CurvedFacet
                 refined += 1;
             }
         }
+        // (Where parts press on each other, all of it at once too: the peak hops along such a strip as it does
+        // along an edge. To a quarter at a time at the most: how wide they press is itself read off this mesh.)
+        for &(p, fine) in &read.pressed {
+            let h = size.at(p);
+            let least = (*floor * fine).max(curved.facet_size_near(p, 0.5 * h).unwrap_or(0.0));
+            if h > 1.1 * least {
+                new.refine_ball(p, 0.5 * h, (step.max(0.25) * h).max(least));
+                refined += 1;
+            }
+        }
         for (i, f) in read.figures.judged().iter().enumerate() {
             // (At once about as fine as what counts there needs: a few elements, and halved from mesh to mesh
             // it would take five of them to get there.)
@@ -2935,7 +2973,10 @@ pub(crate) fn finer_by(problem: &FeaProblem, judge: &Judge, curved: &CurvedFacet
             let h = size.at(at);
             // (What a wall carries is read right through it.)
             let round = f.wall.map_or(1.5 * h, |w| w.max(1.5 * h));
-            let least = least(at, 1.5 * h, *floor).max(f.wall.map_or(0.0, |w| *floor * w / 12.0));
+            // (Nor smaller than the other part's across from it, where that presses on it: the skin of a pin read
+            // 143 MPa with its own elements a fifth as large as the link's there, and 123 with both alike.)
+            let pressed = read.pressed.iter().filter(|q| dist(q.0, at) < 1.5 * h).map(|q| *floor * q.1).fold(0.0, f64::max);
+            let least = least(at, 1.5 * h, *floor).max(f.wall.map_or(0.0, |w| *floor * w / 12.0)).max(pressed);
             if h > 1.1 * least {
                 new.refine_ball(at, round, (0.55 * h).max(least));
                 refined += 1;
@@ -2957,9 +2998,13 @@ pub(crate) fn finer_by(problem: &FeaProblem, judge: &Judge, curved: &CurvedFacet
 /// Whether the mesh is still coarser than what counts beside a spike needs, at a place the part is
 /// judged by: two such meshes may agree and both be wrong.
 pub(crate) fn coarse(judge: &Judge, curved: &CurvedFacets, size: &SizeGrid, read: &Read) -> bool {
+    let facets = |p: P3, h: f64| curved.facet_size_near(p, 1.5 * h).unwrap_or(0.0);
     read.hot.iter().flatten().any(|&p| {
         let h = size.at(p);
-        h > 1.6 * judge.fine_enough(p).unwrap_or(0.0).max(curved.facet_size_near(p, 1.5 * h).unwrap_or(0.0))
+        h > 1.6 * judge.fine_enough(p).unwrap_or(0.0).max(facets(p, h))
+    }) || read.pressed.iter().any(|&(p, fine)| {
+        let h = size.at(p);
+        h > 1.6 * fine.max(facets(p, h))
     })
 }
 
@@ -4060,7 +4105,7 @@ pub(crate) fn result_of(model: &Model, problem: &FeaProblem, judge: &Judge, size
         calm(problem, size, mesh, &es, &mut rec.stress);
     }
     let figures = Figures::read(judge, problem, mesh, &rec.stress, &es);
-    let read = Read { hot: figures.hot(judge, problem, mesh, &rec.stress), figures, errs: rec.elem_err.clone(), total: rec.total_err };
+    let read = Read { hot: figures.hot(judge, problem, mesh, &rec.stress), pressed: Vec::new(), figures, errs: rec.elem_err.clone(), total: rec.total_err };
     (result(model, problem, judge, &read.figures, displacement, es, rec, cg, u), read)
 }
 
@@ -4190,7 +4235,7 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
             break;
         }
         let figures = Figures::read(&judge, problem, mesh, &rec.stress, &es);
-        let read = Read { hot: figures.hot(&judge, problem, mesh, &rec.stress), figures, errs: rec.elem_err.clone(), total: rec.total_err };
+        let read = Read { hot: figures.hot(&judge, problem, mesh, &rec.stress), pressed: Vec::new(), figures, errs: rec.elem_err.clone(), total: rec.total_err };
         let mut now = result(&s.model, problem, &judge, &read.figures, up, es, rec, &s.cg, &s.u);
         let stats = &mut now.stats;
         stats.min_dihedral_deg = s.mesh_stats.min_dihedral_deg;
