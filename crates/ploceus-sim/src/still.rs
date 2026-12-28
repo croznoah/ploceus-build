@@ -138,11 +138,12 @@ impl Cells<'_> {
                 Spot::Gap { wide, path: if path.is_finite() { 2.0 * path + here[0].max(here[1]) } else { 20.0 * FAR }, rises: 0.1 }
             } else {
                 let (a, b) = (long(0, x), long(1, y));
-                // (The floor between two walls has the air that these have.)
                 let shut = [x, y].iter().zip([a, b]).filter(|(r, l)| r[0].2 && r[1].2 && *l < FAR).map(|r| r.1).fold(f64::INFINITY, f64::min);
                 let size = a * b / (2.0 * (a + b));
                 match (shut.is_finite(), dir == 5) {
-                    (true, up) => Spot::Gap { wide: shut, path: a.max(b).max(FAR), rises: if up { 1.0 } else { 0.1 } },
+                    // (What comes down to it has passed the walls: as a top on sides without end.)
+                    (true, true) => Spot::Floor { size, high: f64::INFINITY },
+                    (true, false) => Spot::Gap { wide: shut, path: a.max(b).max(FAR), rises: 0.1 },
                     (_, true) => Spot::Floor { size, high: self.sides(at, [x, y]) },
                     (_, false) => Spot::Ceiling { size },
                 }
@@ -154,9 +155,11 @@ impl Cells<'_> {
             let high = long(2, up);
             let (path, rises) = match (up[0].2, up[1].2) {
                 (false, false) => (high, 1.0),
-                // Shut below or above: the air comes in, or goes, by the sides.
+                // Shut below or above: the air comes in, or goes, by the sides, and is driven only as far
+                // as it rises. (Between fins on a level base its flow worked out in full takes 5.5, 6.4
+                // and 5.1 W/(m² K); so, about 5.4, 6.5 and 4.4.)
                 (true, true) => (high + 2.0 * beside, 0.3),
-                _ => (high + beside, 1.0),
+                _ => (high + beside, if beside.is_finite() { high / (high + beside) } else { 1.0 }),
             };
             // (Shut all round, what goes up in the middle has to come down there too.)
             Spot::Gap { wide, path: if path.is_finite() { path } else { 4.0 * high }, rises }
@@ -274,7 +277,8 @@ mod tests {
         assert!(solid(at(11, 17, 20)) && !solid(at(12, 17, 20)));
         let (spot, open) = g.look(at(12, 17, 20), 1);
         let Spot::Gap { wide, path, rises } = spot else { panic!("{spot:?}") };
-        assert!(wide == 6.0 && rises == 1.0 && (path - 54.0).abs() < 2.0, "{spot:?}");
+        // (Shut below, 40 of its way goes up.)
+        assert!(wide == 6.0 && (rises * path - 40.0).abs() < 1e-9 && (path - 54.0).abs() < 2.0, "{spot:?}");
         // (Worked out in full: 0.09.)
         assert!(open < 0.15, "{open}");
         // The outermost one looks out.
