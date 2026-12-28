@@ -273,7 +273,7 @@ fn a_hot_plate_warms_the_one_across_from_it() {
         solve(&s, &opts(2.0)).unwrap()
     };
     let t4 = |c: f64| (c + 273.15).powi(4);
-    for (gap, factor, by_hand) in [(10.0, 0.827, 135.5), (20.0, 0.690, 121.5), (60.0, 0.354, 83.4), (100.0, 0.200, 61.6)] {
+    for (gap, factor, by_hand) in [(10.0, 0.827, 141.3), (20.0, 0.690, 126.8), (60.0, 0.354, 85.6), (100.0, 0.200, 63.1)] {
         let r = with(0.9, gap);
         let cold = r.parts[1].mean_c;
         // (Its rims, left out by hand, cool it a little more.)

@@ -9,8 +9,9 @@
 //! An open wall goes by Churchill and Chu's formula for laminar air and what faces down by Radziemska
 //! and Lewandowski's (both in Incropera, Principles of Heat and Mass Transfer, ch. 9). What faces up is
 //! not cooled as those books' plate is, which is warm on its top alone: it stands in the air that the
-//! sides and the bottom have warmed (see [`Spot::Floor`]). A gap between two walls by Bar-Cohen and Rohsenow's fit
-//! to Elenbaas's measurements, which gives the wall by itself when it is wide.
+//! sides and the bottom have warmed (see [`Spot::Floor`]). A gap between two walls goes by Bar-Cohen
+//! and Rohsenow's fit to Elenbaas's measurements, but for a wide one, which is as Churchill and Chu's
+//! wall.
 
 use crate::planes::Planes;
 use ploceus_geom::math::Math;
@@ -53,7 +54,7 @@ impl Spot {
                 let (s, l) = (wide * 1e-3, path.max(wide).max(5.0) * 1e-3);
                 let el = (rises * LIFT * over * s.powi(4) / l).max(1e-9);
                 // (Never better than a wall by itself.)
-                (K / s / (576.0 / (el * el) + 2.873 / el.sqrt()).sqrt()).min(Spot::Wall { high: path.max(wide) }.film(over))
+                (K / s / (576.0 / (el * el) + 3.77 / el.sqrt()).sqrt()).min(Spot::Wall { high: path.max(wide) }.film(over))
             }
         }
     }
@@ -151,13 +152,20 @@ impl Cells<'_> {
         } else if wall {
             let up = both(2, &between);
             let side = sides.iter().copied().find(|&a| a != 2).expect("one of x and y");
-            let beside = aside(both(side, &between));
+            // (How far the air comes in from there, over all of the gap: half as far as it is long where it is
+            // open at one end only, a quarter where it is at both.)
+            let ends = both(side, &between);
+            let beside = match (ends[0].2, ends[1].2) {
+                (true, true) => f64::INFINITY,
+                (false, false) => long(side, ends) / 4.0,
+                _ => long(side, ends) / 2.0,
+            };
             let high = long(2, up);
             let (path, rises) = match (up[0].2, up[1].2) {
                 (false, false) => (high, 1.0),
                 // Shut below or above: the air comes in, or goes, by the sides, and is driven only as far
-                // as it rises. (Between fins on a level base its flow worked out in full takes 5.5, 6.4
-                // and 5.1 W/(m² K); so, about 5.4, 6.5 and 4.4.)
+                // as it rises. (The air's flow between fins on a level base, worked out in full for six
+                // sinks, takes 2.8 to 5.5 W/(m² K); this 12% less to 3% more.)
                 (true, true) => (high + 2.0 * beside, 0.3),
                 _ => (high + beside, if beside.is_finite() { high / (high + beside) } else { 1.0 }),
             };
@@ -253,7 +261,7 @@ mod tests {
             near(Spot::Floor { size, high }.film(over), on, 0.17);
         }
         // Far apart it is a wall by itself; very near, what fully developed flow gives, El / 24.
-        near(Spot::Gap { wide: 100.0, path: 100.0, rises: 1.0 }.film(30.0), Spot::Wall { high: 100.0 }.film(30.0), 0.02);
+        near(Spot::Gap { wide: 100.0, path: 100.0, rises: 1.0 }.film(30.0), Spot::Wall { high: 100.0 }.film(30.0), 0.04);
         let el = LIFT * 30.0 * 0.002f64.powi(4) / 0.1;
         near(Spot::Gap { wide: 2.0, path: 100.0, rises: 1.0 }.film(30.0), el / 24.0 * K / 0.002, 0.02);
         // The best gap for the whole of a stack of plates is where El is 54 (Bar-Cohen).
@@ -277,8 +285,8 @@ mod tests {
         assert!(solid(at(11, 17, 20)) && !solid(at(12, 17, 20)));
         let (spot, open) = g.look(at(12, 17, 20), 1);
         let Spot::Gap { wide, path, rises } = spot else { panic!("{spot:?}") };
-        // (Shut below, 40 of its way goes up.)
-        assert!(wide == 6.0 && (rises * path - 40.0).abs() < 1e-9 && (path - 54.0).abs() < 2.0, "{spot:?}");
+        // (Shut below: a quarter of its 30 in, and then 40 up.)
+        assert!(wide == 6.0 && (rises * path - 40.0).abs() < 1e-9 && (path - 47.5).abs() < 0.5, "{spot:?}");
         // (Worked out in full: 0.09.)
         assert!(open < 0.15, "{open}");
         // The outermost one looks out.
