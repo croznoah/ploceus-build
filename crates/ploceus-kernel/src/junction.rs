@@ -19,6 +19,25 @@ use ploceus_geom::Vec3;
 
 pub(crate) fn guarded(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str) -> Result<Body, KernelError> {
     let first = blend_sized_raw(b, edges, kind, size, feature);
+    // A face too narrow somewhere along an edge: where a hole or a cut is in the way the blend
+    // runs out into the open and is right, as if it had been made before the cut; where
+    // something stands there, or nothing would be left of the face, it is not.
+    if first.as_ref().is_err_and(|e| e.is(crate::FaultKind::FaceTooNarrow) || e.is(crate::FaultKind::ReachesPast))
+        && !crate::budget::over("running a blend out over a face's edge")
+    {
+        let once = || blend_sized_raw(b, edges, kind, size, feature);
+        for on_faces in [false, true] {
+            let out = crate::blend::running_out(|| if on_faces { crate::blend_end::with(once) } else { once() });
+            if std::env::var_os("PLOCEUS_DEBUG_ROUND").is_some() {
+                eprintln!("  running out: {}", match &out { Ok(o) => wrong(b, o).map_or_else(|| "no fault seen".into(), |w| w.text), Err(e) => e.message.clone() });
+            }
+            if let Ok(out) = out
+                && runs_out_right(b, edges, kind, size, &out)
+            {
+                return Ok(out);
+            }
+        }
+    }
     let why = match &first {
         Ok(out) => match wrong(b, out) {
             None => return first,
@@ -88,6 +107,25 @@ pub(crate) fn guarded(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, f
             Err(e)
         }
     }
+}
+
+/// Is `out`, blended with the checks of the room beside its edges put off, a right blend of `b`:
+/// a sound solid, nothing of its tools or of the edges left in it, some of every face beside
+/// them, and no more taken off or filled in than such a blend can?
+fn runs_out_right(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, out: &Body) -> bool {
+    if !(0.2..2.0).contains(&crate::blend::change(b, edges, kind, size.start.max(size.end), out)) {
+        return false;
+    }
+    let left = |f: &crate::topo::FaceId| {
+        let tag = &b.faces[f.ix()].tag;
+        out.faces.iter().any(|g| g.tag == *tag || g.merged.contains(tag))
+    };
+    let gone = edges.iter().flat_map(|&e| b.edge_faces(e)).find(|f| !left(f));
+    let problems = if gone.is_none() { crate::validate::validate(out).problems } else { Vec::new() };
+    if std::env::var_os("PLOCEUS_DEBUG_ROUND").is_some() {
+        eprintln!("  run out: face gone {:?}, sound {}, edges left {}, {:?}", gone.map(|f| b.faces[f.ix()].tag.to_string()), check(out).is_valid(), follow(b, edges, out, "").len(), problems.first());
+    }
+    gone.is_none() && follow(b, edges, out, "").is_empty() && wrong(b, out).is_none() && check(out).is_valid() && problems.is_empty()
 }
 
 /// Why a result cannot be a blend of the body it was made from: in words (finishing "the

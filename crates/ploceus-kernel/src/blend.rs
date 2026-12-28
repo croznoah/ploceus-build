@@ -147,7 +147,7 @@ fn kept(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str, 
         for s in &b.shells {
             s.faces.hash(&mut h);
         }
-        (feature, edges, kind == BlendKind::Chamfer, crate::rollball::g2(), crate::blend_end::on()).hash(&mut h);
+        (feature, edges, kind == BlendKind::Chamfer, crate::rollball::g2(), crate::blend_end::on(), runs_out()).hash(&mut h);
         let along = size.along.map(|(d, l, r)| [d.x, d.y, d.z, l, r].map(f64::to_bits));
         (size.start.to_bits(), size.end.to_bits(), along, crate::rollball::fit_tol().to_bits()).hash(&mut h);
         h.finish()
@@ -165,6 +165,27 @@ fn kept(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str, 
         last.push((key, r.clone()));
     }
     r
+}
+
+thread_local! {
+    static RUNNING_OUT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// While `f` runs, a blend may reach past the edge of a face beside it (`junction::guarded`
+/// looks at what comes of it).
+pub(crate) fn running_out<R>(f: impl FnOnce() -> R) -> R {
+    let was = RUNNING_OUT.with(|c| c.replace(true));
+    let r = f();
+    RUNNING_OUT.with(|c| c.set(was));
+    r
+}
+
+pub(crate) fn set_runs_out(on: bool) {
+    RUNNING_OUT.with(|c| c.set(on));
+}
+
+pub(crate) fn runs_out() -> bool {
+    RUNNING_OUT.with(std::cell::Cell::get)
 }
 
 /// `blend_sized` without the result checks. Where the blend with flat caps at its open ends
@@ -609,14 +630,14 @@ fn blend_kept(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: 
     }
     blend_edges(b, edges, kind, size, feature).or_else(|e| match kind {
         BlendKind::Fillet if !crate::rollball::g2() && !crate::budget::over("rounding an outline") => match outline_round(b, edges, size, feature, true) {
-            Some(Ok(r)) if crate::check::check(&r).is_valid() => Ok(r),
+            Some(Ok(r)) if crate::check::check(&r).is_valid() && change(b, edges, kind, size, &r) < 2.0 => Ok(r),
             // (Where the edges one by one left nothing between two rounds, that is the reason.)
             Some(Err(r)) if r.is(crate::FaultKind::OutlineTooSmall) && !e.is(crate::FaultKind::ZeroThickness) => Err(r),
             _ => Err(e),
         },
         // The outline by itself, the holes in the face left as they are or done after.
         BlendKind::Chamfer if !crate::budget::over("bevelling an outline") => match crate::outline_bevel::bevel(b, edges, size, feature, true) {
-            Some(Ok(r)) if crate::check::check(&r).is_valid() => Ok(r),
+            Some(Ok(r)) if crate::check::check(&r).is_valid() && change(b, edges, kind, size, &r) < 2.0 => Ok(r),
             _ => Err(e),
         },
         _ => Err(e),
@@ -1661,7 +1682,9 @@ fn fits(b: &Body, e: EdgeId, kind: BlendKind, size: f64, theta: f64, axis_room: 
             }
         }
     }
-    if let Some((room, f)) = worst {
+    if let Some((room, f)) = worst
+        && (!runs_out() || axis_room.is_some_and(|(af, r)| af == f && (room - r).abs() <= 1e-9 * (1.0 + r)))
+    {
         let [s1, s2] = sides(b, e, (ed.t0 + ed.t1) / 2.0)?;
         let other = if s1.face == f { s2.face } else { s1.face };
         if let Some((af, r)) = axis_room
@@ -1789,6 +1812,32 @@ pub fn edge_is_sharp_outside(b: &Body, e: EdgeId) -> bool {
         Ok([s1, s2]) => s1.normal.dot(s2.normal) < 1.0 - 1e-6 && (s1.inward + s2.inward).dot(s1.normal) < -1e-9,
         Err(_) => false,
     }
+}
+
+/// How much `out` differs from `b`, to what a blend of these edges changes where nothing is in
+/// its way (`section_volume`): over about 2 it is not that blend, near 0 it is hardly one.
+pub(crate) fn change(b: &Body, edges: &[EdgeId], kind: BlendKind, size: f64, out: &Body) -> f64 {
+    let whole: f64 = edges.iter().map(|&e| section_volume(b, e, kind, size)).sum();
+    (crate::mass::mass_props(out).volume - crate::mass::mass_props(b).volume).abs() / whole.max(1e-300)
+}
+
+/// About how much a blend of `size` takes off (or fills in) along the edge: its cross-section
+/// between the faces' tangent planes, times the edge's length.
+pub(crate) fn section_volume(b: &Body, e: EdgeId, kind: BlendKind, size: f64) -> f64 {
+    const N: usize = 16;
+    let ed = &b.edges[e.ix()];
+    let at = |k: f64| ed.t0 + (ed.t1 - ed.t0) * k / N as f64;
+    (0..N)
+        .filter_map(|k| {
+            let [s1, s2] = sides(b, e, at(k as f64 + 0.5)).ok()?;
+            let a = s1.normal.dot(s2.normal).clamp(-1.0, 1.0).dacos();
+            let area = match kind {
+                BlendKind::Fillet => (a / 2.0).dtan() - a / 2.0,
+                BlendKind::Chamfer => a.dsin() / 2.0,
+            };
+            Some(area * size * size * ed.curve.eval(at(k as f64)).distance(ed.curve.eval(at(k as f64 + 1.0))))
+        })
+        .sum()
 }
 
 /// The two faces of an edge, each with its outward normal at the edge and the direction

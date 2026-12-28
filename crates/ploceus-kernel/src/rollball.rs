@@ -1817,6 +1817,9 @@ fn check_fit(b: &Body, segs: &[Seg], orig: &[(f64, f64)], fits: &[Fitted], kind:
                         .place(p)
                         .hint("a smaller size does not help where the crease itself crosses that edge; leave this edge sharp, or blend a shape whose face the crease stays on (a cylinder standing out of the body blends round its foot)"));
                     }
+                    if crate::blend::runs_out() {
+                        continue;
+                    }
                     return Err(KernelError::new(format!(
                         "a {} of {} mm does not fit on the edge between {} and {}: it would reach past the edge of {} near {}",
                         kind_name(kind),

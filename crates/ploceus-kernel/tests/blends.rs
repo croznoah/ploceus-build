@@ -345,3 +345,26 @@ fn a_crease_that_turns_back_is_rounded() {
         }
     }
 }
+
+/// A hole beside a rim leaves less of the top than the blend is wide: it runs out into the hole,
+/// and the part is the one the blend made first and the hole cut after it. Something standing
+/// there is another matter: the blend would be cut off with a step, and is refused.
+#[test]
+fn a_blend_runs_out_into_a_hole_beside_it() {
+    let b = block("b", Vec3::ZERO, 40.0, 30.0, 12.0);
+    for (r, off, from) in [(2.0, 2.6, -1.0), (2.0, 1.5, -1.0), (2.0, 3.0, 4.0), (3.0, 3.4, -1.0)] {
+        let hole = disk("h", v3(20.0 - off, 3.0, from), r, 20.0);
+        let cut = boolean(&b, &hole, BoolOp::Subtract).unwrap();
+        for kind in [BlendKind::Fillet, BlendKind::Chamfer] {
+            for size in [1.0, 2.5] {
+                let after = blend(&cut, &between(&cut, "b.top", "b.side(+x)"), kind, size, "round").unwrap_or_else(|e| panic!("{r} {off} {from} {kind:?} {size}: {e}"));
+                valid(&after);
+                let round = blend(&b, &between(&b, "b.top", "b.side(+x)"), kind, size, "round").unwrap();
+                let first = boolean(&round, &hole, BoolOp::Subtract).unwrap();
+                assert!((vol(&after) - vol(&first)).abs() < 1e-3, "{r} {off} {from} {kind:?} {size}: {} for {}", vol(&after), vol(&first));
+            }
+        }
+    }
+    let post = boolean(&b, &disk("h", v3(17.4, 3.0, 5.0), 2.0, 20.0), BoolOp::Union).unwrap();
+    assert!(blend(&post, &between(&post, "b.top", "b.side(+x)"), BlendKind::Fillet, 2.5, "round").is_err());
+}

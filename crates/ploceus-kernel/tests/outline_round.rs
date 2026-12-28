@@ -456,3 +456,16 @@ fn rounds_that_pass_each_other_on_a_narrow_rim_are_refused() {
     assert!(tessellate(&ok, &MeshParams { chord_tol: 0.01, max_angle: 0.2 }).is_watertight());
     assert!(blend(&b, &rim, BlendKind::Fillet, 1.2, "r").is_err());
 }
+
+/// Two loops of a lip's end face rounded 1.5: as one band they once took a slice 40 mm wide off
+/// the part, closed and valid. A round takes off the corner along its edges, no more.
+#[test]
+fn an_outline_round_takes_off_no_more_than_a_round() {
+    use ploceus_kernel::snapshot::Replay;
+    let (_, fx) = ploceus_kernel::lab::load(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/lip_outline.case"))).unwrap();
+    let before = ploceus_kernel::mass_props(&fx.operands[0]).volume;
+    if let Replay::Built(out, _) = fx.replay() {
+        let off = before - ploceus_kernel::mass_props(&out).volume;
+        assert!(off > 20.0 && off < 150.0, "{off}");
+    }
+}

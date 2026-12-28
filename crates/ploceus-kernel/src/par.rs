@@ -61,6 +61,7 @@ struct Settings {
     cold: bool,
     blends: crate::rollball::Flags,
     ends: bool,
+    runs_out: bool,
     depth: u32,
     spare: bool,
 }
@@ -73,6 +74,7 @@ impl Settings {
             cold: crate::pair_cache::is_cold(),
             blends: crate::rollball::flags(),
             ends: crate::blend_end::on(),
+            runs_out: crate::blend::runs_out(),
             depth: crate::capture::depth(),
             spare: SPARE.with(Cell::get),
         }
@@ -84,12 +86,13 @@ impl Settings {
         crate::pair_cache::set_cold(self.cold);
         crate::rollball::set_flags(self.blends);
         crate::blend_end::set(self.ends);
+        crate::blend::set_runs_out(self.runs_out);
         crate::capture::set_depth(self.depth);
         SPARE.with(|s| s.set(self.spare));
         was
     }
     fn again(&self) -> Settings {
-        Settings { threads: self.threads, budget: self.budget.clone(), cold: self.cold, blends: self.blends, ends: self.ends, depth: self.depth, spare: self.spare }
+        Settings { threads: self.threads, budget: self.budget.clone(), cold: self.cold, blends: self.blends, ends: self.ends, runs_out: self.runs_out, depth: self.depth, spare: self.spare }
     }
 }
 
