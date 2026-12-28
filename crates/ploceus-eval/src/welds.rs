@@ -656,6 +656,36 @@ pub(crate) fn work(shop: &Shop, part: &str, case: &str, cycles: Option<f64>, all
                 *x = x.max(if cycles.is_some() { tired } else { once } as f32);
             }
         }
+        // The solve leaves out what is near a sharp corner, and the metal right past the bead with it.
+        // There the codes go by the section of what stands on the other: what goes through the weld,
+        // over its area and its bending.
+        for (patch, (f, m, _)) in &through {
+            let Some(up) = one_way(&own, *patch) else { continue };
+            let Some(first) = own.iter().find(|b| b.1 == *patch).map(|b| vec(b.0.ends[0])) else { continue };
+            // (What stands is on the side the beads look up to.)
+            let k = [w.parts.0, w.parts.1].into_iter().find(|&p| shop.parts[p].body.as_ref().is_some_and(|b| own.iter().any(|x| x.1 == *patch && crate::inside_body(b, vec(x.0.at(0.5)) + up * (0.5 * leg) - vec(x.0.out) * 0.3))));
+            let Some((k, body)) = k.and_then(|k| Some((k, shop.parts[k].body.as_ref()?))) else { continue };
+            let Some((s, at)) = in_section(body, first + up * leg, up, *f, *m) else { continue };
+            let bead = own.iter().enumerate().filter(|b| b.1.1 == *patch).min_by(|x, y| off(p3(at), &x.1.0).total_cmp(&off(p3(at), &y.1.0))).map_or(0, |b| b.0);
+            let mut much = 0.0f64;
+            if let Some(holds) = w.rule.soft {
+                let once = s / holds;
+                much = once;
+                if once > 0.0 && u.beside.is_none_or(|x| 1.0 / once < x.0) {
+                    u.beside = Some((1.0 / once, at, k));
+                }
+            }
+            if let Some(c) = cycles.filter(|_| matches!(w.kind, Kind::Fillet(_))) {
+                let safe = Tires::Toe(length_along(&own, *patch, leg, up)).takes(rules::Throat { pull: s, ..Default::default() }, c, w.rule.aluminium);
+                much = 1.0 / safe;
+                if u.tires.is_none_or(|x| safe < x.0) {
+                    u.tires = Some((safe, at, true));
+                }
+            }
+            let e = own[bead].0.ends.map(|e| (vec(e) - at).length());
+            let x = &mut u.used[bead][(e[1] < e[0]) as usize];
+            *x = x.max(much as f32);
+        }
         // (Next to nothing goes through it: no margin worth telling apart.)
         u.safety.0 = u.safety.0.min(MOST);
         u.beside = u.beside.map(|x| (x.0.min(MOST), x.1, x.2));
@@ -663,6 +693,33 @@ pub(crate) fn work(shop: &Shop, part: &str, case: &str, cycles: Option<f64>, all
         welds.push(u);
     }
     Ok(Welded { together: t, welds })
+}
+
+/// The way all the beads of one place look up, where it is one.
+fn one_way(beads: &[&(Bead, usize)], place: usize) -> Option<Vec3> {
+    let mut ups = beads.iter().filter(|b| b.1 == place).map(|b| vec(b.0.up));
+    let first = ups.next()?;
+    ups.all(|u| u.dot(first) > 0.9999).then_some(first)
+}
+
+/// The highest stress `f` and `m` (about the origin) make in a body's section through `at`, square to `e`, and
+/// where: `N / A + M / W`, or what shears it. None where it is cut in several pieces, which share them some way
+/// the section does not tell.
+fn in_section(body: &Body, at: Vec3, e: Vec3, f: Vec3, m: Vec3) -> Option<(f64, Vec3)> {
+    let mesh = ploceus_kernel::tessellate(body, &ploceus_kernel::MeshParams { chord_tol: 0.05, max_angle: 0.35 });
+    let u = e.any_perpendicular().normalized();
+    let v = e.cross(u);
+    let s = crate::sim::section::slice(&mesh, at, e, u, v, 0.0, None);
+    if s.pieces != 1 {
+        return None;
+    }
+    let (i, m) = (s.inv_i()?, m - s.centroid.cross(f));
+    let (mu, mv) = (m.dot(u), m.dot(v));
+    let (a, b) = (i[0][0] * -mv + i[0][1] * mu, i[1][0] * -mv + i[1][1] * mu);
+    let pull = f.dot(e) / s.area;
+    let (stress, p) = s.pts.iter().map(|&(x, y)| ((pull + a * x + b * y).abs(), (x, y))).max_by(|x, y| x.0.total_cmp(&y.0))?;
+    let shear = 3f64.sqrt() * (f - e * f.dot(e)).length() / s.area;
+    Some((stress.max(shear), s.centroid + u * p.0 + v * p.1))
 }
 
 /// How long what is welded on is along `way`, mm, by the beads of one place: the longer, the more
@@ -690,4 +747,31 @@ pub fn digest_lines(m: &crate::Model) -> String {
         o += &format!("  {}: {}; {}{}\n", w.title(), w.said(), w.rule.judged, w.rule.care.iter().map(|c| format!("; {c}")).collect::<String>());
     }
     o
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `N / A + M / W` in a bar's section, and in a tube's; what is in two pieces there has none.
+    #[test]
+    fn a_section_past_a_weld_is_stressed_as_a_beam() {
+        let m = crate::evaluate(
+            "part bar material al6061 { r = box(40, 12, h: 60) at {x: 0, y: 0, z: 12} }\npart tube material al6061 {\n  r = cylinder(d: 30, h: 60)\n  bore = cut cylinder(d: 24, h: 80) at {x: 0, y: 0, z: -10}\n}\npart fork material al6061 {\n  r = box(40, 12, h: 60)\n  slot = cut box(20, 20, h: 40) at {x: 0, y: 0, z: -5}\n}\n",
+        );
+        let body = |n: &str| m.parts.iter().find(|p| p.name == n).and_then(|p| p.body.as_ref()).unwrap();
+        let near = |got: f64, want: f64| assert!((got - want).abs() < 0.015 * want, "{got} for {want}");
+        // Pushed at its top, 54 over the section.
+        let f = Vec3 { x: -438.0, y: 138.0, z: -2423.0 };
+        let top = Vec3 { x: 0.0, y: 0.0, z: 72.0 };
+        let (s, at) = in_section(body("bar"), Vec3 { x: 20.0, y: 6.0, z: 18.0 }, Vec3::Z, f, top.cross(f)).unwrap();
+        near(s, 2423.0 / 480.0 + 138.0 * 54.0 / (40.0 * 144.0 / 6.0) + 438.0 * 54.0 / (12.0 * 1600.0 / 6.0));
+        assert!((at.x + 20.0).abs() < 0.1 && (at.y - 6.0).abs() < 0.1, "{at:?}");
+        let (r, b) = (15.0f64, 12.0f64);
+        let top = Vec3 { x: 0.0, y: 0.0, z: 60.0 };
+        let (s, _) = in_section(body("tube"), Vec3 { x: 15.0, y: 0.0, z: 5.0 }, Vec3::Z, f, top.cross(f)).unwrap();
+        let area = std::f64::consts::PI * (r * r - b * b);
+        near(s, 2423.0 / area + 438f64.dhypot(138.0) * 55.0 * r / (area * (r * r + b * b) / 4.0));
+        assert!(in_section(body("fork"), Vec3 { x: 20.0, y: 0.0, z: 5.0 }, Vec3::Z, f, top.cross(f)).is_none());
+    }
 }

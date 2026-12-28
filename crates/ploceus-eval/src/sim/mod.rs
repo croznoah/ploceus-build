@@ -25,7 +25,7 @@ pub mod fea;
 pub(crate) mod mat;
 mod plate;
 mod root;
-mod section;
+pub(crate) mod section;
 mod shapes;
 
 use ploceus_geom::math::Math;
