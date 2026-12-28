@@ -645,7 +645,7 @@ fn form(ui: &mut Ui, r: Rect, f: &mut Form, t: &Theme) -> Option<bool> {
     y += 20.0;
     let save = Pill::new("Save endpoint").primary().height(32.0).show_at(ui, pos2(r.right(), y + 16.0), Align2::RIGHT_CENTER);
     let cancel = Pill::new("Close").ghost().height(32.0).show_at(ui, pos2(save.rect.left() - 8.0, y + 16.0), Align2::RIGHT_CENTER);
-    if f.saved.is_some() && Pill::new("Remove").ghost().height(32.0).show_at(ui, pos2(r.left(), y + 16.0), Align2::LEFT_CENTER).clicked() {
+    if f.saved.is_some() && Pill::new("Remove").danger().height(32.0).show_at(ui, pos2(r.left(), y + 16.0), Align2::LEFT_CENTER).clicked() {
         match endpoint::remove() {
             Ok(()) => return Some(true),
             Err(e) => f.error = e,

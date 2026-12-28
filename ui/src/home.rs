@@ -418,6 +418,7 @@ fn recent_row(app: &mut App, ui: &mut Ui, t: &Theme, r: Rect, path: &Path) -> Op
         p.rect_filled(mr, cr(10.0), alpha(t.h_line, mh));
     }
     icons::paint(&p, icons::ELLIPSIS, mr.center(), 17.0, widgets::lerp_color(t.h_muted, t.h_ink, mh));
+    widgets::ring(&p, &mresp, mr, 10.0, t.accent);
     if mresp.clicked() || resp.secondary_clicked() {
         return Some(RowAct::Menu(mr.right_bottom() + vec2(0.0, 6.0)));
     }
@@ -458,6 +459,7 @@ fn button(ui: &mut Ui, t: &Theme, at: egui::Pos2, salt: &str, ic: &'static str, 
     };
     icons::paint(p, ic, pos2(r.left() + 20.0 + 8.5, r.center().y), 17.0, fg);
     put(p, pos2(r.left() + 20.0 + 17.0 + 10.0, r.center().y), Align2::LEFT_CENTER, g);
+    widgets::ring(p, &resp, r, r.height() / 2.0, t.accent);
     resp
 }
 
@@ -474,6 +476,7 @@ fn quiet(ui: &mut Ui, t: &Theme, at: egui::Pos2, align: Align2, salt: &str, ic: 
         icons::paint(p, ic, pos2(r.left() + 8.5, r.center().y), 16.0, fg);
     }
     widgets::text(ui, p, pos2(r.left() + lead, r.center().y), Align2::LEFT_CENTER, label, font, fg);
+    widgets::ring(p, &resp, r.expand2(vec2(7.0, 2.0)), 9.0, t.accent);
     resp
 }
 
@@ -749,7 +752,7 @@ fn recent_file() -> Option<PathBuf> {
 }
 
 /// The recent designs, newest first, that are still on disk.
-fn load() -> Vec<PathBuf> {
+pub fn load() -> Vec<PathBuf> {
     let Some(text) = recent_file().and_then(|f| std::fs::read_to_string(f).ok()) else { return vec![] };
     let list: Vec<String> = serde_json::from_str(&text).unwrap_or_default();
     list.into_iter().map(PathBuf::from).filter(|p| p.is_file()).collect()

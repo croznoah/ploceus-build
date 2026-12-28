@@ -97,6 +97,7 @@ impl Replies {
                 let ink = lerp_color(lerp_color(t.text2, t.text, over), t.on_accent, set);
                 p.rect(r, cr(TALL / 2.0), alpha(fill, seen), Stroke::new(1.0, alpha(line, seen)), StrokeKind::Inside);
                 put(p, r.center(), Align2::CENTER_CENTER, galley_elide(ui, &self.list[i], sans(13.5, 500), alpha(ink, seen), r.width() - PAD * 2.0 + 1.0));
+                widgets::ring(p, &resp, r, TALL / 2.0, alpha(t.accent, seen));
             });
             if resp.clicked() {
                 clicked = Some(i);

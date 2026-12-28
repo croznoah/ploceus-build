@@ -6,13 +6,62 @@ use std::{io::Cursor, process::Command, sync::mpsc};
 pub(super) type Key = (u32, Option<u64>);
 /// How far the tiles stand in from the composer's edges, and their corners: its own, less that.
 const TILE_IN: f32 = 10.;
-const TILE_R: f32 = BOX_R - TILE_IN;
+pub(super) const TILE_R: f32 = BOX_R - TILE_IN;
 pub(super) struct Upload {
     dir: tempfile::TempDir,
     preview: bool,
     /// What to tell the agent of it, besides its name: where a screenshot was taken from, what is
     /// known of a part.
     note: Option<String>,
+    /// Where a copy of it is kept with the chat (`kept`): none of one too large for that.
+    keep: Option<String>,
+}
+
+/// Where the files sent with messages are kept, beside the chats: each in a folder named after what
+/// is in it, under its own name.
+pub(super) const KEPT: &str = ".ploceus/attachments";
+/// A larger one is not kept: it is with the agent, and cannot be opened from the chat.
+const KEPT_MOST: u64 = 200 << 20;
+
+/// A place under `KEPT` this wrote (a chat's file could hold any path).
+pub(super) fn ours(place: &str) -> bool {
+    place.split_once('/').is_some_and(|(sha, name)| sha.len() == 40 && sha.bytes().all(|b| b.is_ascii_hexdigit()) && !name.is_empty() && name != "." && name != ".." && !name.contains(['/', '\\', ':', '\0']))
+}
+
+/// Where the file at `path`, called `name`, is to be kept.
+fn place(path: &Path, name: &str) -> Option<String> {
+    let mut f = std::fs::File::open(path).ok()?;
+    if f.metadata().ok()?.len() > KEPT_MOST {
+        return None;
+    }
+    let mut sha = sha1_smol::Sha1::new();
+    let mut part = vec![0; 1 << 20];
+    loop {
+        match std::io::Read::read(&mut f, &mut part).ok()? {
+            0 => break,
+            n => sha.update(&part[..n]),
+        }
+    }
+    let name: String = name.chars().map(|c| if matches!(c, '/' | '\\' | ':' | '\0') { '-' } else { c }).collect();
+    Some(format!("{}/{name}", sha.digest())).filter(|p| ours(p))
+}
+
+/// Keep a copy of `from`, whole or not at all. It is not to be written to: it is what was sent.
+fn keep(from: &Path, to: &Path) -> std::io::Result<()> {
+    let dir = to.parent().unwrap_or(to);
+    if to.is_file() {
+        // (Sent again, it is as good as new to `storage::tidy`.)
+        let _ = std::fs::File::open(dir).and_then(|d| d.set_modified(std::time::SystemTime::now()));
+        return Ok(());
+    }
+    std::fs::create_dir_all(dir)?;
+    let part = tempfile::NamedTempFile::new_in(dir)?;
+    std::fs::copy(from, part.path())?;
+    let f = part.persist(to)?;
+    #[cfg(unix)]
+    f.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(0o444))?;
+    drop(f);
+    Ok(())
 }
 
 pub(super) enum Source {
@@ -59,6 +108,8 @@ fn prepare(src: Source) -> Result<Tile, String> {
                 r.limits(limits);
                 r.decode().ok()
             });
+            // (A photo from an iPhone, a scan: a picture too, which the system reads.)
+            let img = img.or_else(|| papers::photo(&name).then(|| papers::system_picture(&path, &name)).flatten());
             (name, img)
         }
         Source::Paste(data) => {
@@ -77,7 +128,9 @@ fn prepare(src: Source) -> Result<Tile, String> {
         small.into_rgba8().write_to(&mut png, image::ImageFormat::Png).map_err(|e| e.to_string())?;
         std::fs::write(dir.path().join("preview.png"), png.into_inner()).map_err(|e| e.to_string())?;
     }
-    let upload = Upload { dir, note, preview: texture.is_some() };
+    // (A part is a picture to look at, whatever file of it goes with the message.)
+    let keep = if part.is_some() { place(&dir.path().join("preview.png"), &format!("{name}.png")) } else { place(&path, &name) };
+    let upload = Upload { dir, note, preview: texture.is_some(), keep };
     Ok(Tile { part, ..Tile::new(name, upload, texture) })
 }
 
@@ -148,6 +201,9 @@ pub(crate) struct Sent {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     part: Option<String>,
     bytes: u64,
+    /// The copy of it, under `KEPT`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) kept: Option<String>,
 }
 pub(super) struct Tile {
     id: Id,
@@ -252,11 +308,13 @@ impl Draft {
             self.parts.retain(|p| p.1.is_none() || tiles.iter().any(|a| a.removed.is_none() && a.part.as_ref() == Some(&p.0)));
         }
     }
-    pub(super) fn strip(&mut self, ui: &mut Ui, r: Rect, now: f64) {
+    /// The one clicked, and where it is.
+    pub(super) fn strip(&mut self, ui: &mut Ui, r: Rect, now: f64) -> Option<(usize, Rect)> {
         self.tiles.retain(|a| a.removed.is_none_or(|at| now - at < 0.24));
         if r.height() < 1.0 {
-            return;
+            return None;
         }
+        let mut clicked = None;
         let t = theme(ui.ctx());
         let clip = r.shrink2(vec2(6., 0.)).intersect(ui.clip_rect());
         let p = ui.painter().with_clip_rect(clip);
@@ -271,7 +329,7 @@ impl Draft {
         self.scroll = self.scroll.clamp(0., max);
         let off = widgets::tween(ui.ctx(), gid("tray-scroll"), self.scroll, 0.2, widgets::ease);
         let mut x = clip.left() + TILE_IN - 6. - off;
-        for a in &mut self.tiles {
+        for (n, a) in self.tiles.iter_mut().enumerate() {
             let enter = played(ui.ctx(), *a.born.get_or_insert(now), 0.24, EASE);
             let opacity = a.removed.map_or(1., |at| 1. - played(ui.ctx(), at, 0.24, EASE));
             let q = (enter * opacity).clamp(0., 1.);
@@ -308,7 +366,12 @@ impl Draft {
             let hit = Rect::from_center_size(close, vec2(23., 23.)).intersect(clip);
             let mut hover = false;
             if a.removed.is_none() && tile.intersects(clip) {
-                ui.interact(tile.intersect(clip), a.id, Sense::hover()).on_hover_text(a.part.as_deref().map_or_else(|| a.name.clone(), crate::model_view::menu::pretty));
+                let icon = if a.thumbnail.is_some() && a.part.is_none() { CursorIcon::ZoomIn } else { CursorIcon::PointingHand };
+                let resp = ui.interact(tile.intersect(clip), a.id, Sense::click()).on_hover_cursor(icon);
+                if resp.clicked() {
+                    clicked = Some((n, tile));
+                }
+                resp.on_hover_text(a.part.as_deref().map_or_else(|| a.name.clone(), crate::model_view::menu::pretty));
                 if hit.is_positive() {
                     let resp = ui.interact(hit, a.id.with("remove"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand).on_hover_text("Remove");
                     hover = resp.hovered();
@@ -336,6 +399,17 @@ impl Draft {
             mesh.add_triangle(1, 2, 3);
             p.add(mesh);
         }
+        clicked
+    }
+    /// Its files, to look at before they are sent.
+    pub(super) fn media(&self) -> Vec<pictures::Media> {
+        self.tiles.iter().map(|a| a.upload.media(&a.name, a.part.is_some())).collect()
+    }
+}
+
+impl Upload {
+    fn media(&self, name: &str, part: bool) -> pictures::Media {
+        if part { pictures::Media { path: self.dir.path().join("preview.png"), name: format!("{name}.png") } } else { pictures::Media { path: self.dir.path().join("original"), name: name.into() } }
     }
 }
 
@@ -347,14 +421,19 @@ impl ChatState {
         let show = self.drafts.get(&self.draft_key(design)).is_some_and(|d| d.active().next().is_some());
         widgets::anim(ui, gid(("tray-height", design == IMPORT)), show, 0.24) * (88. + TILE_IN)
     }
-    pub(super) fn take_attachments(&mut self, key: Key) -> (Arc<[Sent]>, Vec<Upload>, Vec<serde_json::Value>) {
+    /// What goes with a message of `key`, a copy of each kept in the design's `folder`.
+    pub(super) fn take_attachments(&mut self, key: Key, folder: Option<&Path>) -> (Arc<[Sent]>, Vec<Upload>, Vec<serde_json::Value>) {
         let mut display = vec![];
         let mut files = vec![];
         let mut uploads = vec![];
         for tile in self.drafts.remove(&key).unwrap_or_default().tiles.into_iter().filter(|a| a.removed.is_none()) {
             let Tile { upload, thumbnail, part, .. } = tile;
             let bytes = upload.dir.path().join("original").metadata().map(|m| m.len()).unwrap_or(0);
-            display.push(Sent { name: tile.name.clone(), thumbnail, face: None, part, bytes });
+            let kept = upload.keep.clone().zip(folder).and_then(|(place, folder)| {
+                let from = upload.dir.path().join(if part.is_some() { "preview.png" } else { "original" });
+                keep(&from, &folder.join(KEPT).join(&place)).ok().map(|()| place)
+            });
+            display.push(Sent { name: tile.name.clone(), thumbnail, face: None, part, bytes, kept });
             files.push(serde_json::json!({
                 "name": tile.name, "path": upload.dir.path().join("original"),
                 "preview": upload.preview.then(||upload.dir.path().join("preview.png")),
@@ -371,7 +450,7 @@ impl ChatState {
 impl Sent {
     /// A file as itself, with no picture of it.
     pub(crate) fn file(path: &Path) -> Sent {
-        Sent { name: path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), thumbnail: None, face: None, part: None, bytes: path.metadata().map_or(0, |m| m.len()) }
+        Sent { name: path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), thumbnail: None, face: None, part: None, bytes: path.metadata().map_or(0, |m| m.len()), kept: None }
     }
     /// The same, with its picture where it is one.
     pub(crate) fn pictured(path: &Path) -> Sent {
@@ -382,6 +461,15 @@ impl Sent {
             r.decode().ok()
         });
         Sent { thumbnail: img.map(|i| Thumbnail::new(i.thumbnail(304, 304).into_rgba8())), ..Sent::file(path) }
+    }
+    /// The copy of it kept in the design's `folder`, to look at.
+    pub(super) fn media(&self, folder: &Path) -> Option<pictures::Media> {
+        let kept = self.kept.as_deref().filter(|k| ours(k))?;
+        Some(pictures::Media { path: folder.join(KEPT).join(kept), name: kept.split_once('/')?.1.into() })
+    }
+    /// Whether what is shown of it is a picture of it.
+    fn pictured_here(&self) -> bool {
+        self.face.is_none() && self.part.is_none() && self.thumbnail.is_some()
     }
     fn visual(&self) -> bool {
         self.face.is_some() || self.thumbnail.is_some()
@@ -398,14 +486,17 @@ impl Sent {
         vec2(172f32.min(max), 54.)
     }
 
-    fn show(&self, ui: &Ui, r: Rect, id: Id) {
+    /// `opens`: a click on it is for something, and true if there was one. `away`: it is elsewhere now.
+    fn show(&self, ui: &Ui, r: Rect, id: Id, opens: bool, away: bool) -> bool {
         if !ui.is_rect_visible(r) {
-            return;
+            return false;
         }
         let t = theme(ui.ctx());
         let p = ui.painter();
-        let mut border = t.line2;
-        p.rect_filled(r, cr(14.), t.bg2);
+        // (What is on a card is on the ground of a message, with its edge; a picture fills its own.)
+        let picture = self.thumbnail.is_some() && self.part.is_none() && self.face.is_none();
+        let mut border = if picture { t.line2 } else { t.line };
+        p.rect_filled(r, cr(14.), if picture { t.bg2 } else { t.bg });
         let mut tooltip = &self.name;
         if let Some((n, color, desc)) = &self.face {
             border = Color32::from_rgba_premultiplied(color[0], color[1], color[2], color[3]);
@@ -421,7 +512,9 @@ impl Sent {
             pic.paint(p, pic.fit(Rect::from_min_max(r.min + vec2(12., 11.), r.max - vec2(12., 29.))), 0);
             put(p, pos2(r.center().x, r.bottom() - 15.), Align2::CENTER_CENTER, galley_elide(ui, &crate::model_view::menu::pretty(part), sans(11., 560), t.text, r.width() - 16.));
         } else if let Some(pic) = &self.thumbnail {
-            pic.paint(p, r, 14);
+            if !away {
+                pic.paint(p, r, 14);
+            }
         } else {
             let ext = Path::new(&self.name).extension().and_then(|s| s.to_str()).unwrap_or("File").to_uppercase();
             let cad = matches!(ext.as_str(), "STL" | "STEP" | "STP" | "IGES" | "IGS" | "BREP" | "BRP" | "FCSTD" | "PLY" | "AMF" | "DXF" | "OBJ" | "3MF" | "WEAVE");
@@ -446,18 +539,39 @@ impl Sent {
             put(p, left - vec2(0., 9.), Align2::LEFT_CENTER, galley_elide(ui, &self.name, sans(12.5, 600), t.text, r.width() - 62.));
             put(p, left + vec2(0., 9.), Align2::LEFT_CENTER, galley_elide(ui, &format!("{ext} · {size}"), sans(11., 450), t.muted, r.width() - 62.));
         }
-        p.rect_stroke(r, cr(14.), Stroke::new(1., border), StrokeKind::Inside);
-        ui.interact(r, id, Sense::hover()).on_hover_text(tooltip);
+        let resp = ui.interact(r, id, if opens { Sense::click() } else { Sense::hover() });
+        let lit = if opens { tb(ui, id.with("hover"), resp.hovered(), 0.18, EASE) } else { 0.0 };
+        p.rect_stroke(r, cr(14.), Stroke::new(1., lerp_color(border, t.muted, lit)), StrokeKind::Inside);
+        let resp = if opens { resp.on_hover_cursor(if self.pictured_here() { CursorIcon::ZoomIn } else { CursorIcon::PointingHand }) } else { resp };
+        resp.on_hover_text(tooltip).clicked()
     }
 }
 
 /// Pack previews and file cards into separate rows and align their right edge with the message bubble.
-pub(super) fn sent_rows(ui: &Ui, items: &[Sent], id: u64, right: f32, y: f32, width: f32) -> f32 {
-    sent_each(ui, &items.iter().collect::<Vec<_>>(), id, right, y, width, |_, _| {})
+/// A click opens one large.
+pub(super) fn sent_rows(st: &mut ChatState, ui: &Ui, items: &[Sent], id: u64, right: f32, y: f32, width: f32) -> f32 {
+    let mut clicked = None;
+    let shelf = &st.shelf;
+    let media: Vec<_> = items.iter().map(|a| a.media(shelf.folder())).collect();
+    // (It may be gone: see `storage::tidy`.)
+    let how = |n: usize, r: Rect| (media[n].as_ref().is_some_and(|m| m.path.is_file()), media[n].as_ref().is_some_and(|m| shelf.away(&m.path, r)));
+    let end = sent_each(ui, &items.iter().collect::<Vec<_>>(), id, right, y, width, how, |n, r, hit| {
+        if hit {
+            clicked = Some((n, r));
+        }
+    });
+    if let Some((n, r)) = clicked
+        && let Some(m) = media[n].clone()
+    {
+        st.shelf.open(ui.ctx(), m, None, r, 14.0);
+    }
+    end
 }
 
-/// The same, and what else there is to each, by its number and where it is.
-pub(crate) fn sent_each(ui: &Ui, items: &[&Sent], id: u64, right: f32, mut y: f32, width: f32, mut each: impl FnMut(usize, Rect)) -> f32 {
+/// The same, `how` each is (`Sent::show`), by its number and where it is, and what else there is to
+/// it, and whether it was clicked.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn sent_each(ui: &Ui, items: &[&Sent], id: u64, right: f32, mut y: f32, width: f32, how: impl Fn(usize, Rect) -> (bool, bool), mut each: impl FnMut(usize, Rect, bool)) -> f32 {
     let mut i = 0;
     while i < items.len() {
         let start = i;
@@ -477,8 +591,9 @@ pub(crate) fn sent_each(ui: &Ui, items: &[&Sent], id: u64, right: f32, mut y: f3
         for (j, item) in items[start..i].iter().enumerate() {
             let s = item.size(width);
             let r = Rect::from_min_size(pos2(x, y + h - s.y), s);
-            item.show(ui, r, gid(("sent", id, start + j)));
-            each(start + j, r);
+            let (opens, away) = how(start + j, r);
+            let hit = item.show(ui, r, gid(("sent", id, start + j)), opens, away);
+            each(start + j, r, hit);
             x += s.x + 8.;
         }
         y += h + 8.;
@@ -502,8 +617,8 @@ mod tests {
         let mut removed = prepare(Source::Paste(Arc::new(egui::ColorImage::filled([8, 4], Color32::BLUE)))).unwrap();
         removed.removed = Some(0.);
         chat.drafts.entry((7, None)).or_default().tiles = vec![tile, paste, removed];
-        assert!(chat.take_attachments((7, Some(1))).0.is_empty());
-        let (items, uploads, files) = chat.take_attachments((7, None));
+        assert!(chat.take_attachments((7, Some(1)), None).0.is_empty());
+        let (items, uploads, files) = chat.take_attachments((7, None), Some(folder.path()));
         assert_eq!(items.len(), 2);
         assert_eq!(files.len(), 2);
         let path = Path::new(files[0]["path"].as_str().unwrap());
@@ -512,6 +627,11 @@ mod tests {
         assert_eq!((png.width(), png.height()), (8, 4));
         drop(uploads);
         assert!(!path.exists());
+        // A copy of each is kept with the chats, under its name.
+        let kept: Vec<_> = items.iter().map(|a| a.media(folder.path()).unwrap()).collect();
+        assert_eq!((kept[1].name.as_str(), std::fs::read(&kept[1].path).unwrap()), ("arbitrary.data", b"\x00any data".to_vec()));
+        assert_eq!(image::open(&kept[0].path).unwrap().width(), 8);
+        assert!(!ours("../a") && !ours(&format!("{}/../a", "a".repeat(40))) && !ours(&format!("{}/..", "a".repeat(40))));
         let thread = Thread {
             id: 1,
             title: "Test".into(),
@@ -527,6 +647,7 @@ mod tests {
         let Item::User { text, attachments, .. } = &loaded[0].items[0] else { panic!() };
         assert_eq!(text, "Test");
         assert_eq!(attachments[1].name, "arbitrary.data");
+        assert_eq!(attachments[1].media(folder.path()).as_ref(), Some(&kept[1]));
         let thumb = attachments[0].thumbnail.as_ref().unwrap();
         let img = image::load_from_memory(&BASE64_STANDARD.decode(&thumb.png).unwrap()).unwrap();
         assert_eq!(img.to_rgba8().get_pixel(0, 0).0, [255, 0, 0, 255]);

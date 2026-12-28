@@ -249,6 +249,11 @@ impl App {
                 app.notify(e);
             }
         }
+        // Chats that have grown old go, whether their design is opened or not.
+        if std::env::var_os("PLOCEUS_SCENE").is_none() && app.shot.is_none() {
+            let (designs, before) = (app.known_designs(), crate::chat::storage::too_old());
+            std::thread::spawn(move || crate::chat::storage::folders(&designs).iter().for_each(|f| crate::chat::storage::tidy(f, before)));
+        }
         // Scenes run on the designs opened above (the first is design 1).
         if let Ok(scene) = std::env::var("PLOCEUS_SCENE") {
             app.scene(ctx, &scene);
@@ -402,6 +407,47 @@ impl App {
         }
     }
 
+    fn save_chats(&mut self, now: f64) {
+        for (id, chats) in self.editor.chat.saves(now) {
+            if let Some(file) = self.projects.iter().find(|p| p.id == id).and_then(|p| p.file.as_ref()) {
+                save_chats(file, &chats);
+            }
+        }
+    }
+
+    /// The designs whose chats there are to know of: those open and those opened recently.
+    pub fn known_designs(&self) -> Vec<std::path::PathBuf> {
+        self.projects.iter().filter_map(|p| p.file.clone()).chain(home::load()).collect()
+    }
+
+    /// Delete the chats of these folders, but for a folder an agent works in, and measure what is left.
+    pub fn delete_chats(&mut self, all: Vec<std::path::PathBuf>, ctx: &Context) -> std::sync::mpsc::Receiver<Vec<crate::chat::storage::Usage>> {
+        use crate::chat::storage;
+        let busy = self.busy_folder();
+        let folders: Vec<_> = all.iter().filter(|f| Some(*f) != busy.as_ref()).cloned().collect();
+        let open: Vec<_> = self.projects.iter().filter_map(|p| Some((p.id, p.file.clone()?))).collect();
+        for (id, file) in &open {
+            if file.parent().is_some_and(|f| folders.iter().any(|g| g == f)) {
+                self.editor.chat.forget(*id, None);
+            }
+        }
+        self.save_chats(ctx.input(|i| i.time));
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (open, ctx) = (open.into_iter().map(|o| o.1).collect::<Vec<_>>(), ctx.clone());
+        std::thread::spawn(move || {
+            folders.iter().for_each(|f| storage::delete(f, &open));
+            let _ = tx.send(storage::measure(&all));
+            ctx.request_repaint();
+        });
+        rx
+    }
+
+    /// The folder an agent works in now.
+    pub fn busy_folder(&self) -> Option<std::path::PathBuf> {
+        let p = self.projects.iter().find(|p| self.editor.chat.working_on(p.id))?;
+        p.file.as_ref()?.parent().map(std::path::Path::to_path_buf)
+    }
+
     pub fn open_design(&mut self, id: u32) {
         if !self.tabs.contains(&id) {
             self.tabs.push(id);
@@ -427,7 +473,12 @@ impl App {
         self.add_file(id, path)?;
         if let Some(v) = std::fs::read_to_string(chats_path(self.docs[&id].path.as_path())).ok().and_then(|t| serde_json::from_str(&t).ok()) {
             let folder = self.docs[&id].path.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
+            let kept = folder.clone();
+            std::thread::spawn(move || crate::chat::storage::tidy(&kept, None));
             self.editor.chat.load(id, &v, || crate::vcs::log(&folder, 1000).unwrap_or_default().into_iter().filter_map(|c| c.chat).collect());
+            if let before @ Some(_) = crate::chat::storage::too_old() {
+                self.editor.chat.forget(id, before);
+            }
         }
         if show {
             self.open_design(id);
@@ -1399,7 +1450,18 @@ impl eframe::App for App {
         }
         // Every agent turn ends in a version of the design's folder.
         for turn in std::mem::take(&mut self.editor.chat.turns_done) {
+            let (design, thread, end, from) = (turn.design, turn.thread, turn.turn, turn.from.clone());
             self.save_turn(turn);
+            // What it changed can be looked at and taken back.
+            let folder = self.projects.iter().find(|p| p.id == design).and_then(|p| p.file.as_ref()).and_then(|f| f.parent());
+            if let (Some(from), Some(to)) = (from, folder.and_then(crate::vcs::head))
+                && from != to
+            {
+                self.editor.chat.changed(design, thread, end, from, to);
+            }
+        }
+        if let Some(act) = self.editor.chat.versions.take() {
+            crate::history::from_chat(self, act);
         }
         let now = ctx.input(|i| i.time);
         // A turn that built its design says what that holds, once the build is in.
@@ -1426,11 +1488,7 @@ impl eframe::App for App {
             self.editor.model.deck.unfold();
             self.editor.simulation.open_check(design, group, now);
         }
-        for (id, chats) in self.editor.chat.saves(now) {
-            if let Some(file) = self.projects.iter().find(|p| p.id == id).and_then(|p| p.file.as_ref()) {
-                save_chats(file, &chats);
-            }
-        }
+        self.save_chats(now);
         // The tour is over Home: it shows designs of its own as the editor does, with the editor's
         // own state of what is open and where.
         if let Some(st) = &mut self.tutorial {
@@ -1474,7 +1532,7 @@ impl eframe::App for App {
 
         // A modal's backdrop: the page just painted, blurred (only when it changed).
         // (The tour has a plain shadow, no blur.)
-        if self.settings.is_some() || self.rename.is_some() || self.assemble.is_some() || self.import.is_some() {
+        if self.settings.is_some() || self.rename.is_some() || self.assemble.is_some() || self.import.is_some() || self.editor.chat.viewing() {
             if let (Some(rs), Some(r)) = (&self.rs, &self.renderer) {
                 self.page_blur.update(ctx, rs, &r.blur, root_layer);
             }
@@ -1519,6 +1577,7 @@ impl eframe::App for App {
                 }
             }
         }
+        crate::chat::pictures::show(self, ctx);
         home::poll_pick(self, ctx);
         self.open_prompt_ui(ctx);
         self.toast_ui(ctx);
@@ -1618,6 +1677,7 @@ fn save_chats(file: &std::path::Path, chats: &serde_json::Value) {
     if empty && !path.exists() {
         return;
     }
+    let _writing = crate::chat::storage::writing();
     let tmp = path.with_extension("json.tmp");
     let r = std::fs::create_dir_all(path.parent().unwrap())
         .and_then(|_| std::fs::write(&tmp, serde_json::to_string_pretty(chats).unwrap_or_default()))

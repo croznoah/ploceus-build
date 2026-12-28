@@ -363,6 +363,7 @@ pub fn act(app: &mut App, ctx: &egui::Context, name: &str, arg: &str) {
             }
         }
         // `code:line=12` puts the cursor there; `code:files` and `code:outline` show what is folded away.
+        // `code:open=notes.md` opens a file of the folder.
         "code" => {
             e.tab = "code";
             if let Some(id) = app.active {
@@ -478,6 +479,7 @@ fn round_button(ui: &mut Ui, icon: &'static str, r: Rect, salt: &str, open: bool
     let p = ui.painter();
     p.rect(r, cr(r.height() / 2.0), lerp_color(t.surface, t.bg3, h), Stroke::new(1.0, t.line), StrokeKind::Inside);
     icons::paint(p, icon, r.center(), if r.height() < 30.0 { 14.0 } else { 16.0 }, lerp_color(t.text2, t.text, h));
+    widgets::ring(p, &resp, r, r.height() / 2.0, t.accent);
     resp
 }
 
@@ -488,6 +490,7 @@ fn add_button(ui: &mut Ui, r: Rect, open: bool) -> egui::Response {
     let h = anim(ui, resp.id.with("hover"), resp.hovered() || open, 0.16);
     tab_card(ui.painter(), r, &t, r.height() / 2.0, h);
     icons::paint(ui.painter(), icons::PLUS, r.center(), 16.0, lerp_color(t.text2, t.text, h));
+    widgets::ring(ui.painter(), &resp, r, r.height() / 2.0, t.accent);
     resp
 }
 
@@ -793,6 +796,7 @@ fn design_tabs(app: &mut App, ui: &mut Ui, strip: Rect) {
             p.rect_filled(cr_, cr(7.0), alpha(if active != t.dark { t.bg2 } else if active { t.line2 } else { t.bg3 }, ch));
         }
         icons::paint(&p, icons::X, cr_.center(), 14.0, lerp_color(fg, t.text, ch));
+        widgets::ring(&p, &cresp, cr_, 7.0, t.accent);
         let asked = app.editor.tab_menu_req == Some(i);
         if resp.secondary_clicked() || cresp.secondary_clicked() || asked {
             app.editor.tab_menu_req = None;

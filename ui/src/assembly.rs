@@ -479,6 +479,7 @@ impl Draw<'_> {
             let hv = if on { widgets::hover_css(ui, &resp) } else { 0.0 };
             p.rect_filled(b, cr(13.0), alpha(t.bg2, hv));
             icons::paint(&p, icon, b.center(), 12.0, alpha(lerp_color(t.text2, t.text, hv), if on { 1.0 } else { 0.35 }));
+            widgets::ring(&p, &resp, b, 13.0, t.accent);
             if on && resp.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(tip).clicked() {
                 to = next;
             }
@@ -731,6 +732,7 @@ pub fn show(app: &mut App, ui: &mut Ui, slot: &Slot) -> Option<&'static str> {
         let hv = if moved { widgets::hover_css(&cui, &resp) } else { 0.0 };
         p.rect_filled(br, cr(14.0), alpha(t.bg2, hv * mk));
         icons::paint(&p, icons::ROTATE_CCW, br.center(), 14.0, alpha(lerp_color(t.text2, t.text, hv), mk));
+        widgets::ring(&p, &resp, br, 14.0, alpha(t.accent, mk));
         if moved && resp.on_hover_cursor(CursorIcon::PointingHand).on_hover_text("Back to where it is built").clicked() {
             st.start_reset(&joints, None, now);
             ctx.request_repaint();

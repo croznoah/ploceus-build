@@ -777,6 +777,7 @@ fn controls(ui: &mut Ui, cx: &mut Cx, g: &mut GuideState, dock: Rect, side: Opti
         ui.painter().rect_filled(r, cr(17.0), alpha(t.bg2, lit));
         put(ui.painter(), pos2(r.left() + 13.0, y), Align2::LEFT_CENTER, word);
         icons::paint(ui.painter(), icons::CHEVRON_DOWN, pos2(r.right() - 17.0, y), 14.0, t.muted);
+        widgets::ring(ui.painter(), &resp, r, 17.0, t.accent);
         if g.menu == Some("steps") {
             egui::Popup::open_id(ui.ctx(), egui::Popup::default_response_id(&resp));
             g.menu = None;
@@ -828,6 +829,7 @@ fn controls(ui: &mut Ui, cx: &mut Cx, g: &mut GuideState, dock: Rect, side: Opti
     ui.painter().rect_filled(r, cr(16.0), alpha(t.bg2, lit));
     put(ui.painter(), pos2(r.left() + 13.0, y), Align2::LEFT_CENTER, word);
     icons::paint(ui.painter(), icons::CHEVRON_DOWN, pos2(r.right() - 16.0, y), 14.0, t.muted);
+    widgets::ring(ui.painter(), &resp, r, 16.0, t.accent);
     if g.menu == Some("speeds") {
         egui::Popup::open_id(ui.ctx(), egui::Popup::default_response_id(&resp));
         g.menu = None;
@@ -875,6 +877,7 @@ fn controls(ui: &mut Ui, cx: &mut Cx, g: &mut GuideState, dock: Rect, side: Opti
     let h = widgets::hover_css(ui, &again);
     ui.painter().rect_filled(r, cr(17.0), lerp_color(t.bg2, t.bg3, h));
     icons::paint(ui.painter(), icons::ROTATE_CCW, pos2(if fits { r.left() + 21.0 } else { r.center().x }, y), 14.0, t.text);
+    widgets::ring(ui.painter(), &again, r, 17.0, t.accent);
     if fits {
         put(ui.painter(), pos2(r.left() + 34.0, y), Align2::LEFT_CENTER, word);
     }

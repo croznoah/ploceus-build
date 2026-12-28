@@ -6,9 +6,10 @@ use egui::{Align2, Color32, Context, Rect, Stroke, StrokeKind, Ui, pos2, vec2};
 
 use crate::alerts::Chime;
 use crate::app::{App, ThemeMode};
+use crate::chat::storage::{self, Amount, Usage};
 use crate::icons::{self, icon};
 use crate::pages::{self, Control, Page, Row, index};
-use crate::prefs::{self, ChatPosition, KeepAwake, WhileWorking};
+use crate::prefs::{self, ChatPosition, KeepAwake};
 use crate::theme::{Theme, mix, mono, sans};
 use crate::widgets::{self, SegOpt, card, cr, galley, galley_ls, put};
 
@@ -29,6 +30,17 @@ pub struct SettingsState {
     copied: f64,
     /// Reset was pressed, and it is asked whether to.
     reset: bool,
+    chats: Chats,
+}
+
+/// What the chats take, as far as it is known.
+struct Chats {
+    /// The folders they are in, and what each takes.
+    folders: Vec<std::path::PathBuf>,
+    usage: Vec<Usage>,
+    coming: Option<std::sync::mpsc::Receiver<Vec<Usage>>>,
+    /// Delete all was pressed, and it is asked whether to.
+    asked: bool,
 }
 
 impl Default for SettingsState {
@@ -39,7 +51,7 @@ impl Default for SettingsState {
 
 impl SettingsState {
     pub fn at(tab: Tab) -> Self {
-        Self { window: pages::Window::at(tab), copied: f64::NEG_INFINITY, reset: false }
+        Self { window: pages::Window::at(tab), copied: f64::NEG_INFINITY, reset: false, chats: Chats { folders: vec![], usage: vec![], coming: None, asked: false } }
     }
 
     /// By a page's name in lower case (General for any other), for screenshots.
@@ -57,11 +69,23 @@ pub fn show(app: &mut App, ctx: &Context) {
     if st.window.is_new() {
         // (A CLI may have been installed or signed in to since.)
         app.editor.chat.providers.refresh(None);
+        let folders = storage::folders(&app.known_designs());
+        st.chats.folders = folders.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        st.chats.coming = Some(rx);
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(storage::measure(&folders));
+            ctx.request_repaint();
+        });
     }
-    let SettingsState { window, copied, reset } = &mut st;
+    let SettingsState { window, copied, reset, chats } = &mut st;
     let open = pages::show(ctx, window, "Settings", &TABS, |ui, tab, page| match tab {
         Tab::General => general(app, ui, page, reset),
-        Tab::Agents => agents(app, ui, page),
+        Tab::Agents => {
+            agents(app, ui, page);
+            chat_storage(app, ui, page, chats);
+        }
         Tab::About => about(app, ui, page, copied),
     });
     if open {
@@ -74,10 +98,9 @@ pub fn show(app: &mut App, ctx: &Context) {
 fn general(app: &mut App, ui: &mut Ui, page: &mut Page, reset: &mut bool) {
     const THEMES: [ThemeMode; 3] = [ThemeMode::Light, ThemeMode::Dark, ThemeMode::System];
     const PLACES: [ChatPosition; 3] = [ChatPosition::Floating, ChatPosition::Left, ChatPosition::Right];
-    const WAYS: [WhileWorking; 2] = [WhileWorking::Queue, WhileWorking::Steer];
     const AWAKE: [KeepAwake; 3] = [KeepAwake::Off, KeepAwake::Working, KeepAwake::Always];
     let mut p = prefs::get();
-    let (mut theme, mut place, mut way, mut awake) = (index(&THEMES, app.target_mode()), index(&PLACES, p.chat), index(&WAYS, p.while_working), index(&AWAKE, p.keep_awake));
+    let (mut theme, mut place, mut awake) = (index(&THEMES, app.target_mode()), index(&PLACES, p.chat), index(&AWAKE, p.keep_awake));
 
     page.section(ui, "Appearance");
     let cmd = crate::chrome::CMD;
@@ -99,8 +122,6 @@ fn general(app: &mut App, ui: &mut Ui, page: &mut Page, reset: &mut bool) {
     }
 
     page.section(ui, "Chat");
-    let other = crate::chrome::keys("Enter");
-    let sending = format!("Queue holds your message until the agent finishes. Steer adds it to the reply under way. {other} does the other for one message.");
     page.rows(ui, vec![
         Row {
             icon: None,
@@ -108,7 +129,6 @@ fn general(app: &mut App, ui: &mut Ui, page: &mut Page, reset: &mut bool) {
             note: if p.chat == ChatPosition::Floating { "Drag it by its header, and by its edges to size it." } else { "" },
             control: Control::Pick(&["Floating", "Left", "Right"].map(SegOpt::label), &mut place),
         },
-        Row { icon: None, title: "Sending while the agent works", note: &sending, control: Control::Pick(&["Queue", "Steer"].map(SegOpt::label), &mut way) },
     ]);
 
     page.section(ui, "Notifications");
@@ -150,7 +170,7 @@ fn general(app: &mut App, ui: &mut Ui, page: &mut Page, reset: &mut bool) {
         icon: None,
         title: "Reset Ploceus",
         note: "Deletes your settings, the recent designs list, custom endpoints, saved simulation results, and the research browser with its sign-ins. Ploceus then restarts as new. Your design files and their chats stay.",
-        control: Control::Sure(["Reset…", "Delete and restart"], reset, &mut sure),
+        control: Control::Sure(["Reset", "Delete and restart"], reset, &mut sure),
     }]);
     if sure {
         match crate::reset::begin() {
@@ -160,7 +180,7 @@ fn general(app: &mut App, ui: &mut Ui, page: &mut Page, reset: &mut bool) {
         *reset = false;
     }
 
-    (p.chat, p.while_working, p.keep_awake) = (PLACES[place], WAYS[way], AWAKE[awake]);
+    (p.chat, p.keep_awake) = (PLACES[place], AWAKE[awake]);
     prefs::set(|kept| *kept = prefs::Prefs { theme: kept.theme, chat_width: kept.chat_width, chat_float: kept.chat_float, ..p });
     app.set_theme(ui.ctx(), THEMES[theme]);
 }
@@ -189,7 +209,7 @@ fn agents(app: &mut App, ui: &mut Ui, page: &mut Page) {
             (note, control) = ("Installing".to_string(), Control::Text(&progress));
         }
         Status::Ready if browser::removable() => {
-            (note, control) = (format!("{FOR} It takes {} MB. Removing it keeps your sign-ins.", browser::installed_mb()), Control::Button("Remove", &mut take_out));
+            (note, control) = (format!("{FOR} It takes {} MB. Removing it keeps your sign-ins.", browser::installed_mb()), Control::Danger("Remove", &mut take_out));
         }
         Status::Ready => (note, control) = (FOR.to_string(), Control::Text("Installed")),
         Status::Failed(e) => (note, control) = (e, Control::Button("Try again", &mut put_in)),
@@ -202,7 +222,73 @@ fn agents(app: &mut App, ui: &mut Ui, page: &mut Page) {
     if take_out {
         browser::remove();
     }
+}
+
+/// What the chats take, when old ones go, and deleting them all.
+fn chat_storage(app: &mut App, ui: &mut Ui, page: &mut Page, st: &mut Chats) {
+    let t = page.t;
+    if let Some(usage) = st.coming.as_ref().and_then(|rx| rx.try_recv().ok()) {
+        (st.usage, st.coming, st.asked) = (usage, None, false);
+    }
+    let sum = |of: fn(&Usage) -> Amount| st.usage.iter().map(of).fold(Amount::default(), |a, b| a + b);
+    let (chats, seen, sent) = (sum(|u| u.chats), sum(|u| u.pictures), sum(|u| u.files));
+    let kinds = [("Messages", chats.bytes, 0x5377d1), ("Images", seen.bytes, 0xf0a030), ("Files", sent.bytes, 0x35a58b)];
+    let all: u64 = kinds.iter().map(|k| k.1).sum();
+    let some = |n: usize| format!("{n} chat{}", if n == 1 { "" } else { "s" });
+
+    page.section(ui, "Chats");
+    if all > 0 {
+        let r = page.card(ui, 124.0);
+        page.y -= 12.0;
+        let (p, inner) = (ui.painter().clone(), r.shrink2(vec2(18.0, 16.0)));
+        put(&p, inner.left_top() + vec2(0.0, 10.0), Align2::LEFT_CENTER, galley(ui, storage::bytes(all), sans(14.0, 580), t.text));
+        put(&p, inner.left_top() + vec2(0.0, 31.0), Align2::LEFT_CENTER, galley(ui, some(chats.count), sans(12.5, 440), t.text2));
+        // (Each is at least wide enough to be seen.)
+        const GAP: f32 = 2.0;
+        const LEAST: f32 = 6.0;
+        let shown: Vec<_> = kinds.iter().filter(|k| k.1 > 0).collect();
+        let room = inner.width() - GAP * (shown.len() - 1) as f32 - LEAST * shown.len() as f32;
+        let (mut x, mut lx) = (inner.left(), inner.left());
+        for (n, (name, bytes, color)) in shown.iter().enumerate() {
+            let w = LEAST + room * (*bytes as f64 / all as f64) as f32;
+            let end = |yes: bool| if yes { 5 } else { 1 };
+            let (l, rr) = (end(n == 0), end(n + 1 == shown.len()));
+            p.rect_filled(Rect::from_min_size(pos2(x, inner.top() + 50.0), vec2(w, 10.0)), egui::CornerRadius { nw: l, sw: l, ne: rr, se: rr }, crate::theme::hex(*color));
+            x += w + GAP;
+            let y = inner.bottom() - 8.0;
+            p.circle_filled(pos2(lx + 4.0, y), 4.0, crate::theme::hex(*color));
+            let (g, size) = (galley(ui, *name, sans(12.5, 520), t.text), galley(ui, storage::bytes(*bytes), sans(12.5, 440), t.text2));
+            let (gw, sw) = (g.size().x, size.size().x);
+            put(&p, pos2(lx + 14.0, y), Align2::LEFT_CENTER, g);
+            put(&p, pos2(lx + 14.0 + gw + 6.0, y), Align2::LEFT_CENTER, size);
+            lx += 14.0 + gw + 6.0 + sw + 22.0;
+        }
+    }
+
+    // (Not those of a design an agent works in.)
+    let busy = app.busy_folder();
+    let every: usize = st.usage.iter().filter(|u| Some(&u.folder) != busy.as_ref()).map(|u| u.chats.count).sum();
+    let days = prefs::CHAT_DAYS.map(|d| if d == 0 { "Never".to_string() } else { format!("{d} days") });
+    let was = prefs::CHAT_DAYS.iter().position(|d| *d == prefs::get().chat_days).unwrap_or(3);
+    let (mut age, mut sure) = (was, false);
+    // (They go as the app opens: there is time to think better of a choice.)
+    let old = storage::too_old().map_or(0, |before| st.usage.iter().flat_map(|u| &u.used).filter(|u| storage::goes(Some(**u), Some(before))).count());
+    let note = if old > 0 { format!("{} will go the next time Ploceus opens.", some(old)) } else { "Their images and files go with them.".into() };
+    let yes = format!("Delete {}", some(every));
+    let mut rows = vec![Row { icon: None, title: "Delete chats older than", note: &note, control: Control::Menu(&days, &mut age) }];
+    if all > 0 && (every > 0 || busy.is_none()) {
+        let note = if busy.is_some() { "Those of the design an agent is working in stay." } else { "Your designs stay." };
+        rows.push(Row { icon: None, title: "Delete all chats", note, control: Control::Sure(["Delete all", &yes], &mut st.asked, &mut sure) });
+    }
+    page.rows(ui, rows);
     page.y -= 24.0;
+    if age != was {
+        prefs::set(|p| p.chat_days = prefs::CHAT_DAYS[age]);
+    }
+    if sure {
+        st.coming = Some(app.delete_chats(st.folders.clone(), ui.ctx()));
+        st.asked = false;
+    }
 }
 
 // ------------------------------------------------------------------ About
@@ -231,6 +317,7 @@ fn about(app: &mut App, ui: &mut Ui, page: &mut Page, copied_at: &mut f64) {
     p.rect(chip, cr(13.0), widgets::lerp_color(t.surface, t.bg2, h), Stroke::new(1.0, t.line2), StrokeKind::Inside);
     put(&p, pos2(chip.left() + 12.0, chip.center().y), Align2::LEFT_CENTER, g);
     icons::paint(&p, icon(if copied { icons::CHECK } else { icons::COPY }), pos2(chip.right() - 12.0 - 5.0, chip.center().y), 12.0, if copied { t.ok } else { t.muted });
+    widgets::ring(&p, &resp, chip, 13.0, t.accent);
     if resp.clicked() {
         ui.ctx().copy_text(format!("Ploceus {v} ({} {})", std::env::consts::OS, std::env::consts::ARCH));
         *copied_at = now;

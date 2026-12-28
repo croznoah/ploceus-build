@@ -22,22 +22,32 @@ use std::sync::Arc;
 use egui::text::{LayoutJob, TextFormat, TextWrapping};
 use egui::{Align2, Color32, CornerRadius, CursorIcon, FontId, Galley, Id, Painter, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
+mod after;
 pub(crate) mod attachments;
+mod pane;
+pub(crate) use pane::Preview;
+mod papers;
+mod sheet;
+pub(crate) mod storage;
 mod build;
 mod capture;
 pub(crate) mod found;
 mod install;
 mod list;
 pub(crate) mod part;
+pub(crate) mod pictures;
 pub(crate) mod replies;
+mod plan;
+mod play;
 mod sims;
+mod steps;
 mod replay;
 mod strength;
+pub use after::Versions;
 use attachments::{Draft, Sent, Source, Upload};
 use build::Built;
 use crate::agent;
 use crate::alerts::Chime;
-use crate::prefs::WhileWorking;
 use crate::providers::Providers;
 use crate::app::App;
 use crate::icons::{self, icon};
@@ -61,8 +71,8 @@ struct Check {
 
 #[derive(Clone)]
 enum Item {
-    /// `steer`: a message sent while Ploceus worked ("pending" / "delivered"), or one that waits
-    /// for it to finish ("queued"; always after everything else).
+    /// `steer`: a message sent while Ploceus worked ("pending" / "delivered"). ("queued": one that
+    /// an earlier version of the app held back, and never sent.)
     User { id: u64, text: String, attachments: Arc<[Sent]>, steer: Option<&'static str> },
     Assistant { id: u64, text: String },
     Thinking { id: u64, text: String, seconds: u32, streaming: bool, started: f64 },
@@ -70,7 +80,8 @@ enum Item {
     /// runs, `output` is the end of what it has printed. `error`: the call failed (its group's
     /// summary line shows a mark).
     /// `built`: for a shell call that builds the design, how that went.
-    Tool { id: u64, name: &'static str, label: String, detail: String, status: Status, writing: bool, args: Option<String>, output: Option<String>, error: bool, built: Option<Built> },
+    /// `pictures`: what it showed the agent, by their files' names (`pictures.rs`).
+    Tool { id: u64, name: &'static str, label: String, detail: String, status: Status, writing: bool, args: Option<String>, output: Option<String>, error: bool, built: Option<Built>, pictures: Vec<String> },
     Checks { id: u64, items: Vec<Check> },
     /// What the design a turn built was found to hold.
     /// `cases`: its load cases; `sims`: how its simulations came out (none in chats from before).
@@ -101,6 +112,10 @@ struct Thread {
     kept: u32,
     /// What the agent is told before anything said in it: where an imported design is from.
     about: Option<String>,
+    /// What its last turn did to the design.
+    changed: Option<after::Changed>,
+    /// What the agent means to do, while it does it.
+    plan: Vec<plan::Step>,
 }
 
 #[derive(Default)]
@@ -176,6 +191,9 @@ pub struct TurnDone {
     pub reply: String,
     pub model: String,
     pub stopped: bool,
+    /// Its end in the chat, and the version the design was at before it.
+    pub turn: u64,
+    pub from: Option<String>,
 }
 
 /// Ploceus working in one chat: the agent (`live`), or a fake run in screenshot scenes.
@@ -212,6 +230,8 @@ struct Live {
     /// The run's cost so far and the models it used (most costly first).
     run_cost: Option<f64>,
     run_models: Vec<String>,
+    /// The version the design was at when the turn began.
+    from: Option<String>,
 }
 
 /// The model picker while it is open.
@@ -261,6 +281,8 @@ pub struct ChatState {
     picker: Option<Picker>,
     /// A screenshot or a part was attached just now: the chat is to be seen, if it was put away.
     pub(crate) shot: bool,
+    /// What the agent looked at in the chat shown.
+    shelf: pictures::Shelf,
     run: Option<Run>,
     /// Expanded disclosures (work, tool groups, actions, thinking, checks).
     open: HashSet<String>,
@@ -281,8 +303,7 @@ pub struct ChatState {
     scene_build: Option<build::Scene>,
     /// Start the chat scrolled to the top (a screenshot scene).
     scene_top: bool,
-    jump: bool,
-    /// A message was just sent: glide the chat to the bottom.
+    /// A message was just sent, or the arrow pressed: glide the chat to the bottom.
     glide_req: bool,
     /// The glide under way: when it started and the offset it started from.
     glide: Option<(f64, f32)>,
@@ -307,10 +328,10 @@ pub struct ChatState {
     /// A simulation clicked in a chat: shown in Checks.
     pub open_check: Option<crate::simulation::Group>,
     pub alerts: Vec<Alert>,
-    /// A turn ended in this chat: its first waiting message goes next.
-    next_up: Option<(u32, u64)>,
-    /// A waiting message's button was pressed: the message, and whether to send it now or drop it.
-    queued_act: Option<(u64, bool)>,
+    /// The agent is to go on: after an error, or where it was stopped.
+    go_on: bool,
+    /// What is to be done with the design's versions, for the app.
+    pub versions: Option<Versions>,
     /// The chat last drawn with Ploceus at work in it, and on which pass: a turn that ends
     /// in view folds its work away, one from before is folded already.
     watched: Option<(u64, u64)>,
@@ -366,6 +387,7 @@ impl ChatState {
             had_focus: false,
             picker: None,
             shot: false,
+            shelf: Default::default(),
             run: None,
             open: HashSet::new(),
             next_id: 1000,
@@ -378,7 +400,6 @@ impl ChatState {
             thread_done: false,
             scene_build: None,
             scene_top: false,
-            jump: false,
             glide_req: false,
             glide: None,
             scroll: (0.0, 0.0),
@@ -392,8 +413,8 @@ impl ChatState {
             open_case: None,
             open_check: None,
             alerts: vec![],
-            next_up: None,
-            queued_act: None,
+            go_on: false,
+            versions: None,
             watched: None,
             paths: HashMap::new(),
             fake,
@@ -427,25 +448,13 @@ const RECENT: usize = 5;
 /// How much of a chat a new session is told, when it cannot pick up the one before (characters).
 const HISTORY: usize = 24_000;
 
-/// Whether an item is a message still waiting for its turn.
-fn queued(i: &Item) -> bool {
-    matches!(i, Item::User { steer: Some("queued"), .. })
-}
-
-/// Waiting messages stay last, whatever the turn before them adds.
-fn queued_last(items: &mut [Item]) {
-    if items.iter().any(queued) {
-        items.sort_by_key(queued);
-    }
-}
-
 /// What was said in a chat so far, for a session that starts new in it: another provider's, or in
 /// place of one that is gone. The latest part, when it is long.
 fn history(items: &[Item]) -> String {
     let said: Vec<String> = items
         .iter()
         .filter_map(|i| match i {
-            i if queued(i) => None,
+            Item::User { steer: Some("queued"), .. } => None,
             Item::User { text, .. } if !text.trim().is_empty() => Some(format!("User: {}", text.trim())),
             Item::Assistant { text, .. } if !text.trim().is_empty() => Some(format!("Assistant: {}", text.trim())),
             _ => None,
@@ -513,6 +522,11 @@ impl ChatState {
     pub fn fixed_agents(&mut self) {
         self.providers = crate::providers::Providers::new(true);
         self.model = "claude:sonnet".into();
+    }
+
+    /// A picture is open, large, over the app.
+    pub fn viewing(&self) -> bool {
+        self.shelf.viewing()
     }
 
     /// The model picker is open.
@@ -639,36 +653,37 @@ impl ChatState {
         self.run.as_ref().is_some_and(|r| r.design == design && Some(r.thread) == thread)
     }
 
+    /// Show file `n` of `files` large, grown out of its card at `from`.
+    pub(crate) fn look_at(&mut self, ctx: &egui::Context, files: Vec<PathBuf>, n: usize, from: Rect) {
+        let all: Vec<_> = files.into_iter().map(|path| pictures::Media { name: path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), path }).collect();
+        self.shelf.open(ctx, all[n].clone(), Some(all), from, 14.0);
+    }
+
+    /// Whether the file whose picture is at `from` is shown large, and not there.
+    pub(crate) fn away(&self, path: &Path, from: Rect) -> bool {
+        self.shelf.away(path, from)
+    }
+
+    /// Whether something is shown large, and has the keys.
+    pub(crate) fn viewing_large(&self) -> bool {
+        self.shelf.viewing()
+    }
+
     /// Send `text` in the shown chat; a new chat becomes a thread of its own.
     /// While Ploceus works in it, the message steers it instead. `file` is the
     /// design's `.weave` file (the agent works in its folder); without one the
     /// agent gets a new folder and its `design.weave` becomes the design's file.
     fn send(&mut self, design: u32, text: String, now: f64, file: Option<&Path>) {
         let current = self.design(design).current;
-        let sent = self.take_attachments((design, current));
+        let folder = match file {
+            Some(f) => f.parent().map(Path::to_path_buf),
+            None if self.fake => None,
+            None => Some(self.folders.entry(design).or_insert_with(agent::new_design_folder).clone()),
+        };
+        let sent = self.take_attachments((design, current), folder.as_deref());
         self.list = false;
         self.glide_req = true;
         self.send_in(design, current, text, sent, now, file);
-    }
-
-    /// Hold `text` until the turn that runs in the shown chat ends.
-    fn queue(&mut self, design: u32, text: String) {
-        let id = self.id();
-        let Some(current) = self.design(design).current else { return };
-        if let Some(th) = self.thread_mut((design, current)) {
-            th.items.push(Item::User { id, text, attachments: vec![].into(), steer: Some("queued") });
-        }
-        self.dirty.insert(design);
-        self.glide_req = true;
-    }
-
-    /// Take a waiting message out of its chat: its words.
-    fn unqueue(&mut self, key: (u32, u64), id: Option<u64>) -> Option<String> {
-        let th = self.thread_mut(key)?;
-        let i = th.items.iter().position(|i| queued(i) && id.is_none_or(|id| item_id(i) == id))?;
-        let Item::User { text, .. } = th.items.remove(i) else { return None };
-        self.dirty.insert(key.0);
-        Some(text)
     }
 
     /// Send `text` in chat `current` of `design`, whichever is shown.
@@ -690,8 +705,8 @@ impl ChatState {
         };
         let Some(th) = d.threads.iter_mut().find(|t| t.id == thread) else { return };
         let before = if steering { String::new() } else { [th.about.clone().unwrap_or_default(), history(&th.items)].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n\n") };
+        let undone = after::told_of_undo(th);
         th.items.push(Item::User { id, text: text.clone(), attachments, steer: steering.then_some("pending") });
-        queued_last(&mut th.items);
         let saved_session = th.session.clone();
         if !fake {
             th.used = Some(agent::unix_now());
@@ -721,6 +736,7 @@ impl ChatState {
                 crate::history::bump();
             }
         }
+        let from = if steering { None } else { crate::vcs::head(&cwd) };
         let label = crate::real::intern(&self.model_label());
         let effort = self.effort_now().unwrap_or_else(|| "default".into());
         self.used_model();
@@ -732,13 +748,16 @@ impl ChatState {
         live.users.insert(uuid.clone(), id);
         live.uploads.extend(uploads);
         live.model = label;
+        if !steering {
+            live.from = from;
+        }
         let chat = format!("{design}/{thread}");
         crate::agent_tools::works_with(&chat, label);
         crate::browser_setup::new_message(&chat);
         live.stopping = false;
         live.queue.push(serde_json::json!({
             "type": "user",
-            "text": text,
+            "text": format!("{}{text}", undone.unwrap_or_default()),
             "attachments": files,
             "uuid": uuid,
             "cwd": cwd,
@@ -767,7 +786,7 @@ impl ChatState {
         }
     }
 
-    /// Start sidecars, send what is queued, and play the agents' events into the chats.
+    /// Start sidecars, send what is to go, and play the agents' events into the chats.
     pub fn poll(&mut self, ctx: &egui::Context) {
         self.providers.poll(ctx);
         self.settle_model();
@@ -775,14 +794,6 @@ impl ChatState {
             self.restart_idle();
         }
         let now = ctx.input(|i| i.time);
-        if self.run.is_none()
-            && let Some(key) = self.next_up.take()
-            && let Some(text) = self.unqueue(key, None)
-        {
-            let file = self.paths.get(&key.0).cloned().flatten();
-            self.send_in(key.0, Some(key.1), text, Default::default(), now, file.as_deref());
-            ctx.request_repaint();
-        }
         self.browser_answered(now);
         if self.fake || self.live.is_empty() {
             return;
@@ -991,6 +1002,13 @@ impl ChatState {
         self.dirty.insert(design);
     }
 
+    /// The chats of a design last used `before` then (None: all) go, and so do files they had.
+    pub fn forget(&mut self, design: u32, before: Option<i64>) {
+        self.shelf.forget();
+        let old: Vec<u64> = self.design(design).threads.iter().filter(|t| storage::goes(t.used, before)).map(|t| t.id).collect();
+        old.into_iter().for_each(|t| self.delete((design, t)));
+    }
+
     fn note(&mut self, key: (u32, u64), text: &str, error: bool) {
         let id = self.id();
         if let Some(th) = self.thread_mut(key) {
@@ -1003,19 +1021,23 @@ impl ChatState {
     fn end_run(&mut self, key: (u32, u64), now: f64, trouble: Option<Chime>) {
         let Some(run) = self.run.take_if(|r| (r.design, r.thread) == key) else { return };
         let id = self.id();
-        let (mut model, mut cost, mut others) = ("Sonnet", None, String::new());
+        let (mut model, mut cost, mut others, mut was) = ("Sonnet", None, String::new(), None);
         if let Some(l) = self.live.get_mut(&key) {
             // The model the turn ran on, as its CLI reported it; the rest in the hover.
             let name = |m: &String| self.providers.label(m).map_or_else(|| model_name(m), String::from);
             model = l.run_models.first().map_or(l.model, |m| crate::real::intern(&name(m)));
             others = l.run_models.iter().skip(1).map(name).collect::<Vec<_>>().join(", ");
             cost = l.run_cost.take();
+            was = l.from.take();
             l.run_models.clear();
         }
         let time = clock_now();
         if let Some(th) = self.thread_mut(key) {
             th.used = th.used.map(|_| agent::unix_now());
             settle(&mut th.items, now);
+            if trouble.is_none() {
+                th.plan.clear();
+            }
             // What this turn was asked (its first message after the last turn) and its last words.
             let from = th.items.iter().rposition(|i| matches!(i, Item::Turn { .. })).map_or(0, |i| i + 1);
             let turn = &th.items[from..];
@@ -1023,16 +1045,13 @@ impl ChatState {
             let built = turn.iter().any(build::is_build);
             let reply = turn.iter().rev().find_map(|i| if let Item::Assistant { text, .. } = i { Some(text.clone()) } else { None }).unwrap_or_default();
             th.items.push(Item::Turn { id, seconds: (now - run.started).round().max(1.0) as u32, time, model, cost, others, stopped: false });
-            queued_last(&mut th.items);
             if run.live {
                 let said = match trouble {
                     Some(_) => th.items.iter().rev().find_map(|i| if let Item::Notice { text, error: true, .. } = i { Some(text.clone()) } else { None }).unwrap_or_default(),
                     None => reply.clone(),
                 };
-                // (With another message waiting it is not done yet: that one goes now.)
-                let goes_on = trouble.is_none() && th.items.iter().any(queued);
-                self.alerts.extend((!goes_on).then(|| Alert { design: key.0, thread: key.1, chime: trouble.unwrap_or(Chime::Done), said }));
-                self.turns_done.push(TurnDone { design: key.0, thread: key.1, prompt, reply, model: model.to_string(), stopped: false });
+                self.alerts.push(Alert { design: key.0, thread: key.1, chime: trouble.unwrap_or(Chime::Done), said });
+                self.turns_done.push(TurnDone { design: key.0, thread: key.1, prompt, reply, model: model.to_string(), stopped: false, turn: id, from: was });
             }
             if built {
                 self.strength_due(key, id, now);
@@ -1047,7 +1066,7 @@ impl ChatState {
         let new_id = self.id();
         let running = self.run.as_ref().is_some_and(|r| (r.design, r.thread) == key);
         let (mut start, mut end, mut file, mut tested) = (false, false, None, false);
-        let (mut trouble, mut stopped) = (None, false);
+        let mut trouble = None;
         {
             let Some(live) = self.live.get_mut(&key) else { return };
             if matches!(kind, "taken" | "result" | "exit") {
@@ -1119,6 +1138,15 @@ impl ChatState {
                     }
                     start = true;
                 }
+                // (The plan is on the composer, and no line in the chat.)
+                "tool_use" if ev["name"] == "mcp__app__plan" => {
+                    live.text = None;
+                    close_thinking(items, &mut live.thinking, now);
+                    if ev["partial"].as_bool() != Some(true) {
+                        th.plan = plan::read(&ev["input"]);
+                    }
+                    start = true;
+                }
                 "tool_use" => {
                     live.text = None;
                     close_thinking(items, &mut live.thinking, now);
@@ -1127,16 +1155,17 @@ impl ChatState {
                     // (While it is written, a command shows as one: it may yet do more than build.)
                     if name == "bash"
                         && !writing
-                        && let Some((kind, file)) = build::in_command(&detail)
+                        && let Some((kind, file)) = args.as_deref().and_then(|a| build::in_command(a.trim_start_matches("$ ")))
                     {
-                        label = match kind { "render" => "Rendering", "test" => "Checking", _ => "Building" }.into();
+                        let titled = args.as_deref() != Some(&format!("$ {detail}"));
+                        label = if titled { detail } else { match kind { "render" => "Rendering", "test" => "Checking", _ => "Building" }.into() };
                         (name, detail) = (kind, file);
                     }
                     let call = ev["id"].as_str().unwrap_or("");
                     // (The same call again: more of its input, or the whole of it.)
                     let there = live.tools.get(call).and_then(|&id| idx(items, id));
                     let id = there.map_or(new_id, |i| item_id(&items[i]));
-                    let item = Item::Tool { id, name, label, detail, status: Status::Running, writing, args, output: None, error: false, built: None };
+                    let item = Item::Tool { id, name, label, detail, status: Status::Running, writing, args, output: None, error: false, built: None, pictures: vec![] };
                     match there {
                         Some(i) => items[i] = item,
                         None => items.push(item),
@@ -1160,17 +1189,14 @@ impl ChatState {
                     if let Some(i) = ev["id"].as_str().and_then(|t| live.tools.get(t)).and_then(|&id| idx(items, id))
                     {
                         let builds = build::is_build(&items[i]);
-                        let Item::Tool { status, output, name, error, built, .. } = &mut items[i] else { return };
+                        let Item::Tool { status, output, name, error, built, pictures, .. } = &mut items[i] else { return };
                         *status = Status::Done;
                         *error = ev["is_error"].as_bool() == Some(true);
                         *built = builds.then(|| Built::read(&text, *error));
                         tested |= *name == "test";
-                        let mut o = text;
-                        if ev["images"].as_u64().unwrap_or(0) > 0 {
-                            o += "\n[the views of the design, as a picture]";
-                        }
+                        *pictures = ev["pictures"].as_array().into_iter().flatten().filter_map(|n| n.as_str().map(String::from)).collect();
                         if !is_edit(name) || ev["is_error"].as_bool() == Some(true) {
-                            *output = Some(clip_text(&o, 4000));
+                            *output = Some(clip_text(&text, 4000));
                         }
                     }
                 }
@@ -1192,8 +1218,6 @@ impl ChatState {
                             live.run_models.push(m.to_string());
                         }
                     }
-                    // (Stopped: now that it has, the next waiting message can go.)
-                    stopped = aborted;
                     live.stopping = false;
                     end = ev["idle"].as_bool() != Some(false) && !aborted;
                 }
@@ -1229,22 +1253,12 @@ impl ChatState {
         if tested {
             self.tested.push(key.0);
         }
-        // Work that arrives with no run on (a queued message's turn) shows as one.
+        // Work that arrives with no run on (a message too late for the turn before) shows as one.
         if start && !running && self.run.is_none() {
             self.run = Some(Run { design: key.0, thread: key.1, started: now, stage: 0, live: true });
         }
         if end {
             self.end_run(key, now, trouble);
-            // The next waiting message goes when a turn ends well. After trouble it waits for a
-            // click, since it would most likely run into the same.
-            if trouble.is_none() {
-                self.next_up = Some(key);
-            }
-        } else if let Some(th) = self.thread_mut(key) {
-            queued_last(&mut th.items);
-        }
-        if stopped {
-            self.next_up = Some(key);
         }
     }
 
@@ -1293,11 +1307,12 @@ impl ChatState {
                 output: Some("part body material PLA {\n  box(79, 31.8, 29) |> shell(2.0, open: top)\n  …\n}".into()),
                 error: false,
                 built: None,
+                pictures: vec![],
             });
             next = 2;
         } else if stage == 2 && age > 4.2 {
             finish(&mut th.items);
-            th.items.push(Item::Tool { id: ids[2], name: "render", label: "Rendering".into(), detail: "Assembled, iso view".into(), status: Status::Running, writing: false, args: None, output: None, error: false, built: None });
+            th.items.push(Item::Tool { id: ids[2], name: "render", label: "Rendering".into(), detail: "Assembled, iso view".into(), status: Status::Running, writing: false, args: None, output: None, error: false, built: None, pictures: vec![] });
             next = 3;
         } else if stage == 3 && age > 5.8 {
             finish(&mut th.items);
@@ -1318,7 +1333,7 @@ impl ChatState {
         let Some(run) = self.run.take() else { return };
         self.dirty.insert(run.design);
         let id = self.id();
-        let mut model = "Mistral 5 Flash";
+        let (mut model, mut was) = ("Mistral 5 Flash", None);
         if run.live
             && let Some(l) = self.live.get_mut(&(run.design, run.thread))
         {
@@ -1333,6 +1348,7 @@ impl ChatState {
             l.text = None;
             l.thinking = None;
             model = l.model;
+            was = l.from.take();
         }
         if let Some(th) = self.designs.get_mut(&run.design).and_then(|d| d.threads.iter_mut().find(|t| t.id == run.thread)) {
             // A build that was cut off stays, and says so.
@@ -1356,9 +1372,8 @@ impl ChatState {
             let from = th.items.iter().rposition(|i| matches!(i, Item::Turn { .. })).map_or(0, |i| i + 1);
             let prompt = th.items[from..].iter().find_map(|i| if let Item::User { text, .. } = i { Some(text.clone()) } else { None }).unwrap_or_default();
             th.items.push(Item::Turn { id, seconds: (now - run.started).round() as u32, time, model, cost: None, others: String::new(), stopped: true });
-            queued_last(&mut th.items);
             if run.live {
-                self.turns_done.push(TurnDone { design: run.design, thread: run.thread, prompt, reply: String::new(), model: model.to_string(), stopped: true });
+                self.turns_done.push(TurnDone { design: run.design, thread: run.thread, prompt, reply: String::new(), model: model.to_string(), stopped: true, turn: id, from: was });
             }
         }
     }
@@ -1384,8 +1399,8 @@ fn save_json(threads: &[Thread]) -> serde_json::Value {
                 Item::User { id, text, attachments, steer } => json!({"k": "user", "id": id, "text": text, "attachments": attachments.as_ref(), "steer": steer}),
                 Item::Assistant { id, text } => json!({"k": "assistant", "id": id, "text": text}),
                 Item::Thinking { id, text, seconds, .. } => json!({"k": "thinking", "id": id, "text": text, "seconds": seconds}),
-                Item::Tool { id, name, label, detail, args, output, error, built, .. } => {
-                    json!({"k": "tool", "id": id, "name": name, "label": label, "detail": detail, "args": args, "output": output, "error": error, "built": built.map(Built::save)})
+                Item::Tool { id, name, label, detail, args, output, error, built, pictures, .. } => {
+                    json!({"k": "tool", "id": id, "name": name, "label": label, "detail": detail, "args": args, "output": output, "error": error, "built": built.map(Built::save), "pictures": pictures})
                 }
                 Item::Checks { id, items } => json!({"k": "checks", "id": id, "items": items.iter().map(|c| json!([c.name, c.value, c.target])).collect::<Vec<_>>()}),
                 Item::Strength { id, cases, sims } => json!({"k": "strength", "id": id, "cases": strength::save(cases), "sims": strength::save_sims(sims)}),
@@ -1400,7 +1415,7 @@ fn save_json(threads: &[Thread]) -> serde_json::Value {
     let threads: Vec<serde_json::Value> = threads
         .iter()
         .filter(|t| t.used.is_some() && !t.items.is_empty())
-        .map(|t| json!({"id": t.id, "title": t.title, "used": t.used, "session": t.session, "unread": t.unread, "kept": t.kept, "about": t.about, "items": items(&t.items)}))
+        .map(|t| json!({"id": t.id, "title": t.title, "used": t.used, "session": t.session, "unread": t.unread, "kept": t.kept, "about": t.about, "changed": t.changed, "plan": t.plan, "items": items(&t.items)}))
         .collect();
     json!({"version": 1, "threads": threads})
 }
@@ -1436,6 +1451,7 @@ fn load_json(v: &serde_json::Value) -> Vec<Thread> {
                     output: opt(&i["output"]),
                     error: i["error"].as_bool().unwrap_or(false),
                     built: Built::load(&i["built"]),
+                    pictures: i["pictures"].as_array().into_iter().flatten().filter_map(|n| n.as_str().map(String::from)).collect(),
                 },
                 "checks" => Item::Checks {
                     id,
@@ -1469,6 +1485,8 @@ fn load_json(v: &serde_json::Value) -> Vec<Thread> {
             unread: t["unread"].as_bool().unwrap_or(false),
             about: opt(&t["about"]),
             kept: t["kept"].as_u64().unwrap_or(0) as u32,
+            changed: serde_json::from_value(t["changed"].clone()).unwrap_or_default(),
+            plan: serde_json::from_value(t["plan"].clone()).unwrap_or_default(),
         });
     }
     out
@@ -1550,7 +1568,12 @@ fn tool_view(name: &str, input: &serde_json::Value) -> (&'static str, String, St
             ("edit_file", "Editing".into(), base_name(&s("file_path")), Some(diff.join("\n")))
         }
         "Glob" => ("glob", "Listing".into(), s("pattern"), None),
-        "Bash" | "mcp__ploceus__shell" => ("bash", "Running".into(), s("command"), Some(format!("$ {}", s("command")))),
+        "Bash" | "mcp__ploceus__shell" => {
+            let (command, title) = (s("command"), s("title"));
+            // (What it is for, once the agent has put that in words and goes on to the command.)
+            let titled = !title.trim().is_empty() && !command.is_empty();
+            ("bash", "Running".into(), if titled { title.trim().into() } else { command.clone() }, Some(format!("$ {command}")))
+        }
         "Skill" => ("skill", "Reading skill".into(), input["skill"].as_str().or(input["name"].as_str()).unwrap_or("").to_string(), None),
         "mcp__ploceus__build" => {
             if let Some(query) = input["inspire"].as_str() {
@@ -2357,8 +2380,29 @@ fn md_code(ui: &Ui, p: &Painter, t: &Theme, pos: Pos2, w: f32, lang: &str, text:
             put(p, pos2(card.right() - px * 0.7, card.top() + py + lh / 2.0), Align2::RIGHT_CENTER, l);
         }
         widgets::selectable_galley(ui, p, pos2(pos.x + px, pos.y + py), g, t.text, ("md-code", text, pos.x.to_bits()));
+        copy_code(ui, p, t, card, py + lh / 2.0, text);
     }
     h
+}
+
+/// Under the pointer a code block has a button that copies it, in the place of its language.
+fn copy_code(ui: &Ui, p: &Painter, t: &Theme, card: Rect, mid: f32, text: &str) {
+    if !ui.rect_contains_pointer(card.intersect(p.clip_rect())) {
+        return;
+    }
+    let r = Rect::from_center_size(pos2(card.right() - 6.0 - 13.0, card.top() + mid), vec2(26.0, 26.0));
+    let id = ui.scope_id().with(("copy-code", text, card.min.x.to_bits()));
+    let resp = ui.interact(r, id, Sense::click()).on_hover_cursor(CursorIcon::PointingHand).on_hover_text("Copy");
+    let now = ui.input(|i| i.time);
+    if resp.clicked() {
+        ui.ctx().copy_text(text.to_string());
+        ui.data_mut(|d| d.insert_temp(id, now));
+    }
+    let done = ui.data(|d| d.get_temp::<f64>(id)).is_some_and(|at| now - at < 1.5);
+    p.rect_filled(r.expand2(vec2(4.0, 0.0)), cr(7.0), t.bg2);
+    p.rect_filled(r, cr(7.0), if resp.hovered() { t.bg3 } else { t.bg2 });
+    paint(p, if done { icons::CHECK } else { icons::COPY }, r.center(), 14.0, if resp.hovered() { t.text } else { t.text2 });
+    widgets::ring(p, &resp, r, 7.0, t.accent);
 }
 
 /// A pipe table: a bordered card with a tinted header row and a rule between
@@ -2744,13 +2788,6 @@ pub(crate) fn working_dots(ui: &Ui, p: &Painter, center: Pos2, size: f32, color:
     ui.ctx().request_repaint();
 }
 
-/// `LoaderCircle class="spin"`: `spin .9s linear infinite` from `born`.
-fn spinner(ui: &Ui, p: &Painter, center: Pos2, size: f32, color: Color32, born: f64) {
-    let age = (now(ui.ctx()) - born) as f32;
-    paint_rot(p, icons::LOADER_CIRCLE, center, size, color, (age / 0.9).fract() * TAU);
-    ui.ctx().request_repaint();
-}
-
 fn corners(top: bool, bottom: bool, r: u8) -> CornerRadius {
     CornerRadius { nw: if top { r } else { 0 }, ne: if top { r } else { 0 }, sw: if bottom { r } else { 0 }, se: if bottom { r } else { 0 } }
 }
@@ -2767,7 +2804,11 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect, foot: f32) {
     let bare = app.docs.get(&design).is_none_or(|d| d.building().is_none() && d.latest.is_some()) && app.current().is_none_or(|p| crate::data::parts(p.model).is_empty());
     let failed = bare && app.docs.get(&design).and_then(|d| d.latest.as_ref()).is_some_and(|b| b.errors > 0);
     let asks: &[_] = if failed { &FIXES } else if bare { &[] } else { &ASKS };
+    let folder = app.docs.get(&design).and_then(|d| d.path.parent()).map(Path::to_path_buf);
     let st = &mut app.editor.chat;
+    if let Some(folder) = folder.or_else(|| st.folder(design).map(Path::to_path_buf)) {
+        st.shelf.of(&folder);
+    }
     st.advance(now);
     let agents = st.working_on(design);
     st.sims.look(ui.ctx(), design, agents);
@@ -2792,12 +2833,13 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect, foot: f32) {
             st.design(design).current = Some(1);
             if s == "editor-chat-open" {
                 st.scene_top = true;
-                for k in ["think-11", "edit-13", "checks-19"] {
+                for k in ["edit-13", "checks-19"] {
                     st.open.insert(k.into());
                 }
             }
         }
         match scene.as_deref() {
+            Some("editor-chat-play") => play::scene(st, design, now),
             Some("editor-chat-browser") => install::scene(st, design, now),
             Some(s) if s.starts_with("editor-chat-build-") => build::scene(st, design, &s["editor-chat-build-".len()..], now),
             Some("editor-chat-run") => {
@@ -3001,6 +3043,8 @@ struct Ctx {
     t: Theme,
     pal: Palette,
     now: f64,
+    /// The error the chat ended on.
+    trouble: Option<u64>,
 }
 
 /// Colours the Claude Code look adds to the theme: diff lines and code
@@ -3051,27 +3095,23 @@ enum Seg {
     Edit(usize),
     Build { run: u64, item: usize },
     Worked { turn: usize, inner: Vec<Seg> },
+    /// How simulations came out, one after another: one card.
+    Results(Vec<usize>),
+    /// What can be done with the last turn.
+    Foot(usize),
 }
 
 fn is_edit(name: &str) -> bool {
     matches!(name, "write_file" | "edit_file")
 }
 
-/// A run of calls and thinking as one line.
+/// A run of calls and thinking as one line. One file change keeps its diff. What was thought is in
+/// the steps it led to; thoughts no step came of are not shown: what is said next is what came of them.
 fn fold(items: &[Item], run: Vec<usize>, out: &mut Vec<Seg>) {
     let tools: Vec<usize> = run.iter().copied().filter(|&i| matches!(items[i], Item::Tool { .. })).collect();
-    match tools.len() {
-        0 => out.extend(run.into_iter().map(Seg::Item)),
-        // One call keeps its own line (a file change, its diff); thinking around it shows as itself.
-        1 => {
-            for i in run {
-                out.push(if i == tools[0] {
-                    if matches!(&items[i], Item::Tool { name, .. } if is_edit(name)) { Seg::Edit(i) } else { Seg::Explore { id: item_id(&items[i]), tools: vec![i] } }
-                } else {
-                    Seg::Item(i)
-                });
-            }
-        }
+    match tools[..] {
+        [] => {}
+        [one] if matches!(&items[one], Item::Tool { name, .. } if is_edit(name)) => out.push(Seg::Edit(one)),
         _ => out.push(Seg::Explore { id: item_id(&items[tools[0]]), tools: run }),
     }
 }
@@ -3129,18 +3169,14 @@ fn turn_segments(items: &[Item], from: usize, turn: usize, stopped: bool, out: &
 /// The items at `at`, runs of tool calls folded.
 fn rows(items: &[Item], at: impl IntoIterator<Item = usize>) -> Vec<Seg> {
     let mut out: Vec<Seg> = vec![];
+    let at: Vec<usize> = at.into_iter().collect();
+    // Only the newest build has a card; those before it are calls like any other.
+    let newest = at.iter().rposition(|&i| build::is_build(&items[i])).map(|n| at[n]);
     // A run of tool calls and the thinking between them (no prose) folds into one line.
     let mut run: Vec<usize> = vec![];
     let flush = |run: &mut Vec<usize>, out: &mut Vec<Seg>| {
-        // Thinking still streaming at the end stays in view, after the line.
-        let mut tail = vec![];
-        while let Some(&last) = run.last()
-            && matches!(items[last], Item::Thinking { streaming: true, .. })
-        {
-            tail.insert(0, run.pop().unwrap());
-        }
         let first = run.iter().find(|&&i| matches!(items[i], Item::Tool { .. })).map(|&i| item_id(&items[i]));
-        let after = match (run.iter().rposition(|&i| build::is_build(&items[i])), first) {
+        let after = match (run.iter().position(|&i| Some(i) == newest), first) {
             (Some(n), Some(first)) => {
                 let after = run.split_off(n + 1);
                 let item = run.pop().unwrap();
@@ -3151,12 +3187,18 @@ fn rows(items: &[Item], at: impl IntoIterator<Item = usize>) -> Vec<Seg> {
             _ => std::mem::take(run),
         };
         fold(items, after, out);
-        out.extend(tail.into_iter().map(Seg::Item));
     };
     for i in at {
         match &items[i] {
             Item::Tool { .. } | Item::Thinking { .. } => run.push(i),
             Item::Assistant { text, .. } if text.trim().is_empty() => {}
+            Item::Strength { .. } => {
+                flush(&mut run, &mut out);
+                match out.last_mut() {
+                    Some(Seg::Results(all)) => all.push(i),
+                    _ => out.push(Seg::Results(vec![i])),
+                }
+            }
             _ => {
                 flush(&mut run, &mut out);
                 out.push(Seg::Item(i));
@@ -3170,7 +3212,8 @@ fn rows(items: &[Item], at: impl IntoIterator<Item = usize>) -> Vec<Seg> {
 /// Tool-like rows sit close together; prose gets air around it.
 fn tooly(items: &[Item], s: &Seg) -> bool {
     match s {
-        Seg::Item(i) => matches!(items[*i], Item::Thinking { .. } | Item::Checks { .. }),
+        Seg::Item(i) => matches!(items[*i], Item::Checks { .. }),
+        Seg::Results(_) | Seg::Foot(_) => false,
         _ => true,
     }
 }
@@ -3179,6 +3222,7 @@ fn seg_gap(items: &[Item], prev: &Seg, cur: &Seg) -> f32 {
     match (prev, cur) {
         (Seg::Item(i), _) if matches!(items[*i], Item::User { .. }) => 16.0,
         (_, Seg::Item(i)) if matches!(items[*i], Item::User { .. }) => 24.0,
+        (_, Seg::Foot(_)) => 6.0,
         (a, b) if tooly(items, a) && tooly(items, b) => if matches!(a, Seg::Build { .. }) || matches!(b, Seg::Build { .. }) { 6.0 } else { 2.0 },
         _ => 12.0,
     }
@@ -3189,6 +3233,7 @@ fn chat_body(st: &mut ChatState, ui: &mut Ui, body: Rect, design: u32, asks: &[(
     let d = st.design(design);
     let current = d.current;
     let items: Vec<Item> = current.and_then(|id| d.threads.iter().find(|t| t.id == id)).map(|t| t.items.clone()).unwrap_or_default();
+    st.shelf.chat(&items);
     let running = st.running_in(design, current);
 
     let body = Rect::from_min_max(body.min, pos2(body.right(), body.bottom() - sims::show(st, ui, body)));
@@ -3202,7 +3247,17 @@ fn chat_body(st: &mut ChatState, ui: &mut Ui, body: Rect, design: u32, asks: &[(
 
     let body = Rect::from_min_max(body.min, pos2(body.right(), body.bottom() - strength::offers(st, ui, body, &items, running)));
 
-    let segs = segments(&items);
+    // What is done now is on the line at the end alone, or on the pill of a build. (That makes
+    // room for the card of the simulations it runs.)
+    let mut items = items;
+    let doing = items.iter().rfind(|i| under_way(i)).cloned();
+    let pill = doing.as_ref().is_some_and(build::is_build) && !build::simulates(st, doing.as_ref(), now);
+    items.retain(|i| !under_way(i) || build::is_build(i));
+    let items = steps::join_thoughts(items);
+    let mut segs = segments(&items);
+    if !running && let Some(Item::Turn { .. }) = items.last() {
+        segs.push(Seg::Foot(items.len() - 1));
+    }
     // A turn that just ended here: its work, in view until now, folds away.
     let pass = ui.ctx().cumulative_pass_nr();
     if let (Some((chat, at)), Some(Seg::Worked { turn, .. })) = (st.watched, segs.iter().rfind(|s| matches!(s, Seg::Worked { .. })))
@@ -3215,7 +3270,7 @@ fn chat_body(st: &mut ChatState, ui: &mut Ui, body: Rect, design: u32, asks: &[(
     if running {
         st.watched = current.map(|c| (c, pass));
     }
-    let status_born = appear(&mut st.seen, "status".into(), running, now);
+    let status_born = appear(&mut st.seen, "status".into(), running && !pill, now);
     let started = st.run.as_ref().map(|r| r.started).unwrap_or(now);
 
     let mut sui = ui.new_child(egui::UiBuilder::new().max_rect(body).id_salt(("chat-scroll-ui", design, current)));
@@ -3225,26 +3280,21 @@ fn chat_body(st: &mut ChatState, ui: &mut Ui, body: Rect, design: u32, asks: &[(
         area = area.vertical_scroll_offset(0.0);
         st.scene_top = false;
     }
-    if std::mem::take(&mut st.jump) {
-        area = area.vertical_scroll_offset(1.0e7);
-        st.glide = None;
-    }
-    // After sending: ease from where the chat was to the bottom (which may still be
+    // After sending, or the arrow: ease from where the chat was to the bottom (which may still be
     // growing as the reply comes in), 450ms.
     if std::mem::take(&mut st.glide_req) {
         st.glide = Some((now, st.scroll.0));
     }
     if let Some((at, from)) = st.glide {
         let k = ((now - at) / 0.45).clamp(0.0, 1.0) as f32;
+        // (Never past the end: what is there is nothing, and is drawn. At the end it stays there.)
+        area = area.vertical_scroll_offset(if k < 1.0 { from + (st.scroll.1 - from).max(0.0) * EASE.at(k) } else { st.scroll.1 });
         if k >= 1.0 {
-            area = area.vertical_scroll_offset(1.0e7);
             st.glide = None;
-        } else {
-            area = area.vertical_scroll_offset(from + (st.scroll.1 - from).max(0.0) * EASE.at(k));
-            ui.ctx().request_repaint();
         }
+        ui.ctx().request_repaint();
     }
-    let ctx = Ctx { t, pal: palette(&t), now };
+    let ctx = Ctx { t, pal: palette(&t), now, trouble: after::trouble(&items).filter(|_| !running) };
     let out = area.show(&mut sui, |ui| {
         let top = ui.max_rect().top();
         // A centred column, 20px in from the card, at most 760 wide.
@@ -3263,7 +3313,7 @@ fn chat_body(st: &mut ChatState, ui: &mut Ui, body: Rect, design: u32, asks: &[(
         }
         if let Some(born) = status_born {
             y += if segs.is_empty() { 0.0 } else { 14.0 };
-            y += status_row(ui, &ctx, born, started, pos2(x0, y), cw);
+            y += status_row(ui, &ctx, born, started, doing.as_ref(), pos2(x0, y), cw);
         }
         y += 16.0;
         ui.allocate_rect(Rect::from_min_max(pos2(body.left(), top), pos2(body.right(), y)), Sense::hover());
@@ -3285,9 +3335,11 @@ fn chat_body(st: &mut ChatState, ui: &mut Ui, body: Rect, design: u32, asks: &[(
         widgets::shadows(&p, r, cr(16.0), &t.shadow());
         p.rect(r, cr(16.0), lerp_color(t.surface, t.bg2, h), Stroke::new(1.0, t.line2), StrokeKind::Inside);
         paint(&p, icons::ARROW_DOWN, c, 15.0, t.text);
+        widgets::ring(&p, &resp, r, 16.0, t.accent);
         transform_since(ui, m, c, sc, vec2(0.0, dy));
         if resp.clicked() {
-            st.jump = true;
+            st.glide_req = true;
+            ui.ctx().request_repaint();
         }
     }
 }
@@ -3372,6 +3424,11 @@ const PROSE_WEIGHT: u16 = 500;
 const PROSE_BOLD: u16 = 700;
 /// Height of a quiet one-line row (tool calls, thinking, checks).
 const LINE: f32 = 26.0;
+/// From such a row's left to its words: its icon and the room after it.
+const TEXT_AT: f32 = 20.0;
+/// A row of an opened list, and how far its words stand in from the card.
+const ROW: f32 = 34.0;
+const ROW_PAD: f32 = 12.0;
 /// Commands and counts in such a row: the fixed-width face runs large, so this reads as `PROSE`.
 const LINE_MONO: f32 = PROSE - 1.0;
 
@@ -3381,6 +3438,8 @@ fn seg_row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, items: &[Item], s: &Seg, 
         Seg::Explore { id, tools } => explore_row(st, ui, ctx, items, *id, tools, pos, w),
         Seg::Edit(i) => edit_row(st, ui, ctx, &items[*i], pos, w),
         Seg::Build { run, item } => build::row(st, ui, ctx, &items[*item], *run, pos, w),
+        Seg::Results(all) => strength::row(st, ui, ctx, items, all, pos, w),
+        Seg::Foot(turn) => after::foot(st, ui, ctx, items, &items[*turn], pos, w),
         Seg::Worked { turn, inner } => worked_row(st, ui, ctx, items, &items[*turn], inner, pos, w),
     }
 }
@@ -3390,9 +3449,6 @@ fn item_row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, items: &[Item], i: usize
     let t = &ctx.t;
     match &items[i] {
         Item::User { id, text, attachments, steer } => user_row(st, ui, ctx, *id, text, attachments, *steer, pos, w),
-        Item::Strength { id, cases, sims } => {
-            strength::row(st, ui, ctx, *id, (cases, sims), pos, w)
-        }
         Item::Assistant { id, text } => {
             let born = appear(&mut st.seen, format!("a-{id}"), true, ctx.now).unwrap_or(ctx.now);
             let (rui, pos, _) = row_ui(ui, pos, w, born, 0.4, 6.0, ("assistant", id));
@@ -3400,8 +3456,7 @@ fn item_row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, items: &[Item], i: usize
             md(&rui, &p, pos, w, text, PROSE, PROSE_LH, t.text)
         }
         Item::Checks { id, items: checks } => checks_row(st, ui, ctx, *id, checks, pos, w),
-        Item::Thinking { .. } => thinking(st, ui, ctx, &items[i], pos, w),
-        Item::Tool { .. } | Item::Turn { .. } => 0.0,
+        Item::Thinking { .. } | Item::Tool { .. } | Item::Turn { .. } | Item::Strength { .. } => 0.0,
         Item::Found { id, card } => {
             let born = appear(&mut st.seen, format!("f-{id}"), true, ctx.now).unwrap_or(ctx.now);
             let (mut rui, pos, _) = row_ui(ui, pos, w, born, 0.4, 6.0, ("found", id));
@@ -3413,106 +3468,120 @@ fn item_row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, items: &[Item], i: usize
             laid.height
         }
         Item::Notice { id, text, error } => {
-            // An icon in the margin and the words beside it: red for an error.
+            // An icon in the margin and the words beside it; an error has a card.
             let born = appear(&mut st.seen, format!("n-{id}"), true, ctx.now).unwrap_or(ctx.now);
-            let (rui, pos, _) = row_ui(ui, pos, w, born, 0.4, 6.0, ("notice", id));
+            let (mut rui, pos, _) = row_ui(ui, pos, w, born, 0.4, 6.0, ("notice", id));
+            if *error {
+                return after::error_card(st, &mut rui, ctx, *id, text, ctx.trouble == Some(*id), pos, w);
+            }
             let p = rui.painter().clone();
-            let (ic, col) = if *error { (icons::CIRCLE_ALERT, t.bad) } else { (icons::INFO, t.text2) };
-            paint(&p, ic, pos2(pos.x + 8.0, pos.y + 11.0), 15.0, col);
+            paint(&p, icons::INFO, pos2(pos.x + 8.0, pos.y + 11.0), 15.0, t.text2);
             md(&rui, &p, pos2(pos.x + 24.0, pos.y), w - 24.0, text, 13.5, PROSE_LH, t.text2)
         }
     }
 }
 
-/// Your message, on the right on the fill and shadow of the open design's tab: a pill
-/// on one line, and the same corners on more. A steering message (sent while Ploceus
-/// worked) has a dashed outline, with its state above it.
+/// Your message, on the right on the fill and shadow of the open design's tab: a pill on one line,
+/// and the same corners on more. A long one is cut after a few lines, with a word to open it. One
+/// that Ploceus was stopped before it read is dashed, and says so.
 #[allow(clippy::too_many_arguments)]
 fn user_row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, id: u64, text: &str, attachments: &[Sent], steer: Option<&'static str>, pos: Pos2, w: f32) -> f32 {
+    /// One with more lines than this shows the first few.
+    const LONG: usize = 9;
+    const FEW: usize = 6;
     let t = &ctx.t;
     let born = appear(&mut st.seen, format!("u-{id}"), true, ctx.now).unwrap_or(ctx.now);
     let (rui, pos, q) = row_ui(ui, pos, w, born, 0.45, 0.0, ("user", id));
     let m = mark(&rui);
     let p = rui.painter().clone();
     let mut y = pos.y;
-    if let Some(s) = steer {
-        let note = match s {
-            "pending" => "Steering · read at Ploceus’s next step",
-            "delivered" => "Steered",
-            "queued" if st.run.is_some() => "Queued · goes when Ploceus finishes",
-            "queued" => "Queued",
-            _ => "Not read yet · goes with your next message",
-        };
-        // Pending pulses (opacity 1 → .4 → 1 every 1.6s).
-        let op = if s == "pending" {
-            rui.ctx().request_repaint();
-            let ph = ((ctx.now - born) as f32 / 1.6).fract() * 2.0;
-            1.0 - 0.6 * if ph < 1.0 { EASE.at(ph) } else { 1.0 - EASE.at(ph - 1.0) }
-        } else {
-            1.0
-        };
-        let col = alpha(t.text2, op);
-        let ng = galley(&rui, note, sans(11.5, 560), col);
-        let tw = ng.size().x;
-        put(&p, pos2(pos.x + w, y + 8.0), Align2::RIGHT_CENTER, ng);
-        paint(&p, if s == "queued" { icons::CLOCK3 } else { icons::CORNER_DOWN_RIGHT }, pos2(pos.x + w - tw - 12.0, y + 8.0), 12.0, col);
+    let note = match steer {
+        Some("queued") => Some("Not sent"),
+        Some("pending") if !st.mount.is_some_and(|(d, _)| st.running_in(d, st.designs.get(&d).and_then(|d| d.current))) => Some("Not read yet"),
+        _ => None,
+    };
+    if let Some(note) = note {
+        let ng = put(&p, pos2(pos.x + w, y + 8.0), Align2::RIGHT_CENTER, galley(&rui, note, sans(11.5, 560), t.text2));
+        paint(&p, icons::CORNER_DOWN_RIGHT, pos2(ng.left() - 12.0, y + 8.0), 12.0, t.text2);
         y += 22.0;
     }
     if !attachments.is_empty() {
-        y = attachments::sent_rows(&rui, attachments, id, pos.x + w, y, w);
+        y = attachments::sent_rows(st, &rui, attachments, id, pos.x + w, y, w);
         if text.is_empty() {
-            transform_since(&rui, m, pos + vec2(w, 0.), 0.96 + 0.04 * q, vec2(0.0, 8.0 * (1.0 - q)));
+            transform_since(&rui, m, pos2(pos.x + w, pos.y), 0.96 + 0.04 * q, vec2(0., 8. * (1. - q)));
             return y - pos.y;
         }
         y += 8.;
     }
-    let r = bubble(&rui, text, pos2(pos.x + w, y), w, steer.is_some(), ("user", id));
-    let mut end = r.bottom();
-    if steer == Some("queued") {
-        // What can still be done with it, under it.
-        let cy = end + 6.0 + 9.0;
-        let mut x = pos.x + w;
-        for (label, now) in [("Remove", false), ("Send now", true)] {
-            let g = galley(&rui, label, sans(12.0, 560), t.text2);
-            let hit = Rect::from_min_max(pos2(x - g.size().x - 12.0, cy - 11.0), pos2(x, cy + 11.0));
-            let resp = rui.interact(hit, gid(("queued", id, label)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
-            let hv = tb(&rui, resp.id.with("hover"), resp.hovered(), 0.15, EASE);
-            p.rect_filled(hit, cr(11.0), alpha(t.bg2, hv));
-            put(&p, hit.center(), Align2::CENTER_CENTER, galley(&rui, label, sans(12.0, 560), lerp_color(t.text2, t.text, hv)));
-            if resp.clicked() {
-                st.queued_act = Some((id, now));
-            }
-            x = hit.left() - 2.0;
+    let at = pos2(pos.x + w, y);
+    let g = words_of(&rui, text, w);
+    let r = if g.rows.len() > LONG {
+        let key = format!("said-{id}");
+        let open = st.open.contains(&key);
+        let k = tb(&rui, gid(("said-k", id)), open, 0.26, CUBIC_OUT);
+        let few = g.size().y * FEW as f32 / g.rows.len() as f32;
+        let shown = few + (g.size().y - few) * k;
+        let r = said(&rui, g, at, shown, 24.0, note.is_some(), ("user", id));
+        if k < 1.0 {
+            let mut fp = p.clone();
+            fp.multiply_opacity(1.0 - k);
+            fade(&fp, Rect::from_min_max(pos2(r.left() + 2.0, r.bottom() - 35.0 - 40.0), pos2(r.right() - 2.0, r.bottom() - 35.0)), t.bg, false);
         }
-        end = cy + 11.0;
-    }
+        let word = if open { "Show less" } else { "Show more" };
+        let font = sans(13.0, 560);
+        let c = pos2(r.left() + 16.0, r.bottom() - 20.0);
+        let hit = Rect::from_min_size(c - vec2(6.0, 13.0), vec2(widgets::text_width(&rui, word, font.clone()) + 32.0, 26.0));
+        let resp = rui.interact(hit, gid(("said-more", id)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+        let h = tb(&rui, resp.id.with("hover"), resp.hovered(), 0.15, EASE);
+        let col = lerp_color(t.text2, t.text, h);
+        let wr = put(&p, c, Align2::LEFT_CENTER, galley(&rui, word, font, col));
+        paint_rot(&p, icons::CHEVRON_DOWN, pos2(wr.right() + 10.0, c.y), 14.0, col, k * std::f32::consts::PI);
+        if resp.clicked() {
+            toggle(&mut st.open, &key);
+        }
+        r
+    } else {
+        let h = g.size().y;
+        said(&rui, g, at, h, 0.0, note.is_some(), ("user", id))
+    };
     // Grows in from its top right corner as it lands.
     transform_since(&rui, m, r.right_top(), 0.96 + 0.04 * q, vec2(0.0, 8.0 * (1.0 - q)));
-    end - pos.y
+    r.bottom() - pos.y
 }
 
-/// The words of a message of yours, their top right corner at `at`.
-pub(crate) fn bubble(ui: &Ui, text: &str, at: Pos2, w: f32, steers: bool, salt: impl std::hash::Hash + std::fmt::Debug) -> Rect {
+fn words_of(ui: &Ui, text: &str, w: f32) -> Arc<Galley> {
+    lh(ui, text, sans(PROSE, PROSE_WEIGHT), theme(ui.ctx()).text, (w * 0.82).max(120.0) - 32.0, (PROSE * PROSE_LH).round())
+}
+
+/// A message of yours, its top right corner at `at`: `shown` of its words' height, and `below`
+/// them room for more. `dash`: its outline is dashed.
+fn said(ui: &Ui, g: Arc<Galley>, at: Pos2, shown: f32, below: f32, dash: bool, salt: impl std::hash::Hash + std::fmt::Debug) -> Rect {
     let t = theme(ui.ctx());
-    let p = ui.painter();
-    let line = (PROSE * PROSE_LH).round();
-    let g = lh(ui, text, sans(PROSE, PROSE_WEIGHT), t.text, (w * 0.82).max(120.0) - 32.0, line);
-    let size = vec2(g.size().x + 32.0, g.size().y + 22.0);
+    let size = vec2(g.size().x + 32.0, shown + 22.0 + below);
     let r = Rect::from_min_size(pos2(at.x - size.x, at.y), size);
-    let round = (line + 22.0) / 2.0;
+    let round = ((PROSE * PROSE_LH).round() + 22.0) / 2.0;
+    let p = ui.painter();
     widgets::shadows(p, r, cr(round), &t.shadow_sm());
     p.rect_filled(r, cr(round), t.bg);
-    if steers {
-        dashed(p, r, round, t.line2);
+    if dash {
+        dashed(p, r, round, Stroke::new(1.5, t.line2));
     } else {
         p.rect_stroke(r, cr(round), Stroke::new(1.0, t.line), StrokeKind::Inside);
     }
-    widgets::selectable_galley(ui, p, r.min + vec2(16.0, 11.0), g, t.text, salt);
+    let words = Rect::from_min_size(r.min + vec2(16.0, 11.0), vec2(g.size().x + 1.0, shown));
+    widgets::selectable_galley(ui, &p.with_clip_rect(words.expand2(vec2(2.0, 0.0)).intersect(p.clip_rect())), words.min, g, t.text, salt);
     r
 }
 
-/// A 1.5px dashed rounded border.
-fn dashed(p: &Painter, rect: Rect, radius: f32, color: Color32) {
+/// The words of a message of yours, their top right corner at `at`.
+pub(crate) fn bubble(ui: &Ui, text: &str, at: Pos2, w: f32, salt: impl std::hash::Hash + std::fmt::Debug) -> Rect {
+    let g = words_of(ui, text, w);
+    let h = g.size().y;
+    said(ui, g, at, h, 0.0, false, salt)
+}
+
+/// A dashed rounded border.
+pub(crate) fn dashed(p: &Painter, rect: Rect, radius: f32, stroke: Stroke) {
     let r = rect.shrink(0.75);
     let rad = radius.min(r.width() / 2.0).min(r.height() / 2.0);
     let mut pts = vec![];
@@ -3527,7 +3596,7 @@ fn dashed(p: &Painter, rect: Rect, radius: f32, color: Color32) {
     arc(pos2(r.left() + rad, r.bottom() - rad), FRAC_PI_2);
     arc(pos2(r.left() + rad, r.top() + rad), std::f32::consts::PI);
     pts.push(pts[0]);
-    p.extend(egui::Shape::dashed_line(&pts, Stroke::new(1.5, color), 4.5, 3.0));
+    p.extend(egui::Shape::dashed_line(&pts, stroke, 4.5, 3.0));
 }
 
 // ---------------------------------------------------------------- quiet rows
@@ -3600,65 +3669,9 @@ fn body_clip(ui: &Ui, top: f32, full: f32, k: f32) -> (f32, Rect) {
 
 // ---------------------------------------------------------------- thinking
 
-fn thinking(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, item: &Item, pos: Pos2, w: f32) -> f32 {
-    let Item::Thinking { id, text, seconds, streaming, started } = item else { return 0.0 };
-    let t = &ctx.t;
-    let born = appear(&mut st.seen, format!("t-{id}-{}", if *streaming { "live" } else { "done" }), true, ctx.now).unwrap_or(ctx.now);
-    let (mut rui, pos, _) = row_ui(ui, pos, w, born, 0.3, 4.0, ("thinking", id, *streaming));
-    let ui = &mut rui;
-    let p = ui.painter().clone();
-    let cy = pos.y + LINE / 2.0;
-    if *streaming {
-        // "Thinking" with the newest lines of the trace fading up under it.
-        let age = (ctx.now - *started).max(0.0) as f32;
-        let g = shimmer(ui, "Thinking", sans(PROSE, 500), t.muted, t.text, age, w);
-        let lr = put(&p, pos2(pos.x, cy), Align2::LEFT_CENTER, g);
-        if age >= 2.0 {
-            put(&p, pos2(lr.right() + 6.0, cy), Align2::LEFT_CENTER, galley(ui, duration(age.round() as u32), sans(PROSE, 450), t.muted));
-        }
-        let plain = plain_of(text);
-        if plain.is_empty() {
-            return LINE;
-        }
-        return LINE + newest_lines(ui, t, &plain, sans(PROSE, PROSE_WEIGHT), (PROSE * PROSE_LH).round(), 3, pos2(pos.x, pos.y + LINE), w);
-    }
-    if text.trim().is_empty() {
-        return 0.0;
-    }
-    // "Thought for 9s ›": opens to the whole trace.
-    let key = format!("think-{id}");
-    let open = st.open.contains(&key);
-    let label = if *seconds > 0 { format!("Thought for {}", duration(*seconds)) } else { "Thought".into() };
-    let font = sans(PROSE, 500);
-    let lw = widgets::text_width(ui, &label, font.clone());
-    let hit = Rect::from_min_size(pos2(pos.x - 6.0, pos.y), vec2(lw + 6.0 + 22.0 + 6.0, LINE));
-    let ls = line_state(ui, hit, ("think", id), open, true);
-    let fg = lerp_color(t.text2, t.text, ls.hover.max(ls.turn * 0.6));
-    let lr = put(&p, pos2(pos.x, cy), Align2::LEFT_CENTER, galley(ui, &label, font, fg));
-    chevron(&p, lr.right() + 3.0, cy, ls.turn, alpha(fg, 0.8));
-    if ls.resp.clicked() {
-        toggle(&mut st.open, &key);
-    }
-    let k = tb(ui, gid(("think-k", id)), open, 0.26, CUBIC_OUT);
-    let mut h = LINE;
-    if k > 0.0 {
-        let fw = w - 14.0;
-        let mh = md_measure(ui, fw, text, PROSE, PROSE_LH);
-        let full = 4.0 + mh + 8.0;
-        let (shown, clip) = body_clip(ui, pos.y + LINE, full, k);
-        let mut bp = p.with_clip_rect(clip);
-        bp.multiply_opacity(slide_opacity(k));
-        let top = pos.y + LINE + 4.0 - 4.0 * (1.0 - k);
-        bp.rect_filled(Rect::from_min_size(pos2(pos.x + 2.0, top), vec2(1.5, mh)), 1.0, t.line2);
-        md(ui, &bp, pos2(pos.x + 14.0, top), fw, text, PROSE, PROSE_LH, t.text2);
-        h += shown;
-    }
-    h
-}
-
 /// The last `n` lines of a text that is still growing, under a row. Returns their height.
 fn newest_lines(ui: &Ui, t: &Theme, text: &str, font: FontId, line: f32, n: usize, pos: Pos2, w: f32) -> f32 {
-    let cw = w - 14.0;
+    let cw = w;
     // (A few more than fit, for the fade; not all of a long text, which is laid out anew as it grows.)
     let from = text.trim_end().rmatch_indices('\n').nth(n + 2).map_or(0, |(i, _)| i + 1);
     let g = lh(ui, text[from..].trim_end(), font, t.text2, cw, line);
@@ -3666,10 +3679,9 @@ fn newest_lines(ui: &Ui, t: &Theme, text: &str, font: FontId, line: f32, n: usiz
     let win = full.min(line * n as f32);
     let top = pos.y + 2.0;
     let p = ui.painter();
-    p.rect_filled(Rect::from_min_size(pos2(pos.x + 2.0, top), vec2(1.5, win)), 1.0, t.line2);
-    let area = Rect::from_min_size(pos2(pos.x + 14.0, top), vec2(cw, win));
+    let area = Rect::from_min_size(pos2(pos.x, top), vec2(cw, win));
     let cp = p.with_clip_rect(area.intersect(ui.clip_rect()));
-    cp.galley(pos2(pos.x + 14.0, top + win - full), g, t.text2);
+    cp.galley(pos2(pos.x, top + win - full), g, t.text2);
     // Older lines fade into the panel as new ones push them up.
     if full > win {
         fade(&cp, Rect::from_min_size(area.min, vec2(cw, win * 0.7)), t.bg, true);
@@ -3707,9 +3719,40 @@ fn fade(p: &Painter, r: Rect, color: Color32, top: bool) {
 /// Words for the working line, one at a time.
 const VERBS: [&str; 10] = ["Sketching", "Measuring", "Modeling", "Drafting", "Filleting", "Extruding", "Tinkering", "Calibrating", "Chamfering", "Pondering"];
 
-/// While Ploceus works: a turning spark, a verb that shimmers and changes every
-/// few seconds, the time so far and how to stop.
-fn status_row(ui: &mut Ui, ctx: &Ctx, born: f64, started: f64, pos: Pos2, w: f32) -> f32 {
+/// A step that is still going on. (A build is one too, but says so itself.)
+fn under_way(i: &Item) -> bool {
+    matches!(i, Item::Tool { status: Status::Running, .. } | Item::Thinking { streaming: true, .. })
+}
+
+/// A step under way, in words, and what there is to read of it so far: a trace of thinking, a
+/// command as it is written and then what it prints (`true`: in the fixed-width face).
+fn at_work(doing: &Item) -> (String, Option<(String, bool)>) {
+    match doing {
+        Item::Thinking { text, .. } => ("Thinking".into(), Some((plain_of(text), false)).filter(|t| !t.0.is_empty())),
+        Item::Tool { name, label, detail, writing, args, output, .. } => {
+            let command = *name == "bash";
+            // (A short one is all on the line.)
+            let written = args.as_deref().map(|a| a.trim_start_matches("$ "));
+            let short = written.is_some_and(|w| w.trim().lines().count() == 1);
+            let line = match (command && *writing, label.as_str()) {
+                _ if let Some(t) = steps::title(doing) => t.to_string(),
+                (true, _) => "Writing a command".to_string(),
+                (_, "") => format!("Working on {detail}"),
+                _ if command && !short => "Running a command".to_string(),
+                _ => format!("{label} {}", detail.lines().next().unwrap_or("")).trim_end().to_string(),
+            };
+            // (The command stays until it prints something; one with a name needs no other.)
+            let body = output.as_deref().or(written.filter(|_| (*writing || !short) && steps::title(doing).is_none())).filter(|b| command && !b.trim().is_empty());
+            (line, body.map(|b| (b.to_string(), true)))
+        }
+        _ => (String::new(), None),
+    }
+}
+
+/// While Ploceus works, the last line: a turning spark, what it is doing, shimmering (a word that
+/// changes every few seconds when it does not say), and the time so far. Under it what there is to
+/// read of that step. Once a step is over it has a line of its own, above.
+fn status_row(ui: &mut Ui, ctx: &Ctx, born: f64, started: f64, doing: Option<&Item>, pos: Pos2, w: f32) -> f32 {
     let t = &ctx.t;
     let (rui, pos, _) = row_ui(ui, pos, w, born, 0.35, 6.0, "status-row");
     let p = rui.painter().clone();
@@ -3721,30 +3764,40 @@ fn status_row(ui: &mut Ui, ctx: &Ctx, born: f64, started: f64, pos: Pos2, w: f32
     let m = mark(&rui);
     paint_rot(&p, icons::SPARKLE, spark, 15.0, lerp_color(t.text2, t.text, breathe), age * 1.4);
     transform_since(&rui, m, spark, 0.85 + 0.2 * breathe, egui::Vec2::ZERO);
-    // A new verb every 4s: the old one lifts away as the next rises in.
-    let seed = ((started * 7.0) as usize) % VERBS.len();
-    let step = (age / 4.0) as usize;
-    let into = age - step as f32 * 4.0;
+    let (line, body) = doing.map(at_work).unwrap_or_else(|| {
+        let seed = ((started * 7.0) as usize) % VERBS.len();
+        (VERBS[(seed + (age / 4.0) as usize) % VERBS.len()].into(), None)
+    });
+    // The words before lift away as the new ones rise in.
+    let id = gid("status-words");
+    let (now_says, before, since) = rui.data_mut(|d| {
+        let s = d.get_temp_mut_or_insert_with(id, || (line.clone(), String::new(), f64::MIN));
+        if s.0 != line {
+            *s = (line.clone(), std::mem::take(&mut s.0), ctx.now);
+        }
+        s.clone()
+    });
+    let swap = EASE.at(((ctx.now - since) / 0.35).min(1.0) as f32);
     let x = pos.x + 22.0;
-    let font = sans(PROSE, 520);
-    let swap = if step > 0 { EASE.at(into / 0.35) } else { 1.0 };
-    let clip = Rect::from_min_max(pos2(x - 2.0, pos.y), pos2(pos.x + w, pos.y + LINE)).intersect(rui.clip_rect());
-    let vp = p.with_clip_rect(clip);
+    let font = sans(PROSE, 500);
+    let room = w - 22.0 - 70.0;
+    let vp = p.with_clip_rect(Rect::from_min_max(pos2(x - 2.0, pos.y), pos2(pos.x + w, pos.y + LINE)).intersect(rui.clip_rect()));
     if swap < 1.0 {
         let mut op = vp.clone();
         op.multiply_opacity(1.0 - swap);
-        let old = format!("{}…", VERBS[(seed + step - 1) % VERBS.len()]);
-        put(&op, pos2(x, cy - 10.0 * swap), Align2::LEFT_CENTER, galley(&rui, old, font.clone(), t.text2));
+        put(&op, pos2(x, cy - 10.0 * swap), Align2::LEFT_CENTER, galley_elide(&rui, &before, font.clone(), t.text2, room));
     }
-    let verb = format!("{}…", VERBS[(seed + step) % VERBS.len()]);
-    let g = shimmer(&rui, &verb, font, t.text2, t.text, age, w - 140.0);
     let mut np = vp.clone();
     np.multiply_opacity(swap);
-    let vr = put(&np, pos2(x, cy + 10.0 * (1.0 - swap)), Align2::LEFT_CENTER, g);
-    let meta = format!("{} · esc to stop", duration(age as u32));
-    put(&p, pos2(vr.right().max(x + 60.0) + 8.0, cy), Align2::LEFT_CENTER, galley(&rui, meta, sans(PROSE, 450), t.muted));
+    let vr = put(&np, pos2(x, cy + 10.0 * (1.0 - swap)), Align2::LEFT_CENTER, shimmer(&rui, &now_says, font, t.text2, t.text, age, room));
+    put(&p, pos2(vr.right() + 8.0, cy), Align2::LEFT_CENTER, galley(&rui, duration(age as u32), sans(PROSE, 450), t.muted));
     rui.ctx().request_repaint();
-    LINE
+    let below = pos2(pos.x + 5.0, pos.y + LINE);
+    LINE + match body {
+        Some((text, true)) => newest_lines(&rui, t, &text, mono(12.0, 400), 19.0, 5, below, w - 5.0),
+        Some((text, false)) => newest_lines(&rui, t, &text, sans(PROSE, PROSE_WEIGHT), (PROSE * PROSE_LH).round(), 3, below, w - 5.0),
+        None => 0.0,
+    }
 }
 
 // ---------------------------------------------------------------- tool calls
@@ -3795,72 +3848,10 @@ fn verb(name: &str) -> &'static str {
     }
 }
 
-/// How a run of calls of one kind reads in a summary: "read 2 files".
-fn phrase(name: &str, n: usize) -> String {
-    let (one, many) = match name {
-        "web_search" => ("searched the web", "ran {} searches"),
-        "browser_open" | "browser_read" | "browser_action" => ("browsed a page", "browsed {} pages"),
-        "download" => ("downloaded a file", "downloaded {} files"),
-        "view_image" => ("inspected an image", "inspected {} images"),
-        "bash" => ("ran a command", "ran {} commands"),
-        "read_file" => ("read a file", "read {} files"),
-        "render" => ("rendered a view", "rendered {} views"),
-        "compare" => ("made a comparison", "made {} comparisons"),
-        "rectify" => ("took a measurement", "took {} measurements"),
-        "commit" => ("made a commit", "made {} commits"),
-        "skill" => ("read a skill", "read {} skills"),
-        "build" => ("built the design", "built it {} times"),
-        "test" => ("ran its checks", "ran its checks {} times"),
-        "glob" => ("listed files", "listed files {} times"),
-        _ => ("used a tool", "used {} tools"),
-    };
-    if n == 1 { one.to_string() } else { many.replace("{}", &n.to_string()) }
-}
-
-fn group_of(name: &str) -> &str {
-    match name {
-        "browser_open" | "browser_read" | "browser_action" => "browser",
-        n => n,
-    }
-}
-
-/// "Read 2 files, edited design.weave, built it 3 times": each kind once, in
-/// the order first used. File changes name the file when there is one.
-fn summary(items: &[Item], tools: &[usize]) -> String {
-    let mut kinds: Vec<(&str, &str, usize, Vec<&str>)> = vec![];
-    for &i in tools {
-        if let Item::Tool { name, detail, .. } = &items[i] {
-            match kinds.iter_mut().find(|k| k.0 == group_of(name)) {
-                Some(k) => {
-                    k.2 += 1;
-                    if !k.3.contains(&detail.as_str()) {
-                        k.3.push(detail);
-                    }
-                }
-                None => kinds.push((group_of(name), name, 1, vec![detail.as_str()])),
-            }
-        }
-    }
-    let s = kinds
-        .iter()
-        .map(|(_, name, n, files)| match (*name, files.as_slice()) {
-            ("edit_file", [f]) if !f.is_empty() => format!("edited {f}"),
-            ("write_file", [f]) if !f.is_empty() => format!("wrote {f}"),
-            ("edit_file", fs) => format!("edited {} files", fs.len()),
-            ("write_file", fs) => format!("wrote {} files", fs.len()),
-            _ => phrase(name, *n),
-        })
-        .collect::<Vec<_>>()
-        .join(", ");
-    let mut c = s.chars();
-    c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
-}
-
 /// A run of calls with no prose between them. One call shows as itself
-/// ("Rendered Front view"); several fold into a summary line ("Read 2 files,
-/// edited design.weave") that opens to the list, each call still openable. While
-/// one runs, the line shows it, shimmering, and a command shows itself as it is written, then what
-/// it prints. A failed call marks the line.
+/// ("Rendered Front view"); several fold into a line that names the newest step ("Fit the motor
+/// screws and 6 more") and opens to the list, each call still openable. A failed call marks the line.
+/// The newest thing the agent looked at in it is at its right.
 #[allow(clippy::too_many_arguments)]
 fn explore_row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, items: &[Item], id: u64, tools: &[usize], pos: Pos2, w: f32) -> f32 {
     let t = &ctx.t;
@@ -3868,72 +3859,108 @@ fn explore_row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, items: &[Item], id: u
     let (mut rui, pos, _) = row_ui(ui, pos, w, born, 0.3, 4.0, ("explore", id));
     let ui = &mut rui;
     let p = ui.painter().clone();
-    let cy = pos.y + LINE / 2.0;
-    if let Some(Item::Tool { id: rid, name, label, detail, writing, args, output, .. }) = tools.iter().map(|&i| &items[i]).find(|i| matches!(i, Item::Tool { status: Status::Running, .. })) {
-        let sb = appear(&mut st.seen, format!("spin-{rid}"), true, ctx.now).unwrap_or(ctx.now);
-        spinner(ui, &p, pos2(pos.x + 7.0, cy), 14.0, t.text2, sb);
-        let age = (ctx.now - sb) as f32;
-        let command = *name == "bash";
-        let line = match (command && *writing, label.as_str()) {
-            (true, _) => "Writing a command".to_string(),
-            (_, "") => format!("Working on {detail}"),
-            _ => format!("{label} {}", detail.lines().next().unwrap_or("")),
-        };
-        put(&p, pos2(pos.x + 20.0, cy), Align2::LEFT_CENTER, shimmer(ui, &line, sans(PROSE, 500), t.text2, t.text, age, w - 24.0));
-        // (The command stays until it prints something.)
-        let body = output.as_deref().or(args.as_deref().map(|a| a.trim_start_matches("$ "))).filter(|b| command && !b.trim().is_empty());
-        return LINE + body.map_or(0.0, |b| newest_lines(ui, t, b, mono(12.0, 400), 19.0, 5, pos2(pos.x, pos.y + LINE), w));
-    }
-    if let [one] = tools {
-        return action_line(st, ui, ctx, &items[*one], pos, w);
+    let calls = steps::steps(items, tools);
+    if let [one] = &calls[..] {
+        return action_line(st, ui, ctx, items, one, LINE, pos, w);
     }
     let key = format!("x-open-{id}");
     let open = st.open.contains(&key);
-    let text = summary(items, tools);
+    let k = tb(ui, gid(("x-k", id)), open, 0.26, CUBIC_OUT);
+    // (Open, each picture is with its own call.)
+    let shown = calls.iter().flat_map(|c| steps::pictures(&items[c.call])).cloned().collect::<Vec<_>>();
+    let shown = st.shelf.there(ui.ctx(), &shown);
+    let seen = if shown.is_empty() { 0.0 } else { 1.0 - k.clamp(0.0, 1.0) };
+    let line = LINE;
+    let cy = pos.y + line / 2.0;
     let font = sans(PROSE, 500);
     let failed = tools.iter().any(|&i| matches!(items[i], Item::Tool { error: true, .. }));
-    let x0 = if failed { pos.x + 20.0 } else { pos.x };
-    let tw = widgets::text_width(ui, &text, font.clone()).min(w - 24.0);
-    let ls = line_state(ui, Rect::from_min_size(pos2(pos.x - 6.0, pos.y), vec2(x0 - pos.x + tw + 6.0 + 24.0 + 6.0, LINE)), ("explore-line", id), open, true);
+    let x0 = if failed { pos.x + TEXT_AT } else { pos.x };
+    // The line names the newest step the agent has put in words, or else the last. Open, that step is
+    // in the list, and the line only counts.
+    let newest = calls.iter().rfind(|c| steps::title(&items[c.call]).is_some()).or(calls.last()).map(|c| steps::said(&items[c.call]));
+    let (text, rest) = newest.map_or_else(Default::default, |l| (format!("{} {}", l.verb, l.what.lines().next().unwrap_or("")).trim().to_string(), format!("and {} more", calls.len() - 1)));
+    let rw = if rest.is_empty() { 0.0 } else { widgets::text_width(ui, &rest, font.clone()) + 5.0 };
+    let mut right = pos.x + w - 20.0;
+    if seen > 0.0 {
+        let mut pui = ui.new_child(egui::UiBuilder::new().max_rect(ui.max_rect()).id_salt(("x-seen", id)));
+        pui.set_opacity(pui.opacity() * seen);
+        let room = right - x0 - rw - widgets::text_width(ui, &text, font.clone()) - 8.0;
+        right -= seen * (pictures::previews(st, &mut pui, t, &shown, pos2(pos.x + w, cy), room, id) + 8.0);
+    }
+    // (As wide to click when open, so that a second click where the first was closes it.)
+    let tw = (widgets::text_width(ui, &text, font.clone()) + rw).min(right - x0);
+    let ls = line_state(ui, Rect::from_min_size(pos2(pos.x - 6.0, pos.y), vec2(x0 - pos.x + tw + 6.0 + 20.0, line)), ("explore-line", id), open, true);
     let fg = lerp_color(t.text2, t.text, ls.hover.max(ls.turn * 0.6));
     if failed {
         paint(&p, icons::CIRCLE_ALERT, pos2(pos.x + 7.0, cy), 14.0, t.bad);
         let _ = ui.interact(Rect::from_center_size(pos2(pos.x + 7.0, cy), vec2(16.0, 16.0)), ui.scope_id().with(("x-err", id)), Sense::hover()).on_hover_text("A call here failed: open the list to see it.");
     }
-    let end = spans(ui, &p, x0, cy, pos.x + w - 20.0, &[(text, font, fg)]);
+    let end = if open {
+        put(&p, pos2(x0, cy), Align2::LEFT_CENTER, galley(ui, &format!("{} steps", calls.len()), font, fg)).right()
+    } else {
+        let end = spans(ui, &p, x0, cy, right - rw, &[(text, font.clone(), fg)]);
+        if rest.is_empty() { end } else { put(&p, pos2(end + 5.0, cy), Align2::LEFT_CENTER, galley(ui, &rest, font, t.muted)).right() }
+    };
     chevron(&p, end + 3.0, cy, ls.turn, alpha(fg, 0.8));
     if ls.resp.clicked() {
         toggle(&mut st.open, &key);
     }
-    let k = tb(ui, gid(("x-k", id)), open, 0.26, CUBIC_OUT);
     if k <= 0.0 {
-        return LINE;
+        return line;
     }
-    // The list: each call on its own line, under a rule, rising in turn.
+    // The list: a card, each call a row of it, rising in turn.
+    let top = pos.y + line;
     let hid = gid(("x-full", id));
-    let prev = ui.ctx().data(|d| d.get_temp::<f32>(hid)).unwrap_or(LINE * tools.len() as f32 + 4.0);
-    let (shown, clip) = body_clip(ui, pos.y + LINE, prev, k);
-    let mut bui = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(pos2(pos.x, pos.y + LINE), vec2(w, 4000.0))).id_salt(("x-body", id)));
+    let prev = ui.ctx().data(|d| d.get_temp::<f32>(hid)).unwrap_or(ROW * calls.len() as f32 + 12.0);
+    let (shown, clip) = body_clip(ui, top, prev, k);
+    let mut card = Rect::from_min_size(pos2(pos.x, top + 4.0), vec2(w, 0.0));
+    let mut bui = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(pos2(pos.x, top), vec2(w, 4000.0))).id_salt(("x-body", id)));
     bui.set_clip_rect(clip);
     bui.set_opacity(bui.opacity() * slide_opacity(k));
     let opened = appear(&mut st.seen, format!("x-opened-{id}"), open, ctx.now);
-    let mut y = pos.y + LINE + 2.0;
-    for (n, &i) in tools.iter().enumerate() {
-        let q = opened.map(|o| played(bui.ctx(), o + 0.03 * n as f64, 0.25, EASE)).unwrap_or(1.0);
-        let mut lui = bui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(pos2(pos.x + 14.0 + 6.0 * (1.0 - q), y), vec2(w - 14.0, 4000.0))).id_salt(("x-line", id, n)));
+    let back = bui.painter().add(egui::Shape::Noop);
+    let mut y = card.top();
+    // (One left over is not worth a line of its own.)
+    let all = format!("x-all-{id}");
+    let shown_calls = if calls.len() <= steps::FIRST + 1 || st.open.contains(&all) { calls.len() } else { steps::FIRST };
+    let mut row = |n: usize, y: &mut f32, draw: &mut dyn FnMut(&mut Ui, Pos2, f32) -> f32| {
+        let q = opened.map(|o| played(bui.ctx(), o + 0.03 * n.min(12) as f64, 0.25, EASE)).unwrap_or(1.0);
+        if n > 0 {
+            widgets::hline(bui.painter(), card.left() + 1.0, card.right() - 1.0, *y, t.line);
+        }
+        let lp = pos2(pos.x + ROW_PAD + 6.0 * (1.0 - q), *y);
+        let mut lui = bui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(lp, vec2(w - 2.0 * ROW_PAD, 4000.0))).id_salt(("x-line", id, n)));
         lui.set_opacity(lui.opacity() * q.clamp(0.0, 1.0));
-        let lp = pos2(pos.x + 14.0 + 6.0 * (1.0 - q), y);
-        let h = match &items[i] {
-            Item::Tool { name, .. } if is_edit(name) => edit_row(st, &mut lui, ctx, &items[i], lp, w - 14.0),
-            Item::Thinking { .. } => thinking(st, &mut lui, ctx, &items[i], lp, w - 14.0),
-            _ => action_line(st, &mut lui, ctx, &items[i], lp, w - 14.0),
-        };
-        y += h;
+        *y += draw(&mut lui, lp, w - 2.0 * ROW_PAD);
+    };
+    for (n, step) in calls.iter().take(shown_calls).enumerate() {
+        row(n, &mut y, &mut |ui, lp, w| match &items[step.call] {
+            Item::Tool { name, .. } if is_edit(name) => edit_row(st, ui, ctx, &items[step.call], lp + vec2(0.0, 4.0), w) + 8.0,
+            _ => action_line(st, ui, ctx, items, step, ROW, lp, w),
+        });
     }
-    let full = y + 4.0 - (pos.y + LINE);
-    bui.painter().rect_filled(Rect::from_min_size(pos2(pos.x + 2.0, pos.y + LINE + 4.0), vec2(1.5, full - 10.0)), 1.0, t.line2);
+    if shown_calls < calls.len() {
+        row(shown_calls, &mut y, &mut |ui, lp, _| more_line(st, ui, ctx, &all, calls.len() - shown_calls, lp));
+    }
+    let full = y + 4.0 - top;
+    // (While it opens its lower edge comes down with it.)
+    card.max.y = y.min(top + shown - 1.0).max(card.top());
+    bui.painter().set(back, egui::epaint::RectShape::stroke(card, cr(12.0), Stroke::new(1.0, t.line2), StrokeKind::Inside));
     ui.ctx().data_mut(|d| d.insert_temp(hid, full));
-    LINE + shown
+    line + shown
+}
+
+/// "And 7 more": the rest of an open run.
+fn more_line(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, key: &str, n: usize, pos: Pos2) -> f32 {
+    let t = &ctx.t;
+    let (text, font) = (format!("And {n} more"), sans(PROSE, 500));
+    let tw = widgets::text_width(ui, &text, font.clone());
+    let ls = line_state(ui, Rect::from_min_size(pos2(pos.x - 6.0, pos.y), vec2(tw + 12.0, ROW)), ("x-more", key), false, true);
+    put(ui.painter(), pos2(pos.x, pos.y + ROW / 2.0), Align2::LEFT_CENTER, galley(ui, &text, font, lerp_color(t.muted, t.text, ls.hover)));
+    if ls.resp.clicked() {
+        st.open.insert(key.into());
+    }
+    ROW
 }
 
 /// What a finished turn did before its reply, as one line ("Worked for 48s") that opens to
@@ -3987,49 +4014,71 @@ fn worked_row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, items: &[Item], turn: 
     bui.set_clip_rect(clip);
     bui.set_opacity(bui.opacity() * slide_opacity(k));
     let opened = appear(&mut st.seen, format!("work-opened-{id}"), open, ctx.now);
-    let mut y = top + 2.0 * folded;
+    let mut y = top + 8.0 * folded;
     for (n, s) in inner.iter().enumerate() {
         if n > 0 {
             y += seg_gap(items, &inner[n - 1], s);
         }
         let q = opened.map_or(1.0, |o| played(bui.ctx(), o + 0.03 * n.min(12) as f64, 0.25, EASE));
-        let lp = pos2(pos.x + 14.0 * folded + 6.0 * (1.0 - q), y);
-        let mut lui = bui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(lp, vec2(w - 14.0, 4000.0))).id_salt(("work-seg", id, n)));
+        let lp = pos2(pos.x + 6.0 * (1.0 - q), y);
+        let mut lui = bui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(lp, vec2(w, 4000.0))).id_salt(("work-seg", id, n)));
         lui.set_opacity(lui.opacity() * q.clamp(0.0, 1.0));
-        y += seg_row(st, &mut lui, ctx, items, s, lp, w - 14.0);
+        y += seg_row(st, &mut lui, ctx, items, s, lp, w);
     }
     let full = y + 4.0 * folded - top;
-    bui.painter().rect_filled(Rect::from_min_size(pos2(pos.x + 2.0, top + 4.0), vec2(1.5, (full - 10.0).max(0.0))), 1.0, alpha(t.line2, folded));
     ui.ctx().data_mut(|d| d.insert_temp(hid, full));
     line + if k >= 1.0 { full } else { shown }
 }
 
-/// One call on its own line: icon, verb, what it worked on. With arguments or
-/// output it opens to an IN / OUT card.
-fn action_line(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, item: &Item, pos: Pos2, w: f32) -> f32 {
+/// One call on its own line, in words: what it was for, or its verb and what it worked on. What it
+/// showed the agent is at its right. It opens to what was thought on the way to it, its command
+/// and what that printed. `line`: how tall it is, on its own or as a row of a card.
+#[allow(clippy::too_many_arguments)]
+fn action_line(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, items: &[Item], step: &steps::Step, line: f32, pos: Pos2, w: f32) -> f32 {
     let t = &ctx.t;
-    let Item::Tool { id, name, detail, args, output, error, built, .. } = item else { return 0.0 };
-    let failed = built.is_some_and(Built::bad);
-    let verb = match (failed, *name) {
-        (true, "render") => "Failed to render",
-        (true, _) => "Failed to build",
-        _ => verb(name),
-    };
+    let item = &items[step.call];
+    let Item::Tool { id, detail, args, output, error, built, .. } = item else { return 0.0 };
+    let bad = *error || built.is_some_and(Built::bad);
+    let said = steps::said(item);
     let p = ui.painter().clone();
-    let cy = pos.y + LINE / 2.0;
+    let shown = st.shelf.there(ui.ctx(), steps::pictures(item));
+    let cy = pos.y + line / 2.0;
     let key = format!("act-{id}");
     let open = st.open.contains(&key);
-    let has_body = args.is_some() || output.is_some();
     let vf = sans(PROSE, 500);
-    let df = if *name == "bash" { mono(LINE_MONO, 450) } else { sans(PROSE, 500) };
-    let vw = widgets::text_width(ui, verb, vf.clone());
-    let dw = widgets::text_width(ui, detail, df.clone());
-    let hit = Rect::from_min_size(pos2(pos.x - 6.0, pos.y), vec2((20.0 + vw + 5.0 + dw + 24.0 + 6.0).min(w + 6.0), LINE));
+    let df = if said.raw { mono(LINE_MONO, 450) } else { sans(PROSE, 500) };
+    // (What went wrong is always said.)
+    let more = if bad && said.more.is_empty() { "failed".into() } else { said.more };
+    let parts = [(said.verb, vf.clone()), (said.what, df), (more, vf)];
+    let long = parts.iter().filter(|s| !s.0.is_empty()).map(|(s, f)| widgets::text_width(ui, s, f.clone()) + 5.0).sum::<f32>() - 5.0;
+    let mut right = pos.x + w - 20.0;
+    if !shown.is_empty() {
+        right -= pictures::previews(st, ui, t, &shown, pos2(pos.x + w, cy), right - pos.x - long - 8.0, id) + 8.0;
+    }
+    // (A command that is all on the line is not said again under it.)
+    let whole = said.raw && !detail.contains('\n') && pos.x + long < right;
+    let args = args.as_deref().filter(|_| !whole);
+    let output = output.as_deref().and_then(steps::printed);
+    let thought = step.led.iter().filter_map(|&i| if let Item::Thinking { text, .. } = &items[i] { Some(text.trim()) } else { None }).filter(|t| !t.is_empty()).collect::<Vec<_>>().join("\n\n");
+    let has_card = args.is_some() || output.is_some();
+    let has_body = has_card || !thought.is_empty();
+    let hit = Rect::from_min_size(pos2(pos.x - 6.0, pos.y), vec2((long + 20.0).min(right + 20.0 - pos.x) + 6.0, line));
     let ls = line_state(ui, hit, ("act", id), open, has_body);
     let fg = lerp_color(t.text2, t.text, ls.hover.max(ls.turn * 0.6));
-    let (icon, ic) = if *error || failed { (icons::CIRCLE_ALERT, t.bad) } else { (action_icon(name), alpha(fg, 0.85)) };
-    paint(&p, icon, pos2(pos.x + 7.0, cy), 14.0, ic);
-    let end = spans(ui, &p, pos.x + 20.0, cy, pos.x + w - 20.0, &[(verb.to_string(), vf, fg), (detail.clone(), df, t.text)]);
+    let [(verb, vf), (what, df), (more, mf)] = parts;
+    // (After a verb, what it was done to stands out.)
+    let what_c = if verb.is_empty() { fg } else { t.text };
+    let parts: Vec<(String, FontId, Color32)> = [(verb, vf, fg), (what, df, what_c), (more, mf, if bad { t.bad } else { t.muted })].into_iter().filter(|s| !s.0.is_empty()).collect();
+    // (What went wrong keeps its room beside a long name. The title of a page does not.)
+    let kept = bad || built.is_some();
+    let end = match &parts[..] {
+        [head @ .., last] if kept && parts.len() > 1 && last.2 != fg => {
+            let room = widgets::text_width(ui, &last.0, last.1.clone()) + 5.0;
+            let end = spans(ui, &p, pos.x, cy, right - room, head);
+            spans(ui, &p, end + 5.0, cy, right, std::slice::from_ref(last))
+        }
+        all => spans(ui, &p, pos.x, cy, right, all),
+    };
     if has_body {
         chevron(&p, end + 3.0, cy, ls.turn, alpha(fg, 0.8));
         if ls.resp.clicked() {
@@ -4038,47 +4087,74 @@ fn action_line(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, item: &Item, pos: Pos
     }
     let k = tb(ui, gid(("act-k", id)), open, 0.24, CUBIC_OUT);
     if k <= 0.0 || !has_body {
-        return LINE;
+        return line;
     }
-    let full = io_card(ui, ctx, args.as_deref(), output.as_deref(), pos2(pos.x, pos.y + LINE + 4.0), w, true) + 8.0;
-    let (shown, clip) = body_clip(ui, pos.y + LINE, full, k);
+    let th = if thought.is_empty() { 0.0 } else { md_measure(ui, w, &thought, PROSE, PROSE_LH) + if has_card { 10.0 } else { 0.0 } };
+    let full = 4.0 + th + if has_card { io_card(ui, ctx, args, output.as_deref(), pos, w, true) } else { 0.0 } + 12.0;
+    let (shown, clip) = body_clip(ui, pos.y + line, full, k);
     let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(clip).id_salt(("io", id)));
     cui.set_clip_rect(clip);
     cui.set_opacity(cui.opacity() * slide_opacity(k));
-    io_card(&cui, ctx, args.as_deref(), output.as_deref(), pos2(pos.x, pos.y + LINE + 4.0 - 4.0 * (1.0 - k)), w, false);
-    LINE + shown
+    let top = pos.y + line + 4.0 - 4.0 * (1.0 - k);
+    if !thought.is_empty() {
+        let tp = cui.painter().clone();
+        md(&cui, &tp, pos2(pos.x, top), w, &thought, PROSE, PROSE_LH, t.text2);
+    }
+    if has_card {
+        io_card(&cui, ctx, args, output.as_deref(), pos2(pos.x, top + th), w, false);
+    }
+    line + shown
 }
 
-/// A call's arguments and output in a card, labelled IN and OUT in a gutter.
-/// Returns the card's height; with `measure` nothing is painted.
+/// The most a card of a call's arguments and output takes, and what of that is the arguments' if
+/// both are long.
+const IO_MOST: f32 = 320.0;
+const IO_IN: f32 = 140.0;
+
+/// How tall the arguments and the output show, of what they would take: a long script leaves room
+/// for what it printed.
+fn io_heights(input: f32, output: f32) -> (f32, f32) {
+    let input = input.min((IO_MOST - output).max(IO_IN));
+    (input, output.min(IO_MOST - input))
+}
+
+/// A call's arguments and output in a card, labelled IN and OUT in a gutter. Each fades out where
+/// it is cut. Returns the card's height; with `measure` nothing is painted.
 fn io_card(ui: &Ui, ctx: &Ctx, args: Option<&str>, output: Option<&str>, pos: Pos2, w: f32, measure: bool) -> f32 {
     let t = &ctx.t;
-    let gutter = 46.0;
+    // (One of them alone needs no name.)
+    let gutter = if args.is_some() && output.is_some() { 46.0 } else { 12.0 };
     let cw = w - 2.0 - gutter - 12.0;
-    let parts: Vec<(&str, &str, Color32)> = args.map(|a| ("IN", a, t.text)).into_iter().chain(output.map(|o| ("OUT", o, t.text2))).collect();
-    let gs: Vec<(&str, Arc<Galley>)> = parts.iter().map(|(l, s, c)| (*l, lh(ui, s, mono(12.0, 400), *c, cw, 18.5))).collect();
-    let inner: f32 = gs.iter().map(|(_, g)| g.size().y + 16.0).sum::<f32>() + gs.len().saturating_sub(1) as f32;
-    let h = (inner + 2.0).min(320.0);
+    let lay = |s: Option<&str>, c: Color32| s.map(|s| lh(ui, s, mono(12.0, 400), c, cw, 18.5));
+    let (input, output) = (lay(args, t.text), lay(output, t.text2));
+    let tall = |g: &Option<Arc<Galley>>| g.as_ref().map_or(0.0, |g| g.size().y + 16.0);
+    let (ih, oh) = io_heights(tall(&input), tall(&output));
+    let parts: Vec<(&str, Arc<Galley>, f32)> = input.map(|g| ("IN", g, ih)).into_iter().chain(output.map(|g| ("OUT", g, oh))).collect();
+    let h = ih + oh + parts.len().saturating_sub(1) as f32 + 2.0;
     if measure {
         return h;
     }
     let p = ui.painter().clone();
     let card = Rect::from_min_size(pos, vec2(w, h));
     p.rect(card, cr(10.0), t.bg1, Stroke::new(1.0, t.line), StrokeKind::Inside);
-    let cp = p.with_clip_rect(card.shrink(1.0).intersect(p.clip_rect()));
-    let mut y = card.top() + 1.0;
-    for (n, (label, g)) in gs.into_iter().enumerate() {
+    let inside = card.shrink(1.0);
+    let mut y = inside.top();
+    for (n, (label, g, h)) in parts.into_iter().enumerate() {
         if n > 0 {
-            widgets::hline(&cp, card.left() + 1.0, card.right() - 1.0, y + 0.5, t.line);
+            widgets::hline(&p, inside.left(), inside.right(), y + 0.5, t.line);
             y += 1.0;
         }
-        let gh = g.size().y;
-        put(&cp, pos2(card.left() + 1.0 + 12.0, y + 8.0 + 9.25), Align2::LEFT_CENTER, galley(ui, label, mono(10.5, 600), t.muted));
-        cp.galley(pos2(card.left() + 1.0 + gutter, y + 8.0), g, t.text);
-        y += gh + 16.0;
-    }
-    if inner + 2.0 > h {
-        fade(&cp, Rect::from_min_max(pos2(card.left(), card.bottom() - 36.0), card.max), t.bg1, false);
+        let room = Rect::from_min_max(pos2(inside.left(), y), pos2(inside.right(), y + h));
+        let cp = p.with_clip_rect(room.intersect(p.clip_rect()));
+        if gutter > 12.0 {
+            put(&cp, pos2(inside.left() + 12.0, y + 8.0 + 9.25), Align2::LEFT_CENTER, galley(ui, label, mono(10.5, 600), t.muted));
+        }
+        let cut = g.size().y + 16.0 > h + 0.5;
+        cp.galley(pos2(inside.left() + gutter, y + 8.0), g, t.text);
+        if cut {
+            fade(&cp, Rect::from_min_max(pos2(room.left() + 9.0, room.bottom() - 36.0), room.max - vec2(9.0, 0.0)), t.bg1, false);
+        }
+        y += h;
     }
     h
 }
@@ -4111,19 +4187,12 @@ fn diff_lines(name: &str, args: Option<&str>) -> Vec<DiffLine> {
 /// opening to the change itself.
 fn edit_row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, item: &Item, pos: Pos2, w: f32) -> f32 {
     let t = &ctx.t;
-    let Item::Tool { id, name, label, detail, status, args, .. } = item else { return 0.0 };
+    let Item::Tool { id, name, detail, args, .. } = item else { return 0.0 };
     let born = appear(&mut st.seen, format!("e-{id}"), true, ctx.now).unwrap_or(ctx.now);
     let (mut rui, pos, _) = row_ui(ui, pos, w, born, 0.3, 4.0, ("edit", id));
     let ui = &mut rui;
     let p = ui.painter().clone();
     let cy = pos.y + LINE / 2.0;
-    if *status == Status::Running {
-        let sb = appear(&mut st.seen, format!("spin-{id}"), true, ctx.now).unwrap_or(ctx.now);
-        spinner(ui, &p, pos2(pos.x + 7.0, cy), 14.0, t.text2, sb);
-        let g = shimmer(ui, &format!("{} {detail}", if label.is_empty() { "Editing" } else { label }), sans(PROSE, 500), t.text2, t.text, (ctx.now - sb) as f32, w - 24.0);
-        put(&p, pos2(pos.x + 20.0, cy), Align2::LEFT_CENTER, g);
-        return LINE;
-    }
     let lines = diff_lines(name, args.as_deref());
     let adds = lines.iter().filter(|l| l.sign == '+').count();
     let dels = lines.iter().filter(|l| l.sign == '-').count();
@@ -4133,7 +4202,7 @@ fn edit_row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, item: &Item, pos: Pos2, 
     let vf = sans(PROSE, 500);
     let nf = sans(PROSE, 620);
     let cf = mono(LINE_MONO, 500);
-    let width = 20.0 + widgets::text_width(ui, verb(name), vf.clone()) + 5.0 + widgets::text_width(ui, detail, nf.clone()) + 78.0;
+    let width = TEXT_AT + widgets::text_width(ui, verb(name), vf.clone()) + 5.0 + widgets::text_width(ui, detail, nf.clone()) + 78.0;
     let ls = line_state(ui, Rect::from_min_size(pos2(pos.x - 6.0, pos.y), vec2(width.min(w + 6.0), LINE)), ("edit-line", id), open, has_body);
     let fg = lerp_color(t.text2, t.text, ls.hover.max(ls.turn * 0.6));
     paint(&p, action_icon(name), pos2(pos.x + 7.0, cy), 14.0, alpha(fg, 0.85));
@@ -4144,7 +4213,7 @@ fn edit_row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, item: &Item, pos: Pos2, 
     if dels > 0 {
         parts.push((format!("−{dels}"), cf, t.bad));
     }
-    let end = spans(ui, &p, pos.x + 20.0, cy, pos.x + w - 20.0, &parts);
+    let end = spans(ui, &p, pos.x + TEXT_AT, cy, pos.x + w - 20.0, &parts);
     if has_body {
         chevron(&p, end + 3.0, cy, ls.turn, alpha(fg, 0.8));
         if ls.resp.clicked() {
@@ -4304,10 +4373,10 @@ fn checks_row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, id: u64, checks: &[Che
     let title = format!("{} check{} passed", checks.len(), if checks.len() == 1 { "" } else { "s" });
     let font = sans(PROSE, 500);
     let tw = widgets::text_width(ui, &title, font.clone());
-    let ls = line_state(ui, Rect::from_min_size(pos2(pos.x - 6.0, pos.y), vec2(20.0 + tw + 30.0, LINE)), ("checks-line", id), open, true);
+    let ls = line_state(ui, Rect::from_min_size(pos2(pos.x - 6.0, pos.y), vec2(TEXT_AT + tw + 30.0, LINE)), ("checks-line", id), open, true);
     let fg = lerp_color(t.text2, t.text, ls.hover.max(ls.turn * 0.6));
     paint(&p, icons::CIRCLE_CHECK, pos2(pos.x + 7.0, cy), 14.0, t.ok);
-    let end = spans(ui, &p, pos.x + 20.0, cy, pos.x + w - 20.0, &[(title, font, fg)]);
+    let end = spans(ui, &p, pos.x + TEXT_AT, cy, pos.x + w - 20.0, &[(title, font, fg)]);
     chevron(&p, end + 3.0, cy, ls.turn, alpha(fg, 0.8));
     if ls.resp.clicked() {
         toggle(&mut st.open, &key);
@@ -4411,7 +4480,7 @@ const BANNER: f32 = 36.0;
 pub fn composer_height(app: &App, ui: &Ui, width: f32) -> f32 {
     let st = &app.editor.chat;
     let banner = if app.active.is_some_and(|d| busy_elsewhere(st, d).is_some()) { BANNER } else { 0.0 };
-    app.active.map_or(0., |d| st.tray_height(ui, d)) + 1.0 + banner + 6.0 + textarea_height(ui, &st.text, width) + TOOLS_GAP + CONTROLS + BOX_PAD + 1.0
+    app.active.map_or(0., |d| st.tray_height(ui, d) + plan::height(st, ui, d)) + 1.0 + banner + 6.0 + textarea_height(ui, &st.text, width) + TOOLS_GAP + CONTROLS + BOX_PAD + 1.0
 }
 
 /// The same for the one in the import window.
@@ -4456,23 +4525,19 @@ fn compose(app: &mut App, ui: &mut Ui, rect: Rect, import: Option<&ImportBox>) -
     let current = d.current;
     let has_timeline = current.is_some_and(|id| d.threads.iter().any(|t| t.id == id && !t.items.is_empty()));
     let steering = st.running_in(design, current);
+    let stopped = own && !steering && current.and_then(|id| st.thread_mut((design, id))).is_some_and(|t| after::stopped(&t.items));
     if own {
         st.paths.insert(design, file.clone());
     }
-    if own
-        && let Some((id, send)) = st.queued_act.take()
-        && let Some(thread) = current
-        && let Some(text) = st.unqueue((design, thread), Some(id))
-        && send
-    {
-        st.send_in(design, current, text, Default::default(), now, file.as_deref());
+    if own && std::mem::take(&mut st.go_on) && !steering && elsewhere.is_none() {
+        if st.fake || st.providers.has(&st.model) {
+            st.send_in(design, current, after::GO_ON.into(), Default::default(), now, file.as_deref());
+        } else {
+            st.open_settings = true;
+        }
     }
-    let working = crate::prefs::get().while_working;
-    let queues = working == WhileWorking::Queue;
     let placeholder = if let Some(i) = import {
         i.placeholder
-    } else if steering && queues {
-        "Queue the next message"
     } else if steering {
         "Steer Ploceus: it reads this at its next step"
     } else if elsewhere.is_some() {
@@ -4507,12 +4572,7 @@ fn compose(app: &mut App, ui: &mut Ui, rect: Rect, import: Option<&ImportBox>) -
 
     // Enter sends; Shift+Enter starts a new line. Esc stops Ploceus.
     let mut send = focused && ui.input_mut(|i| !i.modifiers.shift && !i.modifiers.command && i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
-    // While Ploceus works, Ctrl+Enter does what Enter does not: steers, or waits.
-    let mut how = working;
-    if focused && steering && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter)) {
-        (send, how) = (true, working.other());
-    }
-    if steering && (focused || st.had_focus) && st.picker.is_none() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+    if steering && (focused || st.had_focus) && st.picker.is_none() && !st.shelf.viewing() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
         st.stop(now);
     }
     st.had_focus = focused;
@@ -4536,6 +4596,7 @@ fn compose(app: &mut App, ui: &mut Ui, rect: Rect, import: Option<&ImportBox>) -
         let gh = tb(ui, gresp.id.with("hover"), gresp.hovered(), 0.15, EASE);
         bp.rect_filled(go, cr(12.0), alpha(t.bg3, gh));
         put(&bp, go.center(), Align2::CENTER_CENTER, galley(ui, "Go to chat", font, t.text));
+        widgets::ring(&bp, &gresp, go, 12.0, t.accent);
         let tx = b.left() + 14.0 + 10.0 + 9.0;
         let mut job = LayoutJob::default();
         let f = |c: Color32, w: u16| TextFormat { font_id: sans(12.5, w), color: c, ..Default::default() };
@@ -4551,6 +4612,12 @@ fn compose(app: &mut App, ui: &mut Ui, rect: Rect, import: Option<&ImportBox>) -
             }
         }
         top += BANNER;
+    }
+
+    if own {
+        let h = plan::height(st, ui, design);
+        plan::show(st, ui, design, Rect::from_min_size(pos2(boxr.left() + 1.0, top), vec2(boxr.width() - 2.0, h)));
+        top += h;
     }
 
     let key = (design, current);
@@ -4582,7 +4649,10 @@ fn compose(app: &mut App, ui: &mut Ui, rect: Rect, import: Option<&ImportBox>) -
         }
     }
     draft.poll(&mut notes);
-    draft.strip(ui, Rect::from_min_size(pos2(boxr.left(), top), vec2(boxr.width(), tray_h)), now);
+    if let Some((n, r)) = draft.strip(ui, Rect::from_min_size(pos2(boxr.left(), top), vec2(boxr.width(), tray_h)), now) {
+        let all = draft.media();
+        st.shelf.open(ui.ctx(), all[n].clone(), Some(all), r, attachments::TILE_R);
+    }
     top += tray_h;
     let pending = draft.pending();
     let attached = draft.active().next().is_some();
@@ -4628,8 +4698,9 @@ fn compose(app: &mut App, ui: &mut Ui, rect: Rect, import: Option<&ImportBox>) -
         tui.put(inner, edit);
     }
 
-    // Send, in the box's bottom right corner. While Ploceus works it turns into
-    // Stop, or Steer once there's text. Each state pops in as it takes over.
+    // Send, in the box's bottom right corner. While Ploceus works it turns into Stop, or Steer once
+    // there's text; where it was stopped, into Play, until there's text. Each state pops in as it
+    // takes over.
     let cy = boxr.bottom() - 1.0 - BOX_PAD - CONTROLS / 2.0;
     let send_c = pos2(boxr.right() - 1.0 - BOX_PAD - SEND / 2.0, cy);
     // (In the import window it may be a word: Skip, Next, Import.)
@@ -4653,26 +4724,26 @@ fn compose(app: &mut App, ui: &mut Ui, rect: Rect, import: Option<&ImportBox>) -
     if let Some(go) = go {
         send = go.enabled(can_send).show_at(ui, send_r.right_center(), Align2::RIGHT_CENTER).clicked() || send && import.is_some_and(|i| i.empty || i.last);
     } else {
-        let mode = if steering && !has_text { "stop" } else if steering && queues { "queue" } else if steering { "steer" } else { "send" };
+        let mode = if steering && !has_text { "stop" } else if steering { "steer" } else if stopped && !has_text && !pending && elsewhere.is_none() { "play" } else { "send" };
         let mborn = appear(&mut st.seen_c, format!("btn-{own}-{mode}"), true, now).unwrap_or(now);
-        for other in ["stop", "queue", "steer", "send"] {
+        for other in ["stop", "steer", "play", "send"] {
             if other != mode {
                 appear(&mut st.seen_c, format!("btn-{own}-{other}"), false, now);
             }
         }
-        let resp = ui.interact(send_r, id.with(("send", mode)), if mode == "stop" || can_send { Sense::click() } else { Sense::hover() });
+        let live = matches!(mode, "stop" | "play") || can_send;
+        let resp = ui.interact(send_r, id.with(("send", mode)), if live { Sense::click() } else { Sense::hover() });
         let tip = match mode {
             "stop" => "Stop (Esc)",
-            "steer" => "Steer: Ploceus reads it at its next step (Enter). {keys} sends it when Ploceus finishes",
-            "queue" => "Queue: it goes when Ploceus finishes (Enter). {keys} steers with it now",
+            "play" => "Continue where it stopped",
+            "steer" => "Steer: Ploceus reads it at its next step (Enter)",
             _ if elsewhere.is_some() => "Ploceus is working in another chat",
             _ => "Send (Enter)",
         };
-        let resp = resp.on_hover_text(tip.replace("{keys}", &crate::chrome::keys("Enter")));
-        let live = mode == "stop" || can_send;
+        let resp = resp.on_hover_text(tip);
         let (bg, fg) = match mode {
             "stop" => (if resp.hovered() { t.line2 } else { t.bg3 }, t.text),
-            _ if can_send => (if resp.hovered() { t.accent_hover } else { t.accent }, t.on_accent),
+            _ if live => (if resp.hovered() { t.accent_hover } else { t.accent }, t.on_accent),
             // (As quiet as the plus, with nothing to send.)
             _ => (quiet, alpha(t.muted, 0.65)),
         };
@@ -4685,13 +4756,14 @@ fn compose(app: &mut App, ui: &mut Ui, rect: Rect, import: Option<&ImportBox>) -
         p.circle_filled(send_c, SEND / 2.0, bg);
         let (send_icon, size) = match mode {
             "stop" => (icon(icons::SQUARE).filled(), 11.0),
+            "play" => (icon(icons::PLAY).filled(), 14.0),
             "steer" => (icon(icons::CORNER_DOWN_RIGHT).stroke(2.4), 16.0),
-            "queue" => (icon(icons::CLOCK3).stroke(2.2), 16.0),
             _ => (icon(icons::ARROW_UP), GLYPH),
         };
         let mut ip = p.clone();
         ip.multiply_opacity(q.clamp(0.0, 1.0));
         icons::paint_rotated(&ip, send_icon, send_c, size * (0.6 + 0.4 * q), fg, (1.0 - q) * -1.2);
+        widgets::ring(&p, &resp, send_r, SEND / 2.0, t.accent);
         transform_since(ui, m, send_c, press, egui::Vec2::ZERO);
         if live && resp.hovered() {
             ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
@@ -4699,6 +4771,8 @@ fn compose(app: &mut App, ui: &mut Ui, rect: Rect, import: Option<&ImportBox>) -
         if resp.clicked() {
             if mode == "stop" {
                 st.stop(now);
+            } else if mode == "play" {
+                st.go_on = true;
             } else {
                 send = true;
             }
@@ -4727,6 +4801,7 @@ fn compose(app: &mut App, ui: &mut Ui, rect: Rect, import: Option<&ImportBox>) -
     } else {
         icons::paint(&p, icons::PLUS, plus, GLYPH, fg);
     }
+    widgets::ring(&p, &add, add.rect, PICK / 2.0, t.accent);
     let plus_r = add.rect;
     let add = add.on_hover_text(if steering { "Add files after this turn" } else { "Add files" });
     if add.clicked() {
@@ -4764,6 +4839,7 @@ fn compose(app: &mut App, ui: &mut Ui, rect: Rect, import: Option<&ImportBox>) -
         let er = if eg.size().x > 0.0 { put(&p, pos2(nr.right() + 5.0, cy), Align2::LEFT_CENTER, eg) } else { nr };
         let open_k = tb(ui, tresp.id.with("open"), st.picker.is_some(), 0.22, EASE);
         paint_rot(&p, icons::CHEVRON_DOWN, pos2(er.right() + 5.0 + 8.0, cy), 16.0, t.muted, open_k * std::f32::consts::PI);
+        widgets::ring(&p, &tresp, trig, PICK / 2.0, t.accent);
         if tresp.clicked() {
             st.picker = if st.picker.is_some() { None } else { Some(Picker::new(now)) };
         }
@@ -4780,11 +4856,10 @@ fn compose(app: &mut App, ui: &mut Ui, rect: Rect, import: Option<&ImportBox>) -
         }
     };
 
-    // While Ploceus works: what Enter and Esc do, if there's room.
-    if own && let Some(born) = appear(&mut st.seen_c, "keys".into(), steering, now) {
+    // While Ploceus works: what Enter does with what is written, if there's room.
+    if own && let Some(born) = appear(&mut st.seen_c, "keys".into(), steering && has_text, now) {
         let q = played(ui.ctx(), born, 0.3, EASE);
-        let hint = if has_text && queues { "Enter to queue" } else if has_text { "Enter to steer" } else { "Esc to stop" };
-        let g = galley(ui, hint, sans(12.0, 450), t.muted);
+        let g = galley(ui, "Enter to steer", sans(12.0, 450), t.muted);
         let hint_x = trig.right() + 6.0;
         if hint_x + g.size().x < send_r.left() - 8.0 {
             let mut hp = p.clone();
@@ -4821,11 +4896,7 @@ fn compose(app: &mut App, ui: &mut Ui, rect: Rect, import: Option<&ImportBox>) -
     } else if send && can_send {
         let text = st.text.trim().to_string();
         st.text.clear();
-        if steering && how == WhileWorking::Queue {
-            st.queue(design, text);
-        } else {
-            st.send(design, text, now, file.as_deref());
-        }
+        st.send(design, text, now, file.as_deref());
     }
 
     // (Under the import window, it is that one's.)
@@ -4964,6 +5035,7 @@ fn picker_popup(st: &mut ChatState, ctx: &egui::Context, t: &Theme, now: f64, tr
         let h = tb(ui, resp.id.with("hover"), resp.hovered(), 0.14, CSS_EASE);
         p.rect_filled(gear, cr(10.0), alpha(t.bg2, h));
         paint(&p, icons::SETTINGS, gear.center(), 18.0, lerp_color(t.text2, t.text, h));
+        widgets::ring(&p, &resp, gear, 10.0, t.accent);
         settings |= resp.clicked();
         line(rect.top() + TABS);
         p.rect_filled(Rect::from_center_size(pos2(ux, rect.top() + TABS - 0.5), vec2(28.0, 2.5)), cr(1.5), alpha(t.accent, uk));
@@ -5308,26 +5380,22 @@ mod tests {
     }
 
     #[test]
-    fn waiting_messages_stay_last_and_go_in_order() {
+    fn a_message_sent_while_it_works_steers_and_the_end_is_told() {
         use super::*;
         let user = |id: u64, steer| Item::User { id, text: format!("m{id}"), attachments: vec![].into(), steer };
         let mut st = ChatState::default();
-        let items = vec![user(1, None), user(2, Some("queued")), user(3, Some("queued"))];
-        st.design(7).threads.push(Thread { id: 9, title: "t".into(), items, session: None, used: None, ..Default::default() });
+        st.design(7).threads.push(Thread { id: 9, title: "t".into(), items: vec![user(1, None)], session: None, used: None, ..Default::default() });
         st.design(7).current = Some(9);
         st.run = Some(Run { design: 7, thread: 9, started: 0.0, stage: 0, live: true });
-        // What the turn adds goes above them, and they are not part of what was said.
-        let th = st.thread_mut((7, 9)).unwrap();
-        th.items.push(Item::Assistant { id: 4, text: "ok".into() });
-        queued_last(&mut th.items);
-        assert_eq!(th.items.iter().map(item_id).collect::<Vec<_>>(), [1, 4, 2, 3]);
-        assert_eq!(history(&th.items), "User: m1\n\nAssistant: ok");
+        st.live.insert((7, 9), Default::default());
+        st.send(7, "m2".into(), 1.0, None);
+        let steer = |st: &mut ChatState| if let Some(Item::User { steer, .. }) = st.thread_mut((7, 9)).unwrap().items.iter().find(|i| matches!(i, Item::User { text, .. } if text == "m2")) { *steer } else { None };
+        assert_eq!((steer(&mut st), st.live[&(7, 9)].queue.len()), (Some("pending"), 1));
         st.end_run((7, 9), 5.0, None);
-        assert!(st.alerts.is_empty(), "not done while one waits");
-        assert_eq!((st.unqueue((7, 9), None).as_deref(), st.unqueue((7, 9), Some(3)).as_deref(), st.unqueue((7, 9), None)), (Some("m2"), Some("m3"), None));
-        st.run = Some(Run { design: 7, thread: 9, started: 0.0, stage: 0, live: true });
-        st.end_run((7, 9), 5.0, None);
+        assert_eq!(steer(&mut st), Some("delivered"));
         assert!(matches!(&st.alerts[..], [Alert { chime: Chime::Done, .. }]));
+        // One that an earlier version held back was never said.
+        assert_eq!(history(&[user(1, None), user(2, Some("queued"))]), "User: m1");
         assert!(needs_user("You're not signed in to Codex.") && !needs_user("The agent stopped unexpectedly."));
     }
 
@@ -5351,9 +5419,35 @@ mod tests {
     }
 
     #[test]
+    fn a_step_under_way_says_what_it_is_once() {
+        let run = |command: &str, writing, output: Option<&str>| {
+            let detail = command.to_string();
+            at_work(&Item::Tool { id: 1, name: "bash", label: "Running".into(), detail, status: Status::Running, writing, args: Some(format!("$ {command}")), output: output.map(Into::into), error: false, built: None, pictures: vec![] })
+        };
+        let own = |line: &str, body: Option<&str>| (line.to_string(), body.map(|b| (b.to_string(), true)));
+        assert_eq!(run("python3 tu", true, None), own("Writing a command", Some("python3 tu")));
+        assert_eq!(run("python3 tune.py", false, None), own("Running python3 tune.py", None));
+        assert_eq!(run("python3 tune.py", false, Some("a\nb")), own("Running python3 tune.py", Some("a\nb")));
+        assert_eq!(run("cd x\npython3 y", false, None), own("Running a command", Some("cd x\npython3 y")));
+        let named = |writing, output: Option<&str>| at_work(&Item::Tool { id: 1, name: "bash", label: "Running".into(), detail: "Draw the outline".into(), status: Status::Running, writing, args: Some("$ cd x\npython3 y".into()), output: output.map(Into::into), error: false, built: None, pictures: vec![] });
+        assert_eq!((named(true, None), named(false, None)), (own("Draw the outline", None), own("Draw the outline", None)));
+        assert_eq!(named(false, Some("a\nb")), own("Draw the outline", Some("a\nb")));
+    }
+
+    #[test]
+    fn a_long_script_leaves_room_for_what_it_printed() {
+        use super::io_heights;
+        assert_eq!(io_heights(60.0, 80.0), (60.0, 80.0), "both fit");
+        assert_eq!(io_heights(900.0, 900.0), (140.0, 180.0));
+        assert_eq!(io_heights(900.0, 50.0), (270.0, 50.0), "a short output leaves it the rest");
+        assert_eq!(io_heights(60.0, 900.0), (60.0, 260.0));
+        assert_eq!(io_heights(900.0, 0.0), (320.0, 0.0));
+    }
+
+    #[test]
     fn tool_runs_group() {
         use super::{Item, Seg, Status};
-        let tool = |id, name: &'static str, detail: &str| Item::Tool { id, name, label: String::new(), detail: detail.into(), status: Status::Done, writing: false, args: None, output: None, error: false, built: None };
+        let tool = |id, name: &'static str, detail: &str| Item::Tool { id, name, label: String::new(), detail: detail.into(), status: Status::Done, writing: false, args: None, output: None, error: false, built: None, pictures: vec![] };
         let items = vec![
             tool(1, "read_file", "a.weave"),
             tool(2, "read_file", "b.md"),
@@ -5372,11 +5466,11 @@ mod tests {
                 Seg::Explore { tools, .. } => format!("group {tools:?}"),
                 Seg::Edit(i) => format!("edit {i}"),
                 Seg::Build { run, item } => format!("build {item} of {run}"),
-                Seg::Worked { .. } => "worked".into(),
+                _ => "worked".into(),
             })
             .collect();
         assert_eq!(shape, ["group [0, 1]", "item 2", "group [3, 4, 5]", "item 6", "edit 7"]);
-        // A shell command that builds has a card, the newest of its run.
+        // A shell command that builds has a card, if it is the newest.
         let shell = |id| {
             let mut t = tool(id, "build", "design.weave");
             if let Item::Tool { args, .. } = &mut t {
@@ -5392,11 +5486,10 @@ mod tests {
                 Seg::Explore { tools, .. } => format!("group {tools:?}"),
                 Seg::Edit(i) => format!("edit {i}"),
                 Seg::Build { run, item } => format!("build {item} of {run}"),
-                Seg::Worked { .. } => "worked".into(),
+                _ => "worked".into(),
             })
             .collect();
-        assert_eq!(shape, ["build 0 of 1", "item 1", "group [2, 3, 4]", "build 5 of 3", "group [6]"]);
-        assert_eq!(super::summary(&items, &[0, 1]), "Read 2 files");
+        assert_eq!(shape, ["group [0]", "item 1", "group [2, 3, 4]", "build 5 of 3", "group [6]"], "an earlier one is a call like any other");
         // A finished turn folds its work; its reply, your messages and notices stay in view.
         fn show(segs: &[Seg]) -> Vec<String> {
             segs.iter()
@@ -5406,6 +5499,8 @@ mod tests {
                     Seg::Edit(i) => format!("edit {i}"),
                     Seg::Build { item, .. } => format!("build {item}"),
                     Seg::Worked { inner, .. } => format!("worked ({})", show(inner).join(", ")),
+                    Seg::Results(all) => format!("results {all:?}"),
+                    Seg::Foot(i) => format!("foot {i}"),
                 })
                 .collect()
         }
@@ -5416,14 +5511,13 @@ mod tests {
         let end = |id, stopped| Item::Turn { id, seconds: 1, time: String::new(), model: "M", cost: None, others: String::new(), stopped };
         let read = |id| tool(id, "read_file", "a.md");
         let turn = vec![user(1), think(2), say(3), read(4), read(5), say(6), end(7, false), user(8), think(9)];
-        assert_eq!(shape(&turn), ["0", "worked (1, 2, group [3, 4])", "5", "7", "8"], "the turn under way is not folded");
+        assert_eq!(shape(&turn), ["0", "worked (2, group [3, 4])", "5", "7"], "a thought no step came of is not shown");
         assert_eq!(shape(&[user(1), say(2), end(3, false)]), ["0", "1"], "no work, no line");
-        assert_eq!(shape(&[user(1), read(2), user(3), think(4), say(5), user(6), end(7, false)]), ["0", "2", "worked (group [1], 3)", "4", "5"], "a message sent meanwhile");
+        assert_eq!(shape(&[user(1), read(2), user(3), think(4), say(5), user(6), end(7, false)]), ["0", "2", "worked (group [1, 3])", "4", "5"], "a message sent meanwhile");
         let oops = Item::Notice { id: 9, text: "d".into(), error: true };
         assert_eq!(shape(&[user(1), read(2), oops, end(3, false)]), ["0", "worked (group [1])", "2"], "an error");
         assert_eq!(shape(&[user(1), say(2), read(3), end(4, true)]), ["0", "1", "worked (group [2])"], "stopped after its last words");
         assert_eq!(shape(&[user(1), end(2, true)]), ["0", "worked ()"], "stopped at once");
-        assert_eq!(super::summary(&items, &[3, 4, 5]), "Edited design.weave, built it 2 times");
     }
 }
 
@@ -5583,7 +5677,7 @@ mod md_tests {
         use super::{Item, Seg};
         let user = |id: u64, text: &str| Item::User { id, text: text.into(), attachments: vec![].into(), steer: None };
         let says = |id: u64, text: &str| Item::Assistant { id, text: text.into() };
-        let work = |id: u64| Item::Thinking { id, text: "…".into(), seconds: 1, streaming: false, started: 0.0 };
+        let work = |id: u64| Item::Tool { id, name: "bash", label: String::new(), detail: "ls".into(), status: super::Status::Done, writing: false, args: None, output: None, error: false, built: None, pictures: vec![] };
         let card = Item::Found { id: 4, card: super::found::Card { title: "No material".into(), count: 1, rows: vec![] } };
         let turn = |id: u64| Item::Turn { id, seconds: 9, time: String::new(), model: "", cost: None, others: String::new(), stopped: true };
         let items = [user(1, ""), says(2, "It has 2 parts."), says(3, "What is it made of?"), card, user(5, "PLA"), says(6, "Anything else?"), user(7, "No."), says(8, "I’ll look."), work(9), says(10, "Done."), turn(11), user(12, "Thanks"), work(13), says(14, "Sure."), turn(15)];

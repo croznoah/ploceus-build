@@ -334,6 +334,9 @@ impl Frozen {
                 bar.circle_filled(center, 15., t.bg2);
             }
             paint(&bar, svg, center, 18., if enabled { t.text } else { t.muted });
+            if enabled {
+                widgets::ring(&bar, &resp, Rect::from_center_size(center, vec2(30., 30.)), 15., t.accent);
+            }
             enabled && resp.clicked()
         };
         let can_undo = !self.shot.lines.is_empty();
@@ -423,6 +426,7 @@ fn heading(ui: &Ui, bar: &Painter, t: &Theme, rect: Rect, size: &str, at: usize,
     let h = widgets::anim(ui, resp.id.with("hover"), resp.hovered(), 0.14);
     bar.circle_filled(cross, CROSS / 2., alpha(t.bg2, h));
     paint(bar, icons::X, cross, 15., lerp_color(t.text2, t.text, h));
+    widgets::ring(bar, &resp, Rect::from_center_size(cross, vec2(CROSS, CROSS)), CROSS / 2., t.accent);
     resp.clicked()
 }
 
@@ -460,6 +464,7 @@ fn attach(ui: &Ui, p: &Painter, t: &Theme, r: Rect) -> bool {
     let h = widgets::anim(ui, resp.id.with("hover"), resp.hovered(), 0.14);
     p.circle_filled(r.center(), r.width() / 2., lerp_color(t.accent, t.accent_hover, h));
     paint(p, icons::CHECK, r.center(), 18., t.on_accent);
+    widgets::ring(p, &resp, r, r.width() / 2., t.accent);
     resp.clicked()
 }
 

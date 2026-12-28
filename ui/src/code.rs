@@ -3,7 +3,8 @@
 //! the design rebuild live off the UI thread; Ctrl+S saves to disk), and
 //! beside it the model, what to put right, and what the file holds ([`side`]).
 //! Other files (the part files a design includes, the params it uses) are edited
-//! here too; saving one builds the design again. The editor keeps its width: what
+//! here too; saving one builds the design again. What is not text, or says more drawn (a sheet,
+//! notes, a drawing), is shown in the editor's place. The editor keeps its width: what
 //! there is no room for beside it folds away, and comes over it when asked for.
 
 mod outline;
@@ -15,6 +16,7 @@ use std::path::{Path, PathBuf};
 use egui::{Align2, Color32, CursorIcon, Id, Rect, Sense, Stroke, Ui, pos2, vec2};
 
 use crate::app::App;
+use crate::chat::Preview;
 use crate::icons;
 use crate::theme::{Theme, mono, sans};
 use crate::widgets::{self, galley, galley_elide, put, theme};
@@ -38,8 +40,11 @@ pub struct CodeState {
     expanded: HashSet<PathBuf>,
     /// Where the agent is writing, as a byte offset, and since when it has been there (the tour).
     pub agent: Option<(usize, f64)>,
-    /// An image file opened from the tree, decoded (None: it could not be read).
-    image: Option<(PathBuf, Option<egui::TextureHandle>)>,
+    /// That file to look at: one that isn't text, or one that says more drawn (until it is to be edited).
+    preview: Option<Preview>,
+    edit: bool,
+    /// One to open, by its place in the folder (`PLOCEUS_ACT`).
+    want: Option<String>,
 }
 
 impl CodeState {
@@ -48,6 +53,7 @@ impl CodeState {
         match what.split_once('=').unwrap_or((what, "")) {
             ("files", _) => self.files_open = Some(true),
             ("outline", _) => self.side_open = Some(true),
+            ("open", name) => self.want = Some(name.into()),
             ("line", n) => self.jump = n.parse::<usize>().ok().map(|n| text.split_inclusive('\n').take(n.saturating_sub(1)).map(str::len).sum()),
             _ => {}
         }
@@ -59,19 +65,25 @@ struct Other {
     /// The editor's text and the text on disk.
     text: String,
     disk: String,
-    /// Not text (or too large to edit): shown as a note instead.
-    binary: Option<u64>,
+    /// Not text (or too large to edit).
+    binary: bool,
+    /// When it was written, and how large it is.
+    stamp: Stamp,
+}
+
+type Stamp = Option<(std::time::SystemTime, u64)>;
+
+fn stamp(path: &Path) -> Stamp {
+    let m = std::fs::metadata(path).ok()?;
+    Some((m.modified().ok()?, m.len()))
 }
 
 impl Other {
     fn load(path: &Path) -> Other {
-        let bytes = std::fs::read(path).unwrap_or_default();
-        let size = bytes.len() as u64;
-        let text = if size > 4_000_000 || bytes[..bytes.len().min(8000)].contains(&0) { None } else { String::from_utf8(bytes).ok() };
-        match text {
-            Some(text) => Other { path: path.to_path_buf(), disk: text.clone(), text, binary: None },
-            None => Other { path: path.to_path_buf(), text: String::new(), disk: String::new(), binary: Some(size) },
-        }
+        let stamp = stamp(path);
+        let bytes = if stamp.is_some_and(|s| s.1 > 4_000_000) { None } else { Some(std::fs::read(path).unwrap_or_default()) };
+        let text = bytes.filter(|b| !b[..b.len().min(8000)].contains(&0)).and_then(|b| String::from_utf8(b).ok());
+        Other { path: path.to_path_buf(), binary: text.is_none(), disk: text.clone().unwrap_or_default(), text: text.unwrap_or_default(), stamp }
     }
 
     fn dirty(&self) -> bool {
@@ -168,6 +180,16 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
             st.expanded.clear();
         }
         st.tree = Some(Tree { root: root.clone(), at: now, entries: list(&root) });
+        // The open file is shown as it is by now (what was typed in it stays).
+        if let Some(o) = st.other.as_mut().filter(|o| !o.dirty() && o.stamp != stamp(&o.path)) {
+            *o = Other::load(&o.path);
+            if let Some(v) = &mut st.preview {
+                v.again(ui.ctx());
+            }
+        }
+    }
+    if let Some(name) = st.want.take() {
+        st.open = Some(root.join(name));
     }
     // The open file's folders are shown open.
     let shown_path = st.open.clone().unwrap_or_else(|| doc.path.clone());
@@ -181,7 +203,8 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let whole = rect;
     let (w, ctx) = (rect.width(), ui.ctx().clone());
     let roomy_side = w >= SIDE_W + EDITOR_W;
-    let side_on = st.side_open.unwrap_or(roomy_side);
+    // (A file to look at has the room to itself.)
+    let side_on = st.side_open.unwrap_or(roomy_side && st.preview.is_none() && !st.open.as_deref().is_some_and(Preview::drawn));
     let roomy_files = w - if side_on && roomy_side { SIDE_W } else { 0.0 } >= TREE_W + EDITOR_W;
     let files_on = st.files_open.unwrap_or(w >= SIDE_W + TREE_W + EDITOR_W && !app.editor.tour);
     let fold = |salt: &str, on: bool| widgets::tween(&ctx, Id::NULL.with(("code-fold", salt)), if on { 1.0 } else { 0.0 }, 0.28, widgets::ease);
@@ -204,6 +227,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         p.rect_filled(tree, 0.0, t.bg1);
         p.vline(tree.right() - 0.5, tree.y_range(), Stroke::new(1.0, t.line));
         if let Some(pick) = tree_ui(&mut tui, &t, tree.with_max_x(tree.right() - 1.0), id, st, &root, &shown_path, &outside) {
+            st.edit = false;
             st.open = if pick == doc_path { None } else { Some(pick) };
             if !roomy_files {
                 st.files_open = None;
@@ -219,6 +243,17 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         None => st.other = None,
     }
     let other_dirty = st.other.as_ref().is_some_and(Other::dirty);
+    let drawn = st.other.as_ref().is_some_and(|o| !o.binary && Preview::drawn(&o.path));
+    match &st.other {
+        Some(o) if o.binary || drawn && !st.edit => {
+            if st.preview.as_ref().is_none_or(|v| !v.of(&o.path)) {
+                st.preview = Some(Preview::new(ui.ctx(), &o.path, o.dirty().then(|| o.text.clone())));
+            }
+            // (Another program may write it.)
+            ui.ctx().request_repaint_after(std::time::Duration::from_secs(3));
+        }
+        _ => st.preview = None,
+    }
 
     // ------------------------------------------------ header: file, unsaved, revert
     let head = Rect::from_min_size(rect.min, vec2(rect.width(), HEAD));
@@ -242,24 +277,46 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         }
     }
     let mut right = head.right() - 46.0;
+    // To see it larger, and to edit what is drawn of a text.
+    let mut large = false;
+    let mut tool = |ui: &mut Ui, icon: &'static str, what: &str| {
+        right -= 30.0;
+        let hit = widgets::IconBtn::new(icon).size(30.0).icon_size(15.0).show(ui, pos2(right + 15.0, cy), ("code-tool", what)).on_hover_text(what).clicked();
+        right -= 4.0;
+        hit
+    };
+    if let Some(v) = &st.preview
+        && v.there()
+        // (The large one is of the file as it is saved.)
+        && !other_dirty
+        && tool(ui, icons::MAXIMIZE_2, "View large")
+    {
+        large = true;
+    }
+    if drawn && if st.edit { tool(ui, icons::EYE, "Preview") } else { tool(ui, icons::PENCIL, "Edit as text") } {
+        st.edit = !st.edit;
+        ui.ctx().request_repaint();
+    }
     // No Save button: Ctrl+S saves.
     let saving = ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::S));
     if let Some(o) = &mut st.other {
         if other_dirty {
-            let revert = widgets::Pill::new("Revert").icon(icons::UNDO2);
+            let revert = widgets::Pill::new("Revert").danger().icon(icons::UNDO2);
             let w = revert.width(ui);
             let r = Rect::from_min_size(pos2(right - w, cy - 15.0), vec2(w, 30.0));
             if revert.show_in(ui, r).on_hover_text("Drop the edits and take the file on disk").clicked() {
                 o.text = o.disk.clone();
+                st.preview = None;
             }
             right = r.left() - 6.0;
         }
         // Saved to disk, the design builds again (the app watches the files it reads).
-        if saving && o.binary.is_none() {
+        if saving && !o.binary {
             let name = o.path.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default();
             toast = Some(match std::fs::write(&o.path, &o.text) {
                 Ok(()) => {
                     o.disk = o.text.clone();
+                    o.stamp = stamp(&o.path);
                     crate::vcs::edited(&o.path);
                     doc.touch();
                     format!("Saved {name}.")
@@ -269,7 +326,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         }
     } else {
         if doc.dirty() || doc.conflict {
-            let revert = widgets::Pill::new("Revert").icon(icons::UNDO2);
+            let revert = widgets::Pill::new("Revert").danger().icon(icons::UNDO2);
             let w = revert.width(ui);
             let r = Rect::from_min_size(pos2(right - w, cy - 15.0), vec2(w, 30.0));
             if revert.show_in(ui, r).on_hover_text("Drop the edits and take the file on disk").clicked() {
@@ -285,7 +342,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         }
     }
     let mut x = head.left() + 48.0;
-    icons::paint(&p, icons::FILE_CODE, pos2(x + 7.0, cy), 14.0, t.text2);
+    icons::paint(&p, crate::files::entry_icon(&shown_path.to_string_lossy(), false), pos2(x + 7.0, cy), 14.0, t.text2);
     x += 14.0 + 8.0;
     let shown_name = shown_path.strip_prefix(&root).map_or_else(|_| shown_path.display().to_string(), |r| r.display().to_string());
     let g = galley_elide(ui, &shown_name, mono(12.0, 500), t.text2, (right - x - 14.0).max(40.0));
@@ -307,7 +364,6 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let row_h = ui.fonts_mut(|f| f.row_height(&font));
     let edit_id = Id::NULL.with(("code-edit", id)).with(&shown_path);
     let mut scroll_to = None;
-    let binary = st.other.as_ref().and_then(|o| o.binary);
     let ploceus = shown_path.extension().is_some_and(|e| e == "weave");
     let shown = match &mut st.other {
         Some(o) => &mut o.text,
@@ -327,30 +383,15 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let mut changed = false;
     let latest = doc.latest.clone();
     let wrong: Vec<(usize, bool)> = latest.iter().flat_map(|b| b.diags.iter().filter(|d| d.file.map_or(&doc.path, |k| &b.files[k].1) == &shown_path).map(|d| (d.line, d.error))).collect();
-    let is_image = matches!(shown_path.extension().and_then(|e| e.to_str()).map(|e| e.to_lowercase()).as_deref(), Some("png" | "jpg" | "jpeg" | "webp" | "gif"));
-    if binary.is_some() && is_image {
-        if st.image.as_ref().is_none_or(|(p, _)| *p != shown_path) {
-            let tex = image::open(&shown_path).ok().map(|img| {
-                let img = img.thumbnail(2048, 2048).to_rgba8();
-                let ci = egui::ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], img.as_raw());
-                ui.ctx().load_texture(format!("code-img-{}", shown_path.display()), ci, egui::TextureOptions::LINEAR)
-            });
-            st.image = Some((shown_path.clone(), tex));
+    if let Some(v) = &mut st.preview {
+        let chat = &mut app.editor.chat;
+        // (What is typed elsewhere is not for it.)
+        let keys = !chat.viewing_large() && ui.ctx().memory(|m| m.focused().is_none());
+        let away = chat.away(&shown_path, v.at);
+        large |= v.show(ui, &t, editor, keys, away) && !other_dirty;
+        if large && !chat.viewing_large() {
+            chat.look_at(ui.ctx(), vec![shown_path.clone()], 0, v.at);
         }
-    }
-    let image = if is_image { st.image.as_ref().and_then(|(_, t)| t.clone()) } else { None };
-    if let (Some(_), Some(tex)) = (binary, image) {
-        // A picture in the design's folder (a reference photo, a render): shown fitted.
-        let area = editor.shrink(16.0);
-        let sz = { let [w, h] = tex.resolution(); vec2(w as f32, h as f32) };
-        let k = (area.width() / sz.x).min(area.height() / sz.y).min(1.0);
-        let r = Rect::from_center_size(area.center(), sz * k);
-        p.image(tex.id(), r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
-    } else if let Some(size) = binary {
-        let c = editor.center();
-        icons::paint(&p, crate::files::entry_icon(&shown_name, false), pos2(c.x, c.y - 22.0), 22.0, t.muted);
-        widgets::text(ui, &p, pos2(c.x, c.y + 4.0), Align2::CENTER_CENTER, "This file isn't text", sans(13.0, 600), t.text2);
-        widgets::text(ui, &p, pos2(c.x, c.y + 24.0), Align2::CENTER_CENTER, &crate::files::size_label(size), sans(12.0, 400), t.muted);
     } else {
         // (In the tour there is room over the first line to say who writes it.)
         let (agent, over) = (st.agent, if app.editor.tour { 28.0 } else { 10.0 });
@@ -452,6 +493,8 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     match did {
         Some(side::Go(file, at)) => {
             let want = (file != doc.path).then_some(file);
+            // (A place in its text is shown in its text.)
+            st.edit = true;
             if want != st.open {
                 st.other = want.as_deref().map(Other::load);
                 st.open = want;
@@ -610,4 +653,30 @@ fn tree_ui(ui: &mut Ui, t: &Theme, rect: Rect, doc_id: u32, st: &mut CodeState, 
         st.expanded.insert(d);
     }
     clicked
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_is_edited_or_looked_at() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = |name: &str, bytes: &[u8]| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, bytes).unwrap();
+            path
+        };
+        let text = Other::load(&file("a.json", b"{}"));
+        assert!(!text.binary && text.text == "{}" && !Preview::drawn(&text.path));
+        // (Not text, and too much of it.)
+        assert!(Other::load(&file("a.pdf", b"%PDF\0")).binary && Other::load(&file("a.log", &vec![b'a'; 4_000_001])).binary);
+        let notes = file("a.md", b"# A");
+        let was = Other::load(&notes);
+        assert!(Preview::drawn(&notes) && Preview::drawn(Path::new("B.CSV")) && !was.binary);
+        // Written by another program, it is another.
+        assert!(was.stamp == stamp(&notes));
+        file("a.md", b"# A and B");
+        assert!(was.stamp != stamp(&notes));
+    }
 }

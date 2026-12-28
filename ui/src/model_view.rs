@@ -1856,6 +1856,7 @@ fn toolbar(ui: &mut Ui, o: &Over, st: &mut ModelState) {
         widgets::scaled(ui, r.center(), (1.0 - 0.1 * press) * (0.6 + 0.4 * tool.k), |ui| {
             ui.painter().rect_filled(r, cr(TOOL / 2.0), alpha(bg, tool.k));
             icons::paint(ui.painter(), tool.icon, r.center(), 18.0, alpha(fg, tool.k * tool.k));
+            widgets::ring(ui.painter(), &resp, r, TOOL / 2.0, t.accent);
         });
         if resp.clicked() {
             clicked = Some(i);
@@ -2082,6 +2083,7 @@ fn done_pill(ui: &mut Ui, t: &Theme, right: f32, cy: f32, label: &str, salt: &st
     let h = widgets::hover_css(ui, &resp);
     ui.painter().rect_filled(r, cr(15.0), lerp_color(t.accent, t.accent_hover, h));
     put(ui.painter(), r.center(), Align2::CENTER_CENTER, g);
+    widgets::ring(ui.painter(), &resp, r, 15.0, t.accent);
     resp.clicked()
 }
 

@@ -161,6 +161,7 @@ pub(crate) fn button_of(ui: &mut Ui, t: &Theme, c: Pos2, id: Id, icon: &'static 
     widgets::scaled(ui, c, 1.0 - 0.1 * down, |ui| {
         ui.painter().rect_filled(r, cr(round), alpha(t.accent_bg, hv));
         icons::paint(ui.painter(), icon, c, size, lerp_color(t.muted, t.text, hv));
+        widgets::ring(ui.painter(), &resp, r, round, t.accent);
     });
     resp.clicked()
 }

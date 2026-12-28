@@ -427,7 +427,7 @@ fn bought(app: &mut App, ctx: &Context, d: &mut Dialog, key: &str) -> bool {
             _ => 0.0,
         };
         if k == 0.0 {
-            corners(ui, r, &t);
+            corners(ui, r, t.bg1, &t);
             // (Most are there before it would be seen.)
             if now - thing.since > 0.25 {
                 widgets::spinner(ui, r.center(), 20.0, t.muted);
@@ -700,6 +700,7 @@ fn sizes(ui: &mut Ui, at: Pos2, w: f32, x: &Part, laid: &Listed, t: &Theme) -> O
         ui.painter().rect_filled(b, 8.0, alpha(t.accent_bg, hv));
         put(ui.painter(), pos2(b.left() + 8.0, y + 9.0), Align2::LEFT_CENTER, g);
         icons::paint(ui.painter(), icons::CHEVRON_DOWN, pos2(b.right() - 13.0, y + 9.0), 12.0, t.muted);
+        widgets::ring(ui.painter(), &resp, b, 8.0, t.accent);
         if resp.clicked() {
             out = Some(pos2(b.right(), b.bottom() + 6.0));
         }
@@ -759,7 +760,7 @@ fn solid(ui: &mut Ui, d: &mut Dialog, (rs, renderer): (&egui_wgpu::RenderState, 
     }
     let o = RenderOpts { background: Some(t.tile), dark: t.dark, pixels: ctx.pixels_per_point(), ..o };
     d.view.show(ui, renderer, rs, r, &resp, kind, theme, o);
-    corners(ui, r, t);
+    corners(ui, r, t.bg1, t);
     if resp.dragged() || resp.is_pointer_button_down_on() {
         ctx.set_cursor_icon(CursorIcon::Grabbing);
     } else if resp.hovered() {
@@ -796,15 +797,15 @@ fn solid(ui: &mut Ui, d: &mut Dialog, (rs, renderer): (&egui_wgpu::RenderState, 
 const ROUND: f32 = 16.0;
 
 /// Round off the picture in `r`: its corners in the window's colour, and a line round it.
-pub(crate) fn corners(ui: &Ui, r: Rect, t: &Theme) {
+pub(crate) fn corners(ui: &Ui, r: Rect, around: egui::Color32, t: &Theme) {
     let p = ui.painter();
     for (corner, sx, sy) in [(r.left_top(), 1.0, 1.0), (r.right_top(), -1.0, 1.0), (r.right_bottom(), -1.0, -1.0), (r.left_bottom(), 1.0, -1.0)] {
         let c = corner + vec2(sx, sy) * ROUND;
         let mut mesh = egui::Mesh::default();
-        mesh.colored_vertex(corner - vec2(sx, sy), t.bg1);
+        mesh.colored_vertex(corner - vec2(sx, sy), around);
         for i in 0..=12 {
             let a = std::f32::consts::FRAC_PI_2 * i as f32 / 12.0;
-            mesh.colored_vertex(c - vec2(sx * a.cos(), sy * a.sin()) * (ROUND + 0.4), t.bg1);
+            mesh.colored_vertex(c - vec2(sx * a.cos(), sy * a.sin()) * (ROUND + 0.4), around);
             if i > 0 {
                 mesh.add_triangle(0, i, i + 1);
             }

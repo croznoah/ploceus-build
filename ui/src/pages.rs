@@ -190,6 +190,8 @@ pub enum Control<'a> {
     /// A switch, with a button before it when there is something to try.
     Switch(&'a mut bool, Option<(&'a str, &'a mut bool)>),
     Button(&'a str, &'a mut bool),
+    /// The same for what takes something away.
+    Danger(&'a str, &'a mut bool),
     /// A button for what cannot be undone: pressed (the first), it asks again with the other label.
     Sure([&'a str; 2], &'a mut bool, &'a mut bool),
     /// Words only.
@@ -259,7 +261,7 @@ impl Page {
                 let control = match &r.control {
                     Control::Pick(opts, _) => widgets::segmented_width(ui, opts, true),
                     Control::Switch(_, extra) => widgets::TOGGLE.x + extra.as_ref().map_or(0.0, |(l, _)| preview(l).width(ui) + 10.0),
-                    Control::Button(l, _) => Pill::new(l).height(32.0).width(ui),
+                    Control::Button(l, _) | Control::Danger(l, _) => Pill::new(l).height(32.0).width(ui),
                     Control::Sure([l, _], false, _) => Pill::new(l).height(32.0).width(ui),
                     Control::Sure([_, l], ..) => Pill::new(l).height(32.0).width(ui) + 8.0 + Pill::new("Cancel").ghost().height(32.0).width(ui),
                     Control::Text(l) => galley(ui, *l, sans(13.0, 500), t.text2).size().x,
@@ -300,7 +302,8 @@ impl Page {
                     }
                 }
                 Control::Button(label, pressed) => *pressed = Pill::new(label).height(32.0).show_at(ui, right, Align2::RIGHT_CENTER).clicked(),
-                Control::Sure([l, _], asked @ false, _) => *asked = Pill::new(l).height(32.0).show_at(ui, right, Align2::RIGHT_CENTER).clicked(),
+                Control::Danger(label, pressed) => *pressed = Pill::new(label).danger().height(32.0).show_at(ui, right, Align2::RIGHT_CENTER).clicked(),
+                Control::Sure([l, _], asked @ false, _) => *asked = Pill::new(l).danger().height(32.0).show_at(ui, right, Align2::RIGHT_CENTER).clicked(),
                 Control::Sure([_, l], asked, pressed) => {
                     // (Cancel is where the first was, so that a double click does nothing.)
                     let no = Pill::new("Cancel").ghost().height(32.0).show_at(ui, right, Align2::RIGHT_CENTER);

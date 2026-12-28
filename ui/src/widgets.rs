@@ -389,6 +389,41 @@ pub fn hover(ui: &Ui, resp: &Response) -> f32 {
     anim(ui, resp.id.with("hover"), resp.hovered(), 0.18)
 }
 
+/// How long the ring round a button that is pressed is there at least: a quick click shows it too.
+const RING: f64 = 0.15;
+
+/// The ring round a button while it is pressed: it comes out of the button's edge to stand a
+/// little off it, and fades once that is let go. `r` and `round` are the button's own.
+pub fn ring(p: &Painter, resp: &Response, r: Rect, round: f32, color: Color32) {
+    let ctx = p.ctx();
+    let id = resp.id.with("ring");
+    let now = ctx.input(|i| i.time);
+    let down = resp.is_pointer_button_down_on() || resp.clicked();
+    // (When it was pressed, and whether it still was the last time.)
+    let (since, was) = ctx.data(|d| d.get_temp::<(f64, bool)>(id)).unwrap_or((f64::NEG_INFINITY, false));
+    let since = if down && !was { now } else { since };
+    if down != was {
+        ctx.data_mut(|d| d.insert_temp(id, (since, down)));
+    }
+    let left = since + RING - now;
+    let on = down || left > 0.0;
+    if on && !down {
+        ctx.request_repaint_after(std::time::Duration::from_secs_f64(left));
+    }
+    let k = tween(ctx, id, if on { 1.0 } else { 0.0 }, if on { 0.13 } else { 0.35 }, css_ease);
+    if k <= 0.0 {
+        return;
+    }
+    // (It may stand out of what the button just fits in, but not where that is scrolled half away.)
+    let clip = p.clip_rect();
+    let mut p = p.clone();
+    if clip.expand(1.0).contains_rect(r) {
+        p.set_clip_rect(clip.expand(5.0));
+    }
+    let off = egui::lerp(-1.0..=2.5, k);
+    p.rect_stroke(r.expand(off), cr(round + off), Stroke::new(2.0, alpha(color, k)), StrokeKind::Outside);
+}
+
 /// Paint with `add` scaled by `s` about `center` (CSS `transform: scale()`),
 /// text and icons included. Visual only: input is not transformed.
 pub fn scaled<R>(ui: &mut Ui, center: Pos2, s: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
@@ -588,7 +623,7 @@ pub enum Kind {
     Primary,
     /// `.btn.ghost`
     Ghost,
-    /// For what cannot be undone.
+    /// For what cannot be undone: red words on a light red ground.
     Danger,
 }
 
@@ -733,7 +768,9 @@ impl<'a> Pill<'a> {
                     Color32::TRANSPARENT,
                     lerp_color(t.text2, t.text, h),
                 ),
-                Kind::Danger => (lerp_color(t.surface, t.bad_bg, h), alpha(t.bad, 0.45), t.bad),
+                // (Light, the red is a little darker, to be read on its ground; dark, there is more of the ground.)
+                Kind::Danger if t.dark => (alpha(t.bad, egui::lerp(0.14..=0.22, h)), Color32::TRANSPARENT, t.bad),
+                Kind::Danger => (alpha(t.bad, egui::lerp(0.09..=0.16, h)), Color32::TRANSPARENT, lerp_color(t.bad, Color32::BLACK, 0.12)),
             };
             let (fill, border, fg) = (lerp_color(fill, lerp_color(t.accent_bg, alpha(t.accent, 0.22), h), set), lerp_color(border, alpha(t.accent, 0.4), set), lerp_color(fg, t.accent, set));
             if self.shadow {
@@ -775,6 +812,7 @@ impl<'a> Pill<'a> {
                     icons::paint(p, i, at, self.icon_size, c);
                 }
             }
+            ring(p, &resp, r, r.height() / 2.0, if self.kind == Kind::Danger { t.bad } else { t.accent });
         });
         if self.enabled {
             resp.on_hover_cursor(CursorIcon::PointingHand)
@@ -877,6 +915,7 @@ impl IconBtn {
             if let Some((ic, a)) = self.overlay.filter(|o| o.1 > 0.0) {
                 icons::paint(p, ic, center, self.icon_size, alpha(fg, a));
             }
+            ring(p, &resp, rect, self.size / 2.0, t.accent);
         });
         if self.enabled {
             resp.on_hover_cursor(CursorIcon::PointingHand)
@@ -1139,6 +1178,7 @@ pub fn combo(ui: &mut Ui, t: &Theme, salt: &str, shown: &str, width: f32, add: i
     p.rect(r, 9., t.surface, Stroke::new(1., if popup.is_open() { t.text } else if resp.hovered() { t.muted } else { t.line2 }), egui::StrokeKind::Inside);
     put(p, r.left_center() + vec2(11., 0.), Align2::LEFT_CENTER, galley_elide(ui, shown, sans(13., 560), t.text, r.width() - 38.));
     icons::paint(p, icons::CHEVRON_DOWN, r.right_center() - vec2(15., 0.), 14., t.text2);
+    ring(p, &resp, r, 9.0, t.accent);
     popup.show(|ui| {
         ui.set_width((width - 12.).max(150.));
         egui::ScrollArea::vertical().max_height(300.).show(ui, add);

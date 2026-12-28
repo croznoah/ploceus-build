@@ -1291,12 +1291,45 @@ fn new_branch(app: &mut App, folder: &Path, name: &str, at: Option<&str>) -> vcs
     Ok(())
 }
 
+/// What the chat asks for of the design's versions.
+pub fn from_chat(app: &mut App, act: crate::chat::Versions) {
+    use crate::chat::Versions;
+    let Some(folder) = folder_of(app) else { return };
+    let log = vcs::log(&folder, MAX_VERSIONS).unwrap_or_default();
+    let show = |app: &mut App, id: &str| {
+        if let Some(i) = log.iter().position(|v| v.id == id) {
+            preview(app, i, true);
+            bump();
+            app.editor.go("history");
+        } else {
+            app.notify("That version is not in this design's history anymore".into());
+        }
+    };
+    match act {
+        Versions::Compare(id) => show(app, &id),
+        Versions::Back { design, thread, is, to } => {
+            // Taking a turn back would take with it what was done since. (The app's own data is not
+            // that, in a repository that does not ignore it.)
+            let touched = vcs::changes(&folder).iter().any(|c| !c.path.starts_with(".ploceus/"));
+            if log.first().is_none_or(|v| v.id != is && v.restored.as_ref() != Some(&is)) || touched {
+                app.notify("The design has changed since. Here is how it was: restore it if you still want to".into());
+                show(app, &to);
+            } else if let Some(v) = log.iter().find(|v| v.id == to).cloned() {
+                app.editor.history.folder = Some(folder);
+                if restore_version(app, &v) {
+                    app.editor.chat.undid(design, thread);
+                }
+            }
+        }
+    }
+}
+
 /// Restore `v`: its files come back as a new version, and the preview ends.
-fn restore_version(app: &mut App, v: &Version) {
+fn restore_version(app: &mut App, v: &Version) -> bool {
     let st = &mut app.editor.history;
     st.selected = None;
     st.expanded = None;
-    let Some(folder) = st.folder.clone() else { return };
+    let Some(folder) = st.folder.clone() else { return false };
     let d = day(v.time);
     let d = d.split(',').next().unwrap_or("");
     let label = match d {
@@ -1311,8 +1344,12 @@ fn restore_version(app: &mut App, v: &Version) {
             for d in app.docs.values_mut() {
                 d.touch();
             }
+            true
         }
-        Err(e) => app.notify(format!("Couldn't restore that version: {e}")),
+        Err(e) => {
+            app.notify(format!("Couldn't restore that version: {e}"));
+            false
+        }
     }
 }
 
@@ -1511,7 +1548,7 @@ fn versions_list(app: &mut App, ui: &mut Ui, rect: Rect) {
         match acts.get(k) {
             Some(Act::CopyMessage) => ui.ctx().copy_text(if v.body.is_empty() { v.summary.clone() } else { format!("{}\n\n{}", v.summary, v.body) }),
             Some(Act::CopyId) => ui.ctx().copy_text(v.id.clone()),
-            Some(Act::Restore) => restore_version(app, v),
+            Some(Act::Restore) => _ = restore_version(app, v),
             Some(Act::Branch) => {
                 let at = (i > 0).then(|| v.id.clone());
                 app.editor.history.form = Some((Form::Branch(at), String::new()));

@@ -721,6 +721,7 @@ fn round_button(ui: &mut Ui, t: &Theme, c: egui::Pos2, icon: &'static str, tip: 
     let h = widgets::hover_css(ui, &resp);
     ui.painter().rect(r, cr(15.0), lerp_color(t.surface, t.bg2, h), Stroke::new(1.0, t.line2), StrokeKind::Inside);
     icons::paint(ui.painter(), icon, c, 14.0, t.text);
+    widgets::ring(ui.painter(), &resp, r, 15.0, t.accent);
     resp.clicked()
 }
 

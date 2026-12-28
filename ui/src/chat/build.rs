@@ -28,6 +28,15 @@ pub(super) enum Mark {
     Neutral,
 }
 
+pub(super) fn colour(mark: Mark, t: &Theme) -> Color32 {
+    match mark {
+        Mark::Good => t.ok,
+        Mark::Doubt => t.warn,
+        Mark::Bad => t.bad,
+        Mark::Neutral => t.muted,
+    }
+}
+
 impl Built {
     /// From the shell tool's answer (`limit_message` and `shell` in `agent/workbench.py`).
     pub(super) fn read(text: &str, error: bool) -> Built {
@@ -74,6 +83,20 @@ impl Built {
             (Built::Slow, _) => "Took too long",
             (Built::Memory, _) => "Ran out of memory",
             (Built::Stopped, _) => "Stopped",
+        }
+    }
+
+    /// What was wrong, for a build that is one line among others.
+    pub(super) fn trouble(self) -> String {
+        let s = |n: u32, one: &str| format!("{n} {one}{}", if n == 1 { "" } else { "s" });
+        match self {
+            Built::Counts { errors: 0, failed: 0, .. } | Built::Tested { failed: 0, open: 0 } | Built::Unsaid | Built::Stopped => String::new(),
+            Built::Counts { errors: 0, failed, .. } | Built::Tested { failed, .. } if failed > 0 => format!("{} failed", s(failed, "check")),
+            Built::Counts { errors, .. } => s(errors, "error"),
+            Built::Tested { open, .. } => format!("{open} without an answer"),
+            Built::Broken => "did not run".into(),
+            Built::Slow => "took too long".into(),
+            Built::Memory => "ran out of memory".into(),
         }
     }
 
@@ -199,19 +222,24 @@ pub(super) fn is_build(item: &Item) -> bool {
     matches!(item, Item::Tool { name: "build" | "render" | "test", args: Some(a), writing: false, .. } if a.starts_with("$ "))
 }
 
-pub(super) const HEIGHT: f32 = 40.0;
+const HEIGHT: f32 = 40.0;
 /// What the bar adds while it runs.
 const BAR: f32 = 12.0;
-pub(super) const PAD: f32 = 16.0;
+const PAD: f32 = 16.0;
 /// The bar keeps clear of the pill's round ends.
 const BAR_PAD: f32 = 22.0;
 /// A build shows for this long, however fast it was: the bar would only flash by.
 const SHOWN: f64 = 0.7;
 
+/// Whether a build runs simulations that are on their own card now.
+pub(super) fn simulates(st: &ChatState, item: Option<&Item>, now: f64) -> bool {
+    matches!(item, Some(Item::Tool { name: "test", status: Status::Running, .. })) && st.sims.on(now)
+}
+
 /// While the simulations it runs are on their own card (`sims.rs`), it makes room for that.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, item: &Item, run: u64, pos: Pos2, w: f32) -> f32 {
-    let on = matches!(item, Item::Tool { name: "test", status: Status::Running, .. }) && st.sims.on(ctx.now);
+    let on = simulates(st, Some(item), ctx.now);
     let away = tb(ui, gid(("b-away", run)), on, 0.3, EASE).clamp(0.0, 1.0);
     if away <= 0.0 {
         return card(st, ui, ctx, item, run, pos, w);
@@ -226,6 +254,8 @@ pub(super) fn row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, item: &Item, run: 
 fn card(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, item: &Item, run: u64, pos: Pos2, w: f32) -> f32 {
     let t = &ctx.t;
     let Item::Tool { id, name, status, args, output, built, .. } = item else { return 0.0 };
+    let output = output.as_deref().and_then(steps::printed);
+    let shown = st.shelf.there(ui.ctx(), steps::pictures(item));
     let born = appear(&mut st.seen, format!("b-{run}"), true, ctx.now).unwrap_or(ctx.now);
     let (mut rui, pos, _) = row_ui(ui, pos, w, born, 0.35, 6.0, ("build", run));
     let ui = &mut rui;
@@ -246,12 +276,7 @@ fn card(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, item: &Item, run: u64, pos: 
         ui.ctx().request_repaint();
     }
     let built = built.unwrap_or(Built::Unsaid);
-    let mark_c = match built.mark() {
-        Mark::Good => t.ok,
-        Mark::Doubt => t.warn,
-        Mark::Bad => t.bad,
-        Mark::Neutral => t.muted,
-    };
+    let mark_c = colour(built.mark(), t);
 
     // The bar's room opens as a build begins and closes once the bar has filled.
     let room = EASE.at(began.map_or(1.0, |b| (ctx.now - b) as f32 / 0.3)) * (1.0 - step(0.28, 0.3, EASE));
@@ -314,6 +339,14 @@ fn card(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, item: &Item, run: u64, pos: 
         let word = put(&np, pos2(x, cy + 6.0 * (1.0 - q)), Align2::LEFT_CENTER, galley(ui, built.title(name), font, t.text));
         // Right to left: warnings, then what failed.
         let mut rx = right;
+        // (What it showed the agent comes last, at the very right.)
+        if !shown.is_empty() {
+            let mut pui = ui.new_child(egui::UiBuilder::new().max_rect(ui.max_rect()).id_salt(("b-seen", id)));
+            pui.set_opacity(pui.opacity() * step(0.34, 0.3, EASE).clamp(0.0, 1.0));
+            let chips = !built.trouble().is_empty() || matches!(built, Built::Counts { warnings: 1.., .. });
+            rx = card.right() - 12.0;
+            rx -= pictures::previews(st, &mut pui, t, &shown, pos2(rx, cy), if chips { 0.0 } else { 120.0 }, ("build", id)) + 12.0;
+        }
         if let Built::Counts { errors, warnings, failed } = built {
             let s = |n: u32| if n == 1 { "" } else { "s" };
             if warnings > 0 {

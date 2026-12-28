@@ -895,6 +895,7 @@ pub(super) fn spot_list(ui: &mut Ui, t: &Theme, all: &[Row], salt: &str, lit: Op
         if live {
             p.rect_filled(eye, 8., alpha(t.bg3, near));
             icons::paint(p, icons::FOCUS, eye.center(), 14., lerp_color(t.muted, t.text, near.max(0.7 * k)));
+            widgets::ring(p, &to, eye, 8., t.accent);
         }
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, live, format!("{}: {}", row.name, row.value)));
         if live {
@@ -1038,6 +1039,7 @@ fn meter(ui: &mut Ui, t: &Theme, row: &Row, salt: (&str, usize), live: bool, on:
         let near = widgets::hover_css(ui, &resp);
         ui.painter().rect_filled(eye, 8., alpha(t.bg3, near));
         icons::paint(ui.painter(), icons::FOCUS, eye.center(), 14., lerp_color(t.muted, t.text, near.max(0.7 * k)));
+        widgets::ring(ui.painter(), &resp, eye, 8., t.accent);
         go = resp.on_hover_text("Go to it").clicked();
     }
     let p = ui.painter();

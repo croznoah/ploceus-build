@@ -417,6 +417,7 @@ fn print_card(ui: &mut Ui, cx: &mut Cx, st: &mut AssembleState, size: [f64; 2], 
                 dot(ui, &t, pos2(x + 5.5 + j as f32 * 7.0, b.center().y), 5.5, *c);
             }
             put(ui.painter(), pos2(x + dw + 8.0, b.center().y), Align2::LEFT_CENTER, word);
+            widgets::ring(ui.painter(), &resp, b, 19.0, t.accent);
             if resp.clicked() && !on {
                 kept.color = (i == 1).then_some(0);
                 ui.ctx().request_repaint();
