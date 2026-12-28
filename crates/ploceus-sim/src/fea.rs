@@ -2876,6 +2876,14 @@ impl Read {
         let depth = o.carries.map_or(0.0, |d| o.carries_across.into_iter().chain(o.lasts).fold(d, f64::min));
         self.pressed.extend(places.iter().map(|&(p, fine)| (p, fine.max(depth / 6.0))));
     }
+
+    /// How small the elements have to be right where a part is judged, if that is on such a strip or no
+    /// further from it than half of what it presses each way: half of what the strip needs. (The bore of a
+    /// link pulls hardest just past where its pin lets go. It read 515 MPa there on two meshes that were
+    /// fine enough for the strip, and 544 on two with elements a third as large.)
+    fn spot(&self, at: P3, h: f64) -> Option<f64> {
+        self.pressed.iter().filter(|q| dist(q.0, at) < (1.5 * h).max(4.0 * q.1)).map(|q| 0.5 * q.1).reduce(f64::max)
+    }
 }
 
 /// The sizes for a finer mesh: the elements that carry half of the estimated error (Doerfler) about
@@ -2966,17 +2974,18 @@ pub(crate) fn finer_by(problem: &FeaProblem, judge: &Judge, curved: &CurvedFacet
                     refined += 1;
                 }
             }
-            if moved.is_some_and(|m| m[i] <= 0.5 * opts.peak_tolerance) {
-                continue;
-            }
             let at = f.peak.at;
             let h = size.at(at);
+            let pressed = read.spot(at, h).map_or(0.0, |fine| *floor * fine);
+            if h <= 1.1 * pressed || pressed == 0.0 && moved.is_some_and(|m| m[i] <= 0.5 * opts.peak_tolerance) {
+                continue;
+            }
             // (What a wall carries is read right through it.)
             let round = f.wall.map_or(1.5 * h, |w| w.max(1.5 * h));
-            // (Nor smaller than the other part's across from it, where that presses on it: the skin of a pin read
-            // 143 MPa with its own elements a fifth as large as the link's there, and 123 with both alike.)
-            let pressed = read.pressed.iter().filter(|q| dist(q.0, at) < 1.5 * h).map(|q| *floor * q.1).fold(0.0, f64::max);
-            let least = least(at, 1.5 * h, *floor).max(f.wall.map_or(0.0, |w| *floor * w / 12.0)).max(pressed);
+            // (Nor much smaller than the other part's across from it, where that presses on it: the skin of a pin
+            // read 143 MPa with its own elements a fifth as large as the link's there, and 123 with both alike.)
+            let least = if pressed > 0.0 && f.at.is_none() { curved.facet_size_near(at, 1.5 * h).unwrap_or(0.0) } else { least(at, 1.5 * h, *floor) };
+            let least = least.max(f.wall.map_or(0.0, |w| *floor * w / 12.0)).max(pressed);
             if h > 1.1 * least {
                 new.refine_ball(at, round, (0.55 * h).max(least));
                 refined += 1;
@@ -3005,6 +3014,11 @@ pub(crate) fn coarse(judge: &Judge, curved: &CurvedFacets, size: &SizeGrid, read
     }) || read.pressed.iter().any(|&(p, fine)| {
         let h = size.at(p);
         h > 1.6 * fine.max(facets(p, h))
+    }) || read.figures.judged().iter().any(|f| {
+        let h = size.at(f.peak.at);
+        // (What is enough beside a spike is so only for what is read beside one.)
+        let enough = f.at.and_then(|_| judge.fine_enough(f.peak.at)).unwrap_or(0.0);
+        read.spot(f.peak.at, h).is_some_and(|fine| h > 1.2 * fine.max(facets(f.peak.at, h)).max(enough).max(f.wall.map_or(0.0, |w| w / 12.0)))
     })
 }
 
