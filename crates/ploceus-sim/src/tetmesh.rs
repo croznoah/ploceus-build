@@ -2133,9 +2133,10 @@ pub fn estimate_tets(volume: f64, h: f64) -> usize {
 /// Build a tetrahedral mesh of the solid bounded by the closed, outward-facing triangle mesh
 /// (`vertices`, `triangles`), with element sizes following `size`.
 pub fn tetrahedralize(vertices: &[P3], triangles: &[[u32; 3]], size: &SizeGrid, opts: &TetMeshOptions) -> Result<TetMesh, MeshError> {
+    let closed = without_steps(vertices, triangles);
+    let given = (closed.as_deref().unwrap_or(vertices), triangles);
     // merge exactly duplicated vertices
-    let given = (vertices, triangles);
-    let (vertices, triangles) = weld(vertices, triangles);
+    let (vertices, triangles, whose) = weld_of(given.0, given.1);
     check_closed(&vertices, &triangles)?;
     let svol = enclosed_volume(&vertices, &triangles);
     if svol.abs() < 1e-300 {
@@ -2235,6 +2236,8 @@ pub fn tetrahedralize(vertices: &[P3], triangles: &[[u32; 3]], size: &SizeGrid, 
             return Err(MeshError::NotConforming { volume_error: verr, missing });
         }
         improve(&mut mesh);
+        // (By the triangles given: those that came to nothing are left out of what was meshed.)
+        mesh.boundary.iter_mut().for_each(|f| f.source_tri = whose[f.source_tri as usize]);
         Ok(mesh)
     };
     let mut rounds = 0;
@@ -2432,8 +2435,73 @@ fn wall_thickness(index: &TriIndex, p: P3, n: P3, limit: f64) -> Option<f64> {
     Some(0.5 * (lo + hi))
 }
 
+/// A step in a surface lower than this, mm, is none: two faces meant to be one, their places rounded.
+const STEP: f64 = 1e-3;
+
+/// The corners `v` of a closed surface with its lowest steps closed ([`STEP`], and a hundred-thousandth of the part
+/// at most): where an edge is that short, one end of it is put on the other. None where there are none. (Elements
+/// beside a step are as thin as it is high, thousands of times stiffer than those round them, and with a few of them
+/// the solver gets nowhere.)
+pub(crate) fn without_steps(v: &[P3], t: &[[u32; 3]]) -> Option<Vec<P3>> {
+    let (at, tris, _) = weld_of(v, t);
+    let (lo, hi) = crate::fea::bbox(v);
+    let step = STEP.min(1e-5 * dist(lo, hi));
+    let mut short: Vec<(f64, u32, u32)> = Vec::new();
+    for f in &tris {
+        for (a, b) in [(f[0], f[1]), (f[1], f[2]), (f[2], f[0])] {
+            let l = dist(at[a as usize], at[b as usize]);
+            if a < b && l < step {
+                short.push((l, a, b));
+            }
+        }
+    }
+    if short.is_empty() {
+        return None;
+    }
+    short.sort_by(by_length);
+    // Where each corner is now, by the one it was put on; the triangles at each.
+    let mut on: Vec<u32> = (0..at.len() as u32).collect();
+    let mut round: Vec<Vec<u32>> = vec![Vec::new(); at.len()];
+    tris.iter().enumerate().for_each(|(i, f)| f.iter().for_each(|&c| round[c as usize].push(i as u32)));
+    let mut now = tris.clone();
+    let whole = |f: &[u32; 3]| f[0] != f[1] && f[1] != f[2] && f[0] != f[2];
+    let square = |f: &[u32; 3]| { let [a, b, c] = f.map(|i| at[i as usize]); unit(cross(sub(b, a), sub(c, a))) };
+    for (_, a, b) in short {
+        let find = |mut i: u32| { while on[i as usize] != i { i = on[i as usize]; } i };
+        let (a, b) = (find(a), find(b));
+        if a == b || dist(at[a as usize], at[b as usize]) >= step {
+            continue;
+        }
+        let beside = |c: u32| -> std::collections::BTreeSet<u32> { round[c as usize].iter().map(|&i| now[i as usize]).filter(whole).flatten().filter(|&o| o != c).collect() };
+        // (With more than two corners beside both, the surface would be pinched there.)
+        if beside(a).intersection(&beside(b)).count() != 2 {
+            continue;
+        }
+        // None of the others may turn over.
+        let fits = |to: u32, from: u32| round[from as usize].iter().map(|&i| now[i as usize]).filter(whole).all(|f| {
+            let moved = f.map(|c| if c == from { to } else { c });
+            !whole(&moved) || dot3(square(&f), square(&moved)) > 0.9
+        });
+        let Some((to, from)) = [(a, b), (b, a)].into_iter().find(|&(to, from)| fits(to, from)) else { continue };
+        on[from as usize] = to;
+        for i in std::mem::take(&mut round[from as usize]) {
+            now[i as usize].iter_mut().for_each(|c| if *c == from { *c = to });
+            round[to as usize].push(i);
+        }
+    }
+    let find = |mut i: u32| { while on[i as usize] != i { i = on[i as usize]; } i };
+    let of: HashMap<[u64; 3], u32> = at.iter().enumerate().map(|(i, p)| (p.map(|x| (x + 0.0).to_bits()), i as u32)).collect();
+    Some(v.iter().map(|p| at[find(of[&p.map(|x| (x + 0.0).to_bits())]) as usize]).collect())
+}
+
 /// Merge vertices that are exactly equal, and drop degenerate triangles that result.
 pub(crate) fn weld(v: &[P3], t: &[[u32; 3]]) -> (Vec<P3>, Vec<[u32; 3]>) {
+    let (v, t, _) = weld_of(v, t);
+    (v, t)
+}
+
+/// [`weld`], and which of the triangles given each one left is.
+fn weld_of(v: &[P3], t: &[[u32; 3]]) -> (Vec<P3>, Vec<[u32; 3]>, Vec<u32>) {
     let mut map: HashMap<[u64; 3], u32> = HashMap::with_capacity_and_hasher(v.len(), Default::default());
     let mut remap = Vec::with_capacity(v.len());
     let mut out = Vec::with_capacity(v.len());
@@ -2445,12 +2513,13 @@ pub(crate) fn weld(v: &[P3], t: &[[u32; 3]]) -> (Vec<P3>, Vec<[u32; 3]>) {
         });
         remap.push(id);
     }
-    let tris = t
+    let (tris, whose) = t
         .iter()
         .map(|f| f.map(|i| remap[i as usize]))
-        .filter(|f| f[0] != f[1] && f[1] != f[2] && f[0] != f[2])
-        .collect();
-    (out, tris)
+        .zip(0..)
+        .filter(|(f, _)| f[0] != f[1] && f[1] != f[2] && f[0] != f[2])
+        .unzip();
+    (out, tris, whose)
 }
 
 /// `(0..n).map(f).collect()`, some at a time on each thread there is.
@@ -3584,6 +3653,30 @@ mod tests {
             let fnrm = unit(cross(sub(p[1], p[0]), sub(p[2], p[0])));
             assert!(dot3(n, fnrm) > 0.999);
         }
+    }
+
+    /// Two faces a ten-thousandth of a mm out of line are one, and what each element's face is of is still known.
+    #[test]
+    fn a_step_too_low_to_be_one_is_closed() {
+        for (out, steps) in [(1e-4, false), (-2e-4, false), (0.2, true)] {
+            let x = 30.0;
+            let l = [[0.0, 0.0], [x + out, 0.0], [x + out, 2.0], [x, 2.0], [x, 20.0], [x - 2.0, 20.0], [x - 2.0, 2.0], [0.0, 2.0]];
+            let (v, t) = prism_surface(&l, 0.0, 8.0);
+            assert_eq!(without_steps(&v, &t).is_none(), steps);
+            let m = tetrahedralize(&v, &t, &SizeGrid::constant(1.2), &TetMeshOptions::default()).unwrap();
+            assert!(m.stats.conforming, "{:?}", m.stats);
+            let exact = enclosed_volume(&v, &t);
+            assert!((m.stats.volume - exact).abs() < 1e-4 * exact, "{:?}", m.stats);
+            let least = m.tets.iter().map(|t| { let p = t.map(|i| m.points[i as usize]); crate::fea::TET10_EDGES.iter().map(|&(a, b)| dist(p[a], p[b])).fold(f64::INFINITY, f64::min) }).fold(f64::INFINITY, f64::min);
+            assert!(steps || (least > 0.1 && m.stats.min_dihedral_deg > 5.0), "an edge of {least} mm, {:?}", m.stats);
+            for f in &m.boundary {
+                let way = |p: [P3; 3]| unit(cross(sub(p[1], p[0]), sub(p[2], p[0])));
+                let (own, of) = (f.v.map(|i| m.points[i as usize]), t[f.source_tri as usize].map(|i| v[i as usize]));
+                assert!(dot3(way(own), way(of)) > 0.99 && dot3(sub(own[0], of[0]), way(of)).abs() < 1e-3, "{own:?} is not of {of:?}");
+            }
+        }
+        let (v, t) = box_surface([0.0; 3], [10.0, 4.0, 3.0]);
+        assert!(without_steps(&v, &t).is_none());
     }
 
     #[test]
