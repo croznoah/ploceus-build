@@ -349,6 +349,8 @@ struct Rod {
     side: f64,
     /// The holes it goes through with play: where one slips that far it meets the shank.
     stops: Vec<Stop>,
+    /// What its thread pushes the hole apart with, of what it pulls with: each node, and which way.
+    leans: Vec<(u32, P3)>,
     /// How far it was stretched when it was tightened, and what it pulled with.
     from: f64,
     pull: f64,
@@ -801,6 +803,27 @@ fn turn(t: f64, d: f64, long: f64, stiff: f64) -> f64 {
     // (cosh of how far it is from the tip, of what that is at the top.)
     let falls = ((-lag * down).dexp() + (-lag * (2.0 * long - down)).dexp()) / (1.0 + (-2.0 * lag * long).dexp());
     falls * ((long - t) / end).min(1.0)
+}
+
+/// How a thread pushes its hole apart, of what the screw pulls with. Its flanks lean 30 degrees (ISO 68-1), and
+/// what they press with is square to them: as much of it goes outward. (Left out, the stress just outside an M10's
+/// first turns came out a quarter under a slice with the thread's teeth in it; with it, within a tenth nearly all over.)
+fn leans(thread: &[(u32, f64)], at: impl Fn(u32) -> P3, b: &Bolt) -> Vec<(u32, P3)> {
+    const LEAN: f64 = 0.577_350_269_189_625_8;
+    let out = |v: u32| -> P3 {
+        let r = sub(at(v), b.head);
+        let t = dot(r, b.way);
+        std::array::from_fn(|k| r[k] - t * b.way[k])
+    };
+    // (Where its hole is not modelled there is no wall to push on.)
+    if thread.iter().any(|n| norm(out(n.0)) < 0.3 * b.d) {
+        return Vec::new();
+    }
+    let ways: Vec<P3> = thread.iter().map(|n| { let o = out(n.0); let r = norm(o); o.map(|x| LEAN * x / r) }).collect();
+    // (All round it, it comes to nothing as a whole, but for how the mesh lies.)
+    let all: f64 = thread.iter().map(|n| n.1).sum();
+    let mean: P3 = std::array::from_fn(|k| thread.iter().zip(&ways).map(|(n, w)| n.1 * w[k]).sum::<f64>() / all);
+    thread.iter().zip(ways).map(|(n, w)| (n.0, std::array::from_fn(|k| n.1 * (w[k] - mean[k])))).collect()
 }
 
 /// The nodes round a screw's head or thread, each with its share. `within`: where a hole that is not
@@ -1571,7 +1594,8 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head],
                 let wall = wall.into_iter().map(|(v, (a, n))| (v, a, n.map(|x| x / a))).collect();
                 Some(Stop { wall, shank, play: (wide / all - 0.5 * b.d).max(0.0), k: 0.5 * stiff[q].min(b.e) * b.d, way: b.way, met: None })
             }).collect();
-            Rod { nodes, way: b.way, along, across, sides, side, stops, from: 0.0, pull: b.preload }
+            let leans = if b.nut || b.bore > b.d { Vec::new() } else { leans(&thread, |v| models[j].mesh.nodes[v as usize], b).into_iter().map(|(v, f)| (from[j] + v, f)).collect() };
+            Rod { nodes, way: b.way, along, across, sides, side, stops, leans, from: 0.0, pull: b.preload }
         })
         .collect();
 
@@ -1769,6 +1793,11 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head],
                     let pull = r.pull - if loaded { r.along * r.from } else { 0.0 };
                     for &(v, c) in &r.nodes {
                         (0..3).for_each(|k| b[3 * v as usize + k] -= c * pull * r.way[k]);
+                    }
+                    // (By what it pulled with the round before: that settles as the rest does.)
+                    let pulls = if loaded { r.tension(&u) } else { r.pull }.max(0.0);
+                    for (v, f) in &r.leans {
+                        (0..3).for_each(|k| b[3 * *v as usize + k] += pulls * f[k]);
                     }
                     for (s, (e, nodes)) in r.stops.iter().filter_map(|s| s.met.as_ref().map(|m| (s, m))) {
                         for &(v, c) in nodes {
@@ -2069,6 +2098,7 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head],
     }
     for r in &rods {
         r.pushes(&u).into_iter().for_each(|(nodes, f)| takes(nodes, f));
+        r.leans.iter().for_each(|(v, f)| takes(&[(*v, 1.0)], f.map(|x| x * r.tension(&u).max(0.0))));
     }
     let joints: Vec<JointResult> = joints
         .iter()
@@ -2173,8 +2203,9 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head],
         let each = |f: &dyn Fn(&Rod, &Bolt) -> Vec<(Vec<(u32, f64)>, P3)>| -> Vec<(u32, P3)> { rods.iter().zip(bolts_given).flat_map(|(r, b)| f(r, b)).flat_map(|(n, f)| n.into_iter().map(move |(v, c)| (v, f.map(|x| c * x)))).collect() };
         let (pull, over) = (bolts_given.iter().map(|b| b.preload).sum::<f64>(), points.iter().map(|p| p.area).sum::<f64>());
         let shut: Vec<(u32, P3)> = points.iter().flat_map(|p| p.c.map(|(v, c)| (v, p.n.map(|n| -2.0 * pull * p.area / over * c * n)))).collect();
-        let tight = each(&|r, b| vec![(r.nodes.clone(), r.way.map(|w| -b.preload * w))]);
-        let now = each(&|r, _| r.pushes(&u).into_iter().map(|(n, f)| (n.to_vec(), f)).collect());
+        let apart = |r: &Rod, pull: f64| r.leans.iter().map(|&(v, f)| (vec![(v, 1.0)], f.map(|x| x * pull.max(0.0)))).collect::<Vec<_>>();
+        let tight = each(&|r, b| std::iter::once((r.nodes.clone(), r.way.map(|w| -b.preload * w))).chain(apart(r, b.preload)).collect());
+        let now = each(&|r, _| r.pushes(&u).into_iter().map(|(n, f)| (n.to_vec(), f)).chain(apart(r, r.tension(&u))).collect());
         crate::calculix::write_pressed(Some(&to), &models, &meets.into_values().collect::<Vec<_>>(), &shut, &tight, &now, &u);
     }
     let result = AssemblyResult { bodies: results, joints, bolts, buckles, loose, unsettled, rounds, iterations, refinements: 0, change: None, moved: Vec::new(), pulled: None, settled: false, sure: Vec::new(), stepped: stepped.then_some(steps), time: start.elapsed() };
@@ -2249,6 +2280,21 @@ mod tests {
         assert!((sum[0] - 1.0).abs() < 1e-9 && sum[1].abs() < 1e-9 && sum[2].abs() < 1e-9 && (sum[3] - 14.0).abs() < 1e-9, "{sum:?}");
         // (Nothing in one plane can say how it turns.)
         assert!(carried(&nodes, |v| [at[v as usize][0], at[v as usize][1], 0.0], p).is_none());
+    }
+
+    /// A thread pushes its hole apart all round by the lean of its flanks, and pushes nothing anywhere as a whole.
+    #[test]
+    fn a_thread_pushes_its_hole_apart_and_nothing_away() {
+        // (Unevenly spread, as the nodes of a mesh are.)
+        let at: Vec<P3> = (0..90).map(|i| { let (s, c) = (i as f64 * 0.7 + 0.1 * (i % 3) as f64).dsin_cos(); [1.0 + 2.5 * c, 2.5 * s, 4.0 + 0.1 * i as f64] }).collect();
+        let nodes: Vec<(u32, f64)> = (0..90).map(|i| (i, 1.0 / 90.0)).collect();
+        let b = Bolt { name: "m6".into(), parts: (0, 1), head: [1.0, 0.0, 0.0], way: [0.0, 0.0, 1.0], d: 6.0, free: 4.0, thread: 9.0, seats: [10.0; 2], bore: 0.0, nut: false, preload: 1.0, e: 2e5, by_hold: false };
+        let l = leans(&nodes, |v| at[v as usize], &b);
+        let sum = l.iter().fold([0.0; 3], |t: P3, x| std::array::from_fn(|k| t[k] + x.1[k]));
+        let out: f64 = l.iter().map(|(v, f)| { let p = at[*v as usize]; ((p[0] - 1.0) * f[0] + p[1] * f[1]) / 2.5 }).sum();
+        assert!(norm(sum) < 1e-12 && (out - 0.577).abs() < 0.01, "{sum:?} {out}");
+        // (With no hole there is no wall to push on.)
+        assert!(leans(&nodes, |v| [1.0, 0.0, at[v as usize][2]], &b).is_empty());
     }
 
     #[test]
