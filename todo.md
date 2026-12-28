@@ -123,7 +123,7 @@ Twelve pinned designs with a snug pin are held against CalculiX on a mesh of its
 
 Six known bolted designs are held against CalculiX with solid screws, heads and all. That found four faults: too much left out beside a hole, how wide a head presses, which turns of a thread take the pull, and heads without any stiffness of their own. With those fixed, a lifted bracket is within 1 to 5% on four of the five and 8% high on the fifth. Twelve unseen ones are running.
 
-Vibration: six ways of ringing of each of 59 unseen single parts are within 0.6% of CalculiX. Buckling agrees where a part really does buckle. At a sharp corner the stress has no end, so the corner alone wrinkled, sooner on every finer mesh; the stress there is now held to what counts for strength. One plastic strap still reads 17 where CalculiX says 12: find out which is right.
+Vibration: six ways of ringing of each of 59 unseen single parts are within 0.6% of CalculiX. Buckling agrees where a part really does buckle. At a sharp corner the stress has no end, so the corner alone wrinkled, sooner on every finer mesh; the stress there is now held to what counts for strength. Where CalculiX's figure is lower, it is that corner: on 12 unseen straps the two agree to a tenth of a percent in 11 of 25 cases, and in the other 14 only 1 to 19 points out of tens of thousands move in CalculiX's answer, all at the corner where the strap is held. Asked for forty ways, the worst of those has none in which the strap itself moves below 12 times its load (CalculiX's lowest is 4.8, ours 15.6).
 
 Printed parts after many loads (fatigue) are still judged at the highest stress. That answer is only an estimate, but it needs the same fix.
 
