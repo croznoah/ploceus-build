@@ -7,11 +7,15 @@ Every solve of `ploceus test` is written out as CalculiX input: the same mesh, s
 Compared: how far every node moves, the stress in every element, what buckles it, how it rings.
 One line per solve; exit 1 where the two differ by more than they may.
 
+With KEPT set to a folder, what CalculiX said is kept there and not solved again (scripts/kept_answers.py).
+
 CalculiX: `conda create -p .scratch/ccx -c conda-forge --override-channels calculix` (20 MB).
 """
 import argparse, glob, math, os, re, subprocess, sys, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import kept_answers
 # How far apart they may be: moves and stress as a share of the most there is anywhere, the rest of
 # itself. Glued parts are joined by stiff springs here and by equations there; for parts that press on each other it finds by itself what touches and what slides.
 MAY = {"static": (0.002, 0.005), "glued": (0.02, 0.05), "pressed": (0.03, 0.1), "buckling": 0.02, "ringing": 0.01}
@@ -65,14 +69,13 @@ def compare(job, ccx, threads):
     """(what was compared, whether it is good)"""
     name = os.path.basename(job)
     kind = name.split("-")[0]
-    env = dict(os.environ, OMP_NUM_THREADS=str(threads), CCX_NPROC_STIFFNESS=str(threads))
-    p = subprocess.run([ccx, "-i", name], cwd=os.path.dirname(job), env=env, capture_output=True, text=True)
-    if not os.path.exists(job + ".dat") or "*ERROR" in p.stdout:
-        why = [l.strip() for l in p.stdout.splitlines() if "ERROR" in l]
-        return f"CalculiX gives no answer: {why[:2] or p.stdout[-200:]}", None
+    printed, where = kept_answers.solve(ccx, os.path.dirname(job), name, threads)
+    if not os.path.exists(job + ".dat") or "*ERROR" in printed:
+        why = [l.strip() for l in printed.splitlines() if "ERROR" in l]
+        return f"CalculiX gives no answer: {why[:2] or printed[-200:]}", None
     # (It prints each step it gets through: one it gave up on is no answer.)
-    if "Job finished" not in p.stdout:
-        return f"CalculiX does not get to the end: {p.stdout.strip().splitlines()[-1:]}", None
+    if "Job finished" not in printed:
+        return f"CalculiX does not get to the end: {printed.strip().splitlines()[-1:]}", None
     moves, stress, factors, hz = theirs(job + ".dat")
     ours = [l.split() for l in open(job + ".ours")]
     u = [[float(x) for x in l[1:]] for l in ours if l[0] == "u"]
@@ -104,7 +107,7 @@ def compare(job, ccx, threads):
     if mine:
         said.append("rings at " + ", ".join(f"{a:.5g} ({b:.5g})" for a, b in zip(mine, hz)) + " Hz")
         good &= len(hz) >= len(mine) and all(abs(a / b - 1) <= MAY["ringing"] for a, b in zip(mine, hz))
-    return "; ".join(said), good
+    return "; ".join(said) + f" [{where}]", good
 
 
 def main():
