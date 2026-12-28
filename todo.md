@@ -92,7 +92,11 @@ The random tester shows that answers are consistent, not that they're right. It 
 | Alongside | Heat through solids | NAFEMS T2, T3, T4 | within 1% |
 | Alongside | Stress from heat | NAFEMS T1 | within 2% |
 
-Single parts have a head start: five parts already match the separate solver to within 0.30% on movement and 1.80% on stress. The two single parts that looked faulty are settled. Upright 1012 now gives 4.77 or 4.85 when turned (it was 4.24 or 4.85). Lever 1010 is right to change with its size: plastic is judged over a depth of 2 mm, which is less of a larger part.
+**Single parts are checked off (2026-12-28).** 60 new random designs, each also turned, doubled in size and at twice the load: 240 solves, no wrong answers, 13 of 528 "not proven", all close to a limit. Where CalculiX on its own mesh read more than about 5% apart, a finer mesh of its own brought it to within about 4%.
+
+**Glued parts are checked off (2026-12-28).** 24 new random designs the same four ways: 96 solves, no wrong answers, 3 of 144 "not proven" (one strut within 1% of its limit). All 24 agree with CalculiX on its own mesh: rods and arms within 1.6%, the lightly loaded end blocks within 5%.
+
+How it began for single parts: five parts already match the separate solver to within 0.30% on movement and 1.80% on stress. The two single parts that looked faulty are settled. Upright 1012 now gives 4.77 or 4.85 when turned (it was 4.24 or 4.85). Lever 1010 is right to change with its size: plastic is judged over a depth of 2 mm, which is less of a larger part.
 
 The outside mesh found one fault so far: beside a bore, a depth of plastic could read up to 18% too high by where the mesh had a point. It is fixed and has its own test.
 
