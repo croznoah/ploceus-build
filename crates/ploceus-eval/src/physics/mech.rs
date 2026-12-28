@@ -308,10 +308,11 @@ pub(crate) fn drive_torque(cx: &Cx, args: &[Arg]) -> Res<Answer> {
 }
 
 /// All that joint `k` moves, as it weighs on it over its range (rad or mm), swept in `steps` a turn.
+/// How many turns either way one that turns without end, and never comes round, is followed.
+const AWAY: u32 = 3;
+
 struct Moved {
     track: Track,
-    /// The whole of its range; `track` ends sooner where the linkage locks.
-    range: (f64, f64),
     /// kg, and how many joints.
     mass: f64,
     parts: usize,
@@ -327,15 +328,19 @@ fn moved(cx: &Cx, k: usize, steps: usize) -> Res<Moved> {
     }
     let (mech, index, held) = mechanism(cx, Some(k))?;
     let s = if j.turns() { std::f64::consts::PI / 180.0 } else { 1.0 };
-    let turns = if j.endless { moves(cx).repeats_after(&j.part).unwrap_or(1) } else { 1 };
-    let range = (j.range.0 * s, j.range.1 * s * f64::from(turns));
+    // (Never back where it all was: a few turns either way, and no end to them.)
+    let again = if j.endless { moves(cx).repeats_after(&j.part) } else { Some(1) };
+    let turns = again.unwrap_or(2 * AWAY + 1);
+    let turn = (j.range.1 - j.range.0) * s;
+    let from = j.range.0 * s - if again.is_none() { turn * f64::from(AWAY) } else { 0.0 };
+    let range = (from, from + turn * f64::from(turns));
     let sw = crate::kin::sweep(&mech, index[k], range.0, range.1, &SweepSettings { steps: steps * turns as usize, mesh_every: 100_000, ..SweepSettings::default() });
     let mut track = Track::new(&mech, &sw, &[Load::Weight { g: v3(0.0, 0.0, -ploceus_lang::units::G_MM) }]).ok_or("no mass")?;
-    track.round = j.endless && sw.lock.is_none();
+    track.round = j.endless && again.is_some() && sw.lock.is_none();
     let going: Vec<usize> = (0..mech.links.len()).filter(|&i| mech.links[i].mass > 0.0 && sw.samples.iter().any(|p| p.twists[i].0.length() + p.twists[i].1.length() > 1e-9)).collect();
     let own = super::mass::moving_set(cx, j);
     let reach = own.iter().filter_map(|&i| cx.mesh(i)).flat_map(|m| m.positions.iter().map(|p| { let r = *p - j.point; (r - j.axis * r.dot(j.axis)).length() }).collect::<Vec<_>>()).fold(0.0, f64::max);
-    Ok(Moved { track, range, mass: going.iter().map(|&i| mech.links[i].mass).sum(), parts: going.len(), reach, held })
+    Ok(Moved { track, mass: going.iter().map(|&i| mech.links[i].mass).sum(), parts: going.len(), reach, held })
 }
 
 /// `holds_at(lid, 60, friction: 30 N*mm, spring: 2 N*mm/deg, rest: 0)`.
@@ -416,17 +421,21 @@ pub(crate) fn holds_at(cx: &Cx, args: &[Arg]) -> Res<Answer> {
     }
     let r = all.track.run(v * s, &Drive { spring: spring.map(|(k, rest)| (k, rest * s)), friction, ..Drive::default() });
     let top = r.top * if hinge { all.reach } else { 1.0 } / 1000.0;
+    // Nothing written stops it (a rack it drives ends somewhere, and where is not said).
+    let open = j.turns() && j.stops.is_none() && j.range.1 - j.range.0 > 360.0 - 1e-6;
     // (One that goes round and round: within a turn.)
     let at = |q: f64| trim(if all.track.round { (q / s).round().rem_euclid(360.0) } else { (q / s).round() });
     detail += &format!(
-        ": it does not hold; let go there it {}, reaching {} m/s [tier: run with momentum of all that moves with it, the joint's friction{} and its range as stops; contact with other parts not modelled in this run]{}",
+        ": it does not hold; let go there it {}, reaching {} m/s [tier: run with momentum of all that moves with it, the joint's friction{}{}; contact with other parts not modelled in this run]{}",
         match r.how {
+            How::Stop if open => format!("turns past {}°, and was followed no further", at(r.end)),
             How::Stop => format!("swings to its stop at {}{unit} and hits it", at(r.end)),
             How::Swings(a, b) => format!("swings between {}{unit} and {}{unit}", at(a), at(b)),
             _ => format!("moves and comes to rest at {}{unit}", at(r.end)),
         },
         trim((top * 100.0).round() / 100.0),
         if spring.is_some() { " and spring" } else { "" },
+        if j.endless || open { "" } else { " and its range as stops" },
         held_text(&all.held)
     );
     detail += &format!(". To hold it, the joint needs {} {fword} of friction there (a tighter pin, a friction washer) or a spring", trim((net.abs() * 1.2 * 10.0).round() / 10.0));
@@ -451,7 +460,7 @@ pub(crate) fn drive_time(cx: &Cx, args: &[Arg]) -> Res<Answer> {
     let runs = [360, 720].map(|steps| {
         moved(cx, k, steps).map(|m| {
             let end = j.range.1 * s;
-            let r = m.track.run(m.range.0, &Drive { motor: Some(Motor { stall, free_speed: speed }), friction, to: Some(end), ..Drive::default() });
+            let r = m.track.run(j.range.0 * s, &Drive { motor: Some(Motor { stall, free_speed: speed }), friction, to: Some(end), ..Drive::default() });
             (m, r)
         })
     });

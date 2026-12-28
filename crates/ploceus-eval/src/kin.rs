@@ -396,14 +396,24 @@ fn cam_setup(ev: &Ev, cam: &Joint, follower: &Joint, roller: Option<f64>) -> Res
     let (lo, hi) = fm.positions.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), p| ((*p - o).dot(k).min(l), (*p - o).dot(k).max(h)));
     let u = d;
     let v = k.cross(u);
-    let pts: Vec<Vec2> = cm.positions.iter().filter(|p| {
-        let a = (**p - o).dot(k);
-        a >= lo - 1e-6 && a <= hi + 1e-6
-    }).map(|p| {
-        let q = *p - o;
-        v2(q.dot(u), q.dot(v))
-    }).collect();
-    // A cam whose faces span the band (a flat disc) has no points inside it: take its outline from all.
+    // (Its triangles cut to the band. What only touches the follower's side, a flange or the next cam, is no part of it.)
+    let hair = (1e-3 * (hi - lo)).min(1e-3);
+    let band = [lo + hair, hi - hair];
+    let mut pts: Vec<Vec2> = Vec::new();
+    for t in &cm.triangles {
+        let c = t.map(|i| cm.positions[i as usize] - o);
+        for (a, b) in [(c[0], c[1]), (c[1], c[2]), (c[2], c[0])] {
+            let (x, y) = (a.dot(k), b.dot(k));
+            if x >= band[0] && x <= band[1] {
+                pts.push(v2(a.dot(u), a.dot(v)));
+            }
+            for z in band.into_iter().filter(|z| (x - z) * (y - z) < 0.0) {
+                let p = a + (b - a) * ((z - x) / (y - x));
+                pts.push(v2(p.dot(u), p.dot(v)));
+            }
+        }
+    }
+    // Side by side, they do not meet at all: how far it would go is told by the whole cam.
     let pts = if pts.len() < 3 { cm.positions.iter().map(|p| { let q = *p - o; v2(q.dot(u), q.dot(v)) }).collect() } else { pts };
     let outline = hull(pts);
     if outline.len() < 3 {

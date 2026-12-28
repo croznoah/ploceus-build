@@ -470,3 +470,42 @@ fn a_linkage_is_run_with_all_that_moves() {
         assert!((says / t - 1.0).abs() < 0.01, "{stuff}: {says} s, {t}");
     }
 }
+
+/// A joint nothing stops is not said to hit a stop where its first turn ends, though what it drives never comes round
+/// (a ratio of 0.37); it comes to rest wherever the weight has it.
+#[test]
+fn a_joint_without_stops_goes_on_past_its_first_turn() {
+    // Two bars hung to one side. From 200 degrees (down and to the left) the arm swings up past 360 and back, and rests
+    // where neither turns it: found here by the energy left, stepped through degree by thousandth of a degree.
+    let src = "part arm material PLA {\n  b = box(60, 4, h: 6) at {x: 30, y: 0, z: -3}\n}\npart geared material PLA {\n  b = box(60, 4, h: 6) at {x: 30, y: 0, z: 97}\n}\nassembly {\n  arm hinge -y at {x: 0, y: 0, z: 0} continuous\n  geared hinge -y at {x: 0, y: 0, z: 100} follows arm ratio 0.37\n}\ncheck holds_at(arm, 350, friction: 0.05 N*mm)\n";
+    let m = evaluate(src);
+    let c = check(&m, "holds_at");
+    let weight = 1.24 * 60.0 * 4.0 * 6.0 * 1e-6 * G * 1e3 * 30.0 / 1e3;
+    let push = |q: f64| -weight * (q.to_radians().cos() + 0.37 * (0.37 * q).to_radians().cos());
+    let (mut q, mut way) = (350.0f64, push(350.0).signum());
+    for _ in 0..1000 {
+        let mut left = 0.0;
+        while left >= 0.0 {
+            left += (push(q) * way - 0.05) * 1e-3;
+            q += way * 1e-3;
+        }
+        if push(q).abs() <= 0.05 {
+            break;
+        }
+        way = push(q).signum();
+    }
+    assert!((num_after(&c.detail, "comes to rest at") - q).abs() <= 1.0 && !c.detail.contains("stop"), "{q}: {}", c.detail);
+    close(num_after(&c.detail, " g) with"), push(350.0).abs(), 0.03, "gravity");
+}
+
+/// A flange that only touches its follower's side is no part of the cam, nor is a wider step beside it on a cam thicker
+/// than the follower: how far it lifts is told by what turns under the follower.
+#[test]
+fn a_cam_is_what_its_follower_rides_on() {
+    for (disc, wide) in [("h: 6) at {x: 5, y: 0, z: 0}", "z: 6"), ("h: 10) at {x: 5, y: 0, z: -2}", "z: 8")] {
+        let src = format!("part shaft material PLA {{\n  disc = cylinder(d: 30, {disc}\n  flange = add cylinder(d: 60, h: 3) at {{x: 0, y: 0, {wide}}}\n}}\npart lifter material PLA {{\n  rod = box(8, 10, h: 6) at {{x: 0, y: 20, z: 0}}\n}}\nassembly {{\n  shaft hinge +z at {{x: 0, y: 0, z: 0}} range [0, 360]\n  lifter slide +y cam shaft\n}}\ncheck cycle(shaft)\n");
+        let m = evaluate(&src);
+        let c = check(&m, "cycle");
+        assert!(c.detail.contains("`lifter` ranges -5 mm to 5 mm"), "{disc}: {} {}", c.detail, rendered(&m, &src));
+    }
+}
