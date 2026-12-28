@@ -66,7 +66,8 @@ stands off the face: `load 1.2 kg on arm.top height 35 mm`, its middle 35 mm abo
                                                `by: 2 gee`; without `by`, its own loads push and pull)
   check shake_safety(arm, by: truck) >= 2      a rough ride, all speeds at once: `truck`,
                                                `air_ride`, `launch`
-  check shake_distance(arm, at: 2000 rpm..4000 rpm, by: 0.2 mm) <= 0.5 mm    how far it goes each way
+  check shake_distance(arm, at: 2000 rpm..4000 rpm, by: 0.2 mm) <= 0.5 mm    how far it goes each way,
+                                               against what holds it
   check shake_stress(arm, at: 3000 rpm, by: 0.2 mm) <= 10 MPa
   One speed is tried 10% either side. `along: +x` is the way it shakes (else the worst of x, y, z),
   `lasts: 10 h` how long (else ten million times; a ride, 1 h), `damping: 0.03` what the part
