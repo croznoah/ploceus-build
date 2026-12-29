@@ -1233,3 +1233,22 @@ check width(p.missing) >= 1
         [Some(true), Some(false), Some(true), Some(true), Some(true), Some(true), Some(true), None],
         "{}", ploceus_eval::digest(&m, src, "dimensions.weave"));
 }
+
+/// Two mirror-image plates leaning through each other: where their outline turns back, their
+/// walls touch at a point that four branches of the crossing run out from.
+#[test]
+fn plates_that_mirror_each_other_join_where_their_walls_touch() {
+    let at = |y: f64| {
+        let src = "let lean = 16
+let membrane(s, h) = polygon([s*-9, 0], spline([s*-11, 18]), [s*-6, 36], spline([s*12, 47]), [s*34, 51], spline([s*25.5, 41]), [s*25, 31], spline([s*17.5, 24.5]), [s*17, 17], spline([s*12.5, 9]), [s*12, 0], h: h)
+part a material PLA {
+  wing_out = membrane(-1, h: 2.8) at {x: -3, y: 0, z: 0} along [-cos(lean), 0, sin(lean)]
+  wing_in  = add membrane(1, h: 2.8) at {x: 3, y: 0, z: 0} along [cos(lean), 0, sin(lean)]
+}\n".replace("{x: 3, y: 0,", &format!("{{x: 3, y: {y},"));
+        let m = evaluate(&src);
+        assert_eq!(m.diags.len(), 0, "{}", rendered(&m, &src));
+        volume(&m, "a")
+    };
+    let (exact, nudged) = (at(0.0), at(0.01));
+    assert!((exact - nudged).abs() < 0.3, "{exact} {nudged}");
+}

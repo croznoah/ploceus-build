@@ -808,6 +808,97 @@ pub fn follow(fa: &FaceDomain, fb: &FaceDomain, p: Vec3) -> Option<Curve> {
     fit(&ctx, pts, closed)
 }
 
+/// The curves in which two faces' surfaces meet that run out from `p`, a point of both: the one
+/// `follow` finds through it; or where the surfaces touch there, as the walls of a plate and of
+/// its mirror image do where their outline turns back, each branch of the crossing on its own.
+pub fn follow_all(fa: &FaceDomain, fb: &FaceDomain, p: Vec3) -> Vec<Curve> {
+    // The ring the branches are looked for on, and how near the point they are traced (mm).
+    const RING: f64 = 0.02;
+    const NEAR: f64 = 1e-3;
+    const N: usize = 72;
+    let (_, _, _, na) = frame_at(fa.surf, fa.surf.project(p));
+    let (_, _, _, nb) = frame_at(fb.surf, fb.surf.project(p));
+    let (Some(na), Some(nb)) = (na.try_normalized(), nb.try_normalized()) else { return Vec::new() };
+    if na.cross(nb).length() > TOUCHING {
+        return follow(fa, fb, p).into_iter().collect();
+    }
+    let e1 = na.any_perpendicular().normalized();
+    let e2 = na.cross(e1);
+    // The point of `a` beside `o`, and how far off `b` it lies.
+    let beside = |o: Vec3, x: f64, y: f64| {
+        let uv = fa.surf.project(o + e1 * x + e2 * y);
+        let q = fa.surf.eval(uv.x, uv.y);
+        (uv, q, side(fb.surf, q))
+    };
+    // The place itself: where the one's distance from the other is level. (An end of a trace
+    // that came in along one branch is known to a few 1e-6 mm only.)
+    let mut at = p;
+    for _ in 0..4 {
+        let h = 0.5 * RING;
+        let g = |i: f64, j: f64| beside(at, i * h, j * h).2;
+        let (c, l, r, d, u) = (g(0.0, 0.0), g(-1.0, 0.0), g(1.0, 0.0), g(0.0, -1.0), g(0.0, 1.0));
+        let (gx, gy) = (0.5 * (r - l), 0.5 * (u - d));
+        let (xx, yy, xy) = (l + r - 2.0 * c, d + u - 2.0 * c, 0.25 * (g(1.0, 1.0) + g(-1.0, -1.0) - g(1.0, -1.0) - g(-1.0, 1.0)));
+        let det = xx * yy - xy * xy;
+        // (A pass between two rises: elsewhere they touch without crossing.)
+        if !(det < 0.0) {
+            return Vec::new();
+        }
+        let (dx, dy) = ((xy * gy - yy * gx) / det * h, (xy * gx - xx * gy) / det * h);
+        let to = beside(at, dx, dy).1;
+        if to.distance(p) > 0.9 * ploceus_geom::tol::LINEAR.max(1e-5) {
+            at = p;
+            break;
+        }
+        at = to;
+    }
+    let pad = 1e-3 + 0.05 * ((fa.hi - fa.lo).length().min((fb.hi - fb.lo).length()));
+    let lo = fa.lo.max(fb.lo) - v3(pad, pad, pad);
+    let hi = fa.hi.min(fb.hi) + v3(pad, pad, pad);
+    let ctx = Ctx { sa: fa.surf, sb: fb.surf, lo, hi, hmax: ((hi - lo).length() / 8.0).max(1e-3) };
+    let slow = Ctx { sa: fa.surf, sb: fb.surf, lo, hi, hmax: 0.1 * RING };
+    let on_ring = |w: f64| beside(at, RING * w.dcos(), RING * w.dsin());
+    let angle = |i: usize| std::f64::consts::TAU * (i as f64 + 0.37) / N as f64;
+    let ring: Vec<f64> = (0..=N).map(|i| on_ring(angle(i)).2).collect();
+    let mut out = Vec::new();
+    for i in 0..N {
+        if (ring[i] > 0.0) == (ring[i + 1] > 0.0) {
+            continue;
+        }
+        let (mut w0, mut w1) = (angle(i), angle(i + 1));
+        for _ in 0..50 {
+            let w = 0.5 * (w0 + w1);
+            if (on_ring(w).2 > 0.0) == (ring[i] > 0.0) { w0 = w } else { w1 = w }
+        }
+        let (uv, q, _) = on_ring(0.5 * (w0 + w1));
+        let Some(s) = ctx.seed(uv, fb.surf.project(q), q) else { continue };
+        let inward = if s.t.dot(at - s.p) > 0.0 { 1.0 } else { -1.0 };
+        // Back to the point as far as the steps are well placed, and out the other way.
+        let mut back: Vec<Pt> = Vec::new();
+        let mut was = s.p.distance(at);
+        for q in slow.trace(&s, inward).0 {
+            let d = q.p.distance(at);
+            if d < NEAR || d > was {
+                break;
+            }
+            was = d;
+            back.push(q);
+        }
+        let last = *back.last().unwrap_or(&s);
+        let Some(way) = ((at - last.p) * inward).try_normalized() else { continue };
+        if way.dot(last.t) < 0.99 {
+            continue;
+        }
+        let end = Pt { a: fa.surf.project(at), b: fb.surf.project(at), p: at, t: (way * (2.0 * way.dot(last.t)) - last.t).normalized() };
+        let mut pts: Vec<Pt> = std::iter::once(end).chain(back.into_iter().rev()).chain(std::iter::once(s)).chain(ctx.trace(&s, -inward).0).collect();
+        if inward > 0.0 {
+            pts.reverse();
+        }
+        out.extend(fit(&ctx, pts, false));
+    }
+    out
+}
+
 // ---------------------------------------------------------------------------------------
 // Curve/curve meetings with a spline on one side.
 

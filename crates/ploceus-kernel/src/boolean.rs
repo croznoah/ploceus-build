@@ -1748,11 +1748,11 @@ impl Fuse {
             for &ia in here.iter().filter(|&&g| g < self.n_a) {
                 for &ib in here.iter().filter(|&&g| g >= self.n_a) {
                     let (fa, fb) = (&self.faces[ia], &self.faces[ib]);
-                    let c = crate::march::follow(&fa.domain(), &fb.domain(), p);
+                    let cs = crate::march::follow_all(&fa.domain(), &fb.domain(), p);
                     if debug {
-                        eprintln!("mend at {p:?}: {} x {}: {:?}", fa.tag, fb.tag, c.as_ref().map(|c| trim(c, fa, fb).into_iter().map(|(a, b)| (c.eval(a), c.eval(b))).collect::<Vec<_>>()));
+                        eprintln!("mend at {p:?}: {} x {}: {:?}", fa.tag, fb.tag, cs.iter().map(|c| trim(c, fa, fb).into_iter().map(|(a, b)| (c.eval(a), c.eval(b))).collect::<Vec<_>>()).collect::<Vec<_>>());
                     }
-                    let Some(c) = c else { continue };
+                    for c in cs {
                     // (A section may end where nothing does: at a turn of the form it has. The
                     // curve followed runs on through there.)
                     for (t0, t1) in split_at(&c, trim(&c, fa, fb), &points) {
@@ -1768,6 +1768,7 @@ impl Fuse {
                         if !known && new && !(edge(fa) && edge(fb)) {
                             found.push((ia, ib, c.clone(), t0, t1));
                         }
+                    }
                     }
                 }
             }
