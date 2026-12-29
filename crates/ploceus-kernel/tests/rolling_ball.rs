@@ -1302,3 +1302,10 @@ fn rounds_that_meet_along_a_corners_edge_alone_are_joined_past_it_first() {
 fn rounds_beside_walls_that_lean_differently_meet_past_the_corner() {
     recorded("trough_mouth.case", &[0.25, 0.5, 0.8, 1.0], 0.05);
 }
+
+/// A crease that leaves another round's edge tangent to it runs within the tolerance of it for a
+/// stretch: that is no edge lying in the face, and no zero thickness.
+#[test]
+fn a_crease_that_leaves_an_edge_tangent_to_it_is_no_zero_thickness() {
+    recorded("crease_along_an_edge.case", &[0.25, 0.5, 0.75, 1.0], 0.02);
+}

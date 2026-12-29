@@ -74,6 +74,8 @@ pub(crate) struct Corner {
     pub turns_in: bool,
     /// How far the outline turns there.
     pub turn: f64,
+    /// How wide the other edge's two faces open there, across it.
+    pub opens: Option<f64>,
 }
 
 fn normal(b: &Body, f: FaceId, p: Vec3) -> Vec3 {
@@ -105,7 +107,11 @@ pub(crate) fn corner(b: &Body, e: EdgeId, v: VertexId, out: Vec3, picked: &[Edge
     if facing.abs() < 1e-6 {
         return None;
     }
-    Some(Corner { wall, turns_in: (facing < 0.0) == cuts, turn: on.dot(out).clamp(-1.0, 1.0).dacos() })
+    let opens = match (crate::blend::inward(b, o, t, of[0]), crate::blend::inward(b, o, t, of[1])) {
+        (Some(x), Some(y)) => Some(x.dot(y).clamp(-1.0, 1.0).dacos()),
+        _ => None,
+    };
+    Some(Corner { wall, turns_in: (facing < 0.0) == cuts, turn: on.dot(out).clamp(-1.0, 1.0).dacos(), opens })
 }
 
 /// A chain's end at a corner of three faces where no other picked edge ends, and both other

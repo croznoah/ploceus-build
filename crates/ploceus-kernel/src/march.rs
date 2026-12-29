@@ -24,6 +24,11 @@ use std::sync::Arc;
 /// Fitted intersection curves stay this close to the exact intersection (mm).
 pub const FIT_TOL: f64 = 2e-8;
 
+/// Surfaces whose normals are this close to parallel (the sine between them) touch, as far
+/// as placing a point of both goes: across their intersection it is off by their own error
+/// over the sine.
+const TOUCHING: f64 = 1e-3;
+
 /// One face's part in an intersection: its surface, its (u, v) window (unwrapped, as its
 /// pcurves have it), its 3D box, and its boundary edges (curve, t0, t1).
 pub struct FaceDomain<'a> {
@@ -187,6 +192,16 @@ impl Ctx<'_> {
         p.x >= self.lo.x && p.y >= self.lo.y && p.z >= self.lo.z && p.x <= self.hi.x && p.y <= self.hi.y && p.z <= self.hi.z
     }
 
+    /// The sine of the angle between the surfaces at a point of both.
+    fn sine(&self, p: &Pt) -> f64 {
+        let (_, _, _, na) = frame_at(self.sa, p.a);
+        let (_, _, _, nb) = frame_at(self.sb, p.b);
+        match (na.try_normalized(), nb.try_normalized()) {
+            (Some(a), Some(b)) => a.cross(b).length(),
+            _ => 0.0,
+        }
+    }
+
     /// A seed: refine a point near both surfaces (with its parameters on each).
     fn seed(&self, a: Vec2, b: Vec2, x: Vec3) -> Option<Pt> {
         let (_, _, _, na) = frame_at(self.sa, a);
@@ -347,11 +362,16 @@ fn fit(ctx: &Ctx, mut pts: Vec<Pt>, closed: bool) -> Option<Curve> {
                 }
                 continue;
             };
-            let e = q.distance(m);
+            let (_, _, _, na) = frame_at(ctx.sa, a);
+            let (_, _, _, nb) = frame_at(ctx.sb, b);
+            // Where the surfaces touch, the point found is no better placed across the curve
+            // than the curve's own: it is the surfaces the curve has to stay on there.
+            let e = match (na.try_normalized(), nb.try_normalized()) {
+                (Some(ua), Some(ub)) if ua.cross(ub).length() < TOUCHING => (q - m).dot(ua).abs().max((q - m).dot(ub).abs()),
+                _ => q.distance(m),
+            };
             worst = worst.max(e);
             if e > FIT_TOL {
-                let (_, _, _, na) = frame_at(ctx.sa, a);
-                let (_, _, _, nb) = frame_at(ctx.sb, b);
                 if let Some(t) = tangent(na, nb) {
                     let t = if t.dot(pts[k].t) < 0.0 { -t } else { t };
                     insert.push((k + 1, Pt { a, b, p: q, t }));
@@ -391,9 +411,17 @@ fn fit(ctx: &Ctx, mut pts: Vec<Pt>, closed: bool) -> Option<Curve> {
 /// along the edge (1e-4 mm off for a distance of 1e-9 to both surfaces), while the
 /// crossing of an edge with the other surface (a seed found along that edge), or of an
 /// edge of one face with an edge of the other, at the same place is exact.
-fn snap_ends(ctx: &Ctx, fa: &FaceDomain, fb: &FaceDomain, pts: &mut [Pt], boundary: &[Pt], near: f64) {
-    let n = pts.len();
-    for k in [0, n - 1] {
+///
+/// Where the surfaces touch at the end (two rounds running out on one face, each tangent to
+/// it along its own edge: they are tangent to each other where those edges cross, and the
+/// crease between them ends there), the trace's last steps are not placed at all: across
+/// the curve a point is off by the surfaces' own error over the sine between them, which
+/// goes to nothing. The crossing of the two edges is the end, and the steps that close to
+/// it are left out: the curve runs to it from the last one well placed.
+fn snap_ends(ctx: &Ctx, fa: &FaceDomain, fb: &FaceDomain, pts: &mut Vec<Pt>, boundary: &[Pt], near: f64) {
+    for last in [false, true] {
+        let n = pts.len();
+        let k = if last { n - 1 } else { 0 };
         let p = pts[k].p;
         let mut cands: Vec<Pt> = boundary.iter().filter(|b| b.p.distance(p) < near).copied().collect();
         // Edges of each face passing near the end, and where an edge of one meets one of the other.
@@ -410,6 +438,7 @@ fn snap_ends(ctx: &Ctx, fa: &FaceDomain, fb: &FaceDomain, pts: &mut [Pt], bounda
         };
         let (ea, eb) = (close(fa), close(fb));
         let bx = (p - v3(near, near, near), p + v3(near, near, near));
+        let mut met: Vec<Pt> = Vec::new();
         for (c1, a0, a1) in &ea {
             for (c2, b0, b1) in &eb {
                 for (s1, s2) in crate::intersect::curves_near(c1, c2, &bx) {
@@ -422,13 +451,42 @@ fn snap_ends(ctx: &Ctx, fa: &FaceDomain, fb: &FaceDomain, pts: &mut [Pt], bounda
                         };
                         let a = unwrap(ctx.sa, ctx.sa.project(q), pts[k].a);
                         let b = unwrap(ctx.sb, ctx.sb.project(q), pts[k].b);
-                        cands.push(Pt { a, b, p: q, t: pts[k].t });
+                        met.push(Pt { a, b, p: q, t: pts[k].t });
                     }
                 }
             }
         }
-        let best = cands.into_iter().min_by(|x, y| x.p.distance(p).total_cmp(&y.p.distance(p)));
-        if let Some(b) = best {
+        let nearest = |c: &[Pt]| c.iter().copied().min_by(|x, y| x.p.distance(p).total_cmp(&y.p.distance(p)));
+        if ctx.sine(&pts[k]) < TOUCHING
+            && let Some(b) = nearest(&met)
+        {
+            // The steps left out: those within the reach of what moved the end (a curve
+            // that misses the point by m bends away from it over a few m).
+            let reach = 8.0 * b.p.distance(p);
+            let far = |q: &Pt| q.p.distance(b.p) > reach && q.p.distance(p) > reach;
+            let kept = if last { (0..n - 1).rev().find(|&j| far(&pts[j])) } else { (1..n).find(|&j| far(&pts[j])) };
+            if let Some(j) = kept {
+                // Along the trace, from the last step kept to the end or back from it.
+                let along = if last { b.p - pts[j].p } else { pts[j].p - b.p };
+                if let Some(c) = along.try_normalized()
+                    && c.dot(pts[j].t) > 0.9
+                {
+                    // (The end's own direction is no more to be had than its place: the
+                    // arc's that leaves the kept step along its direction.)
+                    let t = (c * (2.0 * c.dot(pts[j].t)) - pts[j].t).normalized();
+                    if last {
+                        pts.truncate(j + 1);
+                        pts.push(Pt { t, ..b });
+                    } else {
+                        pts.drain(..j);
+                        pts.insert(0, Pt { t, ..b });
+                    }
+                    continue;
+                }
+            }
+        }
+        cands.extend(met);
+        if let Some(b) = nearest(&cands) {
             // Not past the neighbour: the snapped end keeps the trace's order.
             let other = pts[if k == 0 { 1 } else { n - 2 }].p;
             if b.p.distance(other) > 0.5 * p.distance(other) {

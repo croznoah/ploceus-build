@@ -3303,6 +3303,10 @@ impl Fuse {
                 }
                 if poly.boundary_distance(uv) > 10.0 * TOL
                     && crate::uvpoly::loops_contain_cached(&loops, cache.get_or_init(|| crate::uvpoly::contain_cache(&loops)), uv) == Some(true)
+                    // (Not one that runs along the face's own edge: a crease that leaves an
+                    // edge tangent to it stays within the tolerance of it for a stretch, and
+                    // the sampled outline does not tell the two apart.)
+                    && !mine.iter().any(|&q| dist_to_edge(&pieces[q].curve, pieces[q].t0, pieces[q].t1, m) <= TOL)
                 {
                     found.push((p, s.gi));
                 }
@@ -3735,6 +3739,9 @@ fn trim_with(c: &Curve, fa: &FaceData, fb: &FaceData, whole: bool) -> (Vec<(f64,
     // Breaks where the curve grazes an edge: placed badly along the curve (a curve tangent
     // to an edge meets it within round-off of the surfaces over a long stretch).
     let mut grazing: Vec<f64> = Vec::new();
+    // Breaks that are well placed whatever grazes there too: where the curve crosses an edge
+    // squarely, and where it ends.
+    let mut square: Vec<f64> = Vec::new();
     // The pieces kept lie on both faces, so within both faces' boxes: an edge outside
     // either can only split the curve where it is off a face, and the pieces there are
     // dropped whether split or not.
@@ -3808,6 +3815,8 @@ fn trim_with(c: &Curve, fa: &FaceData, fb: &FaceData, whole: bool) -> (Vec<(f64,
                     let cross = c.deriv(s).try_normalized().zip(ec.deriv(t).try_normalized()).map_or(1.0, |(a, b)| a.cross(b).length());
                     if cross < GRAZING {
                         grazing.push(s);
+                    } else {
+                        square.push(s);
                     }
                 }
             }
@@ -3839,6 +3848,8 @@ fn trim_with(c: &Curve, fa: &FaceData, fb: &FaceData, whole: bool) -> (Vec<(f64,
         let (d0, d1) = sp.domain();
         ts.push(d0);
         ts.push(d1);
+        square.push(d0);
+        square.push(d1);
         ts.retain(|&t| t >= d0 - 1e-12 && t <= d1 + 1e-12);
     }
     let periodic = c.is_periodic();
@@ -3853,7 +3864,7 @@ fn trim_with(c: &Curve, fa: &FaceData, fb: &FaceData, whole: bool) -> (Vec<(f64,
     // A grazing break next to a square one is the same point, badly placed: the square one
     // stands (the piece between them would be a sliver of the march's error).
     if !grazing.is_empty() && ts.len() > 1 {
-        let is_grazing = |t: f64| grazing.iter().any(|&g| (g - t).abs() <= eps);
+        let is_grazing = |t: f64| grazing.iter().any(|&g| (g - t).abs() <= eps) && !square.iter().any(|&g| (g - t).abs() <= eps);
         let mut keep = vec![true; ts.len()];
         for k in 0..ts.len() {
             if !is_grazing(ts[k]) {

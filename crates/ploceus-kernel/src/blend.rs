@@ -1156,17 +1156,26 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
                     };
                     let base = on_with.as_ref().unwrap_or(b);
                     if c.turns_in {
-                        // (The two contacts on the face they share cross this far on.)
-                        let theta = sd[0].inward.dot(sd[1].inward).clamp(-1.0, 1.0).dacos();
-                        let back = if kind == BlendKind::Fillet { big / (theta / 2.0).dtan() } else { big };
+                        // (The two contacts on the face they share cross this far on: each runs
+                        // beside its own edge, as far from it as that edge's faces set it back.
+                        // Where the other's lies farther from its edge than this one's from its
+                        // own (a wall that leaves the face at a slant beside one that stands
+                        // square on it), this one has farther to go to cross it.)
+                        let set_back = |opening: f64| if kind == BlendKind::Fillet { big / (opening / 2.0).dtan() } else { big };
+                        let back = set_back(sd[0].inward.dot(sd[1].inward).clamp(-1.0, 1.0).dacos());
                         if c.turn > 2.6 {
                             return Err(short_of());
                         }
+                        let even = back * (c.turn / 2.0).dtan();
+                        let cross = match c.opens.map(set_back) {
+                            Some(other) if c.turn.dsin() > 0.2 => even.max(((other - back * c.turn.dcos()) / c.turn.dsin()).min(4.0 * even + 2.0 * big)),
+                            _ => even,
+                        };
                         // (Less far where the walls do not go on that long.)
                         let (with, ahead) = [(1.4, 0.5), (1.15, 0.15)]
                             .into_iter()
                             .find_map(|(m, more)| {
-                                let ahead = m * back * (c.turn / 2.0).dtan() + more * big + 0.05;
+                                let ahead = m * cross + more * big + 0.05;
                                 Some((crate::carry::carried(base, sg.edge, at_end, ahead + 0.01, kept)?, ahead))
                             })
                             .ok_or_else(short_of)?;
@@ -1529,7 +1538,9 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
         let Some(i) = past_corners.iter().position(|x| x.0 == v) else { continue };
         let (_, u) = past_corners.swap_remove(i);
         touching.extend(t.touching.iter().chain(&u.touching).cloned());
-        let both = boolean(&t.body, &u.body, BoolOp::Intersect).map_err(|e| corner(e, kind))?;
+        // (Each one's blend touches the faces it rolls on, where the other has a face too.)
+        let both = boolean_touching(&t.body, &u.body, BoolOp::Intersect, &touching);
+        let both = both.map_err(|e| corner(e, kind))?;
         if !both.faces.is_empty() {
             if t.convex { last_cuts.push(both) } else { corner_adds.push(both) }
         }
@@ -1627,24 +1638,35 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
 /// is put off until others are in.
 fn in_turn(b: Body, tools: Vec<Body>, op: BoolOp, touching: &[(Surface, Surface)]) -> Result<Body, KernelError> {
     let (mut out, mut todo) = (b, tools);
+    let near = |a: &Body, b: &Body| match (a.bounds(), b.bounds()) {
+        (Some((alo, ahi)), Some((blo, bhi))) => {
+            let gap = (alo - bhi).max(blo - ahi);
+            gap.x.max(gap.y).max(gap.z) <= 1e-3
+        }
+        _ => false,
+    };
     loop {
-        let mut put_off = Vec::new();
+        // The tools put off, each with whether one that went in after it lies where it does:
+        // only then can another try end differently.
+        let mut put_off: Vec<(Body, bool)> = Vec::new();
         let mut why = None;
-        let before = todo.len();
         for t in todo {
             match boolean_touching(&out, &t, op, touching) {
-                Ok(o) => out = o,
+                Ok(o) => {
+                    out = o;
+                    put_off.iter_mut().for_each(|(p, again)| *again |= near(p, &t));
+                }
                 Err(e) if !crate::carry::on() => return Err(e),
                 Err(e) => {
                     why.get_or_insert(e);
-                    put_off.push(t);
+                    put_off.push((t, false));
                 }
             }
         }
         match why {
             None => return Ok(out),
-            Some(e) if put_off.len() == before => return Err(e),
-            Some(_) => todo = put_off,
+            Some(e) if !put_off.iter().all(|x| x.1) => return Err(e),
+            Some(_) => todo = put_off.into_iter().map(|x| x.0).collect(),
         }
     }
 }

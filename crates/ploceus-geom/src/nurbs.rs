@@ -957,6 +957,14 @@ impl SplineCurve {
         let w = |i: usize| if self.weights.is_empty() { 1.0 } else { self.weights[i] };
         let mut pts: Vec<[f64; 4]> = self.ctrl.iter().enumerate().map(|(i, c)| [c.x * w(i), c.y * w(i), c.z * w(i), w(i)]).collect();
         let mut knots = self.knots.clone();
+        // A knot a hair off a cut is the cut (an edge's end found again a few ulps off the knot
+        // it was made at): the span between them would have no derivative to speak of.
+        let hair = 1e-10 * (d1 - d0);
+        for t in [a, z] {
+            if t > d0 + hair && t < d1 - hair {
+                knots.iter_mut().filter(|x| (**x - t).abs() <= hair).for_each(|x| *x = t);
+            }
+        }
         for t in [a, z] {
             if t > d0 && t < d1 {
                 for _ in knots.iter().filter(|&&x| x == t).count()..p {
