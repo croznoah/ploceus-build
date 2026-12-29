@@ -201,6 +201,19 @@ const CAUGHT: f64 = 1e-3;
 /// How much fainter that is for one that falls until it touches something: a hundred newtons moved a pin a
 /// hundredth of a millimetre, a tenth of its play, and there it hung.
 const FALLS: f64 = 1e-3;
+/// The least that is left of how firm a point is held sideways once it slides: no more than what keeps the numbers
+/// good. (At 1e-5 an arm on one screw was held by half as much again as friction gives, 3 mm round from where it was,
+/// and its screw was said to hold it: what is held so grows with how far it slides.)
+const SLIDES: f64 = 1e-9;
+/// What is left of how firm a point is held the way it slides, of friction over how far it has slid: for the rest
+/// it is rubbed as hard as friction gives however far it goes on. (With nothing left, what slides as a whole is
+/// held by next to nothing in the solve, which then takes a thousand steps and gets nowhere; with all of it, it
+/// goes farther each round only by as much as it is pushed with more than friction gives.)
+const LEFT: f64 = 1e-3;
+/// How much more than friction gives may still hold a joint, of what it gives.
+const SHEDS: f64 = 0.015;
+/// Gone farther so many rounds on end, and by more than half of its size, it slides away.
+const AWAY: usize = 8;
 /// Caught so many times in a row and still nearing nothing, it comes off.
 const MISSED: usize = 2;
 /// Faces this near lie on each other: what two round faces made of flat facets are off by.
@@ -240,8 +253,15 @@ struct Point {
     on: bool,
     /// Sideways, of `k`: less where it slides.
     grip: f64,
-    /// By how much that changed last round (of its logarithm; 0: not yet, or it was just taken ahead).
-    crept: f64,
+    /// Which way it slides along the face, where it does (none: it holds): there friction pulls it back with
+    /// `most`, however much farther it goes that way, and `grip` holds it only across that. (Held by `grip`
+    /// all round, as friction over how far it had slid, what slides as a whole went farther each round only by
+    /// as much as it was pushed with more than friction gives: an arm at twice that needed a dozen rounds to
+    /// come to the shank of its screw, and a bracket at a twentieth more some hundreds.)
+    slides: P3,
+    /// The most friction holds it by, N, as hard as it pressed when that was last looked at (0: not known,
+    /// and `grip` is all there is to it).
+    most: f64,
     /// How far along the second part the first had come when friction took hold of it here: it slides from
     /// there. (From where nothing was loaded, a pin that sank through its play into its hole was rubbed the
     /// one way on one side of where it lies and the other way on the other, as hard as friction goes, and what
@@ -271,17 +291,22 @@ impl Point {
         }
         s
     }
-    /// Its spring, both ways and sideways.
+    /// Its spring, both ways and sideways: where it slides, none along the way it does.
     fn spring(&self) -> [f64; 9] {
-        let n = self.n;
+        let (n, e) = (self.n, self.slides);
         std::array::from_fn(|t| {
             let nn = n[t / 3] * n[t % 3];
-            self.area * self.k * (nn + self.grip * (if t % 4 == 0 { 1.0 } else { 0.0 } - nn))
+            self.area * self.k * (nn + self.grip * (if t % 4 == 0 { 1.0 } else { 0.0 } - nn - (1.0 - LEFT) * e[t / 3] * e[t % 3]))
         })
+    }
+    /// How far it has slid along the face from where friction took hold of it, where the first is `s` from the second.
+    fn slid(&self, s: P3) -> P3 {
+        let into = dot(s, self.n);
+        std::array::from_fn(|k| s[k] - into * self.n[k] - self.met[k])
     }
 }
 
-/// After how many rounds it goes no farther than is of use each round.
+/// After how many rounds it goes no farther than is of use each round, whatever slides.
 const WANDERS: usize = 8;
 /// In how many like steps the loads go on where faces come to press that had a gap between them: what
 /// touches in one step is held by friction from the next. (How far each spot came before it touched is no
@@ -304,11 +329,22 @@ fn on_by(step: usize, steps: usize) -> f64 {
 /// at once: as much as may be on the wrong side when a solve is taken as settled.
 const FRESH: f64 = 1e-3;
 
-/// How much of the way from `was` to `to` leaves the least energy, all of it at the most: `to` is where the
-/// parts would come to rest if the points that pressed at `was` went on to, and no others. All the way
+/// How much of the way from `was` to `to` leaves the least energy, all of it at the most, and whether it is
+/// downhill still at the end of that (nothing in the way to all of it, then): `to` is where the
+/// parts would come to rest if the points that pressed at `was` went on to, and no others, if what slid there
+/// were rubbed as hard whatever way it went on, and if no shank came to its hole. All the way
 /// each time, a pin with a tenth of a millimetre of play went round the same four sets of points
-/// without end; downhill all the time it cannot. `holds`: times the stiffness, those points' with it.
-fn lowest_along(was: &[f64], to: &[f64], b: &[f64], points: &[Point], by: f64, touching: &dyn Fn(&Point) -> bool, holds: &dyn Fn(&[f64], &mut [f64])) -> f64 {
+/// without end; downhill all the time it cannot. `holds`: times the stiffness, with all of that in it as it
+/// was solved; `stopping`: the shanks and holes that count; `friction`: how firm a point is held sideways
+/// until it slides, of how firm it is pressed.
+///
+/// The energy is that of friction with what it gives held as it was at `was` (Tresca's, for which there is
+/// one: Coulomb's own has none), so each round is a step of Newton's method on something that curves one
+/// way only, and the least of it along the step is found by halving. What friction gives goes by how hard
+/// it presses from one round to the next (Hüeber, Stadler and Wohlmuth, SIAM J. Sci. Comput. 30 (2008),
+/// algorithm 2 with the bound renewed every step).
+#[allow(clippy::too_many_arguments)]
+fn lowest_along(was: &[f64], to: &[f64], b: &[f64], points: &[Point], rods: &[Rod], by: f64, touching: &dyn Fn(&Point) -> bool, stopping: &dyn Fn(&Stop) -> bool, friction: &dyn Fn(&Point) -> f64, holds: &dyn Fn(&[f64], &mut [f64])) -> (f64, bool) {
     let d: Vec<f64> = to.iter().zip(was).map(|(t, w)| t - w).collect();
     let mut y = vec![0.0; d.len()];
     let sum = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(a, b)| a * b).sum::<f64>();
@@ -318,24 +354,78 @@ fn lowest_along(was: &[f64], to: &[f64], b: &[f64], points: &[Point], by: f64, t
     let mut slope = sum(&d, &y) - sum(&d, b);
     // The points that may touch: how stiff, how far apart, and how much farther all the way.
     let mut each: Vec<(f64, f64, f64)> = Vec::new();
+    // Those friction holds: how stiff sideways and by how much at the most, how far it had slid, and how much
+    // farther all the way.
+    let mut rubbed: Vec<(f64, f64, P3, P3)> = Vec::new();
     for p in points.iter().filter(|p| touching(p)) {
-        let (k, gap, more) = (by * p.k * p.area, p.gap + dot(p.apart(was), p.n), dot(p.apart(&d), p.n));
+        let (at, on) = (p.apart(was), p.apart(&d));
+        let (k, gap, more) = (by * p.k * p.area, p.gap + dot(at, p.n), dot(on, p.n));
         if p.on {
             bends -= k * more * more;
             slope -= k * gap * more;
         }
         each.push((k, gap, more));
+        // (As it was solved out, and as it is in. Where what friction gives is not known it stays as solved.)
+        if p.on && p.most > 0.0 {
+            let (slid, farther): (P3, P3) = (p.slid(at), std::array::from_fn(|a| on[a] - more * p.n[a]));
+            let (along, e) = (dot(farther, p.slides), dot(slid, p.slides));
+            bends -= k * p.grip * (dot(farther, farther) - (1.0 - LEFT) * along * along);
+            slope -= k * p.grip * (dot(slid, farther) - (1.0 - LEFT) * e * along) + by * (1.0 - LEFT) * p.most * along;
+            rubbed.push((k * friction(p), by * p.most, slid, farther));
+        }
     }
-    let up = |x: f64| slope + x * bends + each.iter().map(|&(k, gap, more)| k * (gap + x * more).min(0.0) * more).sum::<f64>();
+    // The shanks and their holes: how stiff, how far the hole had slipped, and how much farther all the
+    // way; and the way they met, if they had. The threads that turn: how stiff, at what they give, how far
+    // turned, and how much farther.
+    let mut stops: Vec<(f64, f64, P3, P3, Option<P3>)> = Vec::new();
+    let mut twists: Vec<(f64, f64, f64, f64)> = Vec::new();
+    for r in rods {
+        for s in r.stops.iter().filter(|s| stopping(s)) {
+            let (at, on) = (s.slipped(was), s.slipped(&d));
+            if let Some((e, _)) = &s.met {
+                let (gap, more) = (dot(at, *e) - s.play, dot(on, *e));
+                bends -= s.k * more * more;
+                slope -= s.k * gap * more;
+            }
+            stops.push((s.k, s.play, at, on, s.met.as_ref().map(|m| m.0)));
+        }
+        if let Some(w) = r.twist.as_ref().filter(|w| w.holds.is_finite()) {
+            let (at, on) = (dot(shift(&w.nodes, was), w.to), dot(shift(&w.nodes, &d), w.to));
+            bends -= w.stiff * w.left() * on * on;
+            slope -= (w.stiff * w.left() * at + (1.0 - LEFT) * w.holds * w.slips) * on;
+            twists.push((w.stiff, w.holds, at, on));
+        }
+    }
+    let up = |x: f64| {
+        let pressed: f64 = each.iter().map(|&(k, gap, more)| k * (gap + x * more).min(0.0) * more).sum();
+        let rubs: f64 = rubbed.iter().map(|&(k, most, slid, farther)| {
+            let s: P3 = std::array::from_fn(|a| slid[a] + x * farther[a]);
+            let far = norm(s);
+            if far > 0.0 { (k * far).min(most) * dot(s, farther) / far } else { 0.0 }
+        }).sum();
+        let met: f64 = stops.iter().map(|&(k, play, at, on, e)| {
+            let s: P3 = std::array::from_fn(|a| at[a] + x * on[a]);
+            match e {
+                Some(e) => k * (dot(s, e) - play).max(0.0) * dot(on, e),
+                None => { let far = norm(s); if far > play { k * (far - play) * dot(s, on) / far } else { 0.0 } }
+            }
+        }).sum();
+        let turned: f64 = twists.iter().map(|&(k, most, at, on)| (k * (at + x * on)).clamp(-most, most) * on).sum();
+        slope + x * bends + pressed + rubs + met + turned
+    };
+    // (Not downhill from the start: the springs were not set by where it was. Then all the way, as ever.)
+    if up(0.0) >= 0.0 {
+        return (1.0, false);
+    }
     if up(1.0) <= 0.0 {
-        return 1.0;
+        return (1.0, true);
     }
     let (mut lo, mut hi) = (0.0, 1.0);
-    for _ in 0..30 {
+    for _ in 0..60 {
         let x = 0.5 * (lo + hi);
         if up(x) > 0.0 { hi = x } else { lo = x }
     }
-    hi
+    (hi, false)
 }
 
 /// A screw's hold on both parts: how far its thread moves from its head.
@@ -363,25 +453,37 @@ struct Rod {
 }
 
 /// A shank turned about itself, `stiff` (N/mm) until its thread turns in its hole: that takes `most` of what it pulls
-/// with, by the friction there. `gives`: the share of its stiffness it has left past that.
+/// with, by the friction there. `gives`: the share of its stiffness it has left past that, as what it holds by over
+/// how far it was turned.
 struct Twist {
     nodes: Vec<(u32, f64)>,
     to: P3,
     stiff: f64,
     most: f64,
     gives: f64,
+    /// Which way its thread turns in its hole (1 or -1; 0: it holds), and what that took when it was last looked at,
+    /// N (not known before it was): turned farther that way it holds by no more, as a point of a joint that slides.
+    slips: f64,
+    holds: f64,
 }
 
 impl Twist {
     fn push(&self, u: &[f64]) -> f64 {
         self.stiff * self.gives * dot(shift(&self.nodes, u), self.to)
     }
+    /// The share of its stiffness that is solved with.
+    fn left(&self) -> f64 {
+        if self.slips == 0.0 { 1.0 } else { LEFT * self.gives }
+    }
     /// How much of what it pushes with was right, and wrong, where its screw pulls with `pull`.
     fn turns(&mut self, u: &[f64], pull: f64) -> (f64, f64) {
-        let (had, all) = (self.push(u).abs(), self.stiff * dot(shift(&self.nodes, u), self.to).abs());
-        self.gives = (self.most * pull.max(0.0) / all.max(1e-300)).clamp(1e-5, 1.0);
-        let has = all * self.gives;
-        (has.min(had), (has - had).abs())
+        let turned = self.stiff * dot(shift(&self.nodes, u), self.to);
+        let had = if self.slips == 0.0 { turned } else { self.left() * turned + (1.0 - LEFT) * self.holds * self.slips };
+        let (all, most) = (turned.abs(), self.most * pull.max(0.0));
+        let has = turned.clamp(-most, most);
+        self.gives = (most / all.max(1e-300)).clamp(SLIDES, 1.0);
+        (self.slips, self.holds) = (if all > most { turned.signum() } else { 0.0 }, most);
+        (has.abs().min(had.abs()), (has - had).abs())
     }
 }
 
@@ -407,7 +509,7 @@ impl Rod {
         };
         let own = Link { nodes: self.nodes.clone(), spring: spring(if loaded { self.along } else { 0.0 }, self.across) };
         let met = self.stops.iter().filter_map(|s| s.met.as_ref().map(|(e, n)| Link { nodes: n.clone(), spring: std::array::from_fn(|t| s.k * e[t / 3] * e[t % 3]) }));
-        let twist = self.twist.iter().map(|w| Link { nodes: w.nodes.clone(), spring: std::array::from_fn(|t| w.stiff * w.gives * w.to[t / 3] * w.to[t % 3]) });
+        let twist = self.twist.iter().map(|w| Link { nodes: w.nodes.clone(), spring: std::array::from_fn(|t| w.stiff * w.left() * w.to[t / 3] * w.to[t % 3]) });
         std::iter::once(own).chain(twist).chain(self.sides.iter().map(move |n| Link { nodes: n.clone(), spring: spring(0.0, self.side) })).chain(met)
     }
     fn tension(&self, u: &[f64]) -> f64 {
@@ -468,13 +570,19 @@ impl Stop {
         let all: f64 = facing.iter().map(|w| w.1).sum();
         (all > 0.1 * self.wall.iter().map(|w| w.1).sum::<f64>()).then(|| facing.iter().map(|w| (w.0, w.1 / all)).chain(self.shank.iter().map(|w| (w.0, -w.1))).collect())
     }
-    /// How far it went sideways of the shank.
+    /// How far it went sideways of the shank: where they meet, if they do.
     fn slipped(&self, u: &[f64]) -> P3 {
+        self.met.as_ref().map_or_else(|| self.went(u), |(_, nodes)| self.sideways(shift(nodes, u)))
+    }
+    /// How far the middle of the hole went sideways of the shank's: a round one in a round one meets it that
+    /// way. (The side they meet at goes along it too as the part turns, and comes no nearer by that: which
+    /// way they meet, read there, turned them past each other and back for ever.)
+    fn went(&self, u: &[f64]) -> P3 {
         let all: f64 = self.wall.iter().map(|w| w.1).sum();
-        let s = match &self.met {
-            Some((_, nodes)) => shift(nodes, u),
-            None => sub(shift(&self.wall.iter().map(|w| (w.0, w.1 / all)).collect::<Vec<_>>(), u), shift(&self.shank, u)),
-        };
+        let mid = self.wall.iter().fold([0.0; 3], |t: P3, w| std::array::from_fn(|k| t[k] + w.1 / all * u[3 * w.0 as usize + k]));
+        self.sideways(sub(mid, shift(&self.shank, u)))
+    }
+    fn sideways(&self, s: P3) -> P3 {
         let along = dot(s, self.way);
         std::array::from_fn(|k| s[k] - along * self.way[k])
     }
@@ -483,28 +591,36 @@ impl Stop {
         self.met.as_ref().map_or(0.0, |(e, _)| self.k * (dot(self.slipped(u), *e) - self.play))
     }
     /// Whether they meet, by how it went: and how much of what it pushes with was right, and wrong.
-    fn meets(&mut self, u: &[f64]) -> (f64, f64) {
-        let s = self.slipped(u);
+    /// Unless `settled`, one that has met stays as it is.
+    fn meets(&mut self, u: &[f64], settled: bool) -> (f64, f64) {
+        let s = self.went(u);
         let far = norm(s);
         let e = s.map(|x| x / far.max(1e-300));
-        let push = self.k * (far - self.play);
         match &self.met {
             Some((was, _)) if self.push(u) > 0.0 => {
+                let push = self.push(u);
                 // (It may turn as it goes on: that much of the push was wrong.)
                 let off = norm(sub(e, *was));
-                if off > 0.05 {
+                if off > 0.05 && settled {
                     self.met = self.against(e).map(|n| (e, n));
                 }
                 (push, if off > 0.05 { push * off } else { 0.0 })
             }
             Some(_) => {
                 let wrong = self.push(u).abs();
-                self.met = None;
+                if settled {
+                    self.met = None;
+                }
                 (0.0, wrong)
             }
-            None if push > 0.0 => {
+            None if far > 0.5 * self.play => {
+                // (By the same side that then says whether they still do.)
                 self.met = self.against(e).map(|n| (e, n));
-                (0.0, if self.met.is_some() { push } else { 0.0 })
+                let push = self.push(u);
+                if push <= 0.0 {
+                    self.met = None;
+                }
+                (0.0, push.max(0.0))
             }
             None => (0.0, 0.0),
         }
@@ -724,7 +840,7 @@ fn across(joint: usize, a: &Model, b: &Model, from: (u32, u32), k: f64, reach: f
                     let (own, other) = (face_shapes(l), face_shapes(within(q, o.0)));
                     let g = &b.mesh.boundary[o.4];
                     let c = std::array::from_fn(|k| if k < 6 { (from.0 + f.v[k], own[k]) } else { (from.1 + g.v[k - 6], -other[k - 6]) });
-                    out.push(Point { joint, c, n: o.1, gap: if gap.abs() <= 1e-9 { 0.0 } else { gap }, area: area * part / 3.0, at: p, k, on: false, grip: 0.0, crept: 0.0, met: [0.0; 3], held: false, steps: 0, stepped: None, of: [f.source_tri, g.source_tri], tight: (false, 0.0), ends: None });
+                    out.push(Point { joint, c, n: o.1, gap: if gap.abs() <= 1e-9 { 0.0 } else { gap }, area: area * part / 3.0, at: p, k, on: false, grip: 0.0, slides: [0.0; 3], most: 0.0, met: [0.0; 3], held: false, steps: 0, stepped: None, of: [f.source_tri, g.source_tri], tight: (false, 0.0), ends: None });
                 }
             }
         }
@@ -1588,7 +1704,8 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head],
             let thread = if b.nut { round(models[j], |c, n| { let (t, r) = off(c); (t - b.free).abs() < 0.3 * b.d && r < 1.1 * b.d && dot(n, b.way) > 0.7 }, |c| { let (t, r) = off(c); (b.free - 0.5 * b.d..b.free).contains(&t) && r < 0.9 * b.d }, Some(&|p: P3| if off(p).1 < 0.5 * b.seats[1] { 1.0 } else { 0.0 }), hold) } else { round(models[j], |c, n| { let (t, r) = off(c); t > b.free - b.thread && t < b.free + 2.0 * b.thread && r < (0.8 * b.d).max(0.5 * b.bore + 0.3) && dot(n, b.way).abs() < 0.5 }, |c| { let (t, r) = off(c); (b.free..b.free + b.thread).contains(&t) && r < 0.7 * b.d }, Some(&turns), hold) };
             let (i, head) = own(0).unwrap_or((i, head));
             let (j, thread) = own(1).unwrap_or((j, thread));
-            let long = (b.free + 0.4 * b.thread).max(b.d);
+            // (Its first turns take the most: a thread twice as deep gives no more for it.)
+            let long = (b.free + (0.4 * b.thread).min(0.8 * b.d)).max(b.d);
             let wide = 0.85 * b.d;
             let along = b.e * std::f64::consts::FRAC_PI_4 * wide.powi(2) / long;
             let both = |head: &[(u32, f64)], thread: &[(u32, f64)]| -> Vec<(u32, f64)> { thread.iter().map(|&(v, w)| (from[j] + v, w)).chain(head.iter().map(|&(v, w)| (from[i] + v, -w))).collect() };
@@ -1615,7 +1732,7 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head],
                     let mut n: std::collections::BTreeMap<u32, f64> = Default::default();
                     a.into_iter().chain(c.into_iter().map(|(v, w)| (v, -w))).for_each(|(v, w)| *n.entry(v).or_default() += w);
                     let g = b.e / 2.6;
-                    Twist { nodes: n.into_iter().collect(), to, stiff: g * std::f64::consts::PI / 32.0 * wide.powi(4) / long / wide.powi(2), most: turns_back(b.d, b.rubs) / wide, gives: 1.0 }
+                    Twist { nodes: n.into_iter().collect(), to, stiff: g * std::f64::consts::PI / 32.0 * wide.powi(4) / long / wide.powi(2), most: turns_back(b.d, b.rubs) / wide, gives: 1.0, slips: 0.0, holds: f64::INFINITY }
                 })
             };
             let nodes = both(&head, &thread);
@@ -1751,6 +1868,16 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head],
     let (mut rounds, mut iterations) = (0, 0);
     // How far the part that moved farthest went last round, over its own size.
     let mut went = 0.0;
+    // Whether some joint is still held by more than friction gives.
+    let mut over = false;
+    // How far each part went the round before, and for how many rounds on end it went farther.
+    let (mut before_it, mut farther) = (vec![0.0; models.len()], vec![0usize; models.len()]);
+    let mut past = std::collections::VecDeque::new();
+    let screwed: Vec<bool> = (0..models.len()).map(|i| bolts.iter().any(|b| b.parts.0 == i || b.parts.1 == i) || heads.iter().any(|h| h.part == i)).collect();
+    // The part a stop's hole is in.
+    let holed = |s: &Stop| s.wall.first().map(|w| from.partition_point(|&f| f <= w.0) - 1);
+    // (What is glued to something does not slide on it.)
+    let glued_on: Vec<bool> = (0..models.len()).map(|i| joints.iter().any(|j| j.glued && (j.parts.0 == i || j.parts.1 == i))).collect();
     // Parts that came off: nothing presses on them any more, and the rest settles without them.
     let mut off = vec![false; models.len()];
     let mut unsettled = 0.0;
@@ -1760,6 +1887,9 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head],
     let mostly_glued = joints.iter().all(|j| j.glued) || rods.is_empty() && 5 * points.iter().filter(|p| !joints[p.joint].glued).count() <= points.len();
     // Whether the loads went on in steps, and whether that was found out only with all of them on.
     let (mut stepped, mut again) = (false, false);
+    // Whether the springs are set by where the parts are: not where they were taken from the mesh before, or
+    // from where a step began.
+    let mut fits = before.is_none();
     // First the screws alone, then everything.
     for loaded in if tightened { vec![false, true] } else { vec![true] } {
         if loaded && tightened {
@@ -1771,8 +1901,10 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head],
             // from where that ended on the mesh before.)
             for p in &mut points {
                 p.tight = (p.on, p.grip);
-                (p.on, p.grip) = p.ends.unwrap_or(p.tight);
-                p.crept = 0.0;
+                if let Some(ends) = p.ends {
+                    (p.on, p.grip, p.slides, p.most) = (ends.0, ends.1, [0.0; 3], 0.0);
+                    fits = false;
+                }
             }
         }
         // Where each point slid from as this began, and whether friction held it.
@@ -1789,12 +1921,15 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head],
                 for p in points.iter_mut().filter(|p| !joints[p.joint].glued && !off[joints[p.joint].parts.0] && !off[joints[p.joint].parts.1]) {
                     if let Some(bits) = p.stepped {
                         p.on = bits >> s & 1 == 1;
+                        fits = false;
                     }
                 }
             }
             // (Soft first: which points press then settles in a few rounds.)
             let mut firm: &[f64] = if loaded && tightened || mostly_glued || before.is_some() || step.is_some_and(|s| s > 0) || again { &[1.0] } else { &[0.05, 1.0] };
             // (With nothing that could come apart there is nothing to find out first.)
+            // How many rounds on end went only part of the way.
+            let mut short = 0;
             let mut last = if rods.is_empty() && rests.is_empty() && joints.iter().all(|j| j.glued) { 0.0 } else { 1.0 };
             // (Once nearly nothing changes sides any more, all the rest is solved to the end.)
             let mut close = false;
@@ -1804,6 +1939,7 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head],
             let (mut neared, mut guessed) = (false, 0);
             // Whether one that falls has found its place, and grips there.
             let mut found = false;
+            let mut waited = 0;
             // (A joint that is peeled open lets go by a strip a round: a lid on two screws at one end was all but
             // there after sixty.)
             for round in 0..ROUNDS {
@@ -1836,8 +1972,10 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head],
                 let on: Vec<&Point> = points.iter().filter(|p| p.on).collect();
                 let mut b: Vec<f64> = if loaded { load.iter().map(|f| part * f).collect() } else { vec![0.0; dim] };
                 for (p, (s, _)) in on.iter().zip(&springs) {
-                    if p.gap != 0.0 || p.met != [0.0; 3] {
-                        let f = times(s, std::array::from_fn(|k| p.met[k] - p.gap * p.n[k]));
+                    if p.gap != 0.0 || p.met != [0.0; 3] || p.slides != [0.0; 3] {
+                        // (Where it slides, friction pulls it back with all it gives.)
+                        let held = times(s, std::array::from_fn(|k| p.met[k] - p.gap * p.n[k]));
+                        let f: P3 = std::array::from_fn(|k| held[k] - by * (1.0 - LEFT) * p.most * p.slides[k]);
                         for &(v, c) in &p.c {
                             (0..3).for_each(|k| b[3 * v as usize + k] += c * f[k]);
                         }
@@ -1853,6 +1991,11 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head],
                     for (v, f) in &r.leans {
                         (0..3).for_each(|k| b[3 * *v as usize + k] += pulls * f[k]);
                     }
+                    for w in r.twist.iter().filter(|w| w.slips != 0.0) {
+                        for &(v, c) in &w.nodes {
+                            (0..3).for_each(|k| b[3 * v as usize + k] -= c * (1.0 - LEFT) * w.holds * w.slips * w.to[k]);
+                        }
+                    }
                     for (s, (e, nodes)) in r.stops.iter().filter_map(|s| s.met.as_ref().map(|m| (s, m))) {
                         for &(v, c) in nodes {
                             (0..3).for_each(|k| b[3 * v as usize + k] += c * s.k * s.play * e[k]);
@@ -1865,26 +2008,45 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head],
                 // close the play between a pin and its hole: it goes by the loads. How the screws alone settle is only where that starts from. And where most of it
                 // still changes sides, ten times rougher changes sides as well.)
                 let size = |v: &[f64]| v.iter().map(|x| x * x).sum::<f64>().sqrt();
-                let rough = if loaded { (0.2 * part * size(&load) / size(&b).max(1e-300)).clamp(1e-6, 1e-3) } else { 1e-3 };
+                let rough = if loaded { (0.2 * part * size(&load) / size(&b).max(1e-300)).clamp(1e-9, 1e-3) } else { 1e-3 };
                 close |= last <= 0.008 || !loaded;
+                // (And as fine as that asks for: what closes a gap of 0.2 mm is ten million times what lies on a block that
+                // fell across it, a sixteenth of the load was less than a millionth of that, and step by step was left out.)
                 // (To ten times as rough, twice the load could be missing: rounds of a step or none looked settled,
                 // turned hundreds of points by what was not yet so, and the next exact one turned them back.)
-                let tol = if !loaded { if settling { 1e-2 } else { 1e-4 } } else if close { (0.01 * rough).clamp(1e-6, 1e-5) } else { rough };
+                let tol = if !loaded { if settling { 1e-2 } else { 1e-4 } } else if close { (0.01 * rough).clamp(1e-9, 1e-5) } else { rough };
                 let aid = |each: Each, r: &[f64], z: &mut [f64]| { spine.iter().for_each(|s| s.go(each, &nodes, r, z)) };
-                let was = (loaded && (guessed > 1 || round >= WANDERS) && last > 0.05 && !neared).then(|| u.clone());
+                // (Where something slides it is held by nothing the way it does, and goes as far as the rest
+                // lets it: never farther than is downhill.)
+                let some_slide = points.iter().any(|p| p.on && p.slides != [0.0; 3]) || rods.iter().any(|r| r.twist.as_ref().is_some_and(|w| w.slips != 0.0));
+                let was = (fits && !neared && (some_slide || loaded && (guessed > 1 || round >= WANDERS) && last > 0.05)).then(|| u.clone());
                 cg = system.solve_with(&b, &mut u, &CgOptions { tol, max_iter: 3000, deadline: Some(deadline), threads: 0 }, false, spine.is_some().then_some(&aid));
                 iterations += cg.iterations;
                 if cg.timed_out || Instant::now() > deadline {
                     return Err(out_of_time("solving for how the parts press on each other"));
                 }
-                if let Some(was) = was {
+                // What each point was solved to press with, N: friction gives by that, and by nothing a point
+                // that was not in the solve seems to press with where the solve left it. (Those were taken to
+                // hold nothing up, so what they seem to carry is carried twice: a block that slid had half as
+                // much again on it as pushed it down, was held by that, and went back to where it began.)
+                let carried: Vec<f64> = points.iter().map(|p| if p.on { (-p.k * p.area * (p.gap + dot(p.apart(&u), p.n))).max(0.0) } else { 0.0 }).collect();
+                // How much of the way it went this round, and whether it was downhill still where it got to.
+                let (mut strode, mut downhill) = (1.0, false);
+                if let Some(was) = was.filter(|_| cg.converged) {
                     let touching = |p: &Point| { let j = &joints[p.joint]; !j.glued && !off[j.parts.0] && !off[j.parts.1] };
-                    let part = lowest_along(&was, &u, &b, &points, by, &touching, &|x, y| system.mul(x, y));
-                    if dbg {
-                        eprintln!("  assembly: goes {part:.3} of the way");
+                    (strode, downhill) = lowest_along(&was, &u, &b, &points, &rods, by, &touching, &|s| !holed(s).is_some_and(|i| off[i]), &|p| { let f = joints[p.joint].friction; if p.held { f } else { f.min(1e-5) } }, &|x, y| system.mul(x, y));
+                    if strode < 1.0 {
+                        if dbg {
+                            eprintln!("  assembly: goes {strode:.3e} of the way");
+                        }
+                        u.iter_mut().zip(&was).for_each(|(u, w)| *u = w + strode * (*u - w));
                     }
-                    u.iter_mut().zip(&was).for_each(|(u, w)| *u = w + part * (*u - w));
                 }
+                // (What went part of the way is between two answers and in balance with nothing: ended there, what
+                // held an arm pushed back with 0.6 N less than the 25 on it. Where it goes on like that, what is
+                // out of balance says so in the end.)
+                short = if strode < 0.999 { short + 1 } else { 0 };
+                let whole = short == 0 || short > 6;
                 // What is on the wrong side now, of all that presses.
                 let (mut right, mut wrong) = (0.0, 0.0);
                 // (One that is caught has gone some way: whatever it nears it comes to lie on, however far off.)
@@ -1898,7 +2060,8 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head],
                     points.iter().for_each(|p| touches[p.joint] |= p.on);
                     (0..joints.len()).for_each(|j| bare[j] += !touches[j] as usize);
                 }
-                for p in &mut points {
+                let mut sheds = vec![(0.0, 0.0); joints.len()];
+                for (p, carried) in points.iter_mut().zip(&carried) {
                     let j = &joints[p.joint];
                     if j.glued || off[j.parts.0] || off[j.parts.1] {
                         continue;
@@ -1907,42 +2070,57 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head],
                     if nears(p) {
                         p.on = most > 1e-9 && -dot(s, p.n) > 0.01 * most;
                         // (Nothing grips before it presses: the sides of a hole would hold a pin just short of its top.)
-                        p.grip = 1e-5;
+                        (p.grip, p.slides, p.most) = (1e-5, [0.0; 3], 0.0);
                         nearing |= p.on;
                         continue;
                     }
                     let gap = p.gap + dot(s, p.n);
                     let press = -p.k * p.area * gap;
                     if (press > 0.0) == p.on { right += press.max(0.0) } else { wrong += press.abs() }
+                    let pressed = p.on;
                     p.on = press > 0.0;
                     let along: P3 = std::array::from_fn(|k| s[k] - dot(s, p.n) * p.n[k]);
                     // (What only now comes to press went its way before it touched: friction holds it from the next
                     // step on. Till then next to nothing does, to where it was as this step began. Held to where it
                     // had come to round by round, a link slid along its pin as far as its fork let it, and a cylinder
                     // that lay on a flat stayed a quarter of a metre along that.)
-                    if !p.held {
-                        (p.grip, p.crept) = (1e-5, 0.0);
+                    if !p.held && j.friction <= 0.0 {
+                        (p.grip, p.slides, p.most) = (1e-5, [0.0; 3], 0.0);
                         continue;
                     }
+                    // (Next to nothing is still no more than friction gives: a joint that had slid a fifth of a
+                    // millimetre was held by a fifth more than it could be, by thousands of points that barely
+                    // touched, and a block with nothing to hold it stayed where that little held it.)
+                    let sticks = if p.held { j.friction } else { j.friction.min(1e-5) };
                     // (It slides with no more than friction holds it by.)
-                    let side = norm(sub(along, p.met));
-                    let grip = if side > 1e-12 { (j.friction * -gap / side).clamp(0.0, j.friction) } else { j.friction };
+                    let slid = sub(along, p.met);
+                    let side = norm(slid);
+                    // (Part of the way only, it presses with that part of what is new, as all else goes.)
+                    let gives = (1.0 - strode) * p.most + strode * j.friction * carried;
+                    let grip = if side > 1e-12 { (gives / (p.k * p.area * side)).clamp(0.0, sticks) } else { sticks };
                     // (One that lets go again and again finds its place without friction first: what held it sideways
                     // where nothing pressed any more was no hold.)
-                    let grip = if guessed > 1 && !found { 1e-5 } else { grip.max(1e-5) };
-                    if p.on {
-                        wrong += 0.3 * (p.k * p.area * side * (p.grip - grip)).abs();
+                    let rubbed = !(guessed > 1 && !found);
+                    let grip = if rubbed { grip.max(SLIDES) } else { 1e-5 };
+                    if p.on && p.held {
+                        // What it was solved to be rubbed with where it now is, and what it is.
+                        let (ka, way) = (p.k * p.area, dot(slid, p.slides));
+                        let had: P3 = if pressed { std::array::from_fn(|k| ka * p.grip * (slid[k] - (1.0 - LEFT) * way * p.slides[k]) + (1.0 - LEFT) * p.most * p.slides[k]) } else { [0.0; 3] };
+                        let has = slid.map(|x| ka * grip * x);
+                        wrong += 0.3 * norm(sub(had, has));
+                        sheds[p.joint].0 += (norm(had) - norm(has)).max(0.0);
+                        sheds[p.joint].1 += j.friction * press;
                     }
-                    // (What slides creeps to where it ends, a like share of what is left each round: every
-                    // third round it is taken there at once.)
-                    let creeps = if p.on && p.grip > 0.0 { (grip / p.grip).dln() } else { 0.0 };
-                    let share = if p.crept != 0.0 { creeps / p.crept } else { 0.0 };
-                    (p.grip, p.crept) = if round % 3 == 2 && last < 0.05 && (0.2..1.0).contains(&share) {
-                        ((p.grip * (creeps / (1.0 - share.min(0.9))).dexp()).clamp(1e-5, j.friction), 0.0)
-                    } else {
-                        (grip, creeps)
-                    };
+                    // (What slides is rubbed with all friction gives, the way it slid, and held across that by
+                    // that over how far it slid: the tangent of the cone, with how hard it presses taken as it
+                    // was solved, not as it will be. With that in it as well the stiffness would no longer be
+                    // the same across its diagonal: Laursen and Simo, Comput. Methods Appl. Mech. Engrg. 108 (1993).)
+                    let sliding = p.on && rubbed && side > 1e-12 && grip < sticks;
+                    p.grip = grip;
+                    p.slides = if sliding { slid.map(|x| x / side) } else { [0.0; 3] };
+                    p.most = if p.on && rubbed { gives } else { 0.0 };
                 }
+                fits = true;
                 if loaded && cg.converged {
                     for r in &mut rods {
                         let pull = r.tension(&u);
@@ -1951,8 +2129,18 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head],
                             wrong += w;
                         }
                     }
+                    // (Let go and aimed anew each round, while friction still went by the round before, a stop that is only
+                    // just touched and what slides about it went round without end: it waits till the rest has settled.)
+                    let settled = wrong < 0.01 * right || waited >= 12;
+                    waited = if settled { 0 } else { waited + 1 };
                     for s in rods.iter_mut().flat_map(|r| &mut r.stops) {
-                        let (r, w) = s.meets(&u);
+                        // (What is gone meets no shank: it is held by next to nothing, and where that
+                        // leaves it is nowhere.)
+                        if holed(s).is_some_and(|i| off[i]) {
+                            s.met = None;
+                            continue;
+                        }
+                        let (r, w) = s.meets(&u, settled);
                         right += r;
                         wrong += w;
                     }
@@ -1969,10 +2157,16 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head],
                 neared = nearing;
                 guessed += (nearing && loaded) as usize;
                 last = if nearing { 1.0 } else if wrong > 0.0 { wrong / (right + wrong).max(if loaded { 0.1 * part * pushes } else { 0.0 }) } else { 0.0 };
+                // (Of each joint its own: a block that was pushed by twice what friction holds passed for held beside one that
+                // was pressed on two hundred times harder.)
+                // (But not of one that has come open and hardly touches any more: a board pulled off its legs, held by its
+                // screws alone, had two points left that took turns.)
+                let shed = |most: f64| sheds.iter().zip(&bare).any(|((by, has), bare)| (*bare == 0 || *has > 1e-4 * part * pushes) && *by > most * has + 1e-5 * pushes);
+                over = loaded && shed(if firm.len() > 1 { 0.2 } else { SHEDS });
                 // (Two screws let a board that is pulled straight up tip about the line through them: the last points
                 // let go of 2 N in 1000, it swung into all of the other half, peeled off that until the last let go
                 // there, and so on without end. Come round to that again, there is nothing more to find.)
-                let balanced = loaded && close && cg.converged && bare.iter().any(|b| *b > 1) && wrong <= FAINTLY * part * pushes;
+                let balanced = loaded && close && whole && cg.converged && bare.iter().any(|b| *b > 1) && !over && wrong <= FAINTLY * part * pushes;
                 unsettled = if balanced { 0.0 } else { last };
                 found |= last <= 0.05;
                 if dbg {
@@ -1980,11 +2174,34 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head],
                 }
                 // One that comes off goes many times farther each round, as ever fewer points touch it:
                 // which of them are the last changes nothing.
-                let goes = (0..models.len())
+                let each: Vec<f64> = (0..models.len())
                     .map(|i| u[3 * from[i] as usize..3 * from[i + 1] as usize].chunks(3).map(|x| norm([x[0], x[1], x[2]])).fold(0.0, f64::max) / far[i])
-                    .fold(0.0, f64::max);
-                if loaded && cg.converged && went > 1.0 && goes > 2.0 * went {
-                    let more: Vec<usize> = gone(&u).into_iter().filter(|&i| !off[i]).collect();
+                    .collect();
+                let goes = each.iter().copied().fold(0.0, f64::max);
+                // (And one that slides goes half as far again each round, as friction holds what goes farther no harder:
+                // an arm on one screw, pushed round by twice what that holds, went from a two-thousandth of its size to
+                // all of it in twenty rounds, and then lifted off what it lay on and began anew, two hundred times over.)
+                for i in 0..models.len() {
+                    // (So far off that the solve never got to where it goes, it goes farther still.)
+                    farther[i] = if loaded && (cg.converged || each[i] > 4.0) && each[i] > before_it[i] { farther[i] + 1 } else { 0 };
+                }
+                // (With nothing near to run into it need not go that far: what holds goes to where it ends by ever smaller
+                // steps, and nowhere near four times as far in a dozen rounds.)
+                if farther.iter().all(|f| *f == 0) { past.clear() }
+                past.push_back(each.clone());
+                if past.len() > 13 { past.pop_front(); }
+                let runs = |i: usize| farther[i] >= 12 && past.len() == 13 && each[i] > 4.0 * past[0][i] && !points.iter().any(|p| !p.on && p.gap > TOUCH && { let j = &joints[p.joint]; !j.glued && (j.parts.0 == i || j.parts.1 == i) }) && !screwed[i];
+                // (Rubbed no harder however far it goes, one with nothing in its way is past half its size in a
+                // round or two, not in eight: it is gone if all the way there was downhill still, with every
+                // shank and all that it could come to press on counted, or if it is four times its size off.)
+                let flies = |i: usize| (farther[i] >= 2 && each[i] > 4.0 || downhill && !caught[i] && each[i] > 0.5 && each[i] > before_it[i]) && !glued_on[i];
+                let slides: Vec<usize> = (0..models.len()).filter(|&i| !off[i] && made[i].2.supports.is_empty() && (farther[i] >= AWAY && each[i] > if over && screwed[i] { 0.2 } else { 0.5 } || flies(i) || over && runs(i))).collect();
+                if dbg && loaded {
+                    eprintln!("  assembly: goes as far as {goes:.3e} of its size");
+                }
+                before_it = each;
+                if !slides.is_empty() || loaded && cg.converged && went > 1.0 && goes > 2.0 * went {
+                    let more: Vec<usize> = if slides.is_empty() { gone(&u).into_iter().filter(|&i| !off[i]).collect() } else { slides };
                     if !more.is_empty() {
                         more.iter().for_each(|&i| off[i] = true);
                         if off.iter().all(|o| *o) {
@@ -2026,14 +2243,32 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head],
                 if last < if firm.len() > 1 { 0.05 } else if loaded { if stuck { 0.008 } else { 0.001 } } else { 0.012 } {
                     if firm.len() > 1 {
                         firm = &firm[1..];
-                    } else if !settling && close {
-                        break;
+                        // (What friction gave on springs that soft is nothing to go by on firm ones.)
+                        points.iter_mut().filter(|p| !joints[p.joint].glued).for_each(|p| (p.slides, p.most) = ([0.0; 3], 0.0));
+                        fits = false;
+                    } else if !settling && close && whole && !over {
+                        // (What slides with nothing to run into comes to rest only where the little that holds
+                        // every part does: farther than half its size, as a whole or about itself, it is gone,
+                        // and the rest settles without it.)
+                        let flown = gone(&u);
+                        let more: Vec<usize> = (0..models.len()).filter(|&i| loaded && !off[i] && !caught[i] && made[i].2.supports.is_empty() && (flown.contains(&i) || before_it[i] > 0.5 && !glued_on[i])).collect();
+                        if more.is_empty() {
+                            break;
+                        }
+                        more.iter().for_each(|&i| off[i] = true);
+                        if off.iter().all(|o| *o) {
+                            break;
+                        }
+                        for p in points.iter_mut().filter(|p| !joints[p.joint].glued && [joints[p.joint].parts.0, joints[p.joint].parts.1].iter().any(|&i| off[i])) {
+                            p.on = false;
+                        }
+                        went = 0.0;
                     }
                 }
             }
             // That was one step. (What has not settled is nothing to go on from. What came off stays off, and
             // the rest goes on without it.)
-            if off.iter().all(|o| *o) || unsettled > 0.01 || !cg.converged {
+            if off.iter().all(|o| *o) || unsettled > 0.01 || over || !cg.converged {
                 break;
             }
             // How hard each joint presses that friction may hold, and how much of that came to press only in
@@ -2057,12 +2292,17 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head],
                 // plate, a cone in its seat, a pin that fits its hole.) Else the same again in steps, from
                 // where it began.
                 for (p, b) in points.iter_mut().zip(&began) {
-                    (p.held, p.crept) = (b.0, 0.0);
+                    (p.held, p.slides, p.most) = (b.0, [0.0; 3], 0.0);
                     if p.held && !joints[p.joint].glued {
                         (p.met, p.grip) = (b.1, joints[p.joint].friction);
                     }
                 }
-                (step, part, again) = (Some(0), on_by(0, steps), true);
+                // (Nor had a shank come to its hole, or a thread turned.)
+                for r in &mut rods {
+                    r.stops.iter_mut().for_each(|s| s.met = None);
+                    r.twist.iter_mut().for_each(|w| (w.gives, w.slips, w.holds) = (1.0, 0.0, f64::INFINITY));
+                }
+                (step, part, again, fits) = (Some(0), on_by(0, steps), true, false);
                 continue;
             }
             // What came to press in this step touched somewhere in it, and rubs from there on: the step again with
@@ -2081,8 +2321,8 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head],
                     let a = p.apart(&u);
                     let into = dot(a, p.n);
                     p.met = std::array::from_fn(|k| p.met[k] + when * (a[k] - into * p.n[k] - p.met[k]));
-                    (p.held, p.grip, p.crept) = (true, joints[p.joint].friction, 0.0);
-                    gripped = true;
+                    (p.held, p.grip, p.slides, p.most) = (true, joints[p.joint].friction, [0.0; 3], 0.0);
+                    (gripped, fits) = (true, false);
                 }
                 if gripped {
                     continue;
@@ -2109,7 +2349,7 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head],
                     continue;
                 }
                 if !p.held {
-                    (p.held, p.met, p.grip, p.crept) = (true, along, j.friction, 0.0);
+                    (p.held, p.met, p.grip, p.slides, p.most) = (true, along, j.friction, [0.0; 3], 0.0);
                 } else if loaded {
                     // (What slid in this step slid as far as leaves it held with all friction gives: it goes
                     // on from there.)
@@ -2118,7 +2358,7 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head],
                     if side > deep.max(0.0) && side > 1e-12 {
                         p.met = std::array::from_fn(|k| along[k] - by[k] * deep.max(0.0) / side);
                     }
-                    (p.grip, p.crept) = (j.friction, 0.0);
+                    (p.grip, p.slides, p.most) = (j.friction, [0.0; 3], 0.0);
                 }
             }
             let Some(s) = step.filter(|_| loaded) else { break };
@@ -2133,7 +2373,8 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head],
     let kept = kept(&points);
     let mut loose: Vec<usize> = { let g = gone(&u); (0..models.len()).filter(|&i| off[i] || g.contains(&i) || !kept[i] && pushed(i)).collect() };
     // (What still changes sides is no answer, neither that it holds nor that it comes off.)
-    if unsettled > 0.01 || !cg.converged && loose.is_empty() {
+    // (Nor is what is held by more than friction gives.)
+    if unsettled > 0.01 || (!cg.converged || over) && loose.is_empty() {
         return Err(out_of_time("solving for how the parts press on each other (it did not settle)"));
     }
 
@@ -2239,6 +2480,21 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head],
         })
         .collect();
 
+    // (How it buckles goes by how firm each point is held where it came to rest, all round: with next to nothing left the
+    // way it slides, as it was solved, a joint would seem free to slide on.)
+    if enough.is_some() && loose.is_empty() && (points.iter().any(|p| p.on && p.slides != [0.0; 3]) || rods.iter().any(|r| r.twist.as_ref().is_some_and(|w| w.slips != 0.0))) {
+        points.iter_mut().for_each(|p| p.slides = [0.0; 3]);
+        for w in rods.iter_mut().filter_map(|r| r.twist.as_mut()).filter(|w| w.slips != 0.0) {
+            (w.stiff, w.slips) = (w.stiff * w.gives, 0.0);
+        }
+        let links: Vec<Link> = points.iter().filter(|p| p.on).map(|p| Link { nodes: p.c.to_vec(), spring: p.spring() }).chain(rods.iter().flat_map(|r| r.links(true))).collect();
+        system.relink(&links, &holds);
+        if let Some(s) = &mut spine {
+            let held: Vec<([(u32, f64); 1], [f64; 9])> = holds.iter().map(|h| ([(h.0, 1.0)], h.1)).collect();
+            s.joined(&nodes, held.iter().map(|h| (&h.0[..], h.1)).chain(links.iter().map(|l| (&l.nodes[..], l.spring))));
+        }
+        linked.0 = links;
+    }
     let buckles = enough.filter(|_| loose.is_empty()).map(|enough| buckles(&models, bodies, heads, judges, &from, &proj, &nodes, &system, &|| {
         if system.direct() {
             return None;
@@ -2321,7 +2577,7 @@ mod tests {
             vec![[10.0, -30.0, -0.1], [10.0, 30.0, -0.1], [-30.0, 0.0, -0.1], [10.0, -30.0, 0.0], [14.0, 0.0, -4.0], [10.0, 30.0, 0.0]],
             vec![[0, 1, 2], [3, 4, 5]],
         );
-        let at = |x: f64, of: [u32; 2], gap: f64| Point { joint: 0, c: [(0, 0.0); 12], n: [0.0, 0.0, 1.0], gap, area: 1.0, at: [x, 0.0, 0.0], k: 1.0, on: false, grip: 0.0, crept: 0.0, met: [0.0; 3], held: false, steps: 0, stepped: None, of, tight: (false, 0.0), ends: None };
+        let at = |x: f64, of: [u32; 2], gap: f64| Point { joint: 0, c: [(0, 0.0); 12], n: [0.0, 0.0, 1.0], gap, area: 1.0, at: [x, 0.0, 0.0], k: 1.0, on: false, grip: 0.0, slides: [0.0; 3], most: 0.0, met: [0.0; 3], held: false, steps: 0, stepped: None, of, tight: (false, 0.0), ends: None };
         let mut points = [at(5.0, [0, 0], 0.1), at(9.95, [0, 0], 0.1), at(11.0, [0, 1], 0.7)];
         true_gaps(&mut points, &lies, &seat);
         assert_eq!(points[0].gap, 0.0);

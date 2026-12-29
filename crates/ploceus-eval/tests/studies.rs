@@ -344,6 +344,88 @@ fn an_arm_screwed_down_lifts_unless_it_is_glued() {
     assert!(c.pass == Some(false) && value(c) < 5.0, "{}", c.detail);
 }
 
+/// By hand its screw keeps an arm from turning about it up to a push of 90 to 140 N, by how wide the two press on each other:
+/// past that nothing does, though it goes on touching what it lies on.
+#[test]
+fn an_arm_on_one_screw_turns_about_it() {
+    let m = built(&ON_ONE.replace("PUSH", "200"));
+    let c = check(&m, "assembly_safety(arm");
+    assert!(c.pass == Some(false) && value(c) == 0.0 && c.detail.contains("`arm` comes loose") && c.detail.contains("another screw"), "{}", c.detail);
+}
+
+/// Strong enough seven times over, it holds a push of 100 N and not half as much again.
+#[test]
+#[ignore = "nightly: many minutes of contact"]
+fn what_friction_holds_is_not_as_safe_as_it_is_strong() {
+    let m = built(&ON_ONE.replace("PUSH", "100"));
+    let c = check(&m, "assembly_safety(arm");
+    assert!(c.pass == Some(false) && (1.0..1.5).contains(&value(c)) && c.detail.contains("friction gives no more"), "{}", c.detail);
+}
+
+/// 50 N lie on the small block and 40 push it, twice what friction gives there: that the one beside it is pressed on by
+/// 10 kN holds nothing of it. (The two were once taken as settled together, and it passed 404 times over.)
+#[test]
+fn a_block_slides_off_beside_one_that_is_pressed_hard() {
+    let m = built(
+        "part base material al6061 {
+  b = box(80, 60, h: 15)
+}
+part big material al6061 {
+  a = box(30, 20, h: 8) at {x: -22, y: 0, z: 15}
+}
+part block material al6061 {
+  c = box(15, 15, h: 6) at {x: 20, y: 0, z: 15}
+}
+fixed base.b.bottom
+load 10000 N on big.a.top toward -z
+load 50 N on block.c.top toward -z
+load 40 N on block.c.side(-x) toward +x
+check assembly_safety(block) >= 1.5",
+    );
+    let c = check(&m, "assembly_safety(block");
+    assert!(c.pass == Some(false) && value(c) == 0.0 && c.detail.contains("`block` comes loose"), "{}", c.detail);
+}
+
+/// Friction gives 400 N on it. Pushed with 300 that is not half as much again, however its edge presses, which no mesh
+/// settles; with 275 it is within a few hundredths of it, which is more than can be told.
+#[test]
+fn how_sure_a_slide_is_has_nothing_to_do_with_the_stress_at_an_edge() {
+    let says = |push: &str| {
+        let m = built(
+            &"part base material al6061 {
+  b = box(60, 40, h: 15)
+}
+part block material al6061 {
+  a = box(30, 20, h: 6) at {x: 0, y: 0, z: 15}
+}
+fixed base.b.bottom
+load 1000 N on block.a.top toward -z
+load PUSH N on block.a.side(-x) toward +x
+check assembly_safety(block) >= 1.5"
+                .replace("PUSH", push),
+        );
+        let c = check(&m, "assembly_safety(block");
+        (c.pass, c.detail.clone())
+    };
+    let (slides, close) = (says("300"), says("275"));
+    assert!(slides.0 == Some(false) && slides.1.contains("friction gives no more"), "{}", slides.1);
+    assert!(close.0.is_none() && close.1.contains("comes apart under about the 1.5 times"), "{}", close.1);
+}
+
+const ON_ONE: &str = "part base material al6061 {
+  b = box(60, 40, h: 15)
+  tap = cut hole(M6 tap) on b.top at {x: -20, y: 0} through
+}
+part arm material al6061 {
+  a = box(60, 20, h: 8) at {x: 0, y: 0, z: 15}
+  hole = cut hole(M6 clearance) on a.top at {x: -20, y: 0} through
+}
+hardware M6x20 socket x1 at arm.hole
+fixed base.b.bottom
+load PUSH N on arm.a.side(+x) toward +y
+check assembly_safety(arm, tight: 2000 N) >= 1.5
+";
+
 #[test]
 #[ignore = "nightly: minutes of contact"]
 fn the_same_arm_glued_does_not_lift() {

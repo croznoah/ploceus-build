@@ -2427,8 +2427,8 @@ pub struct FeaResult {
     pub of: ([f64; 6], [f64; 6]),
     /// How deep `max_von_mises_away_from_sharp_edges` was read, where it is no spot of the surface.
     pub carried_to: Option<f64>,
-    /// That is at the edge of a held stretch of a face that goes on past it.
-    pub at_a_stretch: bool,
+    /// What it is at the edge of a held stretch of a face that goes on past it, where there is one: as much or less.
+    pub at_a_stretch: Option<f64>,
     pub reactions: Vec<Reaction>,
     /// Sum of all applied loads (N).
     pub applied_total: P3,

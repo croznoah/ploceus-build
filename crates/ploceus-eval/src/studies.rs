@@ -888,10 +888,13 @@ pub fn heat_stress(model: &Model, part: &str, case: &str, warm: &Warm) -> Res<Ar
     settled(|level| warm_stress(&shop, part, case, warm, level), |r| vec![r.weakest.safety]).map(|r| r.0)
 }
 
-/// By how much of itself the stress of a warmed part may be off at the edge of a held stretch of a face, however
-/// alike two meshes are: ten straps held so read up to 6.5% under CalculiX, three of them asked for meshes of up to
-/// half a million elements too (held by whole faces and bores, 42 other parts are within about 5% either way).
-const AT_A_STRETCH: f64 = 0.07;
+/// By how much of itself the stress of a warmed part may be off, however alike two meshes are: 74 parts held by whole
+/// faces and bores read from 4% under CalculiX to 5% over.
+const WARMED: f64 = 0.05;
+/// And at the edge of a held stretch of a face. Where that ends at the part's own side its stress rises twice over, and hangs
+/// on the mesh there: 18 straps held so read up to 13% under, and finer meshes of either did not bring them nearer. (Such
+/// an edge counts where another place reads a little higher, too.)
+const AT_A_STRETCH: f64 = 0.2;
 
 pub(crate) fn warm_stress(shop: &Shop, part: &str, case: &str, warm: &Warm, level: Level) -> Res<Arc<HeatStress>> {
     static KEPT: Kept<Res<Arc<HeatStress>>> = Kept::large(16, |r| r.as_ref().map_or(0, |r| r.result.bytes()));
@@ -930,7 +933,7 @@ pub(crate) fn warm_stress(shop: &Shop, part: &str, case: &str, warm: &Warm, leve
         let safety: Vec<f64> = (0..n).map(|i| takes[i] / r.von_mises[i].min(peak).max(1e-9)).collect();
         let i = (0..n).filter(|&i| r.von_mises[i] <= peak * 1.000001).min_by(|&a, &b| safety[a].total_cmp(&safety[b])).unwrap_or(0);
         let off = (r.von_mises[i] >= 0.9 * peak).then(|| fea::may_be_off(r.converged, (r.peak_change, r.movement_change)));
-        let off = off.map(|(s, m)| (if r.at_a_stretch { s.map(|s| s.max(AT_A_STRETCH)) } else { s }, m));
+        let off = off.map(|(s, m)| (s.map(|s| s.max(WARMED).max(r.at_a_stretch.map_or(0.0, |x| x * (1.0 + AT_A_STRETCH) / peak - 1.0))), m));
         let weakest = Weak { safety: safety[i], at: vec(r.mesh.nodes[i]), stress: r.von_mises[i], temp: temps[i], takes: takes[i] };
         Ok(Arc::new(HeatStress {
             hottest: temps.iter().fold(f64::NEG_INFINITY, |a, b| a.max(*b)),
@@ -1189,6 +1192,16 @@ pub(crate) enum Asked {
     Stress,
     /// And how they buckle.
     All,
+    /// Only what comes loose: with friction so many times less, or under so many times the loads (its weight and how tight
+    /// its screws are stay). What presses it on may be a load too, so that more of all of them slides no sooner; and what
+    /// tips over does so whatever the friction is.
+    Loose(Less),
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) enum Less {
+    Friction(f64),
+    Loads(f64),
 }
 
 pub(crate) fn hold(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f64>, asked: Asked) -> Res<Together> {
@@ -1225,7 +1238,9 @@ fn in_metal(yields: f64, d: f64, head: f64) -> f64 {
 const IN_THREAD: f64 = 0.12;
 
 fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f64>, asked: Asked, coarse: bool) -> Result<Together, No> {
-    let forces = asked == Asked::Forces;
+    let over = if let Asked::Loose(less) = asked { Some(less) } else { None };
+    let rubs = if let Some(Less::Friction(by)) = over { 1.0 / by } else { 1.0 };
+    let forces = asked == Asked::Forces || over.is_some();
     static KEPT: Kept<Result<Arc<AssemblyResult>, No>> = Kept::large(12, |r| r.as_ref().map_or(0, |r| r.bodies.iter().map(|b| b.bytes()).sum()));
     const NEAR: f64 = 0.5;
     // (A welded frame of tubes is a dozen or two.)
@@ -1335,7 +1350,7 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
                     let pull = ploceus_sim::fasteners::self_tapping(&m.m, d.max(bore), 0.15 * d, thread).pullout;
                     (0.2 * own.m.yield_xy.min(60.0) * head).min(pull / 3.0)
                 });
-                let bolt = Bolt { name: format!("{}.{feat}", p.name), parts: (i, j), head: p3(fr.origin + way * sunk), way: p3(way), d: *d, seats: shop.seats(&p.name, crate::value::split_copy(feat).0, fr.origin + way * sunk, way, *d, free - sunk), free: (free - sunk).max(0.0), thread, bore, nut: false, preload, e: 200_000.0, rubs: if bore > 0.0 || m.m.class.is_metal() { IN_THREAD } else { m.m.friction.clamp(0.05, 0.6) }, by_hold: long.is_some() && m.m.class == ploceus_sim::material::Class::Wood && own.m.class == ploceus_sim::material::Class::Wood };
+                let bolt = Bolt { name: format!("{}.{feat}", p.name), parts: (i, j), head: p3(fr.origin + way * sunk), way: p3(way), d: *d, seats: shop.seats(&p.name, crate::value::split_copy(feat).0, fr.origin + way * sunk, way, *d, free - sunk), free: (free - sunk).max(0.0), thread, bore, nut: false, preload, e: 200_000.0, rubs: rubs * if bore > 0.0 || m.m.class.is_metal() { IN_THREAD } else { m.m.friction.clamp(0.05, 0.6) }, by_hold: long.is_some() && m.m.class == ploceus_sim::material::Class::Wood && own.m.class == ploceus_sim::material::Class::Wood };
                 screws.push(Screw { from: i, into: j, size: size.clone(), bolt });
             }
         }
@@ -1382,6 +1397,9 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
         if coarse {
             s.problem.options.walls = 4.0;
         }
+        if let Some(Less::Loads(by)) = over {
+            s.problem.loads = s.problem.loads.into_iter().map(|l| times(l, by)).collect();
+        }
         key.word(s.key.0);
         key.word(s.key.1);
         key.word(p.fixed as u64);
@@ -1398,7 +1416,7 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
             if touch(i, j) {
                 let (x, y) = (&shop.parts[i].name, &shop.parts[j].name);
                 let glue = glued.is(x, y) || crate::welds::joined(shop.welds, x, y);
-                joints.push(Joint { parts: (a, b), glued: glue, friction: mats[a].m.friction.min(mats[b].m.friction).clamp(0.05, 0.6) });
+                joints.push(Joint { parts: (a, b), glued: glue, friction: rubs * mats[a].m.friction.min(mats[b].m.friction).clamp(0.05, 0.6) });
             }
         }
     }
@@ -1444,6 +1462,9 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
     // (A bought part is as strong as it is bought, unless it is the one asked about.)
     let aside: Vec<usize> = (0..members.len()).filter(|&k| { let p = &shop.parts[members[k]]; p.given && p.name != part }).collect();
     key.text(&format!("{bolts:?} {coarse} {forces} {aside:?}"));
+    if let Some(less) = over {
+        key.text(&format!("loose {less:?}"));
+    }
     // (One with how they buckle in it answers what asks for less just the same.)
     let mut less = key.clone();
     less.text("stress");
@@ -1452,7 +1473,7 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
     crate::kept::told(&key)?;
     let r = whole.unwrap_or_else(|| KEPT.get_or_failed(
         key,
-        || assembly::solve(&problems, &joints, &bolts, &AssemblyOptions { budget: crate::sim::within(), forces, enough: (asked == Asked::All).then_some(fea::ENOUGH), aside, ..Default::default() }).map(|mut r| {
+        || assembly::solve(&problems, &joints, &bolts, &AssemblyOptions { budget: crate::sim::within(), forces, enough: (asked == Asked::All).then_some(fea::ENOUGH), aside, max_refinements: if over.is_some() { 0 } else { AssemblyOptions::default().max_refinements }, ..Default::default() }).map(|mut r| {
             // (Without what only the solve needed, half of it: two load cases of a million elements are to
             // fit side by side, or each check solves them all again.)
             r.bodies = r.bodies.into_iter().map(|b| b.lean()).collect();

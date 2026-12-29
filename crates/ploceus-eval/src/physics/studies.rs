@@ -128,6 +128,11 @@ struct Asked<'a, 'b> {
     asking: RefCell<Option<(String, Ask)>>,
 }
 
+/// How well it is known what only friction holds: it is looked for on a rough mesh, which gives what slides
+/// straight to a hair and what turns about a screw to a few hundredths.
+const HELD: f64 = 0.05;
+const LETS_GO: &str = "its screws press it on no harder than they are tightened, and only friction keeps it from sliding or turning about them: another screw away from the first, thicker or tighter ones, or a step or pin it runs against";
+
 impl Asked<'_, '_> {
     fn arg(&self, k: &str) -> Option<&Expr> {
         named(self.args, k)
@@ -584,6 +589,25 @@ impl Asked<'_, '_> {
 
     // ---- Together
 
+    /// Where it comes loose under `most` times what pushes on it: about how many times it still holds, and does
+    /// not. Not proven where that is too close to `most` to tell.
+    fn lets_go(&self, case: &str, glued: &Glued, tight: Option<f64>, most: f64) -> Res<Option<(f64, f64)>> {
+        let looks = |less| studies::hold(self.shop, self.part, case, glued, tight, studies::Asked::Loose(less)).map(|t| !t.result.loose.is_empty()).map_err(|e| format!("not proven: it is strong enough, but whether it also holds together with that much to spare was not found out: {e}"));
+        let loose = |by: f64| Ok::<_, String>(looks(studies::Less::Friction(by))? || looks(studies::Less::Loads(by))?);
+        if !loose(most * (1.0 + HELD))? {
+            return Ok(None);
+        }
+        let (mut holds, mut goes) = (1.0, most / (1.0 + HELD));
+        if goes <= holds || !loose(goes)? {
+            return Err(format!("not proven: it is strong enough, but it comes apart under about the {} times what pushes on it that is asked for, and that is known to {}% at best: hold it a little better, or ask for a little less", g(most), g(100.0 * HELD)));
+        }
+        for _ in 0..2 {
+            let by = 0.5 * (holds + goes);
+            if loose(by)? { goes = by } else { holds = by }
+        }
+        Ok(Some((holds, goes)))
+    }
+
     fn holds(&self) -> Res<Found> {
         let glued = match self.arg("glued") {
             None => Glued::None,
@@ -699,12 +723,22 @@ impl Asked<'_, '_> {
                     if off {
                         let who = gone.iter().map(|&k| name(k)).collect::<Vec<_>>().join(" and ");
                         let (v, dim) = if n == "assembly_stress" { (f64::INFINITY, Dim::PRESSURE) } else { (0.0, Dim::NONE) };
-                        let fix = self.fix(v, |_| "hold it: screws, a weld or glue between it and what it is on (contact alone only pushes), or `fixed` on the faces that something outside the design holds".into());
+                        let fix = self.fix(v, |_| if t.screws.is_empty() {
+                            "hold it: screws, a weld or glue between it and what it is on (contact alone only pushes), or `fixed` on the faces that something outside the design holds"
+                        } else {
+                            LETS_GO
+                        }.into());
                         return Ok(more(v, dim, format!(" as {who} comes loose: nothing holds it against what pushes on it{fix}{tier}")));
                     }
                     if n == "assembly_stress" {
                         let v = *stress;
                         more(v, Dim::PRESSURE, format!(" at {}{}{loose}{}{tier}", pt(*at), crate::sim::whereabouts(&self.cx.ev.parts[t.parts[me]], c, *at), self.fix(v, |_| how())))
+                    } else if let Some((holds, goes)) = self.limit.filter(|l| *l > 1.0 && *safety >= *l && r.loose.is_empty() && r.joints.iter().any(|j| !j.glued)).map(|l| self.lets_go(&c.name, &glued, tight, l)).transpose()?.flatten() {
+                        // (How strong it is says nothing of what only friction holds: that gives no more under more.)
+                        let fix = self.fix(holds, |_| LETS_GO.into());
+                        // (And how sure that is has nothing to do with the stress at an edge that no mesh settles.)
+                        let sure = |f| Found { off: Some(Some(0.0)), ..f };
+                        sure(more(holds, Dim::NONE, format!(": it holds together under {}what pushes on it and comes apart under {} times that, as friction gives no more (its strength alone would do for {}){fix}{tier}", if holds > 1.0 { format!("{} times ", g(holds)) } else { String::new() }, g(goes / holds), g(*safety))))
                     } else {
                         let v = *safety;
                         more(v, Dim::NONE, format!(" at {}{} ({why}; peak {} MPa){weaker}{loose}{}{tier}", pt(*at), crate::sim::whereabouts(&self.cx.ev.parts[t.parts[me]], c, *at), g(*stress), self.fix(v, |_| how())))
