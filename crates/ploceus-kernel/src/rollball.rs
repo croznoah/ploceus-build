@@ -63,6 +63,11 @@ pub(crate) fn fit_tol() -> f64 {
     FIT_NOW.with(|f| f.get())
 }
 
+/// Whether `PAST` is set on this thread.
+pub(crate) fn is_past() -> bool {
+    PAST.with(|p| p.get())
+}
+
 /// How blends are made on this thread now (`fit_tol`, `PAST`, `g2`), to hand on to a worker.
 #[derive(Clone, Copy)]
 pub(crate) struct Flags(f64, bool, bool);

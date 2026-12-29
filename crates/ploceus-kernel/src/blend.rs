@@ -123,9 +123,9 @@ pub fn blend_sized(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
             // Again with room not asked for where the blend is cut off (`cut_off`), if that was all
             // that stood in the way of one of its tries: last, as those that need no such leave run
             // on round a corner where this may stop short of it.
-            let before = CUT_OFFS.load(std::sync::atomic::Ordering::Relaxed);
+            let before = cut_offs().load(std::sync::atomic::Ordering::Relaxed);
             let mut out = crate::junction::guarded(b, edges, kind, size, feature);
-            if out.is_err() && CUT_OFFS.load(std::sync::atomic::Ordering::Relaxed) != before {
+            if out.is_err() && cut_offs().load(std::sync::atomic::Ordering::Relaxed) != before {
                 let was = LEAVES_CUT_OFF.with(|c| c.replace(true));
                 let again = crate::junction::guarded(b, edges, kind, size, feature);
                 LEAVES_CUT_OFF.with(|c| c.set(was));
@@ -136,8 +136,9 @@ pub fn blend_sized(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
                 && let Err(e) = crate::blend_end::with(|| blend_sized_once(b, edges, kind, size, feature))
                 && e.is(crate::FaultKind::FaceTooNarrow)
             {
-                return Err(e);
+                out = Err(e);
             }
+            *JOINED.lock().unwrap() = Default::default();
             out
         })
     })
@@ -150,31 +151,12 @@ type Kept = (crate::memo::FaceKey, Result<Body, KernelError>);
 /// body: `fillet outside` tries all edges at once, and may come back to the same ones after
 /// setting others aside. A result the time budget had a part in is not kept.
 fn kept(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str, make: impl FnOnce() -> Result<Body, KernelError>) -> Result<Body, KernelError> {
-    use std::hash::{DefaultHasher, Hash, Hasher};
     const MOST: usize = 16;
     static LAST: std::sync::Mutex<Vec<Kept>> = std::sync::Mutex::new(Vec::new());
     if crate::pair_cache::is_cold() || crate::budget::over("rounding edges (a blend)") {
         return make();
     }
-    // The body key leaves names and the numbering of loops out; both reach the result.
-    let named = |salt: u64| {
-        let mut h = DefaultHasher::new();
-        salt.hash(&mut h);
-        for f in &b.faces {
-            (&f.tag, &f.merged, &f.loops).hash(&mut h);
-        }
-        for l in &b.loops {
-            (l.face, &l.coedges).hash(&mut h);
-        }
-        for s in &b.shells {
-            s.faces.hash(&mut h);
-        }
-        (feature, edges, kind == BlendKind::Chamfer, crate::rollball::g2(), crate::blend_end::on(), runs_out(), crate::carry::how()).hash(&mut h);
-        let along = size.along.map(|(d, l, r)| [d.x, d.y, d.z, l, r].map(f64::to_bits));
-        (size.start.to_bits(), size.end.to_bits(), along, crate::rollball::fit_tol().to_bits()).hash(&mut h);
-        h.finish()
-    };
-    let key = crate::memo::body_key(b, &[named(1), named(2)]);
+    let key = blend_key(b, edges, kind, size, feature);
     if let Some((_, r)) = LAST.lock().unwrap().iter().find(|x| x.0 == key) {
         return r.clone();
     }
@@ -189,13 +171,126 @@ fn kept(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str, 
     r
 }
 
+/// Feeds what `memo::body_key` leaves out of a body and a result shows: names, and the numbering
+/// of loops.
+fn names(b: &Body, h: &mut impl std::hash::Hasher) {
+    use std::hash::Hash;
+    for f in &b.faces {
+        (&f.tag, &f.merged, &f.loops).hash(h);
+    }
+    for l in &b.loops {
+        (l.face, &l.coedges).hash(h);
+    }
+    for s in &b.shells {
+        s.faces.hash(h);
+    }
+}
+
+/// `boolean_touching`, or its answer from another try of the same blend: the ways of making one
+/// differ at a corner or an end, and most of the tools they cut with or add are the same.
+/// Kept to what `JOINED_MOST` faces take.
+fn joined(a: &Body, b: &Body, op: BoolOp, touching: &[(Surface, Surface)]) -> Result<Body, KernelError> {
+    use ploceus_geom::Fingerprint;
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    if crate::pair_cache::is_cold() || crate::budget::spent() {
+        return boolean_touching(a, b, op, touching);
+    }
+    let named = |x: &Body, salt: u64| {
+        let mut h = DefaultHasher::new();
+        salt.hash(&mut h);
+        names(x, &mut h);
+        h.finish()
+    };
+    let ka = crate::memo::body_key(a, &[named(a, 1), named(a, 2)]);
+    let kb = crate::memo::body_key(b, &[named(b, 1), named(b, 2)]);
+    let key = crate::memo::key_of(|h| {
+        [ka.0, ka.1, kb.0, kb.1, op as u64, crate::uvpoly::chords() as u64, touching.len() as u64].iter().for_each(|&x| h.write_u64(x));
+        for (x, y) in touching {
+            x.fingerprint(h);
+            y.fingerprint(h);
+        }
+    });
+    if let Some(r) = JOINED.lock().unwrap().0.get(&key) {
+        return r.clone();
+    }
+    let r = boolean_touching(a, b, op, touching);
+    if !crate::budget::spent() {
+        let mut t = JOINED.lock().unwrap();
+        let n = r.as_ref().map_or(1, |x| x.faces.len());
+        if t.1 + n > JOINED_MOST {
+            *t = Default::default();
+        }
+        t.1 += n;
+        t.0.insert(key, r.clone());
+    }
+    r
+}
+
+const JOINED_MOST: usize = 60_000;
+
+/// What `joined` has done for the blend being made, and the faces that is.
+type Joined = (std::collections::HashMap<crate::memo::FaceKey, Result<Body, KernelError>>, usize);
+
+static JOINED: std::sync::LazyLock<std::sync::Mutex<Joined>> = std::sync::LazyLock::new(Default::default);
+
+/// A way of making a blend, and what came of it: with leave to be cut off, and whether having or
+/// not having that leave played a part.
+struct Tried {
+    key: crate::memo::FaceKey,
+    leave: bool,
+    asked: bool,
+    out: Result<Body, KernelError>,
+}
+
+const TRIED_MOST: usize = 32;
+static TRIED: std::sync::Mutex<Vec<Tried>> = std::sync::Mutex::new(Vec::new());
+
+/// With leave to be cut off: did the blend fail as `e` tells without it too?
+pub(crate) fn fails_with_no_leave(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str, e: &KernelError) -> bool {
+    if !leaves_cut_off() {
+        return false;
+    }
+    let key = blend_key(b, edges, kind, size, feature);
+    TRIED.lock().unwrap().iter().any(|t| t.key == key && !t.leave && t.out.as_ref().is_err_and(|w| crate::junction::same_failure(w, e)))
+}
+
+/// A fingerprint of a blend: of all that decides what it comes to but whether it is given the
+/// leave of `leaves_cut_off`.
+fn blend_key(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str) -> crate::memo::FaceKey {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let named = |salt: u64| {
+        let mut h = DefaultHasher::new();
+        salt.hash(&mut h);
+        names(b, &mut h);
+        (feature, edges, kind == BlendKind::Chamfer, crate::rollball::g2(), crate::rollball::is_past(), crate::blend_end::on(), runs_out(), crate::carry::how()).hash(&mut h);
+        let along = size.along.map(|(d, l, r)| [d.x, d.y, d.z, l, r].map(f64::to_bits));
+        (size.start.to_bits(), size.end.to_bits(), along, crate::rollball::fit_tol().to_bits()).hash(&mut h);
+        h.finish()
+    };
+    crate::memo::body_key(b, &[named(1), named(2)])
+}
+
 thread_local! {
     static RUNNING_OUT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static LEAVES_CUT_OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// How often `cut_off` would have let a blend through that was not given that leave.
-static CUT_OFFS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+thread_local! {
+    /// How often `cut_off` would have let a blend through that was not given that leave, in the
+    /// work this thread does for one caller: threads that help it count here too (`par`), those
+    /// blending something else do not.
+    static CUT_OFFS: std::cell::RefCell<CutOffs> = std::cell::RefCell::default();
+}
+
+pub(crate) type CutOffs = std::sync::Arc<std::sync::atomic::AtomicU64>;
+
+pub(crate) fn cut_offs() -> CutOffs {
+    CUT_OFFS.with(|c| c.borrow().clone())
+}
+
+pub(crate) fn set_cut_offs(n: CutOffs) {
+    CUT_OFFS.with(|c| *c.borrow_mut() = n);
+}
 
 /// Need a blend not fit where a face it ends on cuts it off (`cut_off`)?
 pub(crate) fn leaves_cut_off() -> bool {
@@ -227,6 +322,33 @@ pub(crate) fn runs_out() -> bool {
 /// fails or comes out wrong, it is built again with those ends cut by the faces they run into
 /// (`blend_end`).
 pub(crate) fn blend_sized_raw(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str) -> Result<Body, KernelError> {
+    use std::sync::atomic::Ordering::Relaxed;
+    if crate::pair_cache::is_cold() || crate::budget::spent() {
+        return blend_sized_tried(b, edges, kind, size, feature);
+    }
+    // A blend that fails is tried in all its ways again with leave to be cut off (`blend_sized`),
+    // and in its passes: most of those ways never ask for the leave.
+    let (key, leave) = (blend_key(b, edges, kind, size, feature), leaves_cut_off());
+    if let Some(t) = TRIED.lock().unwrap().iter().find(|t| t.key == key && (t.leave == leave || !t.leave && !t.asked)) {
+        if t.asked {
+            cut_offs().fetch_add(1, Relaxed);
+        }
+        return t.out.clone();
+    }
+    let before = cut_offs().load(Relaxed);
+    let out = blend_sized_tried(b, edges, kind, size, feature);
+    if !crate::budget::spent() {
+        let asked = !leave && cut_offs().load(Relaxed) != before;
+        let mut tried = TRIED.lock().unwrap();
+        if tried.len() >= TRIED_MOST {
+            drop(tried.remove(0));
+        }
+        tried.push(Tried { key, leave, asked, out: out.clone() });
+    }
+    out
+}
+
+fn blend_sized_tried(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str) -> Result<Body, KernelError> {
     let once = || blend_sized_once(b, edges, kind, size, feature);
     // An open end that runs into a wall at its vertex needs the second whichever way the first
     // goes (unless that is hopeless): both at once, where a thread is free for it.
@@ -2018,7 +2140,8 @@ fn meets_at(b: &Body, meet: &[(FaceId, EdgeId, EdgeId)], kind: BlendKind, size: 
 /// is put off until others are in.
 fn in_turn(b: Body, tools: Vec<Body>, op: BoolOp, touching: &[(Surface, Surface)]) -> Result<Body, KernelError> {
     let (mut out, mut todo) = (b, tools);
-    let near = |a: &Body, b: &Body| match (a.bounds(), b.bounds()) {
+    type Box3 = Option<(Vec3, Vec3)>;
+    let near = |a: &Box3, b: &Box3| match (*a, *b) {
         (Some((alo, ahi)), Some((blo, bhi))) => {
             let gap = (alo - bhi).max(blo - ahi);
             gap.x.max(gap.y).max(gap.z) <= 1e-3
@@ -2028,19 +2151,26 @@ fn in_turn(b: Body, tools: Vec<Body>, op: BoolOp, touching: &[(Surface, Surface)
     loop {
         // The tools put off, each with whether one that went in after it lies where it does:
         // only then can another try end differently.
-        let mut put_off: Vec<(Body, bool)> = Vec::new();
+        let mut put_off: Vec<(Body, bool, usize)> = Vec::new();
         let mut why = None;
-        for t in todo {
-            match boolean_touching(&out, &t, op, touching) {
+        let boxes: Vec<Box3> = if crate::carry::on() { todo.iter().map(Body::bounds).collect() } else { vec![None; todo.len()] };
+        for (k, t) in todo.into_iter().enumerate() {
+            match joined(&out, &t, op, touching) {
                 Ok(o) => {
                     out = o;
-                    put_off.iter_mut().for_each(|(p, again)| *again |= near(p, &t));
+                    put_off.iter_mut().for_each(|(_, again, i)| *again |= near(&boxes[*i], &boxes[k]));
                 }
                 Err(e) if !crate::carry::on() => return Err(e),
                 Err(e) => {
                     why.get_or_insert(e);
-                    put_off.push((t, false));
+                    put_off.push((t, false, k));
                 }
+            }
+            // One put off with nothing left to go in near it: that is the end of it already.
+            if put_off.iter().any(|(_, again, i)| !again && !boxes[k + 1..].iter().any(|b| near(&boxes[*i], b)))
+                && let Some(e) = why.take()
+            {
+                return Err(e);
             }
         }
         match why {
@@ -2502,7 +2632,7 @@ fn cut_off_there(b: &Body, e: EdgeId, kind: BlendKind, size: f64, p: Vec3) -> bo
 pub(crate) fn cut_off(b: &Body, e: EdgeId, kind: BlendKind, size: f64, p: Vec3) -> bool {
     let there = cut_off_there(b, e, kind, size, p);
     if there && !leaves_cut_off() {
-        CUT_OFFS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        cut_offs().fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
     there && leaves_cut_off()
 }

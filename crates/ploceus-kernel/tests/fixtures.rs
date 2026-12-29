@@ -40,6 +40,22 @@ fn every_fixture_replays_as_expected() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
+/// The ways of making a blend share what they have in common (`blend_sized_raw`, `joined`): what
+/// comes of it is what comes of making each afresh, to the last bit.
+#[test]
+fn what_a_blend_remembers_changes_nothing() {
+    let told = |r: &Replay| match r {
+        Replay::Failed(e) => format!("{e} {:?}", e.fault),
+        Replay::Built(b, ok) => format!("{ok} {} {} {:x}", b.faces.len(), b.edges.len(), body_volume(b).to_bits()),
+    };
+    for d in fixtures() {
+        let fx = snapshot::load(&d).unwrap();
+        let (kept, fresh) = (told(&fx.replay()), told(&pair_cache::cold(|| fx.replay())));
+        assert_eq!(kept, fresh, "{}", d.display());
+        assert_eq!(kept, told(&fx.replay()), "{}: again", d.display());
+    }
+}
+
 /// A fixture refused with a record names its stage and entities (not just a sentence).
 #[test]
 fn every_kept_refusal_has_a_stage_and_entities() {

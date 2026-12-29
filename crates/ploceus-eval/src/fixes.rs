@@ -25,6 +25,7 @@ use ploceus_lang::Severity;
 use ploceus_lang::Span;
 use ploceus_lang::ast::{Expr, ExprKind, FeatureOp, File, Item};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -557,7 +558,9 @@ pub fn outcome(before: &Model, d: &ploceus_lang::Diag, trial: &Model) -> Outcome
     }
 }
 
-/// Build each candidate (in parallel, until `budget` runs out) and say how each went.
+/// Build each candidate (in parallel, until `budget` runs out) and say how each went. Of smaller
+/// sizes only the largest that builds is told: those below it are not waited for, and left
+/// `NotTried`.
 pub fn trial(model: &Model, src: &str, cands: &[Candidate], dir: Option<&Path>, budget: Duration) -> Vec<Outcome> {
     let mut out = vec![Outcome::NotTried; cands.len()];
     if cands.is_empty() {
@@ -570,8 +573,11 @@ pub fn trial(model: &Model, src: &str, cands: &[Candidate], dir: Option<&Path>, 
     let dir: Option<PathBuf> = dir.map(Path::to_path_buf);
     let deadline = t0 + budget;
     let (tx, rx) = mpsc::channel::<(usize, Option<Model>)>();
+    // The candidates whose answer nobody will read (`smaller` lists the largest size first).
+    let moot: std::sync::Arc<Vec<AtomicBool>> = std::sync::Arc::new(cands.iter().map(|_| AtomicBool::new(false)).collect());
+    let mut open: Vec<bool> = vec![true; cands.len()];
     for _ in 0..workers {
-        let (queue, srcs, dir, tx) = (queue.clone(), srcs.clone(), dir.clone(), tx.clone());
+        let (queue, srcs, dir, tx, moot) = (queue.clone(), srcs.clone(), dir.clone(), tx.clone(), moot.clone());
         // Detached: a trial still running at the deadline finishes on its own (its parts land
         // in the cache) while the digest goes out without it.
         std::thread::spawn(move || {
@@ -580,6 +586,9 @@ pub fn trial(model: &Model, src: &str, cands: &[Candidate], dir: Option<&Path>, 
                     break;
                 }
                 let Some(k) = queue.lock().ok().and_then(|mut q| q.pop_front()) else { break };
+                if moot[k].load(Ordering::Relaxed) {
+                    continue;
+                }
                 let m = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| crate::asked::with(crate::asked::Run::known(), || crate::evaluate_in(&srcs[k], dir.as_deref())))).ok();
                 if tx.send((k, m)).is_err() {
                     break;
@@ -588,18 +597,26 @@ pub fn trial(model: &Model, src: &str, cands: &[Candidate], dir: Option<&Path>, 
         });
     }
     drop(tx);
-    loop {
+    while open.contains(&true) {
         let left = deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {
             break;
         }
         match rx.recv_timeout(left) {
+            Ok((k, _)) if !open[k] => {}
             Ok((k, m)) => {
+                open[k] = false;
                 let d = &model.diags[cands[k].diag];
                 out[k] = match m {
                     Some(m) => outcome_at(model, d, src, &m, &cands[k].src),
                     None => Outcome::DoesNot,
                 };
+                if cands[k].size.is_some() && out[k] == Outcome::Builds {
+                    for j in (k + 1..cands.len()).filter(|&j| cands[j].diag == cands[k].diag && cands[j].size.is_some()) {
+                        moot[j].store(true, Ordering::Relaxed);
+                        (open[j], out[j]) = (false, Outcome::NotTried);
+                    }
+                }
             }
             Err(_) => break,
         }

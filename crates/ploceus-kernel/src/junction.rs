@@ -21,6 +21,11 @@ use ploceus_geom::math::Math as _;
 /// The blend in one pass, by each way there is of making it; an error is the plain way's.
 fn one_pass(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str) -> Result<Body, KernelError> {
     let first = blend_sized_raw(b, edges, kind, size, feature);
+    // With leave to be cut off (`blend_sized`), and the leave changed nothing: nor will it for
+    // the other ways, which have been tried without.
+    if first.as_ref().is_err_and(|e| crate::blend::fails_with_no_leave(b, edges, kind, size, feature, e)) {
+        return first;
+    }
     // A face too narrow somewhere along an edge: where a hole or a cut is in the way the blend
     // runs out into the open and is right, as if it had been made before the cut; where
     // something stands there, or nothing would be left of the face, it is not.
@@ -111,6 +116,16 @@ fn carried_past(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature
         }
     }
     None
+}
+
+/// Do two ways of making a blend fail at one thing: of one kind, at one place?
+pub(crate) fn same_failure(a: &KernelError, b: &KernelError) -> bool {
+    let near = match (a.fault.at, b.fault.at) {
+        (Some(p), Some(q)) => p.distance(q) < 1e-6,
+        (None, None) => a.message == b.message,
+        _ => false,
+    };
+    near && a.fault.signature() == b.fault.signature()
 }
 
 pub(crate) fn guarded(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str) -> Result<Body, KernelError> {
