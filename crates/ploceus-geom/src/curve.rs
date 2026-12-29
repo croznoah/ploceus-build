@@ -974,8 +974,12 @@ fn monotone_root(c: &[f64], d: &[f64], w0: f64, w1: f64, last: Option<f64>) -> O
         if dx == 0.0 {
             break;
         }
-        let nx = x - f(x) / dx;
-        if nx >= w0 && nx <= w1 {
+        let fx = f(x);
+        let nx = x - fx / dx;
+        // (Where two roots meet, value and slope are both round-off, and their quotient any
+        // length at all: a step that moves the root must bring the value down.)
+        let small = (nx - x).abs() <= 1e-9 * (1.0 + x.abs());
+        if nx >= w0 && nx <= w1 && (small || f(nx).abs() < fx.abs()) {
             x = nx;
         }
     }
