@@ -523,8 +523,14 @@ fn match_cusp_samples(b: &Body, ts: &mut [Vec<f64>], params: &MeshParams) {
                         .map_or(o.last().map_or(0.0, |l| l.1), |l| l.1)
                 };
                 let d_max = reach(&oa, ea, eb).max(reach(&ob, eb, ea));
-                // (Not the vertex itself: an edge's end can sit a round-off off its vertex.)
-                let wanted: Vec<f64> = oa.iter().skip(1).chain(ob.iter().skip(1)).map(|l| l.1).filter(|&d| d > 1e-5 && d < d_max).collect();
+                // (Not the vertex itself: an edge's end can sit a round-off off its vertex. Nor the
+                // far ends where both edges stop at one vertex, which is one point of the mesh: a
+                // curve that stopped 8e-6 mm short of it had the other sampled that far from the
+                // vertex, on the very spot where the face between them holds the vertex, and that
+                // face's mesh did not close there.)
+                let far = |i: usize, start: bool| if start { b.edges[i].end } else { b.edges[i].start };
+                let last = usize::from(far(ea, sa) == far(eb, sb));
+                let wanted: Vec<f64> = oa[1..oa.len() - last].iter().chain(&ob[1..ob.len() - last]).map(|l| l.1).filter(|&d| d > 1e-5 && d < d_max).collect();
                 for (i, o) in [(ea, &oa), (eb, &ob)] {
                     let c = &b.edges[i].curve;
                     let mut add = Vec::new();

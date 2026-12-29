@@ -1284,3 +1284,17 @@ part bowl material PLA {
     let m = evaluate(src);
     assert_eq!(m.diags.iter().filter(|d| d.code.starts_with("E05")).count(), 0, "{}", rendered(&m, src));
 }
+
+/// A loft whose fitted outline lies on an ellipsoid's widest section weaves in and out of it by
+/// 1e-6 mm, and leaves lens-shaped faces between its two edges there. One edge of a lens stops
+/// 8e-6 mm short of the vertex both end at; the mesh closes at that tip all the same.
+#[test]
+fn lenses_between_a_fitted_outline_and_the_section_it_lies_on_mesh_closed() {
+    for x in [0.0, 0.05] {
+        let src = format!("part a material PLA {{\n  head = ellipsoid(68, 38, h: 33) at {{x: 0, y: 0, z: 0}}\n  rump = add loft(ellipse(38, 33), ellipse(26, 22), h: 43) at {{x: {x}, y: 0, z: 0}} along +x\n}}\n");
+        let m = evaluate(&src);
+        assert_eq!(m.errors(), 0, "{}", rendered(&m, &src));
+        let mesh = ploceus_kernel::tessellate(m.parts[0].body.as_ref().expect("body"), &ploceus_kernel::MeshParams::default());
+        assert!(mesh.is_watertight(), "at x = {x}: {} sides of the mesh are open", mesh.open_edges().len());
+    }
+}
