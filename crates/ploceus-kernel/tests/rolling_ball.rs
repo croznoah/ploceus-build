@@ -1129,6 +1129,44 @@ fn a_rim_across_a_free_form_seam_is_bevelled() {
     }
 }
 
+/// A hole drilled into an egg (a ball stretched, so its side is three fitted patches) beside the
+/// line between two of the patches, 0.3 from it: the rim's bevel or round, wider than that, has
+/// its outer line run over the line onto the next patch and come back, in the middle of the
+/// rim. Each size takes off material by its square, on one smooth line with the size that does
+/// not reach the patches' line.
+#[test]
+fn a_rim_beside_a_smooth_edge_is_blended_across_it() {
+    struct Stretch;
+    impl ploceus_kernel::deform::Warp for Stretch {
+        fn map(&self, _zone: usize, p: Vec3) -> Vec3 {
+            v3(p.x * 1.2, p.y * 0.9, p.z * 1.4)
+        }
+    }
+    let half = Profile { outer: ProfileLoop { segs: vec![Seg::Arc { c: v2(0.0, 0.0), r: 20.0, a0: -PI / 2.0, sweep: PI, role: "side".into() }, Seg::Line { a: v2(0.0, 20.0), b: v2(0.0, -20.0), role: "axis".into() }] }, holes: vec![] };
+    let ball = revolve(&Frame::WORLD, &half, TAU, &RevolveNames::new("body")).unwrap();
+    let (egg, _) = ploceus_kernel::deform::deform(&ball, &Stretch, ploceus_kernel::deform::FIT_TOL).unwrap();
+    // The patches meet on y = 0 where x > 0; the hole is to either side of it.
+    for side in [1.0, -1.0] {
+        let f = Frame { origin: v3(8.0, side * 4.3, 5.0), x: v3(0.0, 1.0, 0.0), y: v3(0.0, 0.0, 1.0), z: v3(1.0, 0.0, 0.0) };
+        let b = boolean(&egg, &extrude(&f, &Profile::circle(4.0, "side"), 40.0, &ExtrudeNames::new("hole")).unwrap(), BoolOp::Subtract).unwrap();
+        let rim = between(&b, "body.side", "hole.side");
+        assert_eq!(rim.len(), 1, "the hole is cut by the line between the patches");
+        for kind in [BlendKind::Chamfer, BlendKind::Fillet] {
+            let per: Vec<f64> = [0.2, 0.5, 0.8, 1.2]
+                .iter()
+                .map(|&size| {
+                    let out = blend(&b, &rim, kind, size, "mouth").unwrap_or_else(|e| panic!("side {side} {kind:?} {size}: {}", e.message));
+                    valid(&out);
+                    none_left(&b, &rim, &out);
+                    (vol(&b) - vol(&out)) / (size * size)
+                })
+                .collect();
+            close(per[1], per[0] + 0.3 * (per[3] - per[0]), 0.01);
+            close(per[2], per[0] + 0.6 * (per[3] - per[0]), 0.01);
+        }
+    }
+}
+
 /// A plate on a free-form body, its flat face in the plane of the body's seam and covering part
 /// of it: the two meet along the seam itself, in one piece.
 #[test]
