@@ -276,7 +276,13 @@ impl<'a> Shop<'a> {
         self.loads.iter().find(|c| c.name == name).ok_or_else(|| format!("no load case `{name}`"))
     }
     fn setting(&self, part: &str, case: &LoadCase, tets: usize) -> Res<(SimMat, Setting)> {
-        self.set(part, case, tets, false, &[])
+        self.alone(part, case, tets, false)
+    }
+    /// Of a part that only its own supports hold.
+    fn alone(&self, part: &str, case: &LoadCase, tets: usize, plain: bool) -> Res<(SimMat, Setting)> {
+        let (mat, s) = self.set(part, case, tets, plain, &[])?;
+        fea::all_held(self.part(part)?, &s.problem.vertices, &s.problem.triangles, &s.face_of, &s.problem.supports)?;
+        Ok((mat, s))
     }
     fn set(&self, part: &str, case: &LoadCase, tets: usize, plain: bool, meets: &[bool]) -> Res<(SimMat, Setting)> {
         if let Some(why) = &case.refused {
@@ -456,7 +462,7 @@ fn rung(shop: &Shop, part: &str, case: &str, top: f64, level: Level, what: For) 
     }
     let case = &case;
     let time = crate::sim::within();
-    let (mat, s) = shop.set(part, case, finer(14_000, level), true, &[])?;
+    let (mat, s) = shop.alone(part, case, finer(14_000, level), true)?;
     let mut k = key(20, &s);
     let (on, carried) = riding(case, part, &s, &mut k);
     if what == For::Itself {

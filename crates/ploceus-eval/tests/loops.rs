@@ -154,9 +154,45 @@ fn a_slider_that_runs_into_what_it_slides_on_is_a_collision() {
     assert!(c.pass == Some(true), "{c:?}");
     // (What is soft gives way.)
     let c = cycle(56.0, " soft");
-    assert!(c.pass == Some(true), "{c:?}");
+    assert!(c.pass == Some(true) && (num_after(&c.detail, "it has to by up to ") - 0.5).abs() < 0.03, "{c:?}");
     let c = cycle(56.0, "");
     assert!(c.pass == Some(false) && c.detail.contains("`slider`") && (num_after(&c.detail, "up to ") - 0.5).abs() < 0.03, "{c:?}");
+}
+
+/// A crank whose long arm goes close over the ground is as near to it all the way round: a post it runs into between two
+/// looks is found all the same.
+#[test]
+fn an_arm_close_over_the_ground_does_not_slip_through_a_post() {
+    for over in [0.0, 0.2, 3.0] {
+        let src = format!(
+            "part base material PLA fixed {{\n  plate = box(420.0, 420.0, h: 3) at {{x: 0, y: 0, z: -3}}\n  post = add cylinder(d: 3.0, h: 14.0) at {{x: 71.69310, y: 132.04227, z: -1.5}}\n}}\npart crank material PLA {{\n  b = polygon([170.00000, 2.00000], [172.00000, 2.00000], [172.00000, -2.00000], [0.00000, -2.00000], [-2.00000, -2.00000], [-2.00000, 2.00000], h: 8.0) at {{z: {over}}}\n}}\npart coupler material PLA {{\n  b = polygon([44.62553, 37.71715], [45.79220, 39.34161], [49.04113, 37.00828], [21.62447, -1.16667], [20.45780, -2.79113], [17.20887, -0.45780], h: 4) at {{z: {}}}\n}}\npart rocker material PLA {{\n  b = polygon([44.42248, 37.36298], [45.23498, 39.19050], [48.89002, 37.56550], [31.82752, -0.81250], [31.01502, -2.64002], [27.35998, -1.01502], h: 4) at {{z: {}}}\n}}\nassembly {{\n  crank hinge +z at {{x: 0, y: 0}} range [0, 360]\n  coupler hinge +z at {{x: 20.000000, y: 0.000000}} on crank\n  rocker hinge +z at {{x: 30.000000, y: 0}}\n  coupler hinge +z at {{x: 46.250000, y: 36.550479}} on rocker\n}}\ncheck cycle(crank)\n",
+            over + 9.0,
+            over + 14.0
+        );
+        let m = evaluate(&src);
+        let c = &m.checks[0];
+        assert!(c.pass == Some(false) && (num_after(&c.detail, "up to ") - 2.0).abs() < 0.02 && (num_after(&c.detail, "from `crank` = ") - 60.2).abs() < 0.3, "{over}: {c:?}");
+    }
+}
+
+/// A peg on the crank that stands in the coupler's way is in it however near it is to the pin that joins them.
+#[test]
+fn a_stop_beside_a_hinge_of_a_loop_is_in_the_way() {
+    let cycle = |off: f64| {
+        let src = format!(
+            "part base material PLA fixed {{\n  plate = box(200, 200, h: 3) at {{x: 0, y: 0, z: -5}}\n}}\npart crank material PLA {{\n  b = polygon([20.00000, 7.00000], [27.00000, 7.00000], [27.00000, -7.00000], [0.00000, -7.00000], [-7.00000, -7.00000], [-7.00000, 7.00000], h: 4) at {{z: 0}}\n  peg = add cylinder(d: 2.0, h: 5.5) at {{x: {}, y: {}, z: 3}}\n}}\npart coupler material PLA {{\n  b = polygon([44.21942, 38.00881], [45.67775, 40.03939], [49.73892, 37.12273], [22.03058, -1.45833], [20.57225, -3.48892], [16.51108, -0.57225], h: 4) at {{z: 4.5}}\n}}\npart rocker material PLA {{\n  b = polygon([43.96560, 37.56610], [44.98122, 39.85051], [49.55003, 37.81926], [32.28440, -1.01562], [31.26878, -3.30003], [26.69997, -1.26878], h: 4) at {{z: 9}}\n}}\nassembly {{\n  crank hinge +z at {{x: 0, y: 0}} range [0, 360]\n  coupler hinge +z at {{x: 20.000000, y: 0.000000}} on crank\n  rocker hinge +z at {{x: 30.000000, y: 0}}\n  coupler hinge +z at {{x: 46.250000, y: 36.550479}} on rocker\n}}\ncheck cycle(crank)\n",
+            20.0 - 0.5832 * off,
+            -0.8123 * off
+        );
+        evaluate(&src).checks.remove(0)
+    };
+    for off in [4.0, 5.2] {
+        let c = cycle(off);
+        assert!(c.pass == Some(false) && c.detail.contains("`crank` hits `coupler`"), "{off}: {c:?}");
+    }
+    // (Round the pin itself, as the pin does.)
+    let c = cycle(0.0);
+    assert!(c.pass == Some(true), "{c:?}");
 }
 
 #[test]

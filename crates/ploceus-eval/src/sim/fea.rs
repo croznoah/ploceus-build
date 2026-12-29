@@ -879,6 +879,17 @@ pub(crate) fn may_be_off(converged: bool, changed: (Option<f64>, Option<f64>)) -
     if converged { changed } else { (changed.0.map(unsure), changed.1.map(|c| if c <= 0.03 { 3.0 * c } else { unsure(c) })) }
 }
 
+/// By how much of itself a strength may still be off where two spots take turns at deciding it, mesh by mesh: what it comes
+/// to with ten times the highest stress that any spot of the part shows, spikes too, in the way the material is weakest.
+/// (The stress at a sharp corner or a held rim goes with the root of how small the elements are, or slower: ten times is
+/// a mesh a hundred times as fine. So what holds even that holds, whichever spot it is.)
+fn at_worst(mat: &SimMat, o: &FeaOut, safety: f64) -> f64 {
+    let highest = [o.sharp_peak.map(|p| p.0), Some(o.vm), o.layer_tension.map(|t| t.0), o.ways.map(|w| w.iter().fold(0.0, |a: f64, x| a.max(x.0)))].into_iter().flatten().fold(0.0, f64::max);
+    let holds = takes_of(mat).into_iter().chain(mat.printed.then_some(mat.m.tensile_z)).filter(|x| *x > 0.0).fold(f64::INFINITY, f64::min);
+    let least = holds / (10.0 * highest);
+    if safety.is_finite() && least.is_finite() && least > 0.0 { (safety / least - 1.0).max(0.5) } else { UNSETTLED }
+}
+
 /// A part under one load case, set up for a study.
 ///
 /// `plain`: small rounds are one flat facet a quarter turn and elements may be twice as wide as a
@@ -927,6 +938,55 @@ pub(crate) fn setting(pm: &crate::PartModel, case: &LoadCase, mat: &SimMat, tets
         ..FeaOptions::default()
     };
     Ok(Setting { problem: FeaProblem { vertices, triangles, material, supports, loads, options }, key: (h.0, h.1), face_of })
+}
+
+/// Whether a piece of a part that is joined to nothing is not held either, by the triangles of its surface and what holds
+/// it: said at once. (Where it is a hair away from the rest, the elements between the two are without end.)
+pub(crate) fn all_held(pm: &crate::PartModel, vertices: &[[f64; 3]], triangles: &[[u32; 3]], face_of: &[u32], supports: &[Support]) -> Result<(), String> {
+    let mut up: Vec<u32> = Vec::new();
+    fn root(up: &mut [u32], mut i: u32) -> u32 {
+        while up[i as usize] != i {
+            up[i as usize] = up[up[i as usize] as usize];
+            i = up[i as usize];
+        }
+        i
+    }
+    // (By place: a corner is given once for each face.)
+    let mut at: HashMap<[u64; 3], u32> = HashMap::new();
+    let ids: Vec<u32> = vertices
+        .iter()
+        .map(|p| {
+            *at.entry(p.map(|x| (x + 0.0).to_bits())).or_insert_with(|| {
+                up.push(up.len() as u32);
+                up.len() as u32 - 1
+            })
+        })
+        .collect();
+    for t in triangles {
+        for (a, b) in [(t[0], t[1]), (t[1], t[2])] {
+            let (a, b) = (root(&mut up, ids[a as usize]), root(&mut up, ids[b as usize]));
+            up[a.max(b) as usize] = a.min(b);
+        }
+    }
+    // Of each piece: what it encloses (a hollow less than nothing), whether it is held, and its first triangle.
+    let mut of: std::collections::BTreeMap<u32, (f64, bool, usize)> = std::collections::BTreeMap::new();
+    let mut piece = Vec::with_capacity(triangles.len());
+    for (i, t) in triangles.iter().enumerate() {
+        let r = root(&mut up, ids[t[0] as usize]);
+        let [a, b, c] = t.map(|k| { let p = vertices[k as usize]; ploceus_geom::v3(p[0], p[1], p[2]) });
+        of.entry(r).or_insert((0.0, false, i)).0 += a.dot(b.cross(c));
+        piece.push(r);
+    }
+    if of.len() < 2 {
+        return Ok(());
+    }
+    supports.iter().flat_map(|s| &s.triangles).for_each(|&t| of.get_mut(&piece[t as usize]).unwrap().1 = true);
+    if !of.values().any(|p| p.1) {
+        return Ok(());
+    }
+    let Some((_, _, i)) = of.values().find(|p| p.0 > 0.0 && !p.1) else { return Ok(()) };
+    let named = pm.body.as_ref().and_then(|b| b.faces.get(face_of[*i] as usize)).map_or(String::new(), |f| format!("`{}` of ", f.tag.feature));
+    Err(format!("{named}`{}` is joined to nothing (W0511) and nothing holds it, so what the loads do to it cannot be worked out: let it overlap the rest a little, or hold it too", pm.name))
 }
 
 /// The faces that make up the largest skin of a part: smooth from one to the next.
@@ -1031,6 +1091,8 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
         None => faceted(body, if fine_facets { MeshParams { chord_tol: 0.02, max_angle: 0.4 } } else { MeshParams { chord_tol: 0.2, max_angle: 0.8 } }, volume, h0, &[]),
     };
     let Given { mesh, vertices, triangles, supports, loads, mut h, load } = given(pm, body, case, mesh, h0, 0.0).map_err(Failed::Msg)?;
+    let face_of: Vec<u32> = mesh.tri_face.iter().map(|f| f.0).collect();
+    all_held(pm, &vertices, &triangles, &face_of, &supports).map_err(Failed::Msg)?;
     if supports.iter().all(|s| s.kind == ploceus_sim::fea::SupportKind::Pushes) && !stands(pm, case)? {
         return Err(Failed::Msg(format!("nothing holds `{}` in case {}{}", pm.name, case.name, if supports.is_empty() { "" } else { ": `rests` only pushes back, and the loads do not press it on there, so add what holds it: `fixed` on its screw holes or seats; or, where weight and friction hold it, the load that presses it down, in this case too" })));
     }
@@ -1459,6 +1521,7 @@ pub(crate) fn answer(o: &FeaOut, mat: &SimMat) -> Answer {
     // It holds no more than what buckles it.
     // (How far it moves settles long before its stress does.)
     let mut off = may_be_off(o.converged, o.changed);
+    off.0 = off.0.map(|a| if a.is_finite() { a } else { at_worst(mat, o, safety) });
     let leans = o.leans;
     let buckling_off = if o.buckling_least { Some(LEAST_OFF) } else { o.buckling_changed };
     if let Some(b) = o.buckling.filter(|b| b.is_finite()) {

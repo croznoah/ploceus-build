@@ -206,7 +206,11 @@ impl Rung {
         let (ways, on) = r.ways(&mass, 6, MOST, reach, 140, 1e-4, deadline, on)?;
         drop(mass);
         r.written(&ways);
-        Ok(Rung { problem: problem.clone(), mass: total, full: ways.found.len() >= MOST, time: start.elapsed(), rings: OnceLock::new(), along: OnceLock::new(), on: Mutex::new(Some(on)), ways, r })
+        let mut problem = problem.clone();
+        if r.solid {
+            problem.options.layer = None;
+        }
+        Ok(Rung { problem, mass: total, full: ways.found.len() >= MOST, time: start.elapsed(), rings: OnceLock::new(), along: OnceLock::new(), on: Mutex::new(Some(on)), ways, r })
     }
     /// About how much memory it takes: most of it the equations, solved for good, and the steps taken.
     pub fn bytes(&self) -> usize {

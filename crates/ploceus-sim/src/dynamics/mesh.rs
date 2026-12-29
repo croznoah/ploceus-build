@@ -613,10 +613,42 @@ impl Collider {
         out.sort_unstable();
     }
 
+    /// Tells how far triangle `t` is from the line from `a` to `b` in each way it may be nearest, and how far along that is.
+    fn to_line(&self, t: u32, a: Vec3, b: Vec3, told: &mut impl FnMut(f64, f64)) {
+        let c = self.mesh.tri(t as usize);
+        // Through it, ...
+        let n = self.face_n[t as usize];
+        let (da, db) = ((a - c[0]).dot(n), (b - c[0]).dot(n));
+        if (da > 0.0) != (db > 0.0) {
+            let t = da / (da - db);
+            let p = a.lerp(b, t);
+            told((closest_on_triangle(p, c[0], c[1], c[2]).0 - p).length(), t);
+        }
+        // ... or nearest at an end, or at one of its sides.
+        for (p, t) in [(a, 0.0), (b, 1.0)] {
+            told((closest_on_triangle(p, c[0], c[1], c[2]).0 - p).length(), t);
+        }
+        for k in 0..3 {
+            let (d, t) = between_lines(a, b, c[k], c[(k + 1) % 3]);
+            told(d, t);
+        }
+    }
+
+    /// The triangles within `reach` of the line from `a` to `b` (local coordinates).
+    pub(crate) fn beside(&self, a: Vec3, b: Vec3, reach: f64, out: &mut Vec<u32>) {
+        out.clear();
+        self.tris.query_box(&Aabb::of(&[a, b]).grow(reach), out);
+        out.retain(|&t| {
+            let mut near = false;
+            self.to_line(t, a, b, &mut |d, _| near |= d <= reach);
+            near
+        });
+    }
+
     /// How near the straight line from `a` to `b` (local coordinates) comes to the surface, or how deep it goes under it
     /// (below zero), and where on the line: `None` where that is more than `reach` away. (Exact for the nearest; the
-    /// deepest is closed in on.)
-    pub(crate) fn along(&self, a: Vec3, b: Vec3, reach: f64, tris: &mut Vec<u32>) -> Option<(f64, Vec3)> {
+    /// deepest is closed in on.) `but`: triangles that do not count.
+    pub(crate) fn along(&self, a: Vec3, b: Vec3, reach: f64, but: &dyn Fn(u32) -> bool, tris: &mut Vec<u32>) -> Option<(f64, Vec3)> {
         const ON: f64 = 1e-6;
         tris.clear();
         let by = Aabb::of(&[a, b]).grow(reach.max(0.0) + ON);
@@ -626,7 +658,7 @@ impl Collider {
         for &t in tris.iter() {
             let c = self.mesh.tri(t as usize);
             // (A leaf holds four.)
-            if !Aabb::of(&c).overlaps(&by) {
+            if but(t) || !Aabb::of(&c).overlaps(&by) {
                 continue;
             }
             let mut told = |d: f64, t: f64| {
@@ -637,22 +669,7 @@ impl Collider {
                     near = Some((d, t));
                 }
             };
-            // Through it, ...
-            let n = self.face_n[t as usize];
-            let (da, db) = ((a - c[0]).dot(n), (b - c[0]).dot(n));
-            if (da > 0.0) != (db > 0.0) {
-                let t = da / (da - db);
-                let p = at(t);
-                told((closest_on_triangle(p, c[0], c[1], c[2]).0 - p).length(), t);
-            }
-            // ... or nearest at an end, or at one of its sides.
-            for (p, t) in [(a, 0.0), (b, 1.0)] {
-                told((closest_on_triangle(p, c[0], c[1], c[2]).0 - p).length(), t);
-            }
-            for k in 0..3 {
-                let (d, t) = between_lines(a, b, c[k], c[(k + 1) % 3]);
-                told(d, t);
-            }
+            self.to_line(t, a, b, &mut told);
         }
         let signed = |t: f64| self.nearest(at(t), f64::INFINITY).map_or(f64::INFINITY, |s| s.dist);
         if near.is_none() && reach >= 0.0 {

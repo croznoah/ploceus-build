@@ -120,6 +120,31 @@ fn a_strip_shaken_at_its_own_speed_swings_by_what_it_swallows() {
     assert!(check(&m, "shake_safety(strip, by: truck").detail.contains("0.698 g over all speeds"), "{}", check(&m, "shake_safety(strip, by: truck").detail);
 }
 
+/// A thin tube with a lid is nearly of one thickness, and not quite: how it rings was "could not be worked out".
+#[test]
+fn a_thin_tube_with_a_lid_rings_as_a_cantilever_with_a_weight() {
+    let m = built("printer { nozzle: 0.4 mm, layer: 0.2 mm, material: PLA }\npart post material PLA {\n  wall = cylinder(d: 20, h: 300)\n  lid = add cylinder(d: 28, h: 4) at {x: 0, y: 0, z: 300}\n  bore = cut cylinder(d: 17, h: 300)\n}\nfixed post.wall.bottom\ncheck natural_frequency(post) >= 1 Hz\n");
+    let (e, rho) = (pla().e_z * 1e6, pla().density * 1000.0);
+    let pi = std::f64::consts::PI;
+    let (i, a) = (pi / 64.0 * (0.02f64.powi(4) - 0.017f64.powi(4)), pi / 4.0 * (0.02f64.powi(2) - 0.017f64.powi(2)));
+    let lid = rho * pi / 4.0 * 0.028f64.powi(2) * 0.004;
+    let by_hand = (3.0 * e * i / 0.3f64.powi(3) / (lid + 0.236 * rho * a * 0.3)).sqrt() / (2.0 * pi);
+    near(value(check(&m, "natural_frequency")), by_hand, 0.03, "a tube with a lid");
+}
+
+/// A piece of a part that is joined to nothing and not held is told at once, by its name. (A hair away from the rest, the
+/// elements between the two were a million, and it took minutes to say nothing.)
+#[test]
+fn a_piece_joined_to_nothing_is_named_and_not_worked_out() {
+    let strip = |x: f64| built(&format!("part a material steel {{\n  base = box(180, 2, h: 30) at {{x: 90, y: 0, z: 0}}\n  end = add box(8, 6, h: 30) at {{x: {x}, y: 0, z: 0}}\n}}\nfixed a.base.side(-x)\nload 100 N on a.end.side(+x) toward -z\ncheck safety_factor(a) >= 1.5\ncheck natural_frequency(a) >= 1 Hz\n"));
+    for x in [184.0002, 184.2] {
+        for c in &strip(x).checks {
+            assert!(c.pass.is_none() && c.detail.contains("`end` of `a` is joined to nothing (W0511) and nothing holds it"), "{x}: {}: {}", c.text, c.detail);
+        }
+    }
+    assert!(strip(184.0).checks.iter().all(|c| c.pass == Some(true)));
+}
+
 #[test]
 fn what_shakes_a_part_has_to_be_said() {
     let m = built(&format!("{STRIP}load 200 g on strip.s.side(+x) toward -z\ncheck shake_safety(strip) >= 2\ncheck shake_safety(strip, at: 50 Hz) >= 2\ncheck shake_safety(strip, by: truck, at: 50 Hz) >= 2\ncheck shake_safety(strip, at: 50 Hz, by: 3 N) >= 2\ncheck shake_safety(strip, by: boat) >= 2\n"));

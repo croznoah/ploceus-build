@@ -13,7 +13,7 @@
 
 use crate::fea::{self, FeaError, FeaProblem, GAUSS11, shape_values};
 use crate::sparse;
-use crate::tetmesh::{P3, SizeGrid, norm};
+use crate::tetmesh::{MeshError, P3, SizeGrid, norm};
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Debug)]
@@ -244,6 +244,8 @@ pub(crate) struct Ringing {
     extra: Riding,
     density: f64,
     bare: bool,
+    /// It was to be of one layer of elements, and is not.
+    pub solid: bool,
 }
 
 impl Ringing {
@@ -260,14 +262,22 @@ impl Ringing {
         if p.loads.is_empty() {
             p.loads.push(fea::Load::Gravity { g: [0.0, 0.0, -1.0] });
         }
-        let (mut model, _) = fea::build_model(&p, &size, Some(deadline), p.options.max_tets)?;
+        let mut solid = false;
+        let (mut model, _) = match fea::build_model(&p, &size, Some(deadline), p.options.max_tets) {
+            // (No sheet after all, as a tube with a lid on it: as the solid it is.)
+            Err(FeaError::Mesh(MeshError::NotConforming { .. } | MeshError::Empty)) if p.options.layer.is_some() => {
+                (p.options.layer, solid) = (None, true);
+                fea::build_model(&p, &size, Some(deadline), p.options.max_tets)?
+            }
+            m => m?,
+        };
         if fea::loose(&model) {
             return Err(FeaError::NotHeld { free: vec!["a piece of it is joined to nothing that is held".into()] });
         }
         let extra = on_nodes(&model.mesh, carried);
         // (Solved for one step after another.)
         model.worth = crate::multigrid::worth::OFTEN;
-        Ok(Ringing { model, size, extra, density: problem.material.density, bare: carried.is_empty() })
+        Ok(Ringing { model, size, extra, density: problem.material.density, bare: carried.is_empty(), solid })
     }
     /// For CalculiX, where that is asked for (with nothing riding on it).
     pub fn written(&self, ways: &Ways) {

@@ -230,9 +230,11 @@ pub(super) fn loads_for(cx: &Cx, args: &[Arg], mech: &Mechanism) -> Res<(Vec<Loa
 pub(crate) fn cycle(cx: &Cx, args: &[Arg]) -> Res<Answer> {
     let (k, j, (a, b)) = driven(cx, args, "cycle")?;
     // (What is soft gives way.)
-    let (mech, index, held) = mechanism_without(cx, Some(k), &cx.file.map_or(Vec::new(), crate::accept::soft_parts))?;
+    let soft = cx.file.map_or(Vec::new(), crate::accept::soft_parts);
+    let (mech, index, held) = mechanism_without(cx, Some(k), &soft)?;
     let turns = turns_of(j, a, b);
-    let sw = crate::kin::sweep(&mech, index[k], a, b, &SweepSettings { steps: steps_for(90, turns), mesh_every: 3, ..SweepSettings::default() });
+    let set = SweepSettings { steps: steps_for(90, turns), mesh_every: 3, ..SweepSettings::default() };
+    let sw = crate::kin::sweep(&mech, index[k], a, b, &set);
     // (Its range begins where the joints do not close: nothing was moved, and nothing looked at.)
     if sw.samples.is_empty() {
         let unit = if j.turns() { "°" } else { " mm" };
@@ -255,6 +257,16 @@ pub(crate) fn cycle(cx: &Cx, args: &[Arg]) -> Res<Answer> {
     if !hits.is_empty() {
         lines.retain(|l| !l.contains("closest approach") && !l.contains("nothing runs into"));
         lines.extend(hits);
+    }
+    // (How far what is soft has to give is for the reader to judge.)
+    if !soft.is_empty() {
+        let (all, at, _) = mechanism(cx, Some(k))?;
+        let into = crate::kin::sweep(&all, at[k], a, b, &set);
+        let hard = |c: &ploceus_sim::kinematics::Collision| sw.collisions.iter().find(|h| h.a == c.a && h.b == c.b).map_or(0.0, |h| h.depth);
+        if let Some(c) = into.collisions.iter().filter(|c| c.depth > hard(c) + 0.05).max_by(|x, y| x.depth.total_cmp(&y.depth)) {
+            let (v, unit) = if j.turns() { (c.drive_at_deepest.to_degrees(), "°") } else { (c.drive_at_deepest, " mm") };
+            lines.push(format!("what is soft ({}) is taken to give way: it has to by up to {:.2} mm, at `{}` = {}{unit}", soft.iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", "), c.depth, j.part, r1(v)));
+        }
     }
     // (A shallow catch near where it is drawn is taken for a snap: that it goes past one is no clear way.)
     let begins = format!("motion: `{}` ", j.part);

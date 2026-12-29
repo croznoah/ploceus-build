@@ -186,8 +186,9 @@ pub fn mesh(vertices: &[P3], triangles: &[[u32; 3]], layer: &Layer, size: &SizeG
     let of = |e: &[u32; 4]| { let p = e.map(|x| points[x as usize]); tet_volume(p[0], p[1], p[2], p[3]) };
     let volume: f64 = tets.iter().map(of).sum();
     let whole = enclosed_volume(vertices, triangles);
-    // (Countersinks and the like it has not.)
-    if (volume - whole).abs() > 0.05 * whole {
+    // (Countersinks and the like it has not. A lid it has not either, and at the end of a tube a twentieth of
+    // the weight is much of what slows it.)
+    if (volume - whole).abs() > 0.015 * whole {
         return Err(MeshError::NotConforming { volume_error: (volume - whole).abs() / whole, missing: 0 });
     }
     const FACE: [[usize; 3]; 4] = [[1, 2, 3], [0, 3, 2], [0, 1, 3], [0, 2, 1]];

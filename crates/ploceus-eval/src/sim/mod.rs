@@ -1212,9 +1212,10 @@ pub(crate) fn proven(v: f64, limit: f64, less: bool, off: Option<f64>) -> Result
     let (by, so) = if keeps { ("within", "give it a little more room") } else { ("past it by only", "make it a little stronger, or give it more room") };
     match off {
         None => Err("its mesh could not be made any finer to see whether the figure holds".into()),
-        Some(o) if !o.is_finite() => Err(format!("a finer mesh still changes the figure, so it is not known yet; so far it {} the limit", if keeps { "keeps" } else { "misses" })),
         // (Two meshes that agree by luck to the last digit prove no more than what a mesh is good for.)
         Some(o) if room >= if o > 0.0 { o.max(0.03) } else { o } => Ok(()),
+        // (Three times off is what is said of one that did not settle.)
+        Some(o) if !(o <= 3.0) => Err(format!("a finer mesh still changes the figure, so it is not known yet; so far it {} the limit", if keeps { "keeps" } else { "misses" })),
         Some(o) => Err(format!("it is {by} {}% {}, and the last finer mesh shows it may be off by {}%: {so}", g(100.0 * room), if keeps { "of the limit" } else { "of itself" }, g(100.0 * o.max(0.03)))),
     }
 }

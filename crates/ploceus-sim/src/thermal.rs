@@ -1019,9 +1019,12 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
     let to_room = |f: &Face, others: f64| match f.kind {
         FaceKind::Cavity(..) => 0.0,
         FaceKind::Still(_, _, open, _) => (open.min(1.0) - others).max(0.0),
-        _ => (1.0 - others).max(0.0),
+        _ => (f.skin - others).max(0.0),
     };
-    let own_back = |f: &Face, others: f64| (1.0 - (1.0 - f.eps) * (1.0 - others - to_room(f, others)).max(0.0)).max(1e-3);
+    // (A slanted or round surface is steps here, each in the way of the next, that have more surface than
+    // it has itself: only what is missing from its own is what it sees of its own part.)
+    let true_skin = |f: &Face, others: f64| f.skin.max(others + to_room(f, others)).max(1e-3);
+    let own_back = |f: &Face, others: f64| (1.0 - (1.0 - f.eps) * (1.0 - (others + to_room(f, others)) / true_skin(f, others)).max(0.0)).max(1e-3);
     let taken = |f: &Face, others: f64| f.eps / own_back(f, others);
     let shine = |g: &crate::glow::Glow, skin: &[f64], off: bool| {
         let mut beams = beams.borrow_mut();
@@ -1039,7 +1042,7 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
                 let others = g.others[i];
                 beam.1 /= others.max(1.0);
                 let air = if let (FaceKind::Still(air, ..), false) = (&f.kind, off) { *air } else { setup.ambient_c };
-                let new = (f.eps * fourth(skin[i]) + (1.0 - f.eps) * (beam.1 + to_room(f, others) * fourth(air))) / own_back(f, others);
+                let new = (f.eps * fourth(skin[i]) + (1.0 - f.eps) * (beam.1 + to_room(f, others) * fourth(air)) / true_skin(f, others)) / own_back(f, others);
                 far = far.max((new - beam.0).abs() / new.max(1.0));
                 beam.0 = new;
             }

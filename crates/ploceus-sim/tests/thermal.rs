@@ -319,6 +319,25 @@ fn bare_parts_throw_heat_back_at_the_room_and_at_themselves() {
     }
 }
 
+/// A bare block that stands at 45 degrees to the cells radiates as one that stands along them. (Its sides are steps there,
+/// each in the way of the next: taken for hollows that see themselves, they gave off a quarter more.)
+#[test]
+fn a_turned_block_radiates_as_it_does_straight() {
+    let warm = |turned: bool| {
+        let mut mesh = SolidMesh::cuboid(v3(-20.0, -20.0, 0.0), v3(20.0, 20.0, 60.0));
+        if turned {
+            let c = 0.5f64.sqrt();
+            mesh.positions.iter_mut().for_each(|p| *p = v3(c * (p.x - p.y), c * (p.x + p.y), p.z));
+        }
+        let mut set = ThermalSetup::new(vec![ThermalPart { emissivity: 0.3, ..ThermalPart::new("block", mesh, 200.0) }], 20.0);
+        set.still = true;
+        set.sources.push(HeatSource { name: "heat".into(), part: 0, watts: 40.0, region: Region::Box { lo: v3(-40.0, -40.0, -1.0), hi: v3(40.0, 40.0, 61.0) } });
+        solve(&set, &opts(2.0)).unwrap().parts[0].mean_c
+    };
+    let (straight, turned) = (warm(false), warm(true));
+    assert!((turned / straight - 1.0).abs() < 0.02, "{turned} for {straight}");
+}
+
 /// A round rod held warm at one end and cooled by the air along it: as warm at the other as the formula for a fin says.
 /// (Its surface is steps of cells, a quarter larger than itself: cooled by all of that, the end was a tenth too cool,
 /// on every finer grid.)
