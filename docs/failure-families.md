@@ -609,6 +609,13 @@ the junction family. Known (`known_rigid_move_failures`).
 is decided by comparisons of world coordinates or by edge order, not by invariant geometry, so
 a rotated part takes another path. **Acceptance:** 0 rigid differs and failed in junction.
 
+**Status (branch `kernel-refusals`): fixed.** `blend::corner_split` rounded the upright edge of a
+corner of three first, so a part that leans rounded another one: a step, and a second way of
+making the corner 0.327 r^3 apart. It takes the odd one out now (the one inside edge between two
+outside ones, or the other way round), which does not turn with the part. 1500 junction cases of
+seed 0x7a1a6e01 under `rigid`: 0 differ, 0 failed. Tested by
+`metamorphic_known::placement_scale_order_and_form_do_not_matter`.
+
 ### F5. SPLINE-BOOLEAN base failures
 
 **Counts (base cases, three seeds).** 63 failed cases outside seqblend: loftloft 27 (meshes
@@ -630,6 +637,22 @@ contact decision is not shared between the three operations), mesh holes on trim
 faces. **Acceptance:** these cases come to valid or a refusal in all three operations;
 failed% 0 on loft, loftloft, splines, round, interrupted on the three seeds; splines 608's two
 forms agree to 1e-6 relative; no case over 2 s alone.
+
+**Status (branch `kernel-refusals`).** `--ops 33000 --relations none` over the three seeds and a
+fourth, never used (0x29dec001): 11 failed operations of 91866 (0.012%, was 0.076%), in 5 cases, no
+crash, no hang. Two of the five were wrong with nothing said, both found and fixed since:
+
+- `round:647` was measured wrong, not built wrong: a crossing that runs nearly straight up for a
+  hundredth of its length was stepped over (`mass::integrate_spectral`, which halves a part now
+  where it misses the edge's own ends).
+- `splines:608` missed a second overlap of the two rings, smaller than a cell of the grid
+  crossings are looked for on (`march::intersect_faces` follows the way down from the grid's
+  nearest points now). Four defects kept in `nightly_regressions` were the same.
+
+The other three are refused, not wrong: `round:497` (seed 0x7a1a6e02: two equal rings moved by just
+their tube's radius both ways, so that their crossing touches a seam at its corner; `splines:335` of
+seed 0x3e7a1001 is the same), and two pairs of lofts that nearly graze (`loftloft:963` of
+0x7a1a6e03, `loftloft:669` of 0x29dec001).
 
 ### F6. CLASSIFY-DISAGREE: sub-faces of one patch classified differently
 
