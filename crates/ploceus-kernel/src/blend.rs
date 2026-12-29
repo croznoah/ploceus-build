@@ -759,7 +759,12 @@ pub(crate) fn blend_edges(b: &Body, edges: &[EdgeId], kind: BlendKind, size: f64
                     Ok(out) => return Ok(out),
                     // `next` may fail on a sliver face created by `first` (e.g. `round_.start`);
                     // fall through to try blending all original `edges` together on `b`.
-                    Err(_) => split_spots = Some(Vec::new()),
+                    Err(e) => {
+                        if std::env::var_os("PLOCEUS_DEBUG_ROUND").is_some() {
+                            eprintln!("  corners first, then the rest: {}", e.message);
+                        }
+                        split_spots = Some(Vec::new())
+                    }
                 }
             }
             // A face too narrow or a corner tighter than `size` in `b` cannot fit unsplit either.

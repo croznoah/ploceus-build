@@ -630,3 +630,56 @@ fn a_box_flush_with_a_cylinders_end_is_bevelled_all_over() {
     close(2.0 * a - b, outside - inside, 1e-3);
     close(c - b, 2.0 * (b - a), 1e-2);
 }
+
+// POCKET-OUTLINES: a leaf cut through a disc, ribs left standing across it, and every edge of
+// its pockets rounded: the upright inside corners first, then the outlines on both faces as
+// closed smooth loops. A rib's wall meets the leaf's curved side in an edge the boolean
+// marched, whose range ends a hair past its vertex: a round's end cap is where the vertex is,
+// or the tool's edges lie beside the part's and the union leaves an edge a few microns long
+// where the corner's round runs into the outline. And where an outline passes from the leaf's
+// side onto a corner's round, the tool's wall on one only touches the part's other along the
+// edge between them. Either fails on and off with size. What the outlines take, by Pappus:
+// (1 - pi/4) r^2 along each loop, its centroid (5/6 - pi/4) r / (1 - pi/4) outside it.
+
+fn pockets(veins: usize, blend: &str) -> String {
+    let vein2 = if veins > 1 { "  vein2 = add stroke([71, 18.5], [55, 0], [71, -18.5], w: 5, h: 20) at {x: 0, y: 0, z: 0}\n" } else { "" };
+    format!(
+        "part p material PLA {{\n  disc = cylinder(d: 200, h: 20)\n  \
+         leaf = cut polygon([20, 0], spline([34, 14], [51, 22.5], [70, 17]), [92, 0], spline([70, -17], [51, -22.5], [34, -14]), h: 20) at {{x: 0, y: 0, z: 0}}\n  \
+         mid = add polygon([18, -2.5], [93, -2.5], [93, 2.5], [18, 2.5], h: 20) at {{x: 0, y: 0, z: 0}}\n  \
+         vein1 = add stroke([53, 25.5], [34, 0], [53, -25.5], w: 5, h: 20) at {{x: 0, y: 0, z: 0}}\n{vein2}{blend}}}\n"
+    )
+}
+
+#[test]
+fn a_leafs_pockets_round_all_over_on_one_line_with_size() {
+    use ploceus_kernel::{BlendKind, EdgeId, Size, blend_sized, mass_props};
+    for (veins, sizes) in [(1, &[0.3, 0.5, 1.2][..]), (2, &[1.4, 1.9, 2.4][..])] {
+        let bare = clean(&pockets(veins, ""));
+        let b = body(&bare, "p");
+        // The upright inside corners: every upright edge but the disc's own.
+        let ups: Vec<EdgeId> = (0..b.edges.len() as u32)
+            .map(EdgeId)
+            .filter(|e| {
+                let ed = &b.edges[e.ix()];
+                let (p, q) = (b.vertices[ed.start.ix()].point, b.vertices[ed.end.ix()].point);
+                (p.z - q.z).abs() > 1.0 && p.x.hypot(p.y) < 99.0
+            })
+            .collect();
+        assert_eq!(ups.len(), 4 + 8 * veins);
+        for &r in sizes {
+            let cornered = blend_sized(b, &ups, BlendKind::Fillet, Size::constant(r), "bit_r").unwrap_or_else(|e| panic!("{r}: {}", e.message));
+            // No scrap of an edge where a corner's round runs into the outline.
+            let short = cornered.edges.iter().map(|e| e.curve.length(e.t0, e.t1)).fold(f64::INFINITY, f64::min);
+            assert!(short > 0.01, "{r}: an edge {short:.1e} mm long");
+            // A pocket either side of the midrib between each two ribs, an outline on each face;
+            // the disc's rim is not one.
+            let loops = 4.0 * (veins as f64 + 1.0);
+            let outline = outline_at(&cornered, 0.0) + outline_at(&cornered, 20.0) - 2.0 * PI * 200.0;
+            let expect = mass_props(&cornered).volume - (1.0 - PI / 4.0) * r * r * outline - loops * 2.0 * PI * (5.0 / 6.0 - PI / 4.0) * r * r * r;
+            let veins_list = if veins > 1 { "leaf, mid, vein1, vein2" } else { "leaf, mid, vein1" };
+            let m = clean(&pockets(veins, &format!("  bit_r = fillet edges([{veins_list}], [{veins_list}]) {r}\n")));
+            close(volume(&m, "p"), expect, 1e-8);
+        }
+    }
+}

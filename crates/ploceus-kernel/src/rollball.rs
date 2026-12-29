@@ -2782,13 +2782,34 @@ fn build_tool_with(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2
         let ed = &b.edges[s.edge.ix()];
         if (s.tb > s.ta) == (j == m || (j > k)) { ed.end } else { ed.start }
     };
-    // A chain's end point (past the vertex where it runs on).
-    let end_point = |j: usize| {
+    // A chain's end: the edge's parameter there, and the point (past the vertex where it runs
+    // on). Where it stops at the edge's own vertex, that is where the vertex is along the
+    // curve: an edge's range may end a hair past its vertex (one a boolean marched does), and
+    // the faces the cap lies on, with the edges the tool takes from them, meet at the vertex.
+    let end_at = |j: usize| -> (f64, Vec3) {
         let k = j.min(m - 1);
-        match cxs[k].vertex {
-            Some(v) => b.vertices[v.ix()].point,
-            None => b.edges[segs[k].edge.ix()].curve.eval(if j == 0 { segs[0].ta } else { segs[k].tb }),
+        let t = if j == 0 { segs[0].ta } else { segs[k].tb };
+        if let Some(v) = cxs[k].vertex {
+            return (t, b.vertices[v.ix()].point);
         }
+        let ed = &b.edges[segs[k].edge.ix()];
+        let p = ed.curve.eval(t);
+        let v = if t == ed.t0 { ed.start } else { ed.end };
+        if ran_on[usize::from(j != 0)] || ed.start == ed.end || (t != ed.t0 && t != ed.t1) || cxs[k].turns[usize::from(j != 0)].is_some() {
+            return (t, p);
+        }
+        let vx = &b.vertices[v.ix()];
+        let d = ed.curve.deriv(t);
+        if d.dot(d) < 1e-300 || vx.point.distance(p) > ed.tol.max(vx.tol) {
+            return (t, p);
+        }
+        // (On the curve still: the vertex may lie beside it, off the faces. And only past what
+        // the tool takes for the part's own edge as it is, below.)
+        let dt = (vx.point - p).dot(d) / d.dot(d);
+        if dt.abs() * d.length() < 1e-9 {
+            return (t, p);
+        }
+        (t + dt, ed.curve.eval(t + dt))
     };
     for j in 0..=m {
         if closed && j == m {
@@ -2806,17 +2827,18 @@ fn build_tool_with(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2
         // An end where the edge fades out: the vertex itself, the blend shrunk to a point.
         if !interior && fade[usize::from(j == m)] {
             let (k, t, far) = if j == 0 { (0, segs[0].ta, segs[0].tb) } else { (m - 1, segs[m - 1].tb, segs[m - 1].ta) };
-            if let Some((point, near)) = fade_end(&cxs[k], t, far, end_point(j)) {
+            if let Some((point, near)) = fade_end(&cxs[k], t, far, end_at(j).1) {
                 faded[usize::from(j == m)] = Some(near);
                 joints.push(point);
                 continue;
             }
         }
         let st = if !interior && j == 0 {
-            cap_station(&cxs[0], segs[0].ta, end_point(0), None)
+            let (t, p) = end_at(0);
+            cap_station(&cxs[0], t, p, None)
         } else if !interior {
             // (From the ball at the other end; or afresh, where that is far off along a curve.)
-            let (t, p) = (segs[m - 1].tb, end_point(m));
+            let (t, p) = end_at(m);
             let from = if m == 1 { faded[0].as_ref().or(joints.last()) } else { joints.last() };
             cap_station(&cxs[m - 1], t, p, from).or_else(|| cap_station(&cxs[m - 1], t, p, None))
         } else {
@@ -3310,6 +3332,32 @@ fn build_tool_with(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2
         touching.push((bsurfs[kp].clone(), z.clone()));
         touching.push((bsurfs[k].clone(), a.clone()));
         touching.push((a.clone(), z.clone()));
+    }
+    // Where the chain passes a vertex at which the face on one side gives way to the next
+    // across a smooth edge, the two are tangent along that edge, which the part has: the
+    // tool's face on one meets the part's face on the other only there, and a march of two
+    // faces that touch finds scraps beside the edge.
+    for j in 0..=m {
+        if jt[j].is_some() || (closed && j == m) || (!closed && (j == 0 || j == m)) {
+            continue;
+        }
+        let k = j % m;
+        let kp = (k + m - 1) % m;
+        if [k, kp].iter().any(|&i| cxs[i].vertex.is_some() || cxs[i].over.is_some()) {
+            continue;
+        }
+        let v = vertex_at(j);
+        for (fa, fz, a, z) in [(segs[kp].left, segs[k].left, &cxs[kp].s1.s, &cxs[k].s1.s), (segs[kp].right, segs[k].right, &cxs[kp].s2.s, &cxs[k].s2.s)] {
+            let smooth = || {
+                b.edges_at(v).iter().any(|&o| {
+                    let fs = b.edge_faces(o);
+                    fs.len() == 2 && fs.contains(&fa) && fs.contains(&fz) && crate::blend::edge_is_smooth(b, o)
+                })
+            };
+            if fa != fz && smooth() && matches!(crate::intersect::surfaces(a, z), crate::intersect::Ssi::Unsupported(_)) {
+                touching.push((a.clone(), z.clone()));
+            }
+        }
     }
     // Caps where an open chain ends: on the face it runs into, if the cap lies on it.
     if !closed {
