@@ -3,6 +3,8 @@
 //! changes, so an idle model costs nothing. Lighting follows the old three.js
 //! viewer (hemisphere 1.6, key 2.2, fill 0.7; Z up; 32° field of view).
 
+pub mod morph;
+
 use std::collections::HashMap;
 
 use egui::Color32;
@@ -575,6 +577,28 @@ pub struct GpuModel {
     pub all_hi: Vec3,
 }
 
+/// The edges of a part.
+const EDGE_INK: Color32 = Color32::from_rgb(0x1a, 0x14, 0x10);
+
+/// The triangles of a part in its own colors.
+fn colored(p: &ModelPart) -> Vec<TriVertex> {
+    let (color, alpha) = own_color(p);
+    let mut verts = tri_vertices(p, color, alpha);
+    for &(f, first, n) in p.faces.iter().filter(|_| !p.look.is_empty()) {
+        let c = lin(p.look[f as usize], alpha);
+        verts[first as usize * 3..(first + n) as usize * 3].iter_mut().for_each(|v| v.color = c);
+    }
+    verts
+}
+
+fn own_color(p: &ModelPart) -> (Color32, f32) {
+    match p.color {
+        Some(c) => (c, if p.reference { 0.28 } else { 1.0 }),
+        None if p.reference => (Color32::from_rgb(0x9a, 0xa0, 0xaa), 0.28),
+        None => (crate::models::DEFAULT_COLOR, 1.0),
+    }
+}
+
 fn tri_vertices(parts: &ModelPart, color: Color32, alpha: f32) -> Vec<TriVertex> {
     let mut out = vec![];
     for (m, shade) in &parts.meshes {
@@ -839,6 +863,17 @@ pub struct RenderOpts {
     pub outlines: Vec<(&'static str, Vec<u32>, Color32, f32)>,
     /// Pixels to a point, for the outlines' width.
     pub pixels: f32,
+    /// Parts on their way from the last build to this one, drawn as far as they have come.
+    pub bent: Vec<(&'static str, morph::Bent)>,
+}
+
+/// Where the triangles of each side of a part are, in what is drawn of it.
+fn faces_in<'a>(o: &'a RenderOpts, p: &'a GpuPart) -> &'a [(u32, u32, u32)] {
+    bent(o, p.name).map_or(&p.faces, |b| &b.faces)
+}
+
+fn bent<'a>(o: &'a RenderOpts, name: &str) -> Option<&'a morph::Bent> {
+    o.bent.iter().find(|b| b.0 == name).map(|b| &b.1)
 }
 
 fn part_opacity(o: &RenderOpts, name: &str) -> f32 {
@@ -868,6 +903,7 @@ impl Default for RenderOpts {
             sweep: None,
             outlines: vec![],
             pixels: 1.0,
+            bent: vec![],
             wire: 0.0,
             field_mesh: 0.0,
             field_in: 1.0,
@@ -1017,20 +1053,11 @@ impl Renderer {
         self.models.entry(key).or_insert_with(|| {
             let parts = models::build(kind);
             let (lo, hi) = models::bounds(&parts);
-            let edge_c = lin(Color32::from_rgb(0x1a, 0x14, 0x10), 0.55);
+            let edge_c = lin(EDGE_INK, 0.55);
             let gpu_parts: Vec<GpuPart> = parts
                 .iter()
                 .map(|p| {
-                    let (color, alpha) = match p.color {
-                        Some(c) => (c, if p.reference { 0.28 } else { 1.0 }),
-                        None if p.reference => (Color32::from_rgb(0x9a, 0xa0, 0xaa), 0.28),
-                        None => (crate::models::DEFAULT_COLOR, 1.0),
-                    };
-                    let mut verts = tri_vertices(p, color, alpha);
-                    for &(f, first, n) in p.faces.iter().filter(|_| !p.look.is_empty()) {
-                        let c = lin(p.look[f as usize], alpha);
-                        verts[first as usize * 3..(first + n) as usize * 3].iter_mut().for_each(|v| v.color = c);
-                    }
+                    let verts = colored(p);
                     let meshes: Vec<&models::Mesh> = p.meshes.iter().map(|(m, _)| m).collect();
                     let edges: Vec<LineVertex> = if p.reference {
                         vec![]
@@ -1249,11 +1276,11 @@ impl Renderer {
             }
             let slot = hl_base + MAX_HIGHLIGHTS + k;
             put(&mut slots, slot, &u);
-            highlights.extend(gp.faces.iter().filter(|f| faces.contains(&f.0)).map(|&(_, first, n)| (slot, first, n, gp)));
+            highlights.extend(faces_in(o, gp).iter().filter(|f| faces.contains(&f.0)).map(|&(_, first, n)| (slot, first, n, gp)));
         }
         for (k, (name, face, c, amount)) in o.highlights.iter().take(MAX_HIGHLIGHTS).enumerate() {
             let Some((i, gp)) = model.parts.iter().enumerate().find(|(_, p)| p.name == *name) else { continue };
-            let Some(&(_, first, n)) = gp.faces.iter().find(|f| f.0 == *face) else { continue };
+            let Some(&(_, first, n)) = faces_in(o, gp).iter().find(|f| f.0 == *face) else { continue };
             if o.hidden.contains(name) {
                 continue;
             }
@@ -1271,8 +1298,8 @@ impl Renderer {
             let Some(part) = real.as_ref().and_then(|b| b.part(name)).filter(|_| !o.hidden.contains(name)) else { continue };
             let faces: std::collections::HashSet<u32> = faces.iter().copied().collect();
             let color = lin(*c, *amount);
-            let verts: Vec<TriVertex> = part
-                .edges
+            let verts: Vec<TriVertex> = bent(o, name)
+                .map_or(&part.edges, |b| &*b.edges)
                 .iter()
                 .zip(&part.edge_faces)
                 .filter(|(_, f)| f.iter().any(|f| faces.contains(f)))
@@ -1313,14 +1340,16 @@ impl Renderer {
                 pass.set_pipeline(&self.bg);
                 pass.draw(0..3, 0..1);
             }
+            let tri_n = |p: &GpuPart| bent(o, p.name).map_or(p.tri_n, |b| b.tri_n);
+            let tris = |p: &GpuPart| bent(o, p.name).map_or(&p.tris, |b| &b.tris).clone();
             let shown = |p: &&GpuPart| !o.hidden.contains(&p.name);
             if o.shadow.is_some() {
                 pass.set_pipeline(&self.shadow);
                 for i in 0..SHADOW_TAPS {
                     pass.set_bind_group(0, &self.bind, &[((i + 1) as u64 * SLOT) as u32]);
                     for p in model.parts.iter().filter(shown).filter(|p| !p.reference) {
-                        pass.set_vertex_buffer(0, p.tris.slice(..));
-                        pass.draw(0..p.tri_n, 0..1);
+                        pass.set_vertex_buffer(0, tris(p).slice(..));
+                        pass.draw(0..tri_n(p), 0..1);
                     }
                 }
                 pass.set_bind_group(0, &self.bind, &[0]);
@@ -1343,8 +1372,8 @@ impl Renderer {
                     for i in 0..SHADOW_TAPS {
                         pass.set_bind_group(0, &self.bind, &[((i + 1) as u64 * SLOT) as u32]);
                         for p in model.parts.iter().filter(shown).filter(|p| !p.reference) {
-                            pass.set_vertex_buffer(0, p.tris.slice(..));
-                            pass.draw(0..p.tri_n, 0..1);
+                            pass.set_vertex_buffer(0, tris(p).slice(..));
+                            pass.draw(0..tri_n(p), 0..1);
                         }
                     }
                 }
@@ -1361,8 +1390,8 @@ impl Renderer {
             }
             for (i, p) in parts.iter().filter(|(_, p)| solid(p)) {
                 pass.set_bind_group(0, &self.bind, &[part_slot(*i)]);
-                pass.set_vertex_buffer(0, p.tris.slice(..));
-                pass.draw(0..p.tri_n, 0..1);
+                pass.set_vertex_buffer(0, tris(p).slice(..));
+                pass.draw(0..tri_n(p), 0..1);
             }
             // Bought parts: solid, however faint the part they are in.
             pass.set_pipeline(&self.mesh);
@@ -1378,7 +1407,7 @@ impl Renderer {
                 pass.set_pipeline(&self.overlay);
                 for (slot, first, n, p) in highlights.iter().filter(|h| solid(h.3) != over) {
                     pass.set_bind_group(0, &self.bind, &[(*slot as u64 * SLOT) as u32]);
-                    pass.set_vertex_buffer(0, p.tris.slice(..));
+                    pass.set_vertex_buffer(0, tris(p).slice(..));
                     pass.draw(*first..*first + *n, 0..1);
                 }
             };
@@ -1387,7 +1416,7 @@ impl Renderer {
                 pass.set_pipeline(if edges.is_some() { &self.wide_lines } else { &self.lines });
                 for (i, p) in parts.iter().filter(|(_, p)| p.edge_n > 0) {
                     pass.set_bind_group(0, &self.bind, &[part_slot(*i)]);
-                    pass.set_vertex_buffer(0, p.edges.slice(..));
+                    pass.set_vertex_buffer(0, bent(o, p.name).map_or(&p.edges, |b| &b.lines).slice(..));
                     match edges {
                         Some(_) => pass.draw(0..6, 0..p.edge_n / 2),
                         None => pass.draw(0..p.edge_n, 0..1),
@@ -1404,8 +1433,8 @@ impl Renderer {
                 pass.set_pipeline(&self.see_through);
                 for (i, p) in parts.iter().filter(|(_, p)| !solid(p)) {
                     pass.set_bind_group(0, &self.bind, &[part_slot(*i)]);
-                    pass.set_vertex_buffer(0, p.tris.slice(..));
-                    pass.draw(0..p.tri_n, 0..1);
+                    pass.set_vertex_buffer(0, tris(p).slice(..));
+                    pass.draw(0..tri_n(p), 0..1);
                 }
             }
             light(&mut pass, true);
@@ -1489,11 +1518,19 @@ pub struct View {
     /// Publish the blurred copies for `backdrop::paint` (off for a view that
     /// only cross-fades over another).
     pub backdrop: bool,
+    /// It is being changed by hand right now: the next build will be here soon.
+    pub in_hand: bool,
+    /// The build that is shown, and how it comes to be from the last one.
+    build: Option<(ModelKind, std::sync::Arc<crate::real::Build>)>,
+    morph: Option<morph::Morph>,
+    /// The picture of the last one that goes out over this one: from where it was taken, and since
+    /// when it does. (Kept after that, for the next.)
+    old: Option<(Target, Camera, f64)>,
 }
 
 impl Default for View {
     fn default() -> Self {
-        Self { cam: Camera::iso(), target: None, fitted: false, last: None, inertia: Default::default(), drag: None, grip: Default::default(), middle: None, toward: None, blurs: vec![], backdrop: true }
+        Self { cam: Camera::iso(), target: None, fitted: false, last: None, inertia: Default::default(), drag: None, grip: Default::default(), middle: None, toward: None, blurs: vec![], backdrop: true, in_hand: false, build: None, morph: None, old: None }
     }
 }
 
@@ -1731,6 +1768,35 @@ impl View {
                 self.zoom_at(local(at), rect.size(), by, now, build, &o);
             }
         }
+        // A new build of what was shown: it goes over into it.
+        let mut o = o;
+        if self.build.as_ref().is_none_or(|b| b.0 != kind) {
+            let next = crate::real::get(kind).map(|b| (kind, b));
+            let was = std::mem::replace(&mut self.build, next);
+            let on = self.morph.take();
+            if let (Some((_, was)), Some((_, is))) = (&was, &self.build)
+                && crate::widgets::freeze().is_none()
+            {
+                let takes = if self.in_hand { morph::SOON } else { morph::TAKES };
+                self.morph = morph::Morph::new(was, on.as_ref(), is, |n| !o.hidden.contains(&n), now, takes);
+                // (No fade while it follows the pointer: that would trail behind.)
+                if self.morph.is_none() && !self.in_hand && self.last.as_ref().is_some_and(|l| l.cam == self.cam && l.size == size) && let Some(t) = self.target.take() {
+                    let spare = self.old.replace((t, self.cam, now));
+                    self.target = spare.map(|s| s.0).filter(|t| t.size == size);
+                }
+            }
+        }
+        if self.morph.as_ref().is_some_and(|m| m.over(now)) {
+            self.morph = None;
+        }
+        if let Some(m) = &self.morph {
+            let parts = models::build(kind);
+            o.bent = m.bent(&rs.device, now, |name, face| parts.iter().find(|p| p.name == name).map_or([1.0; 4], |p| {
+                let (color, alpha) = own_color(p);
+                lin(p.look.get(face as usize).copied().unwrap_or(color), alpha)
+            }), lin(EDGE_INK, 0.55));
+            ui.ctx().request_repaint();
+        }
         let key = Scene { cam: self.cam, size, kind, theme, opts: o.clone() };
         let rendered = self.last.as_ref() != Some(&key) || self.target.is_none();
         let tex = if rendered {
@@ -1741,6 +1807,13 @@ impl View {
             self.target.as_ref().unwrap().tex.unwrap()
         };
         ui.painter().image(tex, rect, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
+        if let Some((old, cam, since)) = &self.old {
+            let k = 1.0 - crate::widgets::css_ease(((now - since) as f32 / morph::TAKES).min(1.0));
+            if k > 0.0 && *cam == self.cam && old.size == size && let Some(tex) = old.tex {
+                ui.painter().image(tex, rect, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE.gamma_multiply(k));
+                ui.ctx().request_repaint();
+            }
+        }
         if self.backdrop {
             self.update_blurs(ui.ctx(), renderer, rs, rect, rendered);
         }

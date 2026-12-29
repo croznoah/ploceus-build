@@ -22,7 +22,7 @@
 mod design;
 mod docs;
 mod drawing;
-mod edit;
+use ploceus_eval::edit;
 mod edit_cmd;
 mod export;
 mod font;

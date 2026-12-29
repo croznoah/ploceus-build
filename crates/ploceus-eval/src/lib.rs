@@ -12,6 +12,7 @@ mod checks;
 mod hollows;
 mod holewall;
 pub mod codes;
+pub mod edit;
 pub mod finding;
 pub mod names;
 mod recover;
@@ -277,6 +278,12 @@ impl PartModel {
     /// stand.
     pub fn outside(&self) -> bool {
         self.given && !self.bought
+    }
+
+    /// Where it stands: what is written of it in its own lines (`at {x: 5}`) is in its own
+    /// coordinates, and this takes them to the assembled design's.
+    pub fn stands(&self) -> ploceus_geom::Frame {
+        self.moved.iter().fold(ploceus_geom::Frame::WORLD, |f, (_, m)| m.compose(&f))
     }
 
     /// The part before its first line.

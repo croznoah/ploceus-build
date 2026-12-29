@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, mpsc};
 use std::time::{Instant, SystemTime};
 
-use glam::{Vec3, vec3};
+use glam::{Mat3, Quat, Vec3, vec3};
 
 use crate::american::american_but;
 use crate::data::ModelKind;
@@ -70,6 +70,8 @@ pub struct Part {
     pub tris: Vec<[Vec3; 3]>,
     pub normals: Vec<[Vec3; 3]>,
     pub tri_face: Vec<u32>,
+    /// The walls of its foam or lattice, seen only where it is cut open.
+    pub core: crate::models::Mesh,
     /// (face, first triangle, triangle count).
     pub face_ranges: Vec<(u32, u32, u32)>,
     pub faces: Vec<Face>,
@@ -84,6 +86,8 @@ pub struct Part {
     /// What it weighs standing there, grams (printed: with its infill), and where that weight is.
     pub weighs: Option<(f64, Vec3)>,
     pub features: Vec<Feature>,
+    /// Where it stands in the design: what its own lines say (`at {x: 5}`) is before that.
+    pub stands: (Quat, Vec3),
 }
 
 impl Part {
@@ -128,6 +132,12 @@ impl Part {
     /// Its weight solid, in what it is made of.
     pub fn grams(&self) -> Option<f64> {
         self.said.or(self.of.map(|o| self.volume * o.row.density / 1000.0))
+    }
+
+    /// What to measure for the side `face`, where that has no size of its own: the side of a cone or a
+    /// ball is as large as all of it is. (What is beveled or rounded is not.)
+    pub fn sized_as(&self, face: u32) -> Option<&str> {
+        self.faces.get(face as usize).filter(|f| matches!(f.surface, "cone" | "sphere") && f.role.starts_with("side")).map(|f| f.feature.as_str())
     }
 
     pub fn feature(&self, name: &str) -> Option<&Feature> {
@@ -566,6 +576,19 @@ impl Build {
         }
     }
 
+    /// How many errors it has of each kind.
+    fn kinds(&self) -> HashMap<&str, usize> {
+        let mut out = HashMap::new();
+        self.diags.iter().filter(|d| d.error).for_each(|d| *out.entry(d.code.as_str()).or_insert(0) += 1);
+        out
+    }
+
+    /// An error that is new since `was`: there are more of its kind than there were.
+    pub fn new_error(&self, was: Option<&Build>) -> Option<&Diag> {
+        let (now, before) = (self.kinds(), was.map(Build::kinds).unwrap_or_default());
+        self.diags.iter().find(|d| d.error && now[d.code.as_str()] > before.get(d.code.as_str()).copied().unwrap_or(0))
+    }
+
     /// What the shapes alone do not say stays as it was in the build before, where they are the
     /// same parts: how they move, and what is bought.
     fn keep_from(&mut self, was: &Build) {
@@ -633,7 +656,30 @@ fn part(pm: &ploceus_eval::PartModel, body: &ploceus_kernel::Body, scene_mm: f64
         volume: ploceus_kernel::mass_props(body).volume,
         weighs: ploceus_eval::material::weight_of(pm).map(|w| (w.grams, v(w.at))),
         features,
+        core: core(pm),
+        stands: {
+            let f = pm.stands();
+            (Quat::from_mat3(&Mat3::from_cols(v(f.x), v(f.y), v(f.z))), v(f.origin))
+        },
         ..shape(&pm.name, pm.color.as_deref(), body, scene_mm)
+    }
+}
+
+/// The walls inside a part that is foam or lattice within.
+fn core(pm: &ploceus_eval::PartModel) -> crate::models::Mesh {
+    // (Fine enough for a wall to be seen as one, and quick enough to go along with a drag.)
+    const POINTS: usize = 160_000;
+    let Some(m) = ploceus_eval::infill::walls(pm, POINTS) else { return Default::default() };
+    let pos: Vec<Vec3> = m.positions.iter().map(|p| v(*p)).collect();
+    let mut acc = vec![Vec3::ZERO; pos.len()];
+    for t in &m.triangles {
+        let [a, b, c] = t.map(|i| pos[i as usize]);
+        let n = (b - a).cross(c - a);
+        t.iter().for_each(|i| acc[*i as usize] += n);
+    }
+    crate::models::Mesh {
+        tris: m.triangles.iter().map(|t| t.map(|i| pos[i as usize])).collect(),
+        normals: m.triangles.iter().map(|t| t.map(|i| acc[i as usize].normalize_or_zero())).collect(),
     }
 }
 
@@ -732,6 +778,7 @@ pub fn shape(name: &str, color: Option<&str>, body: &ploceus_kernel::Body, scene
         tris,
         normals,
         tri_face,
+        core: Default::default(),
         face_ranges,
         faces,
         edges,
@@ -741,6 +788,7 @@ pub fn shape(name: &str, color: Option<&str>, body: &ploceus_kernel::Body, scene
         volume: 0.0,
         weighs: None,
         features: vec![],
+        stands: (Quat::IDENTITY, Vec3::ZERO),
     }
 }
 
@@ -834,21 +882,71 @@ pub struct Doc {
     /// Its shapes, and when they came: shown when the rest takes longer than a moment.
     shapes: Option<(Build, f64)>,
     /// The last good build, while the shapes of the next are on screen.
-    good: Option<Arc<Build>>,
+    good: Option<(Arc<Build>, String)>,
     testing: Option<Testing>,
     /// Its builds solve its simulated checks too (a small design of the tour, about just that).
     pub solves: bool,
     /// When the editor text last changed (edits rebuild after a short pause).
     edited_at: Option<f64>,
-    /// The text of the last build started.
+    /// The text of the last build started, and of the one on screen.
     built: String,
+    on_screen: String,
     /// Disk changed under unsaved edits (shown until saved or reverted).
     pub conflict: bool,
     pub builds_done: u32,
     /// The files the last build read besides this one, and when each last changed: a change
     /// to any of them builds the design again.
     deps: Vec<(PathBuf, Option<SystemTime>)>,
+    by_hand: ByHand,
+    /// It is saved nowhere yet: its file is one of Ploceus's own, and is written as it changes.
+    pub nowhere: bool,
+    /// Someone else works in its file (an agent, or the tour): what is done by hand is written at
+    /// once, so that both have the same.
+    pub shared: bool,
+    /// The design as it was saved last, where its file holds more than that.
+    saved: Option<Saved>,
+    /// Text that is being typed, in Code.
+    pub typing: bool,
 }
+
+/// A design as it was saved last.
+struct Saved {
+    text: String,
+    rest: Vec<Beside>,
+    /// Its other files were known then: one that comes later is new.
+    known: bool,
+}
+
+/// Another file of the design: as it was saved (none: there was no such file), and as it is.
+struct Beside {
+    path: PathBuf,
+    was: Option<String>,
+    now: String,
+}
+
+impl Beside {
+    fn moved(&self) -> bool {
+        self.was.as_ref() != Some(&self.now)
+    }
+}
+
+/// What was changed by hand on the model, to go back to and forth again.
+#[derive(Default)]
+struct ByHand {
+    /// The text before each change, and what the change was; and after each that was undone.
+    past: Vec<(String, String)>,
+    ahead: Vec<(String, String)>,
+    /// The text as the last of them left it: another one is somebody else's, and what was before
+    /// that is no longer theirs to bring back.
+    last: String,
+    /// The text before a change that is still being made: a side in mid pull.
+    held: Option<String>,
+    /// The build before it: what was wrong already is not for the change to answer for.
+    from: Option<Arc<Build>>,
+}
+
+/// How many changes can be taken back.
+const PAST: usize = 200;
 
 impl Doc {
     pub fn open(id: u32, path: PathBuf) -> std::io::Result<Doc> {
@@ -874,6 +972,12 @@ impl Doc {
             conflict: false,
             builds_done: 0,
             deps: Vec::new(),
+            by_hand: ByHand::default(),
+            on_screen: String::new(),
+            nowhere: false,
+            shared: false,
+            saved: None,
+            typing: false,
         })
     }
 
@@ -895,8 +999,79 @@ impl Doc {
         }
     }
 
+    /// The text is not what is in the file.
     pub fn dirty(&self) -> bool {
         self.text != self.disk
+    }
+
+    /// Something is not saved: it is not in the file, or the file is not as it was saved.
+    pub fn unsaved(&self) -> bool {
+        self.saved.as_ref().map_or(self.dirty(), |s| self.text != s.text || s.rest.iter().any(Beside::moved))
+    }
+
+    /// Its files that are not as they were saved, its own first: each as it was, and as it is.
+    pub fn changed_texts(&self) -> Vec<(PathBuf, &str, &str)> {
+        let own = (self.path.clone(), self.saved.as_ref().map_or(&*self.disk, |s| &*s.text), &*self.text);
+        let rest = self.saved.iter().flat_map(|s| &s.rest).filter(|b| b.moved()).map(|b| (b.path.clone(), b.was.as_deref().unwrap_or(""), &*b.now));
+        std::iter::once(own).filter(|o| o.1 != o.2).chain(rest).collect()
+    }
+
+    /// A new design, saved nowhere: `text` is all it began with.
+    pub fn begin(&mut self, text: String) {
+        self.nowhere = true;
+        self.saved = Some(Saved { known: !text.is_empty(), text, rest: vec![] });
+    }
+
+    /// An agent starts on it, from its text as it is now, which was written to the file for it. What
+    /// was saved last is kept, to go back to.
+    pub fn hand_over(&mut self) {
+        self.saved.get_or_insert_with(|| {
+            let beside = |p: &PathBuf| std::fs::read_to_string(p).ok().map(|now| Beside { path: p.clone(), was: Some(now.clone()), now });
+            Saved { text: self.disk.clone(), rest: self.deps.iter().filter(|d| d.0 != self.path).filter_map(|d| beside(&d.0)).collect(), known: self.builds_done > 0 }
+        });
+        if let Ok(t) = std::fs::read_to_string(&self.path)
+            && t == self.text
+        {
+            self.disk = t;
+            self.mtime = std::fs::metadata(&self.path).and_then(|m| m.modified()).ok();
+            (self.conflict, self.typing) = (false, false);
+        }
+    }
+
+    /// Edits are not to be saved: the text, and the files, are as they were saved last.
+    pub fn back_to_saved(&mut self, now: f64) -> std::io::Result<()> {
+        if self.nowhere {
+            return Ok(());
+        }
+        self.by_hand = ByHand::default();
+        let Some(s) = self.saved.take() else {
+            self.revert(now);
+            return Ok(());
+        };
+        let folder = self.path.parent().map(Path::to_path_buf).unwrap_or_default();
+        let mut wrote = vec![];
+        // (One that is new stays, and is no part of the design any more.)
+        for (p, text) in s.rest.iter().filter_map(|b| Some((&b.path, b.was.as_ref()?))).chain([(&self.path, &s.text)]) {
+            if std::fs::read_to_string(p).ok().as_ref() != Some(text) {
+                std::fs::write(p, text)?;
+                wrote.extend(p.strip_prefix(&folder).ok().map(|p| p.to_string_lossy().replace('\\', "/")));
+            }
+        }
+        // (The versions made since stay in its history.)
+        if !wrote.is_empty() && crate::vcs::status(&folder) == crate::vcs::Repo::Own {
+            let _ = crate::vcs::commit_files(&folder, &crate::vcs::message("Go back to what was saved", "", &[]), &wrote);
+        }
+        self.revert(now);
+        Ok(())
+    }
+
+    /// Its file is `path` from now on, with what it has now.
+    pub fn moved(&mut self, path: PathBuf, now: f64) {
+        self.path = path;
+        (self.nowhere, self.saved) = (false, None);
+        self.deps.clear();
+        self.built.clear();
+        self.edited_at = Some(now - 1.0);
     }
 
     /// A build is running; with when it started.
@@ -939,14 +1114,111 @@ impl Doc {
         self.edited_at = Some(now);
     }
 
-    /// A small edit made from a panel (a value, a printer size): replace `range` of the text
-    /// with `new`, rebuild, and write the file when it had no other unsaved edits, so the
-    /// file stays what the agent and the Code tab see.
+    /// The same, by typing in Code: it is not done with yet.
+    pub fn typed(&mut self, now: f64) {
+        self.typing = true;
+        self.edited(now);
+    }
+
+    /// A small edit made from a panel (a value, a name): replace `range` of the text with `new`,
+    /// and rebuild. It is saved when the user saves.
     pub fn apply_edit(&mut self, range: std::ops::Range<usize>, new: &str, now: f64) -> std::io::Result<()> {
         let clean = !self.dirty();
         self.text.replace_range(range, new);
         self.edited(now);
-        if clean { self.save() } else { Ok(()) }
+        self.pass_on(clean)
+    }
+
+    /// What was just done by hand, for whoever else works in the file; `clean`: it had all there
+    /// was before.
+    fn pass_on(&mut self, clean: bool) -> std::io::Result<()> {
+        if self.nowhere || self.shared && clean { self.write() } else { Ok(()) }
+    }
+
+    /// The design as it would be with a change that is still being made: it is built at once, and
+    /// written only when that is done ([`Doc::keep`]).
+    pub fn hold(&mut self, text: String, now: f64) {
+        if self.by_hand.held.is_none() {
+            (self.by_hand.held, self.by_hand.from) = (Some(self.text.clone()), self.latest.clone().or_else(|| get(self.kind())));
+        }
+        if self.text != text {
+            self.text = text;
+            self.edited_at = Some(now - 1.0);
+        }
+    }
+
+    /// What is wrong with the change that is being made, as far as it is built: an error that was
+    /// not there before it.
+    pub fn failing(&self) -> Option<&Diag> {
+        self.latest.as_ref().filter(|_| self.holding() && !self.shows_text())?.new_error(self.by_hand.from.as_deref())
+    }
+
+    /// Why it cannot be, as it is now.
+    pub fn refused(&self) -> Option<&Diag> {
+        self.failing().filter(|_| self.settled())
+    }
+
+    /// A change is being made by hand.
+    pub fn holding(&self) -> bool {
+        self.by_hand.held.is_some()
+    }
+
+    /// The change is made, and can be undone. `said`: what it was ("Hole moved").
+    pub fn keep(&mut self, said: &str) -> std::io::Result<()> {
+        let Some(was) = self.by_hand.held.take() else { return Ok(()) };
+        if was == self.text {
+            return Ok(());
+        }
+        let clean = was == self.disk;
+        let h = &mut self.by_hand;
+        if h.last != was {
+            h.past.clear();
+        }
+        h.ahead.clear();
+        h.past.push((was, said.into()));
+        let over = h.past.len().saturating_sub(PAST);
+        h.past.drain(..over);
+        h.last = self.text.clone();
+        self.typing = false;
+        self.pass_on(clean)
+    }
+
+    /// The change is not to be: all is as it was before it.
+    pub fn drop_held(&mut self, now: f64) {
+        if let Some(was) = self.by_hand.held.take()
+            && was != self.text
+        {
+            self.text = was;
+            self.edited_at = Some(now - 1.0);
+        }
+    }
+
+    /// What Undo and Redo would bring back, in words.
+    pub fn can_undo(&self) -> Option<&str> {
+        let h = &self.by_hand;
+        // (What is only held so far can always go.)
+        h.past.last().filter(|_| h.held.is_some() || h.last == self.text).map(|p| p.1.as_str()).or(h.held.as_ref().map(|_| "this"))
+    }
+
+    pub fn can_redo(&self) -> Option<&str> {
+        let h = &self.by_hand;
+        h.ahead.last().filter(|_| h.held.is_none() && h.last == self.text).map(|p| p.1.as_str())
+    }
+
+    /// Take the last change made by hand back (or, `forth`, make it again). What it was comes back.
+    pub fn step_back(&mut self, forth: bool, now: f64) -> Option<String> {
+        if self.holding() || (if forth { self.can_redo() } else { self.can_undo() }).is_none() {
+            return None;
+        }
+        let clean = !self.dirty();
+        let h = &mut self.by_hand;
+        let (from, to) = if forth { (&mut h.ahead, &mut h.past) } else { (&mut h.past, &mut h.ahead) };
+        let (text, said) = from.pop()?;
+        to.push((std::mem::replace(&mut self.text, text), said.clone()));
+        h.last = self.text.clone();
+        self.edited_at = Some(now - 1.0);
+        let _ = self.pass_on(clean);
+        Some(said)
     }
 
     /// A title typed in the app (Rename): written as the quoted description of
@@ -975,12 +1247,26 @@ impl Doc {
         self.apply_edit(0..0, &format!("design {stem} {q}\n"), now)
     }
 
+    /// The text as it is now goes to the file.
+    pub fn write(&mut self) -> std::io::Result<()> {
+        if self.dirty() || self.conflict {
+            std::fs::write(&self.path, &self.text)?;
+            crate::vcs::edited(&self.path);
+            self.disk = self.text.clone();
+            self.mtime = std::fs::metadata(&self.path).and_then(|m| m.modified()).ok();
+        }
+        (self.conflict, self.typing) = (false, false);
+        Ok(())
+    }
+
+    /// The design as it is now is what is saved.
     pub fn save(&mut self) -> std::io::Result<()> {
-        std::fs::write(&self.path, &self.text)?;
-        crate::vcs::edited(&self.path);
-        self.disk = self.text.clone();
-        self.mtime = std::fs::metadata(&self.path).and_then(|m| m.modified()).ok();
-        self.conflict = false;
+        self.write()?;
+        self.saved = None;
+        // (An agent that works on it goes on from here.)
+        if self.shared {
+            self.hand_over();
+        }
         Ok(())
     }
 
@@ -990,7 +1276,7 @@ impl Doc {
             self.disk = t;
         }
         self.text = self.disk.clone();
-        self.conflict = false;
+        (self.conflict, self.typing) = (false, false);
         self.edited_at = Some(now - 1.0);
     }
 
@@ -1020,8 +1306,26 @@ impl Doc {
             .expect("spawn build thread");
     }
 
-    /// Put a build on screen.
-    fn swap(&mut self, b: Arc<Build>) -> Event {
+    /// What is on screen is the design as its text is now.
+    pub fn shows_text(&self) -> bool {
+        self.on_screen == self.text
+    }
+
+    /// The text as it is now was built, whatever came of it.
+    pub fn settled(&self) -> bool {
+        self.pending.is_none() && self.edited_at.is_none() && self.built == self.text
+    }
+
+    /// `b` can take the place of what is on screen: it has no error, or only what that has too. (A
+    /// design that was wrong to begin with is still seen to change.)
+    fn stands(&self, b: &Build) -> bool {
+        let on = self.good.as_ref().map(|g| g.0.clone()).or_else(|| get(self.kind()));
+        b.errors == 0 || self.shown.is_none() || !b.parts.is_empty() && on.is_some_and(|on| b.new_error(Some(&on)).is_none())
+    }
+
+    /// Put the build of `text` on screen.
+    fn swap(&mut self, b: Arc<Build>, text: String) -> Event {
+        self.on_screen = text;
         self.rev += 1;
         let old = self.kind();
         put(self.id, self.rev, b);
@@ -1032,11 +1336,13 @@ impl Doc {
     /// Collect a finished build, watch the file, and start builds that are due.
     pub fn poll(&mut self, ctx: &egui::Context, now: f64) -> Vec<Event> {
         let mut out = vec![];
+        // (Under a hand on the model, they are to follow it.)
+        let shapes_after = if self.holding() { 0.04 } else { SHAPES_AFTER };
         if let Some((rx, _)) = &self.pending {
             let done = loop {
                 match rx.try_recv() {
                     Ok(b) if b.partial => {
-                        ctx.request_repaint_after(std::time::Duration::from_secs_f64(SHAPES_AFTER));
+                        ctx.request_repaint_after(std::time::Duration::from_secs_f64(shapes_after));
                         self.shapes = Some((b, now));
                     }
                     Ok(b) => break Some(b),
@@ -1050,37 +1356,45 @@ impl Doc {
                 self.builds_done += 1;
                 // Watch the files it read (an assembly's part files, its shared params).
                 self.deps = b.files.iter().map(|(_, p)| (p.clone(), std::fs::metadata(p).and_then(|m| m.modified()).ok())).collect();
+                if let Some(s) = self.saved.as_mut().filter(|s| s.known) {
+                    for (p, _) in &self.deps {
+                        if *p != self.path && !s.rest.iter().any(|b| b.path == *p) && let Ok(now) = std::fs::read_to_string(p) {
+                            s.rest.push(Beside { path: p.clone(), was: None, now });
+                        }
+                    }
+                }
                 let mut b = b;
                 if let Some(was) = &self.latest {
                     b.shown_with(was);
                 }
                 let b = Arc::new(b);
                 self.latest = Some(b.clone());
-                // Errors keep the last good model on screen (the first build shows anyway).
+                // New errors keep the last good model on screen (the first build shows anyway).
                 let partial = get(self.kind()).is_some_and(|b| b.partial);
+                let stands = self.stands(&b);
                 let good = self.good.take();
-                if b.errors == 0 || self.shown.is_none() || partial && good.is_none() {
-                    out.push(self.swap(b));
+                if stands || partial && good.is_none() {
+                    out.push(self.swap(b, self.built.clone()));
                 } else {
                     // (Its shapes had no error, what came after them does.)
-                    if let Some(g) = good {
-                        out.push(self.swap(g));
+                    if let Some((g, of)) = good {
+                        out.push(self.swap(g, of));
                     }
                     out.push(Event::Failed);
                 }
             }
             // The rest takes a while: the shapes are shown until it is there.
-            if self.shapes.as_ref().is_some_and(|s| now - s.1 >= SHAPES_AFTER - 0.01)
+            if self.shapes.as_ref().is_some_and(|s| now - s.1 >= shapes_after - 0.01)
                 && let Some((mut b, _)) = self.shapes.take()
                 && !b.parts.is_empty()
-                && (b.errors == 0 || self.shown.is_none())
+                && self.stands(&b)
             {
                 let was = get(self.kind());
                 if let Some(a) = &was {
                     b.keep_from(a);
                 }
-                self.good = was;
-                out.push(self.swap(Arc::new(b)));
+                self.good = was.map(|w| (w, self.on_screen.clone()));
+                out.push(self.swap(Arc::new(b), self.built.clone()));
             }
         }
         // What was solved for the text as it still is goes on screen; else a build tells what of it holds.
@@ -1090,6 +1404,7 @@ impl Doc {
             let got = t.done.try_recv();
             if !matches!(got, Err(mpsc::TryRecvError::Empty)) {
                 let same = t.of == self.text && t.of == self.built;
+                let t_of = t.of.clone();
                 self.testing = None;
                 match got {
                     Ok(mut b) if same => {
@@ -1099,7 +1414,7 @@ impl Doc {
                         self.builds_done += 1;
                         let b = Arc::new(b);
                         self.latest = Some(b.clone());
-                        out.push(self.swap(b));
+                        out.push(self.swap(b, t_of));
                     }
                     Ok(_) if self.edited_at.is_none() => {
                         self.built.clear();
@@ -1118,6 +1433,10 @@ impl Doc {
                 if let Ok(t) = std::fs::read_to_string(&self.path)
                     && t != self.disk
                 {
+                    // (A change in the making is of what was there: it goes.)
+                    if self.by_hand.held.take_if(|h| *h == self.disk).is_some() {
+                        self.text = self.disk.clone();
+                    }
                     if self.dirty() {
                         self.conflict = true;
                         out.push(Event::Conflict { id: self.id });
@@ -1137,10 +1456,19 @@ impl Doc {
                     stale = true;
                 }
             }
+            if stale && let Some(s) = &mut self.saved {
+                for b in &mut s.rest {
+                    b.now = std::fs::read_to_string(&b.path).unwrap_or_default();
+                }
+            }
             if stale && self.edited_at.is_none() {
                 self.built.clear();
                 self.edited_at = Some(now - 1.0);
             }
+        }
+        // (What is typed in one that is saved nowhere is kept all the same, as it pauses.)
+        if self.nowhere && self.typing && !self.shared && !self.holding() && self.edited_at.is_none_or(|at| now - at >= 0.3) {
+            let _ = self.write();
         }
         let due = self.latest.is_none() && self.built.is_empty() || self.edited_at.is_some_and(|at| now - at >= 0.3);
         if self.pending.is_none() && due {
@@ -1169,6 +1497,186 @@ mod tests {
         let of = super::withs("check tip_angle(base, with: [arm, lid], case: phone) >= 10 deg // both\ncheck stays_put(tray, slope: 5 deg)\n  check stays_upright(a, at: {x: 1}, with: [b])\n");
         assert_eq!(of.iter().map(|w| w.1.join(" ")).collect::<Vec<_>>(), ["arm lid", "b"]);
         assert_eq!(of[0].0, super::unspaced("tip_angle(base, with: …, case: phone) >= 10 deg"));
+    }
+
+    #[test]
+    fn what_is_done_by_hand_can_be_taken_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("design.weave");
+        let on_disk = || std::fs::read_to_string(dir.path().join("design.weave")).unwrap();
+        std::fs::write(&path, "a").unwrap();
+        let mut d = super::Doc::open(1, path.clone()).unwrap();
+        assert!(d.can_undo().is_none());
+        // A pull goes through many sizes, and is one change.
+        for t in ["b", "c", "d"] {
+            d.hold(t.into(), 1.0);
+        }
+        d.keep("Pulled").unwrap();
+        assert_eq!((d.text.as_str(), d.can_undo()), ("d", Some("Pulled")));
+        d.hold("e".into(), 2.0);
+        d.keep("Hole").unwrap();
+        // One that is dropped leaves nothing.
+        d.hold("f".into(), 3.0);
+        d.drop_held(3.0);
+        assert_eq!((d.text.as_str(), d.can_undo()), ("e", Some("Hole")));
+        assert_eq!(d.step_back(false, 4.0).as_deref(), Some("Hole"));
+        assert!(d.unsaved());
+        assert_eq!(d.step_back(false, 4.0).as_deref(), Some("Pulled"));
+        assert_eq!((d.unsaved(), d.can_undo(), d.can_redo()), (false, None, Some("Pulled")));
+        d.step_back(true, 5.0);
+        // None of it is in the file until it is saved.
+        assert_eq!((on_disk().as_str(), d.unsaved()), ("a", true));
+        d.save().unwrap();
+        assert_eq!((on_disk().as_str(), d.unsaved(), d.can_undo()), ("d", false, Some("Pulled")));
+        // Somebody else's text is not gone back over.
+        d.text = "other".into();
+        assert_eq!((d.can_undo(), d.can_redo()), (None, None));
+        assert_eq!(d.step_back(false, 6.0), None);
+        d.save().unwrap();
+        d.hold("other 2".into(), 7.0);
+        d.keep("New").unwrap();
+        d.step_back(false, 8.0);
+        assert_eq!((d.text.as_str(), d.can_undo()), ("other", None));
+    }
+
+    #[test]
+    fn what_an_agent_does_is_not_saved_until_it_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("design.weave");
+        let disk = || std::fs::read_to_string(dir.path().join("design.weave")).unwrap();
+        std::fs::write(&path, "a").unwrap();
+        let ctx = egui::Context::default();
+        // It starts from what was done by hand, and what the hand does meanwhile is there for it.
+        let started = || {
+            let mut d = super::Doc::open(1, path.clone()).unwrap();
+            d.hold("b".into(), 1.0);
+            d.keep("Pulled").unwrap();
+            std::fs::write(&path, &d.text).unwrap();
+            d.hand_over();
+            d.shared = true;
+            assert!(d.unsaved() && !d.dirty());
+            d.hold("c".into(), 2.0);
+            d.keep("Pulled").unwrap();
+            assert_eq!(disk(), "c");
+            std::fs::write(&path, "agent").unwrap();
+            d.touch();
+            d.poll(&ctx, 3.0);
+            d.shared = false;
+            assert!(d.unsaved() && !d.conflict && d.text == "agent");
+            d
+        };
+        let mut d = started();
+        d.back_to_saved(4.0).unwrap();
+        assert_eq!((d.text.as_str(), disk().as_str(), d.unsaved()), ("a", "a", false));
+        let mut d = started();
+        d.save().unwrap();
+        assert_eq!((disk().as_str(), d.unsaved()), ("agent", false));
+        d.back_to_saved(5.0).unwrap();
+        assert_eq!(disk(), "agent");
+    }
+
+    #[test]
+    fn what_changed_is_told_file_by_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("design.weave");
+        let part = |name: &str, side: u32| format!("part {name} material PLA {{\n  plate = box({side}, 40, h: 5)\n}}\n");
+        let (old, new) = (dir.path().join("old.weave"), dir.path().join("new.weave"));
+        std::fs::write(&old, part("old", 20)).unwrap();
+        std::fs::write(&path, "include \"old.weave\"\n").unwrap();
+        let ctx = egui::Context::default();
+        let mut now = 0.0;
+        let mut build = |d: &mut super::Doc| {
+            for _ in 0..3000 {
+                now += 0.6;
+                d.poll(&ctx, now);
+                if d.settled() {
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            panic!("it did not build");
+        };
+        let mut d = super::Doc::open(1, path.clone()).unwrap();
+        build(&mut d);
+        d.hand_over();
+        assert!(d.changed_texts().is_empty());
+        // An agent changes a file, and adds one.
+        let all = "include \"old.weave\"\ninclude \"new.weave\"\n";
+        std::fs::write(&old, part("old", 30)).unwrap();
+        std::fs::write(&new, part("new", 10)).unwrap();
+        std::fs::write(&path, all).unwrap();
+        d.touch();
+        build(&mut d);
+        let got = d.changed_texts();
+        let of = |p: &std::path::Path| got.iter().find(|c| c.0.file_name() == p.file_name()).map(|c| (c.1.to_string(), c.2.to_string()));
+        assert_eq!(of(&path).unwrap().1, all);
+        assert_eq!(of(&old).unwrap(), (part("old", 20), part("old", 30)));
+        assert_eq!(of(&new).unwrap(), (String::new(), part("new", 10)));
+        // Not saved, what was there is as it was; what is new stays, and is no part of it.
+        d.back_to_saved(1e4).unwrap();
+        assert_eq!(std::fs::read_to_string(&old).unwrap(), part("old", 20));
+        assert!(new.exists() && !d.unsaved() && d.changed_texts().is_empty());
+    }
+
+    #[test]
+    fn a_change_answers_only_for_the_errors_it_makes() {
+        // (The bevel is of an edge that is gone once the bore does not come through the plate.)
+        let of = |plate: f64, wide: f64| format!("part a material PLA {{\n  plate = box({wide}, 40, h: {plate})\n  bore = cut cylinder(d: 16, h: 11) at {{z: -1}}\n  lead = chamfer edges(plate.top, bore) 0.5\n}}\n");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("design.weave");
+        let ctx = egui::Context::default();
+        let mut now = 0.0;
+        let mut build = |d: &mut super::Doc| {
+            for _ in 0..3000 {
+                now += 0.02;
+                d.poll(&ctx, now);
+                if d.settled() {
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            panic!("it does not get there");
+        };
+        // From one that is right, what breaks it is refused, however many sizes it goes through.
+        std::fs::write(&path, of(5.0, 40.0)).unwrap();
+        let mut d = super::Doc::open(9101, path.clone()).unwrap();
+        build(&mut d);
+        assert_eq!(d.latest.as_ref().unwrap().errors, 0);
+        for plate in [15.0, 14.0] {
+            d.hold(of(plate, 40.0), 0.0);
+            build(&mut d);
+            assert!(d.refused().is_some() && !d.shows_text(), "{plate}");
+        }
+        d.hold(of(6.0, 40.0), 0.0);
+        build(&mut d);
+        assert!(d.refused().is_none() && d.shows_text());
+        // One that is wrong already is seen to change all the same.
+        std::fs::write(&path, of(15.0, 40.0)).unwrap();
+        let mut d = super::Doc::open(9102, path).unwrap();
+        build(&mut d);
+        assert_eq!(d.latest.as_ref().unwrap().errors, 1);
+        for wide in [44.0, 48.0] {
+            d.hold(of(15.0, wide), 0.0);
+            build(&mut d);
+            assert!(d.refused().is_none() && d.shows_text(), "{wide}");
+        }
+        // (But not for another thing wrong with it.)
+        d.hold(of(15.0, 48.0).replace("40, h", "oops, h"), 0.0);
+        build(&mut d);
+        assert!(d.refused().is_some() && !d.shows_text());
+    }
+
+    #[test]
+    fn the_side_of_a_cone_is_sized_as_the_whole_of_it() {
+        let b = super::sketch("part a material PLA {\n  c = cone(42, 34, h: 90)\n  hole = cut cylinder(d: 10, h: 92) at {z: -1}\n  soft = chamfer edges(c.top, hole) 0.5\n}\npart b material PLA { s = sphere(d: 9) }\n", None);
+        assert_eq!(b.errors, 0);
+        let of = |part: &str| {
+            let p = b.part(part).unwrap();
+            let mut all: Vec<_> = (0..p.faces.len() as u32).filter_map(|f| p.sized_as(f)).collect();
+            all.dedup();
+            all
+        };
+        assert_eq!((of("a"), of("b")), (vec!["c"], vec!["s"]), "{:?}", b.parts.iter().flat_map(|p| &p.faces).map(|f| (&f.feature, &f.role, f.surface)).collect::<Vec<_>>());
     }
 
     #[test]

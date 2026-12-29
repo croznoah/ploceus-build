@@ -478,7 +478,7 @@ fn loose(m: &shelf::Model) -> Part {
         faces.push(Face { feature: String::new(), role: String::new(), instance: 0, merged: vec![], area: 0.0, plane: None, surface: "", radius: None });
         look.push(mat.srgb);
     }
-    Part { name: "", reference: false, bought: true, ours: false, said: None, of: None, material: None, made: None, color: None, look, tris, normals, tri_face, face_ranges, faces, edges: vec![], edge_faces: vec![], lo: m.lo, hi: m.hi, volume: 0.0, weighs: None, features: vec![] }
+    Part { name: "", reference: false, bought: true, ours: false, said: None, of: None, material: None, made: None, color: None, look, tris, normals, tri_face, core: Default::default(), face_ranges, faces, edges: vec![], edge_faces: vec![], lo: m.lo, hi: m.hi, volume: 0.0, weighs: None, features: vec![], stands: Default::default() }
 }
 
 /// The points of a part furthest out in a view from `dir`, to frame it by.

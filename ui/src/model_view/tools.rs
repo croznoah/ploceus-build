@@ -319,7 +319,7 @@ impl Cutter {
     pub fn work(&mut self, kind: ModelKind, at: Section, parts: &[(&PickPart, Quat, Vec3)]) {
         let key = Key { kind, at, shown: parts.iter().map(|p| p.0.name).collect(), places: parts.iter().map(|p| (p.1, p.2)).collect() };
         if at.at.is_finite() && self.cut.as_ref().is_none_or(|c| c.0 != key) {
-            let of = parts.iter().map(|&(p, q, off)| Box::new(p.tris.iter().map(move |t| t.map(|v| q * v + off))) as Box<dyn Iterator<Item = [Vec3; 3]>>);
+            let of = parts.iter().map(|&(p, q, off)| Box::new(p.tris.iter().chain(&p.core).map(move |t| t.map(|v| q * v + off))) as Box<dyn Iterator<Item = [Vec3; 3]>>);
             let mut n = Vec3::ZERO;
             n[at.axis] = 1.0;
             self.cut = Some((key, cut(of, n, at.at)));

@@ -287,3 +287,6 @@ pub const CHEVRONS_LEFT_RIGHT: &str = r##"<path d="m9 7-5 5 5 5"/><path d="m15 7
 
 // Lucide's `git-commit-horizontal` (ISC).
 pub const GIT_COMMIT: &str = r##"<circle cx="12" cy="12" r="3"/><line x1="3" x2="9" y1="12" y2="12"/><line x1="15" x2="21" y1="12" y2="12"/>"##;
+
+// Lucide's `move`, `circle-dot` and `redo-2` (ISC).
+pub const MOVE: &str = r##"<path d="M12 2v20"/><path d="m15 19-3 3-3-3"/><path d="m19 9 3 3-3 3"/><path d="M2 12h20"/><path d="m5 9-3 3 3 3"/><path d="m9 5 3-3 3 3"/>"##;

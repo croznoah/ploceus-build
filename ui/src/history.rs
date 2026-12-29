@@ -83,6 +83,8 @@ pub struct HistoryState {
     /// The folder read, the generation and when (the log is read again on a new
     /// generation, and every few seconds for commits made outside Ploceus).
     folder: Option<PathBuf>,
+    /// The folder whose versions `builds` and the rest are of.
+    built_for: Option<PathBuf>,
     read_at: (u64, f64),
     repo: Option<Repo>,
     log: Vec<Version>,
@@ -238,17 +240,13 @@ fn folder_of(app: &App) -> Option<PathBuf> {
 
 /// Read the log when the design or the generation changes,
 /// and every few seconds (for commits made outside Ploceus).
-fn refresh(st: &mut HistoryState, folder: Option<&Path>, now: f64) {
+fn refresh(st: &mut HistoryState, folder: Option<&Path>, now: f64, shown: bool) {
     let g = generation();
     let moved = st.folder.as_deref() != folder;
-    if !moved && st.repo.is_some() && st.read_at.0 == g && now - st.read_at.1 < 3.0 {
+    if !moved && st.repo.is_some() && st.read_at.0 == g && now - st.read_at.1 < if shown { 3.0 } else { 15.0 } {
         return;
     }
     if moved {
-        st.builds.clear();
-        st.thumbs.clear();
-        st.looked.clear();
-        st.changed_in.clear();
         st.form = None;
         st.selected = None;
         st.me = None;
@@ -475,19 +473,21 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let Some(project) = app.current().cloned() else { return };
     let now = widgets::now(ui);
     let folder = folder_of(app);
-    // What the user changed by hand since they last looked is a commit too. (Not under an agent's
-    // hands: its files may be half done.)
-    if !app.active.is_some_and(|d| app.editor.chat.working_on(d))
-        && let Some(f) = &folder
-    {
-        match vcs::keep_edits(f) {
-            Ok(Some(_)) => bump(),
-            Ok(None) => {}
-            Err(e) => app.notify(format!("Couldn't commit your changes: {e}")),
-        }
+    // What the user changed by hand since they last looked is a commit too.
+    if let Some(id) = app.active {
+        keep_version(app, id);
     }
     app.editor.history.played = app.editor.tour;
-    refresh(&mut app.editor.history, folder.as_deref(), now);
+    refresh(&mut app.editor.history, folder.as_deref(), now, true);
+    // (What was built of another design's versions goes once this one's are looked at.)
+    let st = &mut app.editor.history;
+    if st.built_for != folder {
+        st.built_for = folder.clone();
+        st.builds.clear();
+        st.thumbs.clear();
+        st.looked.clear();
+        st.changed_in.clear();
+    }
     if let Some(entry) = project.file.clone() {
         load_cached(&mut app.editor.history, &entry, project.theme, ui.ctx());
         pump_builds(&mut app.editor.history, &entry, ui.ctx());
@@ -760,41 +760,103 @@ fn divider(app: &mut App, ui: &mut Ui, free: Rect, x: f32, selected: Option<usiz
     icons::paint(&p, icons::CHEVRONS_LEFT_RIGHT, c, 19.0, Color32::from_rgb(0x16, 0x17, 0x18));
 }
 
-/// The branch the design is on, right-aligned at `at` and at most `room` wide. Its menu has the
-/// others.
-pub fn branch_menu(app: &mut App, ui: &mut Ui, at: Pos2, room: f32) {
-    const KEY: &str = "history-branch";
-    let t = theme(ui.ctx());
-    if app.editor.history.repo != Some(Repo::Own) || app.editor.history.folder != folder_of(app) {
+const BRANCH: &str = "history-branch";
+
+/// How the design's own repository stands: the branch it is on, and its remote.
+pub struct Stand {
+    pub branch: Option<String>,
+    /// It has a remote.
+    pub shared: bool,
+    /// Commits to push (none: the remote isn't known to have the branch), and to pull.
+    pub up: Option<usize>,
+    pub down: usize,
+    /// What is going on between them, in words.
+    pub syncing: Option<&'static str>,
+}
+
+impl Stand {
+    pub fn tip(&self, branch: &str) -> String {
+        let apart = match (self.shared, self.up) {
+            (false, _) => "on this computer only".into(),
+            (_, up) => standing(up.map(|up| (up, self.down))).0.to_lowercase(),
+        };
+        format!("Branch {branch}: {apart}")
+    }
+}
+
+/// None: it has no repository of its own, or that was not read yet.
+pub fn stand(app: &App) -> Option<Stand> {
+    let st = &app.editor.history;
+    if st.repo != Some(Repo::Own) || st.folder != folder_of(app) {
+        return None;
+    }
+    let (up, down) = st.apart.map_or((None, 0), |a| (Some(a.0), a.1));
+    // (With no version yet there is nothing to send.)
+    let shared = st.origin.is_some() && !st.log.is_empty();
+    Some(Stand { branch: st.branch.clone(), shared, up, down, syncing: st.syncing.as_ref().map(|s| doing(s.0)) })
+}
+
+/// Keep the repository read while another tab than History is shown.
+pub fn look(app: &mut App, ctx: &egui::Context) {
+    picked(app, ctx, BRANCH);
+    if app.editor.tab == "history" || app.editor.tour {
         return;
     }
-    let st = &app.editor.history;
-    let font = sans(13.0, 560);
-    let name = st.branch.clone().unwrap_or_else(|| "No branch".into());
-    let label = widgets::galley_elide(ui, &name, font.clone(), t.text, (room - 24.0 - 14.0 - 14.0 - 14.0).max(24.0));
-    // (The galley's own text is the whole name: what shows of it is its glyphs.)
-    let label: String = label.rows.iter().flat_map(|r| r.glyphs.iter().map(|g| g.chr)).collect();
-    let pill = Pill::new(&label).icon(icons::GIT_BRANCH).icon_right(icons::CHEVRON_DOWN).height(32.0).pad(12.0).font(font).icon_size(14.0);
-    let r = Align2::RIGHT_CENTER.anchor_size(at, vec2(pill.width(ui), 32.0));
-    if pill.show_in(ui, r).on_hover_text(format!("Branch {name}")).clicked() {
-        // (Not under an agent's hands: it would find other files than it left.)
-        let busy = app.active.is_some_and(|d| app.editor.chat.working_on(d));
-        let mut acts: Vec<BranchAct> = vec![];
-        let mut items: Vec<MenuItem> = vec![];
-        for b in &st.branches {
-            let on = st.branch.as_ref() == Some(b);
-            items.push(MenuItem::new(icons::GIT_BRANCH, b).checked(on).disabled(busy && !on));
-            acts.push(if on { BranchAct::None } else { BranchAct::Switch(b.clone()) });
-        }
-        if !st.log.is_empty() {
-            items.extend([MenuItem::Sep, MenuItem::new(icons::PLUS, "New branch").disabled(busy)]);
-            acts.extend([BranchAct::None, BranchAct::New]);
-        }
-        app.open_custom_menu(ui.ctx(), KEY, items, r.right_bottom() + vec2(0.0, 6.0), true);
-        // (By what the menu showed: the repository may have been read again by the time one is picked.)
-        app.editor.history.menu_branch = acts;
+    let folder = folder_of(app);
+    let now = ctx.input(|i| i.time);
+    refresh(&mut app.editor.history, folder.as_deref(), now, false);
+    finish_sync(app, ctx);
+}
+
+/// Push, or pull.
+pub fn sync(app: &mut App, ctx: &egui::Context, push: bool) {
+    start_sync(&mut app.editor.history, if push { Sync::Push } else { Sync::Pull }, ctx);
+}
+
+/// What was saved by hand is a commit of its own. (Not under an agent's hands: its files may be
+/// half done.)
+pub fn keep_version(app: &mut App, design: u32) {
+    let Some(folder) = app.docs.get(&design).and_then(|d| d.path.parent()).map(Path::to_path_buf) else { return };
+    if app.editor.chat.working_on(design) {
+        return;
     }
-    picked(app, ui.ctx(), KEY);
+    match vcs::keep_edits(&folder) {
+        Ok(Some(_)) => bump(),
+        Ok(None) => {}
+        Err(e) => app.notify(format!("Couldn't commit your changes: {e}")),
+    }
+}
+
+/// The menu of the branch the design is on, from `at`: the others, a new one, and the remote.
+pub fn branch_menu(app: &mut App, ctx: &egui::Context, at: Pos2) {
+    // (Not under an agent's hands: it would find other files than it left.)
+    let busy = app.active.is_some_and(|d| app.editor.chat.working_on(d));
+    let st = &app.editor.history;
+    let mut acts: Vec<BranchAct> = vec![];
+    let mut items: Vec<MenuItem> = vec![];
+    for b in &st.branches {
+        let on = st.branch.as_ref() == Some(b);
+        items.push(MenuItem::new(icons::GIT_BRANCH, b).checked(on).disabled(busy && !on));
+        acts.push(if on { BranchAct::None } else { BranchAct::Switch(b.clone()) });
+    }
+    if !st.log.is_empty() {
+        items.extend([MenuItem::Sep, MenuItem::new(icons::PLUS, "New branch").disabled(busy)]);
+        acts.extend([BranchAct::None, BranchAct::New]);
+    }
+    if !app.editor.tour {
+        items.push(MenuItem::Sep);
+        acts.push(BranchAct::None);
+        if st.origin.is_some() {
+            items.push(MenuItem::new(icons::ROTATE_CW, "Check the remote").disabled(st.syncing.is_some()));
+            acts.push(BranchAct::Fetch);
+        } else {
+            items.push(MenuItem::new(icons::GLOBE, "Add remote"));
+            acts.push(BranchAct::Origin);
+        }
+    }
+    app.open_custom_menu(ctx, BRANCH, items, at, false);
+    // (By what the menu showed: the repository may have been read again by the time one is picked.)
+    app.editor.history.menu_branch = acts;
 }
 
 /// Do what was picked in the menu `key`: the branch's, or the remote's.
@@ -803,6 +865,11 @@ fn picked(app: &mut App, ctx: &egui::Context, key: &'static str) {
     let st = &mut app.editor.history;
     let Some(folder) = st.folder.clone() else { return };
     let act = std::mem::take(&mut st.menu_branch).into_iter().nth(k);
+    // (What is typed for these is typed there.)
+    if matches!(act, Some(BranchAct::New | BranchAct::Origin)) {
+        app.editor.tab = "history";
+    }
+    let st = &mut app.editor.history;
     match (act.unwrap_or(BranchAct::None), st.origin.clone()) {
         (BranchAct::Switch(b), _) => switch_branch(app, &folder, &b),
         (BranchAct::New, _) => st.form = Some((Form::Branch(None), String::new())),
@@ -876,8 +943,16 @@ fn finish_sync(app: &mut App, ctx: &egui::Context) {
     }
 }
 
+fn doing(what: Sync) -> &'static str {
+    match what {
+        Sync::Fetch => "Checking…",
+        Sync::Push => "Pushing…",
+        Sync::Pull => "Pulling…",
+    }
+}
+
 /// "2 commits".
-fn commits(n: usize) -> String {
+pub fn commits(n: usize) -> String {
     format!("{n} commit{}", if n == 1 { "" } else { "s" })
 }
 
@@ -898,6 +973,7 @@ fn standing(apart: Option<(usize, usize)>) -> (String, Option<Sync>) {
 fn repository(app: &mut App, ui: &mut Ui, body: Rect, t: &Theme) -> f32 {
     const KEY: &str = "history-remote";
     let busy = app.active.is_some_and(|d| app.editor.chat.working_on(d));
+    let unsaved = held_back(app).is_some();
     let st = &mut app.editor.history;
     let r = Rect::from_min_max(pos2(body.left() + PAD - 1.0, body.top()), pos2(body.right() - CARDS_R, body.top() + REPO));
     let cy = r.center().y;
@@ -929,18 +1005,13 @@ fn repository(app: &mut App, ui: &mut Ui, body: Rect, t: &Theme) -> f32 {
     } else {
         let (mut says, todo) = standing(st.apart);
         if let Some((what, _)) = &st.syncing {
-            says = match what {
-                Sync::Fetch => "Checking…",
-                Sync::Push => "Pushing…",
-                Sync::Pull => "Pulling…",
-            }
-            .into();
+            says = doing(*what).into();
             widgets::spinner(ui, pos2(right - 10.0, cy), 15.0, t.text2);
             right -= 22.0;
         } else if let Some(what) = todo.filter(|_| !st.log.is_empty()) {
             let pill = |label| Pill::new(label).height(28.0).pad(11.0).font(sans(12.5, 600)).icon_size(13.0);
             let (b, tip) = match what {
-                Sync::Pull => (pill("Pull").icon(icons::ARROW_DOWN).enabled(!busy), "Bring the remote's new commits here"),
+                Sync::Pull => (pill("Pull").icon(icons::ARROW_DOWN).enabled(!busy && !unsaved), if unsaved { "Save your changes first" } else { "Bring the remote's new commits here" }),
                 _ => (pill("Push").icon(icons::ARROW_UP), "Send your commits to the remote"),
             };
             let w = b.width(ui);
@@ -979,6 +1050,9 @@ fn repository(app: &mut App, ui: &mut Ui, body: Rect, t: &Theme) -> f32 {
 
 /// Put the design on `branch`: its files become that branch's.
 fn switch_branch(app: &mut App, folder: &Path, branch: &str) {
+    if let Some(e) = held_back(app) {
+        return app.notify(e);
+    }
     let entry = app.current().and_then(|p| p.file.clone());
     let rel = entry.as_deref().and_then(|f| f.strip_prefix(folder).ok()).map(Path::to_path_buf);
     match vcs::switch(folder, branch, rel.as_deref()) {
@@ -1276,8 +1350,18 @@ fn form(app: &mut App, ui: &mut Ui, body: Rect, t: &Theme) -> f32 {
     bottom
 }
 
+/// Why the design's files cannot be others now: its edits, which are not in them, would be lost. (One
+/// that is saved nowhere has all of them in its own.)
+fn held_back(app: &App) -> Option<String> {
+    let id = app.active?;
+    (app.unsaved(id) && !app.is_nowhere(id)).then(|| "Save your changes first: the files are about to be other ones".into())
+}
+
 /// Start a branch, at version `at` or where the design is, and go to it.
 fn new_branch(app: &mut App, folder: &Path, name: &str, at: Option<&str>) -> vcs::Result<()> {
+    if at.is_some() && let Some(e) = held_back(app) {
+        return Err(e);
+    }
     let entry = app.current().and_then(|p| p.file.clone());
     let rel = entry.as_deref().and_then(|f| f.strip_prefix(folder).ok());
     vcs::start_branch(folder, name, at, rel)?;
@@ -1330,6 +1414,11 @@ fn restore_version(app: &mut App, v: &Version) -> bool {
     st.selected = None;
     st.expanded = None;
     let Some(folder) = st.folder.clone() else { return false };
+    // (What an agent did is in the files, and can go back.)
+    if app.active.and_then(|id| app.docs.get(&id)).is_some_and(|d| d.dirty()) {
+        app.notify("Save your changes first: restoring would write over them.".into());
+        return false;
+    }
     let d = day(v.time);
     let d = d.split(',').next().unwrap_or("");
     let label = match d {

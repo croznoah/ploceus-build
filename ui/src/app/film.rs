@@ -292,6 +292,7 @@ impl App {
                         drop(c.stdin.take());
                         let _ = c.wait();
                     }
+                    self.leaving.0 = true;
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                     return;
                 }

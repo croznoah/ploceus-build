@@ -1,6 +1,6 @@
 //! The Code tab of a design opened from a `.weave` file: every file in the
 //! design's folder in a tree on the left, the open file in an editor (edits to
-//! the design rebuild live off the UI thread; Ctrl+S saves to disk), and
+//! the design rebuild live off the UI thread; Save, over it, writes them), and
 //! beside it the model, what to put right, and what the file holds ([`side`]).
 //! Other files (the part files a design includes, the params it uses) are edited
 //! here too; saving one builds the design again. What is not text, or says more drawn (a sheet,
@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 use egui::{Align2, Color32, CursorIcon, Id, Rect, Sense, Stroke, Ui, pos2, vec2};
 
 use crate::app::App;
+use crate::changes;
 use crate::chat::Preview;
 use crate::icons;
 use crate::theme::{Theme, mono, sans};
@@ -34,6 +35,10 @@ pub struct CodeState {
     open: Option<PathBuf>,
     /// That file, as loaded.
     other: Option<Other>,
+    /// The others with edits that are not saved.
+    kept: Vec<Other>,
+    /// What is not saved of the file is shown, in place of its text.
+    compare: bool,
     /// The design's folder, listed (re-read every few seconds).
     tree: Option<Tree>,
     /// Folders shown open in the tree.
@@ -54,14 +59,72 @@ impl CodeState {
             ("files", _) => self.files_open = Some(true),
             ("outline", _) => self.side_open = Some(true),
             ("open", name) => self.want = Some(name.into()),
+            ("changes", _) => self.compare = true,
             ("line", n) => self.jump = n.parse::<usize>().ok().map(|n| text.split_inclusive('\n').take(n.saturating_sub(1)).map(str::len).sum()),
             _ => {}
         }
     }
 }
 
+impl CodeState {
+    /// The files opened from the design in `folder` whose edits are not saved.
+    fn held<'a>(&'a self, folder: &Path) -> impl Iterator<Item = &'a Other> {
+        self.other.iter().chain(&self.kept).filter(move |o| o.dirty() && !o.binary && o.root == folder)
+    }
+
+    /// Whether there are any.
+    pub fn holds(&self, folder: Option<&Path>) -> bool {
+        folder.is_some_and(|f| self.held(f).next().is_some())
+    }
+
+    /// Each of them, as it is on disk and as it is here.
+    pub fn edits(&self, folder: &Path) -> Vec<(PathBuf, &str, &str)> {
+        self.held(folder).map(|o| (o.path.clone(), &*o.disk, &*o.text)).collect()
+    }
+
+    /// Save them. (The app watches the files a design reads, and builds it again.)
+    pub fn save_others(&mut self, folder: &Path) -> Result<(), String> {
+        for o in self.other.iter_mut().chain(&mut self.kept).filter(|o| o.dirty() && !o.binary && o.root == folder) {
+            std::fs::write(&o.path, &o.text).map_err(|e| format!("Couldn't save {}: {e}", o.path.file_name().unwrap_or_default().to_string_lossy()))?;
+            o.disk = o.text.clone();
+            o.stamp = stamp(&o.path);
+            crate::vcs::edited(&o.path);
+        }
+        self.kept.retain(Other::dirty);
+        Ok(())
+    }
+
+    /// Let go of them, as they are.
+    pub fn close_others(&mut self, folder: &Path) {
+        self.kept.retain(|o| o.root != folder);
+        if self.other.as_ref().is_some_and(|o| o.root == folder) {
+            (self.open, self.other, self.preview) = (None, None, None);
+        }
+        self.tree = None;
+    }
+
+    /// Show what is not saved of the file at `path`, or of the design's own.
+    pub fn show_change(&mut self, path: Option<PathBuf>) {
+        (self.open, self.compare) = (path, true);
+    }
+
+    /// Have the file that is to be open: the one that was keeps its edits.
+    fn turn(&mut self, root: &Path) {
+        if self.other.as_ref().map(|o| &o.path) == self.open.as_ref() {
+            return;
+        }
+        self.kept.extend(self.other.take().filter(Other::dirty));
+        if let Some(path) = &self.open {
+            let kept = self.kept.iter().position(|o| o.path == *path).map(|i| self.kept.remove(i));
+            self.other = Some(kept.unwrap_or_else(|| Other { root: root.to_path_buf(), ..Other::load(path) }));
+        }
+    }
+}
+
 struct Other {
     path: PathBuf,
+    /// The folder of the design it was opened from.
+    root: PathBuf,
     /// The editor's text and the text on disk.
     text: String,
     disk: String,
@@ -83,7 +146,7 @@ impl Other {
         let stamp = stamp(path);
         let bytes = if stamp.is_some_and(|s| s.1 > 4_000_000) { None } else { Some(std::fs::read(path).unwrap_or_default()) };
         let text = bytes.filter(|b| !b[..b.len().min(8000)].contains(&0)).and_then(|b| String::from_utf8(b).ok());
-        Other { path: path.to_path_buf(), binary: text.is_none(), disk: text.clone().unwrap_or_default(), text: text.unwrap_or_default(), stamp }
+        Other { path: path.to_path_buf(), root: PathBuf::new(), binary: text.is_none(), disk: text.clone().unwrap_or_default(), text: text.unwrap_or_default(), stamp }
     }
 
     fn dirty(&self) -> bool {
@@ -156,8 +219,8 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let t = theme(ui.ctx());
     let Some(id) = app.active else { return };
     let now = widgets::now(ui);
-    let mut toast = None;
     let Some((kind, colour)) = app.current().map(|p| (p.model, p.theme)) else { return };
+    let unsaved = app.changes(id);
     let Some(doc) = app.docs.get_mut(&id) else { return };
     let st = &mut app.editor.code;
     let p = ui.painter().clone();
@@ -167,14 +230,14 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     if st.open.as_ref().is_some_and(|o| *o == doc.path) {
         st.open = None;
     }
-    match &st.open {
-        Some(path) if st.other.as_ref().is_none_or(|o| o.path != *path) => st.other = Some(Other::load(path)),
-        Some(_) => {}
-        None => st.other = None,
+    let root = doc.path.parent().map(Path::to_path_buf).unwrap_or_default();
+    // (What another design had open is that one's.)
+    if st.other.as_ref().is_some_and(|o| o.root != root && st.open.as_ref() == Some(&o.path)) {
+        st.open = None;
     }
+    st.turn(&root);
 
     // ------------------------------------------------ the folder, listed
-    let root = doc.path.parent().map(Path::to_path_buf).unwrap_or_default();
     if st.tree.as_ref().is_none_or(|tr| tr.root != root || now - tr.at > 3.0) {
         if st.tree.as_ref().is_none_or(|tr| tr.root != root) {
             st.expanded.clear();
@@ -182,7 +245,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         st.tree = Some(Tree { root: root.clone(), at: now, entries: list(&root) });
         // The open file is shown as it is by now (what was typed in it stays).
         if let Some(o) = st.other.as_mut().filter(|o| !o.dirty() && o.stamp != stamp(&o.path)) {
-            *o = Other::load(&o.path);
+            *o = Other { root: root.clone(), ..Other::load(&o.path) };
             if let Some(v) = &mut st.preview {
                 v.again(ui.ctx());
             }
@@ -226,8 +289,9 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         }
         p.rect_filled(tree, 0.0, t.bg1);
         p.vline(tree.right() - 0.5, tree.y_range(), Stroke::new(1.0, t.line));
-        if let Some(pick) = tree_ui(&mut tui, &t, tree.with_max_x(tree.right() - 1.0), id, st, &root, &shown_path, &outside) {
-            st.edit = false;
+        if let Some(pick) = tree_ui(&mut tui, &t, tree.with_max_x(tree.right() - 1.0), id, st, &root, &shown_path, &outside, &unsaved) {
+            let (pick, compare) = pick;
+            (st.edit, st.compare) = (false, compare);
             st.open = if pick == doc_path { None } else { Some(pick) };
             if !roomy_files {
                 st.files_open = None;
@@ -237,15 +301,16 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     if roomy_files {
         files_ui(ui, st);
     }
-    match &st.open {
-        Some(path) if st.other.as_ref().is_none_or(|o| o.path != *path) => st.other = Some(Other::load(path)),
-        Some(_) => {}
-        None => st.other = None,
-    }
+    st.turn(&root);
+    // (Picked just now, or by hand all the same as it was.)
+    let shown_path = st.open.clone().unwrap_or_else(|| doc.path.clone());
+    let change = unsaved.iter().find(|c| c.path == shown_path);
+    st.compare &= change.is_some();
+    let comparing = st.compare;
     let other_dirty = st.other.as_ref().is_some_and(Other::dirty);
     let drawn = st.other.as_ref().is_some_and(|o| !o.binary && Preview::drawn(&o.path));
     match &st.other {
-        Some(o) if o.binary || drawn && !st.edit => {
+        Some(o) if o.binary || drawn && !st.edit && !comparing => {
             if st.preview.as_ref().is_none_or(|v| !v.of(&o.path)) {
                 st.preview = Some(Preview::new(ui.ctx(), &o.path, o.dirty().then(|| o.text.clone())));
             }
@@ -297,8 +362,16 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         st.edit = !st.edit;
         ui.ctx().request_repaint();
     }
-    // No Save button: Ctrl+S saves.
-    let saving = ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::S));
+    if change.is_some() {
+        let pill = widgets::Pill::new("Changes").icon(icons::GIT_COMPARE).icon_size(13.0).pad(11.0).on(st.compare);
+        let w = pill.width(ui);
+        let r = Rect::from_min_size(pos2(right - w, cy - 15.0), vec2(w, 30.0));
+        if pill.show_in(ui, r).on_hover_text(if st.compare { "Back to the text" } else { "Show what is not saved" }).clicked() {
+            st.compare = !st.compare;
+            ui.ctx().request_repaint();
+        }
+        right = r.left() - 6.0;
+    }
     if let Some(o) = &mut st.other {
         if other_dirty {
             let revert = widgets::Pill::new("Revert").danger().icon(icons::UNDO2);
@@ -310,22 +383,8 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
             }
             right = r.left() - 6.0;
         }
-        // Saved to disk, the design builds again (the app watches the files it reads).
-        if saving && !o.binary {
-            let name = o.path.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default();
-            toast = Some(match std::fs::write(&o.path, &o.text) {
-                Ok(()) => {
-                    o.disk = o.text.clone();
-                    o.stamp = stamp(&o.path);
-                    crate::vcs::edited(&o.path);
-                    doc.touch();
-                    format!("Saved {name}.")
-                }
-                Err(e) => format!("Couldn't save {name}: {e}"),
-            });
-        }
     } else {
-        if doc.dirty() || doc.conflict {
+        if doc.dirty() && !doc.nowhere || doc.conflict {
             let revert = widgets::Pill::new("Revert").danger().icon(icons::UNDO2);
             let w = revert.width(ui);
             let r = Rect::from_min_size(pos2(right - w, cy - 15.0), vec2(w, 30.0));
@@ -333,12 +392,6 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
                 doc.revert(now);
             }
             right = r.left() - 6.0;
-        }
-        if saving {
-            toast = Some(match doc.save() {
-                Ok(()) => format!("Saved {}.", doc.file_name()),
-                Err(e) => format!("Couldn't save {}: {e}", doc.file_name()),
-            });
         }
     }
     let mut x = head.left() + 48.0;
@@ -349,8 +402,8 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let gw = g.size().x;
     put(&p, pos2(x, cy), Align2::LEFT_CENTER, g);
     x += gw + 10.0;
-    let unsaved = if st.other.is_none() && doc.dirty() { Some("unsaved · live preview") } else if other_dirty { Some("unsaved · builds when saved") } else { None };
-    if let Some(says) = unsaved {
+    let says = if st.other.is_none() && doc.dirty() && !doc.nowhere { Some("unsaved · live preview") } else if other_dirty { Some("unsaved · builds when saved") } else { None };
+    if let Some(says) = says {
         p.circle_filled(pos2(x + 3.0, cy), 3.5, t.warn);
         put(&p, pos2(x + 12.0, cy), Align2::LEFT_CENTER, galley_elide(ui, &format!("{says} · {} saves", crate::chrome::keys("S")), sans(12.0, 500), t.muted, (right - x - 12.0).max(0.0)));
     }
@@ -383,7 +436,13 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let mut changed = false;
     let latest = doc.latest.clone();
     let wrong: Vec<(usize, bool)> = latest.iter().flat_map(|b| b.diags.iter().filter(|d| d.file.map_or(&doc.path, |k| &b.files[k].1) == &shown_path).map(|d| (d.line, d.error))).collect();
-    if let Some(v) = &mut st.preview {
+    if let Some(c) = change.filter(|_| comparing) {
+        let area = editor.shrink2(vec2(0.0, 1.0)).with_min_y(editor.top() + 8.0);
+        if let Some(at) = changes::show(ui, &t, area, c) {
+            (st.jump, st.compare, st.edit) = (Some(at), false, true);
+            ui.ctx().request_repaint();
+        }
+    } else if let Some(v) = &mut st.preview {
         let chat = &mut app.editor.chat;
         // (What is typed elsewhere is not for it.)
         let keys = !chat.viewing_large() && ui.ctx().memory(|m| m.focused().is_none());
@@ -412,7 +471,10 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
                     nums.append(&format!("{i:>digits$}{}", if i < n { "\n" } else { "" }), 0.0, egui::TextFormat::simple(font.clone(), ink));
                 }
                 ui.add_space(12.0);
-                ui.add(egui::Label::new(nums).selectable(false).wrap_mode(egui::TextWrapMode::Extend));
+                let nums = ui.add(egui::Label::new(nums).selectable(false).wrap_mode(egui::TextWrapMode::Extend)).rect;
+                if let Some(c) = change {
+                    marks(ui, &t, nums.left_top() - vec2(8.0, 0.0), row_h, c);
+                }
                 ui.add_space(14.0);
                 let tt = t;
                 let mut layouter = |ui: &Ui, buf: &dyn egui::TextBuffer, _wrap: f32| {
@@ -446,7 +508,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         });
     }
     if changed && st.other.is_none() {
-        doc.edited(now);
+        doc.typed(now);
     }
 
     // ------------------------------------------------ beside it: the model, problems, the outline
@@ -495,10 +557,9 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
             let want = (file != doc.path).then_some(file);
             // (A place in its text is shown in its text.)
             st.edit = true;
-            if want != st.open {
-                st.other = want.as_deref().map(Other::load);
-                st.open = want;
-            }
+            st.compare = false;
+            st.open = want;
+            st.turn(&root);
             st.jump = Some(at);
             if !roomy_side {
                 st.side_open = None;
@@ -507,12 +568,21 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         }
         None => {}
     }
-    if let Some(msg) = toast {
-        app.notify(msg);
+}
+
+/// What is not saved, beside the lines' numbers: a bar along those that are new or other ones, and
+/// a tick where some are gone.
+fn marks(ui: &Ui, t: &Theme, at: egui::Pos2, row: f32, c: &changes::Change) {
+    let (on, gone) = c.marks();
+    let y = |line: usize| at.y + line as f32 * row;
+    for (from, to, other) in on {
+        ui.painter().rect_filled(Rect::from_min_max(pos2(at.x, y(from) + 1.0), pos2(at.x + 3.0, y(to) - 1.0)), 1.5, if other { t.warn } else { t.ok });
+    }
+    for line in gone {
+        ui.painter().rect_filled(Rect::from_center_size(pos2(at.x + 4.0, y(line)), vec2(8.0, 2.0)), 1.0, t.bad);
     }
 }
 
-/// The ground of a panel that is over the editor: it has a shadow, and takes the pointer.
 /// The agent's own cursor, `idle` seconds after it last wrote: a bar with its name over it, which
 /// glides back up to what it changes.
 fn agent_cursor(ui: &Ui, t: &Theme, to: Rect, idle: f64) {
@@ -536,6 +606,7 @@ fn agent_cursor(ui: &Ui, t: &Theme, to: Rect, idle: f64) {
     put(p, r.center(), Align2::CENTER_CENTER, g);
 }
 
+/// The ground of a panel that is over the editor: it has a shadow, and takes the pointer.
 fn over(ui: &mut Ui, t: &Theme, r: Rect, k: f32) {
     ui.interact(r, ui.scope_id().with("over"), Sense::click_and_drag());
     let mut p = ui.painter().clone();
@@ -543,10 +614,11 @@ fn over(ui: &mut Ui, t: &Theme, r: Rect, k: f32) {
     widgets::shadows(&p, r, 0.0, &t.shadow());
 }
 
-/// The folder's files as a tree (folders open and close), then any file the
-/// design reads from outside it. Returns a clicked file.
+/// The files that are not as they were saved, then the folder's as a tree (folders open and close),
+/// then any the design reads from outside it. Returns a clicked file, and whether it is what
+/// changed in it that is asked for.
 #[allow(clippy::too_many_arguments)]
-fn tree_ui(ui: &mut Ui, t: &Theme, rect: Rect, doc_id: u32, st: &mut CodeState, root: &Path, shown: &Path, outside: &[&(String, PathBuf)]) -> Option<PathBuf> {
+fn tree_ui(ui: &mut Ui, t: &Theme, rect: Rect, doc_id: u32, st: &mut CodeState, root: &Path, shown: &Path, outside: &[&(String, PathBuf)], unsaved: &[changes::Change]) -> Option<(PathBuf, bool)> {
     let Some(tree) = &st.tree else { return None };
     let mut c = widgets::child(ui, rect, ("code-tree", doc_id));
     c.style_mut().spacing.scroll.bar_outer_margin = 3.0;
@@ -567,10 +639,12 @@ fn tree_ui(ui: &mut Ui, t: &Theme, rect: Rect, doc_id: u32, st: &mut CodeState, 
     }
     let head_h = 36.0;
     let extra = if outside.is_empty() { 0.0 } else { head_h + outside.len() as f32 * ROW };
-    let total = 6.0 + head_h + rows.len().max(1) as f32 * ROW + extra + 8.0;
+    let above = if unsaved.is_empty() { 0.0 } else { head_h + unsaved.len() as f32 * ROW + 6.0 };
+    let total = 6.0 + above + head_h + rows.len().max(1) as f32 * ROW + extra + 8.0;
     let mut clicked = None;
     let mut toggle = None;
-    let folder = root.file_name().map(|f| f.to_string_lossy().to_uppercase()).unwrap_or_else(|| "PROJECT".into());
+    let nowhere = crate::saving::nowhere(root);
+    let folder = if nowhere { "NOT SAVED YET".into() } else { root.file_name().map(|f| f.to_string_lossy().to_uppercase()).unwrap_or_else(|| "PROJECT".into()) };
     egui::ScrollArea::vertical().id_salt(("code-tree-scroll", doc_id)).auto_shrink([false, false]).show_viewport(&mut c, |ui, _vp| {
         let w = ui.available_width();
         let (area, _) = ui.allocate_exact_size(vec2(w, total), Sense::hover());
@@ -582,8 +656,29 @@ fn tree_ui(ui: &mut Ui, t: &Theme, rect: Rect, doc_id: u32, st: &mut CodeState, 
             let g = if g.size().x > inner.width() - 16.0 { galley_elide(ui, s, sans(11.5, 600), t.muted, inner.width() - 16.0) } else { g };
             put(&p, pos2(inner.left() + 8.0, y + head_h / 2.0), Align2::LEFT_CENTER, g);
         };
+        if !unsaved.is_empty() {
+            heading(ui, y, "CHANGES");
+            y += head_h;
+            for c in unsaved {
+                let r = Rect::from_min_size(pos2(inner.left(), y), vec2(inner.width(), ROW));
+                let id = ui.scope_id().with(("change", &c.path));
+                let resp = ui.interact(r, id, Sense::click()).on_hover_cursor(CursorIcon::PointingHand).on_hover_text("Show what is not saved");
+                let sel = st.compare && c.path == shown;
+                let ground = if sel { t.bg3 } else if resp.hovered() { t.bg2 } else { Color32::TRANSPARENT };
+                p.rect_filled(r, widgets::cr(10.0), crate::files::motion::color(ui.ctx(), id.with("bg"), ground, 0.15, crate::files::motion::CSS_EASE));
+                let (cy, ink) = (r.center().y, if sel { t.text } else { t.text2 });
+                icons::paint(&p, crate::files::entry_icon(&c.name, false), pos2(r.left() + 15.0, cy), 13.0, ink);
+                let end = changes::tally(ui, &t, pos2(r.right() - 8.0, cy), c);
+                put(&p, pos2(r.left() + 28.0, cy), Align2::LEFT_CENTER, galley_elide(ui, &c.name, sans(12.8, 400), ink, (end - r.left() - 30.0).max(10.0)));
+                if resp.clicked() {
+                    clicked = Some((c.path.clone(), true));
+                }
+                y += ROW;
+            }
+            y += 6.0;
+        }
         heading(ui, y, &folder);
-        let _ = ui.interact(Rect::from_min_size(pos2(inner.left(), y), vec2(inner.width(), head_h)), ui.scope_id().with("root"), Sense::hover()).on_hover_text(root.display().to_string());
+        let _ = ui.interact(Rect::from_min_size(pos2(inner.left(), y), vec2(inner.width(), head_h)), ui.scope_id().with("root"), Sense::hover()).on_hover_text(if nowhere { "Save picks where it goes".into() } else { root.display().to_string() });
         y += head_h;
         if rows.is_empty() {
             widgets::text(ui, &p, pos2(inner.left() + 10.0, y + ROW / 2.0), Align2::LEFT_CENTER, "No files", sans(12.5, 400), t.muted);
@@ -595,7 +690,7 @@ fn tree_ui(ui: &mut Ui, t: &Theme, rect: Rect, doc_id: u32, st: &mut CodeState, 
             }
             let rid = ui.scope_id().with(("entry", path));
             let resp = ui.interact(r, rid, Sense::click()).on_hover_cursor(CursorIcon::PointingHand).on_hover_text(path.display().to_string());
-            let sel = dir.is_none_or(|d| !d) && path == shown;
+            let sel = dir.is_none_or(|d| !d) && path == shown && !st.compare;
             let target = if sel {
                 t.bg3
             } else if resp.hovered() {
@@ -627,7 +722,7 @@ fn tree_ui(ui: &mut Ui, t: &Theme, rect: Rect, doc_id: u32, st: &mut CodeState, 
             if resp.clicked() {
                 match dir {
                     Some(_) => toggle = Some(path.to_path_buf()),
-                    None => clicked = Some(path.to_path_buf()),
+                    None => clicked = Some((path.to_path_buf(), false)),
                 }
             }
         };
@@ -678,5 +773,30 @@ mod tests {
         assert!(was.stamp == stamp(&notes));
         file("a.md", b"# A and B");
         assert!(was.stamp != stamp(&notes));
+    }
+
+    #[test]
+    fn edits_stay_while_another_file_is_shown() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, b) = (dir.path().join("a.weave"), dir.path().join("b.weave"));
+        for p in [&a, &b] {
+            std::fs::write(p, "one\n").unwrap();
+        }
+        let mut st = CodeState::default();
+        let show = |st: &mut CodeState, path: Option<&PathBuf>| {
+            st.open = path.cloned();
+            st.turn(dir.path());
+        };
+        show(&mut st, Some(&a));
+        st.other.as_mut().unwrap().text = "two\n".into();
+        show(&mut st, Some(&b));
+        show(&mut st, None);
+        assert!(st.other.is_none() && st.holds(Some(dir.path())) && !st.holds(Some(Path::new("/"))));
+        assert_eq!(st.edits(dir.path()), [(a.clone(), "one\n", "two\n")]);
+        show(&mut st, Some(&a));
+        assert!(st.other.as_ref().unwrap().text == "two\n" && st.kept.is_empty());
+        show(&mut st, Some(&b));
+        st.save_others(dir.path()).unwrap();
+        assert!(!st.holds(Some(dir.path())) && std::fs::read_to_string(&a).unwrap() == "two\n");
     }
 }

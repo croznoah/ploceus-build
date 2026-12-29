@@ -390,7 +390,7 @@ pub fn act(app: &mut App, ctx: &egui::Context, name: &str, arg: &str) {
         }
         "close" => {
             if let Some(id) = app.active {
-                app.navigate(ctx, crate::app::Nav::CloseTab(id));
+                app.close_design(ctx, id);
             }
         }
         "part-details" | "locate" => hardware::act(app, name, arg),
@@ -543,7 +543,7 @@ fn menu_items(app: &mut App) -> Vec<MenuItem> {
         MenuItem::new(icons::INFO, "About Ploceus"),
     ];
     vec![
-        MenuItem::new(icons::FOLDER, "Show in folder").disabled(file.is_none()),
+        MenuItem::new(icons::FOLDER, "Show in folder").disabled(file.is_none_or(|f| crate::saving::nowhere(&f))),
         MenuItem::new(icons::PENCIL, "Rename…").disabled(!has_design),
         MenuItem::Sep,
         MenuItem::new(icons::EYE, "View").sub(view_items(app).0),
@@ -604,8 +604,8 @@ fn open_recent(app: &mut App, ctx: &egui::Context, n: usize) {
 /// Act on a pick from one of the top row's menus.
 fn menu_picks(app: &mut App, ctx: &egui::Context) {
     match app.take_pick(ADD) {
-        Some(0) => crate::home::new_design(app),
-        Some(1) => crate::home::open_design(app),
+        Some(0) => app.new_design(ctx),
+        Some(1) => crate::home::open_design(),
         Some(2) => crate::import::open(app, ctx, vec![]),
         Some(i) => open_recent(app, ctx, i.saturating_sub(4)),
         None => {}
@@ -624,7 +624,7 @@ fn menu_picks(app: &mut App, ctx: &egui::Context) {
         Some((3, Some(j))) => pick_view(app, j),
         Some((4, Some(j))) => pick_export(app, ctx, j),
         Some((5, Some(0))) => app.tutorial = Some(Default::default()),
-        Some((5, Some(1))) => app.notify([("N", "new design"), ("O", "open"), ("W", "close tab"), ("B", "chat"), (",", "settings")].map(|(k, what)| format!("{} {what}", chrome::keys(k))).join(" · ") + " · Shift+drag pan"),
+        Some((5, Some(1))) => app.notify([("N", "new design"), ("O", "open"), ("S", "save"), ("W", "close tab"), ("B", "chat"), (",", "settings")].map(|(k, what)| format!("{} {what}", chrome::keys(k))).join(" · ") + " · Shift+drag pan"),
         Some((5, Some(3))) => app.settings = Some(crate::settings::SettingsState::at(crate::settings::Tab::About)),
         Some((7, _)) => app.settings = Some(Default::default()),
         _ => {}
@@ -667,20 +667,34 @@ fn pick_export(app: &mut App, ctx: &egui::Context, j: usize) {
 
 /// The menu's shortcuts (Ctrl+B is in `show`).
 fn shortcuts(app: &mut App, ctx: &egui::Context) {
-    if app.menu.is_some() || app.settings.is_some() || app.rename.is_some() || app.assemble.is_some() {
+    if app.menu.is_some() || app.settings.is_some() || app.rename.is_some() || app.assemble.is_some() || app.closing.is_some() {
         return;
     }
     let key = |k| ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, k));
     if key(egui::Key::N) {
-        crate::home::new_design(app);
+        app.new_design(ctx);
     } else if key(egui::Key::O) {
-        crate::home::open_design(app);
+        crate::home::open_design();
     } else if key(egui::Key::Comma) {
         app.settings = Some(Default::default());
     } else if key(egui::Key::W)
         && let Some(id) = app.active
     {
-        app.navigate(ctx, crate::app::Nav::CloseTab(id));
+        app.close_design(ctx, id);
+    } else if key(egui::Key::S)
+        && let Some(id) = app.active
+    {
+        app.save_design(id);
+    }
+    // What was done by hand on the model goes back, and comes again. (Not while something is typed,
+    // which has its own; nor under the ruler, whose points these are.)
+    if app.editor.tab != "model" || app.editor.tour || ctx.memory(|m| m.focused().is_some()) || app.editor.model.kit.out == Some(crate::model_view::Aid::Ruler) {
+        return;
+    }
+    let redo = ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::Z) || i.consume_key(egui::Modifiers::COMMAND, egui::Key::Y));
+    if redo || ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Z)) {
+        app.editor.model.hand.step_back = Some(redo);
+        ctx.request_repaint();
     }
 }
 
@@ -788,19 +802,27 @@ fn design_tabs(app: &mut App, ui: &mut Ui, strip: Rect) {
         let title_w = r.width() - chrome_w;
         let g = galley_elide(&cui, title, font.clone(), fg, title_w);
         put(&p, pos2(fav.right() + 9.0, cy), Align2::LEFT_CENTER, g);
-        // Close.
+        // Close: a dot in its place says that something is not saved, until the pointer is on the tab.
         let cr_ = Rect::from_center_size(pos2(r.right() - 1.0 - 8.0 - 12.0, cy), vec2(24.0, 24.0));
-        let cresp = cui.interact(cr_, cui.scope_id().with(("dclose", id)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand).on_hover_text("Close tab");
+        let cresp = cui.interact(cr_, cui.scope_id().with(("dclose", id)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand).on_hover_text(if app.unsaved(*id) { "Close tab (asks about the changes that are not saved)" } else { "Close tab" });
         let ch = if cresp.hovered() { 1.0 } else { 0.0 };
         if ch > 0.0 {
             p.rect_filled(cr_, cr(7.0), alpha(if active != t.dark { t.bg2 } else if active { t.line2 } else { t.bg3 }, ch));
         }
-        icons::paint(&p, icons::X, cr_.center(), 14.0, lerp_color(fg, t.text, ch));
+        let dot = widgets::tween(cui.ctx(), cui.scope_id().with(("unsaved", id)), if app.unsaved(*id) { 1.0 } else { 0.0 }, 0.2, widgets::ease);
+        let over = resp.hovered() || cresp.hovered() || cresp.has_focus();
+        let x_ink = lerp_color(fg, t.text, ch);
+        if over || dot < 1.0 {
+            icons::paint(&p, icons::X, cr_.center(), 14.0, alpha(x_ink, if over { 1.0 } else { 1.0 - dot }));
+        }
+        if !over && dot > 0.0 {
+            p.circle_filled(cr_.center(), 4.0 * dot, t.warn);
+        }
         widgets::ring(&p, &cresp, cr_, 7.0, t.accent);
         let asked = app.editor.tab_menu_req == Some(i);
         if resp.secondary_clicked() || cresp.secondary_clicked() || asked {
             app.editor.tab_menu_req = None;
-            menu = Some((*id, resp.interact_pointer_pos().filter(|_| !asked).unwrap_or(r.left_bottom() + vec2(0.0, 8.0)), project.file.is_some()));
+            menu = Some((*id, resp.interact_pointer_pos().filter(|_| !asked).unwrap_or(r.left_bottom() + vec2(0.0, 8.0)), project.file.as_deref().is_some_and(|f| !crate::saving::nowhere(f))));
         }
         if cresp.clicked() {
             close = Some(*id);
@@ -808,7 +830,7 @@ fn design_tabs(app: &mut App, ui: &mut Ui, strip: Rect) {
             activate = Some(*id);
         }
         if resp.hovered() {
-            resp.clone().on_hover_text(title.as_str());
+            resp.clone().on_hover_text(if app.unsaved(*id) { format!("{title} (not saved)") } else { title.clone() });
         }
     }
     // More tabs past an end: they fade out towards it.
@@ -852,7 +874,7 @@ fn design_tabs(app: &mut App, ui: &mut Ui, strip: Rect) {
         }
     }
     if let Some(id) = close {
-        app.navigate(ui.ctx(), crate::app::Nav::CloseTab(id));
+        app.close_design(ui.ctx(), id);
     } else if let Some(id) = activate {
         app.active = Some(id);
     }
@@ -988,17 +1010,15 @@ fn stage_card(app: &mut App, ui: &mut Ui, stage: Rect, corners: bool) {
 
     let bar = Rect::from_min_size(stage.min, vec2(stage.width(), HEAD));
     let opts: Vec<SegOpt> = tabs.iter().zip(&shown).map(|(x, k)| SegOpt::both(x.icon, x.label).scale(*k)).collect();
-    let mut sel = tabs.iter().position(|x| x.id == app.editor.tab).unwrap_or(0);
     let count: f32 = shown.iter().sum();
-    let at = widgets::tabs(ui, pos2(bar.left() + 12.0, bar.center().y), "stage-tabs", &opts, &mut sel, stage.width() < count * 122.0);
+    history::look(app, &ctx);
+    // (The tour has only the branch there, while it is about history.)
+    let right = pos2(bar.right() - 12.0, bar.center().y);
+    let end = if app.editor.tour && app.editor.tab != "history" { right.x } else { crate::save_bar::show(app, ui, right, bar.width() - 24.0 - count * 104.0) };
+    // (It may have gone to another tab.)
+    let mut sel = tabs.iter().position(|x| x.id == app.editor.tab).unwrap_or(0);
+    widgets::tabs(ui, pos2(bar.left() + 12.0, bar.center().y), "stage-tabs", &opts, &mut sel, end - bar.left() < count * 122.0);
     app.editor.tab = tabs[sel].id;
-    // The branch, at the bar's right end, while its history is shown.
-    let op = widgets::tween(&ctx, ui.scope_id().with("branch-op"), if app.editor.tab == "history" { 1.0 } else { 0.0 }, 0.22, widgets::ease);
-    if op > 0.0 && app.editor.tab == "history" {
-        let mut bui = widgets::child(ui, bar, "stage-branch");
-        bui.multiply_opacity(op);
-        history::branch_menu(app, &mut bui, pos2(bar.right() - 12.0, bar.center().y), bar.right() - 12.0 - at.right() - 14.0);
-    }
     // Leaving the History tab ends a version preview.
     if app.editor.tab != "history" {
         history::end_preview(app);

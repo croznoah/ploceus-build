@@ -149,21 +149,6 @@ fn general(app: &mut App, ui: &mut Ui, page: &mut Page, reset: &mut bool) {
         control: Control::Pick(&["Off", "While agents work", "Always"].map(SegOpt::label), &mut awake),
     }]);
 
-    page.section(ui, "Files");
-    let (mut designs, mut config) = (false, false);
-    let designs_dir = crate::agent::new_design_folder().parent().map(|d| d.to_path_buf()).unwrap_or_default();
-    let config_dir = crate::app::config_dir().unwrap_or_default();
-    page.rows(ui, vec![
-        Row { icon: None, title: "New designs", note: &crate::home::short_path(&designs_dir), control: Control::Button("Open folder", &mut designs) },
-        Row { icon: None, title: "Ploceus’s settings", note: &crate::home::short_path(&config_dir), control: Control::Button("Open folder", &mut config) },
-    ]);
-    for (open, dir) in [(designs, designs_dir), (config, config_dir)] {
-        if open {
-            let _ = std::fs::create_dir_all(&dir);
-            crate::history::open_external(&dir.display().to_string());
-        }
-    }
-
     page.section(ui, "Reset");
     let mut sure = false;
     page.rows(ui, vec![Row {
@@ -173,9 +158,13 @@ fn general(app: &mut App, ui: &mut Ui, page: &mut Page, reset: &mut bool) {
         control: Control::Sure(["Reset", "Delete and restart"], reset, &mut sure),
     }]);
     if sure {
-        match crate::reset::begin() {
-            Ok(()) => ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close),
-            Err(e) => app.notify(e),
+        if app.all_unsaved().is_empty() {
+            match crate::reset::begin() {
+                Ok(()) => ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close),
+                Err(e) => app.notify(e),
+            }
+        } else {
+            app.notify("Save your designs, or close their tabs, before you reset Ploceus.".into());
         }
         *reset = false;
     }

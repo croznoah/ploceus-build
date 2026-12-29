@@ -705,6 +705,11 @@ impl<'a> Pill<'a> {
         self.font = f;
         self
     }
+    /// Between what is in it.
+    pub fn gap(mut self, g: f32) -> Self {
+        self.gap = g;
+        self
+    }
     pub fn icon_size(mut self, s: f32) -> Self {
         self.icon_size = s;
         self
@@ -1322,6 +1327,8 @@ pub struct MenuState {
     pub key: String,
     pub pos: Pos2,
     pub right: bool,
+    /// It stands on `pos`, and does not hang from it.
+    pub up: bool,
     pub items: Vec<MenuItem>,
     pub opened_at: f64,
 }
@@ -1397,7 +1404,7 @@ fn menu_panel(ctx: &egui::Context, id: Id, pos: Pos2, pivot: Align2, items: &[Me
         let total_h = menu_height(items);
         let (rect, _) = ui.allocate_exact_size(vec2(w + 12.0, total_h), Sense::hover());
         let s = 0.96 + 0.04 * k;
-        let origin = if pivot.x() == egui::Align::Max { rect.right_top() } else { rect.left_top() }.to_vec2();
+        let origin = pivot.pos_in_rect(&rect).to_vec2();
         let tf = egui::emath::TSTransform::new(origin * (1.0 - s) + vec2(0.0, 4.0 * (1.0 - k) * s), s);
         ui.with_visual_transform(tf, |ui| {
             let p = ui.painter();
@@ -1496,7 +1503,7 @@ pub fn show_menu(ctx: &egui::Context, m: &MenuState) -> MenuOutcome {
     // The open submenu: (the menu it belongs to, by when it opened; its item; when).
     let sub_id = Id::NULL.with(("menu-sub", &m.key));
     let mut open_sub: Option<(usize, f64)> = ctx.data(|d| d.get_temp::<(f64, usize, f64)>(sub_id)).filter(|s| s.0 == m.opened_at).map(|s| (s.1, s.2));
-    let pivot = if m.right { Align2::RIGHT_TOP } else { Align2::LEFT_TOP };
+    let pivot = Align2([if m.right { egui::Align::Max } else { egui::Align::Min }, if m.up { egui::Align::Max } else { egui::Align::Min }]);
     let main = menu_panel(ctx, Id::NULL.with(("menu", &m.key)), m.pos, pivot, &m.items, k, open_sub.map(|s| s.0));
     let has_sub = |i: usize| m.items.get(i).is_some_and(MenuItem::has_sub);
     // Hovering an item with a submenu opens it; hovering any other item closes it

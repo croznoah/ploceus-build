@@ -127,8 +127,15 @@ pub struct App {
     pub docs: std::collections::HashMap<u32, crate::real::Doc>,
     /// New designs whose file the agent is still writing: what there is of them.
     pub drafts: std::collections::HashMap<u32, crate::draft::Draft>,
-    /// The "Open file" prompt (a path typed in; there is no native dialog yet).
-    pub open_prompt: Option<String>,
+    /// Tabs, or the window, that wait to close: is what is not saved to be?
+    pub closing: Option<crate::saving::Closing>,
+    pub leaving: crate::saving::Leaving,
+    /// Designs that were saved nowhere and go once their tab is closed.
+    pub gone: Vec<u32>,
+    /// The design that was saved last, and when.
+    pub saved_at: Option<(u32, std::time::Instant)>,
+    /// What of a design is not saved, as it was last looked at.
+    pub changed: crate::changes::Found,
     shot: Option<Shot>,
     /// `PLOCEUS_FILM`: a demo video being filmed.
     film: Option<film::Film>,
@@ -185,7 +192,11 @@ impl App {
             thumb_targets: vec![],
             docs: Default::default(),
             drafts: Default::default(),
-            open_prompt: None,
+            closing: None,
+            leaving: Default::default(),
+            gone: vec![],
+            saved_at: None,
+            changed: Default::default(),
             shot: None,
             frame: 0,
             vt_pending: None,
@@ -251,6 +262,12 @@ impl App {
         }
         // Chats that have grown old go, whether their design is opened or not.
         if std::env::var_os("PLOCEUS_SCENE").is_none() && app.shot.is_none() {
+            // New designs that were not saved when Ploceus broke off are there again.
+            for path in crate::saving::left() {
+                if let Err(e) = app.open_file(&path, true) {
+                    app.notify(e);
+                }
+            }
             let (designs, before) = (app.known_designs(), crate::chat::storage::too_old());
             std::thread::spawn(move || crate::chat::storage::folders(&designs).iter().for_each(|f| crate::chat::storage::tidy(f, before)));
         }
@@ -488,7 +505,10 @@ impl App {
 
     /// Take the file at `path` as design `id`.
     fn add_file(&mut self, id: u32, path: std::path::PathBuf) -> Result<(), String> {
-        let doc = crate::real::Doc::open(id, path.clone()).map_err(|e| format!("Can't read {}: {e}", path.display()))?;
+        let mut doc = crate::real::Doc::open(id, path.clone()).map_err(|e| format!("Can't read {}: {e}", path.display()))?;
+        if crate::saving::nowhere(&path) {
+            doc.begin(crate::saving::began(&doc.text));
+        }
         let title = home::file_title(&path);
         self.projects.insert(0, Project {
             id,
@@ -510,7 +530,10 @@ impl App {
             return;
         }
         let Some(p) = self.projects.iter_mut().find(|p| p.id == id && p.file.is_none()) else { return };
-        let Ok(doc) = crate::real::Doc::open(id, path.clone()) else { return };
+        let Ok(mut doc) = crate::real::Doc::open(id, path.clone()) else { return };
+        if crate::saving::nowhere(&path) {
+            doc.begin(String::new());
+        }
         // (What was shown of it as it was written stays until its first build is in.)
         if self.drafts.get(&id).is_none_or(|d| d.shown.is_none()) {
             p.model = doc.kind();
@@ -610,7 +633,21 @@ impl App {
                 data::ModelKind::Empty => false,
                 data::ModelKind::File { .. } => crate::real::get(p.model).is_some_and(|b| b.parts.iter().any(|q| !q.reference)),
             };
+            // (All of it was undone, or deleted.)
+            if !ready && crate::real::get(p.model).is_some_and(|b| b.errors == 0) && crate::drive_thumbs::get(p).is_some() {
+                crate::drive_thumbs::remove(p.model);
+            }
+            // (While something is pulled there is a new one with every step.)
+            let ready = ready && (crate::drive_thumbs::get(p).is_none() || !self.docs.get(&p.id).is_some_and(|d| d.holding()));
             if ready && !crate::drive_thumbs::has(p.model, p.theme) {
+                let old = crate::drive_thumbs::get(p).map(|t| t.0);
+                self.thumb_targets.retain(|(_, t)| {
+                    let goes = t.tex.is_some() && t.tex == old;
+                    if goes && let Some(tex) = t.tex {
+                        rs.renderer.write().free_texture(&tex);
+                    }
+                    !goes
+                });
                 let (target, size) = renderer.thumbnail(rs, p.model, p.theme, 166.0, ppp.max(1.0) * 1.5);
                 crate::drive_thumbs::set(p.model, p.theme, target.tex.unwrap(), size);
                 self.thumb_targets.push((p.model, target));
@@ -624,9 +661,17 @@ impl App {
         }
         let now = ctx.input(|i| i.time);
         let mut events = vec![];
-        for d in self.docs.values_mut() {
+        // What an agent has just started on is as it was handed to it.
+        for id in std::mem::take(&mut self.editor.chat.began) {
+            if let Some(d) = self.docs.get_mut(&id) {
+                d.hand_over();
+            }
+        }
+        for (id, d) in &mut self.docs {
+            d.shared = self.editor.tour || self.editor.chat.working_on(*id);
             events.extend(d.poll(ctx, now));
         }
+        self.editor.chat.unsaved = self.docs.iter().filter(|(_, d)| d.dirty() && !d.holding()).map(|(id, d)| (*id, (d.path.clone(), d.text.clone()))).collect();
         // Keep watching the files while idle.
         ctx.request_repaint_after(std::time::Duration::from_millis(500));
         self.settle_docs(events);
@@ -654,12 +699,13 @@ impl App {
                             }
                         }
                     }
-                    self.forget_model(old);
+                    // (What was open is looked up in the one before: that goes after.)
                     for (design, m) in self.editor.models_mut() {
                         if design.is_none_or(|d| d == id) {
                             m.rebuilt(old, new);
                         }
                     }
+                    self.pass_on(old, new);
                 }
                 crate::real::Event::Failed => {}
                 crate::real::Event::Conflict { id } => {
@@ -700,14 +746,23 @@ impl App {
         if let Some(p) = self.projects.iter_mut().find(|p| p.id == id) {
             p.model = new;
         }
-        if old != data::ModelKind::Empty {
-            self.forget_model(old);
-        }
         for (design, m) in self.editor.models_mut() {
             if design.is_none_or(|d| d == id) {
                 m.rebuilt(old, new);
             }
         }
+        if old != data::ModelKind::Empty {
+            self.pass_on(old, new);
+        }
+    }
+
+    /// One build takes the place of another: its picture stays until there is a new one.
+    fn pass_on(&mut self, old: data::ModelKind, new: data::ModelKind) {
+        if new != data::ModelKind::Empty {
+            crate::drive_thumbs::pass_on(old, new);
+            self.thumb_targets.iter_mut().filter(|t| t.0 == old).for_each(|t| t.0 = new);
+        }
+        self.forget_model(old);
     }
 
     /// Free everything kept for a model that is no longer shown.
@@ -748,7 +803,15 @@ impl App {
     /// Open a menu of arbitrary items; the pick arrives in `App::picked` under `key`.
     pub fn open_custom_menu(&mut self, ctx: &Context, key: &str, items: Vec<MenuItem>, pos: egui::Pos2, right: bool) {
         let opened_at = ctx.input(|i| i.time);
-        self.menu = Some((MenuState { key: key.to_string(), pos, right, items, opened_at }, MenuFor::Custom(key.to_string())));
+        self.menu = Some((MenuState { key: key.to_string(), pos, right, up: false, items, opened_at }, MenuFor::Custom(key.to_string())));
+    }
+
+    /// The same, standing on `pos`: from what is at the foot of the window.
+    pub fn open_menu_over(&mut self, ctx: &Context, key: &str, items: Vec<MenuItem>, pos: egui::Pos2) {
+        self.open_custom_menu(ctx, key, items, pos, false);
+        if let Some((m, _)) = &mut self.menu {
+            m.up = true;
+        }
     }
 
     /// Take the pick of the custom menu `key`, if it was just made.
@@ -1009,83 +1072,6 @@ impl App {
         self.vt.as_mut().unwrap().hero_new = None;
     }
 
-    /// The "Open file" prompt: type a path to a `.weave` file (or a folder of them).
-    fn open_prompt_ui(&mut self, ctx: &Context) {
-        let Some(mut path) = self.open_prompt.take() else { return };
-        let t = theme(ctx);
-        let mut close = false;
-        let mut submit = false;
-        let screen = ctx.content_rect();
-        egui::Area::new(Id::NULL.with("open-prompt-scrim")).order(egui::Order::Foreground).fixed_pos(screen.min).show(ctx, |ui| {
-            let r = ui.allocate_rect(screen, Sense::click());
-            ui.painter().rect_filled(screen, widgets::cr(widgets::page_radius(ui.ctx())), t.scrim);
-            if r.clicked() {
-                close = true;
-            }
-        });
-        egui::Area::new(Id::NULL.with("open-prompt")).order(egui::Order::Tooltip).anchor(Align2::CENTER_CENTER, vec2(0.0, -60.0)).show(ctx, |ui| {
-            egui::Frame::NONE
-                .fill(t.surface)
-                .stroke(egui::Stroke::new(1.0, t.line2))
-                .corner_radius(widgets::cr(18.0))
-                .inner_margin(egui::Margin::same(20))
-                .shadow(t.shadow_lg()[0])
-                .show(ui, |ui| {
-                    ui.set_width(520.0);
-                    ui.spacing_mut().item_spacing = vec2(8.0, 10.0);
-                    ui.label(egui::RichText::new("Open a .weave file").font(sans(16.0, 650)).color(t.text));
-                    ui.label(egui::RichText::new("A path to a design file, or a folder to add every design in it.").font(sans(12.5, 400)).color(t.muted));
-                    let edit = ui.add(egui::TextEdit::singleline(&mut path).font(crate::theme::mono(13.0, 400)).hint_text("examples/sensor_box.weave").desired_width(f32::INFINITY).margin(vec2(10.0, 8.0)));
-                    if !edit.has_focus() && !edit.lost_focus() {
-                        edit.request_focus();
-                    }
-                    if edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                        submit = true;
-                    }
-                    ui.horizontal(|ui| {
-                        let pill = |ui: &mut egui::Ui, p: widgets::Pill| {
-                            let w = p.width(ui);
-                            let (r, _) = ui.allocate_exact_size(vec2(w, 34.0), Sense::hover());
-                            p.show_in(ui, r).clicked()
-                        };
-                        if pill(ui, widgets::Pill::new("Open").primary()) {
-                            submit = true;
-                        }
-                        if pill(ui, widgets::Pill::new("Cancel")) {
-                            close = true;
-                        }
-                    });
-                });
-        });
-        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-            close = true;
-        }
-        if submit {
-            let p = std::path::PathBuf::from(path.trim());
-            if p.is_dir() {
-                let n = home::designs_in(&p).iter().filter(|f| self.open_file(f, false).is_ok()).count();
-                self.notify(format!("Added {n} design{} from {}.", if n == 1 { "" } else { "s" }, p.display()));
-                return;
-            }
-            match self.open_file(&p, false) {
-                Ok(id) => {
-                    if let Some(path) = self.projects.iter().find(|x| x.id == id).and_then(|x| x.file.clone()) {
-                        home::remember(self, &path);
-                    }
-                    self.navigate(ctx, Nav::Open(id));
-                }
-                Err(e) => {
-                    self.notify(e);
-                    self.open_prompt = Some(path);
-                }
-            }
-            return;
-        }
-        if !close {
-            self.open_prompt = Some(path);
-        }
-    }
-
     /// `PLOCEUS_ACT` actions, for screenshots of motion (with `PLOCEUS_FREEZE`).
     fn act(&mut self, ctx: &Context, a: &str) {
         let (name, arg) = a.split_once(':').unwrap_or((a, ""));
@@ -1130,6 +1116,18 @@ impl App {
             // `browse:https://…`: open a page in the research browser.
             "browse" => {
                 let _ = crate::browser_engine::engine().open(arg);
+            }
+            // `new`: a new design; `save`; `quit`: the window asked to close. `prompt`: the one to type in.
+            "new" => self.new_design(ctx),
+            "save" => _ = self.active.is_some_and(|id| self.save_design(id)),
+            "quit" => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+            // `type:param a = 1`: a line more in the design, by hand.
+            "type" => {
+                let now = ctx.input(|i| i.time);
+                if let Some(d) = self.active.and_then(|id| self.docs.get_mut(&id)) {
+                    let end = d.text.len();
+                    let _ = d.apply_edit(end..end, &format!("{arg}\n"), now);
+                }
             }
             "rename" => {
                 if let Some(p) = self.projects.first() {
@@ -1366,6 +1364,7 @@ impl eframe::App for App {
         if let Some(ms) = std::env::var("PLOCEUS_EXIT_MS").ok().and_then(|v| v.parse::<f64>().ok())
             && raw.time.unwrap_or(0.0) * 1000.0 > ms
         {
+            self.leaving.0 = true;
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
         let busy = self.film_busy();
@@ -1396,6 +1395,7 @@ impl eframe::App for App {
     /// No system background: the window is transparent outside the page.
     /// Quit with the tour open: its files go too.
     fn on_exit(&mut self) {
+        self.leave_nothing();
         if let Some(mut st) = self.tutorial.take() {
             st.leave();
         }
@@ -1532,7 +1532,7 @@ impl eframe::App for App {
 
         // A modal's backdrop: the page just painted, blurred (only when it changed).
         // (The tour has a plain shadow, no blur.)
-        if self.settings.is_some() || self.rename.is_some() || self.assemble.is_some() || self.import.is_some() || self.editor.chat.viewing() {
+        if self.settings.is_some() || self.rename.is_some() || self.assemble.is_some() || self.import.is_some() || self.closing.is_some() || self.editor.chat.viewing() {
             if let (Some(rs), Some(r)) = (&self.rs, &self.renderer) {
                 self.page_blur.update(ctx, rs, &r.blur, root_layer);
             }
@@ -1579,7 +1579,7 @@ impl eframe::App for App {
         }
         crate::chat::pictures::show(self, ctx);
         home::poll_pick(self, ctx);
-        self.open_prompt_ui(ctx);
+        self.saving_ui(ctx);
         self.toast_ui(ctx);
         self.vt_overlay(ctx);
         chrome::resize_edges(ctx);
@@ -1649,6 +1649,7 @@ impl eframe::App for App {
                 })));
             }
             if !filming && shot.done.load(std::sync::atomic::Ordering::SeqCst) >= holds.len().max(1) {
+                self.leaving.0 = true;
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
             ctx.request_repaint();

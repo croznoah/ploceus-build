@@ -1098,16 +1098,14 @@ pub(crate) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
     if let Some(line) = write
         && let Some(doc) = app.docs.get_mut(&id)
     {
-        let clean = !doc.dirty();
+        let end = doc.text.len();
+        let mut line_in = String::new();
         if !doc.text.is_empty() && !doc.text.ends_with('\n') {
-            doc.text.push('\n');
+            line_in.push('\n');
         }
-        doc.text.push_str(&line);
-        doc.text.push('\n');
-        doc.edited(now);
-        let saved =
-            if clean { doc.save().map(|_| " and saved").unwrap_or(" (not saved: could not write the file)") } else { " (unsaved, with your other edits)" };
-        app.notify(format!("Added {} to the design{saved}", if line.contains('\n') { "the load".into() } else { format!("`{line}`") }));
+        line_in += &format!("{line}\n");
+        let _ = doc.apply_edit(end..end, &line_in, now);
+        app.notify(format!("Added {} to the design", if line.contains('\n') { "the load".into() } else { format!("`{line}`") }));
     }
     app.editor.simulation = st;
 }
@@ -1126,8 +1124,8 @@ pub(crate) fn ahead(app: &mut App, ctx: &egui::Context) {
     }
     let Some(doc) = app.docs.get_mut(&id) else { return };
     let Some(b) = doc.latest.clone().filter(|b| b.errors == 0) else { return };
-    // (Text that is not saved is still being worked on.)
-    if doc.building().is_some() || doc.testing(None) || doc.dirty() {
+    // (Text that is being typed, or pulled, is still being worked on.)
+    if doc.building().is_some() || doc.testing(None) || doc.typing || doc.holding() {
         return;
     }
     let sim = app.editor.simulation.sims.entry(project).or_default();

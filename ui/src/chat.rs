@@ -317,6 +317,10 @@ pub struct ChatState {
     pub files: Vec<(u32, PathBuf)>,
     /// Designs whose checks the agent ran: what they say is known now.
     pub tested: Vec<u32>,
+    /// The designs' text where it is not in their files, which an agent that starts on one is to have;
+    /// and those one has started on since.
+    pub unsaved: HashMap<u32, (PathBuf, String)>,
+    pub began: Vec<u32>,
     /// Agent turns that ended, for the app to save as versions.
     pub turns_done: Vec<TurnDone>,
     /// Turns whose design is still to say what it holds.
@@ -405,6 +409,8 @@ impl ChatState {
             scroll: (0.0, 0.0),
             live: HashMap::new(),
             folders: HashMap::new(),
+            unsaved: HashMap::new(),
+            began: vec![],
             files: vec![],
             tested: vec![],
             turns_done: vec![],
@@ -678,7 +684,7 @@ impl ChatState {
         let folder = match file {
             Some(f) => f.parent().map(Path::to_path_buf),
             None if self.fake => None,
-            None => Some(self.folders.entry(design).or_insert_with(agent::new_design_folder).clone()),
+            None => Some(self.folders.entry(design).or_insert_with(crate::saving::new_folder).clone()),
         };
         let sent = self.take_attachments((design, current), folder.as_deref());
         self.list = false;
@@ -726,8 +732,18 @@ impl ChatState {
         }
         let (cwd, name) = match file {
             Some(f) => (f.parent().map(Path::to_path_buf).unwrap_or_default(), f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "design.weave".into())),
-            None => (self.folders.entry(design).or_insert_with(agent::new_design_folder).clone(), "design.weave".into()),
+            None => (self.folders.entry(design).or_insert_with(crate::saving::new_folder).clone(), "design.weave".into()),
         };
+        // The agent starts from the design as it is on screen, saved or not.
+        if !steering && file.is_some() {
+            if let Some((path, text)) = self.unsaved.remove(&design) {
+                match std::fs::write(&path, text) {
+                    Ok(()) => crate::vcs::edited(&path),
+                    Err(e) => self.note((design, thread), &format!("Couldn't write {name}: {e}. Ploceus works from the file as it was."), true),
+                }
+            }
+            self.began.push(design);
+        }
         // What the user changed since the last commit is theirs: it is committed before the agent
         // changes anything.
         if !steering && crate::vcs::status(&cwd) == crate::vcs::Repo::Own {
@@ -918,6 +934,20 @@ impl ChatState {
 
     pub fn working_on(&self, design: u32) -> bool {
         self.run.as_ref().is_some_and(|r| r.design == design)
+    }
+
+    /// Whether anything was said in a design's chats.
+    pub fn has_chats(&self, design: u32) -> bool {
+        self.designs.get(&design).is_some_and(|d| d.threads.iter().any(|t| !t.items.is_empty()))
+    }
+
+    /// The design is closed, or goes elsewhere: its agents stop, and start anew where it is then.
+    pub fn leave(&mut self, design: u32, now: f64) {
+        if self.working_on(design) {
+            self.stop(now);
+        }
+        self.live.retain(|k, _| k.0 != design);
+        self.folders.remove(&design);
     }
 
     /// A design's chats changed: saved soon (the app writes them beside its file).

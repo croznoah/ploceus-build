@@ -59,11 +59,10 @@ fn size(f: &std::fs::DirEntry) -> u64 {
     f.metadata().map_or(0, |m| m.len())
 }
 
-/// The folders with chats: of these designs, and of those Ploceus made.
+/// The folders with chats, of these designs.
 pub(crate) fn folders(designs: &[PathBuf]) -> Vec<PathBuf> {
-    let made = crate::agent::new_design_folder().parent().map(Path::to_path_buf).into_iter().flat_map(entries).map(|f| f.path());
     let mut seen = HashSet::new();
-    designs.iter().filter_map(|d| d.parent().map(Path::to_path_buf)).chain(made).filter_map(|f| std::fs::canonicalize(f).ok()).filter(|f| f.join(".ploceus").is_dir() && seen.insert(f.clone())).collect()
+    designs.iter().filter_map(|d| d.parent().map(Path::to_path_buf)).filter_map(|f| std::fs::canonicalize(f).ok()).filter(|f| f.join(".ploceus").is_dir() && seen.insert(f.clone())).collect()
 }
 
 /// What each takes that has any.

@@ -10,6 +10,7 @@ use egui::{Align2, Color32, Pos2, Rect, Stroke, StrokeKind, Ui, pos2, vec2};
 use glam::{Quat, Vec3};
 
 use super::peek::{From, Sight};
+use super::hand::trace::Of;
 use super::traced::{self, Shell, Show};
 use super::{ORANGE, PickPart, UNITS, length_text, thousands, trimmed};
 use crate::data::ModelKind;
@@ -69,6 +70,22 @@ pub(crate) struct FaceGeo {
     pub outline: Arc<Vec<[Vec3; 2]>>,
 }
 
+impl FaceGeo {
+    fn toward(&self, b: &mut FaceGeo, k: f32) {
+        let mix = |a: f32, b: f32| a + (b - a) * k;
+        b.centroid = self.centroid.lerp(b.centroid, k);
+        b.radius = self.radius.zip(b.radius).map(|(a, b)| mix(a, b)).or(b.radius);
+        b.disc = self.disc.zip(b.disc).map(|(a, b)| mix(a, b)).or(b.disc);
+        b.axis = self.axis.zip(b.axis).map(|(a, b)| (a.0.lerp(b.0, k), b.1)).or(b.axis);
+        b.axis_span = self.axis_span.zip(b.axis_span).map(|(a, b)| (mix(a.0, b.0), mix(a.1, b.1))).or(b.axis_span);
+        // (Lined up the other way it is not the same corner.)
+        b.rect = match (self.rect, b.rect) {
+            (Some(a), Some(b)) if a.1.dot(b.1) > 0.9 * a.1.length() * b.1.length() && a.2.dot(b.2) > 0.9 * a.2.length() * b.2.length() => Some((a.0.lerp(b.0, k), a.1.lerp(b.1, k), a.2.lerp(b.2, k))),
+            (_, b) => b,
+        };
+    }
+}
+
 /// A feature measured whole.
 #[derive(Clone)]
 pub(crate) struct Whole {
@@ -113,6 +130,26 @@ pub(crate) struct Measurement {
 
 impl Measurement {
     /// The one face measured, or the one a whole feature comes down to.
+    /// `k` of the way from this to the same of another build, for what is drawn of it.
+    pub fn toward(&self, to: &Measurement, k: f32) -> Measurement {
+        let mut out = to.clone();
+        if let (Some(a), Some(b)) = (&self.face, &mut out.face) {
+            a.toward(b, k);
+        }
+        if let (Some(a), Some(b)) = (&self.whole, &mut out.whole) {
+            (b.lo, b.hi) = (a.lo.lerp(b.lo, k), a.hi.lerp(b.hi, k));
+            b.first = (a.first.0.lerp(b.first.0, k), a.first.1.lerp(b.first.1, k));
+            b.ball = a.ball.zip(b.ball).map(|(a, b)| a + (b - a) * k).or(b.ball);
+            if a.places.len() == b.places.len() {
+                b.places.iter_mut().zip(&a.places).for_each(|(b, a)| *b = a.lerp(*b, k));
+            }
+            if let (Some(a), Some(b)) = (&a.one, &mut b.one) {
+                a.toward(b, k);
+            }
+        }
+        out
+    }
+
     fn one(&self) -> Option<&FaceGeo> {
         match &self.whole {
             Some(w) => w.one.as_ref(),
@@ -541,14 +578,17 @@ pub(super) fn closest_on_tri(p: Vec3, t: &[Vec3; 3]) -> Vec3 {
 /// What is measured, drawn on the model as dimensions are in CAD (SolidWorks' Measure):
 /// on a face, dimensions spanning it (its two sides, across a round one, or a
 /// cylinder's diameter and length), and on a whole feature its box's three. `show` is how much of it
-/// all is there yet. With `on` it is only what that card measures, `run` of the way along.
+/// all is there yet. With `on` it is only what that card measures, `run` of the way along. `marks`:
+/// the sizes that can be typed over; where each of them is comes back.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn draw_measure(ui: &Ui, t: &Theme, ws: Rect, cam: &Camera, m: &Measurement, explode_of: &dyn Fn(&str) -> Vec3, unit: usize, show: f32, on: Option<Show>, run: f32) {
+pub(crate) fn draw_measure(ui: &Ui, t: &Theme, ws: Rect, cam: &Camera, m: &Measurement, explode_of: &dyn Fn(&str) -> Vec3, unit: usize, show: f32, on: Option<Show>, run: f32, marks: &Marks, sight: &dyn Fn(Vec3) -> f32) -> Vec<Tag> {
     let mut p = ui.painter().with_clip_rect(ws.intersect(ui.clip_rect()));
     p.multiply_opacity(show);
     let to = |v: Vec3| cam.project(v, ws.size()).map(|q| q + ws.min.to_vec2());
     let len = |d: f32| format!("{} {}", length_text(d, unit), UNITS[unit].0);
-    let dims = Dims::new(ui, t, &p, run);
+    let dims = Dims { marks: Some(marks), ..Dims::new(ui, t, &p, run) };
+    // (What the ruler measures is what one looks for; else they stay behind the model.)
+    let dims = if on.is_none() { dims.quiet() } else { dims };
     let has = |s: Show| on.is_none_or(|o| o == s);
     if let Some(what) = on {
         let (first, more) = m.facts(unit);
@@ -566,14 +606,21 @@ pub(crate) fn draw_measure(ui: &Ui, t: &Theme, ws: Rect, cam: &Camera, m: &Measu
             if let (Some(a), Some(b)) = (to(if half { c } else { c - side }), to(c + side))
                 && (half || has(Show::Diameter))
             {
+                dims.of.set((!half).then_some(Of::Diameter));
                 dims.dimension(a, b, &if half { format!("R {}", len(r)) } else { format!("⌀ {}", len(2.0 * r)) });
             }
         } else if has(Show::Size) || on == Some(Show::Overall) {
             let (lo, hi) = if on == Some(Show::Overall) || w.each.is_none() { (w.lo, w.hi) } else { w.first };
-            dims.size(cam, &to, lo + e, hi + e, &len);
+            dims.size(cam, &to, lo + e, hi + e, &len, sight);
         }
     } else if let Some(f) = m.one() {
-        let e = explode_of(f.part);
+        // (Of several, one that is in sight has them.)
+        let aside = m.whole.as_ref().filter(|w| w.count > 1 && w.places.len() == w.count).and_then(|w| {
+            let (size, own) = (w.each?.length(), (w.first.0 + w.first.1) / 2.0);
+            let seen = |c: &Vec3| sight(*c + explode_of(w.part)) > cam.eye().distance(*c + explode_of(w.part)) - 0.6 * size;
+            Some(*w.places.iter().find(|c| c.distance(own) < 1e-3 && seen(c)).or_else(|| w.places.iter().find(|c| seen(c)))? - own)
+        });
+        let e = explode_of(f.part) + aside.unwrap_or_default();
         // A round face: its radius and the way it looks.
         let round = f.disc.zip(f.normal);
         match (f.rect, f.axis, f.radius, f.axis_span) {
@@ -597,6 +644,7 @@ pub(crate) fn draw_measure(ui: &Ui, t: &Theme, ws: Rect, cam: &Camera, m: &Measu
                     let out = to(c + n * r).map_or(0.0, |q| (q - mid).dot(side));
                     let flip = if out.abs() > 2.0 { out < 0.0 } else { side.y - side.x * 0.5 < 0.0 };
                     let side = if flip { -side } else { side };
+                    dims.of.set(Some(Of::Diameter));
                     dims.set_out(a, b, side * ((rim - mid).dot(side).abs() + 22.0), &format!("⌀ {}", len(2.0 * r)));
                 }
             }
@@ -604,7 +652,7 @@ pub(crate) fn draw_measure(ui: &Ui, t: &Theme, ws: Rect, cam: &Camera, m: &Measu
                 // The two sides: each along whichever of its two edges sits lower
                 // left on screen, pushed out from the face.
                 let c = c + e;
-                for (side, across) in [(su, sv), (sv, su)] {
+                for (of, side, across) in [(Of::U, su, sv), (Of::V, sv, su)] {
                     if side.length() < 1e-3 {
                         continue;
                     }
@@ -620,6 +668,7 @@ pub(crate) fn draw_measure(ui: &Ui, t: &Theme, ws: Rect, cam: &Camera, m: &Measu
                         continue;
                     }
                     let centre = to(c + (su + sv) / 2.0).unwrap_or(pos2((a.x + b.x) / 2.0, (a.y + b.y) / 2.0));
+                    dims.of.set(Some(of));
                     dims.offset_dimension(a, b, centre, &len(side.length()));
                 }
             }
@@ -632,16 +681,28 @@ pub(crate) fn draw_measure(ui: &Ui, t: &Theme, ws: Rect, cam: &Camera, m: &Measu
                     if has(Show::Radius)
                         && let (Some(a), Some(b)) = (to(ax), to(ax + w * r))
                     {
+                        dims.of.set(f.arc.then_some(Of::Radius));
                         dims.dimension(a, b, &format!("R {}", len(r)));
                     }
                 } else if w != Vec3::ZERO
                     && has(Show::Diameter)
                     && let (Some(a), Some(b)) = (to(ax - w * r), to(ax + w * r))
                 {
-                    dims.dimension(a, b, &format!("⌀ {}", len(2.0 * r)));
+                    dims.of.set(Some(Of::Diameter));
+                    let text = format!("⌀ {}", len(2.0 * r));
+                    // (A small one keeps its middle clear, to be taken hold of there.)
+                    match to(ax + cam.up() * r) {
+                        Some(top) if a.distance(b) < 120.0 => {
+                            let c = a + (b - a) / 2.0;
+                            dims.set_out(a, b, (c - top).normalized() * (c.distance(top) + 20.0), &text);
+                        }
+                        _ => dims.dimension(a, b, &text),
+                    }
                 }
                 // Length: along the side nearest the lower left, pushed out.
-                if let Some((t0, t1)) = span.filter(|(t0, t1)| has(Show::Length) && t1 - t0 > 1e-3)
+                // (How deep a hole goes that goes all through is not of it.)
+                let its = on.is_some() || !f.hollow || marks.own.contains(&Of::Length);
+                if let Some((t0, t1)) = span.filter(|(t0, t1)| its && has(Show::Length) && t1 - t0 > 1e-3)
                     && w != Vec3::ZERO
                 {
                     let sides = [w * r, if f.arc { w * r } else { -w * r }].map(|o| Some((to(ax + d * t0 + o)?, to(ax + d * t1 + o)?)));
@@ -652,6 +713,7 @@ pub(crate) fn draw_measure(ui: &Ui, t: &Theme, ws: Rect, cam: &Camera, m: &Measu
                     if let (Some(&(a, b)), Some(centre)) = (pick, to(ax + d * (t0 + t1) / 2.0))
                         && a.distance(b) >= 40.0
                     {
+                        dims.of.set(Some(Of::Length));
                         dims.offset_dimension(a, b, centre, &len(t1 - t0));
                     }
                 }
@@ -659,6 +721,35 @@ pub(crate) fn draw_measure(ui: &Ui, t: &Theme, ws: Rect, cam: &Camera, m: &Measu
             _ => {}
         }
     }
+    dims.own.take()
+}
+
+/// A size as it was drawn: where its value is, and its two ends.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Tag {
+    pub r: Rect,
+    pub of: Of,
+    pub ends: [Pos2; 2],
+}
+
+/// How the sizes on the model look that can be typed over.
+#[derive(Default)]
+pub(crate) struct Marks {
+    /// They can be.
+    pub can: Vec<Of>,
+    /// And are its own: how deep something goes that goes all through is not.
+    pub own: Vec<Of>,
+    /// The pointer is on it, so far.
+    pub hot: Vec<(Of, f32)>,
+    /// The same of one of its ends.
+    pub hot_end: Vec<(Of, usize, f32)>,
+    /// What it is said as, and is to be: as it is written in the design.
+    pub says: Vec<(Of, String, String)>,
+    /// It is being typed, and what: its tag is as wide as that, and drawn by the field.
+    /// And where it is to stay.
+    pub typing: Option<(Of, String, Option<Pos2>)>,
+    /// A check does not hold with it.
+    pub bad: Option<Of>,
 }
 
 /// How far a design or a part goes along one of its ways, drawn as its box's side there; `run` of
@@ -682,9 +773,9 @@ pub(super) fn badge_in(ui: &Ui, p: &egui::Painter, at: Pos2, i: usize, ring: boo
     put(p, at, Align2::CENTER_CENTER, galley(ui, (i + 1).to_string(), sans(10.5, 700), alpha(Color32::WHITE, (k * 2.0 - 1.0).clamp(0.0, 1.0))));
 }
 
-/// Dimensions drawn over the view: thin orange lines with a halo of the view's colour,
-/// arrowheads, and the value on a tag.
-pub(super) struct Dims<'a> {
+/// Dimensions drawn over the view: hairlines with slim arrowheads, or the dots one pulls them by, and
+/// the value on a tag that the line stops for.
+pub(crate) struct Dims<'a> {
     pub ui: &'a Ui,
     t: &'a Theme,
     pub p: &'a egui::Painter,
@@ -692,6 +783,13 @@ pub(super) struct Dims<'a> {
     tags: std::cell::RefCell<Vec<Rect>>,
     /// How far along its lines are, as they are drawn on.
     run: f32,
+    /// Which size the next value is, how those that can be changed look, and where they are.
+    of: std::cell::Cell<Option<Of>>,
+    marks: Option<&'a Marks>,
+    own: std::cell::RefCell<Vec<Tag>>,
+    ink: Color32,
+    /// The two ends of what the next value is of.
+    ends: std::cell::Cell<[Pos2; 2]>,
 }
 
 /// `r` moved the shortest way off `taken`, with a small gap.
@@ -708,7 +806,16 @@ pub(super) fn clear_of(mut r: Rect, taken: &[Rect]) -> Rect {
 
 impl<'a> Dims<'a> {
     pub fn new(ui: &'a Ui, t: &'a Theme, p: &'a egui::Painter, run: f32) -> Self {
-        Self { ui, t, p, tags: Default::default(), run }
+        Self { ui, t, p, tags: Default::default(), run, of: Default::default(), marks: None, own: Default::default(), ink: ORANGE, ends: Default::default() }
+    }
+
+    /// In the ink of the text, for what is only to be read by the way.
+    pub fn quiet(self) -> Self {
+        Self { ink: widgets::lerp_color(self.t.text, self.t.viewer, 0.25), ..self }
+    }
+
+    fn can(&self, of: Option<Of>) -> bool {
+        of.zip(self.marks).is_some_and(|(of, m)| m.can.contains(&of))
     }
 
     /// `r`, clear of the values.
@@ -723,21 +830,30 @@ impl<'a> Dims<'a> {
 
     /// A line through all of these.
     pub fn run_through(&self, on: Vec<Pos2>, w: f32) {
-        self.p.line(on.clone(), Stroke::new(w + 2.0, alpha(self.t.viewer, 0.8)));
-        self.p.line(on, Stroke::new(w, ORANGE));
+        self.p.line(on.clone(), Stroke::new(w + 1.6, alpha(self.t.viewer, 0.6)));
+        self.p.line(on, Stroke::new(w, self.ink));
     }
 
     pub fn line(&self, a: Pos2, b: Pos2, w: f32) {
-        self.p.line_segment([a, b], Stroke::new(w + 2.0, alpha(self.t.viewer, 0.8)));
-        self.p.line_segment([a, b], Stroke::new(w, ORANGE));
+        self.p.line_segment([a, b], Stroke::new(w + 1.6, alpha(self.t.viewer, 0.6)));
+        self.p.line_segment([a, b], Stroke::new(w, self.ink));
     }
 
     /// An arrowhead with its tip at `tip`, pointing along `dir`.
     pub fn arrow(&self, tip: Pos2, dir: egui::Vec2) {
         let n = vec2(-dir.y, dir.x);
-        let pts = vec![tip, tip - dir * 9.0 + n * 3.6, tip - dir * 9.0 - n * 3.6];
-        self.p.add(egui::Shape::convex_polygon(pts.clone(), ORANGE, Stroke::new(1.0, alpha(self.t.viewer, 0.8))));
-        self.p.add(egui::Shape::convex_polygon(pts, ORANGE, Stroke::NONE));
+        let pts = vec![tip, tip - dir * 7.0 + n * 2.3, tip - dir * 7.0 - n * 2.3];
+        self.p.add(egui::Shape::convex_polygon(pts, self.ink, Stroke::NONE));
+    }
+
+    /// The end `e` of a size that can be pulled: a dot, that opens as the pointer comes to it.
+    fn grip(&self, of: Of, e: usize, at: Pos2) {
+        let hot = self.marks.and_then(|m| m.hot_end.iter().find(|h| h.0 == of && h.1 == e)).map_or(0.0, |h| h.2);
+        self.p.circle_filled(at, 4.0 + 5.0 * hot, alpha(self.t.viewer, 0.6 * (1.0 - hot)));
+        if hot > 0.0 {
+            self.p.circle_filled(at, 9.0 * hot, alpha(ORANGE, 0.2 * hot));
+        }
+        self.p.circle(at, 2.7 + 2.3 * hot, widgets::lerp_color(self.ink, Color32::WHITE, hot), Stroke::new(1.8 * hot, ORANGE));
     }
 
     /// An extension line from the geometry at `from` out to a dimension's end at
@@ -749,17 +865,61 @@ impl<'a> Dims<'a> {
         }
         let u = d.normalized();
         // (Out before the line between the two has come far.)
-        self.line(from + u * 3.0, from + u * (3.0 + (d.length() + 2.0) * (self.run * 3.0).min(1.0)), 1.0);
+        self.line(from + u * 3.0, from + u * (3.0 + (d.length() + 1.0) * (self.run * 3.0).min(1.0)), 0.6);
     }
 
     /// The value on a tag at `at`.
     pub fn tag(&self, at: Pos2, text: &str) {
-        let g = galley(self.ui, text, mono(11.5, 600), self.t.text);
-        let r = clear_of(Rect::from_center_size(at, g.size() + vec2(16.0, 9.0)), &self.tags.borrow());
+        let of = self.of.take().filter(|_| self.marks.is_some());
+        let marks = of.zip(self.marks);
+        let says = marks.and_then(|(of, m)| m.says.iter().find(|s| s.0 == of && text.contains(&s.1)));
+        let exact = says.map(|(_, was, is)| text.replacen(was, is, 1));
+        let text = exact.as_deref().unwrap_or(text);
+        let typed = marks.and_then(|(of, m)| m.typing.as_ref().filter(|t| t.0 == of)).map(|t| (&t.1, t.2));
+        let bad = marks.is_some_and(|(of, m)| m.bad == Some(of));
+        let g = galley(self.ui, text, mono(11.5, 560), if bad { Color32::WHITE } else { self.t.text });
+        let mut size = g.size() + vec2(14.0, 7.0);
+        if let Some((typed, _)) = typed {
+            // (Its unit and what is before it stay; what is between them is what is typed.)
+            let wide = |s: &str| widgets::text_width(self.ui, s, mono(11.5, 600));
+            let rest: String = text.chars().filter(|c| !c.is_ascii_digit() && !matches!(c, '.' | ',' | '-')).collect();
+            size.x = (wide(typed) + wide(&rest) + 40.0).max(78.0);
+        }
+        // (It gets there, as it gets longer.)
+        if let Some(of) = of {
+            size.x = widgets::tween(self.ui.ctx(), egui::Id::NULL.with(("size-wide", of)), size.x, 0.12, widgets::ease);
+        }
+        let r = match typed.and_then(|t| t.1) {
+            Some(at) => Rect::from_center_size(at, size),
+            None => clear_of(Rect::from_center_size(at, size), &self.tags.borrow()),
+        };
         self.tags.borrow_mut().push(r);
-        widgets::shadows(self.p, r, cr(8.0), &self.t.shadow_sm());
-        self.p.rect(r, cr(8.0), self.t.surface, Stroke::new(1.0, self.t.line), StrokeKind::Inside);
-        put(self.p, r.center(), Align2::CENTER_CENTER, g);
+        if let Some(of) = of {
+            self.own.borrow_mut().push(Tag { r, of, ends: self.ends.get() });
+        }
+        let hot = marks.and_then(|(of, m)| m.hot.iter().find(|h| h.0 == of)).map_or(0.0, |h| h.1);
+        let tint = |id: &str, c: Color32| match of {
+            Some(of) => widgets::tween_color(self.ui.ctx(), egui::Id::NULL.with((id, of)), c, 0.18, widgets::css_ease),
+            None => c,
+        };
+        // (It stands off whatever is behind it: the view is nearly as light as it is.)
+        let fill = tint("size-fill", if bad { self.t.bad } else if self.t.dark { self.t.raised } else { self.t.surface });
+        let round = cr(r.height() / 2.0);
+        let deep = |a: f32| alpha(Color32::BLACK, if self.t.dark { 2.6 * a } else { a });
+        widgets::shadows(self.p, r, round, &[crate::theme::sh(0, 3, 10, 0, deep(0.16)), crate::theme::sh(0, 1, 3, 0, deep(0.14))]);
+        if hot > 0.0 {
+            self.p.rect_filled(r.expand(3.0 * hot), cr(r.height() / 2.0 + 3.0), alpha(ORANGE, 0.16 * hot));
+        }
+        let line = if self.t.dark { Color32::from_white_alpha(26) } else { Color32::from_black_alpha(16) };
+        self.p.rect(r, round, fill, Stroke::new(1.0 + 0.4 * hot, if bad { Color32::TRANSPARENT } else { widgets::lerp_color(line, ORANGE, hot) }), StrokeKind::Inside);
+        if typed.is_none() {
+            put(self.p, r.center(), Align2::CENTER_CENTER, g);
+        }
+    }
+
+    /// Nothing is said over this.
+    pub fn keep_clear(&self, r: Rect) {
+        self.tags.borrow_mut().push(r);
     }
 
     /// A dimension from `a` to `b`: the line, arrows at both ends (inside, or
@@ -777,20 +937,28 @@ impl<'a> Dims<'a> {
     fn dimension_out(&self, a: Pos2, b: Pos2, out: Option<egui::Vec2>, text: &str, run: f32) {
         let d = b - a;
         let l = d.length();
+        self.ends.set([a, b]);
         if l < 1.0 {
             self.tag(a, text);
             return;
         }
         let u = d / l;
-        if l >= 26.0 {
+        let of = self.of.get().filter(|of| self.can(Some(*of)) && *of != Of::Radius);
+        if let Some(of) = of.filter(|_| l >= 26.0) {
+            // One that can be changed has dots for ends, to be pulled by.
+            let b = a + u * (18.0 + (l - 18.0) * run);
+            self.line(a, b, 1.0);
+            self.grip(of, 0, a);
+            self.grip(of, 1, b);
+        } else if l >= 26.0 {
             // (From one arrow, the other goes off with the end of the line.)
             let b = a + u * (18.0 + (l - 18.0) * run);
-            self.line(a + u * 6.0, b - u * 6.0, 1.5);
+            self.line(a + u * 5.0, b - u * 5.0, 1.0);
             self.arrow(a, -u);
             self.arrow(b, u);
         } else {
             // Too short: arrows outside, pointing in, with short leaders.
-            self.line(a - u * 16.0, b + u * 16.0, 1.5);
+            self.line(a - u * 15.0, b + u * 15.0, 1.0);
             self.arrow(a, u);
             self.arrow(b, -u);
         }
@@ -803,7 +971,7 @@ impl<'a> Dims<'a> {
         let d = b - a;
         let (l, mid) = (d.length(), a + d / 2.0);
         let u = d.normalized();
-        let tag_w = galley(self.ui, text, mono(11.5, 600), Color32::WHITE).size().x + 16.0;
+        let tag_w = galley(self.ui, text, mono(11.5, 560), Color32::WHITE).size().x + 14.0;
         let along = (u.x * tag_w).abs() + (u.y * 22.0).abs();
         if l > along + 24.0 {
             self.tag(mid, text);
@@ -832,14 +1000,18 @@ impl<'a> Dims<'a> {
         if (mid - centre).dot(n) < 0.0 {
             n = -n;
         }
-        self.set_out(a, b, n * 22.0, text);
+        self.set_out(a, b, n * 20.0, text);
     }
 
     /// A box's three sides.
-    fn size(&self, cam: &Camera, to: &dyn Fn(Vec3) -> Option<Pos2>, lo: Vec3, hi: Vec3, len: &dyn Fn(f32) -> String) {
+    fn size(&self, cam: &Camera, to: &dyn Fn(Vec3) -> Option<Pos2>, lo: Vec3, hi: Vec3, len: &dyn Fn(f32) -> String, sight: &dyn Fn(Vec3) -> f32) {
+        let near = (hi - lo).length() * 0.02 + 0.2;
+        let shows = |v: Vec3| sight(v) > cam.eye().distance(v) - near;
         for i in 0..3 {
             // Too small on screen to hold a dimension: the card has it.
-            self.side(cam, to, lo, hi, i, &len(hi[i] - lo[i]), 40.0);
+            self.of.set(Some(Of::Box(i)));
+            self.side_seen(cam, to, lo, hi, i, &len(hi[i] - lo[i]), 40.0, Some(&shows));
+            self.of.set(None);
         }
     }
 
@@ -847,6 +1019,12 @@ impl<'a> Dims<'a> {
     /// is shorter there than `least`.
     #[allow(clippy::too_many_arguments)]
     pub fn side(&self, cam: &Camera, to: &dyn Fn(Vec3) -> Option<Pos2>, lo: Vec3, hi: Vec3, i: usize, value: &str, least: f32) {
+        self.side_seen(cam, to, lo, hi, i, value, least, None);
+    }
+
+    /// The same along one that is in sight, where there is one: of what is cut out, at its mouth.
+    #[allow(clippy::too_many_arguments)]
+    fn side_seen(&self, cam: &Camera, to: &dyn Fn(Vec3) -> Option<Pos2>, lo: Vec3, hi: Vec3, i: usize, value: &str, least: f32, shows: Option<&dyn Fn(Vec3) -> bool>) {
         let Some(centre) = to((lo + hi) / 2.0) else { return };
         let eye = cam.eye();
         // Whether the box's side at the low or high end of axis `i` looks at the eye.
@@ -859,11 +1037,11 @@ impl<'a> Dims<'a> {
             let mut b = a;
             b[i] = hi[i];
             // On the outline, one of the two sides it joins is seen and the other is not.
-            Some((seen(j, hj) != seen(k, hk), to(a)?, to(b)?))
+            Some(((shows.is_none_or(|s| s(a.lerp(b, 0.5))), seen(j, hj) != seen(k, hk)), to(a)?, to(b)?))
         });
-        let low = |q: &(bool, Pos2, Pos2)| (q.1.y + q.2.y) - (q.1.x + q.2.x) * 0.5;
+        let low = |q: &((bool, bool), Pos2, Pos2)| (q.1.y + q.2.y) - (q.1.x + q.2.x) * 0.5;
         let pick = edges.iter().flatten().max_by(|a, b| a.0.cmp(&b.0).then(low(a).total_cmp(&low(b))));
-        if let Some(&(_, a, b)) = pick.filter(|(_, a, b)| a.distance(*b) >= least) {
+        if let Some(&(_, a, b)) = pick.filter(|(s, a, b)| a.distance(*b) >= least && (s.0 || self.marks.is_none_or(|m| self.of.get().is_none_or(|of| m.own.contains(&of))))) {
             self.offset_dimension(a, b, centre, value);
         }
     }
@@ -905,7 +1083,7 @@ mod tests {
 
     #[test]
     fn a_flat_face_has_a_size() {
-        let picks = [PickPart { name: "plate", reference: false, face: vec![0; 2], tris: square(20.0, 10.0, 0.0) }];
+        let picks = [PickPart { core: vec![], name: "plate", reference: false, face: vec![0; 2], tris: square(20.0, 10.0, 0.0) }];
         let m = measure(&picks, None, ("plate", 0), &[], &[]);
         let f = m.face.as_ref().unwrap();
         assert!((f.area - 200.0).abs() < 1e-3 && (f.perimeter - 60.0).abs() < 1e-3);
@@ -922,12 +1100,12 @@ mod tests {
             vec3(3.0 + r * a.cos(), r * a.sin(), 1.0)
         };
         let tris: Vec<[Vec3; 3]> = (0..48).flat_map(|i| [[at(2.0, i), at(5.5, i), at(5.5, i + 1)], [at(2.0, i), at(5.5, i + 1), at(2.0, i + 1)]]).collect();
-        let picks = [PickPart { name: "washer", reference: false, face: vec![0; tris.len()], tris }];
+        let picks = [PickPart { core: vec![], name: "washer", reference: false, face: vec![0; tris.len()], tris }];
         let m = measure(&picks, None, ("washer", 0), &[], &[]);
         assert!((m.face.as_ref().unwrap().disc.unwrap() - 5.5).abs() < 1e-3);
         assert!(said(&m, 0).starts_with("Diameter 11 mm, Area "), "{}", said(&m, 0));
         let square = square(10.0, 10.0, 0.0);
-        let picks = [PickPart { name: "tile", reference: false, face: vec![0; 2], tris: square }];
+        let picks = [PickPart { core: vec![], name: "tile", reference: false, face: vec![0; 2], tris: square }];
         assert_eq!(measure(&picks, None, ("tile", 0), &[], &[]).face.unwrap().disc, None);
     }
 
@@ -937,7 +1115,7 @@ mod tests {
         let b = crate::real::build(src, std::path::Path::new("measure.weave"));
         assert_eq!(b.errors, 0, "{}", b.digest);
         let p = b.part("plate").unwrap();
-        let picks = [PickPart { name: "plate", reference: false, face: p.tri_face.clone(), tris: p.tris.clone() }];
+        let picks = [PickPart { core: vec![], name: "plate", reference: false, face: p.tri_face.clone(), tris: p.tris.clone() }];
         let whole = |f: &str| measure_feature(&picks, &b, "plate", &super::super::faces_of(p, f), &[], &[]).unwrap();
         let body = whole("body");
         assert!(said(&body, 0).starts_with("Size 40 × 20 × 5 mm, Total area "), "{}", said(&body, 0));
@@ -970,7 +1148,7 @@ mod tests {
         let b = crate::real::build(src, std::path::Path::new("measure.weave"));
         assert_eq!(b.errors, 0, "{}", b.digest);
         let p = b.part("plate").unwrap();
-        let picks = [PickPart { name: "plate", reference: false, face: p.tri_face.clone(), tris: p.tris.clone() }];
+        let picks = [PickPart { core: vec![], name: "plate", reference: false, face: p.tri_face.clone(), tris: p.tris.clone() }];
         let side = |feature: &str, role: &str| {
             let i = p.faces.iter().position(|f| f.feature == feature && f.role.starts_with(role)).unwrap_or_else(|| panic!("{:?}", p.faces.iter().map(|f| (&f.feature, &f.role)).collect::<Vec<_>>()));
             measure(&picks, Some(&b), ("plate", i as u32), &[], &[])
@@ -992,7 +1170,7 @@ mod tests {
     fn a_ball_has_a_diameter() {
         let b = crate::real::build("part knob material PLA { ball = sphere(d: 24) }\n", std::path::Path::new("measure.weave"));
         let p = b.part("knob").unwrap();
-        let picks = [PickPart { name: "knob", reference: false, face: p.tri_face.clone(), tris: p.tris.clone() }];
+        let picks = [PickPart { core: vec![], name: "knob", reference: false, face: p.tri_face.clone(), tris: p.tris.clone() }];
         let m = measure_feature(&picks, &b, "knob", &super::super::faces_of(p, "ball"), &[], &[]).unwrap();
         assert!(said(&m, 0).starts_with("Diameter 24 mm, Total area ") && said(&m, 0).contains("| Radius 12 mm, Volume 7,238."), "{}", said(&m, 0));
     }

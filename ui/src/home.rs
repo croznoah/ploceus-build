@@ -3,6 +3,7 @@
 //! Tour and Settings at the foot.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 use egui::{Align2, Color32, CursorIcon, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
@@ -265,11 +266,11 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     let (x, y) = ((mid - all / 2.0).round(), top + 222.0);
     let new = button(ui, &t, pos2(x, y), "home-new", icons::PLUS, "New", true);
     if new.clicked() {
-        pick_file(app, true);
+        app.new_design(ui.ctx());
     }
     let open = button(ui, &t, pos2(new.rect.right() + 10.0, y), "home-open", icons::FOLDER_OPEN, "Open", false);
     if open.clicked() {
-        pick_file(app, false);
+        open_design();
     }
     if button(ui, &t, pos2(open.rect.right() + 10.0, y), "home-import", icons::IMPORT, "Import", false).clicked() {
         crate::import::open(app, ui.ctx(), vec![]);
@@ -497,67 +498,87 @@ if (panel.runModal != 1) throw 'cancelled';
 panel.URL.path.js;
 ";
 
-/// Open (`save` false) or New (`save` true, asking for the new
-/// design's folder: its name and where it goes): the system's file picker where there is one (zenity or kdialog on
-/// Linux, the Finder on macOS), else the typed-path prompt for opening and a new
-/// design in Ploceus's own folder for saving. The picker runs on its own thread;
-/// `poll_pick` takes its answer.
-fn pick_file(app: &mut App, save: bool) {
-    let folder = crate::agent::new_design_folder().parent().map(Path::to_path_buf).unwrap_or_default();
-    let _ = std::fs::create_dir_all(&folder);
-    // A free name for the new design's folder.
-    let fresh = (1..).map(|n| if n == 1 { "New design".to_string() } else { format!("New design {n}") }).find(|n| !folder.join(n).exists()).unwrap_or_default();
-    let start = folder.join(&fresh).display().to_string();
+/// What a place is picked for.
+#[derive(Clone, Copy)]
+enum For {
+    /// A design to open.
+    Open,
+    /// The folder design `id` is saved in.
+    Save(u32),
+}
+
+/// Windows' own window to open a design, and to save one: `PLOCEUS_START` is what it starts with.
+const OPEN_WINDOW: &str = "Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.OpenFileDialog; $d.Title = 'Open a Ploceus design'; $d.Filter = 'Ploceus designs|*.weave'; $d.InitialDirectory = $env:PLOCEUS_START; if ($d.ShowDialog() -eq 'OK') { [Console]::OutputEncoding = [Text.UTF8Encoding]::new(); $d.FileName }";
+const SAVE_WINDOW: &str = "Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.SaveFileDialog; $d.Title = 'Save the design: name its folder'; $d.InitialDirectory = Split-Path $env:PLOCEUS_START; $d.FileName = Split-Path -Leaf $env:PLOCEUS_START; if ($d.ShowDialog() -eq 'OK') { [Console]::OutputEncoding = [Text.UTF8Encoding]::new(); $d.FileName }";
+
+/// The system's own window to pick a file: the Finder's, Windows', and on Linux zenity's or
+/// kdialog's, or else the desktop's by its portal. It starts in the home folder; `name` is what a
+/// design to save is called. It runs on its own thread; `poll_pick` takes its answer.
+fn pick_file(what: For, name: &str) {
+    if PICKING.swap(true, Relaxed) {
+        return;
+    }
+    let folder = home_folder();
+    let start = folder.join(name).display().to_string();
+    let save = matches!(what, For::Save(_));
+    let title = if save { "Save the design: name its folder" } else { "Open a Ploceus design" };
     let cmd: Option<(&str, Vec<String>)> = if cfg!(target_os = "macos") {
         Some(("osascript", if save {
-            vec!["-e".into(), format!("POSIX path of (choose file name with prompt \"Name the new design's folder\" default name \"{fresh}\" default location POSIX file \"{}\")", folder.display())]
+            vec!["-e".into(), format!("POSIX path of (choose file name with prompt \"{title}\" default name \"{}\")", name.replace(['"', '\\'], ""))]
         } else {
             vec!["-l".into(), "JavaScript".into(), "-e".into(), OPEN_PANEL.into()]
         }))
-    } else if cfg!(unix) && which("zenity") {
-        let mut a: Vec<String> = vec!["--file-selection".into()];
+    } else if cfg!(windows) {
+        Some(("powershell", ["-NoProfile", "-STA", "-Command", if save { SAVE_WINDOW } else { OPEN_WINDOW }].map(String::from).into()))
+    } else if which("zenity") {
+        let mut a: Vec<String> = vec!["--file-selection".into(), format!("--title={title}")];
         if save {
-            a.extend(["--save".into(), "--title=New design: name its folder".into(), format!("--filename={start}")]);
+            a.extend(["--save".into(), format!("--filename={start}")]);
         } else {
-            a.extend(["--title=Open a Ploceus design".into(), "--file-filter=Ploceus designs | *.weave".into()]);
+            a.push("--file-filter=Ploceus designs | *.weave".into());
         }
         Some(("zenity", a))
-    } else if cfg!(unix) && which("kdialog") {
-        let op = if save { "--getsavefilename" } else { "--getopenfilename" };
-        Some(("kdialog", vec![op.into(), if save { start.clone() } else { folder.display().to_string() }, "*.weave|Ploceus designs".into()]))
+    } else if which("kdialog") {
+        Some(("kdialog", if save { vec!["--getsavefilename".into(), start.clone()] } else { vec!["--getopenfilename".into(), folder.display().to_string(), "*.weave|Ploceus designs".into()] }))
     } else {
         None
     };
-    let Some((exe, args)) = cmd else {
-        if save {
-            // No picker: a new design in its own folder, as the agent would make it.
-            create_design(app, &folder.join(&fresh));
-        } else {
-            app.open_prompt = Some(String::new());
-        }
-        return;
-    };
-    let exe = exe.to_string();
     let slot = PICKED.get_or_init(Default::default).clone();
+    #[cfg(target_os = "linux")]
+    let name = name.to_string();
     std::thread::spawn(move || {
-        let out = std::process::Command::new(exe).args(args).output();
-        let picked = match out {
-            Ok(o) if o.status.success() => Pick::File(PathBuf::from(String::from_utf8_lossy(&o.stdout).trim()), save),
-            Ok(_) => Pick::Cancelled,
-            Err(_) => Pick::Failed(save),
+        let picked = match cmd {
+            Some((exe, args)) => match std::process::Command::new(exe).args(args).env("PLOCEUS_START", if save { PathBuf::from(start) } else { folder.clone() }).output() {
+                Ok(o) if o.status.success() => Pick::File(PathBuf::from(String::from_utf8_lossy(&o.stdout).trim()), what),
+                Ok(_) => Pick::Cancelled,
+                Err(_) => Pick::Failed(what),
+            },
+            #[cfg(target_os = "linux")]
+            None => match crate::portal::pick_file(title, &folder, save.then_some(&*name)) {
+                Ok(Some(p)) => Pick::File(p, what),
+                Ok(None) => Pick::Cancelled,
+                Err(_) => Pick::Failed(what),
+            },
+            #[cfg(not(target_os = "linux"))]
+            None => Pick::Failed(what),
         };
         *slot.lock().unwrap() = Some(picked);
     });
 }
 
-/// File ▸ New design…: the picker for the new design's folder.
-pub fn new_design(app: &mut App) {
-    pick_file(app, true);
+fn home_folder() -> PathBuf {
+    std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from).unwrap_or_default()
 }
 
 /// File ▸ Open…: the picker for a design to open.
-pub fn open_design(app: &mut App) {
-    pick_file(app, false);
+pub fn open_design() {
+    pick_file(For::Open, "");
+}
+
+/// Ask where design `id`, called `title`, is to be saved.
+pub fn pick_place(id: u32, title: &str) {
+    let name: String = title.chars().map(|c| if c.is_control() || "/\\:*?\"<>|".contains(c) { '-' } else { c }).collect();
+    pick_file(For::Save(id), name.trim().trim_start_matches('.'));
 }
 
 /// The recent designs, newest first, each with the title it is shown by.
@@ -635,36 +656,37 @@ pub fn short_path(d: &Path) -> String {
 }
 
 enum Pick {
-    /// The file chosen, and whether it is a new design to save there.
-    File(PathBuf, bool),
+    File(PathBuf, For),
     Cancelled,
-    Failed(bool),
+    /// It could not be shown.
+    Failed(For),
 }
 
 type Slot = std::sync::Arc<std::sync::Mutex<Option<Pick>>>;
 static PICKED: std::sync::OnceLock<Slot> = std::sync::OnceLock::new();
+/// One is open.
+static PICKING: AtomicBool = AtomicBool::new(false);
 
-/// Take the file picker's answer, if it came: open the file (making it first for
-/// a new design), or fall back when the picker could not run.
+/// Take the file picker's answer, if it came: open the file, or save the design there.
 pub fn poll_pick(app: &mut App, ctx: &egui::Context) {
     let Some(slot) = PICKED.get() else { return };
-    let Some(pick) = slot.lock().unwrap().take() else { return };
+    let Some(pick) = slot.lock().unwrap().take() else {
+        if PICKING.load(Relaxed) {
+            ctx.request_repaint_after(std::time::Duration::from_millis(150));
+        }
+        return;
+    };
+    PICKING.store(false, Relaxed);
     match pick {
-        Pick::File(f, true) if !f.as_os_str().is_empty() => {
-            let f = if f.extension().is_some_and(|e| e == "weave") { f.with_extension("") } else { f };
-            if let Some(id) = create_design(app, &f) {
-                app.navigate(ctx, Nav::Open(id));
-            }
+        Pick::File(f, For::Save(id)) if !f.as_os_str().is_empty() => app.save_as(id, &f, ctx.input(|i| i.time)),
+        Pick::File(f, For::Open) if !f.as_os_str().is_empty() => open_path(app, ctx, &f),
+        Pick::Failed(what) => {
+            let window = if matches!(what, For::Open) { "open" } else { "save" };
+            let help = if cfg!(target_os = "linux") { " Install zenity or kdialog, and try again." } else { "" };
+            app.notify(format!("Couldn't show your system's {window} window.{help}"));
+            app.not_picked();
         }
-        Pick::File(f, false) if !f.as_os_str().is_empty() => open_path(app, ctx, &f),
-        Pick::Failed(true) => {
-            let dir = crate::agent::new_design_folder();
-            if let Some(id) = create_design(app, &dir) {
-                app.navigate(ctx, Nav::Open(id));
-            }
-        }
-        Pick::Failed(false) => app.open_prompt = Some(String::new()),
-        _ => {}
+        _ => app.not_picked(),
     }
 }
 
@@ -696,51 +718,6 @@ fn open_path(app: &mut App, ctx: &egui::Context, f: &Path) {
     }
 }
 
-/// Make a new design in `folder`: the folder, `design.weave` in it (its `design`
-/// line named after the folder) and a git repository holding that first version;
-/// then add it and remember it. A folder that already holds a design is opened
-/// as it is (nothing is overwritten).
-pub fn create_design(app: &mut App, folder: &Path) -> Option<u32> {
-    let stem = folder.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "design".into());
-    let name = ploceus_eval::incoming::design_name(&stem);
-    if folder.is_file() {
-        app.notify(format!("{} is a file: pick a name for a new folder.", folder.display()));
-        return None;
-    }
-    let path = match designs_in(folder).into_iter().next() {
-        Some(p) => p,
-        None => {
-            let path = folder.join(ENTRY);
-            let title = stem.replace(['_', '-'], " ");
-            let title = title.trim();
-            let text = format!("design {name} \"{}\"\n", if title.is_empty() { "New design" } else { title }.replace('"', "'"));
-            if let Err(e) = std::fs::create_dir_all(folder).and_then(|_| std::fs::write(&path, text)) {
-                app.notify(format!("Couldn't create {}: {e}", path.display()));
-                return None;
-            }
-            path
-        }
-    };
-    // Its history: a repository of its own (never inside another one).
-    if crate::vcs::status(folder) == crate::vcs::Repo::None
-        && let Err(e) = crate::vcs::init(folder, Some("Start the design"))
-    {
-        app.notify(format!("Couldn't start the design's history: {e}"));
-    }
-    match app.open_file(&path, false) {
-        Ok(id) => {
-            if let Some(p) = app.projects.iter().find(|p| p.id == id).and_then(|p| p.file.clone()) {
-                remember(app, &p);
-            }
-            Some(id)
-        }
-        Err(e) => {
-            app.notify(e);
-            None
-        }
-    }
-}
-
 fn which(exe: &str) -> bool {
     std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(exe).is_file()))
 }
@@ -768,9 +745,9 @@ fn save(list: &[PathBuf]) {
 }
 
 /// A design was opened (or got its file): it goes to the top of Recent. Screenshot
-/// runs leave the list alone.
+/// runs leave the list alone, and one that is saved nowhere is not in it.
 pub fn remember(app: &mut App, path: &Path) {
-    if std::env::var_os("PLOCEUS_SHOT").is_some() {
+    if cfg!(test) || std::env::var_os("PLOCEUS_SHOT").is_some() || crate::saving::nowhere(path) {
         return;
     }
     let mut list = app.home.recent.take().unwrap_or_else(load);
