@@ -143,6 +143,14 @@ fn run_mended(op: BoolOp, make: impl Fn() -> Result<Fuse, KernelError>) -> Resul
                 Err(e) if std::env::var_os("PLOCEUS_BOOL_DEBUG").is_some() => eprintln!("after mending: {e}"),
                 Err(_) => {}
             }
+            // And where a curve runs along part of an edge, with that stretch in one piece.
+            let mut f = make()?;
+            f.whole_stretches = true;
+            match f.run(op) {
+                Ok(r) => return Ok(r),
+                Err(e) if std::env::var_os("PLOCEUS_BOOL_DEBUG").is_some() => eprintln!("with whole stretches: {e}"),
+                Err(_) => {}
+            }
         }
         Err(e.op(crate::FaultOp::of_bool(op)))
     })
@@ -1202,6 +1210,10 @@ struct Fuse {
     shells: bool,
     /// Look for pieces of sections missing between loose ends (`mend`).
     mending: bool,
+    /// Marched curves are not cut where they run along part of an edge (`shared_stretch`).
+    whole_stretches: bool,
+    /// Was there one?
+    stretches: std::sync::atomic::AtomicBool,
     /// `PLOCEUS_BOOL_DEBUG`: say what is done on stderr.
     debug: bool,
     /// Each operand's faces by where they are.
@@ -1308,6 +1320,8 @@ impl Fuse {
             imprint: false, apart: false,
             shells: false,
             mending: false,
+            whole_stretches: false,
+            stretches: std::sync::atomic::AtomicBool::new(false),
             debug,
             trees,
         })
@@ -1641,6 +1655,9 @@ impl Fuse {
             }
         }
         let found = crate::par::map(&pairs, |&(ia, ib)| self.intersect_pair(&self.faces[ia], &self.faces[ib]));
+        if self.whole_stretches && !*self.stretches.get_mut() {
+            return Err(KernelError::new("no curve runs along part of an edge").stage(Stage::Intersect));
+        }
         let n_pairs = pairs.len();
         for (&(ia, ib), found) in pairs.iter().zip(found) {
             let found = found.map_err(|e| e.stage(Stage::Intersect).entity(self.entity(ia, "a")).entity(self.entity(ib, "b")).num("pairs", n_pairs as f64));
@@ -1851,7 +1868,7 @@ impl Fuse {
             }
             // Marched before for faces with exactly this content (an earlier boolean of this
             // build, or of the build before an edit): the same curves, without marching.
-            Ssi::Unsupported(_) if let Some(cs) = crate::pair_cache::get(fa.key, fb.key) => return Ok(PairCut::Curves(cs)),
+            Ssi::Unsupported(_) if !self.whole_stretches && let Some(cs) = crate::pair_cache::get(fa.key, fb.key) => return Ok(PairCut::Curves(cs)),
             // Faces that keep clear of each other: nothing to march for.
             Ssi::Unsupported(_) if crate::apart::apart(&fa.domain(), &fb.domain()) => crate::pair_cache::put(fa.key, fb.key, &out),
             Ssi::Unsupported(why) => {
@@ -1876,7 +1893,10 @@ impl Fuse {
                     })
                 };
                 for c in cs {
-                    let kept = trim(&c, fa, fb);
+                    let (kept, shared) = trim_with(&c, fa, fb, self.whole_stretches);
+                    if shared {
+                        self.stretches.store(true, std::sync::atomic::Ordering::Relaxed);
+                    }
                     found |= !kept.is_empty();
                     // Pieces along an edge already there, or straight (a plane through a
                     // loft's ruling), become that edge's curve or an exact line.
@@ -1924,7 +1944,7 @@ impl Fuse {
                         .hint("this case is not built yet; reordering or renaming the features will not avoid it. Leave this feature out and tell the user"));
                 }
                 // Not a march the budget cut short: that one may have stopped part way along.
-                if !crate::budget::spent() {
+                if !crate::budget::spent() && !self.whole_stretches {
                     crate::pair_cache::put(fa.key, fb.key, &out);
                 }
                 return Ok(PairCut::Curves(out));
@@ -3678,13 +3698,14 @@ fn shared_stretch(c: &Curve, (e, e0, e1): (&Curve, f64, f64)) -> Option<(f64, f6
     }
     let lo = ends.iter().copied().fold(f64::INFINITY, f64::min);
     let hi = ends.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-    // (Curves that only graze stay within the tolerance for a while too: a radius of a metre,
-    // for 0.3 mm.)
-    let one = lo < hi
-        && e.eval(lo).distance(e.eval(hi)) > 1.0
+    // (Curves that only graze stay within the tolerance for a while too, with a radius of a
+    // metre for 0.3 mm; over a short stretch they must agree better than that.)
+    let long = if lo < hi { e.eval(lo).distance(e.eval(hi)) } else { 0.0 };
+    let near = if long > 1.0 { TOL } else { 0.1 * TOL };
+    let one = long > 0.05
         && (1..16).all(|k| {
             let p = e.eval(lo + (hi - lo) * k as f64 / 16.0);
-            c.eval(c.project(p)).distance(p) <= TOL
+            c.eval(c.project(p)).distance(p) <= near
         });
     one.then_some((lo, hi))
 }
@@ -3703,6 +3724,13 @@ fn straight_tubes(fa: &FaceData, fb: &FaceData) -> Option<Vec<(Surface, Surface)
 
 /// Intervals of curve `c` lying on both faces.
 fn trim(c: &Curve, fa: &FaceData, fb: &FaceData) -> Vec<(f64, f64)> {
+    trim_with(c, fa, fb, false).0
+}
+
+/// `trim`, or (`whole`) leaving out the crossings with an edge along a stretch the two share;
+/// and whether there was such a stretch.
+fn trim_with(c: &Curve, fa: &FaceData, fb: &FaceData, whole: bool) -> (Vec<(f64, f64)>, bool) {
+    let mut stretch = false;
     let mut ts = Vec::new();
     // Breaks where the curve grazes an edge: placed badly along the curve (a curve tangent
     // to an edge meets it within round-off of the surfaces over a long stretch).
@@ -3735,7 +3763,7 @@ fn trim(c: &Curve, fa: &FaceData, fb: &FaceData) -> Vec<(f64, f64)> {
             // (It leaves the box once: past there it is on neither face.)
             Some(sb) => match in_box(origin, dir, sb) {
                 Some(b) => Some(b),
-                None => return Vec::new(),
+                None => return (Vec::new(), false),
             },
             None => None,
         },
@@ -3744,7 +3772,7 @@ fn trim(c: &Curve, fa: &FaceData, fb: &FaceData) -> Vec<(f64, f64)> {
     if let (Some(cb), Some(sb)) = (&cbox, &sure)
         && !boxes_meet(cb, sb)
     {
-        return Vec::new();
+        return (Vec::new(), false);
     }
     for f in [fa, fb] {
         for (k, ((ec, e0, e1), eb)) in f.edges.iter().zip(f.edge_boxes()).enumerate() {
@@ -3767,7 +3795,8 @@ fn trim(c: &Curve, fa: &FaceData, fb: &FaceData) -> Vec<(f64, f64)> {
                     !c.clear_of(p, TOL) && c.eval(c.project(p)).distance(p) <= TOL
                 });
             // (Along part of it, the same goes for that part.)
-            let shared = if along { None } else { shared_stretch(c, (ec, e0, e1)) };
+            let shared = if along || !whole { None } else { shared_stretch(c, (ec, e0, e1)) };
+            stretch |= shared.is_some();
             let before = ts.len();
             for (s, t) in if along { Vec::new() } else { intersect::curves_near(c, ec, eb) } {
                 if let Some(t) = rep_in(ec, t, e0, e1, param_eps(ec)) {
@@ -3865,7 +3894,7 @@ fn trim(c: &Curve, fa: &FaceData, fb: &FaceData) -> Vec<(f64, f64)> {
         }
     }
     let scale = c.scale();
-    intervals
+    let kept = intervals
         .into_iter()
         .filter(|&(t0, t1)| {
             // A section moves fast in t next to a turn (as the square root): a piece 1e-6
@@ -3888,7 +3917,8 @@ fn trim(c: &Curve, fa: &FaceData, fb: &FaceData) -> Vec<(f64, f64)> {
             let m = c.eval((t0 + t1) / 2.0);
             fa.contains(m) && fb.contains(m)
         })
-        .collect()
+        .collect();
+    (kept, stretch)
 }
 
 /// Whether `p` is inside the body of `faces` by the side of its nearest face it lies on:
