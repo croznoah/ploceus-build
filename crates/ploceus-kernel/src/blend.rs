@@ -1174,6 +1174,12 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
                 let at = if k == 0 { sg.ta } else { sg.tb };
                 let forward = sg.tb > sg.ta;
                 let v = if (k == 1) == forward { ed.end } else { ed.start };
+                // Where the edge fades out, its faces tangent at the vertex, the blend narrows to
+                // the vertex and ends there: nothing to run on into or to be trimmed by, whatever
+                // else comes to that vertex, and no direction to run on in.
+                if crate::rollball::fades(b, sg.left, sg.right, b.vertices[v.ix()].point) {
+                    continue;
+                }
                 let Ok(sd) = sides(b, sg.edge, at) else { continue };
                 let along = ed.curve.deriv(at).normalized() * if forward { 1.0 } else { -1.0 };
                 let out = if k == 0 { -along } else { along };
@@ -1746,6 +1752,10 @@ fn end_on_walls(b: &Body, v: VertexId, sd: &[Side; 2], out: Vec3, picked: &[Edge
         return None;
     }
     let p = b.vertices[v.ix()].point;
+    // Where the edge fades out the blend narrows to the vertex and runs into nothing.
+    if crate::rollball::fades(b, sd[0].face, sd[1].face, p) {
+        return None;
+    }
     let alone = picked.iter().filter(|&&o| b.edges[o.ix()].start == v || b.edges[o.ix()].end == v).count();
     // The edge itself may be among `picked`.
     let mine = picked.iter().any(|&o| (b.edges[o.ix()].start == v || b.edges[o.ix()].end == v) && b.edge_faces(o).iter().all(|f| *f == sd[0].face || *f == sd[1].face));

@@ -404,3 +404,122 @@ fn an_inside_round_keeps_within_an_outline_that_curves_off() {
         assert!(c < a && c > 0.97 * a, "{corner}: {a} {c}");
     }
 }
+
+// FADE-OUT: an edge whose two faces come tangent at one end of it, so its bend closes to
+// nothing there (the crease between two rounds that cross, at the flat both run into). The
+// ball's two contacts close on the edge in step with the bend, so a blend along it narrows to
+// that point and has no end face. Two cylinders of radius R whose axes cross at right angles
+// meet in such creases, four to each point where they touch. Along a quarter of one (from
+// that point to where the faces stand square), with the ball's centre at
+// (R - r)(cos t, sin t, cos t): the flat between the ball's two contacts takes R r^2 / 3 (the
+// divergence theorem over it and the two strips of cylinder), and the round leaves of that the
+// disc segments between flat and arc, which stand square to the centre's path (Pappus):
+//   r^2 R (1 - J/2) + r^3 ((J - 4/3)/2 - (pi/2 - 1)/3),  J = integral over 0..pi/2 of acos(cos^2 t) sqrt(1 + cos^2 t) dt.
+// In the inside corner of the two cylinders' union the round adds the same with the r^3 term
+// turned round. A chamfer along an edge that fades out is that flat (it too narrows to the
+// point; at a square edge it is the chamfer of equal setbacks).
+
+/// Simpson's rule over [a, b].
+fn simpson(f: impl Fn(f64) -> f64, a: f64, b: f64) -> f64 {
+    let n = 2000;
+    let h = (b - a) / n as f64;
+    (0..=n).map(|i| f(a + i as f64 * h) * if i == 0 || i == n { 1.0 } else if i % 2 == 1 { 4.0 } else { 2.0 }).sum::<f64>() * h / 3.0
+}
+/// What a round of `r` takes along a quarter crease of two crossing cylinders of radius `big`
+/// (`inside`: what it adds along one of their union).
+fn fade_quarter(big: f64, r: f64, inside: bool) -> f64 {
+    let j = simpson(|t| (t.cos() * t.cos()).min(1.0).acos() * (1.0 + t.cos() * t.cos()).sqrt(), 0.0, PI / 2.0);
+    let cube = (j - 4.0 / 3.0) / 2.0 - (PI / 2.0 - 1.0) / 3.0;
+    r * r * big * (1.0 - j / 2.0) + if inside { -cube } else { cube } * r * r * r
+}
+fn crossed(op: &str, blend: &str) -> String {
+    format!("part p material PLA {{\n  a = cylinder(d: 20, h: 40) at {{x: 0, y: 0, z: -20}}\n  b = {op} cylinder(d: 20, h: 40) at {{x: -20, y: 0, z: 0}} along +x\n{blend}}}\n")
+}
+/// No flat end face of `feature` is left on the part.
+fn no_end_faces(m: &Model, feature: &str) {
+    let ends: Vec<String> = body(m, "p").faces.iter().filter(|f| f.tag.feature == feature && f.tag.role != "face").map(|f| f.tag.to_string()).collect();
+    assert!(ends.is_empty(), "end faces left: {ends:?}");
+}
+
+#[test]
+fn blends_fade_out_at_both_ends_where_crossing_cylinders_touch() {
+    // What both cylinders hold, and what either does.
+    let both = 16.0 * 1000.0 / 3.0;
+    let either = 2.0 * PI * 100.0 * 40.0 - both;
+    close(volume(&clean(&crossed("intersect", "")), "p"), both, 1e-9);
+    // Outside edges: every crease fades out at both of its ends.
+    let m = clean(&crossed("intersect", "  soft = fillet edges(a, b) 1\n"));
+    close(volume(&m, "p"), both - 8.0 * fade_quarter(10.0, 1.0, false), 1e-8);
+    no_end_faces(&m, "soft");
+    let m = clean(&crossed("intersect", "  soft = chamfer edges(a, b) 1\n"));
+    close(volume(&m, "p"), both - 8.0 * 10.0 / 3.0, 1e-8);
+    no_end_faces(&m, "soft");
+    // Inside edges.
+    let m = clean(&crossed("add", "  soft = fillet edges(a, b) 1\n"));
+    close(volume(&m, "p"), either + 8.0 * fade_quarter(10.0, 1.0, true), 1e-8);
+    no_end_faces(&m, "soft");
+}
+
+/// An arm rounded in two views: `u` upright with rounds of `ru`, `s` cutting it from the side
+/// with a round of `rs`. The two rounds cross and both run into the flat end y = -40, so the
+/// crease between them fades out there, and runs on smoothly into the arm's other edges.
+fn arm(ru: f64, rs: f64, blend: &str) -> String {
+    format!("part p material PLA {{\n  u = polygon([0, 0], [0, -40, r: {ru}], [30, -40, r: {ru}], [30, 0], h: 60)\n  s = intersect polygon([0, 0], [-40, 0], [-40, 50, r: {rs}], [0, 50], h: 30) at {{x: 0, y: 0, z: 0}} along +x\n{blend}}}\n")
+}
+
+#[test]
+fn arm_rounds_of_one_radius_fade_out_and_run_on_round_the_top() {
+    // The creases of two rounds of 5 are quarters of the crossing cylinders'; from where they
+    // stand square the blend runs on along the top's straight edges (35, 35 and 30 mm), which
+    // meet in two mitres (each r^3 (5/3 - pi/2) twice taken; s^3 / 3 for a chamfer).
+    let bare = volume(&clean(&arm(5.0, 5.0, "")), "p");
+    let picked = "edges(s.round(3), u), edges(s.side(3), u)";
+    for r in [0.5, 2.0] {
+        let m = clean(&arm(5.0, 5.0, &format!("  soft = fillet {picked} {r}\n")));
+        close(bare - volume(&m, "p"), 2.0 * fade_quarter(5.0, r, false) + (1.0 - PI / 4.0) * r * r * 100.0 - 2.0 * r * r * r * (5.0 / 3.0 - PI / 2.0), 1e-5);
+        no_end_faces(&m, "soft");
+        let m = clean(&arm(5.0, 5.0, &format!("  soft = chamfer {picked} {r}\n")));
+        close(bare - volume(&m, "p"), 2.0 * 5.0 * r * r / 3.0 + 50.0 * r * r - 2.0 * r * r * r / 3.0, 1e-5);
+        no_end_faces(&m, "soft");
+    }
+}
+
+#[test]
+fn arm_rounds_of_two_radii_fade_out_on_a_straight_line_of_sizes() {
+    // The shape as met (rounds of 5 and 6): no closed form, but what a blend takes over its
+    // size squared runs on a line whose start is the integral along the edges of what a
+    // vanishing ball takes: tan(b/2) - b/2 for a round, tan^2(b/2) sin(b)/2 for the flat
+    // between its contacts, b the bend between the faces. Along the crease y = -40 + s^2,
+    // x = 5 - s sqrt(10 - s^2), z = 44 + s sqrt(12 - s^2), cos b = (s^2 - 5)(s^2 - 6) / 30.
+    let crease = |per: &dyn Fn(f64) -> f64| {
+        simpson(
+            |s| {
+                let (dx, dy, dz) = ((10.0 - 2.0 * s * s) / (10.0 - s * s).sqrt(), 2.0 * s, (12.0 - 2.0 * s * s) / (12.0 - s * s).sqrt());
+                per((((s * s - 5.0) * (s * s - 6.0)) / 30.0).clamp(-1.0, 1.0).acos()) * (dx * dx + dy * dy + dz * dz).sqrt()
+            },
+            0.0,
+            5f64.sqrt(),
+        )
+    };
+    // Square edges: the top's three straight ones and the two short arcs of the round of 6.
+    let square = 34.0 + 34.0 + 30.0 + 2.0 * 6.0 * (1.0f64 / 6.0).asin();
+    let picked = "edges(s.round(3), u), edges(s.side(3), u), edges(s.side(2), u)";
+    let bare = volume(&clean(&arm(5.0, 6.0, "")), "p");
+    let round: &dyn Fn(f64) -> f64 = &|b| (b / 2.0).tan() - b / 2.0;
+    let flat: &dyn Fn(f64) -> f64 = &|b| (b / 2.0).tan().powi(2) * b.sin() / 2.0;
+    for (blend, start) in [("fillet", 2.0 * crease(round) + square * (1.0 - PI / 4.0)), ("chamfer", 2.0 * crease(flat) + square / 2.0)] {
+        let took = |r: f64| {
+            let m = clean(&arm(5.0, 6.0, &format!("  soft = {blend} {picked} {r}\n")));
+            no_end_faces(&m, "soft");
+            (bare - volume(&m, "p")) / (r * r)
+        };
+        let (a, b, c) = (took(0.5), took(1.0), took(2.0));
+        close(b, a + (c - a) / 3.0, 1e-4);
+        close(2.0 * a - b, start, 1e-4);
+    }
+    // The largest that was asked for, and with the radii a little off.
+    clean(&arm(5.0, 6.0, &format!("  soft = fillet {picked} 4\n")));
+    clean(&arm(5.05, 5.95, &format!("  soft = fillet {picked} 2\n")));
+    // A ball as large as the round it must roll in still does not fit.
+    refused(&arm(3.0, 10.0, &format!("  soft = fillet {picked} 3\n")), "E0520");
+}

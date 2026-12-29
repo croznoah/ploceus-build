@@ -404,6 +404,10 @@ struct SegCx {
     g2: bool,
     /// The edge's point at `ta` and at `tb` where a crease turns back there (see `turn_at`).
     turns: [Option<Vec3>; 2],
+    /// The cross-section's ends are where a ball of the size touches the faces: a fillet's
+    /// always; a chamfer's along a chain that fades out (see `fades`), where it is the flat
+    /// between those two lines instead of the one at equal setbacks.
+    ball: bool,
     /// A piece of an edge whose contact on one side lies across a smooth edge of the edge's
     /// own face there, on the face next to it (see `over_seams`).
     over: Option<Over>,
@@ -488,6 +492,7 @@ impl SegCx {
             g2: self.g2,
             turns: [self.turns[0].filter(|_| ends[0]), self.turns[1].filter(|_| ends[1])],
             over: over.map(|x| x.0),
+            ball: self.ball,
         }
     }
 
@@ -594,8 +599,8 @@ impl SegCx {
         if !(1e-3..std::f64::consts::PI - 1e-6).contains(&theta) {
             return None;
         }
-        match self.kind {
-            BlendKind::Fillet => {
+        match self.ball {
+            true => {
                 let sigma = if self.convex { -1.0 } else { 1.0 };
                 let bis = (w1 + w2).normalized();
                 let mut c = match guess {
@@ -637,7 +642,7 @@ impl SegCx {
                 }
                 None
             }
-            BlendKind::Chamfer => {
+            false => {
                 // The contact on a face: the size from the edge as the chord, or (`carry::even`)
                 // along the face's own direction there.
                 let on = |sp: &Sup, w: Vec3, seed: Vec2| -> Option<(Vec3, Vec2)> {
@@ -697,6 +702,10 @@ impl SegCx {
     /// offsets from the two tangent lines are (4/3) a^2 k, k each face's section curvature.
     fn g2_section(&self, s: &St, m: Vec3) -> [Vec3; 5] {
         const LAMBDA: f64 = 0.5;
+        // (Shrunk to a point, where the edge fades out.)
+        if s.p1 == s.p2 {
+            return [s.p1; 5];
+        }
         let nrm = (s.p1 - s.c).cross(s.p2 - s.c).normalized();
         let (d1, d2) = (m - s.p1, m - s.p2);
         let (t1, t2) = (d1.normalized(), d2.normalized());
@@ -1253,6 +1262,91 @@ fn pc_on(c: &Curve, t0: f64, t1: f64, s: &Surface, hint: Vec2) -> Result<PCurve,
 }
 
 // ---------------------------------------------------------------------------------------
+// Ends that fade out
+
+/// Under this bend (radians) between an edge's two faces at its end vertex the edge fades out
+/// there. (No ball is found at such a vertex, `SegCx::solve_r`: nothing that fades was built as
+/// an ordinary end.)
+const FADED: f64 = 1e-6;
+
+/// The bend between the faces at a blend's last true cross-section short of an end that fades
+/// out: on from there it runs straight to the point (`run_to_point`), a hundredth of a
+/// millimetre or so where the faces curve at 5 mm.
+const FADE_FROM: f64 = 2e-3;
+
+/// Whether the faces `f` and `g` of an edge lie tangent at `p`, an end of it: the edge fades
+/// out there, the bend between its faces closing to nothing (the crease between two rounds
+/// that cross, at the flat both run into). The ball's two contacts close on the edge in step
+/// with the bend, so a blend along it narrows to the point `p` and has no end face.
+pub(crate) fn fades(b: &Body, f: FaceId, g: FaceId, p: Vec3) -> bool {
+    let n = |f: FaceId| {
+        let sf = b.surface_of(f);
+        let uv = sf.project(p);
+        (sf.eval(uv.x, uv.y).distance(p) < 1e-6).then(|| sf.normal(uv.x, uv.y) * if b.faces[f.ix()].sense { 1.0 } else { -1.0 })
+    };
+    matches!((n(f), n(g)), (Some(a), Some(c)) if a.dot(c) > 0.0 && a.cross(c).length() < FADED)
+}
+
+/// The end of a blend at `p`, where its edge fades out at `t_end` (`fades`; `t_far` is the
+/// segment's other end): the point itself as a cross-section, both contacts on it, and the
+/// last true cross-section, short of the end where the faces still bend by `FADE_FROM`.
+fn fade_end(cx: &SegCx, t_end: f64, t_far: f64, p: Vec3) -> Option<(St, St)> {
+    let at = |f: f64| t_end + (t_far - t_end) * f;
+    let normals = |q: Vec3| {
+        [&cx.s1, &cx.s2].map(|s| {
+            let g = s.seed(q);
+            let uv = s.foot(q, g).unwrap_or(g);
+            (s.normal(uv), uv)
+        })
+    };
+    let bend = |f: f64| {
+        let [(a, _), (c, _)] = normals(cx.q_at(at(f)));
+        if a.dot(c) > 0.0 { a.cross(c).length() } else { f64::INFINITY }
+    };
+    // Out from the end in doubling steps to where the faces bend that much (within the half
+    // of the edge at this end), then between the last two steps.
+    let step = |k: u32| 1.0 / (1u64 << (41 - k)) as f64;
+    let k = (1..=40).find(|&k| bend(step(k)) >= FADE_FROM).filter(|&k| k > 1)?;
+    let (mut lo, mut hi) = (step(k - 1), step(k));
+    for _ in 0..24 {
+        let m = 0.5 * (lo + hi);
+        if bend(m) >= FADE_FROM { hi = m } else { lo = m }
+    }
+    let near = cx.solve(at(hi), None)?;
+    let [(n1, u1), (n2, u2)] = normals(p);
+    let n = (n1 + n2).try_normalized()?;
+    let sigma = if cx.convex { -1.0 } else { 1.0 };
+    Some((St { t: t_end, q: p, c: p + n * (sigma * near.r), p1: p, p2: p, uv1: u1, uv2: u2, r: near.r }, near))
+}
+
+/// Carries a fitted segment on from its last true cross-section (its first, with `at_start`)
+/// to the point `pole` where its edge fades out (`fade_end`): one more span, the
+/// cross-sections' own run there, to its second derivative, taken on to the end and bent by
+/// the little it misses the point by. (So close to the point the faces are all but tangent,
+/// and where the ball touches them is known less well than the vertex itself.) That miss is
+/// how far the faces are from tangent at the vertex, and the vertex from where they are: it
+/// must be within the kernel's linear tolerance, else nothing is added (`false`).
+fn run_to_point(cx: &SegCx, k: usize, f: &mut Fitted, pole: St, at_start: bool) -> bool {
+    let i = if at_start { 0 } else { f.sts.len() - 1 };
+    let (d, a) = f.ders[i][usize::from(at_start)];
+    let u = u_of(cx, k, pole.t);
+    let h = u - f.us[i];
+    let on = comb(&[(&f.rows[i], 1.0), (&d, h), (&a, 0.5 * h * h)]);
+    let row = cx.row(&pole);
+    let miss = [0.0, 0.5, 1.0].iter().map(|&v| cx.section_point(&on, v).distance(pole.q)).fold(0.0, f64::max);
+    if !(miss <= ploceus_geom::tol::LINEAR) {
+        return false;
+    }
+    let ders = [(comb(&[(&d, 1.0), (&a, h)]), a); 2];
+    let at = if at_start { 0 } else { f.sts.len() };
+    f.sts.insert(at, pole);
+    f.us.insert(at, u);
+    f.rows.insert(at, row);
+    f.ders.insert(at, ders);
+    true
+}
+
+// ---------------------------------------------------------------------------------------
 // The tool
 
 /// The tools for a chain (one, or one per part where it cannot run on as one).
@@ -1297,10 +1391,23 @@ pub fn chain_tools(b: &Body, chain: &Chain, kind: BlendKind, size: Size, feature
         segs = vec![Seg { tb: m, ..s.clone() }, Seg { ta: m, ..s }];
     }
     let orig: Vec<(f64, f64)> = segs.iter().map(|s| (s.ta, s.tb)).collect();
+    // Ends where the edge fades out (`fades`): the blend narrows to the vertex, and goes no further.
+    let mut fade = [false, false];
+    if !chain.closed {
+        for (k, s) in [(0usize, &segs[0]), (1, &segs[segs.len() - 1])] {
+            let c = &b.edges[s.edge.ix()].curve;
+            fade[k] = fades(b, s.left, s.right, c.eval(if k == 0 { s.ta } else { s.tb }));
+        }
+    }
+    // (A chamfer along such a chain is the flat between a ball's two contacts: see `SegCx::ball`.)
+    let ball = kind == BlendKind::Fillet || fade[0] || fade[1];
     let mut ran_on = [false, false];
     if !chain.closed {
         let m = segs.len();
         for (k, i) in [(0usize, 0usize), (1, m - 1)] {
+            if fade[k] {
+                continue;
+            }
             let s = &mut segs[i];
             let c = &b.edges[s.edge.ix()].curve;
             // (A spline only where it has been carried on that far: see `carry`.)
@@ -1363,7 +1470,7 @@ pub fn chain_tools(b: &Body, chain: &Chain, kind: BlendKind, size: Size, feature
         // rolls on (the same surfaces, so the boolean sees the tool's faces on the part's).
         for (end, run) in [(0usize, ext[0]), (1, ext[1])] {
             let last = if end == 0 { k == 0 } else { k + 1 == segs.len() };
-            if run > 0.0 && last {
+            if run > 0.0 && last && !fade[end] {
                 let at = b.edges[s.edge.ix()].curve.eval(if end == 0 { orig[k].0 } else { orig[k].1 });
                 let reach = run + 4.0 * size.start.max(size.end);
                 s1.s = carried_on(&s1.s, at, reach);
@@ -1413,7 +1520,7 @@ pub fn chain_tools(b: &Body, chain: &Chain, kind: BlendKind, size: Size, feature
             Vec::new()
         };
         let turns = [s.ta, s.tb].map(|t| turn_at(&curve, s.ta, s.tb, t));
-        cxs.push(SegCx { turns, curve, dir, ta: s.ta, tb: s.tb, s1, s2, convex, kind, size: Box::new(f), hairs, vertex: None, law: size.by_position().then(|| (size, holds.to_vec())), bends, g2: g2(), over: None });
+        cxs.push(SegCx { turns, curve, dir, ta: s.ta, tb: s.tb, s1, s2, convex, kind, size: Box::new(f), hairs, vertex: None, law: size.by_position().then(|| (size, holds.to_vec())), bends, g2: g2(), over: None, ball });
     }
     let name = |f: FaceId| b.faces[f.ix()].tag.to_string();
     if cxs.iter().any(|c| c.convex != cxs[0].convex) {
@@ -1432,7 +1539,7 @@ pub fn chain_tools(b: &Body, chain: &Chain, kind: BlendKind, size: Size, feature
     let (mut segs, mut orig, mut cxs) = (segs, orig, cxs);
     if !chain.closed {
         for end in [false, true] {
-            if ran_on[usize::from(end)] {
+            if ran_on[usize::from(end)] || fade[usize::from(end)] {
                 continue;
             }
             let k = if end { cxs.len() - 1 } else { 0 };
@@ -1455,7 +1562,7 @@ pub fn chain_tools(b: &Body, chain: &Chain, kind: BlendKind, size: Size, feature
     if !chain.closed {
         for end in [false, true] {
             let k = if end { cxs.len() - 1 } else { 0 };
-            if ran_on[usize::from(end)] || cxs[k].vertex.is_some() {
+            if ran_on[usize::from(end)] || fade[usize::from(end)] || cxs[k].vertex.is_some() {
                 continue;
             }
             let t = if end { cxs[k].tb } else { cxs[k].ta };
@@ -1475,7 +1582,7 @@ pub fn chain_tools(b: &Body, chain: &Chain, kind: BlendKind, size: Size, feature
         while j < segs.len() {
             let kp = (j + segs.len() - 1) % segs.len();
             // (A ball mostly crosses as one that both segments see.)
-            let over = if kind == BlendKind::Fillet && crossing(b, &segs, &cxs, kp, j, kind).is_some() { None } else { turned_over(b, &segs, &cxs, kp, j) };
+            let over = if cxs[j].ball && crossing(b, &segs, &cxs, kp, j).is_some() { None } else { turned_over(b, &segs, &cxs, kp, j) };
             let Some((after, st, ps, pcx, on)) = over else {
                 j += 1;
                 continue;
@@ -1494,14 +1601,14 @@ pub fn chain_tools(b: &Body, chain: &Chain, kind: BlendKind, size: Size, feature
             turned[m] = turned[0];
         }
     }
-    let e = match build_tool(b, &segs, &orig, ran_on, &cxs, chain.closed, kind, !size.varies(), feature, &turned) {
+    let e = match build_tool(b, &segs, &orig, ran_on, fade, &cxs, chain.closed, kind, !size.varies(), feature, &turned) {
         // A contact is on the face across a smooth edge of its own.
         Err(e) if !size.varies() && e.fault.entity("across").is_some() => e,
         r => return r.map(|t| vec![t]),
     };
     // In the middle of an edge: cut there into pieces on its own face and pieces across.
     let Some((segs, orig, cxs, turned)) = over_seams(b, &segs, &orig, cxs, &turned, chain.closed) else { return Err(e) };
-    build_tool(b, &segs, &orig, ran_on, &cxs, chain.closed, kind, true, feature, &turned).map(|t| vec![t]).map_err(|_| e)
+    build_tool(b, &segs, &orig, ran_on, fade, &cxs, chain.closed, kind, true, feature, &turned).map(|t| vec![t]).map_err(|_| e)
 }
 
 /// Is `p` on face `f` (within `tol`)?
@@ -1518,7 +1625,7 @@ fn on_face(b: &Body, f: FaceId, p: Vec3, tol: f64) -> bool {
 /// section, until it crosses onto the chain's own face (see `crossing`); its cap is then
 /// the section there, as a blend ending on the edge beside would have. Fillets only.
 fn phantom(b: &Body, seg: &Seg, cx: &SegCx, end: bool) -> Option<(Seg, SegCx)> {
-    if cx.kind != BlendKind::Fillet {
+    if !cx.ball {
         return None;
     }
     let t_end = if end { seg.tb } else { seg.ta };
@@ -1575,6 +1682,7 @@ fn phantom(b: &Body, seg: &Seg, cx: &SegCx, end: bool) -> Option<(Seg, SegCx)> {
             g2: cx.g2,
             turns: [None, None],
             over: None,
+            ball: cx.ball,
         };
         let st = cap_station(&pcx, 0.0, vp, None)?;
         if !on_face(b, left, st.p1, tol) || !on_face(b, right, st.p2, tol) {
@@ -1684,8 +1792,8 @@ fn off_seam(b: &Body, segs: &[Seg], cxs: &[SegCx], kp: usize, k: usize, st: &St)
 /// share (they are tangent along it). With the station's parameter on segment `kp`'s edge
 /// and on `k`'s (either may lie a little past its edge, carried on): the station as seen
 /// from `kp` and from `k`. Fillets only.
-fn crossing(b: &Body, segs: &[Seg], cxs: &[SegCx], kp: usize, k: usize, kind: BlendKind) -> Option<(St, St)> {
-    if kind != BlendKind::Fillet {
+fn crossing(b: &Body, segs: &[Seg], cxs: &[SegCx], kp: usize, k: usize) -> Option<(St, St)> {
+    if !cxs[k].ball {
         return None;
     }
     let (sp, sn) = (&segs[kp], &segs[k]);
@@ -1875,7 +1983,7 @@ fn turned_over(b: &Body, segs: &[Seg], cxs: &[SegCx], kp: usize, k: usize) -> Op
         // one shape, each on a surface of its own (a body of revolution's side in several), and
         // the seam between them leans: the section ends off the seam, on one of them.
         let (f, g) = if first { (sp.left, sn.left) } else { (sp.right, sn.right) };
-        let patches = cxs[k].kind == BlendKind::Chamfer && f != g && off_seam(b, segs, cxs, kp, k, &a);
+        let patches = !cxs[k].ball && f != g && off_seam(b, segs, cxs, kp, k, &a);
         if !patches {
             return None;
         }
@@ -1918,6 +2026,7 @@ fn turned_over(b: &Body, segs: &[Seg], cxs: &[SegCx], kp: usize, k: usize) -> Op
             g2: own.g2,
             turns: [None, None],
             over: None,
+            ball: own.ball,
         };
         let whole = pcx(own.ta, own.tb);
         let contact = |st: &St| if first { st.p1 } else { st.p2 };
@@ -2228,7 +2337,7 @@ fn show(p: Vec3) -> String {
 /// (a fillet's arc is square to the ball's path, which need not be square to the edge).
 fn cap_station(cx: &SegCx, t_end: f64, v: Vec3, guess: Option<&St>) -> Option<St> {
     let st = cx.solve(t_end, guess)?;
-    if cx.kind == BlendKind::Chamfer {
+    if !cx.ball {
         return Some(St { q: v, ..st });
     }
     let g = |s: &St| {
@@ -2575,10 +2684,10 @@ fn joint_curve(st: &St, kind: BlendKind) -> Option<(Curve, f64, f64)> {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn build_tool(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2], cxs: &[SegCx], closed: bool, kind: BlendKind, constant: bool, feature: &str, turned: &[Option<(St, (St, St))>]) -> Result<Tool, KernelError> {
+fn build_tool(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2], fade: [bool; 2], cxs: &[SegCx], closed: bool, kind: BlendKind, constant: bool, feature: &str, turned: &[Option<(St, (St, St))>]) -> Result<Tool, KernelError> {
     // Whether a contact left its face for another piece of the face's own surface.
     let piece = std::cell::Cell::new(false);
-    let with = |seams: bool, strict: bool| build_tool_with(b, segs, orig, ran_on, cxs, closed, kind, constant, feature, turned, seams, strict.then_some(&piece));
+    let with = |seams: bool, strict: bool| build_tool_with(b, segs, orig, ran_on, fade, cxs, closed, kind, constant, feature, turned, seams, strict.then_some(&piece));
     let e = match with(false, true) {
         Err(e) => e,
         r => return r,
@@ -2587,7 +2696,7 @@ fn build_tool(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2], cx
     // where it crosses that edge instead. Onto another piece of the face's own surface it
     // rolls on as on one face (a face narrower than the blend, a round cut in two along the
     // way), there and where only that was in the way.
-    let again = if kind == BlendKind::Fillet {
+    let again = if cxs[0].ball {
         with(true, false)
     } else if piece.get() {
         with(false, false)
@@ -2599,7 +2708,7 @@ fn build_tool(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2], cx
 }
 
 #[allow(clippy::too_many_arguments)]
-fn build_tool_with(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2], cxs: &[SegCx], closed: bool, kind: BlendKind, constant: bool, feature: &str, turned: &[Option<(St, (St, St))>], seams: bool, pieces: Option<&std::cell::Cell<bool>>) -> Result<Tool, KernelError> {
+fn build_tool_with(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2], fade: [bool; 2], cxs: &[SegCx], closed: bool, kind: BlendKind, constant: bool, feature: &str, turned: &[Option<(St, (St, St))>], seams: bool, pieces: Option<&std::cell::Cell<bool>>) -> Result<Tool, KernelError> {
     let m = segs.len();
     let name = |f: FaceId| b.faces[f.ix()].tag.to_string();
     // (Which size would fit: no ball rolls round a bend tighter than itself.)
@@ -2652,6 +2761,9 @@ fn build_tool_with(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2
     let mut jt: Vec<Option<(St, St)>> = vec![None; m + 1];
     // Where the two are the same but for how well the edges' own directions are known there.
     let mut ends: Vec<Option<(St, St)>> = vec![None; m + 1];
+    // The last true station short of the chain's start and of its end, where the edge fades out
+    // there (`fade_end`): the joint is then the vertex itself.
+    let mut faded: [Option<St>; 2] = [None, None];
     // The vertex at joint j (a chain's end, or where two segments meet), and its point.
     let vertex_at = |j: usize| -> VertexId {
         let k = j.min(m - 1);
@@ -2686,12 +2798,22 @@ fn build_tool_with(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2
             joints.push(st);
             continue;
         }
+        // An end where the edge fades out: the vertex itself, the blend shrunk to a point.
+        if !interior && fade[usize::from(j == m)] {
+            let (k, t, far) = if j == 0 { (0, segs[0].ta, segs[0].tb) } else { (m - 1, segs[m - 1].tb, segs[m - 1].ta) };
+            if let Some((point, near)) = fade_end(&cxs[k], t, far, end_point(j)) {
+                faded[usize::from(j == m)] = Some(near);
+                joints.push(point);
+                continue;
+            }
+        }
         let st = if !interior && j == 0 {
             cap_station(&cxs[0], segs[0].ta, end_point(0), None)
         } else if !interior {
             // (From the ball at the other end; or afresh, where that is far off along a curve.)
             let (t, p) = (segs[m - 1].tb, end_point(m));
-            cap_station(&cxs[m - 1], t, p, joints.last()).or_else(|| cap_station(&cxs[m - 1], t, p, None))
+            let from = if m == 1 { faded[0].as_ref().or(joints.last()) } else { joints.last() };
+            cap_station(&cxs[m - 1], t, p, from).or_else(|| cap_station(&cxs[m - 1], t, p, None))
         } else {
             let k = j % m; // start of segment k
             let kp = (k + m - 1) % m;
@@ -2712,7 +2834,7 @@ fn build_tool_with(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2
                     // Between two pieces of one smooth surface the ball is the same on both,
                     // but where their seam leans away from the edge it touches it elsewhere.
                     let off = seams && off_seam(b, segs, cxs, kp, k, &a);
-                    let cr = if off { crossing(b, segs, cxs, kp, k, kind) } else { None };
+                    let cr = if off { crossing(b, segs, cxs, kp, k) } else { None };
                     if let Some((before, after)) = cr {
                         jt[j] = Some((before, after));
                         Some(after)
@@ -2726,7 +2848,7 @@ fn build_tool_with(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2
                 (a, p) => {
                     // The faces on one side change across a line that leans away from the
                     // edge: the ball crosses it before or after the vertex.
-                    if let Some((before, after)) = crossing(b, segs, cxs, kp, k, kind) {
+                    if let Some((before, after)) = crossing(b, segs, cxs, kp, k) {
                         jt[j] = Some((before, after));
                         Some(after)
                     } else if let (Some(a), Some(_)) = (a, p) {
@@ -2785,7 +2907,7 @@ fn build_tool_with(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2
         c1: (Curve, f64, f64),
         c2: (Curve, f64, f64),
     }
-    let exact: Option<Vec<ExactSeg>> = if constant && !cxs.iter().any(|c| c.g2) && jt.iter().all(|x| x.is_none()) {
+    let exact: Option<Vec<ExactSeg>> = if constant && !cxs.iter().any(|c| c.g2) && jt.iter().all(|x| x.is_none()) && faded.iter().all(|x| x.is_none()) {
         (0..m)
             .map(|k| {
                 let cx = &cxs[k];
@@ -2811,10 +2933,13 @@ fn build_tool_with(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2
         // A joint's t is in its own segment's parameter; at a shared vertex re-express it.
         let a = if let Some((_, x)) = jt[k].or(ends[k]) { x } else { St { t: if k == 0 && !closed { a.t } else { segs[k].ta }, ..a } };
         let z = if let Some((x, _)) = jt[k + 1].or(ends[k + 1]) { x } else { St { t: if k == m - 1 && !closed { z.t } else { segs[k].tb }, ..z } };
+        // (Up to the last true station short of an end that fades out.)
+        let (from, to) = (faded[0].filter(|_| k == 0), faded[1].filter(|_| k == m - 1));
+        let (a, z) = (from.unwrap_or(a), to.unwrap_or(z));
         // Differences stay on the edge, or between the crossings where the ball crosses
         // from face to face away from the vertices.
-        let lo = if jt[k].is_some() { a.t } else { segs[k].ta };
-        let hi = if jt[k + 1].is_some() { z.t } else { segs[k].tb };
+        let lo = if jt[k].is_some() || from.is_some() { a.t } else { segs[k].ta };
+        let hi = if jt[k + 1].is_some() || to.is_some() { z.t } else { segs[k].tb };
         let f = if exact.is_some() {
             stations(&cxs[k], a, z).map_err(|w| nofit(k, w))?
         } else if jt[k].is_some() || jt[k + 1].is_some() {
@@ -2823,6 +2948,13 @@ fn build_tool_with(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2
         } else {
             fit(&cxs[k], k, a, z, lo, hi).map_err(|w| nofit(k, w))?
         };
+        let mut f = f;
+        for (at_start, on) in [(true, from.is_some()), (false, to.is_some())] {
+            let point = joints[if at_start { 0 } else { m }];
+            if on && !run_to_point(&cxs[k], k, &mut f, point, at_start) {
+                return Err(nofit(k, format!("no ball of that size touches both faces near {}", show(point.q))).place(point.q));
+            }
+        }
         fits.push(f);
     }
     check_fit(b, segs, orig, &fits, kind, pieces).map_err(|e| {
@@ -2847,12 +2979,19 @@ fn build_tool_with(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2
         let same = j > 0 && cxs[j - 1].vertex.is_some() && joints[j].q.distance(joints[j - 1].q) < ploceus_geom::tol::LINEAR;
         qv.push(if same { qv[j - 1] } else { t.add_vertex(joints[j].q) });
     }
-    let av: Vec<VertexId> = (0..nj).map(|j| t.add_vertex(joints[j].p1)).collect();
-    let bv: Vec<VertexId> = (0..nj).map(|j| t.add_vertex(joints[j].p2)).collect();
+    // An end shrunk to a point (where the edge fades out): one vertex for the edge and both
+    // contacts, and no cross-section, joint lines or cap there.
+    let point = |j: usize| !closed && ((j == 0 && faded[0].is_some()) || (j == m && faded[1].is_some()));
+    let av: Vec<VertexId> = (0..nj).map(|j| if point(j) { qv[j] } else { t.add_vertex(joints[j].p1) }).collect();
+    let bv: Vec<VertexId> = (0..nj).map(|j| if point(j) { qv[j] } else { t.add_vertex(joints[j].p2) }).collect();
     // Cross-section edges at each joint: exact, or on the blend surface after it (or before,
     // at the end).
-    let mut arcs: Vec<(EdgeId, Curve, f64, f64)> = Vec::new();
+    let mut arcs: Vec<Option<(EdgeId, Curve, f64, f64)>> = Vec::new();
     for j in 0..nj {
+        if point(j) {
+            arcs.push(None);
+            continue;
+        }
         let (c, c0, c1) = if exact.is_some() {
             joint_curve(&joints[j], kind).expect("checked above")
         } else {
@@ -2860,19 +2999,24 @@ fn build_tool_with(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2
             (Curve::Spline(Arc::new(surfs[sk].iso(true, u))), 0.0, 1.0)
         };
         let e = t.add_edge(c.clone(), c0, c1, av[j], bv[j]);
-        arcs.push((e, c, c0, c1));
+        arcs.push(Some((e, c, c0, c1)));
     }
     // Joint lines on each support: from the edge to the contact point.
     let mut l1s = Vec::new();
     let mut l2s = Vec::new();
     for j in 0..nj {
+        if point(j) {
+            l1s.push(None);
+            l2s.push(None);
+            continue;
+        }
         let st = &joints[j];
         let cap = !closed && (j == 0 || j == m);
         let k = j.min(m - 1);
         let plane_n = if cap {
-            match kind {
-                BlendKind::Fillet => (st.p1 - st.c).cross(st.p2 - st.c).normalized(),
-                BlendKind::Chamfer => cxs[k].tangent(if j == 0 { segs[0].ta } else { segs[m - 1].tb }),
+            match cxs[k].ball {
+                true => (st.p1 - st.c).cross(st.p2 - st.c).normalized(),
+                false => cxs[k].tangent(if j == 0 { segs[0].ta } else { segs[m - 1].tb }),
             }
         } else {
             Vec3::ZERO
@@ -2977,20 +3121,18 @@ fn build_tool_with(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2
         let ce1 = t.add_edge(c1.clone(), c1r.1, c1r.2, av[j0], av[j1]);
         let ce2 = t.add_edge(c2.clone(), c2r.1, c2r.2, bv[j0], bv[j1]);
         drawn.push((e, [(ce1, c1.clone(), c1r.1, c1r.2), (ce2, c2.clone(), c2r.1, c2r.2)]));
-        let (arc0, arc1) = (&arcs[j0], &arcs[j1]);
-        let cycle = match &exact {
-            None => {
-                // The spline's own iso-parameter lines.
+        let cycle = match (&exact, &arcs[j0], &arcs[j1]) {
+            (None, arc0, arc1) => {
+                // The spline's own iso-parameter lines (none where it shrinks to a point).
                 let (u0, u1) = (c1r.1, c1r.2);
                 let iso_pc = |o: Vec2, d: Vec2| PCurve::Line { origin: o, dir: d };
-                vec![
-                    (ce1, iso_pc(v2(0.0, 0.0), v2(1.0, 0.0))),
-                    (arc1.0, iso_pc(v2(u1, 0.0), v2(0.0, 1.0))),
-                    (ce2, iso_pc(v2(0.0, 1.0), v2(1.0, 0.0))),
-                    (arc0.0, iso_pc(v2(u0, 0.0), v2(0.0, 1.0))),
-                ]
+                let mut cycle = vec![(ce1, iso_pc(v2(0.0, 0.0), v2(1.0, 0.0)))];
+                cycle.extend(arc1.as_ref().map(|a| (a.0, iso_pc(v2(u1, 0.0), v2(0.0, 1.0)))));
+                cycle.push((ce2, iso_pc(v2(0.0, 1.0), v2(1.0, 0.0))));
+                cycle.extend(arc0.as_ref().map(|a| (a.0, iso_pc(v2(u0, 0.0), v2(0.0, 1.0)))));
+                cycle
             }
-            Some(_) => {
+            (Some(_), Some(arc0), Some(arc1)) => {
                 // Periodic parameters chained from one curve to the next, so the loop closes.
                 let near = |uv: Vec2, to: Vec2| {
                     let mut w = uv;
@@ -3011,11 +3153,22 @@ fn build_tool_with(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2
                 let p2 = pc_on(&c2, c2r.1, c2r.2, &bsurf, near(bsurf.project(mid(&c2, c2r.1, c2r.2)), v2(m1.x, pa0.eval(arc0.3).y)))?;
                 vec![(ce1, p1), (arc1.0, pa1), (ce2, p2), (arc0.0, pa0)]
             }
+            _ => unreachable!("an exact blend has every cross-section"),
         };
         // Blend face: outward away from the edge (toward a fillet's ball).
-        let pm = arc0.1.eval(0.5 * (arc0.2 + arc0.3));
-        let uvm = cycle[3].1.eval(0.5 * (arc0.2 + arc0.3));
-        let bsense = bsurf.normal(uvm.x, uvm.y).dot(pm - joints[k].q) > 0.0;
+        let bsense = match &arcs[j0] {
+            Some(arc0) => {
+                let pm = arc0.1.eval(0.5 * (arc0.2 + arc0.3));
+                let uvm = cycle[cycle.len() - 1].1.eval(0.5 * (arc0.2 + arc0.3));
+                bsurf.normal(uvm.x, uvm.y).dot(pm - joints[k].q) > 0.0
+            }
+            // (Shrunk to a point there: toward the ball itself, at a station along it.)
+            None => {
+                let i = fits[k].sts.len() / 2;
+                let (u, st) = (fits[k].us[i], &fits[k].sts[i]);
+                bsurf.normal(u, 0.5).dot(st.c - bsurf.eval(u, 0.5)) > 0.0
+            }
+        };
         add_face_cycle(&mut t, shell, bid, bsense, Tag::new(feature, "face"), cycle)?;
         // Support faces.
         for (cr, sup, fid, ce, cc, ls, role) in [(&c1r, &cx.s1, s.left, ce1, &c1, &l1s, "tool1"), (&c2r, &cx.s2, s.right, ce2, &c2, &l2s, "tool2")] {
@@ -3027,10 +3180,10 @@ fn build_tool_with(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2
             }
             let sid = t.add_surface(sup.s.clone());
             let sense = if convex { sup.sign > 0.0 } else { sup.sign < 0.0 };
-            let (la, ca, a0, a1) = ls[j0].as_ref().ok_or_else(no_line)?;
-            let (lb, cb, b0, b1) = ls[j1].as_ref().ok_or_else(no_line)?;
             let Some(e) = e else {
                 // A phantom: the joint lines from the vertex and the contact curve.
+                let (la, ca, a0, a1) = ls[j0].as_ref().ok_or_else(no_line)?;
+                let (lb, cb, b0, b1) = ls[j1].as_ref().ok_or_else(no_line)?;
                 let near = |c: &Curve, a: f64, z: f64| sup.s.project(c.eval(0.5 * (a + z)));
                 let cpc = pc_on(cc, cr.1, cr.2, &sup.s, near(cc, cr.1, cr.2))?;
                 let pa = pc_on(ca, *a0, *a1, &sup.s, near(ca, *a0, *a1))?;
@@ -3045,12 +3198,22 @@ fn build_tool_with(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2
             let hint = |tt: f64| bpc.eval(tt.clamp(orig[k].0.min(orig[k].1), orig[k].0.max(orig[k].1)));
             let tm = 0.5 * (s.ta + s.tb);
             let cpc = pc_on(cc, cr.1, cr.2, &sup.s, hint(tm))?;
-            let pa = pc_on(ca, *a0, *a1, &sup.s, hint(s.ta))?;
-            let pb = pc_on(cb, *b0, *b1, &sup.s, hint(s.tb))?;
             // Run on past the edge's end: the part's pcurve need not carry on with it.
             let runs = (s.ta - orig[k].0).abs() > 1e-12 || (s.tb - orig[k].1).abs() > 1e-12;
             let epc = if runs && (!matches!(sup.s, Surface::Plane { .. }) || matches!(ed.curve, Curve::Spline(_))) { pc_on(&ed.curve, lo, hi, &sup.s, hint(0.5 * (orig[k].0 + orig[k].1)))? } else { bpc.clone() };
-            add_face_cycle(&mut t, shell, sid, sense, Tag::new(feature, role), vec![(e, epc), (*lb, pb), (ce, cpc), (*la, pa)])?;
+            // The edge, the joint line at its end, the contact curve, the joint line at its start
+            // (no joint line where the blend shrinks to a point: edge and contact curve meet there).
+            let mut cycle = vec![(e, epc)];
+            if !point(j1) {
+                let (lb, cb, b0, b1) = ls[j1].as_ref().ok_or_else(no_line)?;
+                cycle.push((*lb, pc_on(cb, *b0, *b1, &sup.s, hint(s.tb))?));
+            }
+            cycle.push((ce, cpc));
+            if !point(j0) {
+                let (la, ca, a0, a1) = ls[j0].as_ref().ok_or_else(no_line)?;
+                cycle.push((*la, pc_on(ca, *a0, *a1, &sup.s, hint(s.ta))?));
+            }
+            add_face_cycle(&mut t, shell, sid, sense, Tag::new(feature, role), cycle)?;
             touching.push((bsurf.clone(), sup.s.clone()));
         }
         // The tool's face on one support meets the part's face on the other only along the
@@ -3150,10 +3313,11 @@ fn build_tool_with(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2
             let k = if end { m - 1 } else { 0 };
             let s = &segs[k];
             let v = vertex_at(j);
-            let out = cxs[k].tangent(if end { s.tb } else { s.ta }) * if end { 1.0 } else { -1.0 };
+            // (Shrunk to a point, where the edge fades out: no cap.)
+            let Some((arc_e, arc_c, r0, r1)) = arcs[j].clone() else { continue };
             let (l1, c1, a1, z1) = l1s[j].as_ref().ok_or_else(no_line)?;
             let (l2, c2, a2, z2) = l2s[j].as_ref().ok_or_else(no_line)?;
-            let (arc_e, arc_c, r0, r1) = arcs[j].clone();
+            let out = cxs[k].tangent(if end { s.tb } else { s.ta }) * if end { 1.0 } else { -1.0 };
             // Ends too: a spline face may stop short of the cap.
             let samples: Vec<Vec3> = [0.0, 0.25, 0.5, 0.75, 1.0].iter().flat_map(|f| [arc_c.eval(r0 + (r1 - r0) * f), c1.eval(a1 + (z1 - a1) * f), c2.eval(a2 + (z2 - a2) * f)]).collect();
             let mut cap: Option<Surface> = None;
@@ -3174,9 +3338,9 @@ fn build_tool_with(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2
                 }
             }
             let cap = cap.unwrap_or_else(|| {
-                let n = match kind {
-                    BlendKind::Fillet => (st.p1 - st.c).cross(st.p2 - st.c).normalized(),
-                    BlendKind::Chamfer => out,
+                let n = match cxs[k].ball {
+                    true => (st.p1 - st.c).cross(st.p2 - st.c).normalized(),
+                    false => out,
                 };
                 Surface::Plane { frame: Frame::from_normal(st.q, n) }
             });
