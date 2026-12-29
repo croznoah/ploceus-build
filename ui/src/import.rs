@@ -12,7 +12,7 @@ use ploceus_kernel::read::{Asked, Format};
 use ploceus_kernel::step_read::Imported;
 
 use crate::american::american;
-use crate::app::{App, Nav};
+use crate::app::App;
 use crate::chat::found::{self, Card, Row};
 use crate::chat::attachments::{Sent, sent_each};
 use crate::chat::replies::Replies;
@@ -765,8 +765,7 @@ pub fn show(app: &mut App, ctx: &Context) {
         st.saving = None;
         match r {
             Ok(folder) => {
-                if let Some(id) = crate::home::create_design(app, &folder) {
-                    app.navigate(ctx, Nav::Open(id));
+                if let Some(id) = app.take_new(ctx, &folder.join(crate::home::ENTRY)) {
                     app.editor.side_open = true;
                     let (kind, names) = st.sorted.as_ref().map_or((crate::data::ModelKind::Empty, vec![]), |s| (s.kind, s.all.parts.iter().map(|p| p.name.clone()).collect()));
                     let mut made = std::collections::HashMap::new();
@@ -853,7 +852,7 @@ pub fn show(app: &mut App, ctx: &Context) {
     });
     if st.ready() && st.saving.is_none() && (go || std::mem::take(&mut st.go)) {
         st.problem = None;
-        st.save(ctx, crate::agent::new_design_folder().parent().map(Path::to_path_buf).unwrap_or_default());
+        st.save(ctx, crate::saving::new_folder());
     }
     let esc = !under && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
     if (close || esc) && st.closing.is_none() && st.saving.is_none() {

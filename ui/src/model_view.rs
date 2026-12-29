@@ -1,5 +1,5 @@
 //! The Model tab (`ModelView.svelte` + `ViewCube.svelte`): the 3D viewport with
-//! its floating toolbar, view cube, and the switch between
+//! its floating toolbar, view cube, what is edited on it by hand (`hand.rs`), and the switch between
 //! the design's parts (`menu.rs`), what moves (`assembly.rs`) and its checks (`simulation.rs`),
 //! each in the same card (`deck.rs`). The camera, the section and the parts hidden are the same
 //! in all three; what each has open is as it was left. Clicking a part opens its page in the menu, with the other parts out of
@@ -12,9 +12,11 @@ pub(crate) mod figure;
 pub(crate) mod fit;
 pub(crate) mod measure;
 pub(crate) mod menu;
+pub(crate) mod hand;
 mod peek;
 mod reveal;
 mod ruler;
+mod solids;
 mod tools;
 mod traced;
 
@@ -68,6 +70,10 @@ pub(crate) const ORANGE: Color32 = hex(0xf0802e);
 const THUMB: egui::Vec2 = vec2(53.0, 30.0);
 pub(crate) const PEACH: Color32 = hex(0xffb88a);
 
+/// What is measured, by what it is called, whichever build it is in: its part, the side and the
+/// feature.
+type Named = (Option<&'static str>, Option<(String, String, u32)>, Option<(&'static str, String)>);
+
 #[derive(Default)]
 pub struct ModelState {
     /// 0 assembled, 1 exploded
@@ -110,10 +116,16 @@ pub struct ModelState {
     pub shoot: bool,
     pub assembly: crate::assembly::AssemblyState,
     menu: Menu,
+    /// What is being changed by hand, and the tools for that.
+    pub(crate) hand: hand::Hand,
     ruler: ruler::Ruler,
     hidden: HashMap<u32, HashSet<&'static str>>,
     /// What the menu's feature or face measures, and what it was worked out for.
     measure_cache: Option<(MeasureKey, Measurement)>,
+    /// What the sizes on the model were last drawn for, and of which build; and what they come from,
+    /// with that part of it now changed, since when.
+    sized: Option<(Named, ModelKind, Measurement)>,
+    sized_from: Option<(Measurement, f64)>,
     /// The part and face under the pointer.
     hovered: Option<(&'static str, u32)>,
     /// The parts shown alone (none: all of them), and the camera's target and distance to go
@@ -201,7 +213,7 @@ impl ModelState {
             Aid::Section => self.section = Some(Section::default()),
             Aid::Ruler => {}
         }
-        self.ruler.turn(a == Aid::Ruler);
+        self.ruler.turn(a == Aid::Ruler, self.menu.at.clone());
     }
 
     /// The tool that is out goes, back to the page it was taken out over.
@@ -218,7 +230,7 @@ impl ModelState {
             _ => {}
         }
         (self.kit.out, self.kit.back) = (None, None);
-        self.ruler.turn(false);
+        self.ruler.turn(false, Place::default());
         self.cutter.cards.clear();
     }
 
@@ -276,13 +288,26 @@ impl ModelState {
             let np = b.part(part)?;
             np.faces.iter().position(|g| g.feature == f.feature && g.role == f.role && g.instance == f.instance).map(|i| i as u32)
         };
+        // (What was just called something else is still the same.)
+        if let Some((part, from, to)) = self.hand.renamed.take_if(|(part, from, to)| b.part(part).is_some_and(|p| p.feature(to).is_some() && p.feature(from).is_none())) {
+            let of = self.lit.iter_mut().map(|l| (l.0.part, &mut l.0.feature)).chain(self.menu.at.part.map(|p| (p, &mut self.menu.at.feature)));
+            of.filter(|(p, f)| *p == part && f.as_ref() == Some(&from)).for_each(|(_, f)| *f = Some(to.clone()));
+        }
+        // (A side has another number each time: what is lit, and what is pointed at, stay so.)
+        self.lit.retain_mut(|(what, _)| match what.face {
+            Some(face) => {
+                what.face = map(what.part, face);
+                what.face.is_some()
+            }
+            None => true,
+        });
         let at = &mut self.menu.at;
         at.face = at.part.zip(at.face).and_then(|(part, face)| map(part, face));
         match at.part.and_then(|p| b.part(p)) {
             Some(p) => at.feature = at.feature.take().filter(|f| p.feature(f).is_some()),
             None => *at = Place::default(),
         }
-        self.hovered = None;
+        self.hovered = self.hovered.and_then(|(part, face)| Some((part, map(part, face)?)));
     }
 
     /// The part of a design under a point of a view of it.
@@ -370,10 +395,8 @@ pub fn act(app: &mut App, ctx: &egui::Context, name: &str, arg: &str) {
         "figure" if st.kit.out == Some(Aid::Section) => st.cutter.wants = Some(arg.to_string()),
         "figure" => st.ruler.wants = Some(arg.to_string()),
         "back" => st.menu.escape(now),
-        "more" => st.menu.open_more(),
         "made" => st.menu.open_made(),
-        // `card:Area`: as clicking that card of what is measured.
-        "card" => st.menu.pick_card(arg),
+        "sides" => st.ruler.sides = !st.ruler.sides,
         "search" => st.menu.search = Some(arg.to_string()),
         "section" => st.kit.press = Some(Aid::Section),
         "parts" => st.deck.unfold(),
@@ -479,8 +502,8 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let written = draft.map(|d| d.since);
     let doc_status = app.docs.get(&project.id).map(|d| DocStatus { building: d.building().or(written), conflict: d.conflict }).or(written.map(|at| DocStatus { building: Some(at), conflict: false }));
     let menu_up = app.menu.is_some() || app.assemble.is_some() || app.editor.chat.capturing();
-    // (What moves is known once the design is built.)
-    if app.editor.model.deck.mode == Mode::Motion && real.as_ref().is_some_and(|b| !b.partial) && !crate::assembly::moves(kind) {
+    // (With no part of it there is no card to say that nothing moves.)
+    if app.editor.model.deck.mode == Mode::Motion && real.as_ref().is_some_and(|b| !b.partial && b.parts.is_empty()) {
         app.editor.model.deck.mode = Mode::Parts;
     }
     let motion = app.editor.model.deck.mode == Mode::Motion;
@@ -489,6 +512,19 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let st = &mut app.editor.model;
     // (Of one still being written, or in its first build, there is only this to see.)
     st.deck.locked = app.editor.tour || !built;
+    // What was changed by hand is written once it builds. (On another design now: what was held of
+    // the last goes.)
+    if let Some(d) = st.hand.on(project.id).and_then(|was| app.docs.get_mut(&was)) {
+        d.drop_held(now);
+    }
+    let at_work = app.editor.chat.at_work(project.id);
+    if let Some(doc) = app.docs.get_mut(&project.id) {
+        // (On Parts only, without a card's tool, and not while Ploceus writes the same file.)
+        if st.hand.holds_place() && (st.kit.press.is_some() || st.deck.mode != Mode::Parts || st.kit.out.is_some() || at_work) {
+            st.hand.put_away(doc, now);
+        }
+        st.hand.settle(&ctx, doc, now);
+    }
     if let Some(a) = st.kit.press.take().filter(|_| !st.deck.locked) {
         st.tool(a, now);
     }
@@ -506,6 +542,8 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let motion = st.deck.mode == Mode::Motion;
     let aiding = st.kit.out.is_some();
     let ruling = st.kit.out == Some(Aid::Ruler);
+    // Its cards of a side are of what is picked there, else it is what the parts menu is on.
+    let siding = ruling && st.ruler.sides;
     if aiding {
         // (The card is not there to point at anything.)
         (st.listed, st.menu.line) = (None, None);
@@ -596,14 +634,14 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
             if undo { st.ruler.undo() } else { st.ruler.redo() }
             ctx.request_repaint();
         }
-    } else if parts_on && key(egui::Key::Escape) {
+    } else if parts_on && !st.hand.busy() && key(egui::Key::Escape) {
         st.menu.escape(now);
     }
 
     // ------------------------------------------------ what is over it
     // The card is at the top left, the tools at the foot of the view: the model is in the middle
     // of what the card leaves, over the scale of Checks.
-    let moves = widgets::anim(ui, ui.scope_id().with("deck-moves"), crate::assembly::moves(kind), 0.28);
+    let moves = widgets::anim(ui, ui.scope_id().with("deck-moves"), has_parts, 0.28);
     let slot = st.deck.slot(ui, ws, moves, !has_parts && !checks_on);
     // The page's card turns into the tool's, and back: its shape flows from the one to the other
     // while what is on it changes over, all of it from the first frame.
@@ -728,7 +766,8 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
                 let c = st.glide.get(&project.id).map_or(view.cam, |g| g.1);
                 st.home = Some((c.target, c.dist));
             }
-            fit::add(fits, framer.parts(&alone, &view.cam))
+            let at = st.glide.get(&project.id).map_or(view.cam, |g| g.1);
+            fit::add(fits, framer.parts(&alone, &at))
         };
         st.glide.insert(project.id, (view.cam, to, now));
         st.alone = alone.clone();
@@ -805,6 +844,9 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         n[s.axis] = 1.0;
         if s.flip { (-n, -s.at) } else { (n, s.at) }
     });
+    // (What is made inside a part is seen by the near half of it going out of the way.)
+    let looks = parts_on && !aiding && !at_work && clip.is_none();
+    let clip = clip.or(st.hand.opened(&ctx, real.as_deref().filter(|_| looks), &st.menu.at, &view.cam));
     let mut hidden_list: Vec<&'static str> = rows.iter().filter(|r| !shown(r)).map(|r| r.name).collect();
     hidden_list.sort();
 
@@ -812,11 +854,13 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     st.pick_cache.entry(kind).or_insert_with(|| pick_parts(kind));
     let pointed = st.held.clone().or_else(|| st.listed.clone()).filter(|p| rows.iter().any(|r| r.name == p.part && shown(r)));
     let over = st.hovered.filter(|(p, _)| rows.iter().any(|r| r.name == *p && shown(r)));
-    let depth = if parts_on && !aiding { st.menu.at.depth() } else { 0 };
+    let place = if siding { st.ruler.side() } else if parts_on && !aiding { st.menu.at.clone() } else { Place::default() };
+    // (Where there is only one part, its sides are what one points at from the first.)
+    let one = rows.len() == 1;
+    let depth = if siding { 1 } else { place.depth() };
     // What the menu is on stays in sight while the pointer is elsewhere. (Its own part turns
     // see-through only if it hides it whole: the edges of a hole show where it is.)
-    let on: Vec<Target> = match &st.menu.at {
-        _ if !parts_on || aiding => vec![],
+    let on: Vec<Target> = match &place {
         Place { part: Some(part), face: Some(face), .. } => vec![Target { face: Some(*face), ..Target::part(part) }],
         Place { part: Some(part), feature: Some(f), .. } => vec![Target { feature: Some(f.clone()), ..Target::part(part) }],
         _ => vec![],
@@ -895,12 +939,14 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     // others, a face on a page further in.
     let over = over.map(|(part, face)| {
         let feature = real.as_ref().and_then(|b| b.part(part)?.faces.get(face as usize)).map(|f| f.feature.clone()).filter(|f| !f.is_empty());
-        if depth == 0 { Target::part(part) } else { Target { part, feature, face: Some(face) } }
+        if depth == 0 && !one { Target::part(part) } else { Target { part, feature, face: Some(face) } }
     });
     let mut light: Vec<(Target, f32)> = vec![];
     // (A face of the measured feature stands out from the rest of it.)
     let within = pointed.as_ref().or(over.as_ref()).is_some_and(|p| p.face.is_some());
-    light.extend(on.into_iter().map(|t| {
+    // (With a tool out it is what the tool does that is to be seen.)
+    let on = on.into_iter().filter(|_| !st.hand.takes());
+    light.extend(on.map(|t| {
         let k = if within && t.face.is_none() { 0.45 } else { 1.0 };
         (t, k)
     }));
@@ -926,7 +972,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     st.lit.retain(|(what, k)| *k > 0.0 || light.iter().any(|l| l.0 == *what));
     let (mut tints, mut glows, mut outlines) = (vec![], vec![], vec![]);
     // The card of a measurement that is on: the surface stands back for it, and an area comes over it.
-    let shows = st.menu.cards.at(now);
+    let shows = st.ruler.figures.at(now);
     let shows_k = |id: &str, on: bool| widgets::tween(&ctx, ui.scope_id().with(id), if on && depth == 1 { 1.0 } else { 0.0 }, 0.18, widgets::ease);
     let area = shows_k("area-lit", shows.0 == Some(traced::Show::Area));
     let aside = shows_k("area-aside", shows.0.is_some());
@@ -953,7 +999,9 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     order.sort_by_key(|(what, _)| what.face.is_some());
     let whole = order.iter().filter(|l| l.0.face.is_none() && l.0.feature.is_none()).count();
     for (what, k) in order.into_iter().rev().take(8.max(whole)).rev() {
-        match lit_faces(real.as_deref(), what).filter(|f| !f.is_empty()) {
+        match lit_faces(real.as_deref(), what) {
+            // (There is nothing of it to be seen, or no longer.)
+            Some(faces) if faces.is_empty() => {}
             None => {
                 tints.push((what.part, PEACH, 0.75 * k));
                 // (A reference is too pale for a tint alone to show.)
@@ -1010,6 +1058,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     };
     // (On Checks the view over it takes the pointer.)
     let resp = ui.interact(ws, ui.scope_id().with("viewport"), if checks_on { Sense::hover() } else { Sense::click_and_drag() });
+    view.in_hand = st.hand.in_hand();
     if !checks_on && (resp.dragged() || (resp.hovered() && ui.input(crate::viewer::gesturing))) {
         st.glide.remove(&project.id);
     }
@@ -1043,37 +1092,60 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     // What is under the pointer (not while orbiting).
     let picks = &st.pick_cache[&kind];
     let there = |n: &str| rows.iter().any(|r| r.name == n && shown(r));
-    let hit = resp.hover_pos().filter(|_| !resp.dragged() && parts_on && !ruling).and_then(|pos| {
+    let beneath = |pos: egui::Pos2| {
         let (o, d) = cam.ray(pos - ws.min.to_vec2(), ws.size());
         pick(picks, &offsets, &rotations, there, |_| false, clip, o, d).map(|(part, face, _)| (part, face))
-    });
-    if st.hovered != hit {
-        st.hovered = hit;
+    };
+    let hit = resp.hover_pos().filter(|_| !resp.dragged() && parts_on && (!ruling || siding) && st.hand.points()).and_then(beneath);
+    // (On an edge it is the side that would move with it.)
+    let aim = st.hand.aims().filter(|_| parts_on);
+    let hit = aim.flatten().or(hit);
+    let lit = aim.unwrap_or(hit);
+    if st.hovered != lit {
+        st.hovered = lit;
         ctx.request_repaint();
     }
     // A click opens the part, then measures its sides; on nothing, it goes back.
     let mut opened = false;
-    if resp.clicked()
+    if ui.input(|i| i.pointer.any_pressed()) {
+        st.hand.pressed();
+    }
+    // (It is on what is under it, whatever is over the view there: an edge that can be pulled, a
+    // handle. And just beside the model it is still on that.)
+    let clicked = resp.interact_pointer_pos().filter(|_| resp.clicked() && parts_on).and_then(|at| {
+        let near = [0.0, 4.0, 8.0].into_iter().flat_map(|far| (0..8).map(move |i| at + far * egui::Vec2::angled(i as f32 * std::f32::consts::FRAC_PI_4)));
+        near.into_iter().find_map(beneath)
+    });
+    if resp.clicked() && siding {
+        st.ruler.pick(real.as_deref().zip(clicked).map(|(b, (part, face))| Place::face(b, part, face)));
+    } else if resp.clicked()
         && parts_on
         && !ruling
+        && !st.hand.takes()
+        // (On nothing, to be done with what was typed: that is all it is for.)
+        && !(clicked.is_none() && st.hand.closes())
         && let Some(b) = real.as_deref()
     {
-        let to = st.menu.at.clicked(b, hit);
+        let to = match clicked {
+            Some((part, face)) if one => Place::face(b, part, face),
+            _ => st.menu.at.clicked(b, clicked),
+        };
         // (From a tool's card to the page of what was clicked.)
-        if hit.is_some() {
+        if clicked.is_some() {
             opened = aiding;
             st.deck.set_open(ws, true);
         }
-        if hit.is_some() || !aiding {
+        if clicked.is_some() || !aiding {
             st.menu.go(to, now);
         }
     }
     let mut measurement = None;
-    let at = &st.menu.at;
-    // The whole feature, when none of its faces is picked.
-    let feature = at.part.zip(at.feature.clone()).filter(|_| at.face.is_none());
-    let face = at.part.zip(at.face);
-    if parts_on && !aiding && (face.is_some() || feature.is_some()) {
+    let at = if siding { st.ruler.side() } else { st.menu.at.clone() };
+    // The whole feature, when none of its faces is picked, or one that is only as large as that.
+    let as_whole = at.part.zip(at.face).filter(|_| !aiding).and_then(|(p, f)| Some((p, real.as_ref()?.part(p)?.sized_as(f)?.to_string())));
+    let face = at.part.zip(at.face).filter(|_| as_whole.is_none());
+    let feature = as_whole.or(at.part.zip(at.feature.clone()).filter(|_| at.face.is_none()));
+    if parts_on && (!aiding || siding) && (face.is_some() || feature.is_some()) {
         let key = MeasureKey::new(kind, face, feature.clone(), &rotations, &pose_offsets);
         if st.measure_cache.as_ref().is_none_or(|(k, _)| *k != key) {
             let m = match (face, &feature) {
@@ -1087,17 +1159,74 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     }
     // Its dimensions fade in on the model with each new measurement, and out with the last.
     // (Not where the part itself is hidden.)
-    let drawn = measurement.is_some() && !st.menu.at.part.is_some_and(|p| hidden.contains(p));
-    let dims_at = widgets::appeared(&ctx, ui.scope_id().with(("dims", face, &feature)), drawn);
+    let drawn = measurement.is_some() && !at.part.is_some_and(|p| hidden.contains(p)) && !st.hand.takes();
+    // (The same side of a new build is the same: they stay as it is changed.)
+    let named = face.and_then(|(p, f)| real.as_ref()?.part(p)?.faces.get(f as usize)).map(|f| (f.feature.clone(), f.role.clone(), f.instance));
+    // (And go with it from the one size to the other.)
+    let sized: Named = (at.part, named.clone(), feature.clone());
+    let mut seen = measurement.clone();
+    if let Some(m) = measurement.as_ref().filter(|_| drawn) {
+        if let Some((_, _, was)) = st.sized.take_if(|(what, of, _)| *what == sized && *of != kind) {
+            st.sized_from = Some((was, now));
+        } else if st.sized.as_ref().is_none_or(|s| s.0 != sized) {
+            st.sized_from = None;
+        }
+        let takes = if st.hand.in_hand() { crate::viewer::morph::SOON } else { crate::viewer::morph::TAKES };
+        if let Some((was, since)) = &st.sized_from {
+            let k = widgets::cubic_out(((now - since) as f32 / takes).min(1.0));
+            if k >= 1.0 {
+                st.sized_from = None;
+            } else {
+                seen = Some(was.toward(m, k));
+                ctx.request_repaint();
+            }
+        }
+        st.sized = seen.clone().map(|m| (sized, kind, m));
+    } else {
+        (st.sized, st.sized_from) = (None, None);
+    }
+    let dims_at = widgets::appeared(&ctx, ui.scope_id().with(("dims", at.part, &named, &feature)), drawn);
     let dims = widgets::transition(&ctx, ui.scope_id().with("dims"), drawn, 0.18, widgets::cubic_out);
-    if let (Some(k), Some((_, m))) = (dims, &st.measure_cache) {
+    let marks = if aiding || !drawn { Default::default() } else { st.hand.marks(&ctx, measurement.as_ref(), seen.as_ref(), st.unit) };
+    let mut tags = vec![];
+    // (Not all the time: for what the pointer is on, and while they are of use.)
+    let on_it = hit.is_some_and(|(part, f)| at.part == Some(part) && (at.face == Some(f) || at.face.is_none() && feature.as_ref().is_some_and(|w| real.as_ref().and_then(|b| b.part(part)?.faces.get(f as usize).map(|f| f.feature == w.1)).unwrap_or(false))));
+    let seen_k = if aiding { 1.0 } else { st.hand.sizes_seen(&ctx, &at, on_it, now) };
+    if seen_k > 0.0 && let (Some(k), Some(m)) = (dims, seen.as_ref().or(st.measure_cache.as_ref().map(|c| &c.1))) {
+        let sight = |v: Vec3| pick(picks, &offsets, &rotations, there, |_| false, clip, cam.eye(), (v - cam.eye()).normalize_or(Vec3::Z)).map_or(f32::MAX, |h| h.2);
         let explode_of = |n: &str| explode_now.iter().find(|o| o.0 == n).map_or(Vec3::ZERO, |o| o.1);
-        let k = k * dims_at.map_or(1.0, |at| widgets::play(&ctx, at, 0.0, 0.2, widgets::ease));
+        let k = k * seen_k * dims_at.map_or(1.0, |at| widgets::play(&ctx, at, 0.0, 0.2, widgets::ease));
         let turn = widgets::play(&ctx, since, 0.0, 0.18, widgets::ease);
         if turn < 1.0 {
-            draw_measure(ui, &t, ws, &cam, m, &explode_of, st.unit, k * (1.0 - turn), was, if was.is_some() { drawn_on.1 } else { 1.0 });
+            draw_measure(ui, &t, ws, &cam, m, &explode_of, st.unit, k * (1.0 - turn), was, if was.is_some() { drawn_on.1 } else { 1.0 }, &Default::default(), &sight);
         }
-        draw_measure(ui, &t, ws, &cam, m, &explode_of, st.unit, k * turn, is, drawn_on.0);
+        tags = draw_measure(ui, &t, ws, &cam, m, &explode_of, st.unit, k * turn, is, drawn_on.0, &marks, &sight);
+    }
+
+    // Changing it by hand: its sizes, the handles on it, and what the tools do.
+    let mut acts = vec![];
+    if parts_on && !aiding && !st.deck.locked && !at_work && let Some(doc) = app.docs.get_mut(&project.id) {
+        let stage = hand::Stage {
+            t: &t,
+            ws,
+            free,
+            foot: ws.bottom() - EDGE - TOOLS,
+            now,
+            cam: &cam,
+            kind,
+            real: real.as_deref(),
+            picks,
+            offsets: &offsets,
+            rotations: &rotations,
+            shown: &there,
+            clip,
+            unit: st.unit,
+            resp: &resp,
+            at: &st.menu.at,
+            measured: measurement.as_ref().filter(|_| drawn),
+            keys: !typing && !menu_up,
+        };
+        acts = st.hand.show(ui, &stage, doc, tags);
     }
 
     // The ruler: where its next point would go, the points it has, and what is between them.
@@ -1105,8 +1234,9 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         let of = |l: &[(&'static str, Vec3)]| l.iter().find(|o| o.0 == n).map_or(Vec3::ZERO, |o| o.1);
         (rotations.iter().find(|r| r.0 == n).map_or(glam::Quat::IDENTITY, |r| r.1), of(&pose_offsets), of(&offsets))
     };
-    if ruling {
-        let sight = ruler::Sight { picks, cam: &cam, size: ws.size(), offsets: &offsets, rotations: &rotations, clip, shown: &there };
+    if ruling && !siding {
+        let solids = st.ruler.solids(kind, picks);
+        let sight = ruler::Sight { picks, cam: &cam, size: ws.size(), offsets: &offsets, rotations: &rotations, clip, shown: &there, solids: &solids };
         st.ruler.aim(kind, real.as_deref(), &sight, resp.hover_pos().filter(|_| !resp.dragged()).map(|p| p - ws.min.to_vec2()));
         if resp.clicked() {
             st.ruler.add(&sight);
@@ -1114,7 +1244,12 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     }
     let trail = if rk > 0.0 { st.ruler.trail(real.as_deref(), &place) } else { Default::default() };
     if rk > 0.0 {
-        st.ruler.draw(ui, &t, ws, &cam, &trail, &place, st.unit, rk, now);
+        // (What is seen through hides nothing.)
+        let solids = st.ruler.solids(kind, picks);
+        let stand = solids::Stand { place: &|n| { let (q, _, off) = place(n); (q, off) }, there: &|n| there(n) && !clear.contains(&n), clip };
+        let eye = cam.eye();
+        let hides = |v: Vec3| solids.hide(&stand, eye, v, 0.1 + eye.distance(v) * 1e-3);
+        st.ruler.draw(ui, &t, ws, &cam, &trail, &place, &hides, st.unit, rk, now);
     }
 
     // The section: what it lays open. (Checks has its own shape of things.)
@@ -1131,11 +1266,11 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
         let named = |of: &dyn Fn(&BuildHasherDefault<DefaultHasher>) -> u64| of(&BuildHasherDefault::default());
         match st.kit.out {
-            Some(Aid::Ruler) => st.ruler.cards.at(now).0.and_then(|w| Some((named(&|h| h.hash_one((0, w))), trail.sight(w)?))),
+            Some(Aid::Ruler) if !siding => st.ruler.cards.at(now).0.and_then(|w| Some((named(&|h| h.hash_one((0, w))), trail.sight(w)?))),
             Some(Aid::Section) => st.cutter.cards.at(now).0.and_then(|_| Some((1, st.cutter.sight()?))),
-            None if drawn && parts_on => is.zip(measurement.as_ref()).and_then(|(w, m)| {
+            Some(Aid::Ruler) if drawn => is.zip(measurement.as_ref()).and_then(|(w, m)| {
                 let off = |n: &str| target_offsets.iter().find(|o| o.0 == n).map_or(Vec3::ZERO, |o| o.1) - pose_offsets.iter().find(|o| o.0 == n).map_or(Vec3::ZERO, |o| o.1);
-                Some((named(&|h| h.hash_one((2, w, &st.menu.at.part, &feature, face))), m.sight(w, &off)?))
+                Some((named(&|h| h.hash_one((2, w, &at.part, &feature, face))), m.sight(w, &off)?))
             }),
             _ => None,
         }
@@ -1162,7 +1297,9 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     if resp.dragged() || resp.is_pointer_button_down_on() {
         ctx.set_cursor_icon(CursorIcon::Grabbing);
     } else if checks_on {
-    } else if resp.hovered() && ruling && st.ruler.aims() {
+    } else if resp.hovered() && parts_on && st.hand.takes() {
+        // (The tool has said which.)
+    } else if resp.hovered() && ruling && !siding && st.ruler.aims() {
         ctx.set_cursor_icon(CursorIcon::Crosshair);
     } else if resp.hovered() && hit.is_some() {
         ctx.set_cursor_icon(CursorIcon::PointingHand);
@@ -1172,7 +1309,13 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
 
     // ------------------------------------------------ over it
     let st = &mut app.editor.model;
-    let shoot = (!app.editor.tour).then(|| !app.editor.chat.at_work(project.id));
+    let shoot = (!app.editor.tour).then_some(!at_work);
+    let doc = app.docs.get(&project.id).filter(|_| !app.editor.tour && !aiding && !checks_on);
+    let hands = doc.map(|d| Hands {
+        offers: if parts_on && !at_work && !st.deck.locked { st.hand.offers(kind, real.as_deref(), &d.text, &st.menu.at) } else { Default::default() },
+        undo: d.can_undo().map(String::from).filter(|_| !at_work),
+        redo: d.can_redo().map(String::from).filter(|_| !at_work),
+    });
     let o = Over {
         t: &t,
         ws,
@@ -1194,7 +1337,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         free,
         framer: &framer,
         lit: over.as_ref(),
-        measured: measurement.as_ref(),
+        hands,
     };
     let leaving = st.deck.leaving().filter(|_| has_parts);
     if let Some(base) = base.filter(|_| built) {
@@ -1280,6 +1423,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     if turned > 0.0 && has_parts {
         let (mut cui, tf) = o.layer(ui, "tool-card", 0.24);
         let st = &mut app.editor.model;
+        let side = measurement.as_ref().filter(|_| siding).map(|m| (m, menu::title(real.as_deref(), &at)));
         let (mut out, mut menu) = (false, None);
         cui.with_visual_transform(tf, |ui| {
             let (r, clip) = tools::ground(ui, &t, &st.kit, &slot, st.deck.shown);
@@ -1300,7 +1444,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
                         }
                         did
                     }
-                    Aid::Ruler => st.ruler.card(ui, &v, &trail),
+                    Aid::Ruler => st.ruler.card(ui, &v, &trail, side.clone()),
                 };
                 if v.live {
                     (out, menu) = (did.out, did.units);
@@ -1320,6 +1464,9 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         }
     }
     // The view goes to what is pointed at, and back.
+    if !acts.is_empty() {
+        by_hand(app, &ctx, &project, acts, (ws.size(), room_to), now);
+    }
     let st = &mut app.editor.model;
     let cam = st.views.get(&project.id).map_or(cam, |v| v.cam);
     st.solids.ready(kind);
@@ -1347,6 +1494,53 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     }
     if let Some(i) = app.take_pick("length-unit") {
         app.editor.model.unit = i;
+    }
+    if let Some(i) = app.take_pick("made-from") {
+        let st = &mut app.editor.model;
+        if let Some((f, at)) = st.menu.of.take() {
+            match i {
+                0 => st.hand.todo = Some(hand::Todo::Adjust(f)),
+                1 => st.menu.renaming = Some((f.clone(), pretty(&f), true)),
+                2 => st.hand.todo = Some(hand::Todo::Copy(f)),
+                3 if flips(app.docs.get(&project.id), st.menu.at.part, &f).is_some() => st.hand.todo = Some(hand::Todo::Flip(f)),
+                _ => st.hand.todo = Some(hand::Todo::Delete(f, Some(at))),
+            }
+        }
+        ctx.request_repaint();
+    }
+    if let Some(i) = app.take_pick("part-made") {
+        let st = &mut app.editor.model;
+        st.hand.todo = st.menu.made.take().and_then(|c| c.says(i)).map(hand::Todo::Say);
+        ctx.request_repaint();
+    }
+    if let Some(i) = app.take_pick("hand") {
+        app.editor.model.hand.picked = Some(i);
+        ctx.request_repaint();
+    }
+}
+
+/// Do what was asked for on the model.
+fn by_hand(app: &mut App, ctx: &egui::Context, project: &data::Project, acts: Vec<hand::Act>, (size, room): (egui::Vec2, Rect), now: f64) {
+    ctx.request_repaint();
+    for a in acts {
+        let st = &mut app.editor.model;
+        let cam = st.views.get(&project.id).map_or(Camera::iso(), |v| v.cam);
+        match a {
+            hand::Act::Go(to) => st.menu.go(to, now),
+            // (Only where it has grown out of it: else it stays as one has it.)
+            hand::Act::Whole => {
+                let Some(b) = crate::real::get(project.model).filter(|_| st.layout == 0 && !st.glide.contains_key(&project.id)) else { continue };
+                let points: Vec<Vec3> = b.parts.iter().filter(|p| st.alone.is_empty() || st.alone.contains(&p.name)).flat_map(|p| fit::corners(p.lo, p.hi)).collect();
+                // (Zoomed in on some of it, one sees less than all from the first.)
+                let out = |p: &Vec3| cam.project(*p, size).is_none_or(|q| !room.expand(6.0).contains(q));
+                let n = points.iter().filter(|p| out(p)).count();
+                if n > 0 && n * 2 <= points.len() {
+                    let to = fit::add(st.fits.entry(project.id).or_default(), Fit::new(points, &cam, size, room, 0.04, 5.0));
+                    st.glide.insert(project.id, (cam, to, now));
+                }
+            }
+            hand::Act::Menu(items, pos) => app.open_menu_over(ctx, "hand", items, pos),
+        }
     }
 }
 
@@ -1377,7 +1571,16 @@ struct Over<'a> {
     free: Rect,
     framer: &'a Framer<'a>,
     lit: Option<&'a Target>,
-    measured: Option<&'a Measurement>,
+    /// What can be done to the design by hand.
+    hands: Option<Hands>,
+}
+
+/// What can be done by hand: which tools fit what is selected, and what Undo and Redo would bring
+/// back.
+struct Hands {
+    offers: hand::Offers,
+    undo: Option<String>,
+    redo: Option<String>,
 }
 
 impl Over<'_> {
@@ -1459,7 +1662,8 @@ fn over_view(app: &mut App, ui: &mut Ui, o: &Over) -> f32 {
         let (h, code) = conflict_card(&mut cui, t, place, y);
         y += h + 8.0;
         if code {
-            app.editor.tab = "code";
+            app.editor.explorer.show_own();
+            app.editor.tab = "files";
         }
     }
     y
@@ -1482,7 +1686,7 @@ fn card(app: &mut App, ui: &mut Ui, o: &Over, mode: Mode) {
     let tf = o.aside(ui, &mut cui, tf);
     let mut open = false;
     let mut on = None;
-    let (mut asks, mut custom, mut details) = (vec![], None, None);
+    let (mut asks, mut custom, mut details, mut made) = (vec![], None, None, None);
     match mode {
         Mode::Parts => {
             let none = HashSet::new();
@@ -1508,7 +1712,10 @@ fn card(app: &mut App, ui: &mut Ui, o: &Over, mode: Mode) {
                 previews: &st.previews,
                 hidden: st.hidden.get(&o.project.id).unwrap_or(&none),
                 lit: o.lit,
-                measured: o.measured,
+                edits: o.hands.as_ref().is_some_and(|h| h.offers.any),
+                paint: st.menu.at.part.and_then(|p| st.hand.painting(p)),
+                sizes: st.menu.at.part.zip(o.real).map_or([None; 3], |(p, b)| st.hand.card_sizes(b, p)),
+                full: st.hand.filling(),
                 unit: st.unit,
             };
             if !live {
@@ -1554,7 +1761,37 @@ fn card(app: &mut App, ui: &mut Ui, o: &Over, mode: Mode) {
                 }
             }
             Ask::Details(key) => details = Some(key),
-            Ask::Unit(pos) => custom = Some(pos),
+            Ask::Row(feature, pos) => {
+                st.menu.of = Some((feature, pos));
+                custom = Some(pos);
+            }
+            Ask::Made(of, pos) => {
+                if let (Some(b), Some(d)) = (o.real, app.docs.get(&o.project.id))
+                    && let Some(p) = st.menu.at.part.and_then(|p| b.part(p))
+                {
+                    let c = hand::made::choices(of, b, p, &d.text);
+                    made = Some((c.items.clone(), pos));
+                    st.menu.made = Some(c);
+                }
+            }
+            Ask::Paint(at) => {
+                if let (Some(b), Some(d)) = (o.real, app.docs.get_mut(&o.project.id))
+                    && let Some(p) = st.menu.at.part.and_then(|p| b.part(p))
+                {
+                    st.hand.paints(d, p, at, o.now);
+                }
+            }
+            Ask::Size(axis, how) => {
+                if let Some(p) = st.menu.at.part {
+                    st.hand.sized_on_card(p, axis, how);
+                }
+            }
+            Ask::Full(x) => {
+                if let (Some(b), Some(d)) = (o.real, app.docs.get_mut(&o.project.id)) {
+                    st.hand.fills(d, b, x, o.now);
+                }
+            }
+            Ask::Rename(feature, to) => st.hand.todo = Some(hand::Todo::Rename(feature, to)),
             Ask::Attach(part) => app.editor.chat.toggle_part(o.project.id, part, o.now),
             Ask::Open => open = true,
         }
@@ -1566,9 +1803,23 @@ fn card(app: &mut App, ui: &mut Ui, o: &Over, mode: Mode) {
     if let Some(key) = details {
         crate::hardware::open_row(app, key);
     }
-    if let Some(pos) = custom {
-        units(app, ui.ctx(), pos);
+    if let Some((items, pos)) = made {
+        app.open_custom_menu(ui.ctx(), "part-made", items, pos, false);
     }
+    if let Some(pos) = custom {
+        let mut items = vec![MenuItem::new(icons::RULER, "Change numbers"), MenuItem::new(icons::PENCIL, "Rename"), MenuItem::new(icons::COPY, "Copy")];
+        let menu = &app.editor.model.menu;
+        if let Some(cuts) = menu.of.as_ref().and_then(|(f, _)| flips(app.docs.get(&o.project.id), menu.at.part, f)) {
+            items.push(if cuts { MenuItem::new(icons::BOX, "Make it solid") } else { MenuItem::new(icons::SCISSORS, "Cut it out") });
+        }
+        items.extend([MenuItem::Sep, MenuItem::new(icons::TRASH2, "Delete").danger()]);
+        app.open_custom_menu(ui.ctx(), "made-from", items, pos, false);
+    }
+}
+
+/// Whether a feature is cut out, where it could be added as well (and the other way round).
+fn flips(doc: Option<&crate::real::Doc>, part: Option<&str>, feature: &str) -> Option<bool> {
+    hand::write::flips(&doc?.text, part?, feature)
 }
 
 /// The menu of the units lengths can be in, at `pos`.
@@ -1675,11 +1926,13 @@ pub(crate) struct PickPart {
     pub reference: bool,
     pub tris: Vec<[Vec3; 3]>,
     pub face: Vec<u32>,
+    /// The walls inside it, where it is foam or lattice.
+    pub core: Vec<[Vec3; 3]>,
 }
 
 fn pick_parts(kind: ModelKind) -> Vec<PickPart> {
     let Some(b) = crate::real::get(kind) else { return vec![] };
-    b.parts.iter().map(|p| PickPart { name: p.name, reference: p.reference, tris: p.tris.clone(), face: p.tri_face.clone() }).collect()
+    b.parts.iter().map(|p| PickPart { name: p.name, reference: p.reference, tris: p.tris.clone(), face: p.tri_face.clone(), core: p.core.tris.clone() }).collect()
 }
 
 /// A file's build state, for the status card over the view.
@@ -1747,12 +2000,14 @@ fn between(ws: Rect, left: f32, right: f32, w: f32) -> Option<f32> {
 }
 
 /// A tool of the view: its icon, whether it is on, what it does, whether there is anything for it to do, and how much of it shows.
-struct Tool {
+struct Tool<'a> {
     icon: &'static str,
     on: bool,
     off: bool,
-    tip: &'static str,
+    tip: &'a str,
     k: f32,
+    /// What it is called, on it.
+    word: &'static str,
 }
 
 /// How large a tool is, and from one to the next.
@@ -1763,7 +2018,8 @@ const RULE: f32 = 13.0;
 
 /// One pill at the foot of the view: the ruler, and after a line a screenshot for the chat and all
 /// of it in view, always in the same place. What is only on one page comes at their left: the
-/// exploded view and the section on Parts, the paths on Motion and the mesh on Checks.
+/// exploded view and the section on Parts, the paths on Motion and the mesh on Checks. Left of
+/// those are the tools that change what is selected, and undo and redo once there is what to undo.
 fn toolbar(ui: &mut Ui, o: &Over, st: &mut ModelState) {
     let t = o.t;
     let ctx = ui.ctx().clone();
@@ -1773,35 +2029,62 @@ fn toolbar(ui: &mut Ui, o: &Over, st: &mut ModelState) {
     // (Where the card is not to change, they do what they do by themselves.)
     let bare = st.deck.locked;
     let (cut, apart) = (st.section.is_some(), parts && st.layout == 1);
-    let one = Tool { icon: "", on: false, off: false, tip: "", k: 1.0 };
+    let one = Tool { icon: "", on: false, off: false, tip: "", k: 1.0, word: "" };
+    // What changes it: only what fits what is selected.
+    let (undo, redo) = o.hands.as_ref().map_or((None, None), |h| (h.undo.as_ref(), h.redo.as_ref()));
+    let offers = o.hands.as_ref().map_or(Default::default(), |h| h.offers);
+    let own = o.hands.is_some() && !bare;
+    let steps = show("steps", own && (undo.is_some() || redo.is_some()));
+    let (undo_tip, redo_tip) = (
+        undo.map_or("Nothing to undo".into(), |u| format!("Undo: {} ({})", u, crate::chrome::keys("Z"))),
+        redo.map_or("Nothing to redo".into(), |r| format!("Redo: {} ({})", r, if crate::chrome::is_mac() { "⇧⌘Z" } else { "Ctrl+Shift+Z" })),
+    );
     let tools = [
+        Tool { icon: icons::UNDO2, off: undo.is_none(), tip: &undo_tip, k: steps, ..one },
+        Tool { icon: icons::REDO2, off: redo.is_none(), tip: &redo_tip, k: steps, ..one },
+        Tool { icon: icons::MAGNET, tip: "Step: how far dragging and the arrow keys go at a time", k: show("step", own && (offers.part || st.hand.numbers())), word: hand::step::now(st.unit).1, ..one },
         Tool { icon: icons::GRID3_X3, on: checks && st.mesh, tip: if st.mesh { "Hide mesh" } else { "Show mesh" }, k: show("mesh", checks), ..one },
-        Tool { icon: icons::PATH, on: !st.no_paths, tip: if st.no_paths { "Show paths" } else { "Hide paths" }, k: show("paths", o.mode == Mode::Motion), ..one },
+        Tool { icon: icons::PATH, on: !st.no_paths, tip: if st.no_paths { "Show paths" } else { "Hide paths" }, k: show("paths", o.mode == Mode::Motion && crate::assembly::moves(o.project.model)), ..one },
         Tool { icon: icons::EXPLODED, on: out(Aid::Explode) || bare && apart, off: !o.can_explode, tip: if !o.can_explode { "There is only one part" } else if out(Aid::Explode) || bare && apart { "Put back together" } else { "Explode" }, k: show("explode", parts), ..one },
-        Tool { icon: icons::SCISSORS, on: out(Aid::Section) || bare && cut, tip: if out(Aid::Section) || bare && cut { "Remove section" } else { "Section" }, k: show("section", parts), ..one },
+        Tool { icon: icons::SECTION, on: out(Aid::Section) || bare && cut, tip: if out(Aid::Section) || bare && cut { "Remove section" } else { "Section" }, k: show("section", parts), ..one },
         Tool { icon: icons::RULER, on: out(Aid::Ruler), tip: if out(Aid::Ruler) { "Put the ruler away" } else { "Measure" }, k: show("ruler", !bare), ..one },
         Tool { icon: icons::SCREENSHOT, off: o.shoot == Some(false), tip: if o.shoot == Some(false) { "Take a screenshot after this turn" } else { "Screenshot for the chat" }, k: show("shoot", o.shoot.is_some()), ..one },
         Tool { icon: icons::FIT, tip: "Fit in view", ..one },
     ];
-    // (The first four are of a page: one of the first two, or both of the others, on Parts.)
-    const OWN: usize = 4;
+    // (The first three are to change it; the four after them are of a page: one of the first two, or
+    // both of the others, on Parts.)
+    const HANDS: usize = 3;
+    const OWN: usize = HANDS + 4;
     let after = tools.len() - 2;
-    let w = 4.0 + RULE + tools.iter().map(|x| STEP * x.k).sum::<f32>();
+    // A line goes before each of these, as far as what is left of it is there.
+    let edits = tools[2..HANDS].iter().map(|x| x.k).fold(0.0, f32::max);
+    let rules = [(2, steps), (HANDS, edits), (after, 1.0)];
+    let words: [f32; HANDS] = std::array::from_fn(|i| if tools[i].word.is_empty() { 0.0 } else { widgets::text_width(ui, tools[i].word, sans(13.0, 560)) + 6.0 });
+    let hands = |say: f32| tools[..HANDS].iter().zip(words).map(|(x, w)| (STEP + w * say) * x.k).sum::<f32>() + rules[..2].iter().map(|r| RULE * r.1).sum::<f32>();
+    let rest = 4.0 + RULE + tools[HANDS..].iter().map(|x| STEP * x.k).sum::<f32>();
+    // (They go without their names where there is not the room for those.)
+    let room = o.ws.right() - EDGE - o.free.left().max(o.ws.left() + EDGE);
+    let say = widgets::tween(&ctx, egui::Id::NULL.with("deck-tool-words"), if rest + hands(1.0) <= room { 1.0 } else { 0.0 }, 0.3, widgets::ease);
+    let more = hands(say);
+    let w = rest + more;
     let y = o.ws.bottom() - EDGE - TOOLS;
-    // Its right end stays where it is from page to page: the widest of them is in the middle.
-    let most = w - tools[..OWN].iter().map(|x| STEP * x.k).sum::<f32>() + 2.0 * STEP;
-    let x = (o.free.center().x + most / 2.0).min(o.ws.right() - EDGE) - w;
+    // Its right end stays where it is from page to page: the widest of them is in the middle. What
+    // changes the design makes it wider both ways.
+    let most = rest - tools[HANDS..OWN].iter().map(|x| STEP * x.k).sum::<f32>() + 2.0 * STEP;
+    let x = (o.free.center().x + (most + more) / 2.0).min(o.ws.right() - EDGE) - w;
     let x = x.max(o.ws.left() + EDGE);
     // While what is there builds again, or a check of it is solved, the pill grows at its left to say
-    // so, before a line, and the tools stay where they are. (What is quick goes by without one.)
+    // so, before a line, and the tools stay where they are. (What is quick goes by without one, and
+    // what is changed by hand is seen as it changes.)
     const WAIT: f64 = 0.25;
+    let wait = if st.hand.busy() { 1.2 } else { WAIT };
     let began = o.status.and_then(|d| d.building).map(|at| (at, 0.0)).or(st.solving.filter(|_| checks).map(|at| (at, 1.0)));
     let since = began.map(|(at, _)| ui.input(|i| i.time) - at);
-    if let Some(s) = since.filter(|s| *s <= WAIT) {
-        ctx.request_repaint_after(std::time::Duration::from_secs_f64(WAIT + 0.01 - s));
+    if let Some(s) = since.filter(|s| *s <= wait) {
+        ctx.request_repaint_after(std::time::Duration::from_secs_f64(wait + 0.01 - s));
     }
     let id = egui::Id::NULL.with(("tools-building", o.project.id));
-    let b = widgets::tween(&ctx, id, if since.is_some_and(|s| s > WAIT) { 1.0 } else { 0.0 }, 0.3, widgets::ease);
+    let b = widgets::tween(&ctx, id, if since.is_some_and(|s| s > wait) { 1.0 } else { 0.0 }, 0.3, widgets::ease);
     // (Which of the two it is: from the one to the other in place, and as it goes, what it was.)
     let which = began.map_or_else(|| ctx.data(|d| d.get_temp(id)).unwrap_or(0.0), |x| x.1);
     ctx.data_mut(|d| d.insert_temp(id, which));
@@ -1830,21 +2113,24 @@ fn toolbar(ui: &mut Ui, o: &Over, st: &mut ModelState) {
     let mut x = pill.left() + 4.0;
     let cy = pill.center().y;
     let mut clicked = None;
+    let mut step_at = pill.left_top();
     for (i, tool) in tools.iter().enumerate() {
-        if i == after {
-            let at = x + (RULE - 4.0) / 2.0;
-            p.line_segment([pos2(at, cy - 10.0), pos2(at, cy + 10.0)], Stroke::new(1.0, t.line2));
-            x += RULE;
+        if let Some((_, k)) = rules.iter().find(|r| r.0 == i && r.1 > 0.0) {
+            let at = x + (RULE * k - 4.0) / 2.0;
+            p.line_segment([pos2(at, cy - 10.0 * k), pos2(at, cy + 10.0 * k)], Stroke::new(1.0, alpha(t.line2, *k)));
+            x += RULE * k;
         }
         if tool.k <= 0.0 {
             continue;
         }
-        let r = Rect::from_min_size(pos2(x + TOOL * (tool.k - 1.0) / 2.0, cy - TOOL / 2.0), vec2(TOOL, TOOL));
+        let word = words.get(i).map_or(0.0, |w| w * say);
+        let wide = TOOL + word;
+        let r = Rect::from_min_size(pos2(x + wide * (tool.k - 1.0) / 2.0, cy - TOOL / 2.0), vec2(wide, TOOL));
         let id = ui.scope_id().with(("tool", i));
         let can = tool.k >= 1.0 && !tool.off;
         let resp = ui.interact(r, id, if can { Sense::click() } else { Sense::hover() }).on_hover_text(tool.tip);
         let resp = if can { resp.on_hover_cursor(CursorIcon::PointingHand) } else { resp };
-        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, !tool.off, tool.tip));
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, !tool.off, if tool.word.is_empty() { tool.tip } else { tool.word }));
         // `.tool { transition: color 150ms, background-color 150ms, scale 160ms var(--ease) }`,
         // `:active { scale: .9 }`.
         let lit = resp.hovered() && !tool.off;
@@ -1855,15 +2141,30 @@ fn toolbar(ui: &mut Ui, o: &Over, st: &mut ModelState) {
         let press = anim(ui, id.with("press"), resp.is_pointer_button_down_on(), 0.16);
         widgets::scaled(ui, r.center(), (1.0 - 0.1 * press) * (0.6 + 0.4 * tool.k), |ui| {
             ui.painter().rect_filled(r, cr(TOOL / 2.0), alpha(bg, tool.k));
-            icons::paint(ui.painter(), tool.icon, r.center(), 18.0, alpha(fg, tool.k * tool.k));
-            widgets::ring(ui.painter(), &resp, r, TOOL / 2.0, t.accent);
+            // (Once there is room for them: they come from nothing wide.)
+            let there = ((tool.k - 0.45) / 0.55).clamp(0.0, 1.0);
+            let ink = alpha(fg, there * there);
+            icons::paint(ui.painter(), tool.icon, pos2(r.left() + TOOL / 2.0 + 1.0 * say * f32::from(!tool.word.is_empty()), r.center().y), 18.0 - 2.0 * say * f32::from(!tool.word.is_empty()), ink);
+            if !tool.word.is_empty() && say > 0.0 {
+                put(ui.painter(), pos2(r.left() + TOOL - 6.0, r.center().y), Align2::LEFT_CENTER, galley(ui, tool.word, sans(13.0, 560), alpha(ink, say * say)));
+            }
         });
+        widgets::scaled(ui, r.center(), 0.6 + 0.4 * tool.k, |ui| widgets::ring(ui.painter(), &resp, r, TOOL / 2.0, t.accent));
         if resp.clicked() {
             clicked = Some(i);
+            step_at = pos2(r.left(), pill.top() - 8.0);
         }
-        x += STEP * tool.k;
+        x += (STEP + word) * tool.k;
     }
-    match clicked {
+    if let Some(i) = clicked {
+        ctx.request_repaint();
+        if i < 2 {
+            st.hand.step_back = Some(i == 1);
+        } else if i == HANDS - 1 {
+            st.hand.steps(st.unit, step_at);
+        }
+    }
+    match clicked.and_then(|i| i.checked_sub(HANDS)) {
         Some(0) => st.press.0 = true,
         Some(1) => st.no_paths = !st.no_paths,
         Some(2) if bare => st.layout = 1 - st.layout,
@@ -1878,9 +2179,6 @@ fn toolbar(ui: &mut Ui, o: &Over, st: &mut ModelState) {
             st.glide.insert(id, (from, to, o.now));
         }
         None => {}
-    }
-    if clicked.is_some() {
-        ctx.request_repaint();
     }
 }
 
@@ -2173,7 +2471,7 @@ fn canvas_pill(ui: &mut Ui, o: &Over, parts: bool) -> f32 {
 }
 
 /// Over the view when the file changed on disk under unsaved edits. (That it builds is on the pill
-/// in the foot; what is wrong with a build is on Checks and the Code tab.) Returns its height, and
+/// in the foot; what is wrong with a build is on Checks and the Files tab.) Returns its height, and
 /// whether its button was pressed.
 fn conflict_card(ui: &mut Ui, t: &Theme, ws: Rect, top: f32) -> (f32, bool) {
     const H: f32 = 54.0;
@@ -2187,7 +2485,7 @@ fn conflict_card(ui: &mut Ui, t: &Theme, ws: Rect, top: f32) -> (f32, bool) {
     for (y, text, weight, color) in [(20.0, "File changed on disk", 650, t.text), (38.0, "Your unsaved edits are kept.", 400, t.text2)] {
         put(&p, pos2(r.left() + 38.0, r.top() + y), Align2::LEFT_CENTER, galley_elide(ui, text, sans(12.5, weight), color, text_w));
     }
-    (H, done_pill(ui, t, r.right() - 12.0, r.center().y, "Code", "status-code"))
+    (H, done_pill(ui, t, r.right() - 12.0, r.center().y, "Files", "status-code"))
 }
 
 #[cfg(test)]
@@ -2198,7 +2496,7 @@ mod tests {
     fn lit_faces_reach_as_far_as_they_are_moved_and_turned() {
         // Of a part's two faces, the one that is lit, on its side and set apart from the rest.
         let tri = |x: f32| [Vec3::new(x, 0.0, 0.0), Vec3::new(x + 4.0, 0.0, 0.0), Vec3::new(x, 3.0, 0.0)];
-        let picks = [PickPart { name: "plate", reference: false, tris: vec![tri(0.0), tri(50.0)], face: vec![0, 1] }];
+        let picks = [PickPart { core: vec![], name: "plate", reference: false, tris: vec![tri(0.0), tri(50.0)], face: vec![0, 1] }];
         let lit = [(Target { face: Some(0), ..Target::part("plate") }, 1.0)];
         let up = [("plate", Vec3::new(0.0, 0.0, 10.0))];
         let turned = [("plate", glam::Quat::from_rotation_x(std::f32::consts::FRAC_PI_2))];

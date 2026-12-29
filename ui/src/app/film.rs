@@ -292,6 +292,7 @@ impl App {
                         drop(c.stdin.take());
                         let _ = c.wait();
                     }
+                    self.leaving.0 = true;
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                     return;
                 }
@@ -326,7 +327,7 @@ impl App {
             }
         }
         d.disk = d.text.clone();
-        self.editor.code.agent = Some((pen.at, now));
+        self.editor.explorer.agent = Some((pen.at, now));
         if pen.gone == 0 && pen.left.is_empty() {
             std::fs::write(&d.path, &d.text).expect("film: write");
             d.edited(now - 1.0);

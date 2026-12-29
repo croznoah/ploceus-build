@@ -143,7 +143,7 @@ pub fn apply(src: &str, ops: &[Op], dir: Option<&std::path::Path>) -> Result<App
         if matches!(op, Op::Rename { .. }) {
             let after = resolve_errors(&next, dir);
             if after > before_resolve {
-                let (diags, sources) = ploceus_eval::check_in(&next, dir);
+                let (diags, sources) = crate::check_in(&next, dir);
                 let shown: Vec<String> = diags.iter().filter(|d| d.severity == ploceus_lang::Severity::Error).take(3).map(|d| sources.render(d, &next, "the edited file")).collect();
                 return Err(format!("{what} would leave names that no longer resolve, so nothing was changed:\n{}", shown.join("")));
             }
@@ -159,8 +159,83 @@ pub fn apply(src: &str, ops: &[Op], dir: Option<&std::path::Path>) -> Result<App
     Ok(Applied { src: cur, said })
 }
 
+/// What goes when something is deleted together with all that needs it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Cleared {
+    /// The design without them.
+    pub src: String,
+    /// The other features and parts that went, as `part.feature` or `part`, in the order they are
+    /// written.
+    pub with: Vec<String>,
+    /// How many other lines went: checks, screws and mates of what is gone.
+    pub lines: usize,
+}
+
+/// Delete `target` (a feature or a part) and everything that stands on it: the features built on
+/// its sides, those built on them, and the checks, hardware and mates that name any of them. What
+/// needs it and cannot go by itself (a `let` other things use) refuses it all.
+pub fn clear(src: &str, target: &str) -> Result<Cleared, String> {
+    let (file, _) = ploceus_lang::parser::parse(src);
+    let first = find(src, &file, target)?;
+    if !matches!(first.kind, Kind::Feature { .. } | Kind::Part) {
+        return Err(format!("{} is not a feature or a part", first.shown()));
+    }
+    let all = targets(src, &file);
+    let holds = |s: Span, t: Span| s.start <= t.start && t.end <= s.end;
+    let of = |t: &Target| match &t.kind {
+        Kind::Feature { owner, .. } => format!("{owner}.{}", t.name),
+        _ => t.name.clone(),
+    };
+    let mut gone = vec![first.clone()];
+    let mut lines: Vec<Span> = vec![];
+    let mut next = 0;
+    while let Some(t) = gone.get(next).cloned() {
+        next += 1;
+        for (at, who) in references(src, &file, &t) {
+            if gone.iter().any(|g| holds(g.span, at)) || lines.iter().any(|l| holds(*l, at)) {
+                continue;
+            }
+            if let Some(f) = all.iter().find(|f| matches!(f.kind, Kind::Feature { .. }) && holds(f.span, at)) {
+                gone.push(f.clone());
+            } else if let Some(j) = all.iter().find(|j| j.kind == Kind::Joint && holds(j.span, at)) {
+                lines.push(j.span);
+            } else if let Some(i) = file.items.iter().find(|i| line_kind(i).is_some() && holds(i.span(), at)) {
+                lines.push(i.span());
+            } else {
+                return Err(format!("{} is used by {who}", t.shown()));
+            }
+        }
+        // (A warning weighed and kept is of what it names.)
+        let me = of(&t);
+        lines.extend(file.items.iter().filter_map(|i| match i {
+            Item::Accept { path: Some(p), span, .. } if p.name == me || p.name.strip_prefix(&me).is_some_and(|r| r.starts_with('.')) => Some(*span),
+            _ => None,
+        }));
+    }
+    let mut spans: Vec<Span> = gone.iter().map(|t| t.span).chain(lines.iter().copied()).collect();
+    spans.sort_by_key(|s| std::cmp::Reverse(s.start));
+    spans.dedup();
+    let mut out = src.to_string();
+    for s in &spans {
+        out = without(&out, *s);
+    }
+    let mut with: Vec<&Target> = gone[1..].iter().collect();
+    with.sort_by_key(|t| t.span.start);
+    Ok(Cleared { src: out, with: with.into_iter().map(of).collect(), lines: spans.len() - gone.len() })
+}
+
+/// `src` without the lines of `span`, or without only that where there is more on them.
+fn without(src: &str, span: Span) -> String {
+    let (start, end) = line_bounds(src, span);
+    if src[start..span.start as usize].trim().is_empty() && only_comment(&src[span.end as usize..end]) {
+        let end = if src[end..].starts_with('\n') { end + 1 } else { end };
+        return format!("{}{}", &src[..start], &src[end..]);
+    }
+    splice(src, span, "")
+}
+
 fn resolve_errors(src: &str, dir: Option<&std::path::Path>) -> usize {
-    let (diags, _) = ploceus_eval::check_in(src, dir);
+    let (diags, _) = crate::check_in(src, dir);
     diags.iter().filter(|d| d.severity == ploceus_lang::Severity::Error).count()
 }
 
@@ -239,14 +314,7 @@ fn apply_one(src: &str, op: &Op) -> Result<(String, String), String> {
                     t.shown()
                 ));
             }
-            let (start, end) = line_bounds(src, t.span);
-            let whole = src[start..t.span.start as usize].trim().is_empty() && only_comment(&src[t.span.end as usize..end]);
-            let out = if whole {
-                let end = if src[end..].starts_with('\n') { end + 1 } else { end };
-                format!("{}{}", &src[..start], &src[end..])
-            } else {
-                splice(src, t.span, "")
-            };
+            let out = without(src, t.span);
             Ok((out, format!("deleted {} ({at_line})", t.shown())))
         }
         Op::Rename { to, .. } => {
@@ -542,7 +610,7 @@ fn references(src: &str, file: &File, t: &Target) -> Vec<(Span, String)> {
                     && !scope.shadows(name)
                     // (What a function of the design's own stands for is all where its call is.)
                     // (An outline of its own is called as a shape is: `let side = polygon(…)`, `side(h: 3)`.)
-                    && (!called.contains(&e.span) || src.get(e.span.start as usize..e.span.end as usize) != Some(name) || matches!(t.kind, Kind::Let | Kind::Sketch) && !ploceus_eval::names::is_shape(name))
+                    && (!called.contains(&e.span) || src.get(e.span.start as usize..e.span.end as usize) != Some(name) || matches!(t.kind, Kind::Let | Kind::Sketch) && !crate::names::is_shape(name))
                 {
                     out.push((e.span, scope.who()));
                 }
@@ -1235,6 +1303,19 @@ check gap(lid, box.cavity) >= 0
     }
 
     #[test]
+    fn what_stands_on_a_thing_goes_with_it() {
+        let src = "design t \"t\"\npart a material PLA {\n  body = box(40, 30, h: 20)\n  posts = add cylinder(d: 6, h: 5) on body.top at corners(20, 20) // four\n  pilots = cut hole(d: 2, depth: 4) on posts.top\n  window = cut box(5, 5) on body.top through\n}\naccept W0752 a.posts \"fine\"\ncheck volume(a.pilots) > 1\ncheck mass(a) < 90\n";
+        let c = clear(src, "a.posts").unwrap();
+        assert_eq!((c.with, c.lines), (vec!["a.pilots".to_string()], 2));
+        assert_eq!(c.src, "design t \"t\"\npart a material PLA {\n  body = box(40, 30, h: 20)\n  window = cut box(5, 5) on body.top through\n}\ncheck mass(a) < 90\n");
+        assert_eq!(clear(src, "a.window").unwrap().with, Vec::<String>::new());
+        assert_eq!(clear(src, "a.body").unwrap().with, ["a.posts", "a.pilots", "a.window"]);
+        // A value others are worked out from is not to go by itself.
+        assert!(clear(&src.replace("design t \"t\"\n", "let w = size(a.posts)\n"), "a.posts").is_err());
+        assert_eq!(clear(src, "a").unwrap().src, "design t \"t\"\n");
+    }
+
+    #[test]
     fn edits_compose_in_order() {
         let a = ok(&[op("rename", "box.cavity", Some("pocket")), op("set", "box.pocket.r", Some("2")), op("insert-after", "box.pocket", Some("vent = cut slot(10, 3) on body.side(-x) through wall"))]);
         assert!(a.src.contains("pocket = cut pocket(inset: wall, depth: h - 2, r: 2) on body.top\n  vent = cut slot"), "{}", a.src);
@@ -1301,9 +1382,9 @@ check gap(lid, box.cavity) >= 0
             let src = std::fs::read_to_string(&path).unwrap();
             let ops: Vec<Op> = ops.iter().map(|(t, to)| Op::Rename { target: t.to_string(), to: to.to_string() }).collect();
             let a = apply(&src, &ops, path.parent()).unwrap();
-            let (m0, m1) = (ploceus_eval::evaluate_in(&src, path.parent()), ploceus_eval::evaluate_in(&a.src, path.parent()));
+            let (m0, m1) = (crate::evaluate_in(&src, path.parent()), crate::evaluate_in(&a.src, path.parent()));
             assert_eq!(m0.errors(), m1.errors(), "{f}");
-            let vols = |m: &ploceus_eval::Model| m.parts.iter().map(|p| p.mass_props().map_or(0.0, |x| (x.volume * 1e3).round())).collect::<Vec<_>>();
+            let vols = |m: &crate::Model| m.parts.iter().map(|p| p.mass_props().map_or(0.0, |x| (x.volume * 1e3).round())).collect::<Vec<_>>();
             assert_eq!(vols(&m0), vols(&m1), "{f}");
         }
     }

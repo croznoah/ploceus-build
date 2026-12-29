@@ -10,7 +10,7 @@ use crate::app::App;
 use crate::icons;
 use crate::theme::{alpha, mix, sans};
 use crate::widgets::{self, IconBtn, MenuItem, SegOpt, anim, cr, galley_elide, lerp_color, put, theme};
-use crate::{assemble, browser, chat, chrome, code, hardware, history, model_view, simulation};
+use crate::{assemble, browser, chat, chrome, explorer, hardware, history, model_view, simulation};
 
 pub struct EditorState {
     pub side_open: bool,
@@ -43,8 +43,9 @@ pub struct EditorState {
     pub browser: browser::BrowserState,
     pub hardware: hardware::HardwareState,
     pub assemble: assemble::AssembleState,
-    /// The Code tab (designs opened from `.weave` files).
-    pub code: code::CodeState,
+    pub exports: crate::exports::ExportsState,
+    /// The Files tab (designs opened from `.weave` files).
+    pub explorer: explorer::ExplorerState,
     /// An export running (Export menu).
     pub export: Option<crate::export::Job>,
     /// The screenshot scene this editor was opened for, if any.
@@ -61,6 +62,8 @@ pub struct EditorState {
     pub tour: bool,
     /// The divider is being dragged (no width transitions meanwhile).
     dragging: bool,
+    /// The new designs with nothing to see yet: the chat has all the room there.
+    alone: std::collections::HashSet<u32>,
     shown_tab: &'static str,
     /// The design whose views the fields above hold; every other open design's
     /// are kept here, so each design tab keeps its own stage tab and views.
@@ -68,20 +71,26 @@ pub struct EditorState {
     stash: std::collections::HashMap<u32, Views>,
 }
 
-/// One design's own views: the stage tab it was on and its Model (with its checks), Code,
+/// One design's own views: the stage tab it was on and its Model (with its checks), Files,
 /// History and Assembly panes (camera, layout, section, open panels, picks …).
 #[derive(Default)]
 struct Views {
     tab: &'static str,
     shown_tab: &'static str,
     model: model_view::ModelState,
-    code: code::CodeState,
+    explorer: explorer::ExplorerState,
     history: history::HistoryState,
     simulation: simulation::SimulationState,
     assemble: assemble::AssembleState,
+    exports: crate::exports::ExportsState,
 }
 
 impl EditorState {
+    /// What was exported from `design`.
+    pub fn exports_of(&mut self, design: u32) -> Option<&mut crate::exports::ExportsState> {
+        if self.for_design.is_none_or(|d| d == design) { Some(&mut self.exports) } else { self.stash.get_mut(&design).map(|v| &mut v.exports) }
+    }
+
     /// Show `design`'s views: put the current design's away and take `design`'s out.
     pub fn switch_to(&mut self, design: u32) {
         if self.for_design == Some(design) {
@@ -96,10 +105,11 @@ impl EditorState {
         std::mem::swap(&mut self.tab, &mut next.tab);
         std::mem::swap(&mut self.shown_tab, &mut next.shown_tab);
         std::mem::swap(&mut self.model, &mut next.model);
-        std::mem::swap(&mut self.code, &mut next.code);
+        std::mem::swap(&mut self.explorer, &mut next.explorer);
         std::mem::swap(&mut self.history, &mut next.history);
         std::mem::swap(&mut self.simulation, &mut next.simulation);
         std::mem::swap(&mut self.assemble, &mut next.assemble);
+        std::mem::swap(&mut self.exports, &mut next.exports);
         if let Some(old) = self.for_design.replace(design) {
             self.stash.insert(old, next);
         }
@@ -112,7 +122,7 @@ impl EditorState {
             "simulation" | "checks" => ("model", Some(model_view::Mode::Checks)),
             "assembly" => ("assembly", None),
             "browser" => ("browser", None),
-            "files" | "code" => ("code", None),
+            "files" | "code" | "exports" => ("files", None),
             "history" => ("history", None),
             _ => ("model", Some(model_view::Mode::Parts)),
         };
@@ -156,12 +166,14 @@ impl Default for EditorState {
             browser: Default::default(),
             hardware: Default::default(),
             assemble: Default::default(),
-            code: Default::default(),
+            exports: Default::default(),
+            explorer: Default::default(),
             export: None,
             scene: None,
             mounted_at: f64::NEG_INFINITY,
             stage_rect: None,
             dragging: false,
+            alone: Default::default(),
             float_moved: None,
             shown_tab: "model",
             for_design: None,
@@ -187,6 +199,11 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     }
 
     let strip = top_bar(app, ui, Rect::from_min_size(full.min, vec2(full.width(), TOP_H)));
+    design_tabs(app, ui, strip);
+    let Some(active) = app.active else {
+        return;
+    };
+    app.editor.switch_to(active);
 
     // ------------------------------------------------ body
     let body = Rect::from_min_max(pos2(full.left() + INSET, full.top() + TOP_H), pos2(full.right() - INSET, full.bottom() - INSET));
@@ -199,13 +216,19 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     } else {
         widgets::tween(ui.ctx(), oid, target, 0.28, widgets::ease)
     };
+    // A new design is its chat alone, over the whole body, until there is a part of it to see: then
+    // the chat goes to its place and the stage comes in beside it. (Each design has its own, so
+    // going from one to another moves nothing.)
+    let alone = chat_alone(app, active);
+    let wide = widgets::tween(ui.ctx(), ui.scope_id().with(("chat-alone", active)), if alone { 1.0 } else { 0.0 }, 0.6, settle);
     // Floating, the chat is over the stage and takes none of its width.
     let position = crate::prefs::get().chat;
     let floating = position == ChatPosition::Floating;
     let right = position == ChatPosition::Right;
-    let side_width = side_width(crate::prefs::get().chat_width, body);
-    let side_w = if floating { 0.0 } else { side_width * open };
-    let split = if floating { 0.0 } else { SPLIT * open };
+    let docked = side_width(crate::prefs::get().chat_width, body);
+    let width = egui::lerp(docked..=body.width(), wide);
+    let side_w = if floating { 0.0 } else { width * open };
+    let split = if floating { 0.0 } else { SPLIT * open * (1.0 - wide) };
     let (side, gap, stage) = if right {
         let side = body.with_min_x(body.right() - side_w);
         let gap = Rect::from_min_max(pos2(side.left() - split, body.top()), side.left_bottom());
@@ -215,21 +238,28 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         let gap = Rect::from_min_max(side.right_top(), pos2(side.right() + split, body.bottom()));
         (side, gap, Rect::from_min_max(pos2(gap.right(), body.top()), body.max))
     };
-
-    design_tabs(app, ui, strip);
-    let Some(active) = app.active else {
-        return;
+    // It comes in as wide as it will be, from past the window's edge.
+    let stage = if floating || wide <= 0.0 {
+        stage
+    } else {
+        let w = body.width() - (docked + SPLIT) * open;
+        if right { stage.with_min_x(stage.right() - w) } else { stage.with_max_x(stage.left() + w) }
     };
-    app.editor.switch_to(active);
 
     if side_w > 0.5 {
         // The inner column keeps its width, against the stage, while the panel slides shut.
-        let width = side_width;
         let x = if right { side.left() } else { side.right() - width };
         side_panel(app, ui, side, Rect::from_min_size(pos2(x, side.top()), vec2(width, side.height())), false);
     }
-    if !floating {
+    if !floating && wide <= 0.0 {
         divider(app, ui, gap, body, right);
+    }
+    if wide >= 1.0 && open >= 1.0 {
+        app.editor.stage_rect = None;
+        if floating {
+            floating_chat(app, ui.ctx(), body, open, wide);
+        }
+        return;
     }
     app.editor.stage_rect = Some(stage);
     // During a page transition the stage is the `design-hero`: painted in the
@@ -247,8 +277,27 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         }
     }
     if floating && open > 0.0 {
-        floating_chat(app, ui.ctx(), body, open);
+        floating_chat(app, ui.ctx(), body, open, wide);
     }
+}
+
+/// How the chat goes from the whole body to its place: off gently, and gently there.
+fn settle(t: f32) -> f32 {
+    widgets::bezier(0.5, 0.0, 0.15, 1.0, t)
+}
+
+/// Whether design `id` is only its chat: a new one, with nothing in it, or being written with no part
+/// of it there yet. (Another tab than Model, or the chat put away, is a wish to see the stage.)
+fn chat_alone(app: &mut App, id: u32) -> bool {
+    let bare = app.current().is_some_and(|p| crate::data::parts(p.model).is_empty());
+    let new = app.docs.get(&id).map_or_else(|| app.current().is_some_and(|p| p.file.is_none()), |d| crate::saving::is_empty(&d.text));
+    let e = &mut app.editor;
+    if bare && (new || e.alone.contains(&id) && e.chat.working_on(id)) {
+        e.alone.insert(id);
+    } else {
+        e.alone.remove(&id);
+    }
+    e.alone.contains(&id) && e.tab == "model" && e.side_open && !e.tour
 }
 
 /// How wide the chat at the side is: as it was left, as far as the stage keeps some room.
@@ -270,10 +319,11 @@ fn float_rect(kept: Option<[f32; 4]>, body: Rect) -> Rect {
     Rect::from_min_size(body.min + at, size)
 }
 
-/// The chat as a card over the design: its header moves it, its edges and corners size it.
-fn floating_chat(app: &mut App, ctx: &egui::Context, body: Rect, open: f32) {
+/// The chat as a card over the design: its header moves it, its edges and corners size it. `wide`: how
+/// far it is from there to the whole body.
+fn floating_chat(app: &mut App, ctx: &egui::Context, body: Rect, open: f32, wide: f32) {
     let t = theme(ctx);
-    let rect = float_rect(crate::prefs::get().chat_float, body);
+    let rect = float_rect(crate::prefs::get().chat_float, body).lerp_towards(&body, wide);
     let mut to = rect;
     // Above the stage and its cards, under menus and dialogs.
     egui::Area::new(egui::Id::NULL.with("floating-chat")).order(egui::Order::Middle).fixed_pos(rect.min).constrain(false).show(ctx, |ui| {
@@ -281,7 +331,12 @@ fn floating_chat(app: &mut App, ctx: &egui::Context, body: Rect, open: f32) {
         ui.set_clip_rect(ctx.content_rect());
         ui.allocate_rect(rect, Sense::click());
         let p = ui.painter().clone();
-        widgets::card(&p, rect, 22.0, t.bg, Some(t.line2), &t.shadow_lg());
+        let shadow = t.shadow_lg();
+        widgets::card(&p, rect, 22.0, t.bg, Some(t.line2), if wide < 1.0 { &shadow } else { &[] });
+        if wide > 0.0 {
+            side_panel(app, ui, rect, rect, true);
+            return;
+        }
         let id = ui.scope_id().with("float");
         // The header (under the chat's own buttons there, which come after and win).
         let bar = Rect::from_min_size(rect.min, vec2(rect.width(), HEAD));
@@ -349,6 +404,7 @@ pub fn act(app: &mut App, ctx: &egui::Context, name: &str, arg: &str) {
         "tab" => e.go(arg),
         // `assembly:step=6`: the Assembly tab, there.
         "assembly" => assemble::act(app, ctx, arg),
+        "exports" => crate::exports::act(app, ctx, arg),
         // `check:strength`: a page of Checks. (`check:fold` folds its card, as on Parts and Motion.)
         "check" if arg == "fold" => e.model.fold_card(),
         // `check:run`: all its simulated checks.
@@ -362,12 +418,12 @@ pub fn act(app: &mut App, ctx: &egui::Context, name: &str, arg: &str) {
                 e.simulation.act(id, arg);
             }
         }
-        // `code:line=12` puts the cursor there; `code:files` and `code:outline` show what is folded away.
-        // `code:open=notes.md` opens a file of the folder.
-        "code" => {
-            e.tab = "code";
+        // `files:line=12` puts the cursor there; `files:tree` shows the tree in a narrow window, and
+        // `files:fold` folds what is under it. `files:open=notes.md` opens a file of the folder.
+        "files" | "code" => {
+            e.tab = "files";
             if let Some(id) = app.active {
-                e.code.act(app.docs.get(&id).map_or("", |d| &d.text), arg);
+                e.explorer.act(app.docs.get(&id).map_or("", |d| &d.text), arg);
             }
         }
         // `chat:strength`: a chat about what the design holds.
@@ -390,7 +446,7 @@ pub fn act(app: &mut App, ctx: &egui::Context, name: &str, arg: &str) {
         }
         "close" => {
             if let Some(id) = app.active {
-                app.navigate(ctx, crate::app::Nav::CloseTab(id));
+                app.close_design(ctx, id);
             }
         }
         "part-details" | "locate" => hardware::act(app, name, arg),
@@ -534,8 +590,9 @@ fn menu_items(app: &mut App) -> Vec<MenuItem> {
     let has_design = app.active.is_some();
     let file = app.current().and_then(|p| p.file.clone());
     // The models, then the drawing on its own.
-    let mut export: Vec<MenuItem> = crate::export::FORMATS.iter().map(|(name, icon, note)| MenuItem::new(*icon, *name).note(*note)).collect();
+    let mut export: Vec<MenuItem> = crate::export::FORMATS.iter().map(|(name, icon, note, _)| MenuItem::new(*icon, *name).note(*note)).collect();
     export.insert(crate::export::MODELS, MenuItem::Sep);
+    export.extend([MenuItem::Sep, MenuItem::new(icons::DOWNLOAD, "Everything").note("All of these, by what each is for")]);
     let help = vec![
         MenuItem::new(icons::CIRCLE_HELP, "Tour"),
         MenuItem::new(icons::BOOK_OPEN, "Keyboard shortcuts"),
@@ -543,7 +600,7 @@ fn menu_items(app: &mut App) -> Vec<MenuItem> {
         MenuItem::new(icons::INFO, "About Ploceus"),
     ];
     vec![
-        MenuItem::new(icons::FOLDER, "Show in folder").disabled(file.is_none()),
+        MenuItem::new(icons::FOLDER, "Show in folder").disabled(file.is_none_or(|f| crate::saving::nowhere(&f))),
         MenuItem::new(icons::PENCIL, "Rename…").disabled(!has_design),
         MenuItem::Sep,
         MenuItem::new(icons::EYE, "View").sub(view_items(app).0),
@@ -604,8 +661,8 @@ fn open_recent(app: &mut App, ctx: &egui::Context, n: usize) {
 /// Act on a pick from one of the top row's menus.
 fn menu_picks(app: &mut App, ctx: &egui::Context) {
     match app.take_pick(ADD) {
-        Some(0) => crate::home::new_design(app),
-        Some(1) => crate::home::open_design(app),
+        Some(0) => app.new_design(ctx),
+        Some(1) => crate::home::open_design(),
         Some(2) => crate::import::open(app, ctx, vec![]),
         Some(i) => open_recent(app, ctx, i.saturating_sub(4)),
         None => {}
@@ -624,16 +681,25 @@ fn menu_picks(app: &mut App, ctx: &egui::Context) {
         Some((3, Some(j))) => pick_view(app, j),
         Some((4, Some(j))) => pick_export(app, ctx, j),
         Some((5, Some(0))) => app.tutorial = Some(Default::default()),
-        Some((5, Some(1))) => app.notify([("N", "new design"), ("O", "open"), ("W", "close tab"), ("B", "chat"), (",", "settings")].map(|(k, what)| format!("{} {what}", chrome::keys(k))).join(" · ") + " · Shift+drag pan"),
+        Some((5, Some(1))) => app.notify([("N", "new design"), ("O", "open"), ("S", "save"), ("W", "close tab"), ("B", "chat"), (",", "settings")].map(|(k, what)| format!("{} {what}", chrome::keys(k))).join(" · ") + " · Shift+drag pan"),
         Some((5, Some(3))) => app.settings = Some(crate::settings::SettingsState::at(crate::settings::Tab::About)),
         Some((7, _)) => app.settings = Some(Default::default()),
         _ => {}
     }
-    if let Some(r) = app.editor.export.as_ref().and_then(|j| j.poll()) {
+    if let Some((design, r)) = app.editor.export.as_ref().and_then(|j| Some((j.design, j.poll()?))) {
         app.editor.export = None;
-        app.notify(match r {
-            Ok(s) | Err(s) => s,
-        });
+        match r {
+            Ok(done) => {
+                crate::exports::made(app, design, &done);
+                // (Not to what is open there and then.)
+                let there = |to: &String| app.editor.tab == "files" && app.active == Some(design) && app.editor.explorer.shown().is_some_and(|p| p.ends_with(std::path::Path::new("exports").join(to)));
+                match crate::exports::place(&done.files).filter(|to| !there(to)) {
+                    Some(to) => app.notify_file(done.said, design, to),
+                    None => app.notify(done.said),
+                }
+            }
+            Err(s) => app.notify(s),
+        }
     }
 }
 
@@ -653,34 +719,47 @@ fn pick_view(app: &mut App, i: usize) {
 }
 
 fn pick_export(app: &mut App, ctx: &egui::Context, j: usize) {
-    let Some(&(format, _, _)) = crate::export::FORMATS.get(if j > crate::export::MODELS { j - 1 } else { j }) else { return };
-    let doc = app.active.and_then(|id| app.docs.get(&id)).map(|d| (d.text.clone(), d.path.clone()));
-    match doc {
-        _ if app.editor.export.is_some() => app.notify("An export is still running".into()),
-        Some((src, path)) => {
-            app.editor.export = Some(crate::export::start(ctx, format, src, path));
-            app.notify(format!("Exporting {format}…"));
-        }
-        None => app.notify("Nothing to export yet: this design has no file. Ploceus writes design.weave when it first builds it.".into()),
+    use crate::export::{FORMATS, MODELS, Want, begin};
+    let Some(id) = app.active else { return };
+    let (want, what) = match FORMATS.get(if j > MODELS { j - 1 } else { j }) {
+        Some(f) => (Want::Every(f.3), f.0),
+        None => (Want::All, "everything"),
+    };
+    if begin(app, ctx, id, want) {
+        app.notify(format!("Exporting {what}…"));
     }
 }
 
 /// The menu's shortcuts (Ctrl+B is in `show`).
 fn shortcuts(app: &mut App, ctx: &egui::Context) {
-    if app.menu.is_some() || app.settings.is_some() || app.rename.is_some() || app.assemble.is_some() {
+    if app.menu.is_some() || app.settings.is_some() || app.rename.is_some() || app.assemble.is_some() || app.closing.is_some() {
         return;
     }
     let key = |k| ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, k));
     if key(egui::Key::N) {
-        crate::home::new_design(app);
+        app.new_design(ctx);
     } else if key(egui::Key::O) {
-        crate::home::open_design(app);
+        crate::home::open_design();
     } else if key(egui::Key::Comma) {
         app.settings = Some(Default::default());
     } else if key(egui::Key::W)
         && let Some(id) = app.active
     {
-        app.navigate(ctx, crate::app::Nav::CloseTab(id));
+        app.close_design(ctx, id);
+    } else if key(egui::Key::S)
+        && let Some(id) = app.active
+    {
+        app.save_design(id);
+    }
+    // What was done by hand on the model goes back, and comes again. (Not while something is typed,
+    // which has its own; nor under the ruler, whose points these are.)
+    if app.editor.tab != "model" || app.editor.tour || ctx.memory(|m| m.focused().is_some()) || app.editor.model.kit.out == Some(crate::model_view::Aid::Ruler) {
+        return;
+    }
+    let redo = ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::Z) || i.consume_key(egui::Modifiers::COMMAND, egui::Key::Y));
+    if redo || ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Z)) {
+        app.editor.model.hand.step_back = Some(redo);
+        ctx.request_repaint();
     }
 }
 
@@ -695,7 +774,9 @@ fn load_hidden() -> std::collections::BTreeSet<String> {
     if std::env::var_os("PLOCEUS_SHOT").is_some() {
         return first();
     }
-    hidden_file().and_then(|f| std::fs::read_to_string(f).ok()).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_else(first)
+    let kept: Option<std::collections::BTreeSet<String>> = hidden_file().and_then(|f| std::fs::read_to_string(f).ok()).and_then(|s| serde_json::from_str(&s).ok());
+    // (Files was two of them, and may have been turned off as either: it is there again.)
+    kept.map(|k| k.into_iter().filter(|id| id != "code" && id != "exports").collect()).unwrap_or_else(first)
 }
 
 fn save_hidden(hidden: &std::collections::BTreeSet<String>) {
@@ -788,19 +869,27 @@ fn design_tabs(app: &mut App, ui: &mut Ui, strip: Rect) {
         let title_w = r.width() - chrome_w;
         let g = galley_elide(&cui, title, font.clone(), fg, title_w);
         put(&p, pos2(fav.right() + 9.0, cy), Align2::LEFT_CENTER, g);
-        // Close.
+        // Close: a dot in its place says that something is not saved, until the pointer is on the tab.
         let cr_ = Rect::from_center_size(pos2(r.right() - 1.0 - 8.0 - 12.0, cy), vec2(24.0, 24.0));
-        let cresp = cui.interact(cr_, cui.scope_id().with(("dclose", id)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand).on_hover_text("Close tab");
+        let cresp = cui.interact(cr_, cui.scope_id().with(("dclose", id)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand).on_hover_text(if app.unsaved(*id) { "Close tab (asks about the changes that are not saved)" } else { "Close tab" });
         let ch = if cresp.hovered() { 1.0 } else { 0.0 };
         if ch > 0.0 {
             p.rect_filled(cr_, cr(7.0), alpha(if active != t.dark { t.bg2 } else if active { t.line2 } else { t.bg3 }, ch));
         }
-        icons::paint(&p, icons::X, cr_.center(), 14.0, lerp_color(fg, t.text, ch));
+        let dot = widgets::tween(cui.ctx(), cui.scope_id().with(("unsaved", id)), if app.unsaved(*id) { 1.0 } else { 0.0 }, 0.2, widgets::ease);
+        let over = resp.hovered() || cresp.hovered() || cresp.has_focus();
+        let x_ink = lerp_color(fg, t.text, ch);
+        if over || dot < 1.0 {
+            icons::paint(&p, icons::X, cr_.center(), 14.0, alpha(x_ink, if over { 1.0 } else { 1.0 - dot }));
+        }
+        if !over && dot > 0.0 {
+            p.circle_filled(cr_.center(), 4.0 * dot, t.warn);
+        }
         widgets::ring(&p, &cresp, cr_, 7.0, t.accent);
         let asked = app.editor.tab_menu_req == Some(i);
         if resp.secondary_clicked() || cresp.secondary_clicked() || asked {
             app.editor.tab_menu_req = None;
-            menu = Some((*id, resp.interact_pointer_pos().filter(|_| !asked).unwrap_or(r.left_bottom() + vec2(0.0, 8.0)), project.file.is_some()));
+            menu = Some((*id, resp.interact_pointer_pos().filter(|_| !asked).unwrap_or(r.left_bottom() + vec2(0.0, 8.0)), project.file.as_deref().is_some_and(|f| !crate::saving::nowhere(f))));
         }
         if cresp.clicked() {
             close = Some(*id);
@@ -808,7 +897,7 @@ fn design_tabs(app: &mut App, ui: &mut Ui, strip: Rect) {
             activate = Some(*id);
         }
         if resp.hovered() {
-            resp.clone().on_hover_text(title.as_str());
+            resp.clone().on_hover_text(if app.unsaved(*id) { format!("{title} (not saved)") } else { title.clone() });
         }
     }
     // More tabs past an end: they fade out towards it.
@@ -852,7 +941,7 @@ fn design_tabs(app: &mut App, ui: &mut Ui, strip: Rect) {
         }
     }
     if let Some(id) = close {
-        app.navigate(ui.ctx(), crate::app::Nav::CloseTab(id));
+        app.close_design(ui.ctx(), id);
     } else if let Some(id) = activate {
         app.active = Some(id);
     }
@@ -864,7 +953,6 @@ fn design_tabs(app: &mut App, ui: &mut Ui, strip: Rect) {
 pub(crate) fn side_panel(app: &mut App, ui: &mut Ui, side: Rect, inner: Rect, floating: bool) {
     let t = theme(ui.ctx());
     let ctx = ui.ctx().clone();
-    let width = inner.width();
     let mut sui = ui.new_child(egui::UiBuilder::new().max_rect(inner));
     sui.set_clip_rect(side.intersect(ui.clip_rect()));
 
@@ -880,13 +968,24 @@ pub(crate) fn side_panel(app: &mut App, ui: &mut Ui, side: Rect, inner: Rect, fl
     const PAD: f32 = 7.0;
     let composing = !app.editor.chat.list;
     let (rows, op) = chat::composer_slot(&sui, composing);
-    let mut foot = 0.0;
+    let (mut foot, mut closer) = (0.0, 0.0);
     if composing || rows > 0.0 || op > 0.0 {
-        let w = width - 2.0 * PAD;
+        // (In a chat wider than its column it stands on its own, further off the edge.)
+        let col = chat::column(inner);
+        let apart = ((inner.width() - col.width()) / 200.0).clamp(0.0, 1.0);
+        let w = col.width() - 2.0 * PAD;
         let h = chat::composer_height(app, &sui, w);
-        foot = h + PAD;
+        // (With nothing said yet, it and the question over it are in the middle there, a little up.)
+        let fresh = app.active.is_some_and(|id| app.editor.chat.nothing_said(id));
+        let mid = apart * widgets::tween(&ctx, egui::Id::NULL.with(("chat-mid", app.active)), if fresh { 1.0 } else { 0.0 }, 0.5, settle);
+        let low = PAD + 17.0 * apart;
+        let up = ((inner.height() - HEAD - h - chat::ASKED) * 0.54).max(low);
+        let under = egui::lerp(low..=up, mid);
+        foot = h + under;
+        // (What is said ends over it.)
+        closer = if fresh { chat::CLOSER * mid } else { 0.0 };
         let used = foot * rows;
-        let r = Rect::from_min_size(pos2(inner.left() + PAD, inner.bottom() - used), vec2(w, h));
+        let r = Rect::from_min_size(pos2(col.left() + PAD, inner.bottom() - used), vec2(w, h));
         if op > 0.0 {
             let mut cui = sui.new_child(egui::UiBuilder::new().max_rect(r));
             cui.set_clip_rect(Rect::from_min_max(pos2(side.left(), inner.bottom() - used - PAD), side.max).intersect(sui.clip_rect()));
@@ -904,7 +1003,7 @@ pub(crate) fn side_panel(app: &mut App, ui: &mut Ui, side: Rect, inner: Rect, fl
     let mut pui = sui.new_child(egui::UiBuilder::new().max_rect(pane).id_salt("side-chat"));
     pui.set_clip_rect(body.intersect(sui.clip_rect()));
     pui.multiply_opacity(col);
-    chat::show(app, &mut pui, pane, foot);
+    chat::show(app, &mut pui, pane, foot - closer);
     let _ = mix;
 }
 
@@ -973,6 +1072,7 @@ fn stage_card(app: &mut App, ui: &mut Ui, stage: Rect, corners: bool) {
         app.editor.browser_used = true;
         app.editor.hidden.remove("browser");
     }
+    crate::exports::keep_up(app, &ctx);
     let tabs = stage_tabs();
     // Tabs turned off in View shrink away (and grow back in), 0.28s --ease.
     let shown: Vec<f32> = tabs
@@ -987,18 +1087,19 @@ fn stage_card(app: &mut App, ui: &mut Ui, stage: Rect, corners: bool) {
     }
 
     let bar = Rect::from_min_size(stage.min, vec2(stage.width(), HEAD));
-    let opts: Vec<SegOpt> = tabs.iter().zip(&shown).map(|(x, k)| SegOpt::both(x.icon, x.label).scale(*k)).collect();
+    let opts: Vec<SegOpt> = tabs.iter().zip(&shown).map(|(x, k)| SegOpt { badge: x.id == "files" && app.editor.exports.fresh && app.editor.tab != "files", ..SegOpt::both(x.icon, x.label).scale(*k) }).collect();
+    history::look(app, &ctx);
+    // (The tour has only the branch there, while it is about history.)
+    let right = pos2(bar.right() - 12.0, bar.center().y);
+    // Every tab has its name while they all fit: what is at the right gets shorter first.
+    let on = tabs.iter().position(|x| x.id == app.editor.tab).unwrap_or(0);
+    let [named, bare] = [false, true].map(|compact| widgets::tabs_width(ui, &opts, on, compact));
+    let beside = |tabs: f32| bar.width() - 24.0 - 12.0 - tabs;
+    let end = if app.editor.tour && app.editor.tab != "history" { right.x } else { crate::save_bar::show(app, ui, right, [beside(named), beside(bare)]) };
+    // (It may have gone to another tab.)
     let mut sel = tabs.iter().position(|x| x.id == app.editor.tab).unwrap_or(0);
-    let count: f32 = shown.iter().sum();
-    let at = widgets::tabs(ui, pos2(bar.left() + 12.0, bar.center().y), "stage-tabs", &opts, &mut sel, stage.width() < count * 122.0);
+    widgets::tabs(ui, pos2(bar.left() + 12.0, bar.center().y), "stage-tabs", &opts, &mut sel, end - bar.left() - 12.0 < named);
     app.editor.tab = tabs[sel].id;
-    // The branch, at the bar's right end, while its history is shown.
-    let op = widgets::tween(&ctx, ui.scope_id().with("branch-op"), if app.editor.tab == "history" { 1.0 } else { 0.0 }, 0.22, widgets::ease);
-    if op > 0.0 && app.editor.tab == "history" {
-        let mut bui = widgets::child(ui, bar, "stage-branch");
-        bui.multiply_opacity(op);
-        history::branch_menu(app, &mut bui, pos2(bar.right() - 12.0, bar.center().y), bar.right() - 12.0 - at.right() - 14.0);
-    }
     // Leaving the History tab ends a version preview.
     if app.editor.tab != "history" {
         history::end_preview(app);
@@ -1049,9 +1150,9 @@ fn stage_card(app: &mut App, ui: &mut Ui, stage: Rect, corners: bool) {
             "assembly" => assemble::show(app, &mut bui, body),
             "browser" => browser::show(app, &mut bui, body),
             "history" => history::show(app, &mut bui, body),
-            "code" if real => code::show(app, &mut bui, body),
+            "files" if real => explorer::show(app, &mut bui, body),
             // A design with no file on disk yet: nothing to show.
-            "code" => {
+            "files" => {
                 bui.painter().rect_filled(body, 0.0, t.bg);
             }
             _ => {
@@ -1089,7 +1190,7 @@ fn stage_card(app: &mut App, ui: &mut Ui, stage: Rect, corners: bool) {
 
 /// Every stage tab this design can show (View turns some off).
 fn stage_tabs() -> Vec<StageTab> {
-    [("model", "Model", icons::BOX), ("assembly", "Assembly", icons::LAYERS), ("browser", "Browser", icons::COMPASS), ("history", "History", icons::HISTORY), ("code", "Code", icons::FILE_CODE)]
+    [("model", "Model", icons::BOX), ("assembly", "Assembly", icons::LAYERS), ("files", "Files", icons::FOLDER), ("browser", "Browser", icons::COMPASS), ("history", "History", icons::HISTORY)]
         .map(|(id, label, icon)| StageTab { id, label, icon })
         .into()
 }
@@ -1134,7 +1235,7 @@ mod tests {
         e.go("checks");
         e.go("history");
         assert!(e.tab == "history" && e.model.deck.mode == model_view::Mode::Checks);
-        assert_eq!(stage_tabs().iter().map(|t| t.id).collect::<Vec<_>>(), ["model", "assembly", "browser", "history", "code"]);
+        assert_eq!(stage_tabs().iter().map(|t| t.id).collect::<Vec<_>>(), ["model", "assembly", "files", "browser", "history"]);
     }
 
     #[test]
@@ -1149,5 +1250,43 @@ mod tests {
         }
         let body = Rect::from_min_size(pos2(12.0, 86.0), vec2(1500.0, 850.0));
         assert_eq!(float_rect(Some([30.0, 40.0, 420.0, 500.0]), body), Rect::from_min_size(pos2(42.0, 126.0), vec2(420.0, 500.0)));
+    }
+
+    #[test]
+    fn a_new_design_is_its_chat_alone_until_there_is_a_part() {
+        let ctx = egui::Context::default();
+        let mut app = App::bare();
+        app.editor.side_open = false;
+        app.new_design(&ctx);
+        let id = app.projects[0].id;
+        app.active = Some(id);
+        assert!(app.editor.side_open && chat_alone(&mut app, id));
+        // To see the stage all the same: another tab, or the chat put away.
+        for (tab, chat) in [("files", true), ("model", false)] {
+            (app.editor.tab, app.editor.side_open) = (tab, chat);
+            assert!(!chat_alone(&mut app, id), "{tab}");
+        }
+        (app.editor.tab, app.editor.side_open) = ("model", true);
+        // Its file is being written, with nothing built of it yet; then the turn ends without a part.
+        app.editor.chat.writing_scene(id, "part a {", 0.0);
+        app.docs.get_mut(&id).unwrap().text = "design a \"A\"\npart a {\n".into();
+        assert!(chat_alone(&mut app, id));
+        app.editor.chat = Default::default();
+        assert!(!chat_alone(&mut app, id), "what is wrong with it is on the stage");
+        // One with a part has its stage, also while it is worked on.
+        app.docs.get_mut(&id).unwrap().text = "design a \"A\"\n".into();
+        assert!(chat_alone(&mut app, id));
+        app.editor.chat.writing_scene(id, "part b {", 0.0);
+        app.projects[0].model = crate::real::register(crate::real::sketch("part a {\n  b = box(9, 9, h: 9)\n}\n", None));
+        assert!(!chat_alone(&mut app, id));
+    }
+
+    #[test]
+    fn what_is_in_a_wide_chat_is_in_its_middle() {
+        let wide = Rect::from_min_size(pos2(5.0, 48.0), vec2(1500.0, 900.0));
+        let col = chat::column(wide);
+        assert!(col.width() == 800.0 && col.center() == wide.center() && col.y_range() == wide.y_range());
+        let side = wide.with_max_x(397.0);
+        assert_eq!(chat::column(side), side);
     }
 }

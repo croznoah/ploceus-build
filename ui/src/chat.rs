@@ -25,6 +25,7 @@ use egui::{Align2, Color32, CornerRadius, CursorIcon, FontId, Galley, Id, Painte
 mod after;
 pub(crate) mod attachments;
 mod pane;
+pub(crate) use papers::cover;
 pub(crate) use pane::Preview;
 mod papers;
 mod sheet;
@@ -317,6 +318,10 @@ pub struct ChatState {
     pub files: Vec<(u32, PathBuf)>,
     /// Designs whose checks the agent ran: what they say is known now.
     pub tested: Vec<u32>,
+    /// The designs' text where it is not in their files, which an agent that starts on one is to have;
+    /// and those one has started on since.
+    pub unsaved: HashMap<u32, (PathBuf, String)>,
+    pub began: Vec<u32>,
     /// Agent turns that ended, for the app to save as versions.
     pub turns_done: Vec<TurnDone>,
     /// Turns whose design is still to say what it holds.
@@ -405,6 +410,8 @@ impl ChatState {
             scroll: (0.0, 0.0),
             live: HashMap::new(),
             folders: HashMap::new(),
+            unsaved: HashMap::new(),
+            began: vec![],
             files: vec![],
             tested: vec![],
             turns_done: vec![],
@@ -678,7 +685,7 @@ impl ChatState {
         let folder = match file {
             Some(f) => f.parent().map(Path::to_path_buf),
             None if self.fake => None,
-            None => Some(self.folders.entry(design).or_insert_with(agent::new_design_folder).clone()),
+            None => Some(self.folders.entry(design).or_insert_with(crate::saving::new_folder).clone()),
         };
         let sent = self.take_attachments((design, current), folder.as_deref());
         self.list = false;
@@ -726,8 +733,18 @@ impl ChatState {
         }
         let (cwd, name) = match file {
             Some(f) => (f.parent().map(Path::to_path_buf).unwrap_or_default(), f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "design.weave".into())),
-            None => (self.folders.entry(design).or_insert_with(agent::new_design_folder).clone(), "design.weave".into()),
+            None => (self.folders.entry(design).or_insert_with(crate::saving::new_folder).clone(), "design.weave".into()),
         };
+        // The agent starts from the design as it is on screen, saved or not.
+        if !steering && file.is_some() {
+            if let Some((path, text)) = self.unsaved.remove(&design) {
+                match std::fs::write(&path, text) {
+                    Ok(()) => crate::vcs::edited(&path),
+                    Err(e) => self.note((design, thread), &format!("Couldn't write {name}: {e}. Ploceus works from the file as it was."), true),
+                }
+            }
+            self.began.push(design);
+        }
         // What the user changed since the last commit is theirs: it is committed before the agent
         // changes anything.
         if !steering && crate::vcs::status(&cwd) == crate::vcs::Repo::Own {
@@ -916,8 +933,28 @@ impl ChatState {
         self.folders.get(&design).map(PathBuf::as_path)
     }
 
+    /// The chat `design` is on has nothing in it.
+    pub fn nothing_said(&self, design: u32) -> bool {
+        let Some(d) = self.designs.get(&design) else { return true };
+        !self.running_in(design, d.current) && d.current.and_then(|id| d.threads.iter().find(|t| t.id == id)).is_none_or(|t| t.items.is_empty())
+    }
+
     pub fn working_on(&self, design: u32) -> bool {
         self.run.as_ref().is_some_and(|r| r.design == design)
+    }
+
+    /// Whether anything was said in a design's chats.
+    pub fn has_chats(&self, design: u32) -> bool {
+        self.designs.get(&design).is_some_and(|d| d.threads.iter().any(|t| !t.items.is_empty()))
+    }
+
+    /// The design is closed, or goes elsewhere: its agents stop, and start anew where it is then.
+    pub fn leave(&mut self, design: u32, now: f64) {
+        if self.working_on(design) {
+            self.stop(now);
+        }
+        self.live.retain(|k, _| k.0 != design);
+        self.folders.remove(&design);
     }
 
     /// A design's chats changed: saved soon (the app writes them beside its file).
@@ -2794,6 +2831,19 @@ fn corners(top: bool, bottom: bool, r: u8) -> CornerRadius {
 
 // ================================================================ pane
 
+/// How wide what is in the chat gets: its text is at most 760 wide.
+const COLUMN: f32 = 800.0;
+
+/// How tall the question of a new design is with the room under it, where the composer is in the middle.
+pub const ASKED: f32 = 211.0;
+/// How much closer they are to each other there.
+pub const CLOSER: f32 = 36.0;
+
+/// The middle of `r`, as wide as what is in the chat gets.
+pub fn column(r: Rect) -> Rect {
+    Rect::from_center_size(r.center(), vec2(r.width().min(COLUMN), r.height()))
+}
+
 /// The side pane's chat column: the chat, which ends `foot` over the pane's own end (the composer
 /// is there), or the list of chats.
 pub fn show(app: &mut App, ui: &mut Ui, rect: Rect, foot: f32) {
@@ -2803,7 +2853,8 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect, foot: f32) {
     // Nothing built in it yet (while it builds, take it that there will be).
     let bare = app.docs.get(&design).is_none_or(|d| d.building().is_none() && d.latest.is_some()) && app.current().is_none_or(|p| crate::data::parts(p.model).is_empty());
     let failed = bare && app.docs.get(&design).and_then(|d| d.latest.as_ref()).is_some_and(|b| b.errors > 0);
-    let asks: &[_] = if failed { &FIXES } else if bare { &[] } else { &ASKS };
+    // (The tour's is played back, with nobody to ask.)
+    let asks: &[_] = if failed { &FIXES } else if !bare { &ASKS } else if app.editor.tour { &[] } else { &STARTS };
     let folder = app.docs.get(&design).and_then(|d| d.path.parent()).map(Path::to_path_buf);
     let st = &mut app.editor.chat;
     if let Some(folder) = folder.or_else(|| st.folder(design).map(Path::to_path_buf)) {
@@ -2920,6 +2971,9 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect, foot: f32) {
     // As tall as the stage's tab bar, so the two rules line up (this one is inside the card's border).
     let bar = Rect::from_min_size(col.min, vec2(col.width(), crate::editor::HEAD - 1.0));
     let below = Rect::from_min_max(pos2(col.left(), bar.bottom()), col.max);
+    // (What is in it is in line with the chat; its rule goes all the way.)
+    let rule = bar;
+    let bar = column(bar);
     let current = st.design(design).current;
     if !st.list {
         st.open_chat(design, current);
@@ -2950,7 +3004,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect, foot: f32) {
         }
     }
     let t = theme(ui.ctx());
-    widgets::hline(cui.painter(), bar.left(), bar.right(), bar.bottom() - 0.5, t.line);
+    widgets::hline(cui.painter(), rule.left(), rule.right(), rule.bottom() - 0.5, t.line);
     let finding = widgets::anim(ui, gid(("chat-finding", design)), st.find.is_some(), 0.2) * list_op;
     if finding < 1.0 {
         let mut v = layer(&mut cui, "chat-new", 1.0 - finding);
@@ -3298,7 +3352,7 @@ fn chat_body(st: &mut ChatState, ui: &mut Ui, body: Rect, design: u32, asks: &[(
     let out = area.show(&mut sui, |ui| {
         let top = ui.max_rect().top();
         // A centred column, 20px in from the card, at most 760 wide.
-        let cw = (body.width() - 40.0).min(760.0);
+        let cw = column(body).width() - 40.0;
         let x0 = body.center().x - cw / 2.0;
         let mut y = top + 18.0;
         for (n, s) in segs.iter().enumerate() {
@@ -3351,16 +3405,26 @@ const ASKS: [(&str, &str, &str); 3] = [
     (icons::LIST_CHECKS, "Check for design issues", "Check this design for issues: fit, strength, collisions and printing."),
 ];
 
+/// What a design with nothing in it offers to begin with: one to print and use, one that moves and one
+/// that has to hold something.
+const STARTS: [(&str, &str, &str); 3] = [
+    (icons::SMARTPHONE, "A phone stand with a cable slot", "Design a phone stand that holds my phone at 65°, upright or on its side, with a slot in the front so it can charge."),
+    (icons::PACKAGE_OPEN, "A box with a hinged lid", "Design a 100 × 60 × 40 mm box with rounded corners and a hinged lid that prints in one piece and snaps shut."),
+    (icons::WEIGHT, "A wall hook that holds 5 kg", "Design a wall hook for a heavy backpack. It has to hold 5 kg, and goes on the wall with two 4 mm screws."),
+];
+
 /// What it offers for a design that does not build, with nothing of it to see.
 pub const FIXES: [(&str, &str, &str); 2] = [
     (icons::WRENCH, "Fix what stopped the build", "Find what keeps this design from building and fix it. Keep everything else as it is."),
     (icons::CIRCLE_HELP, "Explain what went wrong", "Explain in plain words what keeps this design from building."),
 ];
 
-/// A chat with nothing in it, a little above the composer: a question and, unless the design has nothing in it
-/// yet, some things to `ask` about it. Rise .5s --ease.
+/// A chat with nothing in it, a little above the composer: a question, and some things to ask or to
+/// begin with. Rise .5s --ease.
 fn empty_state(st: &mut ChatState, ui: &mut Ui, body: Rect, asks: &[(&'static str, &'static str, &'static str)], born: f64) {
-    let bare = asks.is_empty();
+    let none = asks.is_empty();
+    let bare = none || asks == STARTS;
+    let body = column(body);
     const ROW: f32 = 40.0;
     const HEAD: f32 = 30.0;
     let t = theme(ui.ctx());
@@ -3370,7 +3434,7 @@ fn empty_state(st: &mut ChatState, ui: &mut Ui, body: Rect, asks: &[(&'static st
     p.multiply_opacity(q.clamp(0.0, 1.0));
     let left = body.left() + 25.0;
     let para = lh(ui, "Describe a part, or share a link to one.", sans(14.5, 400), t.text2, body.right() - 25.0 - left, 21.75);
-    let below = if bare { 6.0 + para.size().y + 8.0 } else { 16.0 + ROW * asks.len() as f32 };
+    let below = if none { 6.0 + para.size().y + 8.0 } else { 16.0 + ROW * asks.len() as f32 };
     // A little above the composer, except where there is too little room.
     const ABOVE: f32 = 69.0;
     let low = body.bottom() - 12.0 - below - HEAD;
@@ -3378,7 +3442,7 @@ fn empty_state(st: &mut ChatState, ui: &mut Ui, body: Rect, asks: &[(&'static st
     let head = if bare { "What are we building?" } else { "How can I help?" };
     put(&p, pos2(left, y + HEAD / 2.0 + rise), Align2::LEFT_CENTER, galley_ls(ui, head, sans(22.0, 650), t.text, -0.4 / 22.0));
     y += HEAD;
-    if bare {
+    if none {
         put(&p, pos2(left, y + 6.0 + rise), Align2::LEFT_TOP, para);
         return;
     }
@@ -3396,7 +3460,7 @@ fn empty_state(st: &mut ChatState, ui: &mut Ui, body: Rect, asks: &[(&'static st
         paint(&p, icons::ARROW_UP_RIGHT, pos2(body.right() - 33.0, cy), 15.0, lerp_color(t.muted, t.text, h));
         if resp.clicked() {
             // (Another of these, picked before, makes way.)
-            if ASKS.iter().chain(&FIXES).any(|a| a.2 == st.text) {
+            if ASKS.iter().chain(&FIXES).chain(&STARTS).any(|a| a.2 == st.text) {
                 st.text.clear();
             }
             st.suggest(prompt);
@@ -4763,8 +4827,8 @@ fn compose(app: &mut App, ui: &mut Ui, rect: Rect, import: Option<&ImportBox>) -
         let mut ip = p.clone();
         ip.multiply_opacity(q.clamp(0.0, 1.0));
         icons::paint_rotated(&ip, send_icon, send_c, size * (0.6 + 0.4 * q), fg, (1.0 - q) * -1.2);
-        widgets::ring(&p, &resp, send_r, SEND / 2.0, t.accent);
         transform_since(ui, m, send_c, press, egui::Vec2::ZERO);
+        widgets::ring(&p, &resp, send_r, SEND / 2.0, t.accent);
         if live && resp.hovered() {
             ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
         }

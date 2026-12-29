@@ -251,6 +251,8 @@ pub const ENDS: &str = r##"<circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="5
 pub const MOVE_DIAGONAL: &str = r##"<path d="M12 5h7v7"/><path d="M12 19H5v-7"/><path d="M5 19 19 5"/>"##;
 /// A box with its lid lifted off.
 pub const EXPLODED: &str = r##"<path d="m12 1.5 6.5 3-6.5 3-6.5-3z"/><path d="m12 10.5 6.5 3v6l-6.5 3-6.5-3v-6z"/><path d="m5.5 13.5 6.5 3 6.5-3"/><path d="M12 16.5v6"/>"##;
+/// A part cut in two: the half that stays, hatched as a drawing has what is cut, and where the other was.
+pub const SECTION: &str = r##"<path d="M12 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h6"/><path d="M12 2v20"/><path d="m4 13 8-8"/><path d="m5 19.5 7-7"/><path d="M16 4h2a2 2 0 0 1 2 2v2"/><path d="M20 11v2"/><path d="M20 16v2a2 2 0 0 1-2 2h-2"/>"##;
 /// (Lucide's spline.)
 pub const PATH: &str = r##"<circle cx="19" cy="5" r="2"/><circle cx="5" cy="19" r="2"/><path d="M5 17A12 12 0 0 1 17 5"/>"##;
 pub const POINTER: &str = r##"<path d="M4.037 4.688a.495.495 0 0 1 .651-.651l16 6.5a.5.5 0 0 1-.063.947l-6.124 1.58a2 2 0 0 0-1.438 1.435l-1.579 6.126a.5.5 0 0 1-.947.063z"/>"##;
@@ -276,6 +278,8 @@ pub const DIAMETER: &str = r##"<circle cx="19" cy="19" r="2"/><circle cx="5" cy=
 pub const MOVE_HORIZONTAL: &str = r##"<path d="m18 8 4 4-4 4"/><path d="M2 12h20"/><path d="m6 8-4 4 4 4"/>"##;
 pub const MOVE_VERTICAL: &str = r##"<path d="M12 2v20"/><path d="m8 18 4 4 4-4"/><path d="m8 6 4-4 4 4"/>"##;
 pub const HASH: &str = r##"<path d="M4 9h16"/><path d="M4 15h16"/><path d="M10 3 8 21"/><path d="m16 3-2 18"/>"##;
+/// A USB stick.
+pub const USB: &str = r##"<rect width="10" height="13" x="7" y="9" rx="2.5"/><path d="M9 9V3.5A1.5 1.5 0 0 1 10.5 2h3A1.5 1.5 0 0 1 15 3.5V9"/><path d="M11 5.5h.01"/><path d="M13 5.5h.01"/>"##;
 pub const WEIGHT: &str = r##"<circle cx="12" cy="5" r="3"/><path d="M6.5 8a2 2 0 0 0-1.905 1.46L2.1 18.5A2 2 0 0 0 4 21h16a2 2 0 0 0 1.925-2.54L19.4 9.5A2 2 0 0 0 17.48 8Z"/>"##;
 
 // Lucide's `square-split-horizontal` and `chevrons-left-right` (ISC).
@@ -287,3 +291,6 @@ pub const CHEVRONS_LEFT_RIGHT: &str = r##"<path d="m9 7-5 5 5 5"/><path d="m15 7
 
 // Lucide's `git-commit-horizontal` (ISC).
 pub const GIT_COMMIT: &str = r##"<circle cx="12" cy="12" r="3"/><line x1="3" x2="9" y1="12" y2="12"/><line x1="15" x2="21" y1="12" y2="12"/>"##;
+
+// Lucide's `move`, `circle-dot` and `redo-2` (ISC).
+pub const MOVE: &str = r##"<path d="M12 2v20"/><path d="m15 19-3 3-3-3"/><path d="m19 9 3 3-3 3"/><path d="M2 12h20"/><path d="m5 9-3 3 3 3"/><path d="m9 5 3-3 3 3"/>"##;

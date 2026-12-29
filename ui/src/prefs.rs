@@ -54,6 +54,8 @@ pub struct Prefs {
     pub keep_awake: KeepAwake,
     /// Chats go once they were not used for so many days (0: never).
     pub chat_days: u32,
+    /// By how much sizes change at a time, by hand: the place among the steps there are.
+    pub step: usize,
 }
 
 /// The choices for it.
@@ -71,6 +73,7 @@ impl Default for Prefs {
             sounds: true,
             keep_awake: Default::default(),
             chat_days: 180,
+            step: crate::model_view::hand::step::USUAL,
         }
     }
 }

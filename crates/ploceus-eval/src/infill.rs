@@ -285,6 +285,37 @@ fn core_measured(sp: &InfillSpec, b: &ploceus_kernel::Body, lo: Vec3, hi: Vec3) 
     Some(Core { solid_fraction: fill_fraction(sp), core_volume: core * cell, void_volume: void * cell })
 }
 
+/// The walls of a part's core by themselves, pointing into the void, on a grid of up to so many
+/// points: what there is to see where the part is cut open. (Of a large part they are drawn as
+/// thick as such a grid can hold: thinner ones would be lost between its points.)
+pub fn walls(pm: &PartModel, max_points: usize) -> Option<Mesh> {
+    let sp = spec_of(pm)?;
+    let b = pm.body.as_ref()?;
+    let (lo, hi) = b.bounds()?;
+    static WALLS: crate::kept::Kept<Option<Mesh>> = crate::kept::Kept::new(8);
+    let mut key = crate::kept::Key::new(8);
+    key.text(&format!("{}|{:?}|{:?}|{:?}|{}|{}|{max_points}", pm.name, sp, lo, hi, b.faces.len(), pm.mass_props().map_or(0.0, |m| m.volume)));
+    let made = || {
+        let outside = tessellate(b, &MeshParams { chord_tol: 0.05, max_angle: 0.3 });
+        let (n, at) = (outside.triangles.len(), outside.positions.len() as u32);
+        let d = hi - lo;
+        let sp = InfillSpec { wall: sp.wall.max(1.4 * (d.x * d.y * d.z / max_points as f64).dcbrt()), ..sp.clone() };
+        let mut m = cored(&sp, lo, hi, outside, max_points);
+        // (What it is in comes first: only what was added is left.)
+        m.triangles.drain(..n);
+        m.tri_face.drain(..n);
+        m.positions.drain(..at as usize);
+        m.triangles.iter_mut().flatten().for_each(|i| *i -= at);
+        Some(m)
+    };
+    WALLS.get(key, made, |_| true).as_ref().clone()
+}
+
+/// Whether `feature` is a core of the part.
+pub fn is_core(pm: &PartModel, feature: &str) -> bool {
+    pm.mechs.iter().any(|r| r.feature == feature && matches!(r.spec.as_ref(), MechSpec::Infill(_)))
+}
+
 /// Whether the part has a gyroid or lattice core.
 pub fn has_core(pm: &PartModel) -> bool {
     spec_of(pm).is_some()
@@ -304,6 +335,10 @@ pub fn with_core(pm: &PartModel, mesh: Mesh, max_points: usize) -> Mesh {
     let Some(sp) = spec_of(pm) else { return mesh };
     let Some(b) = pm.body.as_ref() else { return mesh };
     let Some((lo, hi)) = b.bounds() else { return mesh };
+    cored(sp, lo, hi, mesh, max_points)
+}
+
+fn cored(sp: &InfillSpec, lo: Vec3, hi: Vec3, mesh: Mesh, max_points: usize) -> Mesh {
     let d = hi - lo;
     let h = (sp.wall / 3.0).min(sp.skin / 3.0).max((d.x * d.y * d.z / max_points as f64).dcbrt());
     let g = grid_for(lo, hi, h);
@@ -407,6 +442,20 @@ pub fn mesh_volume(m: &Mesh) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_core_by_itself_has_the_shape_it_is_exported_with() {
+        let m = crate::evaluate("part a material PLA {\n  body = box(30, 24, h: 16)\n  core = cut gyroid(cell: 10, wall: 1, skin: 2)\n}\n");
+        let pm = &m.parts[0];
+        let w = walls(pm, 200_000).unwrap();
+        assert!(w.triangles.len() > 1000 && w.triangles.len() == w.tri_face.len());
+        assert!(w.triangles.iter().flatten().all(|i| (*i as usize) < w.positions.len()));
+        // What they go round is what the core takes away, and all of it is under the skin.
+        let void = core_of(pm).unwrap().void_volume;
+        assert!((mesh_volume(&w).abs() - void).abs() < 0.05 * void, "{} {void}", mesh_volume(&w));
+        assert!(w.positions.iter().all(|p| p.x.abs() < 13.3 && p.y.abs() < 10.3 && p.z > 1.7 && p.z < 14.3));
+        assert!(is_core(pm, "core") && !is_core(pm, "body"));
+    }
 
     #[test]
     fn edt_matches_brute_force() {

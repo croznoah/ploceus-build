@@ -1,6 +1,6 @@
 //! Settings › General › Reset: Ploceus as it was before it was first opened. A second Ploceus is
 //! started, which waits for this one to be gone (so that nothing is written back), deletes what
-//! was kept, and opens. Designs, and the chats kept beside them, are not Ploceus's to delete.
+//! was kept, and opens. Designs (saved or not), and the chats kept beside them, are not Ploceus's to delete.
 
 use std::io::Read as _;
 use std::path::PathBuf;
@@ -91,7 +91,7 @@ mod tests {
 
     #[test]
     fn no_place_holds_the_designs() {
-        let designs = crate::agent::new_design_folder();
+        let designs = crate::browser_setup::data().join("unsaved");
         for p in places() {
             assert!(p.components().any(|c| c.as_os_str().to_string_lossy().to_lowercase().starts_with("ploceus")), "{p:?}");
             assert!(!designs.starts_with(&p), "{p:?}");

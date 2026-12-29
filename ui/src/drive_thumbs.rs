@@ -9,7 +9,8 @@ use egui::{Color32, TextureId, Vec2};
 use crate::data::{ModelKind, Project};
 
 thread_local! {
-    static THUMBS: RefCell<HashMap<(ModelKind, u32), (TextureId, Vec2)>> = Default::default();
+    /// (The last: it is of the build before, until there is one of this.)
+    static THUMBS: RefCell<HashMap<(ModelKind, u32), (TextureId, Vec2, bool)>> = Default::default();
 }
 
 fn key(kind: ModelKind, theme: Color32) -> (ModelKind, u32) {
@@ -17,11 +18,23 @@ fn key(kind: ModelKind, theme: Color32) -> (ModelKind, u32) {
 }
 
 pub fn get(p: &Project) -> Option<(TextureId, Vec2)> {
-    THUMBS.with(|t| t.borrow().get(&key(p.model, p.theme)).copied())
+    THUMBS.with(|t| t.borrow().get(&key(p.model, p.theme)).map(|t| (t.0, t.1)))
 }
 
 pub fn set(kind: ModelKind, theme: Color32, tex: TextureId, size: Vec2) {
-    THUMBS.with(|t| t.borrow_mut().insert(key(kind, theme), (tex, size)));
+    THUMBS.with(|t| t.borrow_mut().insert(key(kind, theme), (tex, size, false)));
+}
+
+/// A design was built anew: it is shown as it was until there is a picture of how it is.
+pub fn pass_on(old: ModelKind, new: ModelKind) {
+    THUMBS.with(|t| {
+        let mut t = t.borrow_mut();
+        for k in t.keys().filter(|k| k.0 == old).copied().collect::<Vec<_>>() {
+            if let Some((tex, size, _)) = t.remove(&k) {
+                t.entry((new, k.1)).or_insert((tex, size, true));
+            }
+        }
+    });
 }
 
 /// Forget every thumbnail of a model (an old build of a file).
@@ -30,5 +43,5 @@ pub fn remove(kind: ModelKind) {
 }
 
 pub fn has(kind: ModelKind, theme: Color32) -> bool {
-    THUMBS.with(|t| t.borrow().contains_key(&key(kind, theme)))
+    THUMBS.with(|t| t.borrow().get(&key(kind, theme)).is_some_and(|t| !t.2))
 }

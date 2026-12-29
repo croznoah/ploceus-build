@@ -44,7 +44,7 @@ use exact::{End, Marks, Row, Spot};
 pub use flat::{Kind, Page, flat_drawing, sheets, sheets_of};
 pub use layout::drawing;
 use layout::Paper;
-pub use pdf::to_pdf;
+pub use pdf::{Mark, Picture, report_pdf, text_width, to_pdf, to_pdf_with};
 
 // ---------------------------------------------------------------- views
 

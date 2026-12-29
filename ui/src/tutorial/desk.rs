@@ -13,7 +13,7 @@ use crate::app::App;
 use crate::theme::Theme;
 use crate::viewer::{RenderOpts, View};
 use crate::widgets;
-use crate::{assemble, code, editor, history, model_view, vcs};
+use crate::{assemble, editor, explorer, history, model_view, vcs};
 
 /// A design of the tour: its name, and its text.
 struct Design {
@@ -319,7 +319,7 @@ impl Desk {
         e.model.grows = (stop == Stop::Describe).then_some((glam::vec3(-14.0, -13.0, 0.0), glam::vec3(14.0, 13.0, 62.0)));
         e.go(match stop {
             Stop::Share => "history",
-            Stop::Adjust => "code",
+            Stop::Adjust => "files",
             Stop::Motion => "motion",
             Stop::Strength | Stop::Heat | Stop::Shake => "checks",
             Stop::Make => "assembly",
@@ -427,7 +427,7 @@ impl Desk {
                         self.done = n;
                     }
                     let at = self.app.docs.get(&id).map_or(0, |d| writing_at(&d.text, self.done > len));
-                    self.app.editor.code.agent = Some((at, now));
+                    self.app.editor.explorer.agent = Some((at, now));
                     self.wrote = s;
                     return;
                 }
@@ -442,7 +442,7 @@ impl Desk {
                         text = with_param(&text, name, *to);
                         self.retext(id, text.clone(), now);
                     }
-                    self.app.editor.code.agent = number_at(&text, name).map(|n| (n, now));
+                    self.app.editor.explorer.agent = number_at(&text, name).map(|n| (n, now));
                 }
             }
             Stop::Parts if self.done == 0 && s >= 0.4 => {
@@ -514,7 +514,7 @@ impl Desk {
             self.retext(Self::id(VASE), DESIGNS[VASE].text.into(), now);
         }
         if self.touched {
-            self.app.editor.code.agent = None;
+            self.app.editor.explorer.agent = None;
         }
         // The load comes on and off, once what it does is there to be seen.
         if let Some(since) = self.sway {
@@ -560,7 +560,7 @@ impl Desk {
             }
             _ if Self::about(stop).is_some_and(|i| self.app.docs.contains_key(&Self::id(i))) => {
                 match stop {
-                    Stop::Adjust => framed(&mut self.app, ui, area.shrink(INSET), code::show, t),
+                    Stop::Adjust => framed(&mut self.app, ui, area.shrink(INSET), explorer::show, t),
                     Stop::Share => pane(&mut self.app, ui, inside, history::show),
                     Stop::Make => pane(&mut self.app, ui, inside, assemble::show),
                     _ => pane(&mut self.app, ui, inside, model_view::show),
@@ -618,7 +618,7 @@ mod tests {
         all.extend(BIRDS.iter().map(|(did, text)| (did.to_string(), text.to_string(), true)));
         all.extend((1..FEATURES).map(|n| (format!("half {n}"), block(n), true)));
         all.push(("the crank made deeper".into(), with_param(DESIGNS[CRANK].text, "deep", DEEPER), true));
-        // As far as its numbers go in the Code tab by themselves.
+        // As far as its numbers go in the Files tab by themselves.
         all.push(("the vase changed".into(), with_param(&with_param(&with_param(DESIGNS[VASE].text, "turn", 150.0), "ridges", 5.0), "height", 110.0), true));
         std::thread::scope(|s| {
             for (name, text, holds) in &all {
@@ -626,7 +626,7 @@ mod tests {
                     let b = crate::real::test(text, Path::new("design.weave"), &[]);
                     let said: Vec<_> = b.diags.iter().map(|d| format!("{}: {}", d.code, d.message)).collect();
                     // (Half a design has loose ends.)
-                    assert!(b.errors == 0 && (name.starts_with("half") || b.warnings == 0), "{name}: {said:?}");
+                    assert!(b.errors == 0 && (name.starts_with("half") || b.diags.is_empty()), "{name}: {said:?}");
                     assert_eq!(b.checks.iter().all(|c| c.pass == Some(true)), *holds, "{name}");
                 });
             }

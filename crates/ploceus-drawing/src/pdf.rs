@@ -36,23 +36,74 @@ fn utf16(s: &str) -> String {
     s.encode_utf16().map(|u| format!("{u:04X}")).collect()
 }
 
+const FACES: [(&str, &[u8]); 2] = [("Figtree-Regular", FIGTREE_REGULAR), ("Figtree-Bold", FIGTREE_BOLD)];
+
+fn fonts() -> [Font<'static>; 2] {
+    FACES.map(|(_, ttf)| Font::parse(ttf).expect("Figtree"))
+}
+
+/// The glyphs each font shows, and the character each stands for.
+type Used = [BTreeMap<u16, char>; 2];
+
 /// `docs` as one PDF called `title`.
 pub fn to_pdf(docs: &[Doc], title: &str) -> Vec<u8> {
-    let faces = [("Figtree-Regular", FIGTREE_REGULAR), ("Figtree-Bold", FIGTREE_BOLD)];
-    let fonts = faces.map(|(_, ttf)| Font::parse(ttf).expect("Figtree"));
-    // The glyphs each font shows, and the character each stands for.
-    let mut used: [BTreeMap<u16, char>; 2] = Default::default();
-    let pages: Vec<String> = docs.iter().map(|d| content(d, &fonts, &mut used)).collect();
+    to_pdf_with(docs, title, None)
+}
 
-    // 1 the catalogue, 2 the pages, 3 the title; five for each font; two for each page.
-    let (font_at, page_at) = (4, 4 + 5 * fonts.len());
-    let count = page_at - 1 + 2 * docs.len();
+/// The same, with a `note` for whoever reads the file with a program: nobody sees it on a page.
+pub fn to_pdf_with(docs: &[Doc], title: &str, note: Option<&str>) -> Vec<u8> {
+    let fonts = fonts();
+    let mut used = Used::default();
+    let pages: Vec<_> = docs.iter().map(|d| (d.w, d.h, content(d, &fonts, &mut used))).collect();
+    file(&pages, &[], &fonts, &used, title, note)
+}
+
+/// Something on a page of a report, in millimetres from its top left corner.
+pub enum Mark {
+    /// `y` is where its letters stand.
+    Text { x: f64, y: f64, s: String, size: f64, anchor: Anchor, bold: bool, color: [u8; 3] },
+    /// A filled box, its corners `round`.
+    Fill { x: f64, y: f64, w: f64, h: f64, round: f64, color: [u8; 3] },
+    Line { from: (f64, f64), to: (f64, f64), width: f64, color: [u8; 3] },
+    /// One of the report's pictures, by its number.
+    Picture { n: usize, x: f64, y: f64, w: f64, h: f64 },
+}
+
+/// A picture, three bytes to a pixel.
+pub struct Picture {
+    pub w: usize,
+    pub h: usize,
+    pub rgb: Vec<u8>,
+}
+
+/// Pages of a report as one PDF, each `size` (width, height).
+pub fn report_pdf(pages: &[Vec<Mark>], size: (f64, f64), pictures: &[Picture], title: &str, note: Option<&str>) -> Vec<u8> {
+    let fonts = fonts();
+    let mut used = Used::default();
+    let pages: Vec<_> = pages.iter().map(|p| (size.0, size.1, marks(p, size.1, &fonts, &mut used))).collect();
+    file(&pages, pictures, &fonts, &used, title, note)
+}
+
+/// How wide `s` is at `size`.
+pub fn text_width(s: &str, size: f64, bold: bool) -> f64 {
+    static FONTS: std::sync::OnceLock<[Font<'static>; 2]> = std::sync::OnceLock::new();
+    let f = &FONTS.get_or_init(fonts)[bold as usize];
+    layout(f, s).1 / f.units_per_em() * size
+}
+
+/// Pages (width, height and drawing operators) as a file.
+fn file(pages: &[(f64, f64, String)], pictures: &[Picture], fonts: &[Font; 2], used: &Used, title: &str, note: Option<&str>) -> Vec<u8> {
+    // 1 the catalogue, 2 the pages, 3 the title; five for each font; one for each picture; two for
+    // each page.
+    let (font_at, picture_at) = (4, 4 + 5 * fonts.len());
+    let page_at = picture_at + pictures.len();
+    let count = page_at - 1 + 2 * pages.len();
     let mut f = File { out: b"%PDF-1.7\n%\xE2\xE3\xCF\xD3\n".to_vec(), at: vec![0; count] };
     f.object(1, b"<< /Type /Catalog /Pages 2 0 R /ViewerPreferences << /DisplayDocTitle true >> >>");
-    let kids: String = (0..docs.len()).map(|i| format!("{} 0 R ", page_at + 2 * i)).collect();
-    f.object(2, format!("<< /Type /Pages /Count {} /Kids [{kids}] >>", docs.len()).as_bytes());
-    f.object(3, format!("<< /Title <FEFF{}> /Producer (Ploceus) >>", utf16(title)).as_bytes());
-    for (i, ((name, ttf), font)) in faces.iter().zip(&fonts).enumerate() {
+    let kids: String = (0..pages.len()).map(|i| format!("{} 0 R ", page_at + 2 * i)).collect();
+    f.object(2, format!("<< /Type /Pages /Count {} /Kids [{kids}] >>", pages.len()).as_bytes());
+    f.object(3, format!("<< /Title <FEFF{}> /Producer (Ploceus){} >>", utf16(title), note.map(|n| format!(" /Ploceus <FEFF{}>", utf16(n))).unwrap_or_default()).as_bytes());
+    for (i, ((name, ttf), font)) in FACES.iter().zip(fonts).enumerate() {
         let n = font_at + 5 * i;
         let em = 1000.0 / font.units_per_em();
         let widths: String = used[i].keys().map(|g| format!("{g} [{:.1}] ", font.advance(*g) * em)).collect();
@@ -78,11 +129,16 @@ pub fn to_pdf(docs: &[Doc], title: &str) -> Vec<u8> {
         map += "endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n";
         f.stream(n + 4, "", map.as_bytes());
     }
-    for (i, (d, page)) in docs.iter().zip(&pages).enumerate() {
+    for (i, p) in pictures.iter().enumerate() {
+        f.stream(picture_at + i, &format!(" /Type /XObject /Subtype /Image /Width {} /Height {} /ColorSpace /DeviceRGB /BitsPerComponent 8", p.w, p.h), &p.rgb);
+    }
+    let shown: String = (0..pictures.len()).map(|i| format!("/P{i} {} 0 R ", picture_at + i)).collect();
+    let shown = if shown.is_empty() { shown } else { format!(" /XObject << {shown}>>") };
+    for (i, (w, h, page)) in pages.iter().enumerate() {
         let n = page_at + 2 * i;
         f.object(
             n,
-            format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {:.3} {:.3}] /Resources << /Font << /F0 {font_at} 0 R /F1 {} 0 R >> >> /Contents {} 0 R >>", d.w * PT, d.h * PT, font_at + 5, n + 1).as_bytes(),
+            format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {:.3} {:.3}] /Resources << /Font << /F0 {font_at} 0 R /F1 {} 0 R >>{shown} >> /Contents {} 0 R >>", w * PT, h * PT, font_at + 5, n + 1).as_bytes(),
         );
         f.stream(n + 1, "", page.as_bytes());
     }
@@ -96,8 +152,65 @@ pub fn to_pdf(docs: &[Doc], title: &str) -> Vec<u8> {
     f.out
 }
 
+/// A line of text as its glyphs are shown, and how far back from its anchor it starts.
+fn shown(s: &str, size: f64, anchor: Anchor, font: &Font, used: &mut BTreeMap<u16, char>) -> (String, f64) {
+    let em = font.units_per_em();
+    let (glyphs, width) = layout(font, s);
+    let back = width / em * size * match anchor {
+        Anchor::Start => 0.0,
+        Anchor::Middle => 0.5,
+        Anchor::End => 1.0,
+    };
+    let (mut show, mut pen) = (String::from("["), 0.0);
+    for ((g, to), c) in glyphs.iter().zip(s.chars()) {
+        // Kerning: what the next glyph is moved by from where the last one ended.
+        if (to - pen).abs() > 1e-9 {
+            let _ = write!(show, "{:.1}", (pen - to) * 1000.0 / em);
+        }
+        let _ = write!(show, "<{g:04X}>");
+        pen = to + font.advance(*g);
+        used.entry(*g).or_insert(c);
+    }
+    show += "] TJ";
+    (show, back)
+}
+
+/// A report page's drawing operators.
+fn marks(page: &[Mark], tall: f64, fonts: &[Font; 2], used: &mut Used) -> String {
+    let mut o = format!("{PT:.6} 0 0 {:.6} 0 {:.3} cm\n1 J 1 j\n", -PT, tall * PT);
+    let ink = |c: &[u8; 3]| c.map(|v| format!("{:.3}", v as f64 / 255.0)).join(" ");
+    for m in page {
+        match m {
+            Mark::Fill { x, y, w, h, round, color } => {
+                let r = round.min(w / 2.0).min(h / 2.0);
+                // (A quarter of a circle as a curve: its handles are this far along.)
+                let k = r * 0.4477;
+                let (x1, y1) = (x + w, y + h);
+                let _ = writeln!(
+                    o,
+                    "{} rg {:.3} {y:.3} m {:.3} {y:.3} l {:.3} {y:.3} {x1:.3} {:.3} {x1:.3} {:.3} c {x1:.3} {:.3} l {x1:.3} {:.3} {:.3} {y1:.3} {:.3} {y1:.3} c {:.3} {y1:.3} l {:.3} {y1:.3} {x:.3} {:.3} {x:.3} {:.3} c {x:.3} {:.3} l {x:.3} {:.3} {:.3} {y:.3} {:.3} {y:.3} c f",
+                    ink(color), x + r, x1 - r, x1 - k, y + k, y + r, y1 - r, y1 - k, x1 - k, x1 - r, x + r, x + k, y1 - k, y1 - r, y + r, y + k, x + k, x + r
+                );
+            }
+            Mark::Line { from, to, width, color } => {
+                let _ = writeln!(o, "{} RG {width:.3} w {:.3} {:.3} m {:.3} {:.3} l S", ink(color), from.0, from.1, to.0, to.1);
+            }
+            // (A picture's own up is the other way.)
+            Mark::Picture { n, x, y, w, h } => {
+                let _ = writeln!(o, "q {w:.3} 0 0 {:.3} {x:.3} {:.3} cm /P{n} Do Q", -h, y + h);
+            }
+            Mark::Text { x, y, s, size, anchor, bold, color } => {
+                let k = *bold as usize;
+                let (show, back) = shown(s, *size, *anchor, &fonts[k], &mut used[k]);
+                let _ = writeln!(o, "BT {} rg /F{k} {size:.2} Tf 1 0 0 -1 {:.3} {y:.3} Tm {show} ET", ink(color), x - back);
+            }
+        }
+    }
+    o
+}
+
 /// A sheet's drawing operators, in its own millimetres, y down.
-fn content(d: &Doc, fonts: &[Font; 2], used: &mut [BTreeMap<u16, char>; 2]) -> String {
+fn content(d: &Doc, fonts: &[Font; 2], used: &mut Used) -> String {
     let mut o = format!("{PT:.6} 0 0 {:.6} 0 {:.3} cm\n1 j\n", -PT, d.h * PT);
     for it in &d.items {
         let Item::Line { pts, pen } = it else { continue };
@@ -121,26 +234,9 @@ fn content(d: &Doc, fonts: &[Font; 2], used: &mut [BTreeMap<u16, char>; 2]) -> S
     for it in &d.items {
         let Item::Text { x, y, s, size, anchor, vertical, bold, .. } = it else { continue };
         let k = *bold as usize;
-        let em = fonts[k].units_per_em();
-        let (glyphs, width) = layout(&fonts[k], s);
-        let back = width / em * size * match anchor {
-            Anchor::Start => 0.0,
-            Anchor::Middle => 0.5,
-            Anchor::End => 1.0,
-        };
+        let (show, back) = shown(s, *size, *anchor, &fonts[k], &mut used[k]);
         // Vertical text reads upwards.
         let at = if *vertical { format!("0 -1 -1 0 {x:.3} {:.3}", y + back) } else { format!("1 0 0 -1 {:.3} {y:.3}", x - back) };
-        let (mut show, mut pen) = (String::from("["), 0.0);
-        for ((g, to), c) in glyphs.iter().zip(s.chars()) {
-            // Kerning: what the next glyph is moved by from where the last one ended.
-            if (to - pen).abs() > 1e-9 {
-                let _ = write!(show, "{:.1}", (pen - to) * 1000.0 / em);
-            }
-            let _ = write!(show, "<{g:04X}>");
-            pen = to + fonts[k].advance(*g);
-            used[k].entry(*g).or_insert(c);
-        }
-        show += "] TJ";
         let _ = writeln!(o, "BT /F{k} {size:.2} Tf 1 Tr {at} Tm {show} 0 Tr {at} Tm {show} ET");
     }
     o

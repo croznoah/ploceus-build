@@ -315,25 +315,13 @@ pub fn uuid() -> String {
     format!("{}-{}-{}-{}-{}", &h[0..8], &h[8..12], &h[12..16], &h[16..20], &h[20..32])
 }
 
-/// A new folder for a design that has no file yet: `~/Documents/Ploceus/<date>-<id>`,
-/// dated in local time (`PLOCEUS_DESIGNS` overrides the parent).
-pub fn new_design_folder() -> PathBuf {
-    let base = std::env::var_os("PLOCEUS_DESIGNS").map(PathBuf::from).unwrap_or_else(|| {
-        let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from).unwrap_or_default();
-        home.join("Documents").join("Ploceus")
-    });
-    let t = Local::at(unix_now());
-    let tag = &uuid()[..6];
-    base.join(format!("{:04}-{:02}-{:02}-{tag}", t.year, t.month, t.day))
-}
-
 /// Whether a design's folder is a git repository of its own, which what is done to it is
 /// committed to. A design Ploceus made gets one here; the user's own folders are left as they are.
 pub fn kept_in_git(folder: &Path) -> Result<bool, String> {
     use crate::vcs::{Repo, init, status};
     match status(folder) {
         Repo::Own => Ok(true),
-        Repo::None if new_design_folder().parent().is_some_and(|base| folder.starts_with(std::fs::canonicalize(base).unwrap_or(base.into()))) => init(folder, None).map(|_| true).map_err(|e| e.to_string()),
+        Repo::None if crate::saving::nowhere(folder) => init(folder, None).map(|_| true).map_err(|e| e.to_string()),
         _ => Ok(false),
     }
 }

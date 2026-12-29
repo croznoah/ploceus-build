@@ -76,7 +76,7 @@ pub fn build(kind: ModelKind) -> Vec<ModelPart> {
                     reference: p.reference,
                     color: p.color,
                     look: p.look.clone(),
-                    meshes: vec![(Mesh { tris: p.tris.clone(), normals: p.normals.clone() }, 1.0)],
+                    meshes: [Mesh { tris: p.tris.clone(), normals: p.normals.clone() }, p.core.clone()].into_iter().filter(|m| !m.tris.is_empty()).map(|m| (m, 1.0)).collect(),
                     edges: Some(p.edges.clone()),
                     faces: p.face_ranges.clone(),
                 })

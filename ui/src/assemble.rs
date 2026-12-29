@@ -18,11 +18,11 @@ use crate::viewer::{Camera, RenderOpts, Renderer, Target, thumb_rect};
 use crate::model_view::deck;
 use crate::widgets::{self, Pill, SegOpt, cr, galley, galley_elide, lerp_color, put, theme};
 
-mod beds;
+pub(crate) mod beds;
 pub mod dialog;
-mod files;
+pub mod files;
 mod guide;
-mod kept;
+pub mod kept;
 pub mod plan;
 mod setup;
 pub(crate) mod sheet;
@@ -71,29 +71,29 @@ pub struct AssembleState {
 /// Whether the card at the side is folded. In a narrow window, where it is over what it is beside
 /// in a wide one, it is until it is opened.
 #[derive(Default, Clone, Copy)]
-struct Folded {
-    wide: bool,
-    narrow_open: bool,
+pub(crate) struct Folded {
+    pub wide: bool,
+    pub narrow_open: bool,
     /// How far the Build guide has it: there only its top line is left.
-    guide: f32,
+    pub guide: f32,
     /// The card as it was last drawn, how far open, and whether its top line was clicked.
-    card: Option<Rect>,
-    open: f32,
-    tapped: bool,
+    pub card: Option<Rect>,
+    pub open: f32,
+    pub tapped: bool,
 }
 
 impl Folded {
-    fn on(&self, slim: bool) -> bool {
+    pub fn on(&self, slim: bool) -> bool {
         if slim { self.narrow_open } else { !self.wide }
     }
 
-    fn flip(&mut self, slim: bool) {
+    pub fn flip(&mut self, slim: bool) {
         if slim { self.narrow_open = !self.narrow_open } else { self.wide = !self.wide }
     }
 }
 
 /// Whether the stage has no room for the card beside its page.
-fn narrow(ws: Rect) -> bool {
+pub(crate) fn narrow(ws: Rect) -> bool {
     ws.width() - CARD - 3.0 * EDGE < 232.0
 }
 
@@ -114,7 +114,7 @@ impl Pictures {
     }
 }
 
-fn free(rs: &egui_wgpu::RenderState, t: &Target) {
+pub(crate) fn free(rs: &egui_wgpu::RenderState, t: &Target) {
     if let Some(tex) = t.tex {
         rs.renderer.write().free_texture(&tex);
     }
@@ -178,7 +178,7 @@ const WHOLE: Rect = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
 
 /// The side to picture a part from: on to its broad face when it is flat, a little turned; else
 /// the usual corner.
-fn side(p: &crate::real::Part) -> Vec3 {
+pub(crate) fn side(p: &crate::real::Part) -> Vec3 {
     let d = p.hi - p.lo;
     let thin = d.min_element();
     if thin * 2.5 > d.max_element() {
@@ -275,12 +275,12 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
 
 /// Start an export, unless one runs or the design has no file to put it beside.
 fn run(app: &mut App, ctx: &egui::Context, order: Option<files::Order>) {
-    let path = app.active.and_then(|id| app.docs.get(&id)).map(|d| d.path.clone());
+    let path = app.active.and_then(|id| Some((id, app.docs.get(&id)?.path.clone())));
     match (order, path) {
         _ if app.editor.export.is_some() => app.notify("An export is still running".into()),
-        (Some(order), Some(path)) => {
+        (Some(order), Some((id, path))) => {
             app.notify(format!("Exporting {}…", order.says()));
-            app.editor.export = Some(crate::export::Job::start(ctx, move || order.write(&path)));
+            app.editor.export = Some(crate::export::Job::start(ctx, id, move || order.write(&path)));
         }
         _ => app.notify("Nothing to export yet: this design has no file.".into()),
     }
@@ -346,10 +346,10 @@ fn top(ui: &mut Ui, t: &Theme, st: &mut AssembleState, rect: Rect, guided: bool)
 }
 
 /// The room between the stage's edge and what is over it.
-const EDGE: f32 = 16.0;
+pub(crate) const EDGE: f32 = 16.0;
 
 /// A card over a view takes the pointer.
-fn cover(ui: &Ui, r: Rect, salt: &str) {
+pub(crate) fn cover(ui: &Ui, r: Rect, salt: &str) {
     let _ = ui.interact(r, ui.scope_id().with(("cover", salt)), Sense::click_and_drag());
 }
 
@@ -490,6 +490,12 @@ impl AssembleState {
         }
     }
 
+    /// What the design at `path` keeps of the tab.
+    pub(crate) fn kept(&mut self, path: &std::path::Path) -> &mut Kept {
+        self.kept.load(path);
+        &mut self.kept
+    }
+
     /// The one colour it is printed in.
     fn one(&self) -> Option<Color32> {
         self.kept.color.and_then(|k| plan::SPOOLS.get(k)).map(|s| crate::theme::hex(s.1))
@@ -505,17 +511,17 @@ pub fn parts_word(n: u32) -> String {
 }
 
 /// The line under the card's top one, on a page within Setup: the way back, and what it is.
-struct CardHead<'a> {
-    back: &'static str,
-    title: &'a str,
-    count: String,
+pub(crate) struct CardHead<'a> {
+    pub back: &'static str,
+    pub title: &'a str,
+    pub count: String,
     /// Which it is of several, from 0, to step through them in place of the count.
-    of: Option<(usize, usize)>,
+    pub of: Option<(usize, usize)>,
 }
 
 /// What was pressed on a card.
 #[derive(PartialEq, Clone, Copy, Debug)]
-enum Press {
+pub(crate) enum Press {
     Back,
     /// To another one of several.
     To(usize),
@@ -523,7 +529,7 @@ enum Press {
     Right,
 }
 
-const GAP: f32 = 12.0;
+pub(crate) const GAP: f32 = 12.0;
 const CARD_FOOT: f32 = 66.0;
 /// How high the pill is that steps through several of a thing.
 const PAGER: f32 = 28.0;
@@ -531,7 +537,7 @@ const PAGER: f32 = 28.0;
 /// The card at the top left, under its top line (`top`): the way back, what `body` draws (scrolled
 /// when there is more than fits), and one or two buttons under it.
 #[allow(clippy::too_many_arguments)]
-fn side_card(ui: &mut Ui, t: &Theme, ws: Rect, key: &str, fold_state: &mut Folded, pill: f32, head: Option<CardHead>, buttons: &[(&str, Option<&'static str>, Option<&'static str>)], body: impl FnOnce(&mut Ui)) -> Option<Press> {
+pub(crate) fn side_card(ui: &mut Ui, t: &Theme, ws: Rect, key: &str, fold_state: &mut Folded, pill: f32, head: Option<CardHead>, buttons: &[(&str, Option<&'static str>, Option<&'static str>)], body: impl FnOnce(&mut Ui)) -> Option<Press> {
     let mut pressed = None;
     let id = ui.scope_id().with(("side-card", key));
     let ctx = ui.ctx().clone();
@@ -627,17 +633,17 @@ fn side_card(ui: &mut Ui, t: &Theme, ws: Rect, key: &str, fold_state: &mut Folde
 }
 
 /// The card's width in Setup.
-const CARD: f32 = 342.0;
+pub(crate) const CARD: f32 = 342.0;
 
 // ---------------------------------------------------------------- rows
 
 /// Room for a row of a card, `h` tall, inside its sides.
-fn row(ui: &mut Ui, h: f32) -> Rect {
+pub(crate) fn row(ui: &mut Ui, h: f32) -> Rect {
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::hover());
     r.shrink2(vec2(15.0, 0.0))
 }
 
-fn rule(ui: &mut Ui, t: &Theme) {
+pub(crate) fn rule(ui: &mut Ui, t: &Theme) {
     let r = row(ui, 1.0);
     widgets::hline(ui.painter(), r.left(), r.right(), r.center().y, t.line);
 }
@@ -652,7 +658,7 @@ fn said(ui: &mut Ui, t: &Theme, h: f32, name: &str, what: &str) -> Rect {
 }
 
 /// What the pointer does over a row that can be pressed.
-fn pressable(ui: &mut Ui, r: Rect, salt: impl std::hash::Hash + std::fmt::Debug, t: &Theme) -> egui::Response {
+pub(crate) fn pressable(ui: &mut Ui, r: Rect, salt: impl std::hash::Hash + std::fmt::Debug, t: &Theme) -> egui::Response {
     let id: Id = ui.scope_id().with(salt);
     let resp = ui.interact(r, id, Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
     let h = widgets::hover_css(ui, &resp);

@@ -1,8 +1,8 @@
-//! Helpers the Code tab (the design's real folder and its files) shares: file icons, size
+//! Helpers the Files tab (the design's real folder and its files) shares: file icons, size
 //! labels and Ploceus's syntax colours, plus the CSS-like motion used by several tabs.
 //!
 //! The old Files tab (a dummy project with a dummy datasheet, PDF and images) was deleted:
-//! the Code tab lists the design's real folder and opens its files.
+//! the Files tab lists the design's real folder and opens its files.
 
 use egui::text::{LayoutJob, TextFormat, TextWrapping};
 use egui::{Color32, FontId};
@@ -43,7 +43,9 @@ fn ext_of(path: &str) -> String {
 }
 
 pub(crate) fn size_label(n: u64) -> String {
-    if n > 1_000_000 {
+    if n >= 1_000_000_000 {
+        format!("{:.1} GB", n as f64 / 1e9)
+    } else if n > 1_000_000 {
         format!("{:.1} MB", n as f64 / 1e6)
     } else if n > 1000 {
         format!("{} KB", (n as f64 / 1e3).round())
@@ -451,7 +453,7 @@ pub(crate) mod motion {
         }
         p.rect_filled(Rect::from_center_size(center, Vec2::splat(34.0 * s)), cr(17.0 * s), bg);
         icons::paint(&p, icon.into(), center, icon_size * s, fg);
-        crate::widgets::ring(&p, &resp, Rect::from_center_size(center, Vec2::splat(34.0 * s)), 17.0 * s, t.accent);
+        crate::widgets::ring(&p, &resp, rect, 17.0, t.accent);
         if enabled { resp.on_hover_cursor(CursorIcon::PointingHand) } else { resp }
     }
 

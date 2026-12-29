@@ -19,7 +19,7 @@ use crate::data::ModelKind;
 use crate::dials;
 use crate::icons;
 use crate::slider;
-use crate::theme::{alpha, mono, sans};
+use crate::theme::{Theme, alpha, mono, sans};
 use crate::model_view::deck::{Mode, Slot};
 use crate::model_view::menu::pretty;
 use crate::widgets::{self, cr, galley, galley_elide, lerp_color, put, theme};
@@ -702,6 +702,22 @@ pub fn step(app: &mut App, ctx: &egui::Context, live: bool) {
     }
 }
 
+/// How tall what the card says of a design with no joints is.
+const STILL: f32 = 134.0;
+
+/// What the card says while nothing in the design moves, as the ruler's does with nothing on it yet.
+/// `come`: how far each of its lines is there.
+fn nothing_moves(ui: &Ui, t: &Theme, card: Rect, top: f32, come: impl Fn(usize) -> f32) {
+    let x = card.center().x;
+    // (It turns as it comes to its size.)
+    let there = widgets::spring(come(1));
+    icons::paint_rotated(ui.painter(), icons::COG, pos2(x, top + 44.0), 24.0 * (0.4 + 0.6 * there), alpha(crate::model_view::ORANGE, come(1)), 1.6 * (there - 1.0));
+    for (i, (at, text, font, ink)) in [(81.0, "Nothing moves yet", sans(14.0, 620), t.text), (105.0, "Ask in the chat to set its parts in motion", sans(12.5, 450), t.text2)].into_iter().enumerate() {
+        let k = come(2 + i);
+        put(ui.painter(), pos2(x, top + at + 16.0 * (1.0 - k)), Align2::CENTER_CENTER, galley(ui, text, font, alpha(ink, k)));
+    }
+}
+
 /// The card's content, where `slot` has it. The part pointed at comes back.
 pub fn show(app: &mut App, ui: &mut Ui, slot: &Slot) -> Option<&'static str> {
     let t = theme(ui.ctx());
@@ -715,6 +731,11 @@ pub fn show(app: &mut App, ui: &mut Ui, slot: &Slot) -> Option<&'static str> {
 
     let moved = joints.iter().any(|j| st.value(j) != j.rest || st.playing.get(j.name) == Some(&true));
     let unfold = slot.open;
+    // (While its shapes alone are there, what moves is not known yet.)
+    let still = joints.is_empty() && crate::real::get(project.model).is_some_and(|b| !b.partial);
+    if joints.is_empty() {
+        (st.full, st.scroll) = (STILL, 0.0);
+    }
     let body_h = st.full.min(slot.most());
     let card = slot.card(body_h);
     let w = card.width();
@@ -748,6 +769,12 @@ pub fn show(app: &mut App, ui: &mut Ui, slot: &Slot) -> Option<&'static str> {
     let mut bui = widgets::child(&mut cui, body, "motion-rows");
     bui.multiply_opacity(unfold);
     let ui = &mut bui;
+    if joints.is_empty() {
+        if still {
+            nothing_moves(ui, &t, card, head.bottom(), |i| deck.come(i));
+        }
+        return None;
+    }
     if face.live && ui.rect_contains_pointer(body) {
         st.scroll -= ui.input(|i| i.smooth_scroll_delta.y);
     }

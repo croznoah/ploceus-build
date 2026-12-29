@@ -1,21 +1,26 @@
-//! Export ▸ STL, 3MF, STEP, DXF and Drawing: the same files `ploceus build --stl/--3mf/--step/--dxf` writes,
-//! and the sheets of `ploceus drawing` as one PDF, made from the editor's text on a worker thread. They go in an
-//! `exports` folder beside the design, named after it; the toast says where.
+//! Export ▸ STL, 3MF, STEP, DXF and Drawing: every file there is of that kind, written on a worker
+//! thread by what the Assembly tab exports with (`assemble::files`), into `exports` beside the design.
 
-use std::path::{Path, PathBuf};
-use std::sync::mpsc;
+use std::path::Path;
+use std::sync::{Arc, mpsc};
 
 use ploceus_kernel::step::{StepPart, write_step};
-use ploceus_kernel::threemf::{ThreeMfPart, write_3mf};
 use ploceus_kernel::{MeshParams, tessellate_clean};
 
-/// The formats the kernel writes: name, icon and what it is for.
-pub const FORMATS: [(&str, &str, &str); 5] = [
-    ("STL", crate::icons::BOX, "For printing, one file per part"),
-    ("3MF", crate::icons::LAYERS, "One slicer plate with every part"),
-    ("STEP", crate::icons::FILE_BOX, "Exact solids for any CAD tool"),
-    ("DXF", crate::icons::SCISSORS, "Flat patterns of sheet parts, to cut"),
-    ("Drawing", crate::icons::RULER, "Dimensioned PDF, a page per part"),
+use crate::app::App;
+pub use crate::assemble::files::{Done, Format, Want};
+use crate::assemble::files::Order;
+use crate::assemble::kept::Kept;
+use crate::assemble::plan;
+use crate::real::Build;
+
+/// What the menu offers of a whole design: name, icon and what it is for.
+pub const FORMATS: [(&str, &str, &str, Format); 5] = [
+    ("STL", crate::icons::BOX, "For printing, one file per part", Format::Stl),
+    ("3MF", crate::icons::LAYERS, "Printed parts laid out on their beds", Format::ThreeMf),
+    ("STEP", crate::icons::FILE_BOX, "Exact solids for any CAD tool", Format::Step),
+    ("DXF", crate::icons::SCISSORS, "Flat patterns of sheet parts, to cut", Format::Dxf),
+    ("Drawing", crate::icons::RULER, "Dimensioned PDF, a page per part", Format::Drawing),
 ];
 
 /// How many of [`FORMATS`] are of the model itself; the menu sets the rest apart.
@@ -24,14 +29,18 @@ pub const MODELS: usize = 4;
 /// The app's colour for a part without `color "#…"` (as the CLI writes it).
 const DEFAULT: [f64; 3] = [0x4a as f64 / 255.0, 0x6f as f64 / 255.0, 0xa1 as f64 / 255.0];
 
-/// An export running: what it says when it ends (Ok: the toast's text).
+/// An export running: what it wrote when it ends.
 pub struct Job {
-    rx: mpsc::Receiver<Result<String, String>>,
+    rx: mpsc::Receiver<Result<Done, String>>,
+    /// The design it is of.
+    pub design: u32,
+    /// The keys of the files that it makes again.
+    pub again: Vec<String>,
 }
 
 impl Job {
     /// Write files on a thread of their own.
-    pub fn start(ctx: &egui::Context, write: impl FnOnce() -> Result<String, String> + Send + 'static) -> Job {
+    pub fn start(ctx: &egui::Context, design: u32, write: impl FnOnce() -> Result<Done, String> + Send + 'static) -> Job {
         let (tx, rx) = mpsc::channel();
         let c = ctx.clone();
         std::thread::Builder::new()
@@ -42,10 +51,10 @@ impl Job {
                 c.request_repaint();
             })
             .expect("spawn export thread");
-        Job { rx }
+        Job { rx, design, again: vec![] }
     }
 
-    pub fn poll(&self) -> Option<Result<String, String>> {
+    pub fn poll(&self) -> Option<Result<Done, String>> {
         match self.rx.try_recv() {
             Ok(r) => Some(r),
             Err(mpsc::TryRecvError::Empty) => None,
@@ -54,108 +63,56 @@ impl Job {
     }
 }
 
-/// Start exporting `src` (the design at `path`) as `format` (one of [`FORMATS`]).
-pub fn start(ctx: &egui::Context, format: &'static str, src: String, path: PathBuf) -> Job {
-    Job::start(ctx, move || run(format, &src, &path))
+/// Write what is wanted of a build of the design at `path`, wherever in the app that is asked for.
+pub fn write(b: Arc<Build>, want: Want, kept: &Kept, theme: egui::Color32, path: &Path) -> Result<Done, String> {
+    if b.errors > 0 {
+        return Err(format!("Not exported: the build has {} error{}, so what failed would be missing. Fix it first.", b.errors, if b.errors == 1 { "" } else { "s" }));
+    }
+    let plan = plan::make(&b).filter(|p| !p.groups.is_empty()).ok_or("Nothing to export: no part is made here")?;
+    Order::of(want, b, &plan, kept, theme).write(path)
+}
+
+/// Start exporting `want` of the open design `id`, unless one runs. True when it began.
+pub fn begin(app: &mut App, ctx: &egui::Context, id: u32, want: Want) -> bool {
+    if app.editor.export.is_some() {
+        app.notify("An export is still running".into());
+        return false;
+    }
+    let theme = app.projects.iter().find(|p| p.id == id).map_or(egui::Color32::GRAY, |p| p.theme);
+    let Some(d) = app.docs.get(&id) else {
+        app.notify("Nothing to export yet: this design has no file. Ploceus writes design.weave when it first builds it.".into());
+        return false;
+    };
+    let (text, path) = (d.text.clone(), d.path.clone());
+    // (What is on the screen, unless the text has moved on from that.)
+    let shown = d.latest.clone().filter(|b| !b.partial && b.model.is_some() && d.building().is_none() && d.settled());
+    let kept = app.editor.assemble.kept(&path).clone();
+    let again = if let Want::Again(keys) = &want { keys.clone() } else { vec![] };
+    let job = Job::start(ctx, id, move || {
+        let b = shown.unwrap_or_else(|| Arc::new(crate::real::build(&text, &path)));
+        write(b, want, &kept, theme, &path)
+    });
+    app.editor.export = Some(Job { again, ..job });
+    true
 }
 
 /// What a design's files are called: its title (as the app shows it), else its name, else what
 /// its file or folder is called; without what a file name cannot hold.
 pub fn name(design: Option<&(String, Option<String>)>, path: &Path) -> String {
     let title = design.map(|(name, title)| title.clone().filter(|t| !t.trim().is_empty()).unwrap_or_else(|| name.replace('_', " ")));
-    let clean = |s: String| {
-        let s: String = s.chars().map(|c| if c.is_control() || r#"/\:*?"<>|"#.contains(c) { ' ' } else { c }).collect();
-        let s = s.split_whitespace().collect::<Vec<_>>().join(" ");
-        // A long one (some titles are a sentence) ends at a comma, or a whole word.
-        let most = s.char_indices().nth(60).map_or(s.len(), |(i, _)| i);
-        let end = if most == s.len() { most } else { s[..most].rfind(", ").or_else(|| s[..most].rfind(' ')).unwrap_or(most) };
-        s[..end].trim_matches(['.', ',', ' ']).to_string()
-    };
-    [title, Some(crate::home::file_title(path))].into_iter().flatten().map(clean).find(|s| !s.is_empty()).unwrap_or_else(|| "design".into())
+    [title, Some(crate::home::file_title(path))].into_iter().flatten().map(|s| clean(&s)).find(|s| !s.is_empty()).unwrap_or_else(|| "design".into())
 }
 
-fn run(format: &str, src: &str, path: &Path) -> Result<String, String> {
-    let dir = path.parent().unwrap_or(Path::new("."));
-    let model = crate::real::parts_of(src, Some(dir));
-    let errors = model.errors();
-    if errors > 0 {
-        return Err(format!("Not exported: the build has {errors} error{}, so what failed would be missing. Fix it first.", if errors == 1 { "" } else { "s" }));
-    }
-    // Bought and reference parts are not made: not printed, not exported.
-    let parts: Vec<(&str, &ploceus_kernel::Body, [f64; 3])> = model
-        .parts
-        .iter()
-        .filter(|p| !p.given)
-        .filter_map(|p| Some((p.name.as_str(), p.body.as_ref()?, p.color.as_deref().and_then(hex).unwrap_or(DEFAULT))))
-        .collect();
-    if parts.is_empty() {
-        return Err("Nothing to export: no printed part built".into());
-    }
-    let name = name(model.design.as_ref(), path);
-    let out = dir.join("exports");
-    std::fs::create_dir_all(&out).map_err(|e| format!("Cannot create {}: {e}", out.display()))?;
-    let n = parts.len();
-    let s = if n == 1 { "" } else { "s" };
-    match format {
-        "STL" => {
-            let folder = out.join(format!("{name} STL"));
-            std::fs::create_dir_all(&folder).map_err(|e| format!("Cannot create {}: {e}", folder.display()))?;
-            for (part, body, _) in &parts {
-                let mesh = tessellate_clean(body, &MeshParams::default());
-                let f = folder.join(format!("{part}.stl"));
-                std::fs::File::create(&f).and_then(|mut w| ploceus_kernel::stl::write_stl(&mesh, part, &mut w)).map_err(|e| format!("Cannot write {}: {e}", f.display()))?;
-            }
-            Ok(format!("Exported {n} STL file{s} to {}", folder.display()))
-        }
-        "3MF" => {
-            let f = out.join(format!("{name}.3mf"));
-            // Finer than the display mesh: what the printer gets.
-            let params = MeshParams { chord_tol: 0.005, max_angle: 0.1 };
-            let meshes: Vec<_> = parts.iter().map(|(_, b, _)| tessellate_clean(b, &params)).collect();
-            let tp: Vec<ThreeMfPart> = parts.iter().zip(&meshes).map(|(&(name, _, colour), mesh)| ThreeMfPart { name, mesh, colour }).collect();
-            std::fs::File::create(&f).and_then(|mut w| write_3mf(&tp, &mut w)).map_err(|e| format!("Cannot write {}: {e}", f.display()))?;
-            Ok(format!("Exported {n} part{s} to {}", f.display()))
-        }
-        "STEP" => {
-            let f = out.join(format!("{name}.step"));
-            let sp: Vec<StepPart> = parts.iter().map(|&(name, body, c)| StepPart { name, body, colour: Some(c) }).collect();
-            let design = model.design.as_ref().map_or("assembly", |d| d.0.as_str());
-            std::fs::File::create(&f).and_then(|mut w| write_step(design, &sp, &mut w)).map_err(|e| format!("Cannot write {}: {e}", f.display()))?;
-            Ok(format!("Exported {n} part{s} to {}", f.display()))
-        }
-        "DXF" => {
-            let sheet: Vec<_> = model.makings.iter().filter_map(|m| Some((m, m.flat.as_ref()?))).collect();
-            let flat: Vec<_> = sheet.iter().filter_map(|(m, f)| Some((&m.part, f.as_ref().ok()?))).collect();
-            // (A sentence of the engine, its names as words.)
-            let not: Vec<String> = sheet.iter().filter_map(|(m, f)| Some(format!("{}: {}", m.part.replace('_', " "), f.as_ref().err()?.replace('`', "")))).collect();
-            if flat.is_empty() {
-                return Err(if not.is_empty() { "Nothing to export as DXF: no part is cut or bent from sheet. Ask the agent to make one that way.".into() } else { format!("No flat pattern of {}", not.join("; ")) });
-            }
-            let folder = out.join(format!("{name} DXF"));
-            std::fs::create_dir_all(&folder).map_err(|e| format!("Cannot create {}: {e}", folder.display()))?;
-            for (part, pattern) in &flat {
-                let f = folder.join(format!("{part}.dxf"));
-                std::fs::write(&f, ploceus_drawing::to_dxf(pattern, model.inches)).map_err(|e| format!("Cannot write {}: {e}", f.display()))?;
-            }
-            let left = if not.is_empty() { String::new() } else { format!(". Not {}", not.join("; ")) };
-            Ok(format!("Exported {} DXF file{} to {}{left}", flat.len(), if flat.len() == 1 { "" } else { "s" }, folder.display()))
-        }
-        "Drawing" => {
-            use ploceus_drawing::{Sheet, drawn, sheets, to_pdf};
-            let day = crate::agent::Local::at(crate::agent::unix_now());
-            let date = format!("{:04}-{:02}-{:02}", day.year, day.month, day.day);
-            let parts = drawn(&model);
-            let sheets: Vec<_> = sheets(&model, &parts, Sheet::A4, &date).into_iter().map(|x| x.doc).collect();
-            let f = out.join(format!("{name}.pdf"));
-            std::fs::write(&f, to_pdf(&sheets, &name)).map_err(|e| format!("Cannot write {}: {e}", f.display()))?;
-            let n = sheets.len();
-            Ok(format!("Exported {n} drawing{} to {}", if n == 1 { "" } else { "s" }, f.display()))
-        }
-        other => Err(format!("{other} is not a format Ploceus writes")),
-    }
+/// Text as part of a file's name.
+pub fn clean(s: &str) -> String {
+    let s: String = s.chars().map(|c| if c.is_control() || r#"/\:*?"<>|"#.contains(c) { ' ' } else { c }).collect();
+    let s = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    // A long one (some titles are a sentence) ends at a comma, or a whole word.
+    let most = s.char_indices().nth(60).map_or(s.len(), |(i, _)| i);
+    let end = if most == s.len() { most } else { s[..most].rfind(", ").or_else(|| s[..most].rfind(' ')).unwrap_or(most) };
+    s[..end].trim_matches(['.', ',', ' ']).to_string()
 }
 
-/// `#rrggbb` as sRGB in 0..1.
 /// One part of a build as a file: exact, or where that can't be written as triangles. What such a
 /// file's name ends with, and what is in it.
 pub(crate) fn part_file(model: &ploceus_eval::Model, part: &str) -> Result<(&'static str, Vec<u8>), String> {
@@ -171,6 +128,7 @@ pub(crate) fn part_file(model: &ploceus_eval::Model, part: &str) -> Result<(&'st
     Ok(("stl", out))
 }
 
+/// `#rrggbb` as sRGB in 0..1.
 fn hex(c: &str) -> Option<[f64; 3]> {
     let v = u32::from_str_radix(c.trim_start_matches('#'), 16).ok()?;
     Some([(v >> 16) & 0xff, (v >> 8) & 0xff, v & 0xff].map(|b| b as f64 / 255.0))
@@ -178,6 +136,8 @@ fn hex(c: &str) -> Option<[f64; 3]> {
 
 #[cfg(test)]
 mod tests {
+    use crate::assemble::files::{Format, Want};
+
     #[test]
     fn files_are_named_after_the_design() {
         let name = |d: Option<(&str, Option<&str>)>, p: &str| super::name(d.map(|(n, t)| (n.to_string(), t.map(Into::into))).as_ref(), std::path::Path::new(p));
@@ -190,28 +150,21 @@ mod tests {
     }
 
     #[test]
-    fn writes_each_format() {
-        let dir = std::env::temp_dir().join(format!("ploceus-export-test-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("cube.weave");
-        let src = "design cube \"A 1/2in cube\"\npart cube material PLA {\n  body = box(10, 10, 10)\n}\n".to_string();
-        let two = format!("{src}part other material PLA {{\n  body = box(5, 5, 5) at {{x: 30}}\n}}\n");
-        for (f, ..) in super::FORMATS {
-            for src in [&src, &two] {
-                let r = super::run(f, src, &path);
-                // (Neither is out of sheet.)
-                assert_eq!(r.is_ok(), f != "DXF", "{f}: {r:?}");
-            }
-        }
-        for f in ["A 1 2in cube STL/cube.stl", "A 1 2in cube.3mf", "A 1 2in cube.step", "A 1 2in cube.pdf"] {
-            assert!(dir.join("exports").join(f).exists(), "{f}");
-        }
+    fn each_format_of_the_menu_has_its_files() {
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("cube.weave");
+        let src = "design cube \"A 1/2in cube\"\npart cube material PLA {\n  body = box(10, 10, 10)\n}\n";
         let bent = "design cube \"A 1/2in cube\"\npart strap material al5052 made: sheet {\n  b = box(80, 20, h: 2)\n  c = bend(90 deg, toward: +z, r: 3, at: 10)\n}\npart post material al6061 made: machined {\n  b = box(10, 10, h: 20) at {x: 60, y: 0, z: 0}\n}\n";
-        let r = super::run("DXF", bent, &path).unwrap();
-        assert!(r.starts_with("Exported 1 DXF file to") && dir.join("exports/A 1 2in cube DXF/strap.dxf").exists(), "{r}");
-        // A page for each part, and one for the strap laid flat.
-        assert!(super::run("Drawing", bent, &path).unwrap().starts_with("Exported 3 drawings"));
-        assert!(super::run("STL", "part x material PLA {\n  body = nope(1)\n}\n", &path).is_err());
-        let _ = std::fs::remove_dir_all(&dir);
+        let run = |src: &str, f: Format| {
+            let b = std::sync::Arc::new(crate::real::build(src, &path));
+            super::write(b, Want::Every(f), &Default::default(), egui::Color32::GRAY, &path).map(|d| d.files.iter().map(|f| f.file.clone()).collect::<Vec<_>>())
+        };
+        assert_eq!(run(src, Format::Stl).unwrap(), ["3D printed/Cube.stl"]);
+        assert_eq!(run(src, Format::Step).unwrap(), ["Whole design/Assembly.step"]);
+        assert_eq!(run(src, Format::Drawing).unwrap(), ["Drawings/All drawings.pdf"]);
+        assert!(run(src, Format::ThreeMf).unwrap()[0].starts_with("3D printed/Bed 1"));
+        assert!(run(src, Format::Dxf).unwrap_err().starts_with("Nothing to export as DXF"));
+        assert_eq!(run(bent, Format::Dxf).unwrap(), ["Sheet bent/Strap.dxf"]);
+        assert!(run("part x material PLA {\n  body = nope(1)\n}\n", Format::Stl).unwrap_err().starts_with("Not exported"));
     }
 }

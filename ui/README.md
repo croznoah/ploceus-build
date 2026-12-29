@@ -4,7 +4,7 @@ The desktop app: [egui](https://github.com/emilk/egui)/eframe 0.38 on wgpu, with
 control custom-painted (it began as a port of a web app, so its sizes and motion are written
 as CSS values). It runs on macOS (Apple silicon), Windows
 and Linux (Wayland and X11). Real pieces: `.weave` files open, build and
-rebuild with the kernel (`src/real.rs`, `src/code.rs`); the chat runs Ploceus's
+rebuild with the kernel (`src/real.rs`, `src/explorer.rs`); the chat runs Ploceus's
 agent, your own Claude Code, Codex or Antigravity (see [Agent](#agent)); and the
 agent's research browser (see [Research browser](#research-browser)). The stage
 panels (Checks, motion, Assembly, builds, export, printer) read the
@@ -54,23 +54,31 @@ cargo run --release
 | `rename.rs` | The Rename dialog (from the menu, or a design tab's own: right-click it) |
 | `blur.rs` | GPU gaussian blur (downsample + separable gaussian) for CSS `backdrop-filter` |
 | `backdrop.rs` | Blurred backdrops: cards over the 3D view, and the page behind modals |
-| `editor.rs` | Editor shell: design tabs, chat card, divider, stage card (Model … Files, History) |
+| `editor.rs` | Editor shell: design tabs, chat card, divider, stage card (Model … Files, History). A new design is its chat alone, centered, until its first part is there; then the chat goes to its place and the stage comes in |
 | `chat.rs` | Chat pane (laid out like Claude Code's desktop app), thread list and composer |
 | `history.rs` | The History pane: the design's git repository, with its commits, branches, and push and pull |
-| `code.rs`, `code/` | The Code pane: the folder's files, the editor, and beside it the model, what to put right and what the file holds |
+| `save_bar.rs` | The right end of the bar over a design: its branch and how that stands with the remote, how much is not saved, and Save, or once it is saved Push or Pull |
+| `changes.rs` | What is not saved, file by file and line by line, and how Files shows it |
+| `explorer.rs`, `explorer/` | The Files tab: the design's folder as a tree, with what is not saved and what is out of date said on each file, the editor or the file as it looks beside it, and under the tree the open file's details or, of a `.weave` file, its last build with how many errors and warnings it has, and what it holds. Those are underlined in the text, and said where the pointer rests on them |
 | `pages.rs` | The window with its pages down the side that Settings is |
 | `model_view.rs` | Model tab: toolbar, view cube, section, clicking parts and faces, showing the open part alone; and Parts, Motion and Checks, which share its camera, section and hidden parts |
 | `model_view/deck.rs` | The one card at the left of the Model tab: the switch between Parts, Motion and Checks on its top line, folding it to that line, and how it goes from what one of the three shows to the next (the Assembly tab's card folds the same way) |
 | `model_view/fit.rs` | Framing the model in the room beside the card, and keeping it fitted as that room changes |
-| `model_view/menu.rs` | The parts menu: every part, and a page for each with what is measured of it over its features |
+| `model_view/menu.rs` | The parts menu: every part, and a page for each with its size and its features, each with a menu to rename, copy or delete it |
 | `model_view/measure.rs` | What a feature, a face or two faces measure (size, area, diameter, distance, angle), and the dimensions drawn on the model |
+| `model_view/ruler.rs`, `model_view/solids.rs`, `model_view/tools.rs` | The ruler, which measures between points (or straight across, square to an edge or a side), along edges and from side to side; what is in the way of its lines; the cards of the tools |
+| `model_view/hand.rs` | Editing on the model: sizes typed over or dragged, sides pulled, holes moved, undo and redo, and what is said when a change goes wrong; the half of a part that goes out of the way for the foam or lattice inside it to be seen; and when the sizes show (while the pointer is on what is selected, and a moment after it is) |
+| `model_view/hand/` | `trace.rs` finds the number in the `.weave` a size comes from, by trying; `write.rs` changes the text (a shape that is added can be cut out, and back); `numbers.rs` finds the numbers of any feature and `adjust.rs` is the pill they are all changed on ("Change numbers" in its menu); `bar.rs` draws that pill; `made.rs` is the menus of what a part is made of and how it is printed, and `paint.rs` the card its color is picked on (what a material comes in is one list there, in the order of the rainbow), with `dropper.rs` to pick one from anywhere on the screen; `scrub.rs` is a number dragged from side to side, on the model, on the pill or on the part's card; `edge.rs` pulls the side at an edge, one way or the other by its two arrows, and `slide.rs` keeps the side across from it where it is; `moves.rs` is the handle a feature is moved by, with its three arrows; `step.rs` is how far a number goes at a time; `flat.rs` is a flat side and the places on it, `rows.rs` the menu of a feature |
+| `viewer/morph.rs` | A part on its way from one build to the next, so that a change of size is seen to happen |
 | `model_view/reveal.rs` | Which parts to see through so that what the parts menu is on can be seen |
-| `assembly.rs` | Motion: the card with the design's joints, posed through `ploceus_eval::motion`, W0570 ranges marked |
+| `assembly.rs` | Motion: the card with the design's joints (or that nothing moves yet), posed through `ploceus_eval::motion`, W0570 ranges marked |
 | `simulation.rs` (Checks), `browser.rs` | Checks, drawn over the Model tab's view; the Browser tab |
 | `assemble.rs` | The Assembly tab. `assemble/plan.rs` sorts a build's parts by how each is made and what is bought, off the UI thread, and lays the printed ones on beds; `setup.rs` and `beds.rs` are Setup, `dialog.rs` a part's window (the part to turn, what is wrong with it, and its drawing by `sheet.rs` and its files, or of a bought one its sizes and where it goes; the parts menu opens that one too) and what an export writes, `guide.rs` the build guide (its steps come from `ploceus_eval::guide`, worked out from the design alone), `files.rs` what it exports, `kept.rs` what it keeps between runs (`assembly.json` in the settings folder: what is ticked off, the print colour, bed and file type) |
 | `hardware.rs` | What a design buys, as the parts menu and the Assembly tab show it: pictures drawn on worker threads by `hardware/shelf.rs` when first seen and kept; a click opens one in the window made parts have, with what `hardware/detail.rs` says of it: its sizes, where it goes, and the part in 3D |
-| `files.rs` | File icons, size labels and Ploceus syntax colours for the Code tab (which lists the design's real folder), and shared CSS-like motion |
-| `export.rs` | Export ▸ STL, 3MF, STEP, Drawing: what `ploceus build --stl/--3mf/--step` writes, and the sheets of `ploceus drawing` as one PDF, on a worker thread, into `exports/` beside the design and named after it |
+| `portal.rs` | What the desktop's portal asks for on Linux: a file, where to save one, a color |
+| `files.rs` | File icons, size labels and Ploceus syntax colours for the Files tab (which lists the design's real folder), and shared CSS-like motion |
+| `export.rs` | Export ▸ STL, 3MF, STEP, DXF, Drawing and Everything, on a worker thread, by what the Assembly tab exports with (`assemble/files.rs`). Every file goes into `exports/` beside the design, in a folder for what it is for |
+| `exports.rs` | What was exported from a design, for the Files tab: whether the design has moved on from a file, exporting it again, a ZIP to send and copying to USB. `exports/record.rs` is what a file says of itself (what it is for, the design and version, its parts as they were), written into the STEP, DXF, 3MF, ZIP and PDF and into `exports/exports.json`, which is made again from the files when it is lost; `exports/look.rs` reads a file to show it; `exports/usb.rs` finds USB drives and copies to them (Linux by `udisksctl`, macOS by `diskutil`, not on Windows; `PLOCEUS_USB=<folder>` stands in for a drive) |
 | `viewer.rs` | wgpu renderer: lighting, edges, bed, section, thumbnails |
 | `models.rs` | Meshes for the 3D view (the kernel's) and their feature edges |
 | `access.rs` | The model and effort new messages run on |
@@ -107,7 +115,7 @@ displacement, goes to the peak, and plays the bending. Under **Assumptions** are
 load, the face it pushes on and the face that holds the part, to read and to hide in the
 view. The safety factor comes from the
 build (`Model::strength`), which can use a formula; **Simulation details** has how
-the 3D solve was made and what it noted. **Export** writes a Markdown report in the design's `exports` folder.
+the 3D solve was made and what it noted. **Export report** writes a PDF with a picture of the view (`simulation/report.rs`), into the design's `exports` folder.
 **Printability** turns the model to show what needs support.
 
 **Fatigue** and **Heat** colour the model too (`simulation/field.rs`). Fatigue takes the
@@ -132,7 +140,7 @@ and a click opens it here. **Ask agent**, and what the chat offers when a load c
 the composer.
 
 How the parts print (the printer's build volume, infill, walls, and each part's material and side
-on the bed) is in the `.weave` source: the agent writes it, or the Code tab. What Checks changes is
+on the bed) is in the `.weave` source: the agent writes it, or the Files tab. What Checks changes is
 written there too (`simulation/source.rs`), and the design rebuilds. Infill and walls count in strength, weight and heat. A design that gives no
 infill is taken as solid.
 
@@ -181,13 +189,14 @@ over stdin/stdout (the protocol is at the top of the script). Each has a file in
   keys are kept out of their environment, but they can reach your files and the network. The agent
   reads web pages, and a page could try to talk it into something: keep that in mind with pages
   you do not trust. It needs Bash (on Windows, Git for Windows').
-- **Folder.** It works on the design's folder; a design with no file gets
-  `~/Documents/Ploceus/<date>-<id>/` and takes the `design.weave` the agent writes.
+- **Folder.** It works on the design's folder. A new design has one of Ploceus's own
+  (`~/.local/share/Ploceus/unsaved/` on Linux) until it is saved, and is then in the folder picked
+  for it. What the agent writes counts as not saved until Save: Don't save puts the files back.
 - **Commits.** Each change the agent makes to a design with a git repository of its own is a commit,
   with a message the agent writes (the app's `commit` tool). It is asked for one if a turn is about
   to end without it; what a stopped or broken-off turn leaves is committed by the app under the
-  prompt. What the user changes by hand is a commit of its own, made as the next turn starts or
-  History opens. A folder that is part of another repository, or not in git, is never committed to.
+  prompt. What the user changes by hand is a commit of its own, made as it is saved, as the next turn
+  starts or as History opens. A folder that is part of another repository, or not in git, is never committed to.
 - **Models.** The picker under the chat box opens on the models used lately, with a tab for each
   agent, a search over all of them (arrows and Enter work), and the effort levels the picked model
   itself lists. A level it does not have falls back to its usual one. Changing to another agent in a chat starts a new session there, told what was said
@@ -220,7 +229,6 @@ over stdin/stdout (the protocol is at the top of the script). Each has a file in
 | `PLOCEUS_AGENT_HOME=dir` | The agent's data folder (venv, staged kit, log) |
 | `PLOCEUS_AGENT_SCRIPT`, `PLOCEUS_KIT`, `PLOCEUS_BIN` | Where the sidecar, the kit and `ploceus` are (default: beside the executable, else this source tree; build `ploceus` with `cargo build --release` at the root) |
 | `PLOCEUS_CLAUDE`, `PLOCEUS_CODEX`, `PLOCEUS_AGY` | The programs to run (default: on PATH, else where their installers put them) |
-| `PLOCEUS_DESIGNS=dir` | Where folders for new designs go |
 
 ```bash
 "$HOME/.local/share/Ploceus/agent/venv/bin/python" -m unittest ui/agent/test_ploceus_agent.py   # protocol tests, no network
@@ -358,7 +366,7 @@ Other hooks:
   milliseconds after launch (positions in points), for testing hover, drag and
   their motion without a real mouse. `PLOCEUS_FRAMELOG=1` prints every frame's time
   (and the window size), and `PLOCEUS_EXIT_MS=<ms>` closes the window.
-- Extra `PLOCEUS_ACT` actions: `maximize` (the window), `blank` (a design with no file yet), `wrote:design.weave` (as if the agent wrote it one), `wait:ms` (what follows comes that much later).
+- Extra `PLOCEUS_ACT` actions: `maximize` (the window), `new`, `save`, `close` and `quit` (as their buttons), `type:param a = 1` (a line more in the design, not saved), `blank` (a design with no file yet), `wrote:design.weave` (as if the agent wrote it one), `wait:ms` (what follows comes that much later).
 - `tab:simulation` then `check:<page>` opens a page of Checks (`strength`, `print`), `check:case:<name>` a load case, and
   `assume`, `details`, `checks`, `all`, `fold`, `metric`, `moved` or `add` what is on it (`check:assume`), `part:arm` or `first` the page of a part (`check:part:arm`), `go:2` clicks the locator of the third place listed, `mark:2` its row, `hide:1` hides the second load or support under Assumptions, `open:2` what is behind the third check.
   For a study: `warming`, `cooling`, `left`, `spot:2` (the third place), `at:0.6` (so far through), `of:1` (the second check).
@@ -373,8 +381,8 @@ Other hooks:
   `:ready=2` ticks the first two, `:fold` folds the card. `assembly:step=6` is the guide at a step, `:at=6.3` part of the way through it, `:play=6` playing it,
   `:finish` past the last; `:parts`, `:speeds` and (in a low window) `:steps` open its lists, `:tuck` folds the card that says what to do (in a window too small for it to be in the timeline).
 - `part-details:0` opens the first bought part, `locate:0` shows it where it sits in the model.
-- `code:line=12` (the cursor there, on Code), `code:files` and `code:outline` (what a narrow window folds away).
-- Opened files: acts wait until they have built. `joint:lid=60` opens Motion with that joint moved. `tab:assembly` (or `model`, `code`, `history`) switches the stage tab; `tab:motion` and `tab:simulation` are the Model tab switched to Motion and Checks.
+- `files:open=notes.md` (a file of the folder, or a folder to unfold), `files:line=12` (the cursor there), `files:tree` (over the file in a narrow window), `files:fold` (what is under the tree), `files:menu=exports`, `files:problem` (to the next problem, as a click on the counts), `files:zoom=2` (a picture or a PDF that near).
+- Opened files: acts wait until they have built. `joint:lid=60` opens Motion with that joint moved. `tab:assembly` (or `model`, `files`, `history`) switches the stage tab; `tab:motion` and `tab:simulation` are the Model tab switched to Motion and Checks.
 
 ## Backdrop blur
 

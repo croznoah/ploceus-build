@@ -158,6 +158,11 @@ impl Deck {
         }
     }
 
+    /// How far the `i`th thing on a card is there: one after another down it, as the one before clears.
+    pub fn come(&self, i: usize) -> f32 {
+        ((self.k - 0.25 - 0.05 * i.min(6) as f32) / 0.45).clamp(0.0, 1.0)
+    }
+
     /// The mode whose card is going.
     pub fn leaving(&self) -> Option<Mode> {
         self.left.map(|l| l.of)
@@ -313,7 +318,7 @@ pub(crate) fn fold(ui: &mut Ui, t: &Theme, head: Rect, after: f32, open: f32, on
 
 const MODES: [Mode; 3] = [Mode::Parts, Mode::Motion, Mode::Checks];
 
-/// (Motion is there as far as anything moves, 0..1.)
+/// (Motion is there as far as there is a part that could, 0..1.)
 fn modes(moves: f32) -> [SegOpt<'static>; 3] {
     [SegOpt::label("Parts"), SegOpt::label("Motion").scale(moves), SegOpt::label("Checks")]
 }

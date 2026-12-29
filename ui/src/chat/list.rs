@@ -228,7 +228,8 @@ pub(super) fn show(st: &mut ChatState, ui: &mut Ui, rect: Rect, design: u32, now
     ui.ctx().request_repaint_after(std::time::Duration::from_secs(30));
     egui::ScrollArea::vertical().id_salt(("chat-list-scroll", design)).auto_shrink([false, false]).show(&mut lui, |ui| {
         let top = ui.max_rect().top();
-        let (x0, w) = (rect.left() + 10.0, rect.width() - 20.0);
+        let col = super::column(rect);
+        let (x0, w) = (col.left() + 10.0, col.width() - 20.0);
         let p = ui.painter().clone();
         let mut y = top + if find.is_empty() { 4.0 } else { 10.0 };
         if chats.is_empty() {

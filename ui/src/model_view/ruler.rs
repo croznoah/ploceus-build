@@ -1,7 +1,8 @@
 //! The ruler: points put on the model by hand, and what there is to say of them. A point goes to a
 //! corner, the middle of an edge, the center of a round one, or along an edge, whichever is near the
 //! pointer and in sight; else it stays on the face under it. The edges are those of the solid
-//! itself, not of its mesh, so what is measured from them is exact.
+//! itself, not of its mesh, so what is measured from them is exact. The next one also goes to where
+//! the line to it is square to what it is on: straight along a part, whatever its ends are like.
 //!
 //! Or edges are picked, each whole. From one point to the next it goes straight, or by an edge; back at the first it has
 //! gone round something, and there is an area to it, and what of the part is straight through that.
@@ -17,11 +18,12 @@ use glam::{Quat, Vec3};
 
 use super::deck::{self, HEAD};
 use super::figure::{self, Figure, Shows};
-use super::measure::{Dims, area_text, badge, clear_of, closest_on_tri, volume_text};
+use super::measure::{Measurement, Dims, area_text, badge, clear_of, closest_on_tri, volume_text};
 use super::menu::within;
 use super::peek::{From, Sight as Seen};
+use super::solids::{Solids, Stand};
 use super::tools::{Done, Shown, come, track};
-use super::{ORANGE, PEACH, PickPart, UNITS, length_text, pick, traced, trimmed};
+use super::{ORANGE, PEACH, PickPart, UNITS, length_text, traced, trimmed};
 use crate::data::ModelKind;
 use crate::icons;
 use crate::real::Build;
@@ -34,6 +36,8 @@ const NEAR_POINT: f32 = 11.0;
 const NEAR_EDGE: f32 = 9.0;
 /// The same while edges are what is picked.
 const NEAR_WHOLE: f32 = 14.0;
+/// How near to where the line from the last point is square to what is pointed at.
+const NEAR_SQUARE: f32 = 24.0;
 /// A length that is as good as none, mm.
 const NONE: f32 = 5e-3;
 
@@ -179,6 +183,44 @@ enum On {
     Edge(Arc<Line>),
     /// Facing that way.
     Face(Vec3),
+    /// Where another part comes out of a flat face, that looks that way.
+    Seam(Vec3),
+    Square(Square),
+}
+
+/// Where the line from the point before is square to an edge, or to what a round edge or a face is
+/// flat on. The point is always on the model, where it can be seen. The line may be beside it: from
+/// the wide end of a cone it goes straight on to the level of the other.
+#[derive(Clone, Debug, PartialEq)]
+struct Square {
+    line: Option<Arc<Line>>,
+    level: Option<Level>,
+    /// The way what it is on goes there, if that is a line.
+    along: Option<Vec3>,
+}
+
+/// Straight from the level of one point to that of the next, which looks along `n` of `part`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Level {
+    part: &'static str,
+    n: Vec3,
+    /// It goes from the first of them, and ends beside the other; or the other way round.
+    first: bool,
+}
+
+impl Level {
+    /// The line, with `n` as that lies now.
+    fn between(&self, n: Vec3, a: Vec3, b: Vec3) -> [Vec3; 2] {
+        let way = n * (b - a).dot(n);
+        if self.first { [a, a + way] } else { [b - way, b] }
+    }
+
+    /// The line as it is drawn, from point to point without a break: with a corner in it where the
+    /// one is well to the side of the other. (Along a cone, which is hardly aslant, it lies on that.)
+    fn path(line: [Vec3; 2], a: Vec3, b: Vec3) -> Vec<Vec3> {
+        let [x, y] = line;
+        if x.distance(a) + y.distance(b) < 0.14 * x.distance(y) { vec![a, b] } else if x.distance(a) < y.distance(b) { vec![a, y, b] } else { vec![a, x, b] }
+    }
 }
 
 /// A point, in the coordinates of its part.
@@ -197,12 +239,15 @@ impl Point {
             On::Center(_) => "Center",
             On::Edge(_) => "On an edge",
             On::Face(_) => "On a face",
+            On::Seam(_) => "Where two parts meet",
+            On::Square(_) => "Straight across",
         }
     }
 
     fn line(&self) -> Option<&Arc<Line>> {
         match &self.on {
             On::Middle(l) | On::Center(l) | On::Edge(l) => Some(l),
+            On::Square(s) => s.line.as_ref(),
             _ => None,
         }
     }
@@ -217,6 +262,7 @@ pub(super) struct Sight<'a> {
     pub rotations: &'a [(&'static str, Quat)],
     pub clip: Option<(Vec3, f32)>,
     pub shown: &'a dyn Fn(&str) -> bool,
+    pub solids: &'a Solids,
 }
 
 impl Sight<'_> {
@@ -224,9 +270,13 @@ impl Sight<'_> {
         (self.rotations.iter().find(|r| r.0 == part).map_or(Quat::IDENTITY, |r| r.1), self.offsets.iter().find(|o| o.0 == part).map_or(Vec3::ZERO, |o| o.1))
     }
 
+    fn stand<T>(&self, with: impl FnOnce(&Stand) -> T) -> T {
+        with(&Stand { place: &|n| self.place(n), there: self.shown, clip: self.clip })
+    }
+
     fn hit(&self, at: Pos2) -> Option<(&'static str, u32, f32)> {
         let (o, d) = self.cam.ray(at, self.size);
-        pick(self.picks, self.offsets, self.rotations, self.shown, |_| false, self.clip, o, d)
+        self.stand(|s| self.solids.first(s, o, d))
     }
 
     /// Nothing is in front of it.
@@ -234,10 +284,9 @@ impl Sight<'_> {
         if self.clip.is_some_and(|(n, d)| p.dot(n) > d + 1e-3) {
             return false;
         }
-        let Some(at) = self.cam.project(p, self.size) else { return false };
-        let far = self.cam.ray(at, self.size).0.distance(p);
+        let eye = self.cam.eye();
         // (What it is on is no further off than it is, give or take.)
-        self.hit(at).is_none_or(|h| h.2 > far - 0.06 - far * 5e-4)
+        self.cam.project(p, self.size).is_some() && !self.stand(|s| self.solids.hide(s, eye, p, 0.06 + eye.distance(p) * 5e-4))
     }
 
     /// Where a point is on screen, in the world.
@@ -321,6 +370,11 @@ impl Sight<'_> {
             return None;
         }
         // None: on the face there.
+        self.face(at)
+    }
+
+    /// The place on the face that is under the pointer.
+    fn face(&self, at: Pos2) -> Option<Point> {
         let (part, face, far) = self.hit(at)?;
         let (o, d) = self.cam.ray(at, self.size);
         let (q, off) = self.place(part);
@@ -329,6 +383,164 @@ impl Sight<'_> {
         let on = pp.tris.iter().zip(&pp.face).filter(|(_, f)| **f == face).map(|(t, _)| t).min_by(|a, b| closest_on_tri(v, a).distance(v).total_cmp(&closest_on_tri(v, b).distance(v)))?;
         Some(Point { part, at: v, on: On::Face((on[1] - on[0]).cross(on[2] - on[0]).normalize_or_zero()) })
     }
+
+    /// The triangles of the flat face a place is on.
+    fn flat(&self, part: &str, at: Vec3, n: Vec3) -> Option<Vec<&[Vec3; 3]>> {
+        let pp = self.picks.iter().find(|p| p.name == part)?;
+        let way = |t: &[Vec3; 3]| (t[1] - t[0]).cross(t[2] - t[0]).normalize_or_zero();
+        let on = pp.tris.iter().zip(&pp.face).filter(|(t, _)| (t[0] - at).dot(n).abs() < 0.05 && way(t).dot(n) > 0.999_9);
+        let face = *on.min_by(|a, b| closest_on_tri(at, a.0).distance(at).total_cmp(&closest_on_tri(at, b.0).distance(at)))?.1;
+        let of: Vec<_> = pp.tris.iter().zip(&pp.face).filter(|(_, f)| **f == face).map(|(t, _)| t).collect();
+        of.iter().all(|t| { let m = way(t); m == Vec3::ZERO || m.dot(n) > 0.999_9 }).then_some(of)
+    }
+
+    /// Where the other parts come out of the flat face at `at` of `part`, that looks along `n`: in
+    /// pieces, as that part has it.
+    fn seams(&self, part: &'static str, at: Vec3, n: Vec3) -> Vec<[Vec3; 2]> {
+        let (q, off) = self.place(part);
+        let w = q * n;
+        // (Just over it: what only lies on it does not come out of it.)
+        let far = (q * at + off).dot(w) + 0.01;
+        let mut out = vec![];
+        for p in self.picks.iter().filter(|p| p.name != part && !p.reference && (self.shown)(p.name)) {
+            let (r, by) = self.place(p.name);
+            let (m, d) = (r.inverse() * w, far - by.dot(w));
+            for t in &p.tris {
+                let over = t.map(|v| v.dot(m) > d);
+                if over[0] == over[1] && over[1] == over[2] {
+                    continue;
+                }
+                if let Some(e) = traced::cut(t, (m, d)) {
+                    out.push(e.map(|v| q.inverse() * (r * v + by - w * 0.01 - off)));
+                }
+            }
+        }
+        out
+    }
+
+    /// The first of these places, from the nearest on, that is on the face and in sight.
+    fn on_face(&self, part: &'static str, tris: &[&[Vec3; 3]], mut of: Vec<(f32, Vec3)>) -> Option<(f32, Vec3)> {
+        let (q, off) = self.place(part);
+        of.sort_by(|a, b| a.0.total_cmp(&b.0));
+        of.into_iter().take(24).find(|(_, v)| tris.iter().any(|t| closest_on_tri(*v, t).distance(*v) < 0.02) && self.sees(q * *v + off))
+    }
+
+    /// The line near the pointer where one part comes out of a flat side of another.
+    fn seam(&self, at: Pos2) -> Option<Point> {
+        let mut faces: Vec<(&'static str, u32, Pos2)> = vec![];
+        for at in std::iter::once(at).chain((0..8).map(|i| at + NEAR_EDGE * Vec2::angled(i as f32 * std::f32::consts::FRAC_PI_4))) {
+            if let Some((part, face, _)) = self.hit(at).filter(|h| !faces.iter().any(|f| (f.0, f.1) == (h.0, h.1))) {
+                faces.push((part, face, at));
+            }
+        }
+        if faces.iter().all(|f| f.0 == faces[0].0) {
+            return None;
+        }
+        let near = |(part, _, on): &(&'static str, u32, Pos2)| {
+            let p = self.face(*on)?;
+            let On::Face(n) = p.on else { return None };
+            let tris = self.flat(part, p.at, n)?;
+            let (q, off) = self.place(part);
+            let to = |v: Vec3| self.cam.project(q * v + off, self.size);
+            let of = self.seams(part, p.at, n).into_iter().filter_map(|[a, b]| {
+                let (x, y) = (to(a)?, to(b)?);
+                let k = if x.distance_sq(y) < 1e-6 { 0.0 } else { ((at - x).dot(y - x) / x.distance_sq(y)).clamp(0.0, 1.0) };
+                Some((x.lerp(y, k).distance(at), a.lerp(b, k))).filter(|f| f.0 <= NEAR_EDGE)
+            });
+            self.on_face(part, &tris, of.collect()).map(|(d, v)| (d, Point { part, at: v, on: On::Seam(n) }))
+        };
+        faces.iter().filter_map(near).min_by(|a, b| a.0.total_cmp(&b.0)).map(|f| f.1)
+    }
+
+    /// Where a line from `from` is square to what `p` is on, as the pointer at `at` is on that: the
+    /// place on the model that it goes to.
+    fn square(&self, from: Vec3, p: &Point, at: Pos2) -> Option<Point> {
+        let (q, off) = self.place(p.part);
+        // (All of it as the part has it.)
+        let a = q.inverse() * (from - off);
+        let world = |v: Vec3| q * v + off;
+        let point = |v: Vec3, line: Option<&Arc<Line>>, n: Option<Vec3>, along: Option<Vec3>| {
+            let far = n.map_or(v.distance(a), |n| (v - a).dot(n).abs());
+            if far <= NONE || !self.sees(world(v)) {
+                return None;
+            }
+            let level = n.map(|n| {
+                // (By whichever of the two it goes in the open.)
+                let by = |first: bool| {
+                    let l = Level { part: p.part, n, first };
+                    let [x, y] = l.between(n, a, v);
+                    (l, (1..8).filter(|i| !self.sees(world(x.lerp(y, *i as f32 / 8.0)))).count())
+                };
+                let (x, y) = (by(true), by(false));
+                if x.1 <= y.1 { x.0 } else { y.0 }
+            });
+            Some(Point { part: p.part, at: v, on: On::Square(Square { line: line.cloned(), level, along }) })
+        };
+        let level = |n: Vec3| a + n * (p.at - a).dot(n);
+        match &p.on {
+            On::Edge(l) => match l.shape {
+                Shape::Straight => {
+                    let (b, u) = (l.ends().0, l.way()?);
+                    let far = (a - b).dot(u);
+                    (0.0..=l.length()).contains(&far).then(|| point(b + u * far, Some(l), None, Some(u))).flatten()
+                }
+                Shape::Round { c, n, r, .. } => {
+                    let v = level(n);
+                    // (From its middle any place on it will do.)
+                    let out = (v - c).try_normalize().unwrap_or((p.at - c).normalize_or_zero());
+                    let on = |v: Vec3| l.pts.windows(2).any(|w| { let k = ((v - w[0]).dot(w[1] - w[0]) / w[0].distance_squared(w[1])).clamp(0.0, 1.0); w[0].lerp(w[1], k).distance(v) < 0.05 + r * 5e-3 });
+                    if v.distance(a) > NONE {
+                        return Some(c + out * r).filter(|v| on(*v)).and_then(|v| point(v, Some(l), Some(n), Some(n.cross(v - c))));
+                    }
+                    // (Level with it already: to the near side of it, or the far one.)
+                    let far = |v: &Vec3| self.cam.project(world(*v), self.size).map_or(f32::MAX, |c| c.distance(at));
+                    let v = [c + out * r, c - out * r].into_iter().min_by(|a, b| far(a).total_cmp(&far(b)))?;
+                    if on(v) { point(v, Some(l), None, Some(n.cross(v - c))) } else { None }
+                }
+                Shape::Other => None,
+            },
+            On::Face(n) | On::Seam(n) => {
+                let tris = self.flat(p.part, p.at, *n)?;
+                let v = level(*n);
+                // The nearest place on it, unless another part is over that; and the nearest on each
+                // line where one comes out of it. Of those in sight, the one that is pointed at. (Under
+                // the rim of a tube there is a place in it, one inside its wall, and one outside.)
+                let on = tris.iter().map(|t| closest_on_tri(v, t)).min_by(|a, b| a.distance(v).total_cmp(&b.distance(v)))?;
+                let over = self.stand(|s| self.solids.inside(s, world(on + *n * 0.01), p.part));
+                let mut of: Vec<(Vec3, Option<Vec3>)> = rings(&self.seams(p.part, p.at, *n)).iter().filter_map(|r| r.iter().map(|[a, b]| { let k = ((v - *a).dot(*b - *a) / a.distance_squared(*b).max(1e-9)).clamp(0.0, 1.0); (a.lerp(*b, k), Some(*b - *a)) }).min_by(|a, b| a.0.distance(v).total_cmp(&b.0.distance(v)))).collect();
+                of.extend((!over).then_some((on, None)));
+                let far = |v: Vec3| self.cam.project(world(v), self.size).map_or(f32::MAX, |c| c.distance(at));
+                let on = self.on_face(p.part, &tris, of.iter().map(|v| (far(v.0), v.0)).collect())?.1;
+                let along = of.iter().find(|v| v.0 == on).and_then(|v| v.1);
+                point(on, None, Some(*n), along)
+            }
+            _ => None,
+        }
+    }
+}
+
+/// Pieces of lines, put together by which of them meet.
+fn rings(of: &[[Vec3; 2]]) -> Vec<Vec<[Vec3; 2]>> {
+    let key = |v: Vec3| (v * 1000.0).to_array().map(|x| x.round() as i64);
+    let mut ends: HashMap<[i64; 3], Vec<usize>> = HashMap::new();
+    for (i, e) in of.iter().enumerate() {
+        e.iter().for_each(|v| ends.entry(key(*v)).or_default().push(i));
+    }
+    let mut had = vec![false; of.len()];
+    let mut out = vec![];
+    for i in 0..of.len() {
+        let (mut next, mut ring) = (vec![i], vec![]);
+        while let Some(j) = next.pop() {
+            if !std::mem::replace(&mut had[j], true) {
+                ring.push(of[j]);
+                next.extend(of[j].iter().flat_map(|v| &ends[&key(*v)]));
+            }
+        }
+        if !ring.is_empty() {
+            out.push(ring);
+        }
+    }
+    out
 }
 
 /// A point where its part is: as built or posed, and as it is on screen.
@@ -348,6 +560,8 @@ enum Way {
     Axis(Vec3),
     /// Out of a face.
     Out(Vec3),
+    /// On a round edge, which is flat on what looks that way, or the other.
+    Flat(Vec3),
 }
 
 /// An edge, and the part it is of.
@@ -357,6 +571,7 @@ type Of1 = (&'static str, Arc<Line>);
 #[derive(Clone, Debug, PartialEq)]
 enum By {
     Straight,
+    Level(Level),
     Edge(Of1),
     /// It does not: edges that do not meet are each by themselves.
     Gap,
@@ -477,6 +692,8 @@ impl Path {
 struct Leg {
     at: Vec<Vec3>,
     seen: Vec<Vec3>,
+    /// The line there is for it on screen, where that is not from point to point.
+    level: Option<[Vec3; 2]>,
     len: f32,
     curved: bool,
     /// There is nothing between the two.
@@ -491,6 +708,9 @@ impl Leg {
         if self.gap {
             return None;
         }
+        if let Some([a, b]) = self.level {
+            return Some(if end { a - b } else { b - a }.normalize_or_zero());
+        }
         let n = self.at.len();
         let (p, q) = if end { (self.at[n - 1], self.at[n - 2]) } else { (self.at[0], self.at[1]) };
         match self.round {
@@ -499,6 +719,19 @@ impl Leg {
                 Some(if w.dot(q - p) < 0.0 { -w } else { w })
             }
             None => (!self.curved).then(|| (q - p).normalize_or_zero()),
+        }
+    }
+
+    /// The line that is drawn for it.
+    fn drawn(&self) -> Vec<Vec3> {
+        self.level.map_or_else(|| self.seen.clone(), |l| Level::path(l, self.seen[0], self.seen[1]))
+    }
+
+    /// From where to where the length of it is written.
+    fn span(&self) -> (Vec3, Vec3) {
+        match self.level {
+            Some([a, b]) if self.drawn().len() > 2 => (a, b),
+            _ => (self.seen[0], self.seen[self.seen.len() - 1]),
         }
     }
 
@@ -618,7 +851,7 @@ fn plane(pts: &[Vec3], n: Vec3) -> (Vec3, Vec3, Vec<glam::Vec2>) {
 }
 
 /// A flat shape in triangles, between its own corners. It goes round to the left.
-fn ears(p: &[glam::Vec2]) -> Vec<[usize; 3]> {
+pub(super) fn ears(p: &[glam::Vec2]) -> Vec<[usize; 3]> {
     let turn = |a: usize, b: usize, c: usize| (p[b] - p[a]).perp_dot(p[c] - p[a]);
     let mut left: Vec<usize> = (0..p.len()).collect();
     let mut out = vec![];
@@ -785,7 +1018,8 @@ fn angle(a: Vec3, b: Vec3) -> f32 {
 fn apart(a: &Spot, b: &Spot) -> Option<Vec3> {
     let d = b.at - a.at;
     let across = |n: Vec3| n * d.dot(n);
-    match (a.way, b.way) {
+    let flat = |w: Way| if let Way::Flat(n) = w { Way::Out(n) } else { w };
+    match (flat(a.way), flat(b.way)) {
         (Way::Along(u) | Way::Axis(u), Way::Along(v) | Way::Axis(v)) => (u.dot(v).abs() > 0.999_99).then(|| d - u * d.dot(u)),
         (Way::Out(n), Way::Out(m)) => (n.dot(m).abs() > 0.999_99).then(|| across(n)),
         (Way::Out(n), Way::Along(u) | Way::Axis(u)) | (Way::Along(u) | Way::Axis(u), Way::Out(n)) => (n.dot(u).abs() < 1e-3).then(|| across(n)),
@@ -832,7 +1066,12 @@ fn facts(t: &Trail, u: usize) -> Vec<Fact> {
         }
         return out;
     }
-    let (n, d) = (t.spots.len(), last.at - first.at);
+    let n = t.spots.len();
+    // (Straight across, it is that far, and not from the one to the other.)
+    let d = match t.legs.as_slice() {
+        [Leg { level: Some([a, b]), .. }] => *b - *a,
+        _ => last.at - first.at,
+    };
     let bent = t.lines().any(|(_, l)| l.curved);
     let whole = matches!(edge, Some((_, Shape::Round { whole: true, .. })));
     say(if whole { "Circumference" } else if t.shut { "Perimeter" } else if t.gaps() { "Total length" } else { "Length" }, len(t.legs.iter().map(|l| l.len).sum()), Of::Length);
@@ -969,6 +1208,10 @@ pub(crate) struct Ruler {
     past: Vec<Path>,
     ahead: Vec<Path>,
     next: Option<Next>,
+    /// Where on what is pointed at the line would be square to it, in the view.
+    hint: Option<Vec3>,
+    /// What is in the way of what.
+    solids: Option<(ModelKind, Arc<Solids>)>,
     /// The edges of the design's parts.
     lines: Option<(ModelKind, Vec<(&'static str, Vec<Arc<Line>>)>)>,
     /// What is through the shape, and where its parts were when that was worked out.
@@ -978,6 +1221,13 @@ pub(crate) struct Ruler {
     scroll: f32,
     /// A click picks an edge, not a point.
     pub edges: bool,
+    /// Or a side, to say all there is of that: the one picked, and whether that is of all it is a
+    /// side of.
+    pub sides: bool,
+    side: super::menu::Place,
+    whole: bool,
+    /// The cards of it.
+    pub(super) figures: Shows<traced::Show>,
     /// Clicks to make, as a share of the view, for screenshots.
     pub clicks: Vec<(f32, f32)>,
     /// And where the pointer is.
@@ -989,21 +1239,53 @@ pub(crate) struct Ruler {
 type Place<'a> = &'a dyn Fn(&str) -> (Quat, Vec3, Vec3);
 
 impl Ruler {
-    /// It was taken out, or put away. Each time it is taken out there is nothing on the model yet.
-    /// (What was there goes with its card.)
-    pub fn turn(&mut self, on: bool) {
-        if self.on != on {
-            (self.on, self.next) = (on, None);
+    /// It was taken out, or put away. Each time it is taken out it is as new: nothing is on the model,
+    /// and a click adds a point. (What was there goes with its card, so it is only wiped then.)
+    /// With something selected (`side`), it says what there is of that.
+    pub fn turn(&mut self, on: bool, side: super::menu::Place) {
+        if on {
+            let some = side.feature.is_some() || side.face.is_some();
+            *self = Self {
+                on,
+                lines: self.lines.take(),
+                solids: self.solids.take(),
+                sides: some,
+                whole: side.face.is_none(),
+                side: if some { side } else { Default::default() },
+                clicks: std::mem::take(&mut self.clicks),
+                held: self.held,
+                wants: self.wants.take(),
+                ..Self::default()
+            };
+        } else if self.on {
+            (self.on, self.next, self.hint) = (false, None, None);
             self.cards.clear();
         }
-        if on {
-            (self.path, self.past, self.ahead) = Default::default();
-            self.changed();
+    }
+
+    /// The side it is on, or all of what that is a side of.
+    pub fn side(&self) -> super::menu::Place {
+        super::menu::Place { face: self.side.face.filter(|_| !self.whole), ..self.side.clone() }
+    }
+
+    /// This side was clicked (none: nothing was).
+    pub fn pick(&mut self, side: Option<super::menu::Place>) {
+        let side = side.unwrap_or_default();
+        if side != self.side {
+            self.figures.clear();
+            self.scroll = 0.0;
+            self.whole = false;
+            self.side = side;
         }
     }
 
     /// The last point goes; there may be none.
     pub fn less(&mut self) -> bool {
+        if self.sides {
+            let any = self.side.part.is_some();
+            self.pick(None);
+            return any;
+        }
         let any = !self.path.points.is_empty();
         if any {
             self.change(Path::less);
@@ -1043,7 +1325,9 @@ impl Ruler {
 
     /// What is still on the design as it is now stays.
     pub fn rebuilt(&mut self, b: &Build) {
-        (self.lines, self.next) = (None, None);
+        // (Its sides may be numbered anew.)
+        self.pick(None);
+        (self.lines, self.solids, self.next, self.hint) = (None, None, None, None);
         (self.past, self.ahead) = (vec![], vec![]);
         self.changed();
         let mut edges: HashMap<&'static str, Vec<Arc<Line>>> = HashMap::new();
@@ -1072,7 +1356,8 @@ impl Ruler {
                 // (Past one that went it is straight, or edges go on without it.)
                 let by = match i.checked_sub(1).and_then(|i| was.legs.get(i)) {
                     Some(By::Edge(l)) if whole && has(l.0, &|e| is(e, &l.1)) => By::Edge(l.clone()),
-                    Some(By::Straight) => By::Straight,
+                    Some(By::Level(l)) if whole => By::Level(*l),
+                    Some(By::Straight | By::Level(_)) => By::Straight,
                     _ => By::Gap,
                 };
                 self.path.legs.push(by);
@@ -1091,6 +1376,12 @@ impl Ruler {
         }
     }
 
+    /// The parts, for what is in the way of what.
+    pub fn solids(&mut self, kind: ModelKind, picks: &[PickPart]) -> Arc<Solids> {
+        self.solids.take_if(|s| s.0 != kind);
+        self.solids.get_or_insert_with(|| (kind, Arc::new(Solids::new(picks)))).1.clone()
+    }
+
     /// What a click at `at` in the view would do.
     pub fn aim(&mut self, kind: ModelKind, build: Option<&Build>, sight: &Sight, at: Option<Pos2>) {
         if self.lines.as_ref().is_none_or(|l| l.0 != kind) {
@@ -1103,8 +1394,20 @@ impl Ruler {
             self.next = self.near(all, sight, on(x, y));
             self.add(sight);
         }
-        self.next = at.or(self.held.map(|(x, y)| on(x, y))).and_then(|at| self.near(all, sight, at));
+        let at = at.or(self.held.map(|(x, y)| on(x, y)));
+        self.next = at.and_then(|at| self.near(all, sight, at));
+        self.hint = match (&self.next, at) {
+            // (Of a face it would be off by itself in the middle of nowhere.)
+            (Some(Next::Point(p)), Some(at)) if !matches!(p.on, On::Face(_)) => self.square(sight, p, at).map(|s| sight.at(&s)),
+            _ => None,
+        };
         self.lines = lines;
+    }
+
+    /// Where the line from the last point is square to what `p` is on.
+    fn square(&self, sight: &Sight, p: &Point, at: Pos2) -> Option<Point> {
+        let last = self.path.points.last().filter(|_| !self.path.shut)?;
+        sight.square(sight.at(last), p, at)
     }
 
     fn near(&self, all: &[(&'static str, Vec<Arc<Line>>)], sight: &Sight, at: Pos2) -> Option<Next> {
@@ -1119,7 +1422,12 @@ impl Ruler {
         {
             return Some(Next::Close);
         }
-        let p = sight.snap(all, at, false)?;
+        let mut p = sight.snap(all, at, false)?;
+        if matches!(p.on, On::Face(_)) {
+            p = sight.seam(at).unwrap_or(p);
+        }
+        let square = self.square(sight, &p, at).filter(|s| sight.cam.project(sight.at(s), sight.size).is_some_and(|c| c.distance(at) <= NEAR_SQUARE));
+        let p = square.unwrap_or(p);
         // (There is one there: a line back over itself goes round nothing.)
         let there = |q: Option<&Point>| q.is_some_and(|q| sight.at(q).distance(sight.at(&p)) < 1e-3);
         (self.path.shut || !(there(first) || there(self.path.points.last()))).then_some(Next::Point(p))
@@ -1228,7 +1536,10 @@ impl Ruler {
                     *path = Path::default();
                 }
                 if !path.points.is_empty() {
-                    path.legs.push(By::Straight);
+                    path.legs.push(match &p.on {
+                        On::Square(Square { level: Some(l), .. }) => By::Level(*l),
+                        _ => By::Straight,
+                    });
                 }
                 path.points.push(p);
             }
@@ -1252,7 +1563,9 @@ impl Ruler {
                 let (a, b) = (&spots[i], &spots[(i + 1) % spots.len()]);
                 let By::Edge((part, l)) = by else {
                     let gap = *by == By::Gap;
-                    return Leg { at: vec![a.at, b.at], seen: vec![a.seen, b.seen], len: if gap { 0.0 } else { a.at.distance(b.at) }, curved: false, gap, round: None };
+                    let level = if let By::Level(l) = by { let n = place(l.part).0 * l.n; Some((l.between(n, a.seen, b.seen), (b.at - a.at).dot(n).abs())) } else { None };
+                    let len = if gap { 0.0 } else { level.map_or(a.at.distance(b.at), |l| l.1) };
+                    return Leg { at: vec![a.at, b.at], seen: vec![a.seen, b.seen], level: level.map(|l| l.0), len, curved: false, gap, round: None };
                 };
                 let (q, posed, seen) = place(part);
                 let mut pts: Vec<Vec3> = l.pts.iter().map(|p| q * *p).collect();
@@ -1260,7 +1573,7 @@ impl Ruler {
                     pts.reverse();
                 }
                 let round = if let Shape::Round { c, n, r, .. } = l.shape { Some((q * c + posed, q * n, r)) } else { None };
-                Leg { at: pts.iter().map(|p| *p + posed).collect(), seen: pts.iter().map(|p| *p + seen).collect(), len: l.length(), curved: l.shape != Shape::Straight, gap: false, round }
+                Leg { at: pts.iter().map(|p| *p + posed).collect(), seen: pts.iter().map(|p| *p + seen).collect(), level: None, len: l.length(), curved: l.shape != Shape::Straight, gap: false, round }
             })
             .collect();
         let edge = self.path.edge();
@@ -1290,7 +1603,7 @@ impl Ruler {
     /// The points and what the card pointed at says of them, on the model; and where the next would
     /// go. `show` is how much of it is there.
     #[allow(clippy::too_many_arguments)]
-    pub fn draw(&mut self, ui: &Ui, t: &Theme, ws: Rect, cam: &Camera, trail: &Trail, place: Place, unit: usize, show: f32, now: f64) {
+    pub fn draw(&mut self, ui: &Ui, t: &Theme, ws: Rect, cam: &Camera, trail: &Trail, place: Place, hides: &dyn Fn(Vec3) -> bool, unit: usize, show: f32, now: f64) {
         let ctx = ui.ctx();
         let mut p = ui.painter().with_clip_rect(ws.intersect(ui.clip_rect()));
         p.multiply_opacity(show);
@@ -1322,7 +1635,7 @@ impl Ruler {
             p.multiply_opacity(k);
             let dims = Dims::new(ui, t, &p, run);
             let value = what.and_then(|w| all.iter().find(|f| f.of == w)).map_or("", |f| f.value.as_str());
-            trail.trace(&dims, cam, &to, what, value, run, &len);
+            trail.trace(&dims, cam, &to, hides, what, value, run, &len);
             last = Some(dims.tags());
         }
         let tags = last.unwrap_or_default();
@@ -1332,7 +1645,7 @@ impl Ruler {
             let dims = Dims::new(ui, t, &p, 1.0);
             let light = |part: &str, l: &Line, w: f32| {
                 let (q, _, off) = place(part);
-                along_run(&dims, &to, l.pts.iter().map(|v| q * *v + off), w, 1.0);
+                along_run(&dims, &to, hides, l.pts.iter().map(|v| q * *v + off), w, 1.0);
             };
             let (s, name, more) = match n {
                 Next::Point(p) => {
@@ -1357,17 +1670,43 @@ impl Ruler {
                 }),
                 _ => None,
             };
+            // (Where to go for it to be square.)
+            if let (Some(c), false) = (self.hint.and_then(to), matches!(n, Next::Point(Point { on: On::Square(_), .. }))) {
+                p.circle(c, 4.0, alpha(Color32::WHITE, 0.8), Stroke::new(1.5, alpha(ORANGE, 0.7)));
+            }
             if let Some(c) = at {
                 if let Some(s) = s {
                     let from = spots.last().filter(|_| !trail.shut).and_then(|a| Some((a, to(a.seen)?))).filter(|a| a.0.at.distance(s.at) > NONE);
-                    if let Some((a, q)) = from {
-                        p.extend(egui::Shape::dashed_line(&[q, c], Stroke::new(1.5, ORANGE), 5.0, 4.0));
-                        dims.value(q, c, None, &len(a.at.distance(s.at)));
+                    if let Some((a, _)) = from {
+                        let square = if let Next::Point(Point { on: On::Square(k), part, .. }) = n { Some((k, place(part).0)) } else { None };
+                        let level = square.and_then(|k| k.0.level).map(|l| (l, place(l.part).0 * l.n));
+                        let [x, y] = level.map_or([a.seen, s.seen], |(l, n)| l.between(n, a.seen, s.seen));
+                        let path = if level.is_some() { Level::path([x, y], a.seen, s.seen) } else { vec![a.seen, s.seen] };
+                        if let Some((k, turn)) = square {
+                            // The corner of a square on it, to say that it is: over to the point, along the
+                            // edge, or on the face whichever way shows best from here.
+                            let bent = path.len() > 2 && level.is_some_and(|l| l.0.first);
+                            let on = if bent { y } else { s.seen };
+                            let ways = match (k.along, level) {
+                                _ if bent => vec![s.seen - y],
+                                (Some(w), _) => vec![turn * w, turn * -w],
+                                (_, Some((_, n))) => { let u = n.any_orthonormal_vector(); let w = n.cross(u); vec![u, u + w, w, w - u, -u, -u - w, -w, u - w] }
+                                _ => vec![],
+                            };
+                            corner_mark(&dims, &to, on, path[path.len() - if bent { 3 } else { 2 }] - on, &ways);
+                        }
+                        broken(&dims, &to, hides, &path, 2.0, true);
+                        let ends = if path.len() > 2 { (to(x), to(y)) } else { (to(a.seen), to(s.seen)) };
+                        if let (Some(q), Some(c)) = ends {
+                            dims.value(q, c, None, &len(level.map_or(a.at.distance(s.at), |(_, n)| (s.at - a.at).dot(n).abs())));
+                        }
                     }
                     if matches!(n, Next::Close) {
                         p.circle(c, 10.0, alpha(ORANGE, 0.25), Stroke::new(2.0, ORANGE));
                     } else {
-                        p.circle(c, 5.5, Color32::WHITE, Stroke::new(2.0, ORANGE));
+                        // (Smaller on a square, which is to be seen.)
+                        let r = if matches!(n, Next::Point(Point { on: On::Square(_), .. })) { 3.5 } else { 5.5 };
+                        p.circle(c, r, Color32::WHITE, Stroke::new(2.0, ORANGE));
                     }
                 }
                 if !name.is_empty() {
@@ -1395,7 +1734,12 @@ impl Ruler {
                 continue;
             }
             let Some(c) = *c else { continue };
-            p.circle(c, 4.5, ORANGE, Stroke::new(2.0, Color32::WHITE));
+            // (Behind something it is only hinted at.)
+            if hides(spots[i].seen) {
+                p.circle(c, 3.5, alpha(ORANGE, 0.3), Stroke::new(1.5, alpha(Color32::WHITE, 0.45)));
+            } else {
+                p.circle(c, 4.5, ORANGE, Stroke::new(2.0, Color32::WHITE));
+            }
             if on.len() > 1 {
                 let one = |i: Option<usize>, end: bool| trail.legs.get(i?)?.off(end);
                 let ways = corner(trail, i).or_else(|| Some((one(Some(i), false).or_else(|| one(i.checked_sub(1), true))?, Vec3::ZERO)));
@@ -1429,7 +1773,7 @@ fn fill(p: &egui::Painter, to: &dyn Fn(Vec3) -> Option<Pos2>, t: &Trail, k: f32)
 impl Trail {
     /// The lines from point to point, or only what one card says of them.
     #[allow(clippy::too_many_arguments)]
-    fn trace(&self, dims: &Dims, cam: &Camera, to: &dyn Fn(Vec3) -> Option<Pos2>, what: Option<Of>, value: &str, run: f32, len: &dyn Fn(f32) -> String) {
+    fn trace(&self, dims: &Dims, cam: &Camera, to: &dyn Fn(Vec3) -> Option<Pos2>, hides: &dyn Fn(Vec3) -> bool, what: Option<Of>, value: &str, run: f32, len: &dyn Fn(f32) -> String) {
         let s = self.spots.as_slice();
         let line = |a: Vec3, b: Vec3, text: &str, run: f32| {
             if let (Some(a), Some(b)) = (to(a), to(b)) {
@@ -1441,13 +1785,13 @@ impl Trail {
         };
         // (Under what a card says of them the lines stand back.)
         if !matches!(what, None | Some(Of::Length)) {
-            self.lines().for_each(|(_, l)| faint(&l.seen));
+            self.lines().for_each(|(_, l)| faint(&l.drawn()));
         }
         match (what, s) {
             (None, _) => {
                 for (_, l) in self.lines() {
-                    along_run(dims, to, l.seen.iter().copied(), 2.0, 1.0);
-                    let ends = (to(l.seen[0]), to(l.seen[l.seen.len() - 1]));
+                    along_run(dims, to, hides, l.drawn().into_iter(), 2.0, 1.0);
+                    let ends = (to(l.span().0), to(l.span().1));
                     // (Of many, those too short to hold it have it only on their card.)
                     let short = ends.0.zip(ends.1).is_none_or(|(a, b)| a.distance(b) < 74.0);
                     if self.legs.len() > 4 && short {
@@ -1468,11 +1812,11 @@ impl Trail {
                 let mut left = run * whole;
                 for (_, l) in self.lines().filter(|(_, l)| l.len > 0.0) {
                     if left > 0.0 {
-                        along_run(dims, to, l.seen.iter().copied(), 3.0, (left / l.len).min(1.0));
+                        along_run(dims, to, hides, l.drawn().into_iter(), 3.0, (left / l.len).min(1.0));
                     }
                     left -= l.len;
                 }
-                let all: Vec<Vec3> = self.lines().flat_map(|(_, l)| l.seen.iter().copied()).collect();
+                let all: Vec<Vec3> = self.lines().flat_map(|(_, l)| l.drawn()).collect();
                 let on: Vec<Pos2> = all.iter().filter_map(|v| to(*v)).collect();
                 match on.as_slice() {
                     [a, b] => dims.value(*a, *b, None, value),
@@ -1492,7 +1836,7 @@ impl Trail {
                     let side = if whole { n.cross(cam.eye() - c).try_normalize().unwrap_or_else(|| n.any_orthonormal_vector()) } else { (on(l.pts[l.pts.len() / 2]) - c).normalize_or_zero() };
                     line(if whole { c - side * r } else { c }, c + side * r, &if whole { format!("⌀ {value}") } else { format!("R {value}") }, run);
                 } else {
-                    along_run(dims, to, l.pts.iter().map(|v| on(*v)), 3.0, run);
+                    along_run(dims, to, hides, l.pts.iter().map(|v| on(*v)), 3.0, run);
                     if let (Some(a), Some(b)) = (to(on(l.ends().0)), to(on(l.ends().1))) {
                         dims.value(a, b, None, value);
                     }
@@ -1501,12 +1845,18 @@ impl Trail {
             (Some(Of::Line(i)), _) => {
                 let Some(l) = self.legs.get(i) else { return };
                 if l.curved {
-                    along_run(dims, to, l.seen.iter().copied(), 3.0, run);
+                    along_run(dims, to, hides, l.seen.iter().copied(), 3.0, run);
                     if let Some(c) = to(l.half()) {
                         dims.tag(c, value);
                     }
                 } else {
-                    line(l.seen[0], l.seen[1], value, run);
+                    let (a, b) = l.span();
+                    for (x, y) in [(a, l.seen[0]), (b, l.seen[1])] {
+                        if let (true, Some(x), Some(y)) = (x.distance(y) > NONE, to(x), to(y)) {
+                            dims.line(x, y, 1.0);
+                        }
+                    }
+                    line(a, b, value, run);
                 }
             }
             (Some(Of::Straight), [a, .., b]) => line(a.seen, b.seen, value, run),
@@ -1604,28 +1954,136 @@ impl Trail {
 fn spot(p: &Point, place: Place) -> Spot {
     let (q, posed, seen) = place(p.part);
     let way = match &p.on {
-        On::Middle(l) | On::Edge(l) => l.way().map_or(Way::None, |w| Way::Along(q * w)),
+        On::Seam(n) | On::Square(Square { level: Some(Level { n, .. }), .. }) => Way::Flat(q * *n),
+        On::Square(Square { line: Some(l), .. }) | On::Middle(l) | On::Edge(l) => match l.shape {
+            Shape::Straight => l.way().map_or(Way::None, |w| Way::Along(q * w)),
+            Shape::Round { n, .. } => Way::Flat(q * n),
+            Shape::Other => Way::None,
+        },
         On::Center(l) => if let Shape::Round { n, .. } = l.shape { Way::Axis(q * n) } else { Way::None },
         On::Face(n) => Way::Out(q * *n),
-        On::Corner => Way::None,
+        On::Corner | On::Square(_) => Way::None,
     };
     Spot { at: q * p.at + posed, seen: q * p.at + seen, way }
 }
 
 /// A line through points, `run` of the way.
-fn along_run(dims: &Dims, to: &dyn Fn(Vec3) -> Option<Pos2>, pts: impl Iterator<Item = Vec3>, w: f32, run: f32) {
+fn along_run(dims: &Dims, to: &dyn Fn(Vec3) -> Option<Pos2>, hides: &dyn Fn(Vec3) -> bool, pts: impl Iterator<Item = Vec3>, w: f32, run: f32) {
     let pts: Vec<Vec3> = pts.collect();
     let mut left = run * pts.windows(2).map(|w| w[0].distance(w[1])).sum::<f32>();
-    let mut on: Vec<Pos2> = pts.first().and_then(|p| to(*p)).into_iter().collect();
+    let mut on: Vec<Vec3> = pts.first().copied().into_iter().collect();
     for e in pts.windows(2) {
         if left <= 0.0 {
             break;
         }
         let l = e[0].distance(e[1]);
-        on.extend(to(e[0].lerp(e[1], (left / l.max(1e-6)).min(1.0))));
+        on.push(e[0].lerp(e[1], (left / l.max(1e-6)).min(1.0)));
         left -= l;
     }
-    dims.run_through(on, w);
+    broken(dims, to, hides, &on, w, false);
+}
+
+/// A line through points as it lies in the view: faint, in dashes, where something is before it.
+/// `dashed`: all of it is in dashes.
+fn broken(dims: &Dims, to: &dyn Fn(Vec3) -> Option<Pos2>, hides: &dyn Fn(Vec3) -> bool, pts: &[Vec3], w: f32, dashed: bool) {
+    let mut runs: Vec<(bool, Vec<Pos2>)> = vec![];
+    for e in pts.windows(2) {
+        let (Some(a), Some(b)) = (to(e[0]), to(e[1])) else { continue };
+        let n = (a.distance(b) / 5.0).ceil().clamp(1.0, 200.0) as usize;
+        let at = |i: f32| e[0].lerp(e[1], i / n as f32);
+        for i in 0..n {
+            let (Some(x), Some(y)) = (to(at(i as f32)), to(at(i as f32 + 1.0))) else { continue };
+            let behind = hides(at(i as f32 + 0.5));
+            match runs.last_mut() {
+                Some((was, run)) if *was == behind && run.last().is_some_and(|l| l.distance(x) < 0.5) => run.push(y),
+                _ => runs.push((behind, vec![x, y])),
+            }
+        }
+    }
+    // (What lies on a side goes in and out of it by a hair: too short a piece is as those beside it.)
+    let long = |r: &[Pos2]| r.windows(2).map(|w| w[0].distance(w[1])).sum::<f32>();
+    let mut whole: Vec<(bool, Vec<Pos2>)> = vec![];
+    for (behind, run) in runs {
+        match whole.last_mut() {
+            Some((was, last)) if last.last().is_some_and(|l| l.distance(run[0]) < 0.5) && (*was == behind || long(&run) < 11.0 || long(last) < 11.0) => {
+                if *was != behind && long(last) < 11.0 {
+                    *was = behind;
+                }
+                last.extend(&run[1..]);
+            }
+            _ => whole.push((behind, run)),
+        }
+    }
+    for (behind, run) in whole {
+        // (Only its corners: a line in many short pieces is not as smooth.)
+        let mut line: Vec<Pos2> = vec![run[0]];
+        for i in 1..run.len() {
+            let last = line[line.len() - 1];
+            let straight = run.get(i + 1).is_some_and(|n| { let (u, v) = ((run[i] - last).normalized(), (*n - run[i]).normalized()); u.dot(v) > 0.999_99 });
+            if !straight {
+                line.push(run[i]);
+            }
+        }
+        match (behind, dashed) {
+            (true, _) => dashes(dims, &line, Stroke::new((w * 0.8).max(1.2), alpha(ORANGE, 0.65)), 3.0, 4.0),
+            (_, true) => dashes(dims, &line, Stroke::new(w, ORANGE), 6.0, 4.0),
+            _ => dims.run_through(line, w),
+        }
+    }
+}
+
+/// A line in dashes that starts with one and ends with one.
+fn dashes(dims: &Dims, on: &[Pos2], stroke: Stroke, dash: f32, gap: f32) {
+    let long: f32 = on.windows(2).map(|w| w[0].distance(w[1])).sum();
+    let n = ((long + gap) / (dash + gap)).round().max(1.0);
+    let k = long / (n * (dash + gap) - gap);
+    let (mut from, mut next) = (0.0, 0.0);
+    let mut piece: Vec<Pos2> = vec![];
+    for w in on.windows(2) {
+        let (l, end) = (w[0].distance(w[1]), from + w[0].distance(w[1]));
+        // (Round a corner a dash goes on.)
+        while next < end - 1e-3 {
+            let (a, b) = (next, next + dash * k);
+            let at = |d: f32| w[0].lerp(w[1], ((d - from) / l.max(1e-6)).clamp(0.0, 1.0));
+            if piece.is_empty() {
+                piece.push(at(a));
+            }
+            piece.push(at(b));
+            if b > end + 1e-3 {
+                break;
+            }
+            dims.p.line(std::mem::take(&mut piece), stroke);
+            next = b + gap * k;
+        }
+        from = end;
+    }
+    if piece.len() > 1 {
+        dims.p.line(piece, stroke);
+    }
+}
+
+/// A small square at `on`, as it lies there: one side along `back`, one along the best to be seen of
+/// `ways`.
+fn corner_mark(dims: &Dims, to: &dyn Fn(Vec3) -> Option<Pos2>, on: Vec3, back: Vec3, ways: &[Vec3]) {
+    let Some(c) = to(on) else { return };
+    // (How large a mm is there.)
+    let mm = [Vec3::X, Vec3::Y, Vec3::Z].into_iter().filter_map(|v| Some(to(on + v * 0.1)?.distance(c) * 10.0)).fold(0.0, f32::max);
+    if mm < 1e-3 {
+        return;
+    }
+    let square = |w: &Vec3, side: f32| {
+        let (u, w) = (back.normalize_or_zero() * side, w.normalize_or_zero() * side);
+        [on, on + u, on + u + w, on + w].into_iter().map(to).collect::<Option<Vec<Pos2>>>()
+    };
+    let area = |q: &[Pos2]| { let (a, b) = (q[2] - q[0], q[3] - q[1]); (a.x * b.y - a.y * b.x).abs() / 2.0 };
+    let one = 10.0 / mm;
+    let best = ways.iter().filter_map(|w| Some((w, area(&square(w, one)?)))).max_by(|a, b| a.1.total_cmp(&b.1));
+    // (Aslant it is larger, to stand out from under the dot; right from the side it is only a line.)
+    if let Some((w, a)) = best.filter(|b| b.1 > 6.0)
+        && let Some(q) = square(w, (one * (17.0 / a.sqrt()).min(3.4)).min(back.length() * 0.3))
+    {
+        dims.p.add(egui::Shape::convex_polygon(q, alpha(ORANGE, 0.18), Stroke::new(1.5, ORANGE)));
+    }
 }
 
 // ---------------------------------------------------------------- its card
@@ -1643,7 +2101,11 @@ const LABEL: f32 = 30.0;
 
 impl Ruler {
     /// Draw its card.
-    pub fn card(&mut self, ui: &mut Ui, v: &Shown, trail: &Trail) -> Done {
+    /// `side`: what is measured of the side that is picked, and what that is called.
+    pub fn card(&mut self, ui: &mut Ui, v: &Shown, trail: &Trail, side: Option<(&Measurement, String)>) -> Done {
+        if self.sides && self.side.part.is_some() {
+            return self.side_card(ui, v, side);
+        }
         let (t, r) = (v.t, v.r);
         let ctx = ui.ctx().clone();
         let id = ui.scope_id().with("ruler");
@@ -1705,20 +2167,20 @@ impl Ruler {
             // (It turns upright, and to its size.)
             let there = widgets::spring(k(1));
             icons::paint_rotated(ui.painter(), icons::RULER, pos2(x, y + 44.0), 24.0 * (0.4 + 0.6 * there), alpha(ORANGE, k(1)), 1.6 * (there - 1.0));
-            let (title, more) = if self.edges { ("Pick edges", "Their lengths add up") } else { ("Add points", "They snap to edges, corners and holes") };
+            let (title, more) = if self.sides { ("Pick a side", "For its area, its perimeter and more") } else if self.edges { ("Pick edges", "Their lengths add up") } else { ("Add points", "They snap to edges, corners and holes") };
             for (i, (at, text, font, ink)) in [(81.0, title, sans(14.0, 620), t.text), (105.0, more, sans(12.5, 450), t.text2)].into_iter().enumerate() {
                 come(ui, under, ["said", "more"][i], k(2 + i), up, |ui| put(ui.painter(), pos2(x, y + at), Align2::CENTER_CENTER, galley(ui, text, font, ink)));
             }
             // What a click picks.
             let live = v.live && n == 0;
-            let opts = ["Points", "Edges"].map(|l| SegOpt { off: !live, ..SegOpt::label(l) });
-            let mut sel = usize::from(self.edges);
+            let opts = ["Points", "Edges", "Sides"].map(|l| SegOpt { off: !live, ..SegOpt::label(l) });
+            let mut sel = if self.sides { 2 } else { usize::from(self.edges) };
             come(ui, under, "picks", k(4), up, |ui| {
                 let at = Rect::from_center_size(pos2(x, y + 151.0), vec2(widgets::segmented_width(ui, &opts, true), 34.0));
                 track(ui, t, at);
                 widgets::segmented_with(ui, at.min, Align2::LEFT_TOP, "ruler-picks", &opts, &mut sel, true, true);
             });
-            self.edges = sel == 1;
+            (self.edges, self.sides) = (sel == 1 || sel == 2 && self.edges, sel == 2);
         }
         let mut fui = within(ui, r.with_min_y(head.bottom()), "full", (1.4 - 1.4 * none).min(1.0) * if n > 0 { 1.0 } else { 0.0 });
         let ui = &mut fui;
@@ -1770,6 +2232,87 @@ impl Ruler {
     }
 }
 
+impl Ruler {
+    /// What there is to say of a side, or of all it is a side of.
+    fn side_card(&mut self, ui: &mut Ui, v: &Shown, side: Option<(&Measurement, String)>) -> Done {
+        let (t, r) = (v.t, v.r);
+        let ctx = ui.ctx().clone();
+        let id = ui.scope_id().with("ruler-side");
+        let now = ui.input(|i| i.time);
+        let wide = r.width() - 28.0;
+        const NAME: f32 = 40.0;
+        let (facts, name) = side.map_or((vec![], String::new()), |(m, name)| {
+            let (mut a, mut b) = m.facts(v.unit);
+            // (The long ones come last, to leave no gaps.)
+            b.sort_by_key(|f| figure::fitted(ui, t, &f.value, wide).1);
+            a.extend(b);
+            (a, name)
+        });
+        // The side itself, whether all of it is meant, and a card for each figure.
+        let two = self.side.face.is_some();
+        let first = 14.0 + NAME + figure::GAP + if two { 34.0 + figure::GAP } else { 0.0 };
+        let laid = figure::laid(facts.iter().map(|f| figure::fitted(ui, t, &f.value, wide).1), wide);
+        let body = first + laid.last().map_or(MORE, |c| c.bottom()) + 10.0;
+        let seen = body.min(v.most - FOOT);
+        let mut cui = within(ui, v.clip, "side-on", 1.0);
+        let ui = &mut cui;
+        let head = v.head();
+        let left = r.left() + 14.0;
+        let out = v.title(ui, "Measure", "Put the ruler away");
+        let units = come(ui, head, "tools", v.k(1), vec2(32.0, 0.0), |ui| v.units(ui, 0));
+        put(ui.painter(), pos2(r.center().x, r.bottom() - 19.0), Align2::CENTER_CENTER, galley(ui, "Hover a card to see it on the model", sans(12.5, 500), alpha(t.muted, v.k(6))));
+        let view = Rect::from_min_max(pos2(r.left(), head.bottom()), r.max - vec2(0.0, FOOT));
+        if v.live && ui.rect_contains_pointer(view) {
+            self.scroll -= ui.input(|i| i.smooth_scroll_delta.y);
+        }
+        self.scroll = self.scroll.clamp(0.0, (body - seen).max(0.0));
+        let mut bui = within(ui, view, "side-body", 1.0);
+        let ui = &mut bui;
+        let y = view.top() - self.scroll;
+        let up = vec2(0.0, 16.0);
+        let card = Rect::from_min_size(pos2(left, y + 14.0), vec2(wide, NAME));
+        let drop = come(ui, view, "name", v.k(1), up, |ui| {
+            ui.painter().rect(card, cr(14.0), t.surface, Stroke::new(1.0, t.line), StrokeKind::Inside);
+            put(ui.painter(), pos2(card.left() + 12.0, card.center().y), Align2::LEFT_CENTER, widgets::galley_elide(ui, &name, sans(13.0, 500), t.text, wide - 50.0));
+            figure::button(ui, t, pos2(card.right() - 19.0, card.center().y), id.with("drop"), icons::X, 13.0, v.live, "Clear (Esc)")
+        });
+        if two {
+            let opts = ["This side", "All of it"].map(|l| SegOpt { off: !v.live, ..SegOpt::label(l) });
+            let mut sel = usize::from(self.whole);
+            let at = Rect::from_min_size(pos2(left, card.bottom() + figure::GAP), vec2(widgets::segmented_width(ui, &opts, true), 34.0));
+            come(ui, view, "of", v.k(2), up, |ui| {
+                track(ui, t, at);
+                widgets::segmented_with(ui, at.min, Align2::LEFT_TOP, "ruler-of", &opts, &mut sel, true, true);
+            });
+            if (sel == 1) != self.whole {
+                self.whole = sel == 1;
+                self.figures.clear();
+            }
+        }
+        if facts.is_empty() {
+            put(ui.painter(), pos2(left + 2.0, y + first + 10.0), Align2::LEFT_CENTER, galley(ui, "It left no side of its own", sans(12.5, 500), t.muted));
+        }
+        for (i, (f, c)) in facts.iter().zip(laid).enumerate() {
+            let value = figure::fitted(ui, t, &f.value, wide).0;
+            let fresh = widgets::appeared(&ctx, id.with(("value", i, &f.value)), true).map_or(1.0, |at| widgets::play(&ctx, at, 0.0, 0.18, widgets::ease));
+            let card = Figure { name: f.name, icon: None, text: &f.value, value, number: f.number, shows: true, picked: self.figures.picked == Some(f.show), live: v.live, pad: 12.0, fresh };
+            let did = come(ui, view, &format!("fact-{i}"), v.k(2 + i / 2), up, |ui| figure::figure(ui, t, c.translate(vec2(left, y + first)), id.with(("card", f.show)), &card));
+            if v.live {
+                self.figures.did(&ctx, f.show, did, now);
+            }
+        }
+        let below = body - self.scroll - view.height();
+        if below > 1.0 {
+            deck::fade(ui, view.shrink2(vec2(16.0, 0.0)), (below / 24.0).min(1.0), t);
+        }
+        if drop {
+            self.pick(None);
+            ctx.request_repaint();
+        }
+        Done { out, units, tall: HEAD + seen + FOOT }
+    }
+}
+
 impl Trail {
     /// What there is to see of what one card says, for the view to turn to.
     pub(super) fn sight(&self, what: Of) -> Option<Seen> {
@@ -1785,7 +2328,7 @@ impl Trail {
                     _ => Seen::of(pts),
                 }
             }
-            Of::Line(i) => Seen::of(self.legs.get(i)?.seen.clone()),
+            Of::Line(i) => Seen::of(self.legs.get(i)?.drawn()),
             Of::Straight => Seen::of(vec![s.first()?.seen, s.last()?.seen]),
             Of::Apart => {
                 let (a, b) = self.pair()?;
@@ -1850,7 +2393,7 @@ mod tests {
 
     /// From one to the next, straight.
     fn trail(p: &[Spot], shut: bool) -> Trail {
-        let leg = |i: usize| { let (a, b) = (p[i].at, p[(i + 1) % p.len()].at); Leg { at: vec![a, b], seen: vec![a, b], len: a.distance(b), curved: false, gap: false, round: None } };
+        let leg = |i: usize| { let (a, b) = (p[i].at, p[(i + 1) % p.len()].at); Leg { at: vec![a, b], seen: vec![a, b], level: None, len: a.distance(b), curved: false, gap: false, round: None } };
         Trail { spots: p.to_vec(), legs: (0..if shut { p.len() } else { p.len() - 1 }).map(leg).collect(), shut, ..Trail::default() }
     }
 
@@ -1886,10 +2429,10 @@ mod tests {
     fn a_point_goes_to_what_is_near_and_in_sight() {
         let b = plate();
         let p = b.part("plate").unwrap();
-        let picks = [PickPart { name: "plate", reference: false, tris: p.tris.clone(), face: p.tri_face.clone() }];
+        let picks = [PickPart { core: vec![], name: "plate", reference: false, tris: p.tris.clone(), face: p.tri_face.clone() }];
         let all = [("plate", lines(&p.edges, &p.edge_faces))];
         let cam = Camera { target: vec3(0.0, 0.0, 2.5), ..Camera::iso() };
-        let sight = Sight { picks: &picks, cam: &cam, size: vec2(800.0, 600.0), offsets: &[], rotations: &[], clip: None, shown: &|_| true };
+        let sight = Sight { solids: &Solids::new(&picks), picks: &picks, cam: &cam, size: vec2(800.0, 600.0), offsets: &[], rotations: &[], clip: None, shown: &|_| true };
         let top = p.hi.z;
         let snap = |v: Vec3, by: Vec2| sight.snap(&all, cam.project(v, sight.size).unwrap() + by, false).unwrap();
         let near = |a: Vec3, b: Vec3| a.distance(b) < 1e-3;
@@ -1990,7 +2533,7 @@ mod tests {
         let p = b.part("plate").unwrap();
         let all = [("plate", lines(&p.edges, &p.edge_faces))];
         let cam = Camera::iso();
-        let sight = Sight { picks: &[], cam: &cam, size: vec2(800.0, 600.0), offsets: &[], rotations: &[], clip: None, shown: &|_| true };
+        let sight = Sight { solids: &Solids::new(&[]), picks: &[], cam: &cam, size: vec2(800.0, 600.0), offsets: &[], rotations: &[], clip: None, shown: &|_| true };
         let side = |y: f32| ("plate", all[0].1.iter().find(|l| l.shape == Shape::Straight && l.pts.iter().all(|v| (v.z - p.hi.z).abs() < 1e-3 && (v.y - y).abs() < 1e-3)).unwrap().clone());
         let mut r = Ruler::default();
         r.change(|path| path.take(side(-10.0), &|p| sight.at(p)));
@@ -2038,5 +2581,108 @@ mod tests {
         r.rebuilt(&b);
         assert_eq!(r.path.points.iter().map(Point::name).collect::<Vec<_>>(), ["Corner", "Middle of an edge", "On a face"]);
         assert_eq!(r.trail(Some(&b), &HERE).legs.len(), 2);
+    }
+
+    #[test]
+    fn it_is_as_new_each_time_it_is_taken_out() {
+        let mut r = Ruler::default();
+        r.turn(true, Default::default());
+        r.change(|p| p.points.push(Point { part: "a", at: Vec3::ZERO, on: On::Corner }));
+        (r.edges, r.sides, r.scroll) = (true, true, 9.0);
+        r.turn(false, Default::default());
+        r.turn(true, Default::default());
+        assert!(r.on && !r.edges && !r.sides && r.scroll == 0.0 && r.path == Path::default() && r.past.is_empty() && r.ahead.is_empty());
+    }
+
+    #[test]
+    fn a_line_goes_straight_along_what_gets_narrower() {
+        let b = crate::real::build("part a material PLA {\n  flange = cylinder(d: 84, h: 3)\n  core = add cone(42, 34, h: 92) on flange.top\n}\n", std::path::Path::new("square.weave"));
+        assert_eq!(b.errors, 0, "{}", b.digest);
+        let p = b.part("a").unwrap();
+        let picks = [PickPart { core: vec![], name: p.name, reference: false, tris: p.tris.clone(), face: p.tri_face.clone() }];
+        let all = [(p.name, lines(&p.edges, &p.edge_faces))];
+        let cam = Camera { target: vec3(0.0, 0.0, 47.0), dist: 400.0, ..Camera::iso() };
+        let sight = Sight { solids: &Solids::new(&picks), picks: &picks, cam: &cam, size: vec2(1000.0, 800.0), offsets: &[], rotations: &[], clip: None, shown: &|_| true };
+        let rim = |z: f32, r: f32| all[0].1.iter().find(|l| matches!(l.shape, Shape::Round { r: q, .. } if (q - r).abs() < 0.01) && (l.pts[0].z - p.lo.z - z).abs() < 0.01).unwrap().clone();
+        let (foot, end) = (rim(3.0, 21.0), rim(95.0, 17.0));
+        let near = (cam.eye() * vec3(1.0, 1.0, 0.0)).normalize();
+        let on = |r: f32, z: f32, turn: f32| Quat::from_rotation_z(turn) * near * r + Vec3::Z * (p.lo.z + z);
+        let mut r = Ruler::default();
+        r.change(|path| path.points.push(Point { part: p.name, at: on(21.0, 3.0, 0.0), on: On::Edge(foot) }));
+        let aim = |r: &Ruler, v: Vec3| match r.near(&all, &sight, cam.project(v, sight.size).unwrap()) { Some(Next::Point(p)) => p, n => panic!("{n:?}") };
+        // Close to straight above it goes there: the point is on the rim, and it is 92 to the level of
+        // that, not the 92.09 along the side.
+        let to = aim(&r, on(17.0, 95.0, 0.1));
+        assert!(matches!(&to.on, On::Square(q) if q.line.as_ref() == Some(&end)) && to.at.distance(on(17.0, 95.0, 0.0)) < 1e-2, "{to:?}");
+        r.next = Some(Next::Point(to));
+        r.add(&sight);
+        let t = r.trail(Some(&b), &HERE);
+        assert_eq!(super::tests::all(&t), "Length 92 mm");
+        // (The line is where it can be seen, off the narrow end, and not in the part.)
+        assert!(t.legs[0].level.is_some_and(|[a, b]| a.distance(on(21.0, 3.0, 0.0)) < 1e-2 && b.distance(on(21.0, 95.0, 0.0)) < 1e-2), "{t:?}");
+        r.undo();
+        // Well off it, it stays on the edge; and how far apart the two are is still said.
+        let to = aim(&r, on(17.0, 95.0, 1.2));
+        assert!(matches!(to.on, On::Edge(_)), "{to:?}");
+        r.next = Some(Next::Point(to));
+        r.add(&sight);
+        let said = super::tests::all(&r.trail(Some(&b), &HERE));
+        assert!(said.contains("Apart 92 mm"), "{said}");
+        // It is one line from point to point: with a corner only where they are well apart sideways.
+        let (o, x) = (Vec3::ZERO, vec3(100.0, 0.0, 0.0));
+        assert_eq!(Level::path([o, x], o, vec3(100.0, 4.0, 0.0)), [o, vec3(100.0, 4.0, 0.0)]);
+        assert_eq!(Level::path([o, x], o, vec3(100.0, 40.0, 0.0)), [o, x, vec3(100.0, 40.0, 0.0)]);
+        assert_eq!(Level::path([o, x], vec3(0.0, 40.0, 0.0), x), [vec3(0.0, 40.0, 0.0), o, x]);
+    }
+
+    #[test]
+    fn a_point_stays_on_the_model_where_a_part_goes_into_another() {
+        let b = crate::real::build("part lid material PLA {\n  plate = cylinder(d: 90, h: 30)\n}\npart spool material PLA {\n  core = cone(42, 34, h: 92) at {z: 3}\n  hollow = cut cone(38, 31, h: 71) at {z: 24.5}\n}\n", std::path::Path::new("into.weave"));
+        assert_eq!(b.errors, 0, "{}", b.digest);
+        let picks: Vec<PickPart> = b.parts.iter().map(|p| PickPart { core: vec![], name: p.name, reference: false, tris: p.tris.clone(), face: p.tri_face.clone() }).collect();
+        let all: Vec<_> = b.parts.iter().map(|p| (p.name, lines(&p.edges, &p.edge_faces))).collect();
+        let cam = Camera { target: vec3(0.0, 0.0, 50.0), dist: 400.0, ..Camera::iso() };
+        let sight = Sight { solids: &Solids::new(&picks), picks: &picks, cam: &cam, size: vec2(1000.0, 800.0), offsets: &[], rotations: &[], clip: None, shown: &|_| true };
+        let near = (cam.eye() * vec3(1.0, 1.0, 0.0)).normalize();
+        // (How wide the cone is where it comes out of the lid.)
+        let wide = 21.0 - 4.0 * 27.0 / 92.0;
+        let rim = all[1].1.iter().find(|l| (l.pts[0].z - 95.0).abs() < 1e-2 && matches!(l.shape, Shape::Round { r, .. } if r > 16.5)).unwrap().clone();
+        let mut r = Ruler::default();
+        let seam = near * wide + Vec3::Z * 30.0;
+        let aim = |r: &Ruler, v: Vec3| match r.near(&all, &sight, cam.project(v, sight.size).unwrap() + vec2(1.0, 2.0)) { Some(Next::Point(p)) => p, n => panic!("{n:?}") };
+        // Where the one comes out of the other there is a line to be on, of neither.
+        let on = aim(&r, seam);
+        assert!(on.on == On::Seam(Vec3::Z) && on.at.distance(seam) < 1.0 && (on.at.z - 30.0).abs() < 1e-3, "{on:?}");
+        // From the far rim: that line, straight up from it; not the place in the cone under the rim.
+        r.change(|path| path.points.push(Point { part: "spool", at: near * 17.0 + Vec3::Z * 95.0, on: On::Edge(rim) }));
+        let to = aim(&r, seam);
+        assert!(matches!(to.on, On::Square(_)) && to.at.distance(seam) < 0.1, "{to:?}");
+        r.next = Some(Next::Point(to));
+        r.add(&sight);
+        let t = r.trail(Some(&b), &HERE);
+        assert_eq!(super::tests::all(&t), "Length 65 mm");
+        assert!(t.legs[0].level.is_some_and(|l| l.iter().all(|v| (v.truncate().length() - wide).abs() < 0.1)), "{t:?}");
+    }
+
+    #[test]
+    fn a_line_to_an_edge_or_a_face_is_square_to_it() {
+        let b = plate();
+        let p = b.part("plate").unwrap();
+        let picks = [PickPart { core: vec![], name: "plate", reference: false, tris: p.tris.clone(), face: p.tri_face.clone() }];
+        let all = lines(&p.edges, &p.edge_faces);
+        let cam = Camera { target: vec3(0.0, 0.0, 2.5), ..Camera::iso() };
+        let sight = Sight { solids: &Solids::new(&picks), picks: &picks, cam: &cam, size: vec2(800.0, 600.0), offsets: &[], rotations: &[], clip: None, shown: &|_| true };
+        let top = p.hi.z;
+        let to = |from: Vec3, at: Vec3, on: On| sight.square(from, &Point { part: "plate", at, on }, cam.project(at, sight.size).unwrap()).map(|p| p.at);
+        let near = |a: Option<Vec3>, b: Vec3| a.is_some_and(|a| a.distance(b) < 1e-2);
+        let front = all.iter().find(|l| l.shape == Shape::Straight && l.pts.iter().all(|v| (v.y + 10.0).abs() < 1e-3 && (v.z - top).abs() < 1e-3)).unwrap();
+        let rim = all.iter().find(|l| matches!(l.shape, Shape::Round { .. }) && (l.pts[0].z - top).abs() < 1e-3).unwrap();
+        // Across the plate; not past the end of an edge; to the near side of the hole; up to a face.
+        assert!(near(to(vec3(-7.0, 10.0, top), vec3(-9.0, -10.0, top), On::Edge(front.clone())), vec3(-7.0, -10.0, top)));
+        assert_eq!(to(vec3(-30.0, 10.0, top), vec3(-19.0, -10.0, top), On::Edge(front.clone())), None);
+        assert!(near(to(vec3(-20.0, 0.0, top), vec3(7.1, -0.5, top), On::Edge(rim.clone())), vec3(7.0, 0.0, top)));
+        assert!(near(to(vec3(-9.0, 1.0, top + 5.0), vec3(-8.0, 0.0, top), On::Face(Vec3::Z)), vec3(-9.0, 1.0, top)));
+        // Level with it there is no way to it.
+        assert_eq!(to(vec3(-9.0, 1.0, top), vec3(-8.0, 0.0, top), On::Face(Vec3::Z)), None);
     }
 }
