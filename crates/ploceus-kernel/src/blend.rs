@@ -746,17 +746,33 @@ pub(crate) fn blend_edges(b: &Body, edges: &[EdgeId], kind: BlendKind, size: f64
     // same radius round a corner of that radius is a sphere: the rolling-ball corner.
     let mut split_spots: Option<Vec<Spot>> = None;
     if kind == BlendKind::Fillet
-        && let Some((first, rest)) = corner_split(b, edges)
+        && let Some((first, rest)) = corner_split(b, edges, false)
     {
         let sz = Size::constant(size);
+        // Where that leaves a step (a ledge flush with its wall's end: an edge of the first pass
+        // and one of the second meet at some other corner), the edges that make a corner
+        // together go together.
+        let grouped = |out: Body| -> Body {
+            if crate::junction::wrong(b, &out).is_none() {
+                return out;
+            }
+            let again = || {
+                let (one, two) = corner_split(b, edges, true).filter(|(one, _)| *one != first)?;
+                let mid = blend_pass(b, &one, kind, sz, feature).ok()?;
+                let next = follow(b, &two, &mid, feature);
+                let done = if next.is_empty() { mid } else { blend_pass(&mid, &next, kind, sz, feature).ok()? };
+                crate::junction::wrong(b, &done).is_none().then_some(done)
+            };
+            again().unwrap_or(out)
+        };
         match blend_pass(b, &first, kind, sz, feature) {
             Ok(mid) => {
                 let next = follow(b, &rest, &mid, feature);
                 if next.is_empty() {
-                    return Ok(mid);
+                    return Ok(grouped(mid));
                 }
                 match blend_pass(&mid, &next, kind, sz, feature) {
-                    Ok(out) => return Ok(out),
+                    Ok(out) => return Ok(grouped(out)),
                     // `next` may fail on a sliver face created by `first` (e.g. `round_.start`);
                     // fall through to try blending all original `edges` together on `b`.
                     Err(e) => {
@@ -853,7 +869,8 @@ fn rest_of_outline_watched(old: &Body, picked: &[EdgeId], new: &Body, kind: Blen
 
 /// Split `edges` at corners where three or more of them meet and no other edge does: a first
 /// set with at most one edge at each such corner (upright edges first), and the rest.
-fn corner_split(b: &Body, edges: &[EdgeId]) -> Option<(Vec<EdgeId>, Vec<EdgeId>)> {
+/// `grouped`: edges that meet at any other corner stay together, or none.
+fn corner_split(b: &Body, edges: &[EdgeId], grouped: bool) -> Option<(Vec<EdgeId>, Vec<EdgeId>)> {
     let mut degree: std::collections::HashMap<u32, (usize, usize)> = std::collections::HashMap::new();
     for (i, ed) in b.edges.iter().enumerate() {
         if ed.start == ed.end || edge_is_smooth(b, EdgeId(i as u32)) {
@@ -877,33 +894,33 @@ fn corner_split(b: &Body, edges: &[EdgeId]) -> Option<(Vec<EdgeId>, Vec<EdgeId>)
     let mut order: Vec<EdgeId> = edges.to_vec();
     order.sort_by_key(|&e| !upright(e));
     let ends = |e: EdgeId| [b.edges[e.ix()].start.0, b.edges[e.ix()].end.0];
-    // Edges that meet at any other corner make it together: whole groups of them go first, one
-    // edge at each corner of three, where that serves every such corner.
-    let mut groups: Vec<Vec<EdgeId>> = Vec::new();
-    for &e in &order {
-        let meets = |g: &Vec<EdgeId>| g.iter().any(|&o| ends(o).into_iter().any(|v| !corner(v) && ends(e).contains(&v)));
-        let (mut with, apart): (Vec<_>, Vec<_>) = groups.into_iter().partition(meets);
-        groups = apart;
-        // (In its place in the order: where the first of them was.)
-        let mut g: Vec<EdgeId> = with.drain(..).flatten().collect();
-        g.push(e);
-        groups.push(g);
-    }
-    let place = |e: EdgeId| order.iter().position(|&o| o == e);
-    groups.sort_by_key(|g| g.iter().filter_map(|&e| place(e)).min());
-    let mut used: Vec<u32> = Vec::new();
-    let (mut first, mut rest) = (Vec::new(), Vec::new());
-    for g in groups {
-        let cs: Vec<u32> = g.iter().flat_map(|&e| ends(e)).filter(|&v| corner(v)).collect();
-        if !cs.is_empty() && cs.iter().enumerate().all(|(i, v)| !used.contains(v) && !cs[..i].contains(v)) {
-            used.extend(cs);
-            first.extend(g);
-        } else {
-            rest.extend(g);
+    if grouped {
+        // Edges that meet at any other corner make it together: whole groups of them go first, one
+        // edge at each corner of three, where that serves every such corner.
+        let mut groups: Vec<Vec<EdgeId>> = Vec::new();
+        for &e in &order {
+            let meets = |g: &Vec<EdgeId>| g.iter().any(|&o| ends(o).into_iter().any(|v| !corner(v) && ends(e).contains(&v)));
+            let (with, apart): (Vec<_>, Vec<_>) = groups.into_iter().partition(meets);
+            groups = apart;
+            // (In its place in the order: where the first of them was.)
+            let mut g: Vec<EdgeId> = with.into_iter().flatten().collect();
+            g.push(e);
+            groups.push(g);
         }
-    }
-    if degree.keys().all(|&v| !corner(v) || used.contains(&v)) {
-        return Some((first, rest));
+        let place = |e: EdgeId| order.iter().position(|&o| o == e);
+        groups.sort_by_key(|g| g.iter().filter_map(|&e| place(e)).min());
+        let mut used: Vec<u32> = Vec::new();
+        let (mut first, mut rest) = (Vec::new(), Vec::new());
+        for g in groups {
+            let cs: Vec<u32> = g.iter().flat_map(|&e| ends(e)).filter(|&v| corner(v)).collect();
+            if !cs.is_empty() && cs.iter().enumerate().all(|(i, v)| !used.contains(v) && !cs[..i].contains(v)) {
+                used.extend(cs);
+                first.extend(g);
+            } else {
+                rest.extend(g);
+            }
+        }
+        return degree.keys().all(|&v| !corner(v) || used.contains(&v)).then_some((first, rest));
     }
     let mut used: Vec<u32> = Vec::new();
     let (mut first, mut rest) = (Vec::new(), Vec::new());
