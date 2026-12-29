@@ -269,8 +269,25 @@ pub(crate) fn blend_sized_raw(b: &Body, edges: &[EdgeId], kind: BlendKind, size:
     let unsound = |o: &Body| runs_out() && right && cuts() && crate::validate::validate(o).problems.iter().any(|p| !(crate::carry::on() && p.is_short_edge()));
     match again {
         Ok(o) if crate::junction::wrong(b, &o).is_none() && !unsound(&o) => Ok(o),
+        Err(e) if first.as_ref().is_err_and(|f| bend_not_corner(b, edges, f, &e)) => Err(e),
         Ok(_) | Err(_) => first,
     }
+}
+
+/// `first` puts a blend that fails down to a corner its edges end at, and `then`, tried another
+/// way past the corner, found one of the edges themselves bending tighter than the blend (two
+/// bodies that all but lie flush where they meet): that is what stops it, whatever its ends do.
+pub(crate) fn bend_not_corner(b: &Body, edges: &[EdgeId], first: &KernelError, then: &KernelError) -> bool {
+    first.is(crate::FaultKind::SharpCurvedCorner)
+        && then.is(crate::FaultKind::TooTight)
+        && then.fault.number("largest").is_some()
+        && then.fault.at.is_some_and(|p| {
+            edges.iter().any(|&e| {
+                let ed = &b.edges[e.ix()];
+                let t = ed.curve.project(p);
+                t > ed.t0 && t < ed.t1 && ed.curve.eval(t).distance(p) < 1e-3
+            })
+        })
 }
 
 /// Does some open end of `edges` (a vertex no other of them meets) run into a face its flat
