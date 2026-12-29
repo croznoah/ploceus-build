@@ -51,21 +51,22 @@ fn a_rounded_corner_beside_a_smooth_run_gets_a_fix_that_builds() {
 /// the base's. It now names the base's point, and how to make it smooth beside a run.
 #[test]
 fn a_round_refused_at_another_features_corner_names_that_corner() {
-    let src = "part body material PLA {\n  shell = polygon([-46, 0], [70, 0], [86, 70], spline([25, 101], [-20, 94]), [-48, 72], [-62, 50], spline([-60, 30]), [-52, 10], h: 50) at {x: 0, y: -25, z: 0} along +y\n  tail  = add polygon([-48, 72], spline([-66, 62], [-80, 74]), [-88, 101], [-98, 101], spline([-96, 70], [-80, 42]), [-55, 22], h: 26) at {x: 0, y: -13, z: 0} along +y\n  tl_r  = fillet tail.top.edges 4\n}\n";
-    let m = evaluate_in(src, None);
+    let src = |r: &str| format!("part body material PLA {{\n  shell = polygon([-46, 0], [70, 0], [86, 70], spline([25, 101], [-20, 94]), [-48, 72], [-62, 50], spline([-60, 30]), [-52, 10], h: 50) at {{x: 0, y: -25, z: 0}} along +y\n  tail  = add polygon([-48, 72], spline([-66, 62], [-80, 74]), [-88, 101], [-98, 101], spline([-96, 70], [-80, 42]), [-55, 22], h: 26) at {{x: 0, y: -13, z: 0}} along +y\n  tl_r  = fillet {r}\n}}\n");
+    let small = src("tail.top.edges 0.5");
+    let m = evaluate_in(&small, None);
     let d = m.diags.iter().find(|d| d.code == "E0904").expect("E0904");
     let fix = d.fix.as_deref().unwrap_or("");
-    // Since the blend-family kernel fixes the first corner the kernel meets is the seam where
-    // `tail`'s outline runs into `shell.side(7)` (before, `shell`'s own point 7): either way the
-    // fix names the other feature and not `rect(40, 40, r: 4)`.
-    if d.message.contains("shell.side(6) and shell.side(7)") {
-        assert!(fix.contains("point 7 of `shell`'s outline, not of `tail`'s"), "{fix}");
-        assert!(fix.contains("inside that `spline(…)`"), "{fix}");
-    } else {
-        assert!(d.message.contains("shell.side(7) and tail.side(5)"), "{}", d.message);
-        assert!(fix.contains("where `shell` and `tail` meet, not a point of either outline"), "{fix}");
-    }
+    assert!(fix.contains("where `shell` and `tail` meet, not a point of either outline"), "{fix}");
     assert!(!fix.contains("rect(40, 40, r: 4)"), "{fix}");
+    // At 4 mm the round is wider than the cap is beside `shell` there (0.94 mm): the outline of
+    // `tail` alone has room, and that is what the fix says.
+    let large = src("tail.top.edges 4");
+    let m = evaluate_in(&large, None);
+    let d = m.diags.iter().find(|d| d.code == "E0520").expect("E0520");
+    let fix = d.fix.as_deref().unwrap_or("");
+    assert!(d.message.contains("tail.top is only 0.94 mm wide there"), "{}", d.message);
+    assert!(fix.contains("`fillet edges(tail.top, tail) 4`") && !fix.contains("rect(40, 40, r: 4)"), "{fix}");
+    assert_eq!(evaluate_in(&src("edges(tail.top, tail) 4"), None).errors(), 0);
 }
 
 /// Rounds in a notch across a pocket, running out on the curved top: at 2.5 mm they used to leave

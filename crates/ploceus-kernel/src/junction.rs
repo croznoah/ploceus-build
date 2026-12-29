@@ -124,8 +124,15 @@ pub(crate) fn guarded(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, f
     let corner = mixed_corner(b, edges);
     if corner.is_some() {
         // (Not where the flat end of a bevel's tool shows: a hole's bevel that stops inside what an
-        // edge beside it was filled with.)
-        let shows = |out: &Body| kind == BlendKind::Chamfer && out.faces.iter().any(|f| f.tag.feature == feature && matches!(f.tag.role.as_str(), "bottom" | "top"));
+        // edge beside it was filled with. Nor a round's, where three outside and three inside
+        // edges meet: each inside one's would stop short of the corner.)
+        let many = corner.is_some_and(|(_, n)| n >= 6);
+        let ends: &[&str] = match kind {
+            BlendKind::Chamfer => &["bottom", "top"],
+            BlendKind::Fillet if many => &["start", "end"],
+            BlendKind::Fillet => &[],
+        };
+        let shows = |out: &Body| out.faces.iter().any(|f| f.tag.feature == feature && ends.contains(&f.tag.role.as_str()));
         for outside_first in [true, false] {
             if let Some(out) = staged(b, edges, kind, size, feature, outside_first, false)
                 && !shows(&out)
