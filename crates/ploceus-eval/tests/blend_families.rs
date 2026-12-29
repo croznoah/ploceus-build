@@ -1096,3 +1096,22 @@ fn a_fill_is_not_bitten_by_the_round_it_ends_at() {
     close(k(0.3), 2.0 * 97.79 * (1.0 - PI / 4.0), 3e-3);
     close(k(2.4), 41.1, 3e-3);
 }
+
+/// A snap-on clip, the inside and outside edges of its two lips rounded one after the other: the
+/// rounds over the lips' ends stop at the first ones. Its wall is the 1.6 mm between bore and
+/// outside, not the 0.5 mm from that notch to the bore.
+#[test]
+fn a_clips_wall_is_not_measured_from_the_notch_between_its_rounds() {
+    let src = "part clip material PETG {
+  ring = cylinder(r: 5.1, h: 13)
+  bore = cut cylinder(r: 3.5, h: 13) at {x: 0, y: 0, z: 0}
+  gap = cut polygon([-2.8, 2.1], [2.8, 2.1], [7, 5.25], [-7, 5.25], h: 13) at {x: 0, y: 0, z: 0}
+  lips = fillet edges(gap, bore) 0.5
+  tips = fillet edges(gap, ring) 0.5
+}
+check min_wall(clip) >= 1.55
+";
+    let m = evaluate(src);
+    assert_eq!(m.errors(), 0, "{}", rendered(&m, src));
+    assert_eq!(m.checks[0].pass, Some(true), "{:?}", m.checks[0]);
+}

@@ -104,6 +104,8 @@ struct Look<'a> {
     skipped: Vec<bool>,
     thread: Vec<bool>,
     beside: HashSet<(FaceId, FaceId)>,
+    /// `across_strips`.
+    strips: HashSet<(FaceId, FaceId)>,
     /// The normal at each facet's middle, once asked for.
     facing: Vec<std::sync::OnceLock<Option<Vec3>>>,
 }
@@ -160,7 +162,7 @@ impl Look<'_> {
     /// Whether two faces run into each other in a sharp edge or a point (a wedge's sides, a cone
     /// about its tip): no thickness is the thinnest there, so it is measured mid-facet alone.
     fn runs_out(&self, (f, g): (FaceId, FaceId)) -> bool {
-        if f == g { !matches!(self.b.surface_of(f), Surface::Cylinder { .. } | Surface::Torus { .. }) } else { self.beside.contains(&(f, g)) }
+        if f == g { !matches!(self.b.surface_of(f), Surface::Cylinder { .. } | Surface::Torus { .. }) } else { self.beside.contains(&(f, g)) || self.strips.contains(&(f, g)) }
     }
     /// Every measurement of facet `i`, in pieces no larger than `apart`.
     fn facet(&self, i: usize, apart: f64, out: &mut Vec<Spot>) {
@@ -237,7 +239,9 @@ impl Look<'_> {
                     (!own && !self.skipped[f.ix()] && s < self.under).then_some((s, g - d * (s / 2.0), f))
                 })
                 .min_by(|a, b| a.0.total_cmp(&b.0));
-            if let Some((mut thick, mut at, f)) = best {
+            // (Nearest is a face beside these two but for a strip: no wall, nor is what lies past it.)
+            let by = |q: (FaceId, FaceId)| self.beside.contains(&q) || self.strips.contains(&q);
+            if let Some((mut thick, mut at, f)) = best.filter(|&(_, _, f)| !(by(pair(f, e.faces.0)) && by(pair(f, e.faces.1)))) {
                 // (The mesh cuts across round edges and faces: from the edge itself to the face itself.)
                 let [sa, sb, sf] = [e.faces.0, e.faces.1, f].map(|f| self.b.surface_of(f));
                 if ![sa, sb, sf].iter().any(|s| matches!(s, Surface::Spline(_))) {
@@ -395,10 +399,10 @@ fn measured(b: &Body, skip: &[String], threads: &[String], under: f64, from: &dy
             [f, g] if f != g => Some(pair(f, g)),
             _ => None,
         })
-        .chain(across_strips(b))
         .collect();
+    let strips = across_strips(b).into_iter().collect();
     let inside = inside_corners(b, m, &|f, g| (is_from[f.ix()] && !skipped[g.ix()] || is_from[g.ix()] && !skipped[f.ix()]) && !thread[f.ix()] && !thread[g.ix()]);
-    let mut look = Look { least: !under.is_finite(), b, bvh: &bvh, under, skipped, thread, beside, facing: vec![Default::default(); m.triangles.len()] };
+    let mut look = Look { least: !under.is_finite(), b, bvh: &bvh, under, skipped, thread, beside, strips, facing: vec![Default::default(); m.triangles.len()] };
     let todo: Vec<usize> = (0..m.triangles.len()).filter(|&i| is_from[m.tri_face[i].ix()]).collect();
     let area: f64 = todo.iter().map(|&i| Cell { tri: i, c: look.corners(i) }.area()).sum();
     let apart = (2.0 * area / MANY).sqrt().max(APART);
