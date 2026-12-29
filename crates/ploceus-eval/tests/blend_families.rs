@@ -585,3 +585,14 @@ fn a_box_handle_is_rounded_all_over_on_a_round_body() {
         assert!(a > b && b > c && c > d && d > 0.98 * a, "{a} {b} {c} {d}");
     }
 }
+
+/// The same on a ball, whose own faces are cut into patches with axes of their own.
+#[test]
+fn a_box_handle_is_rounded_all_over_on_a_ball() {
+    let part = "part p material PLA {\n  body = sphere(d: 80)\n  handle = add box(60, 20, h: 10) at {x: 50, y: 0, z: 20}\n";
+    let bare = volume(&clean(&format!("{part}}}\n")), "p");
+    let took = |s: f64| (bare - volume(&clean(&format!("{part}  soft = fillet handle.edges {s}\n}}\n")), "p")) / (s * s);
+    let (a, b, c) = (took(0.5), took(1.0), took(2.0));
+    close(b, a, 1e-3);
+    close(c, a, 5e-3);
+}

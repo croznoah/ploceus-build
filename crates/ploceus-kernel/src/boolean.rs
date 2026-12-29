@@ -2822,7 +2822,15 @@ impl Fuse {
             let (ua, ub) = (sa.project(p), sb.project(p));
             sa.normal(ua.x, ua.y).dot(sb.normal(ub.x, ub.y)) > 0.0
         };
+        // A ball's faces may have any frames, their (u, v) no shift apart: a face of another
+        // feature is merged into one of them (not the ball's own patches into each other, which
+        // keep clear of their poles).
+        let balls = |a: &SubFace, b: &SubFace| -> bool {
+            let (fa, fb) = (&self.faces[a.gi], &self.faces[b.gi]);
+            a.sense == b.sense && fa.tag.feature != fb.tag.feature && matches!((&fa.surf, &fb.surf), (Surface::Sphere { .. }, Surface::Sphere { .. })) && fa.surf.same_domain(&fb.surf, TOL)
+        };
         let mut any = false;
+        let mut taken = vec![false; n];
         let mut piece_ids: Vec<&usize> = uses.keys().collect();
         piece_ids.sort();
         for pid in piece_ids {
@@ -2835,8 +2843,14 @@ impl Fuse {
                 (None, None) => curved_alike(&kept[us[0]], &kept[us[1]], pieces[*pid].mid()),
                 _ => false,
             };
-            if same {
+            // (Each into one face only.)
+            let ball = !same && !taken[us[0]] && !taken[us[1]] && balls(&kept[us[0]], &kept[us[1]]);
+            if same || ball {
                 let (ra, rb) = (find(&mut parent, us[0]), find(&mut parent, us[1]));
+                if ball && ra != rb {
+                    let small = |k: usize| kept[k].loops.iter().map(Vec::len).sum::<usize>();
+                    taken[if small(us[0]) < small(us[1]) { us[0] } else { us[1] }] = true;
+                }
                 if ra != rb {
                     parent[ra.max(rb)] = ra.min(rb);
                     any = true;
@@ -2922,10 +2936,20 @@ impl Fuse {
                         let off_seam = |h: &He| turn.is_none_or(|w| ((place(h).x / w).round() * w - place(h).x).abs() > 1e-6);
                         let h0 = hs.iter().find(|h| once(h) && off_seam(h)).or_else(|| hs.iter().find(|h| once(h)))?;
                         let d = place(h0) - h0.pc.eval(mid(h0));
+                        let shifted = alike(&rep.surf, &self.faces[kept[m].as_ref().unwrap().gi].surf);
+                        // (On a ball in another frame: where each piece lies there, in the turn
+                        // the first one is in.)
+                        let there = |h: &He| {
+                            let mut uv = place(h);
+                            if let Some(w) = turn {
+                                uv.x += ((place(h0).x - uv.x) / w).round() * w;
+                            }
+                            uv
+                        };
                         for h in hs {
                             let p = &pieces[h.piece];
                             let tm = mid(h);
-                            let hint = h.pc.eval(tm) + d;
+                            let hint = if shifted { h.pc.eval(tm) + d } else { there(h) };
                             let within = internal(h.piece);
                             if within && let Some((at, _)) = between.get(&h.piece) {
                                 // The two agree: inside the merged face. A turn apart they lie on
