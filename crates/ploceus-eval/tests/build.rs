@@ -1061,20 +1061,31 @@ fn tipping_and_standing_water() {
 }
 
 /// A loft from a sharp-cornered rect to a rounded one: at its bottom corners the side between
-/// the flat sides is a cone with its tip at the corner, which fillets do not round yet. The
-/// error names the corner and the way round, not a size or a boolean failure; with rounded
-/// corners the outline rounds. (A rect to a circle, curved sides creased at the corners,
-/// rounds: `loft_outline_with_sharp_corners_meets_in_mitres`.)
+/// the flat sides is a cone with its tip at the corner. Both that outline and one with rounded
+/// corners round. (A rect to a circle, curved sides creased at the corners, rounds too:
+/// `loft_outline_with_sharp_corners_meets_in_mitres`.)
 #[test]
-fn fillet_on_a_sharp_corner_between_curved_sides_says_so() {
+fn a_loft_from_a_sharp_outline_to_a_rounded_one_rounds() {
     let src = "part a material PLA {\n  b = loft(rect(60, 40), rect(40, 30, r: 10), h: 25)\n  f = fillet b.bottom.edges 2\n}\n";
     let m = evaluate(src);
-    let r = rendered(&m, src);
-    assert_eq!(m.errors(), 1, "{r}");
-    assert!(r.contains("E0904") && r.contains("sharp corner between curved side faces") && r.contains("r: 4"), "{r}");
+    assert_eq!(m.errors(), 0, "{}", rendered(&m, src));
+    // (Its edges' own cross-sections taken along them come to 355 mm³, the corners' overlap in it.)
+    let took = m.parts[0].features[0].volume.unwrap() - m.parts[0].features[1].volume.unwrap();
+    assert!((took - 339.6).abs() < 0.5, "{took}");
     let src = "part a material PLA {\n  b = loft(rect(60, 40, r: 6), rect(40, 30, r: 10), h: 25)\n  f = fillet b.bottom.edges 2\n}\n";
     let m = evaluate(src);
     assert_eq!(m.errors(), 0, "{}", rendered(&m, src));
+}
+
+/// A block flush with the tangent line of a body's rounded corner leaves a slot of no width there:
+/// no round runs into it. The error names the corner, and neither a size nor a boolean failure.
+#[test]
+fn fillet_into_a_slot_that_closes_to_nothing_says_so() {
+    let src = "part a material PLA {\n  body = rounded_box(140, 50, 90, r: 6)\n  ledge = add box(140, 30, 34) on body.side(-y) at {z: 15}\n  foot = fillet body.bottom.edges 1.5\n}\n";
+    let m = evaluate(src);
+    let r = rendered(&m, src);
+    assert_eq!(m.errors(), 1, "{r}");
+    assert!(r.contains("E0904") && r.contains("sharp corner between curved side faces") && r.contains("where `body` and `ledge` meet"), "{r}");
 }
 
 /// `fillet <edges> a..b along x`: the size follows position, from a at the edges' lowest x to b

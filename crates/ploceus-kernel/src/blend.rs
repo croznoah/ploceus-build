@@ -633,6 +633,10 @@ fn blend_kept(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: 
     if kind == BlendKind::Fillet && !crate::rollball::g2() && crate::outline_bevel::curved_corner(b, edges) {
         return match outline_round(b, edges, size, feature, false) {
             Some(Ok(r)) => Ok(r),
+            // (Two rounds that part at a neck: each cut by itself they may still meet over it.)
+            Some(Err(e)) if e.is(crate::FaultKind::OutlineTooSmall) && e.fault.number("gap").is_some() => {
+                blend_edges(b, edges, kind, size, feature).ok().filter(|r| crate::check::check(r).is_valid() && change(b, edges, kind, size, r) < 2.0).ok_or(e)
+            }
             Some(Err(e)) if e.is(crate::FaultKind::OutlineTooSmall) => Err(e),
             _ => blend_edges(b, edges, kind, size, feature),
         };
@@ -959,6 +963,12 @@ fn analytic(b: &Body, e: EdgeId) -> bool {
 /// One pass: a tool per edge, all cut (convex edges) or added (concave) at once. Chains of
 /// edges with any edge outside the exact cases get one general (rolling-ball) tool each.
 fn blend_pass(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str) -> Result<Body, KernelError> {
+    // (Three may well build as mitres, but creased from the corner out: not what G2 asks for.)
+    if crate::rollball::g2()
+        && let Some(e) = g2_corner(b, edges, kind, 2)
+    {
+        return Err(e);
+    }
     match blend_pass_with(b, edges, kind, size, feature, true) {
         // Where the rounds' own crease would not build, the plane halving the corner may (exact
         // where the two rounds mirror each other there).
@@ -974,7 +984,7 @@ fn blend_pass(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: 
                 e
             })
         }
-        Err(e) if crate::rollball::g2() => Err(crease_turns(b, edges, kind).or_else(|| g2_corner(b, edges, kind)).unwrap_or(e)),
+        Err(e) if crate::rollball::g2() => Err(crease_turns(b, edges, kind).or_else(|| g2_corner(b, edges, kind, 1)).unwrap_or(e)),
         Err(e) => Err(crease_turns(b, edges, kind).unwrap_or(e)),
         r => r,
     }
@@ -983,7 +993,8 @@ fn blend_pass(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: 
 /// A G2 fillet that failed where its edges meet in a sharp corner (a box's top outline): the
 /// precise refusal. Its section leaves each face touching it to third order, and where the
 /// rounds of two edges meet past a corner their surfaces and faces cannot be cut cleanly.
-fn g2_corner(b: &Body, edges: &[EdgeId], kind: BlendKind) -> Option<KernelError> {
+/// Only corners where at least `least` others meet a chain's end.
+fn g2_corner(b: &Body, edges: &[EdgeId], kind: BlendKind, least: usize) -> Option<KernelError> {
     for ch in crate::rollball::chains(b, edges) {
         if ch.closed {
             continue;
@@ -994,6 +1005,9 @@ fn g2_corner(b: &Body, edges: &[EdgeId], kind: BlendKind) -> Option<KernelError>
             let at_start = (sg.tb > sg.ta) == first;
             let v = if at_start { ed.start } else { ed.end };
             let others = edges.iter().filter(|&&o| o != sg.edge && !ch.segs.iter().any(|s| s.edge == o)).filter(|&&o| b.edges[o.ix()].start == v || b.edges[o.ix()].end == v).count();
+            if others < least {
+                continue;
+            }
             if others >= 2 {
                 let p = b.vertices[v.ix()].point;
                 return Some(
@@ -1332,7 +1346,8 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
             }
             g2_taken.extend(g2_mitres.iter().copied());
             let acc = if convex { &mut cut_tools } else { &mut add_tools };
-            acc.push(crate::blend_join::Piece { body, apart_ok: convex });
+            // (Carried on past a corner that turns, two that fill may meet along its edge alone.)
+            acc.push(crate::blend_join::Piece { body, apart_ok: convex || crate::carry::on() });
         }
     }
     // Sharp corners where two round edges' cutting tools would run on into each other (the
@@ -1463,7 +1478,8 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
     }
     touching.extend(smooth_joints(b, &tool_surfaces));
     let cut = crate::blend_join::join(cut_tools, &touching, &mut apart, |e| corner(e, kind))?;
-    let add = crate::blend_join::join(add_tools, &touching, &mut apart, |e| corner(e, kind))?;
+    let mut apart_adds: Vec<Body> = Vec::new();
+    let add = crate::blend_join::join(add_tools, &touching, &mut apart_adds, |e| corner(e, kind))?;
     // At each such corner: the region both rounds would cut, carried on past it, is cut too.
     // Each round's surface keeps its own side of the crease where the two surfaces meet.
     type End = (EdgeId, usize, f64);
@@ -1526,22 +1542,12 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
             _ => joined.push(t),
         }
     }
-    for t in &joined {
-        out = boolean_touching(&out, t, BoolOp::Subtract, &touching).map_err(|e| too_big(corner(e, kind), kind, size))?;
-    }
-    for t in &apart {
-        out = boolean_touching(&out, t, BoolOp::Subtract, &touching).map_err(|e| too_big(corner(e, kind), kind, size))?;
-    }
-    if let Some(t) = cut {
-        out = boolean_touching(&out, &t, BoolOp::Subtract, &touching).map_err(|e| too_big(corner(e, kind), kind, size))?;
-    }
-    // (Only now: by itself it meets the open along nothing but the corner's own edge.)
-    for t in &last_cuts {
-        out = boolean_touching(&out, t, BoolOp::Subtract, &touching).map_err(|e| too_big(corner(e, kind), kind, size))?;
-    }
-    for t in add.iter().chain(&corner_adds) {
-        out = boolean_touching(&out, t, BoolOp::Union, &touching).map_err(|e| too_big(corner(e, kind), kind, size))?;
-    }
+    // (`last_cuts` after a tool beside them: by itself such a piece meets the open along nothing but
+    // the corner's own edge.)
+    let cuts = joined.into_iter().chain(apart).chain(cut).chain(last_cuts).collect();
+    out = in_turn(out, cuts, BoolOp::Subtract, &touching).map_err(|e| too_big(corner(e, kind), kind, size))?;
+    let adds = add.into_iter().chain(apart_adds).chain(corner_adds).collect();
+    out = in_turn(out, adds, BoolOp::Union, &touching).map_err(|e| too_big(corner(e, kind), kind, size))?;
     // Blends on two edges of a face narrower than both together eat the face between them:
     // the rounds then meet in a sharp ridge instead of running into the face. Refuse that,
     // naming a point between the two edges. Every such face is named (in `spots`), in the order
@@ -1614,6 +1620,33 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
         return Err(err);
     }
     Ok(out)
+}
+
+/// `tools` cut from `b` or added to it, one after another. At a corner blends are carried on past, two
+/// tools may meet along the corner's edge alone until what both do past it is done: one that fails
+/// is put off until others are in.
+fn in_turn(b: Body, tools: Vec<Body>, op: BoolOp, touching: &[(Surface, Surface)]) -> Result<Body, KernelError> {
+    let (mut out, mut todo) = (b, tools);
+    loop {
+        let mut put_off = Vec::new();
+        let mut why = None;
+        let before = todo.len();
+        for t in todo {
+            match boolean_touching(&out, &t, op, touching) {
+                Ok(o) => out = o,
+                Err(e) if !crate::carry::on() => return Err(e),
+                Err(e) => {
+                    why.get_or_insert(e);
+                    put_off.push(t);
+                }
+            }
+        }
+        match why {
+            None => return Ok(out),
+            Some(e) if put_off.len() == before => return Err(e),
+            Some(_) => todo = put_off,
+        }
+    }
 }
 
 /// An open end's faces it runs into (`blend_end`), with a point the tool must keep: just

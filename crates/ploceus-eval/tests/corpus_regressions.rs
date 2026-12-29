@@ -31,15 +31,15 @@ fn a_field_of_a_number_says_what_to_change() {
 /// there is no earlier round to reorder.
 #[test]
 fn a_blend_not_built_yet_has_a_fix() {
-    // A chamfer round a tab whose edges end on a lofted (spline) side: the end is not cut by
-    // a spline face yet. (The corpus design that first showed it, fi4's chamfer ending in a
-    // round, builds now: `chamfer_ending_in_a_round_builds` below.)
-    let src = "part p material PLA {\n  body = loft(circle(d: 40), circle(d: 30), circle(d: 38), at: [0, 30, 50])\n  tab = add box(6, 30, h: 8) at {x: 0, y: -25, z: 20}\n  ch = chamfer edges(tab.top, tab) 1\n}\n";
+    // A block flush with the end of a body's rounded corner: a slot of no width between them. (The
+    // corpus design that first showed it, fi4's chamfer ending in a round, builds now:
+    // `chamfer_ending_in_a_round_builds` below; so does a tab's chamfer ending on a loft's side.)
+    let src = "part p material PLA {\n  body = rounded_box(140, 50, 90, r: 6)\n  ledge = add box(140, 30, 34) on body.side(-y) at {z: 15}\n  foot = fillet body.bottom.edges 1.5\n}\n";
     let m = evaluate(src);
     let e = m.diags.iter().filter(|d| d.code == "E0904").collect::<Vec<_>>();
     assert!(!e.is_empty(), "the design still meets E0904 (if the kernel now builds it, move this test to another case): {:?}", m.diags.iter().map(|d| (d.code, d.message.clone())).collect::<Vec<_>>());
     for d in e {
-        assert!(d.fix.as_deref().is_some_and(|f| f.contains("outside")), "{}: {:?}", d.message, d.fix);
+        assert!(d.fix.as_deref().is_some_and(|f| f.contains("leave these edges sharp")), "{}: {:?}", d.message, d.fix);
     }
 }
 
@@ -120,17 +120,17 @@ fn a_mug_rim_round_meeting_its_handle_is_refused_at_the_corner() {
     assert!(!m.diags.iter().any(|d| d.code == "E0520"), "{:?}", m.diags.iter().map(|d| (d.code, d.message.clone())).collect::<Vec<_>>());
 }
 
-/// The hook in runs/hb3-opus/h-hook at plate_h=95: the fillet fails where no ball touches both
-/// faces, near a countersink, and the refusal names the outline's sharp corner within reach of
-/// that place (body.side(+y) at the bore), not the first such corner anywhere on the part. The
-/// kernel's record lost the place for "no ball of that size touches both faces", so another
-/// corner was named.
+/// The hook in runs/hb3-opus/h-hook at plate_h=95: a round of its whole outline, past a countersink
+/// that breaks out through the top. (No ball touches both faces at the bore; it was refused there.)
 #[test]
-fn a_round_that_fits_no_ball_names_the_corner_near_where_it_failed() {
+fn a_round_past_a_countersink_that_breaks_out_builds() {
     let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../corpus/runs/hb3-opus"));
     let src = std::fs::read_to_string(dir.join("h-hook.weave")).expect("the corpus design is there");
     let src = src.lines().map(|l| if l.trim_start().starts_with("param plate_h") { l.split('=').next().unwrap().to_string() + "= 95 in 40..200" } else { l.to_string() }).collect::<Vec<_>>().join("\n");
     let m = ploceus_eval::evaluate_in(&src, Some(dir));
-    let d = m.diags.iter().find(|d| d.code == "E0904").unwrap_or_else(|| panic!("{:?}", m.diags.iter().map(|d| (d.code, d.message.clone())).collect::<Vec<_>>()));
-    assert!(d.message.contains("(2.25, 4.00, 95.00)") && d.message.contains("body.side(+y)"), "{}", d.message);
+    assert_eq!(m.errors(), 0, "{:?}", m.diags.iter().map(|d| (d.code, d.message.clone())).collect::<Vec<_>>());
+    let fs = &m.parts[0].features;
+    let k = fs.iter().position(|f| f.name == "round").expect("the round");
+    let took = fs[k - 1].volume.unwrap() - fs[k].volume.unwrap();
+    assert!((took - 263.4).abs() < 0.5, "{took}");
 }

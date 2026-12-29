@@ -1285,3 +1285,12 @@ fn a_ledge_rounds_beside_a_rounded_corner_at_any_size() {
         close((vol(b) - vol(&out)) / (r * r), 26.1, 0.02);
     }
 }
+
+/// A square tail out of a ball: at its corners the rounds in the creases beside it meet along the
+/// tail's own upright edge alone, until what both do past the corner is in too. And the same where
+/// the rounds take off (the outline of a grip).
+#[test]
+fn rounds_that_meet_along_a_corners_edge_alone_are_joined_past_it_first() {
+    recorded("tail_on_a_ball.case", &[0.25, 0.5, 0.9, 1.0], 0.05);
+    recorded("grip_outline.case", &[0.25, 0.5, 0.9, 1.0], 0.1);
+}

@@ -133,14 +133,25 @@ pub(crate) fn leaves_by(b: &Body, e: EdgeId, v: VertexId, out: Vec3, picked: &[E
     (normal(b, wall, b.vertices[v.ix()].point).dot(out) > 1e-6).then_some(wall)
 }
 
-/// Is there a corner here that only this builds: one where a curved edge meets another?
+/// Is there a corner here that only this builds: one where a curved edge, or one beside
+/// a curved face, meets another?
 pub(crate) fn any(b: &Body, edges: &[EdgeId]) -> bool {
     edges.iter().any(|&e| {
         let ed = &b.edges[e.ix()];
         ed.start != ed.end
             && (matches!(ed.curve, Curve::Spline(_) | Curve::Section(_))
                 || matches!(ed.curve, Curve::Line { .. }) && b.edge_faces(e).iter().any(|f| matches!(b.surface_of(*f), Surface::Spline(_)))
-                || !matches!(ed.curve, Curve::Line { .. }) && ends(b, e).into_iter().any(|(v, t, s)| corner(b, e, v, ed.curve.deriv(t).normalized() * s, edges).is_some_and(|c| c.turn > 1e-4)))
+                || (!matches!(ed.curve, Curve::Line { .. }) || b.edge_faces(e).iter().any(|f| !matches!(b.surface_of(*f), Surface::Plane { .. }))) && ends(b, e).into_iter().any(|(v, t, s)| corner(b, e, v, ed.curve.deriv(t).normalized() * s, edges).is_some_and(|c| c.turn > 1e-4)))
+    })
+}
+
+/// Is `p`, where a blend of `size` left a face, at the corner of an inside crease that turns there?
+pub(crate) fn corner_by(b: &Body, edges: &[EdgeId], p: Vec3, size: f64) -> bool {
+    edges.iter().any(|&e| {
+        let ed = &b.edges[e.ix()];
+        ed.start != ed.end
+            && !crate::blend::edge_is_sharp_outside(b, e)
+            && ends(b, e).into_iter().any(|(v, t, s)| b.vertices[v.ix()].point.distance(p) < 2.0 * size && corner(b, e, v, ed.curve.deriv(t).normalized() * s, edges).is_some_and(|c| c.turn > 1e-4))
     })
 }
 

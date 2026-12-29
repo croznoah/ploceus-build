@@ -68,23 +68,19 @@ fn a_round_refused_at_another_features_corner_names_that_corner() {
     assert!(!fix.contains("rect(40, 40, r: 4)"), "{fix}");
 }
 
-/// An explicit round that the kernel builds closed and valid but that leaves a 0 mm fin beside
-/// a notch (its end running out on the curved top): refused at the line (E0700), with the
-/// largest smaller size that builds.
+/// Rounds in a notch across a pocket, running out on the curved top: at 2.5 mm they used to leave
+/// a 0 mm fin beside the notch (closed and valid, so only the wall check saw it).
 #[test]
-fn an_explicit_round_that_leaves_a_fin_is_refused_with_a_size_that_builds() {
+fn a_round_in_a_notch_under_a_curved_top_leaves_no_fin() {
     let src = "part body material PLA {\n  shell  = polygon([-60, 0], [80, 0], [80, 70], spline([25, 101], [-20, 94]), [-60, 60], h: 50) at {x: 0, y: -25, z: 0} along +y\n  well_o = cut box(x: 70, y: 23, z: 80) at {x: 0, y: 0, z: 50}\n  pin_l  = cut box(x: 6.5, y: 29, z: 80) at {x: 0, y: 0, z: 50}\n  soft   = fillet edges(pin_l, well_o) 2.5\n}\n";
     let m = built(src);
     let r = ploceus_eval::digest(&m, src, "notch.weave");
-    let d = m.diags.iter().find(|d| d.code == "E0700").expect("E0700");
-    assert!(d.message.contains("leaves a wall 0 mm thick"), "{r}");
-    assert!(!m.diags.iter().any(|d| d.code == "W0530"), "{r}");
-    let offered = fixes::offered(d.fix.as_deref().unwrap_or(""));
-    assert!(offered.first().is_some_and(|l| l.starts_with("soft   = fillet edges(pin_l, well_o) ")), "{r}");
-    let fixed = fixes::apply_offered(&m, d, src, &offered[0]).expect("applies");
-    let after = evaluate_in(&fixed, None);
-    assert_eq!(after.errors(), 0, "{fixed}");
-    assert!(!after.diags.iter().any(|d| d.code == "W0530"), "{fixed}");
+    assert_eq!(m.errors(), 0, "{r}");
+    assert!(!m.diags.iter().any(|d| d.code == "E0700" || d.code == "W0530"), "{r}");
+    // Four straight rounds of the corners' height, cut off by the top.
+    let [.., before, after] = &m.parts[0].features[..] else { panic!("{r}") };
+    let took = before.volume.unwrap() - after.volume.unwrap();
+    assert!((took - 271.1).abs() < 0.5, "{took}");
 }
 
 /// The "checked" note said "walls at least 0.8 mm thick" even when W0530 had just found a

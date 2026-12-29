@@ -43,6 +43,9 @@ fn one_pass(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &s
     if first.as_ref().is_err_and(|e| {
         use crate::FaultKind as K;
         ![K::FaceTooNarrow, K::TooTight, K::Cusp, K::ReachesPast, K::Budget].iter().any(|&k| e.is(k))
+            // (Where a crease does not meet the edge standing at its corner square, the ball leaves
+            // the face there just before the corner, at any size.)
+            || e.is(K::ReachesPast) && e.fault.at.is_some_and(|p| crate::carry::corner_by(b, edges, p, size.start.max(size.end)))
     })
         && crate::carry::any(b, edges)
         && !crate::budget::over("carrying a blend on past a corner")

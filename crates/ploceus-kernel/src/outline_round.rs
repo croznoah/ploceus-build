@@ -650,7 +650,7 @@ impl Band<'_> {
                     None => "nothing is left of it at a detail narrower than twice that".into(),
                 });
                 if let Some(q) = q {
-                    e = e.place(q);
+                    e = e.place(q).num("gap", 0.0);
                 }
                 return Err(e);
             }

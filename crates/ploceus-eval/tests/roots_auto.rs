@@ -82,10 +82,10 @@ fn a_boss_whose_root_is_its_height_is_warned_with_a_fix_that_builds() {
 }
 
 #[test]
-fn an_automatic_root_shrinks_to_fit_beside_a_wall() {
-    // Bosses 1 mm from a pocket's walls: the usual r1.5 does not fit there, so `root: auto`
+fn an_automatic_root_shrinks_to_fit_beside_an_edge() {
+    // Bosses 1 mm from a plate's edges: the usual r1.5 does not fit there, so `root: auto`
     // takes the largest smaller round that does, and says so; no W0651.
-    let src = "part e material PLA {\n  body = box(60, 40, h: 20)\n  cav = cut pocket(inset: 2, depth: 18) on body.top\n  b = add boss(d: 6, h: 8, root: auto) on cav.floor at corners(48, 28)\n}\n";
+    let src = "part e material PLA {\n  body = box(60, 40, h: 6)\n  b = add boss(d: 6, h: 8, root: auto) on body.top at corners(52, 32)\n}\n";
     let m = ok(src);
     assert!(!codes(&m).contains(&"W0651"), "{}", digest(&m, src, "t.weave"));
     let line = &m.parts[0].features.iter().find(|f| f.name == "b").unwrap().summary;
@@ -98,4 +98,15 @@ fn an_automatic_root_shrinks_to_fit_beside_a_wall() {
     // An explicit root that does not fit is still a warning (the agent chose that size).
     let m = ok(&src.replace("root: auto", "root: 1.5"));
     assert!(codes(&m).contains(&"W0651"), "{}", digest(&m, src, "t.weave"));
+}
+
+#[test]
+fn a_root_beside_a_wall_runs_into_it_whole() {
+    // Bosses 1 mm from a pocket's walls: the r1.5 root goes on into the walls. The fill left
+    // outside them is 40.26 mm³ (summed ring by ring), 40.47 in the open.
+    let src = "part e material PLA {\n  body = box(60, 40, h: 20)\n  cav = cut pocket(inset: 2, depth: 18) on body.top\n  b = add boss(d: 6, h: 8, root: auto) on cav.floor at corners(48, 28)\n}\n";
+    let m = ok(src);
+    assert!(codes(&m).is_empty(), "{}", digest(&m, src, "t.weave"));
+    let filled = delta(&m, "b") - delta(&ok(&src.replace(", root: auto", "")), "b");
+    assert!((filled - 40.26).abs() < 0.05, "{filled}");
 }

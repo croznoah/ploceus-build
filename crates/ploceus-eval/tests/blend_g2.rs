@@ -195,10 +195,20 @@ fn blends_that_cannot_be() {
     fails_with("part p material PLA {\n  body = box(20, 20, h: 10)\n  far = add box(5, 5, h: 5) at {x: 40}\n  s = blend body to far 2\n}\n", "E0551", "do not meet");
     fails_with("part p material PLA {\n  body = box(20, 20, h: 10)\n  hole = cut cylinder(d: 4, h: 10) continuity: G2\n}\n", "E0551", "fillet or a blend");
     fails_with(&format!("part p material PLA {{\n{FIGURE}  s = blend head neck 4\n}}\n"), "E01", "to");
-    // A ball on a revolved spline whose crease crosses the smooth edge between the ball's
-    // pieces: said so, not 'use a smaller fillet'.
+}
+
+/// A ball on a revolved spline whose crease crosses the smooth edge between the ball's pieces: the
+/// blend rolls on over it.
+#[test]
+fn a_ball_blended_into_a_revolved_spline() {
     let vase = "revolve(polygon([0, 0], [15, 0], spline([22, 20], [18, 45], [10, 60]), [8, 75], [0, 75]))";
-    fails_with(&format!("part p material PLA {{\n  body = {vase}\n  ball = add sphere(d: 16) at {{x: 20, y: 0, z: 40}}\n  s = blend ball to body 2\n}}\n"), "E0904", "is not built yet");
+    let ball = format!("part p material PLA {{\n  body = {vase}\n  ball = add sphere(d: 16) at {{x: 20, y: 0, z: 40}}\n");
+    let bare = volume(&clean(&format!("{ball}}}\n")));
+    let added: Vec<f64> = [("G2", 2.0), ("G2", 1.0), ("G1", 2.0)].iter().map(|(c, r)| volume(&clean(&format!("{ball}  s = blend ball to body {r} continuity: {c}\n}}\n"))) - bare).collect();
+    // The G2 blend hugs the crease closer; its section grows as the size squared (a little less
+    // along so short a crease).
+    assert!(added[0] > 1.0 && added[2] > added[0], "{added:?}");
+    assert!((3.0..4.0).contains(&(added[0] / added[1])), "{added:?}");
 }
 
 #[test]
