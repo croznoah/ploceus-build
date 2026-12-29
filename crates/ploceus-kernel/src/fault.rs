@@ -460,6 +460,8 @@ pub struct Fault {
     pub consequence: Option<String>,
     /// Where it happened.
     pub at: Option<Vec3>,
+    /// The other places it happened, where the stage found more than one.
+    pub also: Vec<Vec3>,
     /// The operations it was found inside, innermost first (a boolean inside a fillet).
     pub within: Vec<Op>,
     /// Geometry from the failing stage, for a snapshot.

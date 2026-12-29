@@ -246,6 +246,25 @@ fn ledge_and_handle_rounds_end_on_the_body() {
     clean(src);
 }
 
+/// Rounds of exactly half the width of what lies between them (1.5 mm on both sides of a 3 mm
+/// wall): a full round, whether the whole face is that wide (a tray's rim, with a divider) or
+/// only a strip of it (between two slots). Each a hair lighter than with a hair less round.
+#[test]
+fn rounds_of_half_a_walls_width_meet_in_a_full_round() {
+    let tray = "part p material PLA {\n  body = box(60, 40, h: 20)\n  c = cut box(54, 34, h: 17) on body.top\n  r = fillet body.edges {R}\n}\n";
+    let divided = "part p material PLA {\n  body = rounded_box(60, 40, h: 20, r: 8)\n  walls = shell body.top 3\n  d = add box(3, 36, h: 17) on walls.floor\n  r = fillet body.top.edges {R}\n}\n";
+    let slots = "part p material PLA {\n  body = rounded_box(60, 40, h: 10, r: 8)\n  s = cut slot(30, 7, 3) on body.top at grid(1, 3, 0, 10) through\n  r = fillet body.bottom.edges {R}\n}\n";
+    for src in [tray, divided, slots] {
+        let at = |r: &str| volume(&clean(&src.replace("{R}", r)), "p");
+        let (full, less, lesser) = (at("1.5"), at("1.498"), at("1.496"));
+        assert!(full < less && less < lesser, "{full} {less} {lesser}\n{src}");
+        // (The volume falls evenly: no piece more or less gone.)
+        close(less - full, lesser - less, 0.05);
+    }
+    // Narrower than the two together, the rounds would meet in a ridge: refused as before.
+    refused(&tray.replace("{R}", "1.6"), "E0520");
+}
+
 /// A leaf whose outline doubles back at a tip and comes to a bend of 0.15 mm: the round follows it
 /// from the edge itself past the bend, which is a notch and holds up no size, and finds the leaf's
 /// wall on the right side of the tip.

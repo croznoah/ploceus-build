@@ -18,9 +18,12 @@ pub(crate) struct Piece {
 }
 
 /// The pieces joined into one body (`None` when there are none). A union that fails sets its
-/// later half apart when every tool in it may be (it is then cut on its own); otherwise the
-/// first such failure, through `corner`, is the answer.
-pub(crate) fn join(pieces: Vec<Piece>, touching: &[(Surface, Surface)], apart: &mut Vec<Body>, corner: impl Fn(KernelError) -> KernelError) -> Result<Option<Body>, KernelError> {
+/// later half apart when every tool in it may be (it is then taken from the part on its own),
+/// and so does one of tools that only touch where `cut` says they may: two rounds of half a
+/// wall's width meet along a line on top of it, which no one solid can, while the part they
+/// leave is the full round asked for. Otherwise the first such failure, through `corner`, is
+/// the answer.
+pub(crate) fn join(pieces: Vec<Piece>, touching: &[(Surface, Surface)], apart: &mut Vec<Body>, mut cut: Option<&mut dyn FnMut(&KernelError) -> bool>, corner: impl Fn(KernelError) -> KernelError) -> Result<Option<Body>, KernelError> {
     let mut level = pieces;
     while level.len() > 1 {
         let mut pairs: Vec<(Piece, Option<Piece>)> = Vec::with_capacity(level.len().div_ceil(2));
@@ -34,7 +37,7 @@ pub(crate) fn join(pieces: Vec<Piece>, touching: &[(Surface, Surface)], apart: &
             match (b, u) {
                 (None, _) => next.push(a),
                 (Some(b), Some(Ok(u))) => next.push(Piece { body: u, apart_ok: a.apart_ok && b.apart_ok }),
-                (Some(b), Some(Err(_))) if b.apart_ok => {
+                (Some(b), Some(Err(e))) if b.apart_ok || (e.fault.kind == crate::FaultKind::ZeroThickness && cut.as_deref_mut().is_some_and(|c| c(&e))) => {
                     apart.push(b.body);
                     next.push(a);
                 }

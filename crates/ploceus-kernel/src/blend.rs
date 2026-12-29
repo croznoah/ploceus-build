@@ -901,7 +901,7 @@ fn corner_split(b: &Body, edges: &[EdgeId]) -> Option<(Vec<EdgeId>, Vec<EdgeId>)
 
 /// The edges of `new` (after a first blend pass) that carry on the `rest` of the selection
 /// from `old`: what is left of those edges, and the round corners the first pass made
-/// between two of them.
+/// between two of them, or either side of one its rounds ate whole.
 pub(crate) fn follow(old: &Body, rest: &[EdgeId], new: &Body, feature: &str) -> Vec<EdgeId> {
     // Is `p` on the old edge, or (`past`) on its curve carried on past its ends?
     let on = |e: EdgeId, p: Vec3, past: bool| {
@@ -940,7 +940,8 @@ pub(crate) fn follow(old: &Body, rest: &[EdgeId], new: &Body, feature: &str) -> 
         .filter(|&e| new.edge_faces(e).iter().any(|f| new.faces[f.ix()].tag.feature == feature))
         .filter(|&e| {
             let ed = &new.edges[e.ix()];
-            touches(ed.start, &out) && touches(ed.end, &out)
+            let left = |v: VertexId| touches(v, &out) || on_old(new.vertices[v.ix()].point);
+            left(ed.start) && left(ed.end)
         })
         .collect();
     out.extend(corners);
@@ -1580,9 +1581,20 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
         acc.push(crate::blend_join::Piece { body: tool, apart_ok: convex && is_circle });
     }
     touching.extend(smooth_joints(b, &tool_surfaces));
-    let cut = crate::blend_join::join(cut_tools, &touching, &mut apart, |e| corner(e, kind))?;
+    // Tools that only touch are cut one after the other where their two blends meet side by
+    // side on a face, and nowhere else: at a corner both end at, each would leave its flat end
+    // standing.
+    let meet = if size.varies() { Vec::new() } else { meeting(b, picked, kind, sz) };
+    let mut side_by_side = |e: &KernelError| {
+        let yes = e.fault.at.is_some() && e.fault.at.iter().chain(&e.fault.also).all(|&p| meets_at(b, &meet, kind, sz, p));
+        if std::env::var_os("PLOCEUS_DEBUG_ROUND").is_some() {
+            eprintln!("  tools only touch ({}, {} more): side by side on a face {yes}", e.message, e.fault.also.len());
+        }
+        yes
+    };
+    let cut = crate::blend_join::join(cut_tools, &touching, &mut apart, Some(&mut side_by_side), |e| corner(e, kind))?;
     let mut apart_adds: Vec<Body> = Vec::new();
-    let add = crate::blend_join::join(add_tools, &touching, &mut apart_adds, |e| corner(e, kind))?;
+    let add = crate::blend_join::join(add_tools, &touching, &mut apart_adds, None, |e| corner(e, kind))?;
     // At each such corner: the region both rounds would cut, carried on past it, is cut too.
     // Each round's surface keeps its own side of the crease where the two surfaces meet.
     type End = (EdgeId, usize, f64);
@@ -1690,17 +1702,19 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
             }
             let Some((q, o)) = best else { continue };
             let m = (p + q) * 0.5;
+            // How far each blend reaches into the face per mm of its size: the largest
+            // size whose two reaches still leave some of the face.
+            let reach = |x: EdgeId| reach_of(b, x, kind);
+            let largest = reach(e).zip(reach(o)).map(|(a, c)| p.distance(q) / (a + c));
+            // Exactly as wide as the two together: nothing is left, and nothing more is taken. The
+            // rounds run into each other smoothly, as one round over the whole face does.
+            let whole = reach(e).zip(reach(o)).map(|(a, c)| (a + c) * size);
+            if whole.zip(narrowest(b, f, edges)).is_some_and(|(r, w)| (w - r).abs() <= 1e-6) {
+                continue;
+            }
             let message = format!("the result would have zero thickness along an edge near ({:.3}, {:.3}, {:.3})", m.x, m.y, m.z);
             if first.is_none() {
-                // How far each blend reaches into the face per mm of its size: the largest
-                // size whose two reaches still leave some of the face.
-                let reach = |x: EdgeId| -> Option<f64> {
-                    let xe = &b.edges[x.ix()];
-                    let [s1, s2] = sides(b, x, (xe.t0 + xe.t1) / 2.0).ok()?;
-                    let theta = s1.inward.dot(s2.inward).clamp(-1.0, 1.0).dacos();
-                    (theta > 1e-6 && theta < PI - 1e-6).then(|| if kind == BlendKind::Fillet { 1.0 / (theta / 2.0).dtan() } else { 1.0 })
-                };
-                let largest = reach(e).zip(reach(o)).map(|(a, c)| p.distance(q) / (a + c)).filter(|l| *l > tol::LINEAR && *l < size);
+                let largest = largest.filter(|l| *l > tol::LINEAR && *l < size);
                 let most = largest.map_or(String::new(), |l| format!("; the largest {} that fits there is just under {} mm", kind.name(), short(l)));
                 let mut err = KernelError::new(message.clone())
                     .hint(format!("the {}s on either side of {tag} leave none of it: it is narrower than twice the {}{most}", kind.name(), kind.name()))
@@ -1725,6 +1739,73 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
         return Err(err);
     }
     Ok(out)
+}
+
+/// How far a blend reaches into each face of edge `x` per mm of its size.
+fn reach_of(b: &Body, x: EdgeId, kind: BlendKind) -> Option<f64> {
+    let xe = &b.edges[x.ix()];
+    let [s1, s2] = sides(b, x, (xe.t0 + xe.t1) / 2.0).ok()?;
+    let theta = s1.inward.dot(s2.inward).clamp(-1.0, 1.0).dacos();
+    (theta > 1e-6 && theta < PI - 1e-6).then(|| if kind == BlendKind::Fillet { 1.0 / (theta / 2.0).dtan() } else { 1.0 })
+}
+
+/// The point of edge `x` nearest `p`: of its whole line or circle when `past`.
+fn nearest_on(x: &crate::topo::Edge, p: Vec3, past: bool) -> Vec3 {
+    let mut t = x.curve.project(p);
+    if x.curve.is_periodic() {
+        t += ((((x.t0 + x.t1) / 2.0) - t) / TAU).round() * TAU;
+    }
+    if !(past && matches!(x.curve, Curve::Line { .. } | Curve::Circle { .. })) {
+        t = t.clamp(x.t0.min(x.t1), x.t0.max(x.t1));
+    }
+    x.curve.eval(t)
+}
+
+/// The pairs of `edges` whose blends just touch side by side on a face between them (to 1e-6
+/// mm), each with the face: along a line where the face is exactly as wide as the two reach
+/// together (half a wall's width each), or at a point. Not two edges that meet, nor two whose
+/// blends meet on a third of `edges` (the end of a wall): nothing of the face is left for that
+/// one's own blend, which has to follow theirs.
+fn meeting(b: &Body, edges: &[EdgeId], kind: BlendKind, size: f64) -> Vec<(FaceId, EdgeId, EdgeId)> {
+    let ends = |x: EdgeId| [b.edges[x.ix()].start, b.edges[x.ix()].end];
+    // Where the blend of `x` leaves face `f`, at points along the edge: those `y`'s blend reaches too.
+    let met = |x: EdgeId, y: EdgeId, f: FaceId, rx: f64, ry: f64| -> Vec<Vec3> {
+        let xe = &b.edges[x.ix()];
+        (0..=8)
+            .map(|k| xe.t0 + (xe.t1 - xe.t0) * k as f64 / 8.0)
+            .filter_map(|t| Some(xe.curve.eval(t) + inward(b, x, t, f)? * (rx * size)))
+            .filter(|&p| (nearest_on(&b.edges[y.ix()], p, false).distance(p) - ry * size).abs() <= 1e-6)
+            .collect()
+    };
+    let mut out = Vec::new();
+    for (i, &e) in edges.iter().enumerate() {
+        let fs = b.edge_faces(e);
+        for &o in &edges[i + 1..] {
+            let Some(&f) = b.edge_faces(o).iter().find(|f| fs.contains(f)) else { continue };
+            if ends(e).iter().any(|v| ends(o).contains(v)) {
+                continue;
+            }
+            let (Some(a), Some(c)) = (reach_of(b, e, kind), reach_of(b, o, kind)) else { continue };
+            let ps: Vec<Vec3> = met(e, o, f, a, c).into_iter().chain(met(o, e, f, c, a)).collect();
+            let on_third = |p: Vec3| edges.iter().any(|&x| x != e && x != o && nearest_on(&b.edges[x.ix()], p, false).distance(p) <= 1e-6);
+            if !ps.is_empty() && !ps.iter().any(|&p| on_third(p)) {
+                out.push((f, e, o));
+            }
+        }
+    }
+    out
+}
+
+/// Is `p` where the blends of one of those pairs touch: on its face (or off it by no more than
+/// a tool's margin), as far from each edge as its blend reaches?
+fn meets_at(b: &Body, meet: &[(FaceId, EdgeId, EdgeId)], kind: BlendKind, size: f64, p: Vec3) -> bool {
+    const NEAR: f64 = 1e-4;
+    meet.iter().any(|&(f, e, o)| {
+        let s = b.surface_of(f);
+        let uv = s.project(p);
+        let q = s.eval(uv.x, uv.y);
+        q.distance(p) <= WIDE + NEAR && [e, o].iter().all(|&x| reach_of(b, x, kind).is_some_and(|r| (nearest_on(&b.edges[x.ix()], q, true).distance(q) - r * size).abs() <= NEAR))
+    })
 }
 
 /// `tools` cut from `b` or added to it, one after another. At a corner blends are carried on past, two

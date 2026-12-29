@@ -3075,6 +3075,10 @@ impl Fuse {
         .place(p)
         .consequence(format!("the solids touch {what}"))
         .hint(fix);
+        // Every other place they touch, for a caller that can live with some of them.
+        let mut ps: Vec<usize> = uses.iter().filter(|&(_, &n)| n > 2).map(|(&i, _)| i).collect();
+        ps.sort_unstable();
+        e.fault.also = ps.into_iter().map(|i| pieces[i].mid()).chain(non_manifold_vertices(kept, pieces, false).into_iter().map(|v| self.pool.pts[v])).filter(|q| q.distance(p) > 1e-9).collect();
         // The faces that meet there.
         let mut gis: Vec<usize> = kept.iter().filter(|s| s.loops.iter().flatten().any(|h| pieces[h.piece].mid().distance(p) < 1e-6)).map(|s| s.gi).collect();
         gis.sort_unstable();
@@ -3443,6 +3447,11 @@ fn edge_tolerances(b: &mut Body) {
 
 /// A vertex whose face corners form more than one fan: solids touching at a point.
 fn non_manifold_vertex(kept: &[SubFace], pieces: &[Piece]) -> Option<usize> {
+    non_manifold_vertices(kept, pieces, true).pop()
+}
+
+/// Every such vertex, or just the `first`.
+fn non_manifold_vertices(kept: &[SubFace], pieces: &[Piece], first: bool) -> Vec<usize> {
     // Corners: (vertex, incoming edge end, outgoing edge end) of every loop, an edge end
     // being a piece and which of its ends (a closed piece, a rim round from a vertex back to
     // it, has both at that vertex). Corners at one vertex that share an edge end are
@@ -3457,6 +3466,7 @@ fn non_manifold_vertex(kept: &[SubFace], pieces: &[Piece]) -> Option<usize> {
     }
     let mut vs: Vec<_> = at.into_iter().collect();
     vs.sort_by_key(|(v, _)| *v);
+    let mut found = Vec::new();
     for (v, corners) in vs {
         let n = corners.len();
         let mut comp: Vec<usize> = (0..n).collect();
@@ -3479,10 +3489,13 @@ fn non_manifold_vertex(kept: &[SubFace], pieces: &[Piece]) -> Option<usize> {
         }
         let fans = (0..n).filter(|&i| root(&mut comp, i) == i).count();
         if fans > 1 {
-            return Some(v);
+            found.push(v);
+            if first {
+                break;
+            }
         }
     }
-    None
+    found
 }
 
 fn clean(x: f64) -> f64 {
