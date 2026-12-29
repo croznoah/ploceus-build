@@ -880,6 +880,7 @@ struct Solid<'a> {
     key: std::sync::OnceLock<Key>,
     joined: std::sync::OnceLock<Joined>,
     bvh: std::sync::OnceLock<std::sync::Arc<crate::checks::Bvh>>,
+    core: std::sync::OnceLock<crate::checks::Bvh>,
 }
 
 /// Parts joined into one; `None` when nothing joined.
@@ -887,7 +888,7 @@ type Joined = std::sync::Arc<Option<Body>>;
 
 impl<'a> Solid<'a> {
     fn new(own: &'a Body) -> Solid<'a> {
-        Solid { own, group: Vec::new(), key: Default::default(), joined: Default::default(), bvh: Default::default() }
+        Solid { own, group: Vec::new(), key: Default::default(), joined: Default::default(), bvh: Default::default(), core: Default::default() }
     }
     /// A part with what it carries; `None` when that is nothing.
     fn with(own: &'a Solid<'a>, on_it: &[&'a Solid<'a>]) -> Option<Solid<'a>> {
@@ -916,6 +917,10 @@ impl<'a> Solid<'a> {
     fn bvh(&self) -> &crate::checks::Bvh {
         self.bvh.get_or_init(|| crate::checks::cached_bvh(self.own, self.key(), &ploceus_kernel::MeshParams { chord_tol: 0.01, max_angle: 0.2 }))
     }
+    /// That mesh drawn in by `SKIN`: what only touches it, or lies on it, does not meet it.
+    fn core(&self) -> &crate::checks::Bvh {
+        self.core.get_or_init(|| crate::checks::Bvh::new(drawn_in(&self.bvh().m, SKIN)))
+    }
     fn faces(&self) -> usize {
         if self.group.is_empty() { self.own.faces.len() } else { self.group.iter().map(|s| s.own.faces.len()).sum() }
     }
@@ -925,6 +930,57 @@ impl<'a> Solid<'a> {
         }
         self.group.iter().filter_map(|s| s.own.bounds()).reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
     }
+}
+
+/// How far a mesh is drawn in to see what goes into a part from what lies on it, mm: twice what
+/// the meshes may be off.
+const SKIN: f64 = 0.02;
+
+/// A mesh with each of its faces moved `by` into the solid.
+fn drawn_in(m: &ploceus_kernel::Mesh, by: f64) -> ploceus_kernel::Mesh {
+    let mut on: Vec<Vec<Vec3>> = vec![Vec::new(); m.positions.len()];
+    for t in &m.triangles {
+        let [a, b, c] = t.map(|i| m.positions[i as usize]);
+        let n = (b - a).cross(c - a);
+        if n.length() < 1e-12 {
+            continue;
+        }
+        let n = n.normalized();
+        for i in t {
+            let on = &mut on[*i as usize];
+            if !on.iter().any(|x| x.dot(n) > 1.0 - 1e-9) {
+                on.push(n);
+            }
+        }
+    }
+    let moved = |(p, on): (&Vec3, &Vec<Vec3>)| {
+        // (The point `by` behind every face that meets there, each put right in turn.)
+        let mut d = Vec3::ZERO;
+        for _ in 0..30 {
+            for n in on {
+                d += *n * (-by - d.dot(*n));
+            }
+        }
+        *p + if d.length() > 4.0 * by { d * (4.0 * by / d.length()) } else { d }
+    };
+    ploceus_kernel::Mesh { positions: m.positions.iter().zip(&on).map(moved).collect(), triangles: m.triangles.clone(), tri_face: m.tri_face.clone() }
+}
+
+/// The runs of `true`: first and one past the last.
+fn runs_of(met: &[bool]) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let mut k = 0;
+    while k < met.len() {
+        let from = k;
+        while k < met.len() && met[k] {
+            k += 1;
+        }
+        if k > from {
+            out.push((from, k));
+        }
+        k += 1;
+    }
+    out
 }
 
 /// Parts joined into one solid, each in turn with those before it. Kept by the parts' keys: most
@@ -1049,8 +1105,12 @@ struct Pairs<'s> {
 
 impl<'s> Pairs<'s> {
     fn new(vals: &[f64], a: Swept<'s>, pose_a: &(dyn Fn(f64) -> Frame + Sync), b: Swept<'s>, pose_b: &(dyn Fn(f64) -> Frame + Sync)) -> Pairs<'s> {
+        Self::by(vals, a, pose_a, b, pose_b, Solid::bvh)
+    }
+    /// As `new`, by another mesh of each part.
+    fn by(vals: &[f64], a: Swept<'s>, pose_a: &(dyn Fn(f64) -> Frame + Sync), b: Swept<'s>, pose_b: &(dyn Fn(f64) -> Frame + Sync), mesh: for<'x> fn(&'x Solid<'s>) -> &'x crate::checks::Bvh) -> Pairs<'s> {
         let each = pairs_of(a, b);
-        let met = ploceus_kernel::par::map(&each, |(x, y)| meets(vals, x.solid.bvh(), pose_a, y.solid.bvh(), pose_b));
+        let met = ploceus_kernel::par::map(&each, |(x, y)| meets(vals, mesh(x.solid), pose_a, mesh(y.solid), pose_b));
         Pairs { sides: (a, b), each, met }
     }
     /// The pairs that meet at step `k`.
@@ -1131,9 +1191,10 @@ pub(crate) struct Hit {
 
 /// The first look at which each two parts share space that do not where they are modelled (look 0),
 /// earliest first,
-/// `frames` putting each part at each look. (What is modelled in another part, a press fit or a
+/// `frames` putting each part at each look. The exact solids are asked at every `every`th look, and
+/// in the middle of each stretch where the meshes go into each other. (What is modelled in another part, a press fit or a
 /// screw in its hole, is said elsewhere; a soft part gives way.)
-pub(crate) fn first_hits(ev: &Ev, soft: &[&str], frames: &[Vec<Frame>]) -> Vec<Hit> {
+pub(crate) fn first_hits(ev: &Ev, soft: &[&str], frames: &[Vec<Frame>], every: usize) -> Vec<Hit> {
     let solids: Vec<Option<Solid>> = ev.parts.iter().map(|p| p.body.as_ref().filter(|_| !soft.contains(&p.name.as_str())).map(Solid::new)).collect();
     let n = ev.parts.len();
     let mut asked = Vec::new();
@@ -1157,7 +1218,13 @@ pub(crate) fn first_hits(ev: &Ev, soft: &[&str], frames: &[Vec<Frame>]) -> Vec<H
         let pairs = Pairs::new(&vals, a, &pose_a, b, &pose_b);
         let share = |k: usize| pairs.first(k, &frames[i][k], &frames[j][k], shared);
         let mut first = None;
-        for k in (0..vals.len()).filter(|&k| pairs.at(k).next().is_some()) {
+        let mut ask: Vec<usize> = (0..vals.len()).step_by(every).filter(|&k| pairs.at(k).next().is_some()).collect();
+        // (Where one goes into the other, not where they touch: that can be all the way.)
+        let deep = Pairs::by(&vals, a, &pose_a, b, &pose_b, Solid::core);
+        ask.extend(deep.met.iter().flat_map(|m| runs_of(m)).map(|(from, to)| (from + to - 1) / 2));
+        ask.sort_unstable();
+        ask.dedup();
+        for k in ask {
             let (pa, pb) = (&frames[i][k], &frames[j][k]);
             let (volume, at) = match share(k) {
                 Ok(None) => continue,
@@ -1809,7 +1876,7 @@ fn between(vals: &[f64], per_unit: f64, solid: &Solid, pose: &(dyn Fn(f64) -> Fr
     let still = |_: f64| Frame::WORLD;
     let found = ploceus_kernel::par::map(others, |(name, ob)| {
         let key = || {
-            let mut h = Fp::new("between");
+            let mut h = Fp::new("between by cores");
             h.key(solid.key()).key(ob.key());
             for &v in &fine {
                 h.num(v).of(&pose(v));
@@ -1817,25 +1884,14 @@ fn between(vals: &[f64], per_unit: f64, solid: &Solid, pose: &(dyn Fn(f64) -> Fr
             h.end()
         };
         crate::cache::memo(key, || {
-            let pairs = Pairs::new(&fine, Swept { solid, name: "" }, pose, Swept { solid: ob, name }, &still);
+            let pairs = Pairs::by(&fine, Swept { solid, name: "" }, pose, Swept { solid: ob, name }, &still, Solid::core);
             let mut out: Vec<f64> = Vec::new();
-            for met in &pairs.met {
-                let mut k = 0;
-                while k < fine.len() {
-                    if !met[k] {
-                        k += 1;
-                        continue;
-                    }
-                    let from = k;
-                    while k < fine.len() && met[k] {
-                        k += 1;
-                    }
-                    // Seen at one of the steps: found there.
-                    if from == 0 || k == fine.len() || fine[from..k].iter().any(|f| vals.binary_search_by(|v| v.total_cmp(f)).is_ok()) {
-                        continue;
-                    }
-                    out.extend([fine[from - 1], fine[(from + k - 1) / 2], fine[k]]);
+            for (from, to) in pairs.met.iter().flat_map(|m| runs_of(m)) {
+                // Seen at one of the steps, and not only just: found there.
+                if from == 0 || to == fine.len() || fine[from + 1..(to - 1).max(from + 1)].iter().any(|f| vals.binary_search_by(|v| v.total_cmp(f)).is_ok()) {
+                    continue;
                 }
+                out.extend([fine[from - 1], fine[(from + to - 1) / 2], fine[to]]);
             }
             out.truncate(30);
             out

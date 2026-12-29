@@ -1,0 +1,7 @@
+//! FAIL sequence("bolt=57.3")
+// A blade 0.3 mm thick lies on the plate and goes past a 0.4 mm pin between two looks a millimetre apart.
+part base material PETG fixed { plate = box(200, 100, h: 8) at {x: 0, y: 0, z: -4}
+  pin = add cylinder(d: 0.4, h: 8) at {x: 20.31, y: 0, z: 2} }
+part bolt material PETG { b = box(0.3, 20, h: 10) at {x: 0, y: 0, z: 4} }
+assembly { bolt slide +x range [0, 60] }
+check sequence("bolt=57.3")

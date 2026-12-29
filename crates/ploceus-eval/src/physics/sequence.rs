@@ -14,6 +14,9 @@ const APART: f64 = 1.5;
 /// And no corner of what it moves goes further than this (mm), up to `MOST` looks a step.
 const REACH: f64 = 1.0;
 const MOST: usize = 720;
+/// Between two looks the meshes are looked at this many times: a blade and a pin each thinner than
+/// a look pass each other between two.
+const BETWEEN: usize = 5;
 
 /// Before the joints that go through all of their range in a passing sequence.
 pub(crate) const WHOLE_RANGE: &str = "; that is the whole range of ";
@@ -72,8 +75,8 @@ pub(super) fn check(cx: &Cx, args: &[Arg]) -> Res<Answer> {
         });
         let gone = gone.fold(0.0, f64::max);
         let n = ((far / APART).max(gone / REACH).ceil() as usize).clamp(1, MOST);
-        for i in 1..=n {
-            looks.push((k + 1, at(i as f64 / n as f64)?));
+        for i in 1..=n * BETWEEN {
+            looks.push((k + 1, at(i as f64 / (n * BETWEEN) as f64)?));
         }
         for (p, x) in &to {
             match ends.iter_mut().find(|y| y.0 == *p) {
@@ -85,8 +88,8 @@ pub(super) fn check(cx: &Cx, args: &[Arg]) -> Res<Answer> {
     }
     let frames: Vec<Vec<Frame>> = cx.ev.parts.iter().map(|p| looks.iter().map(|(_, v)| super::poses::pose_of(cx, &p.name, v)).collect()).collect();
     let soft: Vec<&str> = cx.file.iter().flat_map(|f| &f.items).filter(|i| crate::accept::is_soft(i)).filter_map(|i| if let Item::Part(p) = i { Some(p.name.name.as_str()) } else { None }).collect();
-    let tier = format!("[tier: every pair of parts, exactly, at {} poses along the way]", looks.len());
-    let hits = crate::motion::first_hits(cx.ev, &soft, &frames);
+    let tier = format!("[tier: every pair of parts, exactly, at {} poses along the way]", (looks.len() - 1) / BETWEEN + 1);
+    let hits = crate::motion::first_hits(cx.ev, &soft, &frames, BETWEEN);
     let Some(hit) = hits.first() else {
         let whole: Vec<String> = ends.iter().filter(|(p, lo, hi)| of(p).is_some_and(|j| *lo <= j.range.0 + 0.01 && *hi >= j.range.1 - 0.01)).map(|e| format!("`{}`", e.0)).collect();
         let over = if whole.is_empty() { String::new() } else { format!("{WHOLE_RANGE}{}", whole.join(", ")) };
