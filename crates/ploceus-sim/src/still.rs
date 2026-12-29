@@ -73,7 +73,10 @@ impl Spot {
             // of the mouth's size. Of trays 40 mm deep and 25 or 60 wide, and 15 deep and 60 wide, worked out in full
             // through time, 1.5, 1.8 and 2.0 W/(m² K) of the mouth; this 1.8, 1.7 and 2.0. From one 120 by 194 mm
             // three times this.)
-            Spot::Hollow { size, high, share, up } => share * if up { Spot::Floor { size, high } } else { Spot::Ceiling { size } }.film_by(over),
+            // Upside down the warm air is caught in it, and once deeper than what clings to an underside lets 0.42 to
+            // 0.44 of that by: three trays, 15 and 40 mm deep.
+            Spot::Hollow { size, high, share, up: true } => share * Spot::Floor { size, high }.film_by(over),
+            Spot::Hollow { size, high, share, up: false } => share * (1.0 - 0.57 * (high / 10.0).min(1.0)) * Spot::Ceiling { size }.film_by(over),
             // (A wall whose air is driven by so much of its weight as goes along it: Incropera, ch. 9, for plates up
             // to 60° off upright; for a rod lying and a ball, 2% and 10% under Churchill's formulas for those. Nearly
             // level, never less than a floor or a ceiling, driven by the rest of its weight.)

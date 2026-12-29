@@ -241,15 +241,16 @@ fn close_fins_take_only_what_a_fan_drives_between_them() {
 }
 
 /// The air in an open tray that is warm all over hardly moves. Its flow through time, worked out in full (OpenFOAM),
-/// has three of them at 20 K over the room with 2.64, 1.81 and 7.23 W; as if their insides stood free, 13 to 16.
+/// has three of them at 20 K over the room with 2.64, 1.81 and 6.88 W, and upside down with 2.47, 1.68 and 5.18; as if
+/// their insides stood free, 12 to 16.
 #[test]
 fn the_air_in_an_open_tray_stays_in_it() {
-    for (l, w, deep, heat) in [(100, 60, 40, 2.64), (100, 60, 15, 1.81), (194, 120, 40, 7.23)] {
-        let src = format!("material metal from al6061 {{ emissivity: 0.02 }}\nambient 20 degC\npart tray material metal {{\n  body = box({}, {}, h: {}) at {{x: 0, y: 0, z: 200}}\n  room = cut box({l}, {w}, h: {}) at {{x: 0, y: 0, z: 203}}\n}}\nheat {heat} W in tray\ncheck temperature(tray) <= 500 degC\n", l + 6, w + 6, deep + 3, deep + 1);
+    for (l, w, deep, heat, over) in [(100, 60, 40, 2.64, false), (100, 60, 15, 1.81, false), (194, 120, 40, 6.88, false), (100, 60, 40, 2.47, true), (100, 60, 15, 1.68, true), (194, 120, 40, 5.18, true)] {
+        let src = format!("material metal from al6061 {{ emissivity: 0.02 }}\nambient 20 degC\npart tray material metal {{\n  body = box({}, {}, h: {}) at {{x: 0, y: 0, z: 200}}\n  room = cut box({l}, {w}, h: {}) at {{x: 0, y: 0, z: {}}}\n}}\nheat {heat} W in tray\ncheck temperature(tray) <= 500 degC\n", l + 6, w + 6, deep + 3, deep + 1, if over { 199 } else { 203 });
         let m = evaluate(&src);
         assert_eq!(m.errors(), 0, "{}", rendered(&m, &src));
         let k = num_after(&check(&m, "temperature(tray)").detail, "temperature is") - 20.0;
-        assert!((17.5..24.0).contains(&k), "{l} by {w}, {deep} deep: {k} K");
+        assert!((17.5..23.0).contains(&k), "{l} by {w}, {deep} deep, upside down {over}: {k} K");
     }
 }
 
