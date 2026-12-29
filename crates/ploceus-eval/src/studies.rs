@@ -882,6 +882,11 @@ pub fn heat_stress(model: &Model, part: &str, case: &str, warm: &Warm) -> Res<Ar
     settled(|level| warm_stress(&shop, part, case, warm, level), |r| vec![r.weakest.safety]).map(|r| r.0)
 }
 
+/// By how much of itself the stress of a warmed part may be off at the edge of a held stretch of a face, however
+/// alike two meshes are: ten straps held so read up to 6.5% under CalculiX, three of them asked for meshes of up to
+/// half a million elements too (held by whole faces and bores, 42 other parts are within about 5% either way).
+const AT_A_STRETCH: f64 = 0.07;
+
 pub(crate) fn warm_stress(shop: &Shop, part: &str, case: &str, warm: &Warm, level: Level) -> Res<Arc<HeatStress>> {
     static KEPT: Kept<Res<Arc<HeatStress>>> = Kept::large(16, |r| r.as_ref().map_or(0, |r| r.result.bytes()));
     let case = shop.case(case)?;
@@ -891,7 +896,7 @@ pub(crate) fn warm_stress(shop: &Shop, part: &str, case: &str, warm: &Warm, leve
     // on a stress that climbs steeply to a clamp's rim, and both be an eighth low.
     s.problem.options.adaptive = true;
     let mut k = key(22, &s);
-    k.text("finer where judged");
+    k.text("finer where judged, and a stretch read low");
     k.text(tm.name);
     let at: Arc<dyn Fn([f64; 3]) -> f64 + Send + Sync> = match warm {
         Warm::Even(t) => {
@@ -919,6 +924,7 @@ pub(crate) fn warm_stress(shop: &Shop, part: &str, case: &str, warm: &Warm, leve
         let safety: Vec<f64> = (0..n).map(|i| takes[i] / r.von_mises[i].min(peak).max(1e-9)).collect();
         let i = (0..n).filter(|&i| r.von_mises[i] <= peak * 1.000001).min_by(|&a, &b| safety[a].total_cmp(&safety[b])).unwrap_or(0);
         let off = (r.von_mises[i] >= 0.9 * peak).then(|| fea::may_be_off(r.converged, (r.peak_change, r.movement_change)));
+        let off = off.map(|(s, m)| (if r.at_a_stretch { s.map(|s| s.max(AT_A_STRETCH)) } else { s }, m));
         let weakest = Weak { safety: safety[i], at: vec(r.mesh.nodes[i]), stress: r.von_mises[i], temp: temps[i], takes: takes[i] };
         Ok(Arc::new(HeatStress {
             hottest: temps.iter().fold(f64::NEG_INFINITY, |a, b| a.max(*b)),

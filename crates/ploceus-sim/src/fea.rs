@@ -2427,6 +2427,8 @@ pub struct FeaResult {
     pub of: ([f64; 6], [f64; 6]),
     /// How deep `max_von_mises_away_from_sharp_edges` was read, where it is no spot of the surface.
     pub carried_to: Option<f64>,
+    /// That is at the edge of a held stretch of a face that goes on past it.
+    pub at_a_stretch: bool,
     pub reactions: Vec<Reaction>,
     /// Sum of all applied loads (N).
     pub applied_total: P3,
@@ -4184,6 +4186,7 @@ fn result(model: &Model, problem: &FeaProblem, size: &std::sync::Arc<SizeGrid>, 
         lasts: f.last.map(|l| l.peak),
         of: (f.vm.of, f.last.map_or(f.vm.of, |l| l.of)),
         carried_to: f.vm.wall,
+        at_a_stretch: f.vm.goes_on,
         reactions: reactions(model, problem, u),
         applied_total: model.applied_total,
         applied_turn: model.mesh.nodes.iter().zip(model.f_full.chunks_exact(3)).fold([0.0; 3], |a, (p, f)| add(a, cross(*p, [f[0], f[1], f[2]]))),

@@ -197,6 +197,25 @@ check heat_stress(strap, at: 60 degC) <= 200 MPa
     near(value(clear), 169.0, 0.08, "its stress");
 }
 
+/// The same strap longer and thinner reads 129 to 134 MPa from mesh to mesh and 139 in CalculiX: 134.9 is no proof.
+#[test]
+fn a_warmed_strap_close_to_its_limit_is_not_proven() {
+    let m = built(
+        "part strap material al6061 {
+  bar = box(163.27333, 19.48686, h: 5.48068) at {x: 81.63666, y: 0, z: 0}
+  rib = add box(57.14566, 4.87171, h: 5.48068) at {x: 117.55679, y: 0, z: -5.48068}
+  hole = cut cylinder(d: 8.83028, h: 21.92272) at {x: 42.03244, y: 0, z: -10.96136} along +z
+}
+fixed strap.bar.bottom within x 0..34.9682
+check heat_stress(strap, at: 60 degC) <= 134.9 MPa
+check heat_stress(strap, at: 60 degC) <= 160 MPa
+",
+    );
+    let (close, clear) = (check(&m, "heat_stress(strap, at: 60 degC) <= 134.9"), check(&m, "heat_stress(strap, at: 60 degC) <= 160"));
+    assert!(close.pass.is_none(), "{}", close.detail);
+    assert_eq!(clear.pass, Some(true), "{}", clear.detail);
+}
+
 /// Shaken far slower than it rings, a part is loaded as by its own weight that many times over: the two are solved
 /// apart, and say the same. (On meshes finer all over, the shaking read 8% more.)
 #[test]

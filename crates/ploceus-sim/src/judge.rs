@@ -171,6 +171,8 @@ pub(crate) struct Found {
     pub at: Option<Kind>,
     /// How thick the wall is there.
     pub wall: Option<f64>,
+    /// That line is the edge of what holds the part, where only a stretch of a face is held: it goes on past it.
+    pub goes_on: bool,
     /// The highest anywhere, spikes and all, and the line whose spike it is.
     pub raw: Peak,
     pub spike: Option<Kind>,
@@ -603,7 +605,7 @@ impl<'a> Judge<'a> {
                 let top = |keep: &dyn Fn(usize) -> bool| (0..n).filter(|&i| keep(i) && v[i].is_finite()).max_by(|&a, &b| v[a].total_cmp(&v[b]).then(b.cmp(&a)));
                 let raw = top(&|_| true).unwrap_or(0);
                 let peak = |i: usize| Peak { value: v[i], at: mesh.nodes[i] };
-                let mut out = Found { peak: peak(raw), of: stress[raw], at: None, wall: None, raw: peak(raw), spike: spikes[raw].map(|s| self.lines[s.0].kind) };
+                let mut out = Found { peak: peak(raw), of: stress[raw], at: None, wall: None, goes_on: false, raw: peak(raw), spike: spikes[raw].map(|s| self.lines[s.0].kind) };
                 // (With a depth, the smooth places after the sharp ones: most need no look then.)
                 let mut best = if depth.is_none() { top(&|i| spikes[i].is_none()).map(|i| (peak(i), None, None, stress[i])) } else { None };
                 if depth.is_none() {
@@ -617,8 +619,10 @@ impl<'a> Judge<'a> {
                         }
                     }
                 }
+                let mut on = None;
                 let mut count = |x: f64, l: usize, p: P3, s: [f64; 6]| {
                     if x.is_finite() && best.is_none_or(|b| x > b.0.value) {
+                        on = Some(l);
                         best = Some((Peak { value: x, at: p }, Some(self.lines[l].kind), Some(self.wall(l).min(depth.unwrap_or(f64::INFINITY))), s));
                     }
                 };
@@ -645,6 +649,7 @@ impl<'a> Judge<'a> {
                 }
                 if let Some(b) = best {
                     (out.peak, out.at, out.wall, out.of) = b;
+                    out.goes_on = matches!(out.at, Some(Kind::Rim(_))) && on.is_some_and(|l| self.lines[l].past.is_some());
                 }
                 out
             })
