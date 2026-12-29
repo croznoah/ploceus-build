@@ -255,10 +255,13 @@ impl Cells<'_> {
         let both = |a: usize, goes: &dyn Fn(At) -> bool| [self.run(at, along(a, -1), f64::INFINITY, goes), self.run(at, along(a, 1), f64::INFINITY, goes)];
         let long = |a: usize, r: [(i64, f64, bool); 2]| r[0].1 + r[1].1 + here[a];
         let sides: Vec<usize> = (0..3).filter(|&a| a != axis).collect();
+        let fins = self.at(plus(at, out.map(|x| x * (across + 1)))).flatten() == mine;
         let between = |p: At| {
             let mut q = p;
             (0..=across).for_each(|_| q = plus(q, out));
-            behind(p) || self.is(q) == Some(true)
+            // (Past the end of either of two parts it is no gap between them; of one part, as between fins of unlike
+            // height, it goes on.)
+            if fins { behind(p) || self.is(q) == Some(true) } else { behind(p) && self.is(q) == Some(true) }
         };
         // From side to side of a level gap, or twice as deep as it is where it is open at one only.
         let across_it = |a: usize| {
@@ -312,7 +315,12 @@ impl Cells<'_> {
             // (A hole through, not a gap between two walls: all four of its sides hold the air back.)
             let rises = if up[0].2 || up[1].2 || !beside.is_infinite() { rises } else { rises * hole(wide, long(side, ends)) };
             // (Shut all round, what goes up in the middle has to come down there too.)
-            Spot::Gap { wide, path: if path.is_finite() { path } else { 4.0 * high }, rises }
+            let path = if path.is_finite() { path } else { 4.0 * high };
+            // (Wider than it is high, and more so half as wide again, what comes down in the middle of it is in nobody's way.)
+            let free = ((wide / high - 0.75) / 0.75).clamp(0.0, 1.0);
+            let own = long(2, both(2, &behind)).max(high);
+            let to = |a: f64, b: f64| a + (b - a) * free;
+            if free >= 1.0 { Spot::Wall { high: own } } else { Spot::Gap { wide: to(wide, wide.min(own)), path: to(path, own), rises: to(rises, 1.0) } }
         } else {
             let up = both(2, &behind);
             let high = long(2, up);

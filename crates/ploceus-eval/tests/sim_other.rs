@@ -257,7 +257,8 @@ fn the_air_in_an_open_tray_stays_in_it() {
 
 /// Against the air's flow worked out in full (OpenFOAM), each part at 20 °C round it: a plate with level ribs sheds 0.96 of
 /// what it does without; a block with 25 square holes through it; a tray with a plate well over it, and with one just over
-/// it; a block in an open box as on a bare floor. They read 36, 33, 38, 38 and 272 °C.
+/// it; a block in an open box as on a bare floor, 97 °C with its walls 30 mm off and 109 with them 10 mm off. They read 36,
+/// 33, 38, 38, 272, 333 and 423 °C.
 #[test]
 fn ribs_holes_and_lids_do_not_cool_more_than_the_air_can_take() {
     let boxes = |l: &[(&str, [f64; 6])]| l.iter().enumerate().map(|(i, (op, b))| format!("  s{i} = {op}box({}, {}, h: {}) at {{x: {}, y: {}, z: {}}}\n", b[0], b[1], b[2], b[3], b[4], b[5])).collect::<String>();
@@ -271,13 +272,16 @@ fn ribs_holes_and_lids_do_not_cool_more_than_the_air_can_take() {
     }
     let tray = [("", [55.0, 200.0, 43.0, 0.0, 0.0, 200.0]), ("cut ", [49.0, 194.0, 40.0, 0.0, 0.0, 203.0])];
     let lid = |over: f64| vec![("", [75.0, 220.0, 3.0, 0.0, 0.0, 243.0 + over])];
-    let open = vec![("", [306.0, 306.0, 103.0, 0.0, 0.0, 100.0]), ("cut ", [300.0, 300.0, 100.0, 0.0, 0.0, 103.0])];
+    let open = |wide: f64, deep: f64| vec![("", [wide + 6.0, wide + 6.0, deep + 3.0, 0.0, 0.0, 100.0]), ("cut ", [wide, wide, deep, 0.0, 0.0, 103.0])];
+    let block = vec![("", [40.0, 40.0, 20.0, 0.0, 0.0, 103.0])];
     for (what, part, other, heat, least, most) in [
         ("ribs", ribbed, Vec::new(), 6.0, 58.0, 68.0),
         ("holes", holed, Vec::new(), 6.0, 40.0, 47.0),
         ("a lid far over", tray.to_vec(), lid(45.0), 5.0, 41.0, 47.0),
         ("a lid just over", tray.to_vec(), lid(9.0), 5.0, 42.0, 50.0),
-        ("in an open box", vec![("", [40.0, 40.0, 20.0, 0.0, 0.0, 103.0])], open, 3.0, 88.0, 105.0),
+        ("in an open box", block.clone(), open(300.0, 100.0), 3.0, 88.0, 105.0),
+        ("its walls 30 off", block.clone(), open(100.0, 50.0), 3.0, 88.0, 105.0),
+        ("its walls 10 off", block, open(60.0, 50.0), 3.0, 102.0, 120.0),
     ] {
         let more = if other.is_empty() { String::new() } else { format!("part other material wool {{\n{}}}\n", boxes(&other)) };
         let src = format!("material metal from al6061 {{ emissivity: 0.02 }}\nmaterial wool from al6061 {{ conductivity: 0.001 W/m/K, emissivity: 0.02 }}\nambient 20 degC\npart p material metal {{\n{}}}\n{more}heat {heat} W in p\ncheck temperature(p) <= 500 degC\n", boxes(&part));
