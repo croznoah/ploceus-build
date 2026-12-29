@@ -813,15 +813,20 @@ pub fn intersect_faces(fa: &FaceDomain, fb: &FaceDomain) -> Result<Vec<Curve>, S
                 if near > 0.5 * reach || near < tol::LINEAR {
                     continue;
                 }
+                let within = |x: f64, lo: f64, hi: f64| x >= lo.min(hi) && x <= lo.max(hi);
                 let down = |uv: Vec2| side(other.surf, on_me(uv).1) * v.signum();
                 let (mut best, mut low, mut step) = (from, v.abs(), 0.5);
-                // (Only through it by more than faces that touch are apart.)
-                let through = |uv: Vec2, d: f64| d < 0.0 && gap(other.surf, on_me(uv).1) >= tol::LINEAR;
+                // (Only through it by more than fitted faces that touch are apart: a fillet's own
+                // two, 3e-5 mm, crossed all along.)
+                let through = |uv: Vec2, d: f64| d < 0.0 && gap(other.surf, on_me(uv).1) >= 1e-3;
                 while step > 1e-3 && !through(best, low) {
                     let next = [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0), (1.0, 1.0), (-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0)]
                         .map(|(x, y)| best + v2(x * step * cell.x, y * step * cell.y))
                         .into_iter()
                         .filter(|q| (q.x - from.x).abs() <= 1.01 * cell.x.abs() && (q.y - from.y).abs() <= 1.01 * cell.y.abs())
+                        // (Past the face's window it is no loop inside it: what leaves the face
+                        // is found on its boundary.)
+                        .filter(|q| within(q.x, me.uv_lo.x, me.uv_hi.x) && within(q.y, me.uv_lo.y, me.uv_hi.y))
                         .map(|q| (q, down(q)))
                         .min_by(|a, b| a.1.total_cmp(&b.1));
                     match next {
