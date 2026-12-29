@@ -402,6 +402,11 @@ pub fn over_time(setup: &ThermalSetup, opts: &ThermalOptions, course: Course) ->
     run(setup, opts, Some(course)).map(|r| r.1.expect("asked for"))
 }
 
+/// How thick the thinnest part is, mm (2V/A is a slab's thickness).
+pub fn thinnest(setup: &ThermalSetup) -> f64 {
+    setup.parts.iter().map(|p| 2.0 * p.mesh.volume() / p.mesh.area()).fold(f64::INFINITY, f64::min)
+}
+
 fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> Result<(ThermalResult, Option<Warming>), ThermalError> {
     let t0 = Instant::now();
     if setup.parts.is_empty() {

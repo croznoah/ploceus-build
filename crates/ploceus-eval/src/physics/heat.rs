@@ -303,6 +303,10 @@ const CELLS: [usize; 4] = [60_000, 150_000, 400_000, 1_000_000];
 /// The temperatures have settled when a finer grid moves none by more than this, of how much warmer
 /// or colder than the room the parts get, nor by a third of a degree.
 const SETTLED: f64 = 0.03;
+/// And no sooner than there are this many cells to the thinnest wall. (A round wall is steps of cells, that carry less
+/// along it than it does: a ring of 6 mm was 1.7 °C too cool at its far end with three and with five cells to it, that
+/// agreed by luck, 0.6 with nine and 0.3 with thirteen.)
+const ACROSS: f64 = 7.8;
 
 /// A setup's heat solve on a grid fine enough that a finer one says the same: the solve, how it was
 /// asked for, and by how much its temperatures may still be off, °C.
@@ -321,6 +325,7 @@ pub(crate) fn settled(setup: &ThermalSetup) -> Res<Settled> {
     k.word(hash_setup(setup, &ThermalOptions::default()));
     let make = || {
         let mut before: Option<Settled> = None;
+        let thinnest = thermal::thinnest(setup);
         for max_cells in CELLS {
             let mut opts = ThermalOptions { max_cells, budget: crate::sim::within(), ..ThermalOptions::default() };
             // (Cells already four to the thinnest wall do not get smaller by themselves.)
@@ -341,7 +346,9 @@ pub(crate) fn settled(setup: &ThermalSetup) -> Res<Settled> {
                     // (Two grids may agree by luck, and both be out by what cells of any size are: a thin round wall
                     // made of their steps carries a little more or less than it does. Up to 1.6%, against CalculiX.)
                     before = Some(Settled { r: std::sync::Arc::new(r), opts, off: off.max(0.02 * most), sure: done });
-                    done
+                    // (One thinner than two cells has planes of its own at its faces.)
+                    let cell = before.as_ref().map_or(0.0, |b| b.r.cell);
+                    done && (thinnest >= ACROSS * cell || thinnest < 2.0 * cell)
                 }
                 // (No room for a finer one: the one before, and by how much it still moved.)
                 (Err(_), Some(b)) => {
