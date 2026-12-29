@@ -21,6 +21,11 @@ use ploceus_sim::kinematics::{JointSpec, Link, Load, Mechanism, SweepSettings};
 /// held at its built position (a free joint has no motion or load path of its own, and
 /// statics through a loose joint has no answer).
 pub(super) fn mechanism(cx: &Cx, drive: Option<usize>) -> Res<(Mechanism, Vec<usize>, Vec<String>)> {
+    mechanism_without(cx, drive, &[])
+}
+
+/// The same, with nothing to run into in the place of the parts of `out`.
+fn mechanism_without(cx: &Cx, drive: Option<usize>, out: &[&str]) -> Res<(Mechanism, Vec<usize>, Vec<String>)> {
     let joints = &cx.model.joints;
     if joints.is_empty() {
         return Err("the design has no joints: write them in an `assembly` block (`crank hinge +y at {…}`)".into());
@@ -37,6 +42,9 @@ pub(super) fn mechanism(cx: &Cx, drive: Option<usize>) -> Res<(Mechanism, Vec<us
             let Some(&i) = cx.ev.part_index.get(n) else { continue };
             let Some(m) = cx.mesh(i) else { continue };
             moving.push(i);
+            if out.contains(&n.as_str()) {
+                continue;
+            }
             let off = mesh.positions.len() as u32;
             mesh.positions.extend_from_slice(&m.positions);
             mesh.triangles.extend(m.triangles.iter().map(|t| t.map(|x| x + off)));
@@ -57,7 +65,7 @@ pub(super) fn mechanism(cx: &Cx, drive: Option<usize>) -> Res<(Mechanism, Vec<us
     // The ground: every other part.
     let mut ground = ploceus_sim::dynamics::TriMesh::default();
     for i in 0..cx.ev.parts.len() {
-        if moving.contains(&i) {
+        if moving.contains(&i) || out.contains(&cx.ev.parts[i].name.as_str()) {
             continue;
         }
         let Some(m) = cx.mesh(i) else { continue };
@@ -221,7 +229,8 @@ pub(super) fn loads_for(cx: &Cx, args: &[Arg], mech: &Mechanism) -> Res<(Vec<Loa
 /// `cycle(crank)`.
 pub(crate) fn cycle(cx: &Cx, args: &[Arg]) -> Res<Answer> {
     let (k, j, (a, b)) = driven(cx, args, "cycle")?;
-    let (mech, index, held) = mechanism(cx, Some(k))?;
+    // (What is soft gives way.)
+    let (mech, index, held) = mechanism_without(cx, Some(k), &cx.file.map_or(Vec::new(), crate::accept::soft_parts))?;
     let turns = turns_of(j, a, b);
     let sw = crate::kin::sweep(&mech, index[k], a, b, &SweepSettings { steps: steps_for(90, turns), mesh_every: 3, ..SweepSettings::default() });
     // (Its range begins where the joints do not close: nothing was moved, and nothing looked at.)

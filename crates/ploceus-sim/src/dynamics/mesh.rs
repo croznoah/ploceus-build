@@ -615,8 +615,8 @@ impl Collider {
 
     /// How near the straight line from `a` to `b` (local coordinates) comes to the surface, or how deep it goes under it
     /// (below zero), and where on the line: `None` where that is more than `reach` away. (Exact for the nearest; the
-    /// deepest is closed in on.) `under`: it may lie under the surface with none of it near.
-    pub(crate) fn along(&self, a: Vec3, b: Vec3, reach: f64, under: bool, tris: &mut Vec<u32>) -> Option<(f64, Vec3)> {
+    /// deepest is closed in on.)
+    pub(crate) fn along(&self, a: Vec3, b: Vec3, reach: f64, tris: &mut Vec<u32>) -> Option<(f64, Vec3)> {
         const ON: f64 = 1e-6;
         tris.clear();
         let by = Aabb::of(&[a, b]).grow(reach.max(0.0) + ON);
@@ -655,9 +655,12 @@ impl Collider {
             }
         }
         let signed = |t: f64| self.nearest(at(t), f64::INFINITY).map_or(f64::INFINITY, |s| s.dist);
+        if near.is_none() && reach >= 0.0 {
+            return None;
+        }
         let (d, t) = near.unwrap_or((f64::INFINITY, 0.5));
         let out = |t: f64| !self.bounds.contains(at(t)) || signed(t) > 0.0;
-        if ways.is_empty() && ((d > reach && !under) || out(t)) {
+        if ways.is_empty() && out(t) {
             return (d <= reach).then(|| (d, at(t)));
         }
         // Under it from one place it goes through to the next.

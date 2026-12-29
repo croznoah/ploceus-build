@@ -274,7 +274,7 @@ pub(crate) struct Built {
 }
 
 /// The loop as a mechanism. `meshes`: give links their meshes and the rest of the design as
-/// the frame (for collisions), but for the parts named: they move too, by the same input.
+/// the frame (for collisions), but for the parts named: they move too, by the same input, or are soft.
 pub(crate) fn build(parts: &[crate::PartModel], tree: &[Joint], l: &Loop, meshes: Option<&HashSet<String>>) -> Option<Built> {
     let mut mech = Mechanism::new();
     mech.ground_name = "the frame".into();
@@ -285,7 +285,8 @@ pub(crate) fn build(parts: &[crate::PartModel], tree: &[Joint], l: &Loop, meshes
         let mut names = vec![j.part.clone()];
         names.extend(j.carries.iter().cloned());
         moving.extend(names.iter().cloned());
-        let link = if meshes.is_some() {
+        let link = if let Some(out) = meshes {
+            names.retain(|n| !out.contains(n));
             let mesh = mesh_of(parts, &names);
             if mesh.triangles.is_empty() { Link::new(m) } else { Link::with_mesh(m, mesh, 1.24) }
         } else {
@@ -470,7 +471,9 @@ pub(crate) fn check(ev: &mut Ev, file: &File, model: &mut crate::Model, tree: &[
         let mut also = crate::drive::moved(tree, loops, &input);
         also.push(input.clone());
         also.retain(|m| !l.members.contains(m));
-        let elsewhere = crate::drive::with_riders(tree, &also);
+        let mut elsewhere = crate::drive::with_riders(tree, &also);
+        // (Nor is what is soft.)
+        elsewhere.extend(crate::accept::soft_parts(file).into_iter().map(String::from));
         let Some(built) = build(&ev.parts, tree, l, Some(&elsewhere)) else { continue };
         let dj = tree.iter().find(|j| j.part == l.driver).cloned();
         let Some(dj) = dj else { continue };
@@ -606,9 +609,17 @@ pub(crate) fn check(ev: &mut Ev, file: &File, model: &mut crate::Model, tree: &[
         // moving part, at its own joint line (a part that stands still is named by where the
         // hit is).
         let standing = |p: Vec3| -> String {
-            let hit = ev.parts.iter().filter(|q| !l.members.contains(&q.name) && !elsewhere.contains(&q.name)).find(|q| {
-                q.body.as_ref().and_then(|b| b.bounds()).is_some_and(|(lo, hi)| p.x >= lo.x - 0.5 && p.y >= lo.y - 0.5 && p.z >= lo.z - 0.5 && p.x <= hi.x + 0.5 && p.y <= hi.y + 0.5 && p.z <= hi.z + 0.5)
-            });
+            // (What rides on a moving part moves with it.)
+            let rides = |q: &str| l.members.iter().any(|m| m == q || tree.iter().any(|j| &j.part == m && j.carries.iter().any(|c| c == q)));
+            let depth = |q: &crate::PartModel| {
+                let (lo, hi) = q.body.as_ref()?.bounds()?;
+                if p.x < lo.x - 0.5 || p.y < lo.y - 0.5 || p.z < lo.z - 0.5 || p.x > hi.x + 0.5 || p.y > hi.y + 0.5 || p.z > hi.z + 0.5 {
+                    return None;
+                }
+                let mesh = mesh_of(&ev.parts, std::slice::from_ref(&q.name));
+                ploceus_sim::dynamics::Collider::new(mesh, 0.0).nearest(p, f64::INFINITY).map(|s| s.dist)
+            };
+            let hit = ev.parts.iter().filter(|q| !rides(&q.name) && !elsewhere.contains(&q.name)).filter_map(|q| Some((depth(q)?, q))).min_by(|a, b| a.0.total_cmp(&b.0)).map(|h| h.1);
             hit.map_or("a part that stands still".to_string(), |q| format!("`{}` (it stands still)", q.name))
         };
         // Meshes are checked every `mesh_every` positions: a hit can start that far before it is seen.

@@ -329,8 +329,8 @@ pub struct SweepSettings {
     pub near: f64,
     /// Check collisions between parts joined to each other everywhere. Off by default: a pin
     /// overlaps its hole by its modelled fit, so within `joint_zone` (mm) of a hinge's axis or a
-    /// ball's centre overlap is not a collision, and parts that slide on each other are not
-    /// checked against each other.
+    /// ball's centre overlap is not a collision, parts that slide on each other may overlap as
+    /// deep as they do as built, and a screw is not checked against its nut.
     pub joined_collisions: bool,
     pub joint_zone: f64,
     /// Rubbing regions are cells this size (mm).
@@ -1311,7 +1311,7 @@ impl Mechanism {
         }
         let parts: Vec<(Option<usize>, Collider, String)> = crate::pool::map(solids.len(), |i| (solids[i].0, Collider::new(solids[i].1.clone(), 0.0), solids[i].2.clone()));
         // Joints between two parts: (point, axis) zones where their overlap is the joint's own
-        // fit (a pin in its hole), or None when they slide along each other everywhere.
+        // fit (a pin in its hole), or None when that is all along them (a thread).
         let zones = |a: Option<usize>, b: Option<usize>, poses: &[Pose]| -> Option<Vec<(Vec3, Option<Vec3>)>> {
             let mut z = Vec::new();
             for j in self.joints.iter().filter(|j| !j.is_coupling() && ((j.a == a && Some(j.b) == b) || (j.a == b && Some(j.b) == a))) {
@@ -1319,21 +1319,19 @@ impl Mechanism {
                 match j.kind {
                     JointKind::Revolute { axis } => z.push((pa.to_world(j.point), Some(pa.dir_to_world(axis)))),
                     JointKind::Ball => z.push((pa.to_world(j.point), None)),
+                    // (Its fit in its guide: how deep they are in each other as built, below.)
+                    JointKind::Prismatic { .. } => {}
                     _ => return None,
                 }
             }
             Some(z)
         };
-        let in_zone = |z: &[(Vec3, Option<Vec3>)], p: Vec3| {
-            z.iter().any(|(c, ax)| {
-                let d = p - *c;
-                let r = match ax {
-                    Some(a) => (d - *a * d.dot(*a)).length(),
-                    None => d.length(),
-                };
-                r < set.joint_zone
-            })
+        // How far off a joint's axis, or its middle.
+        let off = |d: Vec3, ax: &Option<Vec3>| match ax {
+            Some(a) => (d - *a * d.dot(*a)).length(),
+            None => d.length(),
         };
+        let in_zone = |z: &[(Vec3, Option<Vec3>)], p: Vec3| z.iter().any(|(c, ax)| off(p - *c, ax) < set.joint_zone);
         // What of the line from `p` to `q` is outside all of them.
         let outside = |z: &[(Vec3, Option<Vec3>)], p: Vec3, q: Vec3| -> Vec<(Vec3, Vec3)> {
             let mut left = vec![(0.0f64, 1.0f64)];
@@ -1409,10 +1407,10 @@ impl Mechanism {
             lead: Option<(u32, u32)>,
         }
         let trees: Vec<_> = crate::pool::map(parts.len(), |i| parts[i].1.sample_balls());
-        // (`only`: these two alone.)
-        let look = |run: &[&[Pose]], only: Option<(usize, usize)>| -> Vec<Vec<Near>> {
+        // (`only`: these two alone. `edges`: whether to look between their points, too.)
+        let look = |run: &[&[Pose]], only: Option<(usize, usize)>, edges: bool| -> Vec<Vec<Near>> {
             let mut kept: Vec<Option<Pair>> = (0..parts.len() * parts.len()).map(|_| None).collect();
-            let (mut stack, mut near_by, mut edges): (Vec<u32>, Vec<u32>, Vec<u32>) = (Vec::new(), Vec::new(), Vec::new());
+            let (mut stack, mut near_by, mut ways): (Vec<u32>, Vec<u32>, Vec<u32>) = (Vec::new(), Vec::new(), Vec::new());
             let mut one = |poses: &[Pose]| {
                 let mut found = Vec::new();
                 let pose = |l: Option<usize>| Solver::pose(poses, l);
@@ -1519,15 +1517,18 @@ impl Mechanism {
                         *lead = deepest.map(|d| (d.leaf.0, d.point));
                         let mut deepest = deepest.map(|d| (d.dist, d.world));
                         // Between its points an edge may still go through the other, or nearer past it.
-                        if let Some(z) = &zone {
+                        if let Some(z) = zone.as_ref().filter(|_| edges) {
                             let there = cy.bounds.transformed(|p| px.to_local(py.to_world(p)));
-                            cx.edges_in(&there.grow(deepest.map_or(reach, |d| d.0.clamp(0.0, reach))), &mut edges);
-                            for &e in &edges {
-                                let (a, b) = cx.edges[e as usize];
-                                let (from, to) = (px.to_world(a), px.to_world(b));
-                                for (a, b) in outside(z, from, to) {
+                            cx.edges_in(&there.grow(deepest.map_or(reach, |d| d.0.clamp(0.0, reach))), &mut ways);
+                            for &e in &ways {
+                                let (from, to) = cx.edges[e as usize];
+                                for (a, b) in outside(z, px.to_world(from), px.to_world(to)) {
                                     let least = deepest.map_or(reach, |d| d.0.min(reach));
-                                    if let Some((d, p)) = cy.along(py.to_local(a), py.to_local(b), least, least < 0.0 || a != from || b != to, &mut near_by)
+                                    let (a, b) = (py.to_local(a), py.to_local(b));
+                                    // (Nothing on it goes deeper than its middle and half its length.)
+                                    let deeper = |least: f64| find(a.lerp(b, 0.5), 0).is_some_and(|sp| sp.dist - 0.5 * (b - a).length() < least);
+                                    if (least >= 0.0 || deeper(least))
+                                        && let Some((d, p)) = cy.along(a, b, least, &mut near_by)
                                         && d < least - SLACK
                                     {
                                         deepest = Some((d, py.to_world(p)));
@@ -1545,12 +1546,42 @@ impl Mechanism {
             run.iter().map(|&at| one(at)).collect()
         };
         let runs: Vec<Vec<&[Pose]>> = at.chunks(at.len().div_ceil(8).max(4)).map(|r| r.iter().map(|&i| &out.samples[i].poses[..]).collect()).collect();
-        let seen: Vec<Vec<Near>> = crate::pool::map(runs.len(), |i| look(&runs[i], None)).into_iter().flatten().collect();
+        let seen: Vec<Vec<Near>> = crate::pool::map(runs.len(), |i| look(&runs[i], None, true)).into_iter().flatten().collect();
         // Between those positions: two parts that move further than there is between them may have met and parted.
         let pairs: Vec<(usize, usize)> = (0..parts.len()).flat_map(|x| (x + 1..parts.len()).map(move |y| (x, y))).collect();
-        let between = crate::pool::map(pairs.len(), |k| self.between(s, set, out, &at, pairs[k], &parts, &|poses, only| {
-            look(poses, Some(only)).into_iter().map(|n| n.iter().filter_map(|n| n.deepest).min_by(|a, b| a.0.total_cmp(&b.0))).collect()
-        }, &|poses| set.joined_collisions || zones(parts[pairs[k].0].0, parts[pairs[k].1].0, poses).is_some(), &seen.iter().map(|n| n.iter().filter(|n| (n.x.min(n.y), n.x.max(n.y)) == pairs[k]).filter_map(|n| n.deepest).min_by(|a, b| a.0.total_cmp(&b.0))).collect::<Vec<_>>()));
+        type Deep = Option<(f64, Vec3)>;
+        let least = |n: &[Near], pair: (usize, usize)| -> Deep { n.iter().filter(|n| (n.x.min(n.y), n.x.max(n.y)) == pair).filter_map(|n| n.deepest).min_by(|a, b| a.0.total_cmp(&b.0)) };
+        let between = crate::pool::map(pairs.len(), |k| {
+            let pair = pairs[k];
+            let told: Vec<Deep> = seen.iter().map(|n| least(n, pair)).collect();
+            // A shaft in its bore is as near all the way, and is looked at very often: its edges at each of the sweep's
+            // samples, and no more.
+            let (lo, hi) = told.iter().map(|d| d.map_or(f64::INFINITY, |d| d.0)).fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), d| (l.min(d), h.max(d)));
+            let steady = hi - lo <= 0.1;
+            let mut found = self.between(s, set, out, &at, pair, &parts, &|poses, only| look(poses, Some(only), !steady).iter().map(|n| least(n, only)).collect(), &|poses| set.joined_collisions || zones(parts[pair.0].0, parts[pair.1].0, poses).is_some(), &told);
+            if steady && every > 1 {
+                let rest: Vec<&Sample> = out.samples.iter().enumerate().filter(|(si, _)| at.binary_search(si).is_err()).map(|(_, smp)| smp).collect();
+                let more = look(&rest.iter().map(|smp| &smp.poses[..]).collect::<Vec<_>>(), Some(pair), true);
+                found.extend(rest.iter().zip(&more).filter_map(|(smp, n)| least(n, pair).map(|(d, w)| (smp.drive, d, w))));
+            }
+            found
+        });
+        // Two parts that slide along each other run into each other where they go deeper than they are as built.
+        let slides: Vec<(usize, usize)> = pairs
+            .iter()
+            .filter(|(x, y)| {
+                let (a, b) = (parts[*x].0, parts[*y].0);
+                self.joints.iter().any(|j| matches!(j.kind, JointKind::Prismatic { .. }) && ((j.a == a && Some(j.b) == b) || (j.a == b && Some(j.b) == a)))
+            })
+            .copied()
+            .collect();
+        let built = vec![Pose::IDENT; self.links.len()];
+        let fits: HashMap<(usize, usize), f64> = crate::pool::map(slides.len(), |i| {
+            let deep = look(&[&built[..]], Some(slides[i]), true).iter().flatten().filter_map(|n| n.deepest).map(|d| d.0).fold(0.0, f64::min);
+            (slides[i], if set.joined_collisions { 0.0 } else { deep })
+        })
+        .into_iter()
+        .collect();
         for (&si, found) in at.iter().zip(seen) {
             let smp = &out.samples[si];
             for Near { x, y, deepest, touches } in found {
@@ -1574,7 +1605,7 @@ impl Mechanism {
                 let Some((d, w)) = deepest else { continue };
                 let key = (x.min(y), x.max(y));
                 let (a, b) = (parts[key.0].2.clone(), parts[key.1].2.clone());
-                if d < -set.touch {
+                if d < fits.get(&key).unwrap_or(&0.0) - set.touch {
                     let e = coll.entry(key).or_insert(Collision { a, b, first: smp.drive, last: smp.drive, depth: 0.0, point: w, drive_at_deepest: smp.drive });
                     e.last = smp.drive;
                     if -d > e.depth {
@@ -1582,6 +1613,8 @@ impl Mechanism {
                         e.point = w;
                         e.drive_at_deepest = smp.drive;
                     }
+                } else if fits.contains_key(&key) {
+                    // (How near a slider is to its guide is its fit.)
                 } else if d > set.touch {
                     let e = near.entry(key).or_insert(Clearance { a, b, gap: f64::INFINITY, drive_at: smp.drive, point: w });
                     if d < e.gap {
@@ -1597,7 +1630,7 @@ impl Mechanism {
         for (&key, more) in pairs.iter().zip(between) {
             let (a, b) = (&parts[key.0].2, &parts[key.1].2);
             for (drive, d, w) in more {
-                if d < -set.touch {
+                if d < fits.get(&key).unwrap_or(&0.0) - set.touch {
                     let e = coll.entry(key).or_insert(Collision { a: a.clone(), b: b.clone(), first: drive, last: drive, depth: 0.0, point: w, drive_at_deepest: drive });
                     // (In the order the sweep goes.)
                     let way = (out.requested.1 - out.requested.0).signum();
@@ -1610,6 +1643,7 @@ impl Mechanism {
                     if -d > e.depth {
                         (e.depth, e.point, e.drive_at_deepest) = (-d, w, drive);
                     }
+                } else if fits.contains_key(&key) {
                 } else if d > set.touch {
                     let e = near.entry(key).or_insert(Clearance { a: a.clone(), b: b.clone(), gap: f64::INFINITY, drive_at: drive, point: w });
                     if d < e.gap {

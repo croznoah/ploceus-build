@@ -1991,7 +1991,7 @@ fn ends_together(ev: &Ev, file: &ploceus_lang::ast::File, joints: &[Joint], soli
     if free.len() < 2 || joints.len() > 60 || joints.iter().any(|j| j.cam.is_some()) {
         return None;
     }
-    let soft: Vec<&str> = file.items.iter().filter(|i| crate::accept::is_soft(i)).filter_map(|i| if let Item::Part(p) = i { Some(p.name.name.as_str()) } else { None }).collect();
+    let soft: Vec<&str> = crate::accept::soft_parts(file);
     let n = ev.parts.len().min(solids.len());
     let poses = |values: &std::collections::HashMap<&str, f64>| -> Vec<Frame> { (0..n).map(|k| world_pose(joints, &ev.parts[k].name, values)).collect() };
     let meet = |at: &[Frame], i: usize, j: usize| -> bool {
@@ -3131,7 +3131,7 @@ pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> 
     let mut notes: Vec<crate::Note> = Vec::new();
     let mut together: Vec<(String, String)> = Vec::new();
     let spans: Vec<Span> = file.items.iter().filter_map(|i| if let Item::Part(p) = i { Some(p.name.span) } else { None }).collect();
-    let soft: Vec<&str> = file.items.iter().filter(|i| crate::accept::is_soft(i)).filter_map(|i| if let Item::Part(p) = i { Some(p.name.name.as_str()) } else { None }).collect();
+    let soft: Vec<&str> = crate::accept::soft_parts(file);
     // `print: -y`: the side each part lies on, on the bed (`-z`, as modelled, by default).
     let sides: Vec<String> = file
         .items

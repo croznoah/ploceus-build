@@ -142,6 +142,24 @@ fn a_slider_crank_travels_from_rod_minus_crank_to_rod_plus_crank() {
 }
 
 #[test]
+fn a_slider_that_runs_into_what_it_slides_on_is_a_collision() {
+    // The block's far side goes from 43.7 to 55 mm out, between two rails it fits closely.
+    let cycle = |post: f64, soft: &str| {
+        let base = format!("part base material PLA fixed {{\n  plate = box(60, 140, h: 3) at {{x: 0, y: 20, z: -4}}\n  rail_a = add box(4, 100, h: 13.5) at {{x: 21, y: 20, z: -1.5}}\n  rail_b = add box(4, 100, h: 13.5) at {{x: -21, y: 20, z: -1.5}}\n}}\npart post{soft} material PLA {{\n  body = cylinder(d: 3, h: 13) at {{x: 0, y: {post}, z: -1}}\n}}\n");
+        let src = slider_crank("range [-20, 20]").replace("box(10, 10, h: 4)", "box(37.8, 10, h: 4)");
+        let m = evaluate(&format!("{base}{src}check cycle(crank)\n"));
+        m.checks.into_iter().find(|c| c.text.starts_with("cycle(crank)")).expect("a cycle check")
+    };
+    let c = cycle(60.0, "");
+    assert!(c.pass == Some(true), "{c:?}");
+    // (What is soft gives way.)
+    let c = cycle(56.0, " soft");
+    assert!(c.pass == Some(true), "{c:?}");
+    let c = cycle(56.0, "");
+    assert!(c.pass == Some(false) && c.detail.contains("`slider`") && (num_after(&c.detail, "up to ") - 0.5).abs() < 0.03, "{c:?}");
+}
+
+#[test]
 fn a_loop_driving_a_joint_past_its_written_range_says_so() {
     let src = slider_crank("range [-5, 5]");
     let m = evaluate(&src);

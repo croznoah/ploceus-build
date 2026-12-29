@@ -88,6 +88,11 @@ pub(crate) fn is_soft(it: &Item) -> bool {
     matches!(it, Item::Part(p) if p.modifiers.iter().any(|(k, _)| k.name == "soft"))
 }
 
+/// The design's parts marked `soft`: what they are pushed into, they give way to.
+pub(crate) fn soft_parts(file: &ploceus_lang::ast::File) -> Vec<&str> {
+    file.items.iter().filter(|i| is_soft(i)).filter_map(|i| if let Item::Part(p) = i { Some(p.name.name.as_str()) } else { None }).collect()
+}
+
 /// Apply the `accept` lines of `items` (the design's and the files it includes) to `model`.
 /// `stale`: say when an `accept` matches nothing (not in a variant's build, where a warning the
 /// design has may rightly be absent).
