@@ -1324,6 +1324,33 @@ impl std::hash::Hasher for BitsHasher {
     }
 }
 
+/// Sample parameters with more put in wherever a direction along them (`at`, on a few lines)
+/// turns by more than 60 degrees from one to the next.
+fn closer_at_turns(at: Vec<f64>, dirs: impl Fn(f64) -> [Vec3; 3]) -> Vec<f64> {
+    const MOST: usize = 96;
+    let turns = |a: &[Vec3; 3], b: &[Vec3; 3]| a.iter().zip(b).any(|(x, y)| x.dot(*y) < 0.5 * x.length() * y.length());
+    let known: Vec<[Vec3; 3]> = at.iter().map(|&t| dirs(t)).collect();
+    let mut out = vec![at[0]];
+    let mut more = 0;
+    for (w, d) in at.windows(2).zip(known.windows(2)) {
+        // The pieces of this step still to look at, the first on top.
+        let mut left = vec![(w[0], d[0], w[1], d[1], 0)];
+        while let Some((a, da, b, db, depth)) = left.pop() {
+            let m = 0.5 * (a + b);
+            let dm = (depth < 5 && more < MOST).then(|| dirs(m));
+            match dm {
+                Some(dm) if turns(&da, &dm) || turns(&dm, &db) || turns(&da, &db) => {
+                    more += 1;
+                    left.push((m, dm, b, db, depth + 1));
+                    left.push((a, da, m, dm, depth + 1));
+                }
+                _ => out.push(b),
+            }
+        }
+    }
+    out
+}
+
 const BLOCK: usize = 8;
 
 /// A nearest point of the surface to some p, for `side`.
@@ -1358,8 +1385,13 @@ impl SplineSurface {
         assert!(weights.is_empty() || weights.len() == ctrl.len());
         let (bu, bv) = (Basis::new(du, &ku, nu), Basis::new(dv, &kv, nv));
         let mut s = SplineSurface { du, dv, ku, kv, nu, nv, ctrl, weights, closed_u, closed_v, tol, grid: Vec::new(), reach: Vec::new(), reach_most: 0.0, gnu: 0, gnv: 0, blocks: Vec::new(), base: None, memo: ProjMemo::default(), speeds: EdgeSpeeds::default(), cells: Cells::default(), bu, bv, fp: FpCache::default(), block_tree: BlockTree::default(), edge_accel: EdgeAccel::default() };
-        let us = sample_params(&s.ku, s.du, s.nu, 3);
-        let vs = sample_params(&s.kv, s.dv, s.nv, 3);
+        let (us, vs) = (sample_params(&s.ku, s.du, s.nu, 3), sample_params(&s.kv, s.dv, s.nv, 3));
+        // Closer together where the surface doubles back on itself: one sample at the tip of a
+        // thin lobe would stand for both its sides.
+        let few = |x: &[f64]| [x[0], x[x.len() / 2], x[x.len() - 1]];
+        let (across_u, across_v) = (few(&vs), few(&us));
+        let us = if s.du > 1 { closer_at_turns(us, |u| across_u.map(|v| s.derivs1(u, v).1)) } else { us };
+        let vs = if s.dv > 1 { closer_at_turns(vs, |v| across_v.map(|u| s.derivs1(u, v).2)) } else { vs };
         let mut g = Vec::with_capacity(us.len() * vs.len());
         for &u in &us {
             for &v in &vs {
