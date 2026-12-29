@@ -246,6 +246,67 @@ pub(crate) fn walls(b: &Body, v: VertexId, sup: [FaceId; 2], out: Vec3, ahead: V
     out_walls
 }
 
+/// Where face `f`, a wall beside a blend's faces `sup`, ends and the next face takes over: each
+/// edge of `f` that comes down to the blend's faces, the face beyond it, and the point there,
+/// where both faces rise out of the blend's faces (an inside edge between them).
+pub(crate) fn joints(b: &Body, sup: [FaceId; 2], f: FaceId) -> Vec<(EdgeId, FaceId, Vec3)> {
+    let rises = |f: FaceId, v: VertexId| {
+        b.edges_at(v).iter().any(|&x| {
+            let fs = b.edge_faces(x);
+            fs.len() == 2 && fs.contains(&f) && fs.iter().any(|g| sup.contains(g)) && !crate::blend::edge_is_smooth(b, x) && !crate::blend::edge_is_sharp_outside(b, x)
+        })
+    };
+    let mut out = Vec::new();
+    for e in b.edges_of_face(f) {
+        let (ed, fs) = (&b.edges[e.ix()], b.edge_faces(e));
+        let Some(&n) = fs.iter().find(|&&g| g != f) else { continue };
+        if fs.len() != 2 || ed.start == ed.end || sup.contains(&n) || sup.iter().any(|&g| b.surface_of(g).same_domain(b.surface_of(n), 1e-6)) {
+            continue;
+        }
+        out.extend([ed.start, ed.end].into_iter().filter(|&v| rises(f, v) && rises(n, v)).map(|v| (e, n, b.vertices[v.ix()].point)));
+    }
+    out
+}
+
+/// The walls that wall `w` of a blend's end (between the faces `sup`) goes on into. A wall is
+/// in the way only as far as it goes: where it ends at an outside edge that comes down to the
+/// blend's faces, or runs on smoothly into the next face there, that face takes over, and
+/// `w`'s surface alone, run on past the edge, would cut the blend off in the open space before
+/// it (`cut_by_walls`). Each such face, at the joint; on through those faces' own joints. Only
+/// joints within `reach` of `w`'s own point (its side is cut away no further, `side_solid`)
+/// and `under` the blend's strip.
+pub(crate) fn joined(b: &Body, sup: [FaceId; 2], w: &Wall, reach: f64, under: impl Fn(Vec3) -> bool) -> Vec<Wall> {
+    let mut out: Vec<Wall> = Vec::new();
+    let mut todo = vec![w.face];
+    while let Some(f) = todo.pop() {
+        for (e, n, j) in joints(b, sup, f) {
+            if n == w.face || out.iter().any(|o| o.face == n) || j.distance(w.at) > reach || !under(j) {
+                continue;
+            }
+            if crate::blend::edge_is_sharp_outside(b, e) || crate::blend::edge_is_smooth(b, e) {
+                out.push(Wall { face: n, at: j, air: w.air, tangent: true, carries: None });
+                todo.push(n);
+            }
+        }
+    }
+    out
+}
+
+/// Does face `f`'s surface, run on past its edge `e` where it goes on smoothly into face `n`,
+/// leave the part: `n` curving away behind it (a flat side past the round corner it runs
+/// into)? Looked at `step` past the edge at `at`.
+pub(crate) fn leaves_past(b: &Body, f: FaceId, e: EdgeId, n: FaceId, at: Vec3, step: f64) -> bool {
+    let ed = &b.edges[e.ix()];
+    let t = ed.curve.project(at).clamp(ed.t0.min(ed.t1), ed.t0.max(ed.t1));
+    let Some(into) = crate::blend::inward(b, e, t, f) else { return false };
+    let (sf, sn) = (b.surface_of(f), b.surface_of(n));
+    let uv = sf.project(ed.curve.eval(t) - into * step);
+    let q = sf.eval(uv.x, uv.y);
+    let uv = sn.project(q);
+    let out = sn.normal(uv.x, uv.y) * if b.faces[n.ix()].sense { 1.0 } else { -1.0 };
+    (q - sn.eval(uv.x, uv.y)).dot(out) > 1e-7 * (1.0 + step)
+}
+
 /// Face `f`'s outward normal at (or nearest) `p`.
 pub(crate) fn normal_at(b: &Body, f: FaceId, p: Vec3) -> Vec3 {
     let s = b.surface_of(f);

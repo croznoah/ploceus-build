@@ -357,6 +357,42 @@ fn a_bores_bevel_passes_under_a_key_it_does_not_reach() {
     close((c - b) / 0.18, (b - a) / 0.2, 0.2);
 }
 
+/// A boss standing 0.4 behind a plate's edge: a blend of the edge wider than that stops at the
+/// boss's sides, each only as far as it goes, so past a corner of the boss it is the next side
+/// that stops it: flat sides that meet at corners, one of them slanting away from the edge, then
+/// flat sides that run into round corners. What it takes is the whole blend less what the
+/// boss's foot covers of it, added up along the edge.
+#[test]
+fn a_blend_under_a_boss_stops_at_each_side_only_as_far_as_it_goes() {
+    let took = |kind: &str, boss: &str, s: f64| {
+        let part = format!("part p material PLA {{\n  plate = box(4, 10, h: 4)\n  boss = add {boss}\n");
+        volume(&clean(&format!("{part}}}\n")), "p") - volume(&clean(&format!("{part}  soft = {kind} edges(plate.top, plate.side(-y)) {s}\n}}\n")), "p")
+    };
+    // (What the blend's section loses to a boss standing `gap` behind the edge: of a bevel a
+    // triangle as wide as the boss's foot reaches under it, of a round what its arc leaves there.)
+    let lost = |kind: &str, s: f64, gap: f64| {
+        let a = (s - gap).max(0.0);
+        if kind == "fillet" { s * a - a / 2.0 * (s * s - a * a).sqrt() - s * s / 2.0 * (a / s).asin() } else { a * a / 2.0 }
+    };
+    let want = |kind: &str, gap: &dyn Fn(f64) -> f64, s: f64| {
+        let (n, dx) = (40000, 1e-4);
+        4.0 * lost(kind, s, 0.0) - (0..n).map(|i| lost(kind, s, gap(-2.0 + (f64::from(i) + 0.5) * dx)) * dx).sum::<f64>()
+    };
+    let cornered = "polygon([-1.8, 1.5], [-0.3, 0.4], [1.2, 0.4], [1.2, 3], [-1.8, 3], h: 3) at {x: 0, y: -5, z: 4}";
+    let beside = |x: f64| if (-1.8..=1.2).contains(&x) { 0.4 - (x + 0.3).min(0.0) * 1.1 / 1.5 } else { f64::INFINITY };
+    let rounded = "rounded_box(3, 2.6, h: 3, r: 0.8) at {x: 0.2, y: -3.3, z: 4}";
+    let round = |x: f64| {
+        let d = (-0.5 - x).max(x - 0.9).max(0.0);
+        if d < 0.8 { 1.2 - (0.64 - d * d).sqrt() } else { f64::INFINITY }
+    };
+    for (kind, sizes) in [("chamfer", [0.3, 0.5, 0.8, 1.5]), ("fillet", [0.3, 0.5, 1.0, 1.5])] {
+        for s in sizes {
+            close(took(kind, cornered, s), want(kind, &beside, s), 1e-4);
+            close(took(kind, rounded, s), want(kind, &round, s), 1e-4);
+        }
+    }
+}
+
 /// A round boss standing flush out of a plate's rounded edge: a blend of its rim ends where its
 /// side comes out of the round, and takes only what stands above it. The volumes are the strip
 /// under the blend and over the plate's round, added up in small steps.

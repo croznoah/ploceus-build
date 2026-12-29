@@ -1907,6 +1907,10 @@ struct EndWalls {
     far: f64,
     /// The end, and the way from it where the blend has nothing to take (`back_over`).
     over: Option<(Vec3, Vec3)>,
+    /// The blend's two faces there, its edge, and how far from the edge its strip reaches.
+    sup: [FaceId; 2],
+    edge: Option<EdgeId>,
+    across: f64,
 }
 
 impl EndWalls {
@@ -1972,7 +1976,7 @@ fn end_on_walls(b: &Body, v: VertexId, sd: &[Side; 2], out: Vec3, picked: &[Edge
         Some(ed.curve.eval(t) + (s0.inward + s1.inward) * (0.05 * size))
     };
     let keep = (cos > -0.85).then(|| along().unwrap_or(p - out * back + into));
-    Some(EndWalls { at: p, walls, keep, far, over })
+    Some(EndWalls { at: p, walls, keep, far, over, sup: [sd[0].face, sd[1].face], edge: own, across })
 }
 
 /// Where two picked edges run on smoothly into each other (a straight edge into a round
@@ -2039,29 +2043,106 @@ fn cut_by_walls(b: &Body, tool: Body, ends: &[EndWalls], size: f64, kind: BlendK
     }
     for end in ends {
         let half = half.max(1.3 * end.far + size);
-        let mut walls: Vec<&crate::blend_end::Wall> = end.walls.iter().filter(|w| w.carries.is_none()).collect();
-        walls.sort_by(|a, c| a.at.distance(end.at).total_cmp(&c.at.distance(end.at)));
-        let mut cuts: Vec<(&crate::blend_end::Wall, Body)> = Vec::new();
-        'walls: for w in walls {
-            let not_built = || KernelError::new(format!("a {} that runs into {} is not built yet there", kind.name(), b.faces[w.face.ix()].tag)).kind(crate::FaultKind::NotBuilt);
-            let mut h = crate::blend_end::side_solid(b, w, half).ok_or_else(not_built)?;
-            // Two sides of one thing in the way, this one further off: past the outside edge
-            // between them it is only where it is behind both; and where one runs on smoothly
-            // into the next, each is in the way on its own side of the line between them.
-            for (o, before) in cuts.iter_mut().filter(|(o, _)| w.air == o.air && w.at.distance(end.at) > 1e-9) {
-                let Some(e) = b.edges_of_face(w.face).into_iter().find(|&e| b.edge_faces(e).contains(&o.face)) else { continue };
-                if edge_is_smooth(b, e) {
-                    let Curve::Line { dir, .. } = b.edges[e.ix()].curve else { continue };
-                    let q = b.edges[e.ix()].curve.eval(b.edges[e.ix()].curve.project(end.at));
-                    let Some(n) = inward(b, e, (b.edges[e.ix()].t0 + b.edges[e.ix()].t1) / 2.0, o.face).and_then(|n| n.try_normalized()) else { continue };
-                    let past = crate::extrude::extrude(&Frame { origin: q, x: dir.normalized(), y: n.cross(dir.normalized()), z: n }, &crate::Profile::rect(4.0 * half, 4.0 * half), 4.0 * half, &crate::extrude::ExtrudeNames::new("end_trim"));
-                    h = boolean(&h, &past.map_err(|e| corner(e, kind))?, BoolOp::Subtract).map_err(|e| corner(e, kind))?;
-                } else if !w.air && edge_is_sharp_outside(b, e) {
-                    *before = boolean(before, &h, BoolOp::Intersect).map_err(|e| corner(e, kind))?;
-                    continue 'walls;
+        // (Each wall with how far round its point its side is cut away.)
+        let mut walls: Vec<(crate::blend_end::Wall, f64)> = end.walls.iter().filter(|w| w.carries.is_none()).map(|&w| (w, half)).collect();
+        // A wall in the way that ends under the blend's strip, within what is cut away behind
+        // it: the face that takes over there is in the way too, though it rise further from the
+        // end than walls are looked for. (Cut away as far round as the wall it is found from.)
+        let under = |q: Vec3| end.edge.is_none_or(|e| crate::mesh_gap::dist_to_edge(&b.edges[e.ix()].curve, b.edges[e.ix()].t0, b.edges[e.ix()].t1, q) <= end.across + tol::LINEAR);
+        for i in 0..walls.len() {
+            let from = walls[i].0;
+            if from.air {
+                continue;
+            }
+            for n in crate::blend_end::joined(b, end.sup, &from, half, under) {
+                if !walls.iter().any(|(w, _)| w.face == n.face) && !end.walls.iter().any(|w| w.face == n.face) {
+                    walls.push((n, half + n.at.distance(from.at)));
                 }
             }
-            cuts.push((w, h));
+        }
+        walls.sort_by(|a, c| a.0.at.distance(end.at).total_cmp(&c.0.at.distance(end.at)));
+        let in_the_way = |f: FaceId| walls.iter().any(|(o, _)| o.face == f && !o.air);
+        let flat = |f: FaceId| matches!(b.surface_of(f), Surface::Plane { .. });
+        // What is cut away, with the walls each cut is behind.
+        let mut cuts: Vec<(Vec<&crate::blend_end::Wall>, Body)> = Vec::new();
+        for (w, reach) in &walls {
+            let not_built = || KernelError::new(format!("a {} that runs into {} is not built yet there", kind.name(), b.faces[w.face.ix()].tag)).kind(crate::FaultKind::NotBuilt);
+            let mut h = crate::blend_end::side_solid(b, w, *reach).ok_or_else(not_built)?;
+            // The space past a line (along `dir`, through `at`) on the side `into`.
+            let past = |dir: Vec3, into: Vec3, at: Vec3| crate::extrude::extrude(&Frame { origin: at, x: dir.normalized(), y: into.cross(dir.normalized()), z: into }, &crate::Profile::rect(4.0 * half, 4.0 * half), 4.0 * half, &crate::extrude::ExtrudeNames::new("end_trim")).map_err(|e| corner(e, kind));
+            // Where one wall runs on smoothly into the next under the strip, the surface of one
+            // of the two, run on past the line between them, leaves the part (a flat side past
+            // the round corner it runs into). A flat one bounds the whole of what is in the
+            // way, and the other only its own side of the line: the two make one cut (`round`),
+            // behind the flat one and, on its own side, behind the other. Else the one that
+            // leaves is in the way only up to the line (`stops`).
+            let (mut stops, mut round): (Vec<EdgeId>, Vec<EdgeId>) = (Vec::new(), Vec::new());
+            for (e, n, j) in crate::blend_end::joints(b, end.sup, w.face) {
+                let Curve::Line { dir, .. } = b.edges[e.ix()].curve else { continue };
+                if w.air || !under(j) || !edge_is_smooth(b, e) {
+                    continue;
+                }
+                let Some(into) = inward(b, e, (b.edges[e.ix()].t0 + b.edges[e.ix()].t1) / 2.0, n).and_then(|n| n.try_normalized()) else { continue };
+                if crate::blend_end::leaves_past(b, w.face, e, n, j, 0.1 * half) {
+                    if flat(w.face) && in_the_way(n) {
+                        round.push(e);
+                    } else {
+                        h = boolean(&h, &past(dir, into, j)?, BoolOp::Subtract).map_err(|e| corner(e, kind))?;
+                        stops.push(e);
+                    }
+                } else if flat(n) && in_the_way(n) && crate::blend_end::leaves_past(b, n, e, w.face, j, 0.1 * half) {
+                    h = boolean(&h, &past(dir, into, j)?, BoolOp::Union).map_err(|e| corner(e, kind))?;
+                    round.push(e);
+                }
+            }
+            // Sides of one thing in the way, this one further off: past the outside edge between
+            // two of them it is only where it is behind both, so all that meet at such edges
+            // make one cut, behind them all; and where one runs on smoothly into the next, each
+            // is in the way on its own side of the line between them.
+            let mut one: Option<usize> = None;
+            let mut i = 0;
+            while i < cuts.len() {
+                let mut corner_with = false;
+                for o in cuts[i].0.iter().filter(|o| w.air == o.air && w.at.distance(end.at) > 1e-9) {
+                    if round.iter().any(|&e| b.edge_faces(e).contains(&o.face)) {
+                        corner_with = true;
+                        break;
+                    }
+                    let Some(e) = b.edges_of_face(w.face).into_iter().find(|&e| b.edge_faces(e).contains(&o.face)) else { continue };
+                    if edge_is_smooth(b, e) {
+                        let Curve::Line { dir, .. } = b.edges[e.ix()].curve else { continue };
+                        let q = b.edges[e.ix()].curve.eval(b.edges[e.ix()].curve.project(end.at));
+                        // (Stopped there already; or the other is the one that leaves the part
+                        // past the line, and this one runs on behind it.)
+                        if one.is_some() || stops.contains(&e) || !w.air && crate::blend_end::leaves_past(b, o.face, e, w.face, q, 0.1 * half) {
+                            continue;
+                        }
+                        let Some(n) = inward(b, e, (b.edges[e.ix()].t0 + b.edges[e.ix()].t1) / 2.0, o.face).and_then(|n| n.try_normalized()) else { continue };
+                        h = boolean(&h, &past(dir, n, q)?, BoolOp::Subtract).map_err(|e| corner(e, kind))?;
+                    } else if !w.air && edge_is_sharp_outside(b, e) {
+                        corner_with = true;
+                        break;
+                    }
+                }
+                match (corner_with, one) {
+                    (false, _) => i += 1,
+                    (true, None) => {
+                        cuts[i].1 = boolean(&cuts[i].1, &h, BoolOp::Intersect).map_err(|e| corner(e, kind))?;
+                        cuts[i].0.push(w);
+                        one = Some(i);
+                        i += 1;
+                    }
+                    // (It joins two cuts made apart: they are one.)
+                    (true, Some(first)) => {
+                        let (group, other) = cuts.remove(i);
+                        cuts[first].1 = boolean(&cuts[first].1, &other, BoolOp::Intersect).map_err(|e| corner(e, kind))?;
+                        cuts[first].0.extend(group);
+                    }
+                }
+            }
+            if one.is_none() {
+                cuts.push((vec![w], h));
+            }
         }
         for (_, h) in cuts {
             tool = boolean(&tool, &h, BoolOp::Subtract).map_err(|e| corner(e, kind))?;
