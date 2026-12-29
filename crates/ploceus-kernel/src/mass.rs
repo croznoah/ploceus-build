@@ -1009,25 +1009,46 @@ fn crossing(mut l: f64, mut fl: f64, mut h: f64, mut fh: f64, f: impl Fn(f64) ->
 /// The integral of Q(u, v) dv along w in [a, b] for a pcurve given by `uv(w)`, smooth in w:
 /// the 20-point rule on `pieces` equal parts, with dv/dw at each node from the derivative of
 /// the degree-19 polynomial through the 20 nodes (exact for polynomials, and not swayed by
-/// round-off in the points the way a difference quotient is).
+/// round-off in the points the way a difference quotient is). A part where that polynomial
+/// misses the curve's own ends does not follow it (a crossing that runs nearly straight up for
+/// a hundredth of its length: a face came out 3% large): it is halved until it does.
 fn integrate_spectral<const M: usize>(a: f64, b: f64, pieces: usize, uv: &mut dyn FnMut(f64) -> Vec2, q: &dyn Fn(f64, f64) -> [f64; M]) -> [f64; M] {
+    /// How often a part is halved at most.
+    const HALVINGS: u32 = 10;
     let (x, wts) = gauss::rule20();
     let d = spectral_matrix();
     let h = (b - a) / pieces as f64;
     let mut sum = [0.0; M];
     let n = x.len();
     let mut pts = vec![Vec2 { x: 0.0, y: 0.0 }; n];
+    let mut dvs = vec![0.0; n];
+    let mut ends = uv(a).y;
     for k in 0..pieces {
-        let mid = a + h * (k as f64 + 0.5);
-        for i in 0..n {
-            pts[i] = uv(mid + x[i] * h / 2.0);
-        }
-        for i in 0..n {
-            // dv/dx on [-1, 1]; dx/dw = 2 / h and dw = h / 2 dx cancel.
-            let dv: f64 = (0..n).map(|j| d[i * n + j] * pts[j].y).sum();
-            let v = q(pts[i].x, pts[i].y);
-            for c in 0..M {
-                sum[c] += wts[i] * v[c] * dv;
+        let next = uv(if k + 1 == pieces { b } else { a + h * (k + 1) as f64 }).y;
+        // (Middle, width, v at either end, halvings.)
+        let mut parts = vec![(a + h * (k as f64 + 0.5), h, ends, next, 0)];
+        ends = next;
+        while let Some((mid, h, v0, v1, deep)) = parts.pop() {
+            for i in 0..n {
+                pts[i] = uv(mid + x[i] * h / 2.0);
+            }
+            for i in 0..n {
+                // dv/dx on [-1, 1]; dx/dw = 2 / h and dw = h / 2 dx cancel.
+                dvs[i] = (0..n).map(|j| d[i * n + j] * pts[j].y).sum();
+            }
+            let rise: f64 = dvs.iter().zip(wts).map(|(dv, w)| dv * w).sum();
+            // (Round-off puts the point at a turn itself up to 1e-7 off: no reason to halve.)
+            if deep < HALVINGS && (rise - (v1 - v0)).abs() > 1e-6 * (1.0 + (v1 - v0).abs()) {
+                let vm = uv(mid).y;
+                parts.push((mid + h / 4.0, h / 2.0, vm, v1, deep + 1));
+                parts.push((mid - h / 4.0, h / 2.0, v0, vm, deep + 1));
+                continue;
+            }
+            for i in 0..n {
+                let v = q(pts[i].x, pts[i].y);
+                for c in 0..M {
+                    sum[c] += wts[i] * v[c] * dvs[i];
+                }
             }
         }
     }
