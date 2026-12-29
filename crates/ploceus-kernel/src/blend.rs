@@ -1853,7 +1853,7 @@ fn cut_by_walls(b: &Body, tool: Body, ends: &[EndWalls], size: f64, kind: BlendK
             // Two sides of one thing in the way, this one further off: past the outside edge
             // between them it is only where it is behind both; and where one runs on smoothly
             // into the next, each is in the way on its own side of the line between them.
-            for (o, before) in cuts.iter_mut().filter(|(o, _)| !w.air && !o.air && w.at.distance(end.at) > 1e-9) {
+            for (o, before) in cuts.iter_mut().filter(|(o, _)| w.air == o.air && w.at.distance(end.at) > 1e-9) {
                 let Some(e) = b.edges_of_face(w.face).into_iter().find(|&e| b.edge_faces(e).contains(&o.face)) else { continue };
                 if edge_is_smooth(b, e) {
                     let Curve::Line { dir, .. } = b.edges[e.ix()].curve else { continue };
@@ -1861,7 +1861,7 @@ fn cut_by_walls(b: &Body, tool: Body, ends: &[EndWalls], size: f64, kind: BlendK
                     let Some(n) = inward(b, e, (b.edges[e.ix()].t0 + b.edges[e.ix()].t1) / 2.0, o.face).and_then(|n| n.try_normalized()) else { continue };
                     let past = crate::extrude::extrude(&Frame { origin: q, x: dir.normalized(), y: n.cross(dir.normalized()), z: n }, &crate::Profile::rect(4.0 * half, 4.0 * half), 4.0 * half, &crate::extrude::ExtrudeNames::new("end_trim"));
                     h = boolean(&h, &past.map_err(|e| corner(e, kind))?, BoolOp::Subtract).map_err(|e| corner(e, kind))?;
-                } else if edge_is_sharp_outside(b, e) {
+                } else if !w.air && edge_is_sharp_outside(b, e) {
                     *before = boolean(before, &h, BoolOp::Intersect).map_err(|e| corner(e, kind))?;
                     continue 'walls;
                 }

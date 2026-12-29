@@ -387,3 +387,20 @@ fn a_handles_underside_rounds_on_a_leaning_body() {
         close((b - c) / 1.0, (a - b) / 0.5, 0.3);
     }
 }
+
+/// A step cut across a block whose outline turns off just outside it (rounded, or cut
+/// slanting): the round in the step's inside corner fills no further out than the block's own
+/// outline at its ends.
+#[test]
+fn an_inside_round_keeps_within_an_outline_that_curves_off() {
+    for corner in ["[20, 12], [15, 20]", "[20, 20, r: 8]"] {
+        let part = format!("part p material PLA {{\n  body = polygon([-20, 0], [20, 0], {corner}, [-20, 20], h: 30)\n  step = cut box(x: 60, y: 30, z: 20) at {{x: 0, y: 25, z: 15}}\n");
+        let bare = volume(&clean(&format!("{part}}}\n")), "p");
+        let took = |s: f64| (volume(&clean(&format!("{part}  root = fillet edges(step.floor, step.side(-y)) {s}\n}}\n")), "p") - bare) / (s * s);
+        let (a, b) = (took(1.0), took(1.9));
+        close(b, a, 1e-6);
+        // (The outline turns off 2 out from the step's side: a little less from there on.)
+        let c = took(3.0);
+        assert!(c < a && c > 0.97 * a, "{corner}: {a} {c}");
+    }
+}

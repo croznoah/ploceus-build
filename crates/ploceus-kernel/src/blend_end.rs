@@ -165,6 +165,35 @@ pub(crate) fn walls(b: &Body, v: VertexId, sup: [FaceId; 2], out: Vec3, ahead: V
         };
         out_walls.push(Wall { face: f, at: p, air, tangent: d.abs() < 0.05, carries: None });
     }
+    // A filling blend that ends flush with the part's outline: where the outline curves away or
+    // turns within the blend's width, the next face round it cuts the tool too.
+    if !convex {
+        let ends: Vec<FaceId> = square.iter().chain(&out_walls).filter(|w| w.air && w.carries.is_none()).map(|w| w.face).collect();
+        for f in ends {
+            for e in b.edges_of_face(f) {
+                let ed = &b.edges[e.ix()];
+                if at_v.contains(&e) || ed.start == ed.end || clear_of(&ed.curve, ed.t0, ed.t1, p, near) {
+                    continue;
+                }
+                let fs = b.edge_faces(e);
+                let Some(&g) = fs.iter().find(|&&g| g != f) else { continue };
+                if sup.contains(&g) || faces.contains(&g) || out_walls.iter().any(|w| w.face == g) || matches!(b.surface_of(g), Surface::Spline(_)) {
+                    continue;
+                }
+                let q = ed.curve.eval(ed.curve.project(p).clamp(ed.t0.min(ed.t1), ed.t0.max(ed.t1)));
+                // (The other side of the plate the blend stands on is never in its way.)
+                let behind = sup.iter().any(|&s| normal_at(b, s, p).dot(normal_at(b, g, q)) < -0.9);
+                if q.distance(p) > near || behind || !(crate::blend::edge_is_smooth(b, e) || crate::blend::edge_is_sharp_outside(b, e)) {
+                    continue;
+                }
+                let w = Wall { face: g, at: q, air: true, tangent: false, carries: None };
+                // (Where it cannot be cut by that one, the first one alone may still do.)
+                if side_solid(b, &w, near).is_some() {
+                    out_walls.push(w);
+                }
+            }
+        }
+    }
     // Another face there makes the tool run on past the end (a slanted gusset beside a square
     // end): then the square one cuts it too.
     if out_walls.iter().any(|w: &Wall| !w.tangent && w.carries.is_none()) {
@@ -245,7 +274,10 @@ pub(crate) fn side_solid(b: &Body, w: &Wall, half: f64) -> Option<Body> {
             let (r0, r1) = if away { (radius, radius + half) } else { ((radius - half).max(0.0), radius) };
             let h = (w.at - frame.origin).dot(frame.z);
             let quad = [v2(r0, h - half), v2(r1, h - half), v2(r1, h + half), v2(r0, h + half)];
-            sector(&frame, w.at, &polygon(&quad), radius, half, &names)
+            // (Round the outside of a corner, no further than a quarter turn either way: what lies
+            // behind its axis is not past it.)
+            let round = if away { half.min(0.4999 * PI * radius) } else { half };
+            sector(&frame, w.at, &polygon(&quad), radius, round, &names)
         }
         Surface::Cone { frame, radius, half_angle } => {
             let away = (sign > 0.0) == w.air;
