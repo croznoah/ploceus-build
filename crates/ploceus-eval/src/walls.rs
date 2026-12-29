@@ -285,7 +285,7 @@ struct Inside {
     faces: (FaceId, FaceId),
 }
 
-fn inside_corners(m: &ploceus_kernel::Mesh, takes: &dyn Fn(FaceId, FaceId) -> bool) -> Vec<Inside> {
+fn inside_corners(body: &Body, m: &ploceus_kernel::Mesh, takes: &dyn Fn(FaceId, FaceId) -> bool) -> Vec<Inside> {
     let mut open: HashMap<(u32, u32), usize> = HashMap::new();
     let mut out = Vec::new();
     let normal = |i: usize| {
@@ -306,7 +306,17 @@ fn inside_corners(m: &ploceus_kernel::Mesh, takes: &dyn Fn(FaceId, FaceId) -> bo
             let (Some(a), Some(b)) = (normal(i), normal(o)) else { continue };
             let (p, q) = (m.positions[u as usize], m.positions[v as usize]);
             let far = m.triangles[o].into_iter().find(|x| *x != u && *x != v).map_or(p, |x| m.positions[x as usize]);
-            if a.dot(b) < 0.9 && a.dot(b) > -0.999 && (far - p).dot(a) > 1e-6 {
+            // (The facets of a face a few hundredths across lean anyhow, so the faces themselves say
+            // too: two that run smoothly into each other, as a small round does into the wall
+            // beside it, make no corner, and a thin bevel's is an outside one.)
+            let real = || {
+                let [n, o] = [f, g].map(|f| {
+                    let uv = body.surface_of(f).project((p + q) / 2.0);
+                    body.face_normal(f, uv.x, uv.y)
+                });
+                n.dot(o) < 0.9 && n.cross(o).dot(q - p) < 0.0
+            };
+            if a.dot(b) < 0.9 && a.dot(b) > -0.999 && (far - p).dot(a) > 1e-6 && real() {
                 out.push(Inside { p, q, a, b, faces: pair(f, g) });
             }
         }
@@ -352,17 +362,7 @@ fn measured(b: &Body, skip: &[String], threads: &[String], under: f64, from: &dy
             _ => None,
         })
         .collect();
-    let mut inside = inside_corners(m, &|f, g| (is_from[f.ix()] && !skipped[g.ix()] || is_from[g.ix()] && !skipped[f.ix()]) && !thread[f.ix()] && !thread[g.ix()]);
-    // (The facets of a face a few hundredths across lean anyhow: two faces that really run
-    // smoothly into each other, as a small round does into the wall beside it, make no corner.)
-    inside.retain(|e| {
-        let p = (e.p + e.q) / 2.0;
-        let [n, o] = [e.faces.0, e.faces.1].map(|f| {
-            let uv = b.surface_of(f).project(p);
-            b.face_normal(f, uv.x, uv.y)
-        });
-        n.dot(o) < 0.9
-    });
+    let inside = inside_corners(b, m, &|f, g| (is_from[f.ix()] && !skipped[g.ix()] || is_from[g.ix()] && !skipped[f.ix()]) && !thread[f.ix()] && !thread[g.ix()]);
     let mut look = Look { least: !under.is_finite(), b, bvh: &bvh, under, skipped, thread, beside, facing: vec![Default::default(); m.triangles.len()] };
     let todo: Vec<usize> = (0..m.triangles.len()).filter(|&i| is_from[m.tri_face[i].ix()]).collect();
     let area: f64 = todo.iter().map(|&i| Cell { tri: i, c: look.corners(i) }.area()).sum();
