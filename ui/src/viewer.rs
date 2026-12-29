@@ -1494,6 +1494,14 @@ pub struct Scene {
     opts: RenderOpts,
 }
 
+impl Scene {
+    /// Without what is behind it, and the triangles it is drawn in.
+    pub fn bare(mut self) -> Scene {
+        (self.opts.background, self.opts.wire) = (None, 0.0);
+        self
+    }
+}
+
 /// One on-screen 3D view: its camera, target texture and redraw bookkeeping.
 pub struct View {
     pub cam: Camera,

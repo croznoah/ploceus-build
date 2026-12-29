@@ -260,6 +260,7 @@ fn failing(items: &[Item]) -> Option<&Held> {
 /// What to ask next, over the composer, when a load case fails: how much of the chat's foot they
 /// take. A click writes it in the composer.
 pub(super) fn offers(st: &mut ChatState, ui: &mut Ui, body: Rect, items: &[Item], running: bool) -> f32 {
+    let body = super::column(body);
     let t = theme(ui.ctx());
     let now = failing(items).filter(|_| !running && st.text.is_empty() && body.height() > 260.0).cloned();
     let key = gid("strength-offers");

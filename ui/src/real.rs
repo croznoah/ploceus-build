@@ -152,8 +152,9 @@ pub struct Diag {
     pub fix: Option<String>,
     /// 1-based line of the span start.
     pub line: usize,
-    /// Byte offset of the span start.
+    /// Byte offset of the span start, and of its end.
     pub start: usize,
+    pub end: usize,
     /// The file it is in, as an index into `Build::files` (`None`: the design's own file);
     /// `line` and `start` are in that file.
     pub file: Option<usize>,
@@ -216,8 +217,11 @@ pub struct Build {
     pub notes: Vec<String>,
     pub digest: String,
     pub total_ms: f64,
+    /// When it was made (Unix time; 0: it is no build of a file).
+    pub at: i64,
+    /// The text it was made from (the design's own file), which its problems are places in.
+    pub text: String,
     pub errors: usize,
-    pub warnings: usize,
     /// The other files the design reads (`use`, `include`): as shown, and where they are.
     pub files: Vec<(String, PathBuf)>,
     /// Joints from `assembly` blocks, and what the motion check found them running into.
@@ -277,6 +281,7 @@ impl Build {
                 fix: None,
                 line: 1,
                 start: 0,
+                end: 0,
                 file: None,
             }],
             ..Build::empty()
@@ -292,8 +297,9 @@ impl Build {
             notes: vec![],
             digest: String::new(),
             total_ms: 0.0,
+            at: 0,
+            text: String::new(),
             errors: 0,
-            warnings: 0,
             files: vec![],
             joints: vec![],
             collisions: vec![],
@@ -434,6 +440,7 @@ fn prepared(model: ploceus_eval::Model, src: &str, path: Option<&Path>, t0: Inst
                 fix: d.fix.as_deref().map(said),
                 line,
                 start,
+                end: (d.span.end as usize).saturating_sub(base).clamp(start, src.len()),
                 file,
             }
         })
@@ -453,7 +460,6 @@ fn prepared(model: ploceus_eval::Model, src: &str, path: Option<&Path>, t0: Inst
     let mut b = Build {
         design: model.design.clone(),
         parts,
-        warnings: diags.len() - errors,
         errors,
         diags,
         checks: {
@@ -465,6 +471,8 @@ fn prepared(model: ploceus_eval::Model, src: &str, path: Option<&Path>, t0: Inst
         notes,
         digest,
         total_ms: t0.elapsed().as_secs_f64() * 1000.0,
+        at: crate::agent::unix_now(),
+        text: src.to_string(),
         files: model.sources.files.iter().map(|f| (f.path.clone(), f.full.clone())).collect(),
         joints: model.joints.clone(),
         collisions: model.collisions.clone(),
@@ -789,6 +797,88 @@ pub fn shape(name: &str, color: Option<&str>, body: &ploceus_kernel::Body, scene
         weighs: None,
         features: vec![],
         stands: (Quat::IDENTITY, Vec3::ZERO),
+    }
+}
+
+/// What only its triangles are known of, as a part to look at. Those that go on into each other
+/// without a sharp turn are one face, and the turns are its edges.
+pub fn loose(name: &str, color: Option<egui::Color32>, points: &[Vec3], tris: &[[u32; 3]]) -> Part {
+    const SHARP: f32 = 0.9; // the cosine of 26 degrees
+    // One number for each place, whoever wrote it down again for the next triangle.
+    let mut places: HashMap<[i64; 3], u32> = HashMap::new();
+    let mut at: Vec<Vec3> = vec![];
+    let num: Vec<u32> = points
+        .iter()
+        .map(|p| {
+            *places.entry(p.to_array().map(|v| (v as f64 * 1e4).round() as i64)).or_insert_with(|| {
+                at.push(*p);
+                at.len() as u32 - 1
+            })
+        })
+        .collect();
+    let tris: Vec<[u32; 3]> = tris.iter().filter_map(|t| t.iter().all(|i| (*i as usize) < num.len()).then(|| t.map(|i| num[i as usize]))).filter(|t| t[0] != t[1] && t[1] != t[2] && t[0] != t[2]).collect();
+    let normal: Vec<Vec3> = tris.iter().map(|t| (at[t[1] as usize] - at[t[0] as usize]).cross(at[t[2] as usize] - at[t[0] as usize])).collect();
+    let mut sides: HashMap<(u32, u32), Vec<u32>> = HashMap::new();
+    for (i, t) in tris.iter().enumerate() {
+        for k in 0..3 {
+            let (a, b) = (t[k], t[(k + 1) % 3]);
+            sides.entry((a.min(b), a.max(b))).or_default().push(i as u32);
+        }
+    }
+    let goes_on = |s: &[u32]| s.len() == 2 && normal[s[0] as usize].normalize_or_zero().dot(normal[s[1] as usize].normalize_or_zero()) > SHARP;
+    let mut face = vec![u32::MAX; tris.len()];
+    let mut order = vec![];
+    let mut face_ranges = vec![];
+    for i in 0..tris.len() {
+        if face[i] != u32::MAX {
+            continue;
+        }
+        let (f, from) = (face_ranges.len() as u32, order.len() as u32);
+        face[i] = f;
+        let mut next = vec![i];
+        while let Some(j) = next.pop() {
+            order.push(j);
+            let t = tris[j];
+            for k in 0..3 {
+                let (a, b) = (t[k], t[(k + 1) % 3]);
+                let s = &sides[&(a.min(b), a.max(b))];
+                if goes_on(s) {
+                    let o = if s[0] as usize == j { s[1] } else { s[0] } as usize;
+                    if face[o] == u32::MAX {
+                        face[o] = f;
+                        next.push(o);
+                    }
+                }
+            }
+        }
+        face_ranges.push((f, from, order.len() as u32 - from));
+    }
+    let mut smooth: HashMap<(u32, u32), Vec3> = HashMap::new();
+    for (i, t) in tris.iter().enumerate() {
+        t.iter().for_each(|v| *smooth.entry((face[i], *v)).or_insert(Vec3::ZERO) += normal[i]);
+    }
+    let mut edges = vec![];
+    let mut edge_faces = vec![];
+    for ((a, b), s) in &sides {
+        if !goes_on(s) {
+            edges.push([at[*a as usize], at[*b as usize]]);
+            edge_faces.push([face[s[0] as usize], face[*s.last().unwrap() as usize]]);
+        }
+    }
+    let (lo, hi) = at.iter().fold((Vec3::MAX, Vec3::MIN), |(a, b), p| (a.min(*p), b.max(*p)));
+    let plain = || Face { feature: String::new(), role: String::new(), instance: 0, merged: vec![], area: 0.0, plane: None, surface: "mesh", radius: None };
+    Part {
+        tris: order.iter().map(|&i| tris[i].map(|v| at[v as usize])).collect(),
+        normals: order.iter().map(|&i| tris[i].map(|v| smooth[&(face[i], v)].normalize_or(Vec3::Z))).collect(),
+        tri_face: order.iter().map(|&i| face[i]).collect(),
+        faces: face_ranges.iter().map(|_| plain()).collect(),
+        face_ranges,
+        edges,
+        edge_faces,
+        lo,
+        hi,
+        color,
+        ..shape(name, None, &Default::default(), 1.0)
     }
 }
 
@@ -1782,6 +1872,9 @@ mod tests {
             let mut d = super::Doc::open(1, p.clone()).unwrap();
             d.set_description("New \"one\"", 0.0).unwrap();
             assert_eq!(d.text, want);
+            // (In the file once it is saved.)
+            assert_eq!(std::fs::read_to_string(&p).unwrap(), src);
+            d.write().unwrap();
             assert_eq!(std::fs::read_to_string(&p).unwrap(), want);
         }
         let _ = std::fs::remove_dir_all(dir);

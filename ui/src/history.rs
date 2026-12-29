@@ -398,6 +398,20 @@ fn day(unix: i64) -> String {
     }
 }
 
+/// "Tuesday, Dec 29, 2026 at 1:49 AM", for what is read some other day.
+pub fn date(unix: i64) -> String {
+    let t = crate::agent::Local::at(unix);
+    format!("{}, {} {}, {} at {}", DAYS[t.weekday as usize % 7], MONTHS[(t.month as usize + 11) % 12], t.day, t.year, clock(unix))
+}
+
+/// "today at 1:49 AM", "Dec 16 at 1:49 AM".
+pub fn said(unix: i64) -> String {
+    match day(unix) {
+        d if d == "Today" || d == "Yesterday" => format!("{} at {}", d.to_lowercase(), clock(unix)),
+        d => format!("{} at {}", d.split_once(", ").map_or(d.as_str(), |x| x.1), clock(unix)),
+    }
+}
+
 /// When a file was last changed, as Home says it: "Edited today at 1:49 AM", "Edited Wednesday
 /// at 8:11 PM" within the week, then only the date: "Edited Dec 16".
 pub fn edited(unix: i64) -> String {

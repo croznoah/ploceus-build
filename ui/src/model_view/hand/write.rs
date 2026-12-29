@@ -1,5 +1,5 @@
 //! What is done by hand on the model, as lines of the design: a gesture is only ever a change of
-//! its text, so the chat, the Code tab and the history all see the same thing.
+//! its text, so the chat, the Files tab and the history all see the same thing.
 
 use glam::Vec3;
 use ploceus_eval::edit::{self, Op};

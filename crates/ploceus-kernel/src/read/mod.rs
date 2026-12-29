@@ -116,6 +116,18 @@ pub fn read(kind: Format, bytes: &[u8], asked: &Asked) -> R<Imported> {
     if kind == Format::Step { made } else { made.map_err(|e| e.within(crate::FaultOp::Import)) }
 }
 
+/// A mesh file's objects as they are, to look at: nothing is made of their triangles.
+pub fn triangles(kind: Format, bytes: &[u8]) -> R<Vec<Soup>> {
+    match kind {
+        Format::Stl => mesh::stl(bytes),
+        Format::Obj => mesh::obj(bytes),
+        Format::ThreeMf => mesh::three_mf(bytes),
+        Format::Ply => mesh::ply(bytes),
+        Format::Amf => mesh::amf(bytes),
+        _ => Err(KernelError::new(format!("a {} file has no triangles", kind.name())).kind(FaultKind::Unreadable)),
+    }
+}
+
 fn step(bytes: &[u8]) -> R<Imported> {
     if zip::is(bytes) {
         let inside = zip::Zip::new(bytes).and_then(|z| {

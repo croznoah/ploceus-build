@@ -34,9 +34,9 @@ enum Do {
     Pull,
 }
 
-/// Draw it, right-aligned at `at` and at most `room` wide: first what it says goes, then the
-/// branch's name. Returns its left edge.
-pub fn show(app: &mut App, ui: &mut Ui, at: egui::Pos2, room: f32) -> f32 {
+/// Draw it, right-aligned at `at` and at most as wide as the first of `rooms`, or as the other where
+/// it can't be: first what it says gets shorter and goes, then the branch's name. Returns its left edge.
+pub fn show(app: &mut App, ui: &mut Ui, at: egui::Pos2, rooms: [f32; 2]) -> f32 {
     let t = theme(ui.ctx());
     let ctx = ui.ctx().clone();
     let doc = app.active.filter(|id| !app.editor.tour && app.docs.contains_key(id));
@@ -103,16 +103,19 @@ pub fn show(app: &mut App, ui: &mut Ui, at: egui::Pos2, room: f32) -> f32 {
     };
     let button_w = button.as_ref().map_or(0.0, |b| pill(b.0, b.1).width(ui) + 4.0);
     let says_w = says.as_ref().map_or(0.0, |s| 12.0 + s.icon.map_or(0.0, |_| 19.0) + word(ui, &s.text, &small) + if button.is_some() { 10.0 } else { 14.0 });
-    let lead = if button.is_some() && says.is_none() { 4.0 } else { 0.0 };
-    let mut full = button_w + says_w + lead + if stand.is_some() { bare + 6.0 + name_w } else { 0.0 };
-    let with_says = full <= room || button.is_none() && stand.is_none();
-    if !with_says && says.is_some() {
-        full -= says_w - 4.0;
+    let mark_w = says.as_ref().filter(|s| s.icon.is_some()).map(|_| 12.0 + 14.0 + if button.is_some() { 10.0 } else { 12.0 });
+    // In its order of what to do without: how wide what it says is (its words, its mark or nothing),
+    // and whether the branch has its name.
+    let mut forms = vec![(says_w, true)];
+    forms.extend(mark_w.map(|w| (w, true)));
+    if stand.is_some() || button.is_some() {
+        forms.extend([(0.0, true), (0.0, false)]);
     }
-    let with_name = full <= room;
-    if !with_name && stand.is_some() {
-        full -= 6.0 + name_w;
-    }
+    let wide = |f: &(f32, bool)| button_w + f.0 + if button.is_some() && f.0 == 0.0 { 4.0 } else { 0.0 } + if stand.is_some() { bare + if f.1 { 6.0 + name_w } else { 0.0 } } else { 0.0 };
+    let form = rooms.iter().find_map(|room| forms.iter().find(|f| wide(f) <= *room)).unwrap_or(&forms[forms.len() - 1]);
+    let (says_wide, with_name) = *form;
+    let full = wide(form);
+    let says = says.filter(|_| says_wide > 0.0);
 
     // ---- drawn
     let r = Align2::RIGHT_CENTER.anchor_size(at, vec2(full, H));
@@ -152,15 +155,17 @@ pub fn show(app: &mut App, ui: &mut Ui, at: egui::Pos2, room: f32) -> f32 {
         }
         x = part.right();
     }
-    if let Some(s) = says.filter(|_| with_says) {
-        let part = Rect::from_min_size(pos2(x, r.top()), vec2(says_w, H));
+    if let Some(s) = says {
+        let part = Rect::from_min_size(pos2(x, r.top()), vec2(says_wide, H));
         let resp = ui.interact(part, ui.scope_id().with("save-bar-says"), Sense::hover());
         let mut tx = x + 12.0;
         if let Some(icon) = s.icon {
             icons::paint(&p, icon, pos2(tx + 7.0, cy), 14.0, t.ok);
             tx += 19.0;
         }
-        put(&p, pos2(tx, cy), Align2::LEFT_CENTER, galley(ui, s.text, small, t.text2));
+        if says_wide == says_w {
+            put(&p, pos2(tx, cy), Align2::LEFT_CENTER, galley(ui, s.text, small, t.text2));
+        }
         if !s.tip.is_empty() {
             resp.on_hover_text(s.tip);
         }
@@ -170,7 +175,7 @@ pub fn show(app: &mut App, ui: &mut Ui, at: egui::Pos2, room: f32) -> f32 {
         if what == Do::Save && many > 0 {
             // (A click on the number shows them.)
             let c = Rect::from_min_size(pos2(b.rect.right() - 5.0 - circle, cy - ROUND / 2.0), vec2(circle, ROUND));
-            let opens = !app.editor.hidden.contains("code");
+            let opens = !app.editor.hidden.contains("files");
             let resp = ui.interact(c.expand(2.0), ui.scope_id().with("save-bar-number"), if opens { Sense::click() } else { Sense::hover() });
             let lit = if opens { widgets::hover_css(ui, &resp) } else { 0.0 };
             ui.painter().rect_filled(c.expand(1.5 * lit), cr(ROUND / 2.0 + 1.5 * lit), t.on_accent);
@@ -180,8 +185,8 @@ pub fn show(app: &mut App, ui: &mut Ui, at: egui::Pos2, room: f32) -> f32 {
                 if clicked {
                     let own = app.docs[&id].path.clone();
                     let first = app.changes(id).first().map(|c| c.path.clone()).filter(|p| *p != own);
-                    app.editor.code.show_change(first);
-                    app.editor.tab = "code";
+                    app.editor.explorer.show_change(first);
+                    app.editor.tab = "files";
                     return r.left() - 8.0;
                 }
             }

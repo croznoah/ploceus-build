@@ -390,10 +390,11 @@ pub fn hover(ui: &Ui, resp: &Response) -> f32 {
 }
 
 /// How long the ring round a button that is pressed is there at least: a quick click shows it too.
-const RING: f64 = 0.15;
+const RING: f64 = 0.18;
 
-/// The ring round a button while it is pressed: it comes out of the button's edge to stand a
-/// little off it, and fades once that is let go. `r` and `round` are the button's own.
+/// The ring round a button while it is pressed, a little off its edge: it fades in and out, and
+/// stays where it is. (So it is drawn outside of what makes the button smaller.) `r` and `round`
+/// are the button's own.
 pub fn ring(p: &Painter, resp: &Response, r: Rect, round: f32, color: Color32) {
     let ctx = p.ctx();
     let id = resp.id.with("ring");
@@ -410,7 +411,7 @@ pub fn ring(p: &Painter, resp: &Response, r: Rect, round: f32, color: Color32) {
     if on && !down {
         ctx.request_repaint_after(std::time::Duration::from_secs_f64(left));
     }
-    let k = tween(ctx, id, if on { 1.0 } else { 0.0 }, if on { 0.13 } else { 0.35 }, css_ease);
+    let k = tween(ctx, id, if on { 1.0 } else { 0.0 }, if on { 0.16 } else { 0.3 }, css_ease);
     if k <= 0.0 {
         return;
     }
@@ -420,8 +421,28 @@ pub fn ring(p: &Painter, resp: &Response, r: Rect, round: f32, color: Color32) {
     if clip.expand(1.0).contains_rect(r) {
         p.set_clip_rect(clip.expand(5.0));
     }
-    let off = egui::lerp(-1.0..=2.5, k);
-    p.rect_stroke(r.expand(off), cr(round + off), Stroke::new(2.0, alpha(color, k)), StrokeKind::Outside);
+    // (As a line: a rectangle's corners have a whole radius, and show where they meet.)
+    p.add(egui::Shape::closed_line(outline(r.expand(3.5), round + 3.5), Stroke::new(2.0, alpha(color, k))));
+}
+
+/// The outline of `r` with its corners `round`, clockwise from the right end of its top.
+fn outline(r: Rect, round: f32) -> Vec<Pos2> {
+    const STEPS: usize = 12;
+    let round = round.min(r.width() / 2.0).min(r.height() / 2.0).max(0.0);
+    let mid = r.shrink(round);
+    let mut to = Vec::with_capacity(4 * (STEPS + 1));
+    for (i, c) in [mid.right_top(), mid.right_bottom(), mid.left_bottom(), mid.left_top()].into_iter().enumerate() {
+        for n in 0..=STEPS {
+            let a = (i as f32 - 1.0 + n as f32 / STEPS as f32) * std::f32::consts::FRAC_PI_2;
+            to.push(c + round * vec2(a.cos(), a.sin()));
+        }
+    }
+    // (Where a side has no length, two of them are in one place.)
+    to.dedup_by(|a, b| a.distance(*b) < 1e-3);
+    if to.len() > 1 && to[0].distance(to[to.len() - 1]) < 1e-3 {
+        to.pop();
+    }
+    to
 }
 
 /// Paint with `add` scaled by `s` about `center` (CSS `transform: scale()`),
@@ -431,12 +452,42 @@ pub fn scaled<R>(ui: &mut Ui, center: Pos2, s: f32, add: impl FnOnce(&mut Ui) ->
         return add(ui);
     }
     let tf = egui::emath::TSTransform::new(center.to_vec2() * (1.0 - s), s);
-    ui.with_visual_transform(tf, add).inner
+    let (ctx, layer) = (ui.ctx().clone(), ui.layer_id());
+    let from = ctx.graphics_mut(|g| g.entry(layer).next_idx());
+    let out = ui.with_visual_transform(tf, add).inner;
+    // (What is in it goes smoothly, not from pixel to pixel.)
+    ctx.graphics_mut(|g| {
+        let list = g.entry(layer);
+        for i in from.0..list.next_idx().0 {
+            list.mutate_shape(egui::layers::ShapeIdx(i), |s| smooth(&mut s.shape));
+        }
+    });
+    out
+}
+
+fn smooth(s: &mut egui::Shape) {
+    match s {
+        egui::Shape::Rect(r) => r.round_to_pixels = Some(false),
+        egui::Shape::Vec(all) => all.iter_mut().for_each(smooth),
+        _ => {}
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_ring_goes_round_a_button_evenly() {
+        // A round one is a circle, and one with small corners keeps its sides.
+        let r = Rect::from_min_size(pos2(10.3, 7.6), vec2(34.0, 34.0));
+        let to = outline(r, 17.0);
+        assert!(to.iter().all(|p| (p.distance(r.center()) - 17.0).abs() < 1e-3));
+        assert!(to.windows(2).all(|w| w[0].distance(w[1]) > 0.1) && to[0].distance(to[to.len() - 1]) > 0.1);
+        let wide = Rect::from_min_size(pos2(0.0, 0.0), vec2(80.5, 30.0));
+        let around = Rect::from_points(&outline(wide, 7.0));
+        assert!(around.expand(1e-3).contains_rect(wide) && wide.expand(1e-3).contains_rect(around));
+    }
 
     #[test]
     fn a_figure_counts_to_its_next_value() {
@@ -646,6 +697,8 @@ pub struct Pill<'a> {
     pub icon_right_rot: f32,
     /// Where the icon is while it moves.
     pub icon_moved: icons::Moved,
+    /// It is at what it does: its icon goes round, and a click does nothing.
+    pub busy: bool,
 }
 
 impl<'a> Pill<'a> {
@@ -666,6 +719,7 @@ impl<'a> Pill<'a> {
             on: None,
             icon_right_rot: 0.0,
             icon_moved: Default::default(),
+            busy: false,
         }
     }
     pub fn primary(mut self) -> Self {
@@ -718,6 +772,10 @@ impl<'a> Pill<'a> {
         self.enabled = e;
         self
     }
+    pub fn busy(mut self, b: bool) -> Self {
+        self.busy = b;
+        self
+    }
     /// A switch, on or off. (What it says may change with that; it stays the same button.)
     pub fn on(mut self, on: bool) -> Self {
         self.on = Some(on);
@@ -748,8 +806,12 @@ impl<'a> Pill<'a> {
         self.show_in(ui, rect)
     }
 
-    pub fn show_in(self, ui: &mut Ui, rect: Rect) -> Response {
+    pub fn show_in(mut self, ui: &mut Ui, rect: Rect) -> Response {
         let t = theme(ui.ctx());
+        let quiet = !self.enabled && !self.busy;
+        if self.busy {
+            self.enabled = false;
+        }
         let sense = if self.enabled { Sense::click() } else { Sense::hover() };
         let id = ui.scope_id().with(("pill", if self.on.is_some() { "" } else { self.label }, rect.min.x as i32, rect.min.y as i32));
         let resp = ui.interact(rect, id, sense);
@@ -764,7 +826,7 @@ impl<'a> Pill<'a> {
         scaled(ui, rect.center(), scale, |ui| {
             let r = rect;
             let p = ui.painter();
-            let op = if self.enabled { 1.0 } else { 0.4 };
+            let op = if quiet { 0.4 } else { 1.0 };
             let (fill, border, fg) = match self.kind {
                 Kind::Default => (lerp_color(t.surface, t.bg2, h), t.line2, t.text),
                 Kind::Primary => (lerp_color(t.accent, t.accent_hover, h), t.accent, t.on_accent),
@@ -795,7 +857,9 @@ impl<'a> Pill<'a> {
             let cy = r.center().y;
             if let Some(i) = self.icon {
                 let at = pos2(x + self.icon_size / 2.0, cy);
-                if self.icon_moved == icons::Moved::default() {
+                if self.busy {
+                    spinner(ui, at, self.icon_size, fg);
+                } else if self.icon_moved == icons::Moved::default() {
                     icons::paint(p, i, at, self.icon_size, fg);
                 } else {
                     icons::paint_moved(p, i, at, self.icon_size, fg, self.icon_moved);
@@ -817,8 +881,8 @@ impl<'a> Pill<'a> {
                     icons::paint(p, i, at, self.icon_size, c);
                 }
             }
-            ring(p, &resp, r, r.height() / 2.0, if self.kind == Kind::Danger { t.bad } else { t.accent });
         });
+        ring(ui.painter(), &resp, rect, rect.height() / 2.0, if self.kind == Kind::Danger { t.bad } else { t.accent });
         if self.enabled {
             resp.on_hover_cursor(CursorIcon::PointingHand)
         } else {
@@ -920,8 +984,8 @@ impl IconBtn {
             if let Some((ic, a)) = self.overlay.filter(|o| o.1 > 0.0) {
                 icons::paint(p, ic, center, self.icon_size, alpha(fg, a));
             }
-            ring(p, &resp, rect, self.size / 2.0, t.accent);
         });
+        ring(ui.painter(), &resp, rect, self.size / 2.0, t.accent);
         if self.enabled {
             resp.on_hover_cursor(CursorIcon::PointingHand)
         } else {
@@ -944,35 +1008,42 @@ fn idle(t: &Theme) -> Color32 {
     mix(t.text2, 0.5, t.muted)
 }
 
+const TAB_ICON: f32 = 15.0;
+
+fn tab_font() -> FontId {
+    sans(13.5, 560)
+}
+
+fn tab_widths(ui: &Ui, opts: &[SegOpt], sel: usize, compact: bool) -> Vec<f32> {
+    let width = |(i, o): (usize, &SegOpt)| {
+        let icon = if o.icon.is_some() { TAB_ICON } else { 0.0 };
+        let full = if compact && o.icon.is_some() && i != sel {
+            11.0 * 2.0 + icon
+        } else if o.label.is_empty() {
+            32.0 + icon
+        } else {
+            32.0 + icon + text_width(ui, o.label, tab_font()) + if o.icon.is_some() { 7.0 } else { 0.0 }
+        };
+        full * o.scale.clamp(0.0, 1.0)
+    };
+    opts.iter().enumerate().map(width).collect()
+}
+
+/// How wide `tabs` will be, to lay out what is beside them.
+pub fn tabs_width(ui: &Ui, opts: &[SegOpt], sel: usize, compact: bool) -> f32 {
+    tab_widths(ui, opts, sel, compact).iter().sum()
+}
+
 /// `Tabs.svelte`: text tabs with a pill that slides to the selected one, no track.
 /// `compact` shows only the icon of unselected tabs. `left_center` is the left
 /// edge's vertical middle. Returns the tabs' rect.
 pub fn tabs(ui: &mut Ui, left_center: Pos2, id_salt: &str, opts: &[SegOpt], selected: &mut usize, compact: bool) -> Rect {
     let t = theme(ui.ctx());
-    let font = sans(13.5, 560);
-    let (h, isz) = (32.0, 15.0);
+    let font = tab_font();
+    let (h, isz) = (32.0, TAB_ICON);
     let sel = (*selected).min(opts.len().saturating_sub(1));
     let iconic = |i: usize, o: &SegOpt| compact && o.icon.is_some() && i != sel;
-    let widths: Vec<f32> = opts
-        .iter()
-        .enumerate()
-        .map(|(i, o)| {
-            if iconic(i, o) {
-                return (11.0 * 2.0 + isz) * o.scale.clamp(0.0, 1.0);
-            }
-            let mut w = 32.0;
-            if o.icon.is_some() {
-                w += isz;
-            }
-            if !o.label.is_empty() {
-                w += text_width(ui, o.label, font.clone());
-                if o.icon.is_some() {
-                    w += 7.0;
-                }
-            }
-            w * o.scale.clamp(0.0, 1.0)
-        })
-        .collect();
+    let widths = tab_widths(ui, opts, sel, compact);
     let total: f32 = widths.iter().sum();
     let rect = Rect::from_min_size(pos2(left_center.x, left_center.y - h / 2.0), vec2(total, h));
     let p = ui.painter().clone();

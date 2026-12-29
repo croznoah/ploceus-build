@@ -42,6 +42,8 @@ pub struct Toast {
     pub at: f64,
     /// When it goes away (4.2s after it shows; hovering holds it).
     pub until: f64,
+    /// An exported file, and the design it is of: a button goes to it.
+    pub file: Option<(u32, String)>,
 }
 
 /// A change that the old app ran inside a view transition
@@ -710,7 +712,7 @@ impl App {
                 crate::real::Event::Failed => {}
                 crate::real::Event::Conflict { id } => {
                     let name = self.docs.get(&id).map(|d| d.file_name()).unwrap_or_default();
-                    self.notify(format!("{name} changed on disk; your unsaved edits are kept (Code tab: Revert to take the file)."));
+                    self.notify(format!("{name} changed on disk; your unsaved edits are kept (Files tab: Revert to take the file)."));
                 }
             }
         }
@@ -719,10 +721,12 @@ impl App {
     /// Show the parts of new designs as the agent writes them.
     fn step_drafts(&mut self, ctx: &Context) {
         let now = ctx.input(|i| i.time);
-        let news: Vec<(u32, data::ModelKind)> = self.projects.iter().filter(|p| p.file.is_none() && self.editor.chat.working_on(p.id)).map(|p| (p.id, p.model)).collect();
-        for (id, model) in news {
+        // (One with a file has nothing in it to see yet, or only what is shown here.)
+        let new = |p: &&Project| p.file.is_none() || self.drafts.contains_key(&p.id) || data::parts(p.model).is_empty();
+        let news: Vec<_> = self.projects.iter().filter(|p| self.editor.chat.working_on(p.id)).filter(new).map(|p| (p.id, p.model, p.file.clone())).collect();
+        for (id, model, own) in news {
             let new = if let Some((file, text)) = self.editor.chat.drafting(id) {
-                let folder = self.editor.chat.folder(id).map(std::path::Path::to_path_buf);
+                let folder = own.as_deref().and_then(std::path::Path::parent).or(self.editor.chat.folder(id)).map(std::path::Path::to_path_buf);
                 self.drafts.entry(id).or_insert_with(|| crate::draft::Draft::new(model, now)).step(ctx, file, text, folder, now)
             } else {
                 self.drafts.get_mut(&id).is_some_and(|d| d.take(now))
@@ -731,8 +735,17 @@ impl App {
                 self.show_draft(id, model, shown);
             }
         }
-        // Nothing came of it: the turn is over, and there is no file.
-        let over: Vec<u32> = self.drafts.keys().copied().filter(|&id| !self.editor.chat.working_on(id) && self.projects.iter().find(|p| p.id == id).is_none_or(|p| p.file.is_none())).collect();
+        // Nothing came of it: the turn is over, and there is no file, or no build of it. (What was
+        // written last may be read and built a moment later.)
+        let mut over = vec![];
+        for (&id, d) in &mut self.drafts {
+            let since = *d.idle.get_or_insert(now);
+            if self.editor.chat.working_on(id) || self.docs.get(&id).is_some_and(|d| d.building().is_some()) {
+                d.idle = None;
+            } else if now - since > 2.0 || self.projects.iter().find(|p| p.id == id).is_none_or(|p| p.file.is_none()) {
+                over.push(id);
+            }
+        }
         for id in over {
             if let Some(d) = self.drafts.remove(&id)
                 && let Some(shown) = d.shown
@@ -843,7 +856,12 @@ impl App {
     }
 
     pub fn notify(&mut self, text: String) {
-        self.toast = Some(Toast { text, at: f64::NAN, until: f64::NAN });
+        self.toast = Some(Toast { text, at: f64::NAN, until: f64::NAN, file: None });
+    }
+
+    /// The same of what was exported: a file, or the folder of several.
+    pub fn notify_file(&mut self, text: String, design: u32, file: String) {
+        self.toast = Some(Toast { text, at: f64::NAN, until: f64::NAN, file: Some((design, file)) });
     }
 
     /// The toast: `animation: toast 0.45s var(--spring)` in (from opacity 0,
@@ -854,7 +872,7 @@ impl App {
         let now = ctx.input(|i| i.time);
         if toast.at.is_nan() {
             toast.at = now;
-            toast.until = now + 4.2;
+            toast.until = now + if toast.file.is_some() { 7.0 } else { 4.2 };
         }
         if now >= toast.until && widgets::freeze().is_none() {
             self.toast = None;
@@ -866,7 +884,10 @@ impl App {
         let painter = ctx.layer_painter(layer);
         let font = sans(13.5, 540);
         let g = painter.layout(toast.text.clone(), font, t.on_accent, 600.0);
-        let size = g.size() + vec2(40.0, 22.0);
+        // (With a button there, all of it is that.)
+        let show = toast.file.as_ref().map(|_| painter.layout("Open".into(), sans(12.5, 600), t.accent, 200.0));
+        let more = show.as_ref().map_or(0.0, |s| s.size().x + 34.0);
+        let size = g.size() + vec2(40.0 + more - if more > 0.0 { 6.0 } else { 0.0 }, if more > 0.0 { 28.0 } else { 22.0 });
         let rest = Align2::CENTER_BOTTOM.anchor_size(pos2(screen.center().x, screen.bottom() - 28.0), size);
         let hovered = ctx.pointer_hover_pos().is_some_and(|p| rest.contains(p));
         if hovered {
@@ -879,7 +900,7 @@ impl App {
         let op = k.clamp(0.0, 1.0);
         let s = 0.96 + 0.04 * k;
         let rect = Rect::from_center_size(rest.center() + vec2(0.0, 16.0 * (1.0 - k)), size * s);
-        let gpos = rect.center() - g.size() * s / 2.0;
+        let gpos = if more > 0.0 { pos2(rect.left() + 20.0 * s, rect.center().y - g.size().y * s / 2.0) } else { rect.center() - g.size() * s / 2.0 };
         let mut shapes = vec![];
         for sh in t.shadow_lg() {
             let mut sh = sh;
@@ -894,6 +915,19 @@ impl App {
         }
         shapes.push(text);
         painter.extend(shapes);
+        if let Some(w) = show {
+            let b = Rect::from_min_max(pos2(rect.right() - w.size().x - 34.0, rect.top() + 6.0), pos2(rect.right() - 6.0, rect.bottom() - 6.0));
+            painter.rect_filled(b, widgets::cr(b.height() / 2.0), t.on_accent.gamma_multiply(op));
+            widgets::put(&painter, b.center(), Align2::CENTER_CENTER, w);
+            let area = egui::Area::new(Id::NULL.with("toast-show")).order(egui::Order::Tooltip).fixed_pos(rect.min);
+            let r = area.show(ctx, |ui| ui.allocate_rect(rect, egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand)).inner;
+            r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Open"));
+            if r.clicked()
+                && let Some((design, file)) = self.toast.take().and_then(|t| t.file)
+            {
+                crate::exports::go(self, ctx, design, file);
+            }
+        }
     }
 
     // ------------------------------------------------ view transitions

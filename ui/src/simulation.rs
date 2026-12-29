@@ -8,6 +8,7 @@ mod forms;
 mod opening;
 mod panel;
 mod parts;
+mod report;
 mod runs;
 pub(crate) mod sight;
 pub(crate) mod source;
@@ -35,6 +36,7 @@ pub(crate) use tested::{How, title as part_title};
 
 pub(crate) use answers::unmade_spot;
 pub(crate) use panel::spoken;
+pub(crate) use report::REPORT;
 
 use std::collections::{HashMap, HashSet};
 
@@ -209,6 +211,8 @@ struct Sim {
     wants_hit: Option<String>,
     wants_gone: Option<f32>,
     wants_made: bool,
+    /// Its report is to be exported (screenshots).
+    wants_report: bool,
     study: field::Study,
     archive: runs::Archive,
     sample: Option<(Vec3, f32)>,
@@ -654,6 +658,7 @@ impl SimulationState {
             _ if arg.starts_with("take:") => sim.wants_gone = arg[5..].parse().ok(),
             // `make`: and it is asked for.
             "make" => sim.wants_made = true,
+            "report" => sim.wants_report = true,
             // `spot:2`: the third place in the list, once it is there; `at:0.6`: so far through.
             _ if arg.starts_with("spot:") => sim.wants_spot = arg[5..].parse().ok(),
             // `go:2`: the same, and its locator is clicked; `mark:2`: its row is.
@@ -1070,9 +1075,15 @@ pub(crate) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
         cui.with_visual_transform(by, |ui| panel::show(ui, &place, &mut app.editor.model.deck, sim, &t, &frame, &mut actions));
     }
     let Actions { ask, write, export, solve } = actions;
-    if export {
-        let result = report(&doc.path, &b, sim);
-        app.notify(result.unwrap_or_else(|e| format!("Report export failed · {e}")));
+    if export || std::mem::take(&mut sim.wants_report) {
+        let path = doc.path.clone();
+        if app.editor.export.is_some() {
+            app.notify("An export is still running".into());
+        } else {
+            let picture = report::picture(app, &sim.view, stage.free, rect);
+            let report = report::Report::new(&path, &b, sim, picture);
+            app.editor.export = Some(crate::export::Job::start(ui.ctx(), id, move || report.write(&path)));
+        }
     }
     if solve {
         sim.sought.retain(|t| !here_open.contains(t));
@@ -1235,77 +1246,6 @@ pub(crate) fn intersection([a, b, c]: [Vec3; 3], o: Vec3, d: Vec3, clip: Option<
     let v = d.dot(q) / det;
     let dist = e2.dot(q) / det;
     (u >= 0. && v >= 0. && u + v <= 1. && dist > 0. && clip.is_none_or(|(n, k)| (o + d * dist).dot(n) <= k)).then_some((dist, u, v))
-}
-fn report(path: &std::path::Path, b: &Build, sim: &Sim) -> std::io::Result<String> {
-    use std::io::Write;
-    let dir = path.with_file_name("exports");
-    std::fs::create_dir_all(&dir)?;
-    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis();
-    let file = dir.join(format!("{} checks {stamp}.md", crate::export::name(b.design.as_ref(), path)));
-    let mut w = std::fs::File::create_new(&file)?;
-    writeln!(w, "# Checks report\n\n{}\n", path.display())?;
-    writeln!(w, "{} errors · {} warnings\n", b.errors, b.warnings)?;
-    if let (Some(f), Some(run)) = (&sim.study.result, &sim.study.current) {
-        let (case, part) = (&run.case, &run.part);
-        if let Some(t) = &f.told {
-            let what = sim.page.group().map_or("Study", |g| g.name());
-            writeln!(w, "## {what}{} · {case}\n\n{}\n\n{}\n", if part.is_empty() { String::new() } else { format!(" · {part}") }, t.title, f.stats)?;
-            for s in &t.stats {
-                writeln!(w, "- {}: {} {} ({})", s.label, answers::figures(s.value as f64), s.unit, answers::lower(&s.sub))?;
-            }
-            for (k, v) in &t.facts {
-                writeln!(w, "- {k}: {v}")?;
-            }
-            for s in &t.spots {
-                writeln!(w, "- {}: {} at ({:.1}, {:.1}, {:.1}) mm", s.name, s.value, s.at.x, s.at.y, s.at.z)?;
-            }
-            for l in &t.lines {
-                writeln!(w, "- `{l}`")?;
-            }
-        } else if !f.parts.is_empty() {
-            writeln!(w, "## Heat · {case}\n\n{}\n\n- Temperature from {} to {} °C", f.stats, number(f.range[0].0), number(f.range[0].1))?;
-        } else {
-        writeln!(w, "## {part} · {case} · FEA\n\n{}\n", f.stats)?;
-        for (i, (name, unit)) in field::METRICS.iter().enumerate() {
-            writeln!(w, "- {name} (surface) from {} to {} {unit}", number(f.range[i].0), number(f.range[i].1))?;
-        }
-        for (label, v) in &f.forces {
-            writeln!(w, "- {label} force (N) · X {} · Y {} · Z {}", trim(v[0]), trim(v[1]), trim(v[2]))?;
-        }
-        }
-        for n in &f.notes {
-            writeln!(w, "- {n}")?;
-        }
-    }
-    let reads: Vec<_> = b.checks.iter().map(|c| read(c, b)).collect();
-    let summary = answers::summary(b, &reads);
-    writeln!(w, "\n## {}\n\n{}\n", summary.title, summary.sub)?;
-    for a in &summary.groups {
-        writeln!(w, "- {} · {} — {}", a.group.name(), a.status.word(), a.line)?;
-    }
-    writeln!(w, "\nPrint setup: {}", answers::print_line(b))?;
-    writeln!(w, "\n## Design checks\n")?;
-    for c in &b.checks {
-        writeln!(
-            w,
-            "- {} · `{}` — {}",
-            match c.pass {
-                Some(true) => "Passed",
-                Some(false) => "Failed",
-                None if c.waits => "Not solved",
-                None if answers::estimate(c) => "Estimate",
-                None if answers::unproven(c) => "Not proven",
-                None => "Not measured",
-            },
-            c.text,
-            c.detail
-        )?;
-    }
-    if let Some(e) = &sim.study.error {
-        writeln!(w, "\nField solve failed · {e}")?;
-    }
-    writeln!(w, "\n## Build details\n\n```text\n{}\n```", b.digest)?;
-    Ok(format!("Exported {}", file.display()))
 }
 /// The `check` line the form writes, or what is missing.
 fn load_line(f: &Form) -> Result<String, String> {

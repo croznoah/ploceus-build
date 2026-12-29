@@ -73,7 +73,11 @@ struct OnBed {
 
 /// The bed's size: the one chosen, or that of the design's printer.
 pub fn size_of(s: &Shown, kept: &Kept) -> [f64; 2] {
-    kept.bed.unwrap_or([s.build.machine.bed[0], s.build.machine.bed[1]])
+    bed_of(&s.build, kept)
+}
+
+pub fn bed_of(b: &crate::real::Build, kept: &Kept) -> [f64; 2] {
+    kept.bed.unwrap_or([b.machine.bed[0], b.machine.bed[1]])
 }
 
 /// "180 × 180 mm".
@@ -122,7 +126,7 @@ impl Beds {
     }
 }
 
-fn camera(top: bool) -> Camera {
+pub(crate) fn camera(top: bool) -> Camera {
     // (From straight above, the front of the bed below.)
     // From far off: near by, what is tall seems to hang over the bed's edge.
     let far = Camera { fov: 7.0, ..Camera::iso() };
@@ -141,7 +145,7 @@ fn flying(from: &Camera, to: &Camera, p: f32) -> Camera {
 }
 
 /// What a view of a bed has to have in it.
-fn corners(size: [f64; 2], tall: f32, margin: f32) -> Vec<Vec3> {
+pub(crate) fn corners(size: [f64; 2], tall: f32, margin: f32) -> Vec<Vec3> {
     let (x, y) = (size[0] as f32 / 2.0 * margin, size[1] as f32 / 2.0 * margin);
     let mut v: Vec<Vec3> = [(-x, -y), (x, -y), (x, y), (-x, y)].map(|(x, y)| vec3(x, y, 0.0)).into();
     v.extend([(-x, -y), (x, -y)].map(|(x, y)| vec3(x, y, -PLATE)));
@@ -160,7 +164,7 @@ fn opts(cx: &Cx, b: &OnBed, size: [f64; 2]) -> RenderOpts {
     }
 }
 
-pub fn show(ui: &mut Ui, cx: &mut Cx, st: &mut AssembleState, ws: Rect, area: Rect, asks: &mut Vec<Ask>) {
+pub(super) fn show(ui: &mut Ui, cx: &mut Cx, st: &mut AssembleState, ws: Rect, area: Rect, asks: &mut Vec<Ask>) {
     let size = size_of(cx.s, &st.kept);
     st.beds.lay(cx, size);
     let p = st.beds.flight.step(st.beds.open, ui.ctx().cumulative_pass_nr(), ui.input(|i| i.stable_dt).min(0.05));

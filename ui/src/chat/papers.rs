@@ -38,6 +38,12 @@ fn ext(name: &str) -> String {
     Path::new(name).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default()
 }
 
+/// The first page of a PDF, this wide (pixels).
+pub(crate) fn cover(path: &Path, wide: f32) -> Option<egui::ColorImage> {
+    let size = *page_sizes(path)?.first()?;
+    draw_page(path, 0, wide / size.x)
+}
+
 /// A picture this app reads itself.
 pub(super) fn picture(name: &str) -> bool {
     matches!(ext(name).as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif")

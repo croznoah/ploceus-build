@@ -1018,7 +1018,7 @@ fn short(text: &str) -> String {
     if first.chars().count() > 110 { first.chars().take(108).collect::<String>() + "…" } else { first.into() }
 }
 
-/// What a build says of an error, without what is only of use in the Code tab.
+/// What a build says of an error, without what is only of use in the Files tab.
 fn plain(message: &str) -> String {
     let m = message.replace('`', "");
     let m = m.split(['\n', ';']).next().unwrap_or_default().trim();

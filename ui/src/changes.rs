@@ -140,7 +140,7 @@ impl App {
         let Some(doc) = self.docs.get(&id) else { return Default::default() };
         let root = doc.path.parent().unwrap_or(Path::new("")).to_path_buf();
         let mut texts = doc.changed_texts();
-        for (path, disk, text) in self.editor.code.edits(&root) {
+        for (path, disk, text) in self.editor.explorer.edits(&root) {
             // (An agent wrote it since it was saved, too.)
             match texts.iter_mut().find(|t| t.0 == path) {
                 Some(t) => t.2 = text,

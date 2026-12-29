@@ -111,6 +111,11 @@ fn is_blank(text: &str) -> bool {
     text.split('"').nth(1).is_some_and(|t| is_new_title(t) && text == blank(t))
 }
 
+/// Whether there is nothing in a design but its name.
+pub fn is_empty(text: &str) -> bool {
+    text.lines().all(|l| l.trim().is_empty() || l.starts_with("design "))
+}
+
 /// What a design that is saved nowhere began with, from what it has when it is opened: itself where
 /// that is a new design's, else nothing (it was imported, or worked on before).
 pub fn began(text: &str) -> String {
@@ -176,7 +181,7 @@ impl App {
 
     /// Whether anything of design `id` is not saved.
     pub fn unsaved(&self, id: u32) -> bool {
-        self.docs.get(&id).is_some_and(|d| d.unsaved() || d.nowhere && self.editor.chat.has_chats(id) || self.editor.code.holds(d.path.parent()))
+        self.docs.get(&id).is_some_and(|d| d.unsaved() || d.nowhere && self.editor.chat.has_chats(id) || self.editor.explorer.holds(d.path.parent()))
     }
 
     /// A new design: a tab of its own at once, with nothing in it.
@@ -188,7 +193,10 @@ impl App {
             clear(&file);
             return self.notify(format!("Couldn't start a design: {e}"));
         }
-        self.take_new(ctx, &file);
+        if self.take_new(ctx, &file).is_some() {
+            // (It begins in its chat.)
+            self.editor.side_open = true;
+        }
     }
 
     /// Open a design that was just made, in a folder of Ploceus's own.
@@ -212,10 +220,10 @@ impl App {
 
     /// Save design `id`. One that has no place yet asks for it. Whether it is saved now.
     pub fn save_design(&mut self, id: u32) -> bool {
-        // (A file of its folder that is open in Code goes with it.)
+        // (A file of its folder that is open in Files goes with it.)
         let folder = self.path_of(id).and_then(Path::parent).map(Path::to_path_buf);
         if let Some(folder) = &folder
-            && let Err(e) = self.editor.code.save_others(folder)
+            && let Err(e) = self.editor.explorer.save_others(folder)
         {
             self.notify(e);
             return false;
@@ -287,7 +295,7 @@ impl App {
         // (An agent that waits for a message does so in the old folder.)
         self.editor.chat.leave(id, now);
         self.editor.chat.mark_dirty(id);
-        self.editor.code.close_others(&from);
+        self.editor.explorer.close_others(&from);
         clear(&was);
         crate::home::remember(self, &path);
         crate::history::bump();
@@ -329,7 +337,7 @@ impl App {
         let now = ctx.input(|i| i.time);
         self.editor.chat.leave(id, now);
         if let Some(folder) = self.path_of(id).and_then(Path::parent).map(Path::to_path_buf) {
-            self.editor.code.close_others(&folder);
+            self.editor.explorer.close_others(&folder);
         }
         if let Some(d) = self.docs.get_mut(&id)
             && let Err(e) = d.back_to_saved(now)
@@ -592,6 +600,7 @@ mod tests {
     fn only_new_designs_are_blank() {
         assert!(is_blank(&blank("Untitled")) && is_blank(&blank("Untitled 12")));
         assert!(!is_blank(&blank("Untitled box")) && !is_blank(&(blank("Untitled") + "param a = 1\n")) && !is_blank(""));
+        assert!(is_empty(&blank("Hall v2")) && is_empty("\n") && !is_empty("design a \"A\"\nparam a = 1\n"));
         assert_eq!(folder_for(Path::new("/a/b.weave")), Path::new("/a/b"));
         assert_eq!(folder_for(Path::new("/a/v1.2")), Path::new("/a/v1.2"));
         assert!(nowhere(&place().join("x/design.weave")) && !nowhere(Path::new("/a/design.weave")));

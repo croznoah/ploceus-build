@@ -17,6 +17,8 @@ pub struct Draft {
     /// When it began, and when each of its parts came.
     pub since: f64,
     pub came: Vec<(&'static str, f64)>,
+    /// Since when nobody works on it any more.
+    pub idle: Option<f64>,
     /// How much of the text the last build was of.
     built: usize,
     file: String,
@@ -25,7 +27,7 @@ pub struct Draft {
 
 impl Draft {
     pub fn new(before: ModelKind, now: f64) -> Self {
-        Self { before, shown: None, since: now, came: vec![], built: 0, file: String::new(), job: None }
+        Self { before, shown: None, since: now, came: vec![], idle: None, built: 0, file: String::new(), job: None }
     }
 
     /// Build what is whole of `text`, if there is more of it than was built, and take in what was.

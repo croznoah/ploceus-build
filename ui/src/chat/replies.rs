@@ -88,17 +88,18 @@ impl Replies {
             let set = if picked { since(self.gone.map_or(0.0, |g| g.0), 0.0, 0.1) } else { 0.0 };
             // (It rises into its place; the one picked goes on up, to the message it becomes.)
             let dy = 8.0 * (1.0 - come) - if picked { 16.0 * go } else { 0.0 };
-            let scale = (0.94 + 0.06 * come) * (1.0 - 0.04 * press) * if picked { 1.0 } else { 1.0 - 0.05 * go };
-            widgets::scaled(ui, r.center(), scale, |ui| {
-                let r = r.translate(Vec2::new(0.0, dy));
+            let scale = (0.94 + 0.06 * come) * if picked { 1.0 } else { 1.0 - 0.05 * go };
+            let at = r.translate(Vec2::new(0.0, dy));
+            widgets::scaled(ui, r.center(), scale * (1.0 - 0.04 * press), |ui| {
+                let r = at;
                 let p = ui.painter();
                 let fill = lerp_color(lerp_color(t.surface, t.bg3, over), t.accent, set);
                 let line = lerp_color(lerp_color(t.line2, t.muted, over * 0.5), t.accent, set);
                 let ink = lerp_color(lerp_color(t.text2, t.text, over), t.on_accent, set);
                 p.rect(r, cr(TALL / 2.0), alpha(fill, seen), Stroke::new(1.0, alpha(line, seen)), StrokeKind::Inside);
                 put(p, r.center(), Align2::CENTER_CENTER, galley_elide(ui, &self.list[i], sans(13.5, 500), alpha(ink, seen), r.width() - PAD * 2.0 + 1.0));
-                widgets::ring(p, &resp, r, TALL / 2.0, alpha(t.accent, seen));
             });
+            widgets::scaled(ui, r.center(), scale, |ui| widgets::ring(ui.painter(), &resp, at, TALL / 2.0, alpha(t.accent, seen)));
             if resp.clicked() {
                 clicked = Some(i);
             }

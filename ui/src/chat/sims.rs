@@ -135,7 +135,7 @@ pub(super) fn show(st: &mut ChatState, ui: &mut Ui, body: Rect) -> f32 {
     let (listed, more) = sims.listed();
     let full = 2.0 * PAD + ROW * listed.len() as f32 + if more > 0 { MORE } else { 0.0 } + BAR;
     let tall = widgets::tween(ui.ctx(), id.with("tall"), full, 0.3, widgets::ease);
-    let w = (body.width() - 40.0).min(760.0);
+    let w = super::column(body).width() - 40.0;
     let card = Rect::from_min_size(pos2(body.center().x - w / 2.0, body.bottom() - (tall + FOOT) * k), vec2(w, tall));
     let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(body).id_salt("sims"));
     cui.set_clip_rect(body.intersect(ui.clip_rect()));

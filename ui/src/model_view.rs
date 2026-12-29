@@ -502,8 +502,8 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let written = draft.map(|d| d.since);
     let doc_status = app.docs.get(&project.id).map(|d| DocStatus { building: d.building().or(written), conflict: d.conflict }).or(written.map(|at| DocStatus { building: Some(at), conflict: false }));
     let menu_up = app.menu.is_some() || app.assemble.is_some() || app.editor.chat.capturing();
-    // (What moves is known once the design is built.)
-    if app.editor.model.deck.mode == Mode::Motion && real.as_ref().is_some_and(|b| !b.partial) && !crate::assembly::moves(kind) {
+    // (With no part of it there is no card to say that nothing moves.)
+    if app.editor.model.deck.mode == Mode::Motion && real.as_ref().is_some_and(|b| !b.partial && b.parts.is_empty()) {
         app.editor.model.deck.mode = Mode::Parts;
     }
     let motion = app.editor.model.deck.mode == Mode::Motion;
@@ -641,7 +641,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     // ------------------------------------------------ what is over it
     // The card is at the top left, the tools at the foot of the view: the model is in the middle
     // of what the card leaves, over the scale of Checks.
-    let moves = widgets::anim(ui, ui.scope_id().with("deck-moves"), crate::assembly::moves(kind), 0.28);
+    let moves = widgets::anim(ui, ui.scope_id().with("deck-moves"), has_parts, 0.28);
     let slot = st.deck.slot(ui, ws, moves, !has_parts && !checks_on);
     // The page's card turns into the tool's, and back: its shape flows from the one to the other
     // while what is on it changes over, all of it from the first frame.
@@ -1662,7 +1662,8 @@ fn over_view(app: &mut App, ui: &mut Ui, o: &Over) -> f32 {
         let (h, code) = conflict_card(&mut cui, t, place, y);
         y += h + 8.0;
         if code {
-            app.editor.tab = "code";
+            app.editor.explorer.show_own();
+            app.editor.tab = "files";
         }
     }
     y
@@ -2043,9 +2044,9 @@ fn toolbar(ui: &mut Ui, o: &Over, st: &mut ModelState) {
         Tool { icon: icons::REDO2, off: redo.is_none(), tip: &redo_tip, k: steps, ..one },
         Tool { icon: icons::MAGNET, tip: "Step: how far dragging and the arrow keys go at a time", k: show("step", own && (offers.part || st.hand.numbers())), word: hand::step::now(st.unit).1, ..one },
         Tool { icon: icons::GRID3_X3, on: checks && st.mesh, tip: if st.mesh { "Hide mesh" } else { "Show mesh" }, k: show("mesh", checks), ..one },
-        Tool { icon: icons::PATH, on: !st.no_paths, tip: if st.no_paths { "Show paths" } else { "Hide paths" }, k: show("paths", o.mode == Mode::Motion), ..one },
+        Tool { icon: icons::PATH, on: !st.no_paths, tip: if st.no_paths { "Show paths" } else { "Hide paths" }, k: show("paths", o.mode == Mode::Motion && crate::assembly::moves(o.project.model)), ..one },
         Tool { icon: icons::EXPLODED, on: out(Aid::Explode) || bare && apart, off: !o.can_explode, tip: if !o.can_explode { "There is only one part" } else if out(Aid::Explode) || bare && apart { "Put back together" } else { "Explode" }, k: show("explode", parts), ..one },
-        Tool { icon: icons::SCISSORS, on: out(Aid::Section) || bare && cut, tip: if out(Aid::Section) || bare && cut { "Remove section" } else { "Section" }, k: show("section", parts), ..one },
+        Tool { icon: icons::SECTION, on: out(Aid::Section) || bare && cut, tip: if out(Aid::Section) || bare && cut { "Remove section" } else { "Section" }, k: show("section", parts), ..one },
         Tool { icon: icons::RULER, on: out(Aid::Ruler), tip: if out(Aid::Ruler) { "Put the ruler away" } else { "Measure" }, k: show("ruler", !bare), ..one },
         Tool { icon: icons::SCREENSHOT, off: o.shoot == Some(false), tip: if o.shoot == Some(false) { "Take a screenshot after this turn" } else { "Screenshot for the chat" }, k: show("shoot", o.shoot.is_some()), ..one },
         Tool { icon: icons::FIT, tip: "Fit in view", ..one },
@@ -2147,8 +2148,8 @@ fn toolbar(ui: &mut Ui, o: &Over, st: &mut ModelState) {
             if !tool.word.is_empty() && say > 0.0 {
                 put(ui.painter(), pos2(r.left() + TOOL - 6.0, r.center().y), Align2::LEFT_CENTER, galley(ui, tool.word, sans(13.0, 560), alpha(ink, say * say)));
             }
-            widgets::ring(ui.painter(), &resp, r, TOOL / 2.0, t.accent);
         });
+        widgets::scaled(ui, r.center(), 0.6 + 0.4 * tool.k, |ui| widgets::ring(ui.painter(), &resp, r, TOOL / 2.0, t.accent));
         if resp.clicked() {
             clicked = Some(i);
             step_at = pos2(r.left(), pill.top() - 8.0);
@@ -2470,7 +2471,7 @@ fn canvas_pill(ui: &mut Ui, o: &Over, parts: bool) -> f32 {
 }
 
 /// Over the view when the file changed on disk under unsaved edits. (That it builds is on the pill
-/// in the foot; what is wrong with a build is on Checks and the Code tab.) Returns its height, and
+/// in the foot; what is wrong with a build is on Checks and the Files tab.) Returns its height, and
 /// whether its button was pressed.
 fn conflict_card(ui: &mut Ui, t: &Theme, ws: Rect, top: f32) -> (f32, bool) {
     const H: f32 = 54.0;
@@ -2484,7 +2485,7 @@ fn conflict_card(ui: &mut Ui, t: &Theme, ws: Rect, top: f32) -> (f32, bool) {
     for (y, text, weight, color) in [(20.0, "File changed on disk", 650, t.text), (38.0, "Your unsaved edits are kept.", 400, t.text2)] {
         put(&p, pos2(r.left() + 38.0, r.top() + y), Align2::LEFT_CENTER, galley_elide(ui, text, sans(12.5, weight), color, text_w));
     }
-    (H, done_pill(ui, t, r.right() - 12.0, r.center().y, "Code", "status-code"))
+    (H, done_pill(ui, t, r.right() - 12.0, r.center().y, "Files", "status-code"))
 }
 
 #[cfg(test)]
