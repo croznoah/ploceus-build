@@ -1389,6 +1389,24 @@ pub fn chain_tools(b: &Body, chain: &Chain, kind: BlendKind, size: Size, feature
             }
         }
     }
+    // Ends where the ball touches a spline face only past the face's own end (one side leans
+    // away from the edge there, so its contact, square to the edge, lies beyond it): the face
+    // carried on past that end, as a flat or a round one goes on by itself.
+    if !chain.closed {
+        for end in [false, true] {
+            let k = if end { cxs.len() - 1 } else { 0 };
+            if ran_on[usize::from(end)] || cxs[k].vertex.is_some() {
+                continue;
+            }
+            let t = if end { cxs[k].tb } else { cxs[k].ta };
+            let at = cxs[k].curve.eval(t);
+            if cap_station(&cxs[k], t, at, None).is_none() && past(|| cap_station(&cxs[k], t, at, None)).is_some() {
+                let reach = 4.0 * size.start.max(size.end);
+                cxs[k].s1.s = carried_on(&cxs[k].s1.s, at, reach);
+                cxs[k].s2.s = carried_on(&cxs[k].s2.s, at, reach);
+            }
+        }
+    }
     // Where a chamfer's contact crosses from one side face to the next past the vertex or
     // before it: a segment of the edge there against the face across, up to the seam.
     let mut turned: Vec<Option<(St, (St, St))>> = vec![None; segs.len() + 1];
