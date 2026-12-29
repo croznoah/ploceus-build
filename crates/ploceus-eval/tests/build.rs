@@ -1252,3 +1252,24 @@ part a material PLA {
     let (exact, nudged) = (at(0.0), at(0.01));
     assert!((exact - nudged).abs() < 0.3, "{exact} {nudged}");
 }
+
+/// A toe whose round end crosses the dish's wall for 0.0005 mm, between the chords its outline
+/// is walked by and the outline itself.
+#[test]
+fn a_toe_joins_where_its_end_only_just_meets_the_wall() {
+    let src = "param R = 75
+param H = 52
+part bowl material PLA {
+  dish = revolve(polygon([0, 0], [R-28, 0], spline([R-15.5, 14], [R-3, 30]), [R+8, H-2], [R+7, H], [R-7, H], [R-8, H-2], spline([R-8, 30], [R-19, 13]), [R-34, 4], [0, 4]))
+  for i, a in [203] {
+    leg_in[i]  = add loft(circle(d: 10), circle(d: 9), circle(d: 7), circle(d: 8.5), along: spline([(R-4)*cos(a-5), (R-4)*sin(a-5), H+7], [(R-9)*cos(a-4), (R-9)*sin(a-4), H-2], [(R-9.5)*cos(a+3), (R-9.5)*sin(a+3), H-17])) at {x: 0, y: 0, z: 0}
+    for k in 1..3 {
+      let c = a + 3 + (k-2)*3
+      let e = a + 5 + (k-2)*6
+      toe_in[i*10+k] = add loft(circle(d: 5.5), circle(d: 4.5), circle(d: 1.2), along: spline([(R-9.5)*cos(c), (R-9.5)*sin(c), H-14], [(R-9.5)*cos(e), (R-9.5)*sin(e), H-20], [(R-10)*cos(e), (R-10)*sin(e), H-27])) at {x: 0, y: 0, z: 0}
+    }
+  }
+}\n";
+    let m = evaluate(src);
+    assert_eq!(m.diags.iter().filter(|d| d.code.starts_with("E05")).count(), 0, "{}", rendered(&m, src));
+}

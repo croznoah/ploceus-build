@@ -423,6 +423,53 @@ impl Walk {
         // (Not `<=`: a point that is not a number must be walked, as without the boxes.)
         !(d.cross(w).abs() > across + slack || d.dot(w) < -(along + slack))
     }
+
+    /// Does `p` lie between the polyline and the curve it stands for, where a test against the
+    /// polyline gives the wrong side? (On an edge 17 mm round the chords keep up to 2e-4 mm
+    /// inside it: more than the short stretches two solids can meet along there.)
+    fn beside(&self, pc: &PCurve, lo: f64, hi: f64, p: Vec2) -> bool {
+        const FINE: usize = 16;
+        let n = self.pts.len() - 1;
+        let bend = |i: usize| {
+            if i == 0 || i >= n {
+                return Vec2::ZERO;
+            }
+            let b = self.pts[i - 1] + self.pts[i + 1] - self.pts[i] * 2.0;
+            v2(b.x.abs(), b.y.abs())
+        };
+        let mut odd = false;
+        for (c, (m, h)) in self.boxes.iter().enumerate() {
+            if (p.x - m.x).abs() > 1.25 * h.x || (p.y - m.y).abs() > 1.25 * h.y {
+                continue;
+            }
+            for i in c * CHUNK..(c + 1) * CHUNK {
+                // The curve keeps an eighth of its bend from the chord: look at twice that.
+                let (a, b) = (self.pts[i], self.pts[i + 1]);
+                let (ba, bb) = (bend(i), bend(i + 1));
+                let off = v2(ba.x.max(bb.x), ba.y.max(bb.y)) * 0.25;
+                let e = b - a;
+                if p.x < a.x.min(b.x) - off.x
+                    || p.x > a.x.max(b.x) + off.x
+                    || p.y < a.y.min(b.y) - off.y
+                    || p.y > a.y.max(b.y) + off.y
+                    || e.cross(p - a).abs() > e.x.abs() * off.y + e.y.abs() * off.x
+                {
+                    continue;
+                }
+                let step = (hi - lo) / n as f64;
+                let (mut q, mut last) = (b, a);
+                for k in 0..=FINE {
+                    let r = if k == 0 { a } else if k == FINE { b } else { pc.eval_near(lo + step * (i as f64 + k as f64 / FINE as f64), last) };
+                    last = r;
+                    if (q.y > p.y) != (r.y > p.y) && p.x < q.x + (p.y - q.y) / (r.y - q.y) * (r.x - q.x) {
+                        odd = !odd;
+                    }
+                    q = r;
+                }
+            }
+        }
+        odd
+    }
 }
 
 pub fn contain_cache(loops: &[UvLoop]) -> UvCache {
@@ -463,6 +510,7 @@ pub fn loops_contain_cached(loops: &[UvLoop], cache: &UvCache, p: Vec2) -> Optio
                         // A fine polyline; crossings near its ends or at a joint are retried.
                         let walk = cache.0[li][pi].get_or_init(|| Walk::new(pc, lo, hi));
                         // Most of the trims of a perforated face are nowhere near this ray.
+                        odd ^= walk.beside(pc, lo, hi, p);
                         if !Walk::near(walk.whole, p, d) {
                             continue;
                         }
@@ -655,6 +703,26 @@ mod tests {
             let mut s = scattered(n);
             s.sort_unstable();
             assert_eq!(s, (0..n).collect::<Vec<_>>());
+        }
+    }
+
+    /// A round outline kept as a curve on its face: a point between it and the chords it is
+    /// walked by is on the side of the curve.
+    #[test]
+    fn a_point_is_inside_by_the_curve_not_by_its_chords() {
+        use ploceus_geom::Curve;
+        let surf = Surface::Plane { frame: ploceus_geom::Frame::WORLD };
+        let curve = Curve::Circle { frame: ploceus_geom::Frame::WORLD, radius: 10.0 };
+        let round = PCurve::OnSurface { curve, surf, t_c: 0.0, uv_c: v2(10.0, 0.0), slope: 0.0, vslope: 0.0, track: None };
+        let loops = vec![vec![(round, 0.0, TAU)]];
+        let cache = contain_cache(&loops);
+        // (The chords' middles lie 7.5e-4 inside the circle, their ends on it.)
+        for k in 0..CONTAIN_N {
+            for part in [0.13, 0.5, 0.77] {
+                let t = TAU * (k as f64 + part) / CONTAIN_N as f64;
+                let at = |r: f64| loops_contain_cached(&loops, &cache, v2(r * t.dcos(), r * t.dsin()));
+                assert_eq!((at(9.99999), at(9.9998), at(10.00001), at(10.01)), (Some(true), Some(true), Some(false), Some(false)), "{k} {part}");
+            }
         }
     }
 
