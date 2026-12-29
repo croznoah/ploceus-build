@@ -1294,3 +1294,11 @@ fn rounds_that_meet_along_a_corners_edge_alone_are_joined_past_it_first() {
     recorded("tail_on_a_ball.case", &[0.25, 0.5, 0.9, 1.0], 0.05);
     recorded("grip_outline.case", &[0.25, 0.5, 0.9, 1.0], 0.1);
 }
+
+/// Troughs cut in a slope: at the mouth's corners the trough's side and its end wall lean
+/// differently, so the plane halving the corner left a step. Carried on past it, the two rounds cut
+/// each other where they meet.
+#[test]
+fn rounds_beside_walls_that_lean_differently_meet_past_the_corner() {
+    recorded("trough_mouth.case", &[0.25, 0.5, 0.8, 1.0], 0.05);
+}

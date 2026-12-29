@@ -47,26 +47,35 @@ fn one_pass(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &s
             // the face there just before the corner, at any size.)
             || e.is(K::ReachesPast) && e.fault.at.is_some_and(|p| crate::carry::corner_by(b, edges, p, size.start.max(size.end)))
     })
-        && crate::carry::any(b, edges)
-        && !crate::budget::over("carrying a blend on past a corner")
+        && let Some(out) = carried_past(b, edges, kind, size, feature)
     {
-        use crate::carry::How;
-        // Where an edge leaves the part with no other to meet: out through the face there, or else
-        // ending on it.
-        let ways: &[How] = if crate::carry::any_leaves(b, edges) { &[How::Out, How::Corners] } else { &[How::Out] };
-        for &how in ways {
-            let out = crate::blend::running_out(|| crate::carry::with(how, || blend_sized_raw(b, edges, kind, size, feature)));
-            if std::env::var_os("PLOCEUS_DEBUG_ROUND").is_some() {
-                eprintln!("  carried on: {}", match &out { Ok(o) => wrong(b, o).map_or_else(|| "no fault seen".into(), |w| w.text), Err(e) => e.message.clone() });
-            }
-            if let Ok(out) = out
-                && runs_out_right(b, edges, kind, size, &out, true)
-            {
-                return Ok(out);
-            }
-        }
+        return Ok(out);
     }
     first
+}
+
+/// The blend carried on past the sharp corners its edges make along curved edges or beside curved
+/// faces (`carry`), where that is a right blend.
+fn carried_past(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str) -> Option<Body> {
+    if !crate::carry::any(b, edges) || crate::budget::over("carrying a blend on past a corner") {
+        return None;
+    }
+    use crate::carry::How;
+    // Where an edge leaves the part with no other to meet: out through the face there, or else
+    // ending on it.
+    let ways: &[How] = if crate::carry::any_leaves(b, edges) { &[How::Out, How::Corners] } else { &[How::Out] };
+    for &how in ways {
+        let out = crate::blend::running_out(|| crate::carry::with(how, || blend_sized_raw(b, edges, kind, size, feature)));
+        if std::env::var_os("PLOCEUS_DEBUG_ROUND").is_some() {
+            eprintln!("  carried on: {}", match &out { Ok(o) => wrong(b, o).map_or_else(|| "no fault seen".into(), |w| w.text), Err(e) => e.message.clone() });
+        }
+        if let Ok(out) = out
+            && runs_out_right(b, edges, kind, size, &out, true)
+        {
+            return Some(out);
+        }
+    }
+    None
 }
 
 pub(crate) fn guarded(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str) -> Result<Body, KernelError> {
@@ -74,7 +83,12 @@ pub(crate) fn guarded(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, f
     let why = match &first {
         Ok(out) => match wrong(b, out).or_else(|| left_sharp(b, edges, out)) {
             None => return first,
-            Some(w) => Some(w),
+            // (Two rounds meeting walls that lean differently leave a step on the plane halving
+            // their corner: carried on past it they cut each other where they really meet.)
+            Some(w) => match carried_past(b, edges, kind, size, feature).filter(|o| wrong(b, o).is_none() && left_sharp(b, edges, o).is_none()) {
+                Some(out) => return Ok(out),
+                None => Some(w),
+            },
         },
         Err(_) => None,
     };
