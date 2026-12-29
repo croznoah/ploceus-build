@@ -110,6 +110,15 @@ pub(crate) fn guarded(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, f
                 return Ok(out);
             }
         }
+        // Or outline by outline: the corners of one flat face whole, then the rest.
+        for (one, rest) in outline_first(b, edges) {
+            if let Some(out) = passes(b, &one, &rest, kind, size, feature, guarded)
+                && meshes(&out)
+                && left_sharp(b, edges, &out).is_none()
+            {
+                return Ok(out);
+            }
+        }
     }
     match (first, why) {
         (Err(e), _) => Err(cusps(b, edges, kind, size, feature).unwrap_or(e)),
@@ -330,17 +339,57 @@ fn busiest_corner(b: &Body, edges: &[EdgeId]) -> Option<VertexId> {
 /// The outside edges, then the inside ones on the result (or the other way round): each pass
 /// by every way there is of making it, or (`quick`, for a hint) only the plain one.
 fn staged(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str, outside_first: bool, quick: bool) -> Option<Body> {
-    let pass = if quick { blend_sized_raw } else { one_pass };
     let (out, inn): (Vec<EdgeId>, Vec<EdgeId>) = edges.iter().partition(|&&e| edge_is_sharp_outside(b, e));
     let (first, second) = if outside_first { (out, inn) } else { (inn, out) };
+    passes(b, &first, &second, kind, size, feature, if quick { blend_sized_raw } else { one_pass })
+}
+
+/// Where picked outside edges of one flat face meet picked inside ones at its corners (a box
+/// flush with the end of a cylinder: the outline of the two, and the uprights between them):
+/// the edges of that face with the inside ones at its corners, and the others.
+fn outline_first(b: &Body, edges: &[EdgeId]) -> Vec<(Vec<EdgeId>, Vec<EdgeId>)> {
+    let mut found = Vec::new();
+    for f in (0..b.faces.len() as u32).map(crate::topo::FaceId) {
+        if !matches!(b.surface_of(f), ploceus_geom::Surface::Plane { .. }) {
+            continue;
+        }
+        let ends = |e: EdgeId| [b.edges[e.ix()].start, b.edges[e.ix()].end];
+        let of: Vec<EdgeId> = edges.iter().copied().filter(|&e| b.edge_faces(e).contains(&f)).collect();
+        let turns = |v: VertexId| of.iter().filter(|&&e| ends(e).contains(&v) && edge_is_sharp_outside(b, e)).count() == 2;
+        let (one, rest): (Vec<EdgeId>, Vec<EdgeId>) = edges.iter().partition(|&&e| of.contains(&e) || (!edge_is_sharp_outside(b, e) && ends(e).into_iter().any(turns)));
+        if one.len() > of.len() && !rest.is_empty() {
+            found.push((one, rest));
+        }
+    }
+    found
+}
+
+/// A way of making a blend.
+type Pass = fn(&Body, &[EdgeId], BlendKind, Size, &str) -> Result<Body, KernelError>;
+
+/// The `first` edges, then the `second` ones on the result, each by `pass`.
+fn passes(b: &Body, first: &[EdgeId], second: &[EdgeId], kind: BlendKind, size: Size, feature: &str, pass: Pass) -> Option<Body> {
     if first.is_empty() || second.is_empty() {
         return None;
     }
-    let mid = pass(b, &first, kind, size, feature).ok()?;
+    let mid = pass(b, first, kind, size, feature).ok()?;
     if wrong(b, &mid).is_some() {
         return None;
     }
-    let next = follow(b, &second, &mid, feature);
+    let mut next = follow(b, second, &mid, feature);
+    // (A bevel is no round that later ones roll on through: only what is left of the edges
+    // themselves, not the edge a first bevel left between two of them.)
+    if kind == BlendKind::Chamfer {
+        let of = |x: EdgeId| {
+            let ed = &mid.edges[x.ix()];
+            let p = ed.curve.eval(0.5 * (ed.t0 + ed.t1));
+            second.iter().any(|&e| {
+                let o = &b.edges[e.ix()];
+                crate::mesh_gap::dist_to_edge(&o.curve, o.t0, o.t1, p) <= 1e-6
+            })
+        };
+        next.retain(|&x| of(x));
+    }
     if next.is_empty() {
         return None;
     }

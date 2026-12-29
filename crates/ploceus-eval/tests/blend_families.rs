@@ -613,3 +613,20 @@ fn a_ledge_flush_with_its_walls_ends_is_rounded_on_three_sides() {
     close(all(1.5), pairs, 3e-3);
     close(all(0.5) / 0.25, all(1.0), 5e-3);
 }
+
+/// A box flush with the end of the cylinder it grows out of, bevelled all over: the outline of
+/// the two on their common end turns in at the uprights between them, and is bevelled with
+/// those first. Each edge once: at small sizes half the square of the size along the outside
+/// edges, less what the inside ones fill.
+#[test]
+fn a_box_flush_with_a_cylinders_end_is_bevelled_all_over() {
+    let part = "part p material PLA {\n  body = cylinder(d: 80, h: 60)\n  handle = add box(50, 20, h: 10) at {x: 58, y: 0, z: 0}\n";
+    let bare = volume(&clean(&format!("{part}}}\n")), "p");
+    let took = |s: f64| (bare - volume(&clean(&format!("{part}  soft = chamfer handle.edges {s}\n}}\n")), "p")) / (s * s);
+    let (half, foot) = ((10.0f64 / 40.0).asin(), (1500.0f64).sqrt());
+    let outside = 0.5 * (40.0 * (2.0 * PI - 2.0 * half) + 2.0 * (2.0 * (83.0 - foot) + 20.0) + 20.0);
+    let inside = 0.5 * (40.0 * 2.0 * half + 20.0 * half.cos());
+    let (a, b, c) = (took(0.25), took(0.5), took(1.0));
+    close(2.0 * a - b, outside - inside, 1e-3);
+    close(c - b, 2.0 * (b - a), 1e-2);
+}
