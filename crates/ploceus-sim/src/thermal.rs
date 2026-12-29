@@ -844,8 +844,8 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
         Room,
         Fixed(f64),
         Film(f64, f64),
-        /// In still air of this temperature.
-        Still(f64, crate::still::Spot, f64),
+        /// In still air of this temperature; whether a box is round it.
+        Still(f64, crate::still::Spot, f64, bool),
         Cavity(u32, crate::still::Spot),
     }
     let whose = |c: usize| (owner[c] != EMPTY).then_some(owner[c]);
@@ -893,12 +893,12 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
                         let g = v3(by(n.x, size[0]), by(n.y, size[1]), by(n.z, size[2]));
                         Region::Box { lo: lo - g, hi: hi + g }.contains(p)
                     };
-                    let still = |air_c: f64| {
+                    let still = |(air_c, boxed): (f64, bool)| {
                         let (spot, open) = air_cells.look(d, dir);
-                        FaceKind::Still(air_c, spot, open)
+                        FaceKind::Still(air_c, if boxed { air_cells.look_within(d, dir) } else { spot }, open, boxed)
                     };
                     let mut kind = FaceKind::Room;
-                    let mut rests = setup.still.then_some(setup.ambient_c);
+                    let mut rests = setup.still.then_some((setup.ambient_c, false));
                     let out = [v3(-1.0, 0.0, 0.0), v3(1.0, 0.0, 0.0), v3(0.0, -1.0, 0.0), v3(0.0, 1.0, 0.0), v3(0.0, 0.0, -1.0), v3(0.0, 0.0, 1.0)][dir];
                     let fc = if setup.boundaries.is_empty() { Vec3::ZERO } else { at_of(u) + out * (0.5 * size[dir / 2]) };
                     for b in &setup.boundaries {
@@ -911,12 +911,12 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
                             }
                             Boundary::Insulated { region } if region.contains(fc) => (kind, rests) = (FaceKind::Film(0.0, setup.ambient_c), None),
                             Boundary::Film { region, h, air_c } if region.contains(fc) => (kind, rests) = (FaceKind::Film(h, air_c), None),
-                            Boundary::Still { region, air_c } if region.contains(fc) => rests = Some(air_c),
+                            Boundary::Still { region, air_c } if region.contains(fc) => rests = Some((air_c, true)),
                             _ => {}
                         }
                     }
-                    if let Some(air_c) = rests {
-                        kind = still(air_c);
+                    if let Some(air) = rests {
+                        kind = still(air);
                     }
                     if matches!(kind, FaceKind::Film(h, _) if h == 0.0) {
                         continue;
@@ -1077,9 +1077,9 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
                         let out = f.skin * setup.h_outside + room(sees(f.skin), setup.ambient_c);
                         (h, ht) = (h + out, ht + out * setup.ambient_c);
                     }
-                    FaceKind::Still(air, spot, open) => {
+                    FaceKind::Still(air, spot, open, boxed) => {
                         let air = if off { setup.ambient_c } else { air };
-                        let out = f.skin * spot.film(skin[i] - air) + room(sees(open), air);
+                        let out = f.skin * spot.film_in(skin[i] - air, boxed) + room(sees(open), air);
                         (h, ht) = (h + out, ht + out * air);
                     }
                     FaceKind::Film(film, air) => {
@@ -1104,9 +1104,9 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
                         sinks_out.push((f.u, f.area / (f.r_half + 1.0 / h), setup.ambient_c, false));
                     }
                 }
-                FaceKind::Still(air, spot, open) => {
+                FaceKind::Still(air, spot, open, boxed) => {
                     let (ts, ta) = (t[u] + 273.15, air + 273.15);
-                    let h = f.skin * spot.film(t[u] - air) + open * f.eps * SIGMA * (ts * ts + ta * ta) * (ts + ta);
+                    let h = f.skin * spot.film_in(t[u] - air, boxed) + open * f.eps * SIGMA * (ts * ts + ta * ta) * (ts + ta);
                     sinks_out.push((f.u, f.area / (f.r_half + 1.0 / h), air, false));
                 }
                 FaceKind::Fixed(tf) => sinks_out.push((f.u, f.area / f.r_half, tf, true)),
@@ -1371,9 +1371,9 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
         // (By area.)
         let (mut all, mut near, mut wide) = ((0.0, 0.0), (0.0, 0.0), Vec::new());
         for f in &faces {
-            if let FaceKind::Still(air, spot, open) = f.kind {
+            if let FaceKind::Still(air, spot, open, boxed) = f.kind {
                 let (ts, ta) = (t[f.u as usize] + 273.15, air + 273.15);
-                let (on, h) = (f.skin * f.area, f.skin * spot.film(ts - ta) + open * f.eps * SIGMA * (ts * ts + ta * ta) * (ts + ta));
+                let (on, h) = (f.skin * f.area, f.skin * spot.film_in(ts - ta, boxed) + open * f.eps * SIGMA * (ts * ts + ta * ta) * (ts + ta));
                 all = (all.0 + h * f.area, all.1 + on);
                 if let crate::still::Spot::Gap { wide: w, .. } = spot {
                     near = (near.0 + h * f.area, near.1 + on);

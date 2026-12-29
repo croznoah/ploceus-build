@@ -74,6 +74,11 @@ impl Spot {
             _ => self.film(over),
         }
     }
+
+    /// By [`Spot::film_within`] where a box is round it, else by [`Spot::film`].
+    pub fn film_in(&self, over: f64, boxed: bool) -> f64 {
+        if boxed { self.film_within(over) } else { self.film(over) }
+    }
 }
 
 /// Walls further apart than this do not feel each other, and what is this far off is not seen as
