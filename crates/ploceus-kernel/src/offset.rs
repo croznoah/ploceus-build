@@ -467,33 +467,7 @@ fn shell_varied_watched(onto: &Body, b: &Body, thickness: f64, open: &[FaceId], 
     }
     match boolean(onto, &inner, BoolOp::Subtract) {
         Ok(out) => {
-            // Never more than the part: an inside that crossed itself (walls thicker than a
-            // detail the shell did not see as thin) shows up as a result outside the part.
-            if let (Some((lo, hi)), Some((olo, ohi))) = (b.bounds(), out.bounds()) {
-                let past = (lo - olo).max(ohi - hi);
-                // (A curved face's box is taken from samples inside its outline drawn with
-                // chords, which can lie a hair outside it: then its edges tell.)
-                let edges_past = || {
-                    let of = |f: fn(Vec3, Vec3) -> Vec3, k: fn(&crate::topo::Edge) -> Vec3, z: Vec3| out.edges.iter().map(k).fold(z, f);
-                    let (elo, ehi) = (of(Vec3::min, |e| crate::topo::edge_box(e).0, hi), of(Vec3::max, |e| crate::topo::edge_box(e).1, lo));
-                    (lo - elo).max(ehi - hi)
-                };
-                let most = |v: Vec3| v.x.max(v.y).max(v.z);
-                if most(past) > 1e-4 && (most(past) > 5e-3 || most(edges_past()) > 1e-4) {
-                    let at = if (lo - olo).max(Vec3::ZERO).length() > (ohi - hi).max(Vec3::ZERO).length() { olo } else { ohi };
-                    return Err(KernelError::new(format!(
-                        "the walls ({} mm) are thicker than half of a wall of the part somewhere: its inside would cross itself (seen near {})",
-                        mm(thickness),
-                        show(at)
-                    ))
-                    .at_stage(crate::FaultOp::Shell, crate::Stage::Validate, crate::FaultKind::Folds)
-                    .num("thickness", thickness)
-                    .num("past", past.x.max(past.y).max(past.z))
-                    .place(at)
-                    .consequence("the inside crosses itself and reaches outside the part")
-                    .hint("make the walls thinner than half the thinnest wall, or shell first and cut the pockets and holes that come close to the outside after the shell"));
-                }
-            }
+            sticks_out(b, &out, thickness).map_or(Ok(()), Err)?;
             Ok(out)
         }
         Err(bool_err) => {
@@ -503,7 +477,7 @@ fn shell_varied_watched(onto: &Body, b: &Body, thickness: f64, open: &[FaceId], 
                 match offset_faces(base, |f| if open_now.contains(&f) { 0.0 } else { -wall(base, f) }) {
                     Ok(inner0) => {
                         if let Some(stitched) = stitch_hollow(base, &inner0, &open_now, feature) {
-                            return Ok(stitched);
+                            return sticks_out(b, &stitched, thickness).map_or(Ok(stitched), Err);
                         }
                         if std::env::var_os("PLOCEUS_OFFSET_DEBUG").is_some() {
                             eprintln!("stitch_hollow returned None");
@@ -519,6 +493,38 @@ fn shell_varied_watched(onto: &Body, b: &Body, thickness: f64, open: &[FaceId], 
             Err(bool_err)
         }
     }
+}
+
+/// Why `out`, `b` hollowed to walls of `thickness`, cannot be right: it is more than the part.
+fn sticks_out(b: &Body, out: &Body, thickness: f64) -> Option<KernelError> {
+    // Never more than the part: an inside that crossed itself (walls thicker than a
+    // detail the shell did not see as thin) shows up as a result outside the part.
+    if let (Some((lo, hi)), Some((olo, ohi))) = (b.bounds(), out.bounds()) {
+        let past = (lo - olo).max(ohi - hi);
+        // (A curved face's box is taken from samples inside its outline drawn with
+        // chords, which can lie a hair outside it: then its edges tell.)
+        let edges_past = || {
+            let of = |f: fn(Vec3, Vec3) -> Vec3, k: fn(&crate::topo::Edge) -> Vec3, z: Vec3| out.edges.iter().map(k).fold(z, f);
+            let (elo, ehi) = (of(Vec3::min, |e| crate::topo::edge_box(e).0, hi), of(Vec3::max, |e| crate::topo::edge_box(e).1, lo));
+            (lo - elo).max(ehi - hi)
+        };
+        let most = |v: Vec3| v.x.max(v.y).max(v.z);
+        if most(past) > 1e-4 && (most(past) > 5e-3 || most(edges_past()) > 1e-4) {
+            let at = if (lo - olo).max(Vec3::ZERO).length() > (ohi - hi).max(Vec3::ZERO).length() { olo } else { ohi };
+            return Some(KernelError::new(format!(
+                "the walls ({} mm) are thicker than half of a wall of the part somewhere: its inside would cross itself (seen near {})",
+                mm(thickness),
+                show(at)
+            ))
+            .at_stage(crate::FaultOp::Shell, crate::Stage::Validate, crate::FaultKind::Folds)
+            .num("thickness", thickness)
+            .num("past", past.x.max(past.y).max(past.z))
+            .place(at)
+            .consequence("the inside crosses itself and reaches outside the part")
+            .hint("make the walls thinner than half the thinnest wall, or shell first and cut the pockets and holes that come close to the outside after the shell"));
+        }
+    }
+    None
 }
 
 /// Stitch an open-ended hollow body directly from `outer` and its flush inward offset `inner`

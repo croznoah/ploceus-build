@@ -1115,3 +1115,21 @@ check min_wall(clip) >= 1.55
     assert_eq!(m.errors(), 0, "{}", rendered(&m, src));
     assert_eq!(m.checks[0].pass, Some(true), "{:?}", m.checks[0]);
 }
+
+/// A blind hole half a millimetre from a box's side, the box then hollowed to 1.6 mm walls: the
+/// walls round the hole would stand out through the side. That was built, 1.1 mm outside the part.
+#[test]
+fn a_hollows_walls_do_not_stand_out_through_the_part() {
+    let src = |y: f64, first: bool| {
+        let (hole, shell) = (format!("  h = cut hole(d: 3, depth: 4) on b.top at {{x: 0, y: {y}}}\n"), "  v = shell b.bottom 1.6\n");
+        let (one, two) = if first { (shell, hole.as_str()) } else { (hole.as_str(), shell) };
+        format!("part p material PLA {{\n  b = box(35, 45, h: 25)\n{one}{two}}}\n")
+    };
+    for y in [-20.5, -19.9] {
+        let m = evaluate(&src(y, false));
+        let r = rendered(&m, &src(y, false));
+        assert!(r.contains("thicker than half of a wall") && r.contains("shell first"), "{r}");
+        clean(&src(y, true));
+    }
+    clean(&src(-10.0, false));
+}

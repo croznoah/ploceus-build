@@ -67,7 +67,7 @@ that is right:
 | `narrow-seqfuzz-102`, `-127` | too narrow | fair: a face 0.01 mm wide |
 | `overflow-earlier-round-deck`, `-ledge` | too narrow | fair: strips of 0.01-0.02 mm |
 | `overflow-earlier-round-organizer`, `-mug-arm` | too narrow | reduced too far: a 1 mm round on a 2 mm box, a 3 mm round on a 1 mm arm |
-| `rebuild-face-lamp` | rebuild face | degenerate as reduced; builds with walls of its own thickness |
+| `rebuild-face-lamp` | walls too thick | fair: 4 mm walls hollow out of a 1 mm disc. (The hollow used to be built 3 mm outside the part, and the hole after it failed.) 3 mm is offered and builds |
 
 `blend-terminate-knob-chamfer` and `-mug-handle` were reduced too far as well (nothing was left
 of the face the blend ended on): both are replaced by the smallest versions that failed for the
@@ -435,6 +435,10 @@ should split the face is placed outside every boundary of it.
 **Reproducer.** `rebuild-face-lamp.weave` (6 lines): a disc, a tube collar on it, `shell
 body.bottom 4`, a d1 hole through the side at one place. The hole meets the shelled ceiling
 where it meets the collar's inner wall: two section curves almost tangent.
+
+**Found (2026-12-29).** The hole was never at fault: `shell 4` on a 1 mm disc came out 3 mm outside
+the part. It is refused now (`offset.rs`, `sticks_out`), with a size that builds. What follows was
+written before that.
 
 **Hypothesis.** Two section curves that touch tangentially (the hole's cylinder against both
 the ceiling plane and the collar's cylinder at nearly the same point) are classified
