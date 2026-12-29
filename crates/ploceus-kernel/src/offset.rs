@@ -471,7 +471,15 @@ fn shell_varied_watched(onto: &Body, b: &Body, thickness: f64, open: &[FaceId], 
             // detail the shell did not see as thin) shows up as a result outside the part.
             if let (Some((lo, hi)), Some((olo, ohi))) = (b.bounds(), out.bounds()) {
                 let past = (lo - olo).max(ohi - hi);
-                if past.x.max(past.y).max(past.z) > 1e-4 {
+                // (A curved face's box is taken from samples inside its outline drawn with
+                // chords, which can lie a hair outside it: then its edges tell.)
+                let edges_past = || {
+                    let of = |f: fn(Vec3, Vec3) -> Vec3, k: fn(&crate::topo::Edge) -> Vec3, z: Vec3| out.edges.iter().map(k).fold(z, f);
+                    let (elo, ehi) = (of(Vec3::min, |e| crate::topo::edge_box(e).0, hi), of(Vec3::max, |e| crate::topo::edge_box(e).1, lo));
+                    (lo - elo).max(ehi - hi)
+                };
+                let most = |v: Vec3| v.x.max(v.y).max(v.z);
+                if most(past) > 1e-4 && (most(past) > 5e-3 || most(edges_past()) > 1e-4) {
                     let at = if (lo - olo).max(Vec3::ZERO).length() > (ohi - hi).max(Vec3::ZERO).length() { olo } else { ohi };
                     return Err(KernelError::new(format!(
                         "the walls ({} mm) are thicker than half of a wall of the part somewhere: its inside would cross itself (seen near {})",
@@ -2488,6 +2496,9 @@ fn offset_general(b: &Body, ds: &[f64]) -> Result<Body, KernelError> {
         let lim = 0.25 * (ed.t1 - ed.t0);
         let ta = foot_on_curve(&ed.curve, ps, ed.t0, lim);
         let tb = if closed && ed.curve.is_periodic() { ta + (ed.t1 - ed.t0) } else { foot_on_curve(&ed.curve, pe, ed.t1, lim) };
+        // (Aside of the old edge, but running its way still: it is there, only small.)
+        let aside = tb <= ta && !closed && (pe - ps).dot(ed.curve.eval(ed.t1) - ed.curve.eval(ed.t0)) > 0.9 * pe.distance(ps) * ed.curve.eval(ed.t1).distance(ed.curve.eval(ed.t0));
+        let (ta, tb) = if aside { (ed.t0, ed.t1) } else { (ta, tb) };
         if tb <= ta {
             return Err(refuse(format!("the faces {} and {} no longer meet along their edge once moved (one of them vanishes)", b.faces[fa.ix()].tag, b.faces[fb.ix()].tag)));
         }
@@ -2498,14 +2509,32 @@ fn offset_general(b: &Body, ds: &[f64]) -> Result<Body, KernelError> {
         };
         let edge_tol = EDGE_TOL.max(surf_tol(sa).max(surf_tol(sb)));
         let mut used_miter = false;
-        let c = fit_curve5(&g, ta, tb, &brks, closed, edge_tol)
+        let c = (!aside)
+            .then(|| fit_curve5(&g, ta, tb, &brks, closed, edge_tol))
+            .flatten()
             .or_else(|| {
-                if both_spline && same_d {
+                if both_spline && same_d && !aside {
                     used_miter = true;
                     fit_curve5(&g_miter, ta, tb, &brks, closed, edge_tol)
                 } else {
                     None
                 }
+            })
+            .or_else(|| {
+                // A corner that the walls leave little of lies aside of the old edge's normal
+                // planes: in planes square to the line between its own two ends, then.
+                let along = (pe - ps).try_normalized().filter(|_| !closed && pe.distance(ps) > 1e-3)?;
+                let (a0, a1) = (uv_on(ca, ed.t0), uv_on(ca, ed.t1));
+                let (b0, b1) = (uv_on(cb, ed.t0), uv_on(cb, ed.t1));
+                let across = |t: f64| -> Option<Vec3> {
+                    let f = (t - ta) / (tb - ta);
+                    let q = ps + (pe - ps) * f;
+                    let mut ss = [(sa, a0 + (a1 - a0) * f), (sb, b0 + (b1 - b0) * f)];
+                    settle_near(q, &mut ss, &[(along, q)]).map(|x| x.0)
+                };
+                // (Its ends must be the corners it was drawn between, not another meeting.)
+                let ends = across(ta)?.distance(ps).max(across(tb)?.distance(pe));
+                if ends > 1e-4 { None } else { fit_curve5(&across, ta, tb, &[], false, edge_tol) }
             })
             .ok_or_else(|| {
                 refuse(format!("the moved faces {} and {} do not meet all along their edge near {}", b.faces[fa.ix()].tag, b.faces[fb.ix()].tag, show(ed.curve.eval((ed.t0 + ed.t1) / 2.0))))

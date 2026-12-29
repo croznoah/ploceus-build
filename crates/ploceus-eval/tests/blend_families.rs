@@ -883,3 +883,27 @@ fn a_round_cornered_plate_set_into_a_round_body_is_rounded_all_over() {
         }
     }
 }
+
+// A small lofted cap with round corners (a keycap), its walls nearly as thick as the corners'
+// radius: refused as folding (by a curved face's box, a hair too big) or as not meeting (the
+// inside's corner, small and aside of the outside's). The hollow of such a part, all its faces
+// ruled, is a cubic in the walls' thickness.
+
+#[test]
+fn a_small_cap_is_hollowed_by_walls_nearly_its_corners_radius() {
+    for (cap, open) in [
+        ("loft(rect(18, 18, r: 2), rect(12, 13, r: 2), at: [0, 9])", "a.bottom "),
+        ("loft(rect(18, 18, r: 2), rect(12, 13, r: 2), at: [0, 9])", "a.top "),
+        ("loft(rect(18, 18, r: 2), rect(12, 13, r: 2), at: [0, 9])", ""),
+        ("loft(rect(12, 12, r: 2), rect(18, 18, r: 2), at: [0, 9])", "a.top "),
+    ] {
+        let walls = |t: f64| volume(&clean(&format!("part p material PLA {{\n  a = {cap}\n  v = shell {open}{t}\n}}\n")), "p");
+        let w = [0.0, walls(0.4), walls(0.8), walls(1.2), walls(1.6)];
+        let fourth = w[0] - 4.0 * w[1] + 6.0 * w[2] - 4.0 * w[3] + w[4];
+        assert!(fourth.abs() < 1e-3 * w[4], "{cap} {open}: {w:?} {fourth}");
+    }
+    // A round smaller than the walls on top of it changes nothing inside.
+    let solid = "part p material PLA {\n  a = loft(rect(18, 18, r: 2), rect(12, 13, r: 2), at: [0, 9])\n}\n";
+    let took = |s: &str| volume(&clean(s), "p") - volume(&clean(&s.replace("}\n", "  v = shell a.bottom 1.5\n}\n")), "p");
+    close(took(&solid.replace("}\n", "  t = fillet a.top.edges 0.5\n}\n")), took(solid), 1e-5);
+}
