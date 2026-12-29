@@ -638,21 +638,23 @@ faces. **Acceptance:** these cases come to valid or a refusal in all three opera
 failed% 0 on loft, loftloft, splines, round, interrupted on the three seeds; splines 608's two
 forms agree to 1e-6 relative; no case over 2 s alone.
 
-**Status (branch `kernel-refusals`).** `--ops 33000 --relations none` over the three seeds and a
-fourth, never used (0x29dec001): 11 failed operations of 91866 (0.012%, was 0.076%), in 5 cases, no
-crash, no hang. Two of the five were wrong with nothing said, both found and fixed since:
+**Status (branch `kernel-refusals`).** `--ops 23000 --relations none` on the three seeds and two
+never used before (0x29dec001, 0x29dec0f7): 7 failed operations of 79924 (0.009%, was 0.076%), in 3
+cases, no crash, no hang, none wrong with nothing said. Two that were are fixed:
 
 - `round:647` was measured wrong, not built wrong: a crossing that runs nearly straight up for a
-  hundredth of its length was stepped over (`mass::integrate_spectral`, which halves a part now
-  where it misses the edge's own ends).
+  hundredth of its length was stepped over (`mass::integrate_spectral` halves a part now where it
+  misses the edge's own ends and halving makes that fall sharply).
 - `splines:608` missed a second overlap of the two rings, smaller than a cell of the grid
   crossings are looked for on (`march::intersect_faces` follows the way down from the grid's
-  nearest points now). Four defects kept in `nightly_regressions` were the same.
+  nearest points now, to overlaps a micron deep). Four defects kept in `nightly_regressions` were
+  the same.
 
-The other three are refused, not wrong: `round:497` (seed 0x7a1a6e02: two equal rings moved by just
-their tube's radius both ways, so that their crossing touches a seam at its corner; `splines:335` of
-seed 0x3e7a1001 is the same), and two pairs of lofts that nearly graze (`loftloft:963` of
-0x7a1a6e03, `loftloft:669` of 0x29dec001).
+What is left ends in an error: `round:497` of 0x7a1a6e02 and `round:11` of 0x29dec0f7 (two rings
+whose crossing touches a seam at its corner; `splines:335` of 0x3e7a1001 is the same), and
+`loftloft:669` of 0x29dec001 (two lofts that nearly graze). Under every relation (seed 0x29dec0f8,
+6246 operations) sizes differ by 0.001 mm^3 at most; as free-form faces, near-coincident pairs are
+refused or fail with an error where the plain ones build.
 
 ### F6. CLASSIFY-DISAGREE: sub-faces of one patch classified differently
 
