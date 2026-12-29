@@ -16,6 +16,7 @@ use crate::check::check;
 use crate::rollball::Size;
 use crate::topo::{Body, EdgeId, VertexId};
 use ploceus_geom::Vec3;
+use ploceus_geom::math::Math as _;
 
 /// The blend in one pass, by each way there is of making it; an error is the plain way's.
 fn one_pass(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str) -> Result<Body, KernelError> {
@@ -68,7 +69,7 @@ fn one_pass(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &s
 /// wall and its flat end: each stops at the other's face, and what both fill past it is filled.)
 fn right_pass(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str) -> Result<Body, KernelError> {
     let first = one_pass(b, edges, kind, size, feature);
-    let right = |o: &Body| wrong(b, o).is_none() && left_sharp(b, edges, o).is_none();
+    let right = |o: &Body| wrong(b, o).is_none() && left_sharp(b, edges, size, o).is_none();
     if first.as_ref().is_ok_and(|o| !right(o))
         && let Some(out) = carried_past(b, edges, kind, size, feature, &mut None).filter(right)
     {
@@ -115,7 +116,7 @@ fn carried_past(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature
 pub(crate) fn guarded(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str) -> Result<Body, KernelError> {
     let first = right_pass(b, edges, kind, size, feature);
     let why = match &first {
-        Ok(out) => match wrong(b, out).or_else(|| left_sharp(b, edges, out)) {
+        Ok(out) => match wrong(b, out).or_else(|| left_sharp(b, edges, size, out)).or_else(|| end_too_big(b, edges, kind, size, feature, out)) {
             None => return first,
             w => w,
         },
@@ -137,7 +138,8 @@ pub(crate) fn guarded(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, f
             if let Some(out) = staged(b, edges, kind, size, feature, outside_first, false)
                 && !shows(&out)
                 && meshes(&out)
-                && left_sharp(b, edges, &out).is_none()
+                && left_sharp(b, edges, size, &out).is_none()
+                && end_too_big(b, edges, kind, size, feature, &out).is_none()
             {
                 return Ok(out);
             }
@@ -147,7 +149,8 @@ pub(crate) fn guarded(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, f
             if let Some(out) = passes(b, &one, &rest, kind, size, feature, guarded)
                 && !shows(&out)
                 && meshes(&out)
-                && left_sharp(b, edges, &out).is_none()
+                && left_sharp(b, edges, size, &out).is_none()
+                && end_too_big(b, edges, kind, size, feature, &out).is_none()
             {
                 return Ok(out);
             }
@@ -297,15 +300,59 @@ pub(crate) fn wrong(before: &Body, after: &Body) -> Option<Wrong> {
 }
 
 /// A picked edge that `out` still has, sharp from end to end: its round was lost on the way
-/// (its tool cut off with a corner's, or the edge not found again after a first pass).
-fn left_sharp(b: &Body, edges: &[EdgeId], out: &Body) -> Option<Wrong> {
+/// (its tool cut off with a corner's, or the edge not found again after a first pass). Or sharp
+/// along a stretch farther from its ends than what is left at a corner reaches: the round
+/// stopped short of the corner (cut off by the plane halving it, where the edge bends back
+/// over that plane).
+pub(crate) fn left_sharp(b: &Body, edges: &[EdgeId], size: Size, out: &Body) -> Option<Wrong> {
+    let far = 2.0 * size.start.max(size.end);
     edges.iter().filter(|&&e| !crate::blend::edge_is_smooth(b, e)).find_map(|&e| {
         let ed = &b.edges[e.ix()];
-        let ps = [0.1, 0.3, 0.5, 0.7, 0.9].map(|s| ed.curve.eval(ed.t0 + (ed.t1 - ed.t0) * s));
+        let at = |s: f64| ed.curve.eval(ed.t0 + (ed.t1 - ed.t0) * s);
+        let ps = [0.1, 0.3, 0.5, 0.7, 0.9].map(at);
         let on = |x: &crate::topo::Edge, p: Vec3| crate::mesh_gap::dist_to_edge(&x.curve, x.t0, x.t1, p) <= 1e-6;
+        let sharp = |i: usize| !crate::blend::edge_is_smooth(out, EdgeId(i as u32));
         let mut there = out.edges.iter().enumerate().filter(|(_, x)| on(x, ps[2]));
-        let kept = there.any(|(i, x)| ps.iter().all(|&p| on(x, p)) && !crate::blend::edge_is_smooth(out, EdgeId(i as u32)));
-        kept.then(|| Wrong { text: format!("leave a picked edge sharp (near {})", show(ps[2])), kind: crate::FaultKind::NotBuilt, at: Some(ps[2]), face: None })
+        let whole = there.any(|(i, x)| ps.iter().all(|&p| on(x, p)) && sharp(i)).then_some(ps[2]);
+        let ends = [b.vertices[ed.start.ix()].point, b.vertices[ed.end.ix()].point];
+        let past = |p: &Vec3| ed.start == ed.end || ends.iter().all(|v| p.distance(*v) > far);
+        let part = || {
+            out.edges.iter().enumerate().find_map(|(i, x)| {
+                let of = [0.0, 0.5, 1.0].map(|s| x.curve.eval(x.t0 + (x.t1 - x.t0) * s));
+                let p = of.into_iter().find(past)?;
+                (x.start != x.end && of.iter().all(|&q| on(ed, q)) && sharp(i)).then_some(p)
+            })
+        };
+        whole.or_else(part).map(|p| Wrong { text: format!("leave a picked edge sharp (near {})", show(p)), kind: crate::FaultKind::NotBuilt, at: Some(p), face: None })
+    })
+}
+
+/// A flat end of the blend larger than its section is: a cut through more than the blend, where
+/// its tool came apart from what it was to join. (Two blends side by side that end on one plane
+/// share one end twice that size.)
+fn end_too_big(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str, out: &Body) -> Option<Wrong> {
+    let end = |f: &crate::topo::Face| f.tag.feature == feature && matches!(f.tag.role.as_str(), "start" | "end");
+    if !out.faces.iter().any(end) {
+        return None;
+    }
+    let s = size.start.max(size.end);
+    let most = edges.iter().fold(0.0f64, |most, &e| {
+        let (ed, fs) = (&b.edges[e.ix()], b.edge_faces(e));
+        let [f, g] = fs[..] else { return most };
+        (0..=8).fold(most, |most, i| {
+            let p = ed.curve.eval(ed.t0 + (ed.t1 - ed.t0) * i as f64 / 8.0);
+            let n = [f, g].map(|f| {
+                let uv = b.surface_of(f).project(p);
+                b.face_normal(f, uv.x, uv.y)
+            });
+            let a = n[0].dot(n[1]).clamp(-1.0, 1.0).dacos();
+            most.max(if kind == BlendKind::Fillet { (a / 2.0).dtan() - a / 2.0 } else { 0.5 * a.dsin() })
+        })
+    });
+    let (at, area) = out.faces.iter().enumerate().filter(|(_, f)| end(f)).map(|(i, _)| (crate::topo::FaceId(i as u32), crate::mass::face_area(out, crate::topo::FaceId(i as u32)))).max_by(|x, y| x.1.total_cmp(&y.1))?;
+    (area > 2.05 * most * s * s + 1e-6).then(|| {
+        let (_, c) = crate::mass::face_area_centroid(out, at);
+        Wrong { text: format!("end in a flat larger than the {} is (near {})", kind.name(), show(c)), kind: crate::FaultKind::ToolStep, at: Some(c), face: None }
     })
 }
 

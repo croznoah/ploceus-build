@@ -1577,7 +1577,10 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
                 let whole = |t: &Body| {
                     ch.segs.iter().all(|s| {
                         let ed = &b.edges[s.edge.ix()];
-                        (1..12).map(|k| ed.curve.eval(ed.t0 + (ed.t1 - ed.t0) * k as f64 / 12.0)).filter(|p| p.distance(vp) > 2.0 * big_size).all(|p| {
+                        // (Close enough together to see a stretch no longer than the blend is wide.)
+                        let len = ed.curve.length(ed.t0, ed.t1).abs();
+                        let n = (2.0 * len / big_size).clamp(12.0, 400.0) as usize;
+                        (1..n).map(|k| ed.curve.eval(ed.t0 + (ed.t1 - ed.t0) * k as f64 / n as f64)).filter(|p| p.distance(vp) > 2.0 * big_size).all(|p| {
                             t.edges.iter().any(|x| crate::mesh_gap::dist_to_edge(&x.curve, x.t0, x.t1, p) <= 1e-5)
                         })
                     })

@@ -1027,3 +1027,51 @@ fn a_fill_runs_on_under_a_third_body_that_covers_its_crease() {
     let l = |s: f64| adds(loft, 13, s, " continuity: G1");
     close(l(2.0), (4.0 * (l(1.5) + l(2.5)) - l(1.0) - l(3.0)) / 6.0, 1e-3);
 }
+
+/// A pull for a zip: a round loop with a square head, its outline one long curve and three
+/// straight sides. The plane halving the corner between the two crosses the curve again a way on,
+/// and what it cut off there, 8 mm of edge at each corner, was left sharp. As the size goes to
+/// nothing the rounds take (1 - pi/4) of its square along every edge.
+#[test]
+fn a_round_goes_on_where_its_edge_bends_back_over_the_corners_plane() {
+    let src = |r: &str| {
+        format!(
+            "part p material PLA {{\n  a = polygon([-8, 37, r: 4], [8, 37, r: 4], [8, 28.5], spline([18.02, 12.63], [22, 0], [15.55, -15.55], [0, -22], [-15.55, -15.55], [-22, 0], [-18.02, 12.63]), [-8, 28.5], h: 9)\n  h = cut cylinder(d: 30, h: 9) at {{x: 0, y: 0, z: 0}}\n{r}}}\n"
+        )
+    };
+    let bare = clean(&src(""));
+    let v0 = volume(&bare, "p");
+    // Every sharp edge but the upright ones.
+    let b = body(&bare, "p");
+    let long: f64 = b.edges.iter().map(|e| (e.curve.eval(e.t0), e.curve.eval(e.t1), e.curve.length(e.t0, e.t1))).filter(|(p, q, _)| (p.z - q.z).abs() < 1e-9).map(|x| x.2).sum();
+    let k = |r: f64| (v0 - volume(&clean(&src(&format!("  r = fillet [a.top.edges, a.bottom.edges] {r}\n"))), "p")) / (r * r);
+    let (a, b, c) = (k(0.5), k(1.0), k(2.0));
+    close(2.0 * a - b, (1.0 - PI / 4.0) * long, 1e-3);
+    close(c, a + 3.0 * (b - a), 1e-3);
+}
+
+/// The mouth of a chameleon, cut flush with the flat of its head beside its eye: two copies of
+/// the eye's outline lie 0.0001 mm apart there, and no point between them is clear of both.
+#[test]
+fn a_cut_past_two_copies_of_one_outline_builds() {
+    let all = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../corpus/attempts/4be1fe4d4043a0da/design.weave")).unwrap();
+    // (Its shape alone: none of its loads or checks.)
+    let end = all.find("check single_solid").unwrap();
+    let m = evaluate(&all[..end]);
+    assert_eq!(m.errors(), 0, "{}", rendered(&m, &all[..end]));
+}
+
+/// Two toes on a turtle's belly, their rims and the creases they make picked together: the
+/// creases' fills came apart from the rims' rounds and ended in flats six times their size. It
+/// is refused, as any corner not built yet is.
+#[test]
+fn a_blend_that_ends_in_a_flat_larger_than_itself_is_refused() {
+    let all = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../corpus/attempts/2bf2b92ae0e413c5/design.weave")).unwrap();
+    let at = all.find("  hind_r = ").unwrap();
+    let cut = all[at..].find('\n').unwrap() + at;
+    let src = format!("{}  hind_r = fillet hind.top.edges 0.8\n}}\n", &all[..at]);
+    assert!(cut > at);
+    let m = evaluate(&src);
+    let r = rendered(&m, &src);
+    assert!(r.contains("hind_r") && m.errors() > 0, "{r}");
+}
