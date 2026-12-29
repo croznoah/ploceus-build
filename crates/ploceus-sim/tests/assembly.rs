@@ -151,6 +151,18 @@ fn a_head_of_its_own_passes_on_all_that_pulls_and_pushes() {
         plate.loads.push(Load::force("top", at(&plate, |q| q[2] == 20.0), force));
         solve(&[block.clone(), plate], &[touching(friction)], &[bolt.clone()], &AssemblyOptions { enough: Some(20.0), max_refinements: 0, ..opts() }).unwrap()
     };
+    // Turned about its one screw: the block holds it by friction, and so does the head, as far as that does not
+    // turn in its thread.
+    let turned = |by: f64| {
+        let mut plate = plate.clone();
+        plate.loads.push(Load::force("one side", at(&plate, |q| q[0] == 20.0), [0.0, by / 20.0, 0.0]));
+        plate.loads.push(Load::force("the other", at(&plate, |q| q[0] == 0.0), [0.0, -by / 20.0, 0.0]));
+        solve(&[block.clone(), plate], &[touching(0.3)], &[bolt.clone()], &AssemblyOptions { enough: Some(20.0), max_refinements: 0, ..opts() }).unwrap().bodies[1].max_displacement.value
+    };
+    // (By hand 540 N mm by the block and 205 by the head. A head free to go round let go at under 600, one that
+    // never turns in its thread would hold 900.)
+    let (holds, goes) = (turned(650.0), turned(800.0));
+    assert!(holds < 0.08 && goes > 1.0, "{holds} {goes}");
     let r = with([0.0, 0.0, 100.0], 0.3);
     let (t, j) = (r.bolts[0].tension, &r.joints[0]);
     assert!((j.press - (t - 100.0)).abs() < 3.0 && (400.0..460.0).contains(&t), "{t} {}", j.press);

@@ -347,6 +347,10 @@ struct Rod {
     /// and two places have a beam's own stiffness against being bent as well.)
     sides: Vec<Vec<(u32, f64)>>,
     side: f64,
+    /// What its shank holds by when one end is turned about it beside the other: how much further one side of it
+    /// goes than the side across, and which way that is. Without it a head went round with a part that turned about
+    /// its screws, and gripped that by a twentieth less than it does.
+    twist: Option<Twist>,
     /// The holes it goes through with play: where one slips that far it meets the shank.
     stops: Vec<Stop>,
     /// What its thread pushes the hole apart with, of what it pulls with: each node, and which way.
@@ -354,6 +358,37 @@ struct Rod {
     /// How far it was stretched when it was tightened, and what it pulled with.
     from: f64,
     pull: f64,
+}
+
+/// A shank turned about itself, `stiff` (N/mm) until its thread turns in its hole: that takes `most` of what it pulls
+/// with, by the friction there. `gives`: the share of its stiffness it has left past that.
+struct Twist {
+    nodes: Vec<(u32, f64)>,
+    to: P3,
+    stiff: f64,
+    most: f64,
+    gives: f64,
+}
+
+impl Twist {
+    fn push(&self, u: &[f64]) -> f64 {
+        self.stiff * self.gives * dot(shift(&self.nodes, u), self.to)
+    }
+    /// How much of what it pushes with was right, and wrong, where its screw pulls with `pull`.
+    fn turns(&mut self, u: &[f64], pull: f64) -> (f64, f64) {
+        let (had, all) = (self.push(u).abs(), self.stiff * dot(shift(&self.nodes, u), self.to).abs());
+        self.gives = (self.most * pull.max(0.0) / all.max(1e-300)).clamp(1e-5, 1.0);
+        let has = all * self.gives;
+        (has.min(had), (has - had).abs())
+    }
+}
+
+/// What it takes to turn a screw back in its thread, by what it pulls with (N mm a N): its coarse thread's slope
+/// helps, the friction on its 60 degree flanks holds (Shigley, eq. 8-2 with the flank's angle).
+fn turns_back(d: f64, friction: f64) -> f64 {
+    const SEC: f64 = 1.154_700_538_379_251_5;
+    let (mid, pitch, pi) = (0.9 * d, 0.16 * d, std::f64::consts::PI);
+    (0.5 * mid * (pi * friction * mid * SEC - pitch) / (pi * mid + friction * pitch * SEC)).max(0.0)
 }
 
 impl Rod {
@@ -370,7 +405,8 @@ impl Rod {
         };
         let own = Link { nodes: self.nodes.clone(), spring: spring(if loaded { self.along } else { 0.0 }, self.across) };
         let met = self.stops.iter().filter_map(|s| s.met.as_ref().map(|(e, n)| Link { nodes: n.clone(), spring: std::array::from_fn(|t| s.k * e[t / 3] * e[t % 3]) }));
-        std::iter::once(own).chain(self.sides.iter().map(move |n| Link { nodes: n.clone(), spring: spring(0.0, self.side) })).chain(met)
+        let twist = self.twist.iter().map(|w| Link { nodes: w.nodes.clone(), spring: std::array::from_fn(|t| w.stiff * w.gives * w.to[t / 3] * w.to[t % 3]) });
+        std::iter::once(own).chain(twist).chain(self.sides.iter().map(move |n| Link { nodes: n.clone(), spring: spring(0.0, self.side) })).chain(met)
     }
     fn tension(&self, u: &[f64]) -> f64 {
         self.pull + self.along * (dot(self.apart(u), self.way) - self.from)
@@ -403,6 +439,7 @@ impl Rod {
         let mut out: Vec<_> = self.sideways(u).into_iter().map(|(n, f)| (n, f.map(|x| -x))).collect();
         let t = self.tension(u);
         (0..3).for_each(|a| out[0].1[a] -= t * self.way[a]);
+        out.extend(self.twist.iter().map(|w| { let f = w.push(u); (&w.nodes[..], w.to.map(|x| -f * x)) }));
         out.extend(self.stops.iter().filter_map(|s| s.met.as_ref().map(|(e, n)| { let f = s.push(u); (&n[..], e.map(|x| -f * x)) })));
         out
     }
@@ -1564,6 +1601,23 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head],
                 };
                 Some((vec![at(0.5 * long - from_mid)?, at(0.5 * long + from_mid)?], side))
             }).flatten();
+            // Turned about itself: a round shank's torsion, G J / L.
+            let twist = if beam.is_none() { None } else {
+                let e = unit(cross(b.way, if b.way[0].abs() < 0.7 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] }));
+                let to = cross(b.way, e);
+                let ends = |by: f64| {
+                    let p: P3 = std::array::from_fn(|k| b.head[k] + b.way[k] * 0.5 * long + by * wide * e[k]);
+                    Some(both(&carried(&head, |v| models[i].mesh.nodes[v as usize], p)?, &carried(&thread, |v| models[j].mesh.nodes[v as usize], p)?))
+                };
+                ends(0.5).zip(ends(-0.5)).map(|(a, c)| {
+                    let mut n: std::collections::BTreeMap<u32, f64> = Default::default();
+                    a.into_iter().chain(c.into_iter().map(|(v, w)| (v, -w))).for_each(|(v, w)| *n.entry(v).or_default() += w);
+                    let g = b.e / 2.6;
+                    // (It rubs in its thread as its head does on what it holds.)
+                    let rubs = heads.iter().find(|h| h.bolt == k).and_then(|h| joints.iter().find(|j| j.parts.1 == h.part)).map_or(0.3, |j| j.friction);
+                    Twist { nodes: n.into_iter().collect(), to, stiff: g * std::f64::consts::PI / 32.0 * wide.powi(4) / long / wide.powi(2), most: turns_back(b.d, rubs) / wide, gives: 1.0 }
+                })
+            };
             let nodes = both(&head, &thread);
             // (Else sideways as much as the plastic round it gives way.)
             let across = if beam.is_some() { 0.0 } else { 0.5 * stiff[i].min(stiff[j]) * b.d };
@@ -1595,7 +1649,7 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head],
                 Some(Stop { wall, shank, play: (wide / all - 0.5 * b.d).max(0.0), k: 0.5 * stiff[q].min(b.e) * b.d, way: b.way, met: None })
             }).collect();
             let leans = if b.nut || b.bore > b.d { Vec::new() } else { leans(&thread, |v| models[j].mesh.nodes[v as usize], b).into_iter().map(|(v, f)| (from[j] + v, f)).collect() };
-            Rod { nodes, way: b.way, along, across, sides, side, stops, leans, from: 0.0, pull: b.preload }
+            Rod { nodes, way: b.way, along, across, sides, side, twist, stops, leans, from: 0.0, pull: b.preload }
         })
         .collect();
 
@@ -1890,6 +1944,13 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head],
                     };
                 }
                 if loaded && cg.converged {
+                    for r in &mut rods {
+                        let pull = r.tension(&u);
+                        if let Some((r, w)) = r.twist.as_mut().map(|t| t.turns(&u, pull)) {
+                            right += r;
+                            wrong += w;
+                        }
+                    }
                     for s in rods.iter_mut().flat_map(|r| &mut r.stops) {
                         let (r, w) = s.meets(&u);
                         right += r;
