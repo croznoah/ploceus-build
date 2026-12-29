@@ -1058,6 +1058,7 @@ fn a_round_stops_at_a_free_form_wall() {
     }
 }
 
+
 /// A plate with a rounded top edge over a round-cornered block, flush at the front: the overhang
 /// at the corner tapers to nothing where the corner's round begins. A chamfer along it runs out
 /// there on the corner's own surface; the flat front beside the end is not in its way.
@@ -1149,4 +1150,43 @@ fn a_plate_in_the_plane_of_a_free_form_seam() {
         valid(&both);
         close(vol(&sum) + vol(&both), vol(&body) + vol(&plate), 1e-6);
     }
+
+/// A scallop cut into a disc's side by a cylinder whose side is in two halves, parting a
+/// millimetre from one of the two upright edges the cut leaves: a round along that edge is
+/// wider than the strip between, so its ball touches the cylinder's other half, past the
+/// parting, all the way up. The two halves are one face to the ball: both edges round alike,
+/// each by the closed form's area.
+#[test]
+fn a_round_wider_than_a_strip_rolls_on_past_the_seam() {
+    let (big, small, d, h, r) = (40.0f64, 10.0f64, 44.0f64, 10.0, 3.0f64);
+    // Half the scallop's width seen from the small cylinder's axis (the disc is toward -x).
+    let half = ((d * d + small * small - big * big) / (2.0 * d * small)).acos();
+    let part = PI - half + 1.0 / small;
+    let arc = |a0: f64| Seg::Arc { c: v2(0.0, 0.0), r: small, a0, sweep: PI, role: "side".into() };
+    let outline = Profile { outer: ProfileLoop { segs: vec![arc(part), arc(part + PI)] }, holes: vec![] };
+    let deck = disk("deck", Vec3::ZERO, big, h);
+    let grip = extrude(&Frame::WORLD.offset(v3(d, 0.0, 0.0)), &outline, h, &ExtrudeNames::new("grip")).unwrap();
+    let b = boolean(&deck, &grip, BoolOp::Subtract).unwrap();
+    let pieces = b.faces.iter().filter(|f| f.tag.to_string() == "grip.side").count();
+    assert_eq!(pieces, 2, "the parting does not cut the scallop in two");
+    assert_eq!(between(&b, "grip.side", "grip.side").len(), 1);
+    let es = between(&b, "deck.side", "grip.side");
+    assert_eq!(es.len(), 2);
+    let out = blend(&b, &es, BlendKind::Fillet, r, "soft").unwrap();
+    valid(&out);
+    // In plan: the corner, the ball's centre, and where it touches each circle.
+    let on = |r1: f64, r2: f64| {
+        let x = (r1 * r1 - r2 * r2 + d * d) / (2.0 * d);
+        v2(x, (r1 * r1 - x * x).sqrt())
+    };
+    let (p, c) = (on(big, small), on(big - r, small + r));
+    let (t1, t2) = (c * (big / (big - r)), v2(d, 0.0) + (c - v2(d, 0.0)) * (small / (small + r)));
+    let seg = |rad: f64, a: Vec2, z: Vec2| {
+        let th = 2.0 * ((a - z).length() / (2.0 * rad)).asin();
+        0.5 * rad * rad * (th - th.sin())
+    };
+    let tri = 0.5 * ((t1.x - p.x) * (t2.y - p.y) - (t1.y - p.y) * (t2.x - p.x)).abs();
+    let area = tri + seg(big, p, t1) - seg(small, t2, p) - seg(r, t1, t2);
+    close(vol(&b) - vol(&out), 2.0 * h * area, 1e-6);
+
 }

@@ -1556,8 +1556,19 @@ fn past<T>(f: impl FnOnce() -> T) -> T {
     r
 }
 
+/// The parameter of the point of edge `e` nearest `p`, within the edge (a round edge's comes
+/// back within one turn from nought: the turn the edge is in).
+fn nearest_on(e: &crate::topo::Edge, p: Vec3) -> f64 {
+    let mut t = e.curve.project(p);
+    if matches!(e.curve, Curve::Circle { .. } | Curve::Section(_)) {
+        t += ((0.5 * (e.t0 + e.t1) - t) / TAU).round() * TAU;
+    }
+    t.clamp(e.t0, e.t1)
+}
+
 /// Whether the ball at the vertex between segments `kp` and `k` touches the face that changes
-/// there off the seam between its two pieces.
+/// there off the seam between its two pieces, each on a surface of its own (on pieces of one
+/// surface the ball rolls as on one face: see `on_other_piece`).
 fn off_seam(b: &Body, segs: &[Seg], cxs: &[SegCx], kp: usize, k: usize, st: &St) -> bool {
     let (sp, sn) = (&segs[kp], &segs[k]);
     let v = match (cxs[kp].vertex, cxs[k].vertex) {
@@ -1569,10 +1580,11 @@ fn off_seam(b: &Body, segs: &[Seg], cxs: &[SegCx], kp: usize, k: usize, st: &St)
     };
     [(sp.left, sn.left, st.p1), (sp.right, sn.right, st.p2)].into_iter().any(|(f, g, p)| {
         f != g
+            && !b.surface_of(f).same_domain(b.surface_of(g), ploceus_geom::tol::LINEAR)
             && b.edges_at(v).iter().any(|&o| {
                 let fs = b.edge_faces(o);
                 let e = &b.edges[o.ix()];
-                fs.contains(&f) && fs.contains(&g) && e.curve.eval(e.curve.project(p).clamp(e.t0, e.t1)).distance(p) > 1e-6
+                fs.contains(&f) && fs.contains(&g) && e.curve.eval(nearest_on(e, p)).distance(p) > 1e-6
             })
     })
 }
@@ -1612,7 +1624,7 @@ fn crossing(b: &Body, segs: &[Seg], cxs: &[SegCx], kp: usize, k: usize, kind: Bl
     let sup = if first { &cx.s1 } else { &cx.s2 };
     let vp = b.vertices[v.ix()].point;
     let on_seam = |p: Vec3| {
-        let s = se.curve.project(p).clamp(se.t0, se.t1);
+        let s = nearest_on(se, p);
         (s, se.curve.eval(s))
     };
     // Into face k across the seam: the way edge k leaves the vertex.
@@ -1770,7 +1782,14 @@ fn turned_over(b: &Body, segs: &[Seg], cxs: &[SegCx], kp: usize, k: usize) -> Op
         && a.p2.distance(p.p2) <= fit_tol()
         || as_known(&cxs[kp], &p, &cxs[k], &a))
     {
-        return None;
+        // One section from both sides: nothing turns, but where the two faces are patches of
+        // one shape, each on a surface of its own (a body of revolution's side in several), and
+        // the seam between them leans: the section ends off the seam, on one of them.
+        let (f, g) = if first { (sp.left, sn.left) } else { (sp.right, sn.right) };
+        let patches = cxs[k].kind == BlendKind::Chamfer && f != g && off_seam(b, segs, cxs, kp, k, &a);
+        if !patches {
+            return None;
+        }
     }
     let ed = &b.edges[sn.edge.ix()];
     let v = if sn.tb > sn.ta { ed.start } else { ed.end };
@@ -1782,7 +1801,7 @@ fn turned_over(b: &Body, segs: &[Seg], cxs: &[SegCx], kp: usize, k: usize) -> Op
     })?;
     let se = &b.edges[seam.ix()];
     let on_seam = |p: Vec3| {
-        let s = se.curve.project(p).clamp(se.t0, se.t1);
+        let s = nearest_on(se, p);
         (s, se.curve.eval(s))
     };
     // Along `k` from the vertex, then back along `kp`: the first whose contact starts off across
@@ -1926,12 +1945,42 @@ fn just_on(b: &Body, f: FaceId, sf: &Surface, poly: &FacePoly, p: Vec3) -> bool 
     crate::uvpoly::loops_contain(&face_loops(b, f), uv) == Some(true)
         || b.edges_of_face(f).into_iter().any(|e| {
             let e = &b.edges[e.ix()];
-            e.curve.eval(e.curve.project(p).clamp(e.t0, e.t1)).distance(p) <= 1e-6
+            e.curve.eval(nearest_on(e, p)).distance(p) <= 1e-6
         })
 }
 
-/// Does the cross-section fit on its faces? Its contact points must lie on them.
-fn check_fit(b: &Body, segs: &[Seg], orig: &[(f64, f64)], fits: &[Fitted], kind: BlendKind) -> Result<(), KernelError> {
+/// Whether `p`, off face `f`, is on another piece of `f`'s own surface: a face of that surface
+/// reached from `f` over smooth edges (not onto `other`, the face across the blended edge).
+fn on_other_piece(b: &Body, f: FaceId, other: FaceId, p: Vec3) -> bool {
+    let sf = b.surface_of(f);
+    let mut seen = vec![f];
+    let mut i = 0;
+    while i < seen.len() && seen.len() < 16 {
+        let at = seen[i];
+        i += 1;
+        for e in b.edges_of_face(at) {
+            let fs = b.edge_faces(e);
+            if fs.len() != 2 || !crate::blend::edge_is_smooth(b, e) {
+                continue;
+            }
+            let g = if fs[0] == at { fs[1] } else { fs[0] };
+            if g == other || seen.contains(&g) || !b.surface_of(g).same_domain(sf, ploceus_geom::tol::LINEAR) {
+                continue;
+            }
+            let sg = b.surface_of(g);
+            let poly = FacePoly::new(&face_loops(b, g), sg);
+            if point_on_face(sg, &poly, p, 1e-6) || just_on(b, g, sg, &poly, p) {
+                return true;
+            }
+            seen.push(g);
+        }
+    }
+    false
+}
+
+/// Does the cross-section fit on its faces? Its contact points must lie on them (with `pieces`
+/// on the very face; without, on any piece of its surface: see `on_other_piece`).
+fn check_fit(b: &Body, segs: &[Seg], orig: &[(f64, f64)], fits: &[Fitted], kind: BlendKind, pieces: Option<&std::cell::Cell<bool>>) -> Result<(), KernelError> {
     for ((s, f), &(oa, ob)) in segs.iter().zip(fits).zip(orig) {
         let (lo, hi) = (oa.min(ob), oa.max(ob));
         let polys: Vec<(Surface, FacePoly)> = [s.left, s.right]
@@ -1990,6 +2039,16 @@ fn check_fit(b: &Body, segs: &[Seg], orig: &[(f64, f64)], fits: &[Fitted], kind:
                         let g = if fs[0] == fa { fs[1] } else { fs[0] };
                         on_face(b, g, p, 1e-6).then_some(g)
                     });
+                    // Onto another piece of the face's own surface (a closed face cut along its
+                    // seam, a round in two halves): the ball rolls on as on one face, and the
+                    // tool's face there lies on both pieces. (Taken so only where the blend is
+                    // not built otherwise: `pieces` is told of it, see `build_tool`.)
+                    if on_other_piece(b, fa, fb, p) {
+                        match pieces {
+                            None => continue,
+                            Some(seen) => seen.set(true),
+                        }
+                    }
                     if let Some(g) = across {
                         let (ta, tg) = (b.faces[fa.ix()].tag.to_string(), b.faces[g.ix()].tag.to_string());
                         let seam = if ta == tg { format!("the smooth edge between the pieces of {ta}") } else { format!("the smooth edge between {ta} and {tg}") };
@@ -2156,17 +2215,30 @@ fn joint_curve(st: &St, kind: BlendKind) -> Option<(Curve, f64, f64)> {
 
 #[allow(clippy::too_many_arguments)]
 fn build_tool(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2], cxs: &[SegCx], closed: bool, kind: BlendKind, constant: bool, feature: &str, turned: &[Option<(St, (St, St))>]) -> Result<Tool, KernelError> {
-    let first = build_tool_with(b, segs, orig, ran_on, cxs, closed, kind, constant, feature, turned, false);
+    // Whether a contact left its face for another piece of the face's own surface.
+    let piece = std::cell::Cell::new(false);
+    let with = |seams: bool, strict: bool| build_tool_with(b, segs, orig, ran_on, cxs, closed, kind, constant, feature, turned, seams, strict.then_some(&piece));
+    let e = match with(false, true) {
+        Err(e) => e,
+        r => return r,
+    };
     // Where the ball leaves a face over a smooth edge that leans away from the vertex: joined
-    // where it crosses that edge instead.
-    match first {
-        Err(e) if kind == BlendKind::Fillet => build_tool_with(b, segs, orig, ran_on, cxs, closed, kind, constant, feature, turned, true).map_err(|_| e),
-        r => r,
-    }
+    // where it crosses that edge instead. Onto another piece of the face's own surface it
+    // rolls on as on one face (a face narrower than the blend, a round cut in two along the
+    // way), there and where only that was in the way.
+    let again = if kind == BlendKind::Fillet {
+        with(true, false)
+    } else if piece.get() {
+        with(false, false)
+    } else {
+        return Err(e);
+    };
+    // (Where the pieces were in the way, what stops it now is why it is not built.)
+    again.map_err(|x| if piece.get() { x } else { e })
 }
 
 #[allow(clippy::too_many_arguments)]
-fn build_tool_with(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2], cxs: &[SegCx], closed: bool, kind: BlendKind, constant: bool, feature: &str, turned: &[Option<(St, (St, St))>], seams: bool) -> Result<Tool, KernelError> {
+fn build_tool_with(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2], cxs: &[SegCx], closed: bool, kind: BlendKind, constant: bool, feature: &str, turned: &[Option<(St, (St, St))>], seams: bool, pieces: Option<&std::cell::Cell<bool>>) -> Result<Tool, KernelError> {
     let m = segs.len();
     let name = |f: FaceId| b.faces[f.ix()].tag.to_string();
     let nofit = |k: usize, why: String| {
@@ -2356,7 +2428,7 @@ fn build_tool_with(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2
         };
         fits.push(f);
     }
-    check_fit(b, segs, orig, &fits, kind)?;
+    check_fit(b, segs, orig, &fits, kind, pieces)?;
     let surfs: Vec<Arc<SplineSurface>> = if exact.is_some() { Vec::new() } else { fits.iter().zip(cxs).map(|(f, cx)| Arc::new(surface(cx, f))).collect() };
     let bsurfs: Vec<Surface> = match &exact {
         Some(ex) => ex.iter().map(|e| e.surf.clone()).collect(),
