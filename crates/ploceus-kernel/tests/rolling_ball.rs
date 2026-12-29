@@ -1057,3 +1057,35 @@ fn a_round_stops_at_a_free_form_wall() {
         close(vol(&b) - vol(&out), (1.0 - PI / 4.0) * r * r * length, 0.02);
     }
 }
+
+/// A plate with a rounded top edge over a round-cornered block, flush at the front: the overhang
+/// at the corner tapers to nothing where the corner's round begins. A chamfer along it runs out
+/// there on the corner's own surface; the flat front beside the end is not in its way.
+#[test]
+fn a_chamfer_runs_out_where_an_overhang_does() {
+    let post = extrude(&Frame::WORLD, &Profile::rounded_rect(20.0, 20.0, 4.0), 10.0, &ExtrudeNames::new("post")).unwrap();
+    let along_x = Frame { origin: v3(-10.0, 0.0, 10.0), x: v3(0.0, 1.0, 0.0), y: v3(0.0, 0.0, 1.0), z: v3(1.0, 0.0, 0.0) };
+    let segs = vec![
+        Seg::Line { a: v2(-10.0, 0.0), b: v2(10.0, 0.0), role: "under".into() },
+        Seg::Arc { c: v2(9.0, 0.0), r: 1.0, a0: 0.0, sweep: PI / 2.0, role: "round".into() },
+        Seg::Line { a: v2(9.0, 1.0), b: v2(-10.0, 1.0), role: "top".into() },
+        Seg::Line { a: v2(-10.0, 1.0), b: v2(-10.0, 0.0), role: "back".into() },
+    ];
+    let plate = extrude(&along_x, &Profile { outer: ProfileLoop { segs }, holes: vec![] }, 20.0, &ExtrudeNames::new("plate")).unwrap();
+    let b = boolean(&post, &plate, BoolOp::Union).unwrap();
+    let e = edge_at(&b, v3(8.0, 10.0, 10.0));
+    for s in [0.3, 0.5] {
+        let out = blend(&b, &[e], BlendKind::Chamfer, s, "soft").unwrap();
+        valid(&out);
+        // At depth u behind the front: how high the bevel is there (under the round nearest it),
+        // and how much of the edge has an overhang that deep.
+        let a = 2.0 * (s / 2.0f64).asin();
+        let (n, near, up) = (20_000, 1.0 - a.cos(), a.sin());
+        let want: f64 = (0..n).map(|i| {
+            let u = s * (i as f64 + 0.5) / n as f64;
+            let high = if u > near { up * (s - u) / (s - near) } else { (1.0 - (1.0 - u) * (1.0 - u)).sqrt() };
+            high * (4.0 - (16.0 - (4.0 - u) * (4.0 - u)).sqrt()) * s / n as f64
+        }).sum();
+        close(vol(&b) - vol(&out), want, 1e-4);
+    }
+}

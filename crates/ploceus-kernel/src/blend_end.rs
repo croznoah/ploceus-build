@@ -116,6 +116,17 @@ pub(crate) fn walls(b: &Body, v: VertexId, sup: [FaceId; 2], out: Vec3, ahead: V
             continue;
         }
         let n = normal_at(b, f, p);
+        // A face lying smoothly beside one of the blend's faces along an edge that runs straight
+        // on from this one (a flat front below its rounded top edge): beside the way on, not in it.
+        let beside = at_v.iter().any(|&e| {
+            let fs = b.edge_faces(e);
+            let ed = &b.edges[e.ix()];
+            let t = if ed.start == v { ed.curve.deriv(ed.t0) } else { -ed.curve.deriv(ed.t1) };
+            fs.contains(&f) && sup.iter().any(|g| fs.contains(g) && normal_at(b, *g, p).dot(n) > 1.0 - 1e-6) && t.normalized().dot(out) > 1.0 - 1e-6
+        });
+        if beside {
+            continue;
+        }
         // A face running on smoothly from one of the blend's faces, on the material side of
         // the other (a rounded corner's side running on below a top the blend stops along):
         // not in the way, the blend just stops there.
