@@ -53,6 +53,27 @@ How each source was read:
 - **Reduction:** `ploceus reduce --keep <code>` (same failure signature) for refusals;
   `--keep invalid` for broken meshes, checked afterwards that it kept the same kind of break.
 
+## Where the examples stand (2026-12-29, branch `kernel-refusals`)
+
+21 of the 31 files in `docs/failure-families/` build. What the other ten still say, and whether
+that is right:
+
+| Example | Today | |
+|---|---|---|
+| `blend-terminate-organizer-cup` | sharp corner | fair as reduced: the cut-out's round eats the corner's wall; builds at sensible sizes |
+| `blend-trace-mug-handle-crease` | sharp corner | open: the crease turns back on itself |
+| `blends-meet-organizer-cells` | zero thickness | fair: rounds of 1.5 on a 2 mm wall |
+| `cusp-organizer` | cusp | fair: two faces tangent with a gap closing to nothing |
+| `junction-reaches-outside-organizer` | reaches outside | open: two rounded corners face each other across a 1 mm notch, and the fill between has nothing to end on (0.5 and 1.5 mm build) |
+| `narrow-seqfuzz-102`, `-127` | too narrow | fair: a face 0.01 mm wide |
+| `overflow-earlier-round-deck`, `-ledge` | too narrow | fair: strips of 0.01-0.02 mm |
+| `overflow-earlier-round-organizer`, `-mug-arm` | too narrow | reduced too far: a 1 mm round on a 2 mm box, a 3 mm round on a 1 mm arm |
+| `rebuild-face-lamp` | rebuild face | degenerate as reduced; builds with walls of its own thickness |
+
+`blend-terminate-knob-chamfer` and `-mug-handle` were reduced too far as well (nothing was left
+of the face the blend ended on): both are replaced by the smallest versions that failed for the
+reason given and build now.
+
 ## Ranking
 
 Real-world sources first: a family is ranked by the agent sessions and corpus designs it
@@ -134,7 +155,7 @@ sides back (knob grooves). (2) A curved edge running into a crease between two c
 no longer refused up front when ending on faces: its tool is cut by the crease's far face
 (knob chamfer 0728b0b7, organizer ledge 45f321b1, mugs 1c633a16/a2427edc, knob 95dba29b, gear
 tips alone). Closed-form volume bounds in `ploceus-eval` `blend_families::knob_*`, `ledge_*`.
-Still refused: crease of two earlier rounds (8aee535d), the mug-handle reproducer. New: two
+Still refused: crease of two earlier rounds (8aee535d). New: two
 seqfuzz `fillet outside` meshes cross at such ends (MESH-CROSS, `seqfuzz_known`).
 Verified: a third such end (a small boss's top round ending on an overlapping larger boss,
 seed 0x9c4d0e16 program 54, refused E0904 before) made a mesh crossing by 5e-4 mm: mesh grid
@@ -158,7 +179,8 @@ itself").
 - `blend-terminate-knob-grooves.weave`: a d35 disc with two d2 grooves cut through its rim,
   `fillet body.top.edges 1`. The top outline turns sharp corners where the disc's cylinder
   meets each groove's cylinder.
-- `blend-terminate-knob-chamfer.weave`: the same with a chamfer on the bottom edges.
+- `blend-terminate-knob-chamfer.weave`: grooves right through a disc's rim, a chamfer on the
+  bottom edges.
 - `blend-terminate-mug-handle.weave`: a rounded-box handle added to a cylinder, fillet on the
   handle's top edges, which meet the cylinder at a sharp corner.
 - `blend-trace-mug-handle-crease.weave`: fillet all the handle's edges; the crease between the

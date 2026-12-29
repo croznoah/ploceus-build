@@ -1,5 +1,5 @@
-part knob material PETG {
-  body    = cylinder(d: 35, h: 1)
-  ridges  = cut hole(d: 1) on body.bottom at circle(2, d: 34) through
-  base_c  = chamfer edges(body.bottom) 1
+part a material PLA {
+  body = cylinder(d: 35, h: 1)
+  grip = cut cylinder(d: 2) on body.top at circle(2, d: 36) through
+  t = chamfer edges(body.bottom) 1
 }
