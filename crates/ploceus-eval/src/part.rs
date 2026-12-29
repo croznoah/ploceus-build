@@ -2495,7 +2495,7 @@ impl Ev {
         notes.extend(outline_part(body, &ids));
         let steps = steps_at_caps(&new_body, name);
         notes.extend(steps_note(&steps));
-        if let Some(w) = step_warning(&steps, name, kind, span) {
+        if let Some(w) = step_warning(&steps, name, kind, span).or_else(|| notch_warning(body, &ids, &new_body, name, kind, span)) {
             self.diags.push(w);
         }
         let inner: Vec<ploceus_kernel::EdgeId> = ids.iter().copied().filter(|&e| !ploceus_kernel::edge_is_sharp_outside(body, e)).collect();
@@ -4710,6 +4710,55 @@ fn step_warning(steps: &[(String, f64, f64)], name: &str, kind: &str, span: Span
             "for a round that changes size with no step, replace both with one {kind} round the whole outline whose size follows position (such as `{kind} body.top.edges 1..4 along x`: 1 mm at the outline's lowest x, 4 mm at its highest, smooth all the way round); or give `{name}` the size it meets ({} mm)",
             theirs.join(", ")
         )),
+    )
+}
+
+/// W0533 within one blend: where a picked inside edge meets a picked outside one, what fills the
+/// inside edge can stop short of the corner, and its flat end shows beside the blend of the
+/// outside one. (An end with only its own blend beside it is where a selection stops.)
+fn notch_warning(was: &Body, picked: &[EdgeId], b: &Body, name: &str, kind: &str, span: Span) -> Option<Diag> {
+    let mut at: Vec<Vec3> = Vec::new();
+    for (i, f) in b.faces.iter().enumerate() {
+        if f.tag.feature != name || !matches!(f.tag.role.as_str(), "start" | "end") {
+            continue;
+        }
+        let fid = FaceId(i as u32);
+        let mut beside: Vec<FaceId> = (0..b.edges.len() as u32).map(|e| b.edge_faces(EdgeId(e))).filter(|fs| fs.contains(&fid)).flatten().filter(|g| *g != fid && b.faces[g.ix()].tag.feature == name && b.faces[g.ix()].tag.role == "face").collect();
+        beside.sort_by_key(|g| g.0);
+        beside.dedup();
+        if beside.len() > 1 {
+            at.push(ploceus_kernel::mass::face_area_centroid(b, fid).1);
+        }
+    }
+    let p = at.first()?;
+    let r = |x: f64| trim((x * 10.0).round() / 10.0);
+    // The inside edges that end beside a notch, each by its own two faces: `edges(wall, base.top)`
+    // would take the edges round the wall's foot too, where the wall is flush with the base.
+    let mut inside: Vec<String> = Vec::new();
+    for q in &at {
+        let far = |e: &EdgeId| {
+            let e = &was.edges[e.ix()];
+            was.vertices[e.start.ix()].point.distance(*q).min(was.vertices[e.end.ix()].point.distance(*q))
+        };
+        let near = picked.iter().filter(|e| !ploceus_kernel::edge_is_sharp_outside(was, **e)).min_by(|a, b| far(a).total_cmp(&far(b)));
+        if let Some(&e) = near {
+            if let [f, g] = was.edge_faces(e)[..] {
+                let s = format!("edges({}, {})", was.faces[f.ix()].tag, was.faces[g.ix()].tag);
+                if !inside.contains(&s) {
+                    inside.push(s);
+                }
+            }
+        }
+    }
+    let (n, s) = (at.len(), if at.len() == 1 { "" } else { "s" });
+    let (pick, edge) = match &inside[..] {
+        [] => return None,
+        [one] => (one.clone(), "edge"),
+        more => (format!("[{}]", more.join(", ")), "edges"),
+    };
+    Some(
+        Diag::warning("W0533", format!("`{name}` leaves a small flat notch at {n} corner{s} where an inside edge it takes meets an outside one, the first near ({}, {}, {})", r(p.x), r(p.y), r(p.z)), span)
+            .fix(format!("leave the outside edges that end at {} sharp (`{kind} {pick}` takes the inside {edge} alone); or use a smaller {kind}, whose notch is smaller", if n == 1 { "that corner" } else { "those corners" })),
     )
 }
 

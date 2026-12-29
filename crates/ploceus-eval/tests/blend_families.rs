@@ -935,3 +935,21 @@ fn bevels_that_meet_at_a_lugs_corner_are_no_thin_wall() {
         assert!((k - (15.83 + 0.55 * r)).abs() < 0.05, "{r}: {k} r²");
     }
 }
+
+/// A leaning wall flush with its base's side, the edge between them rounded together with the wall's own
+/// foot edges: what fills the inside edge stops short of the corner. That is a warning with the one
+/// edge to pick instead, and what it offers builds with no notch and the whole fill.
+#[test]
+fn a_flat_notch_where_an_inside_edge_meets_an_outside_one_is_told() {
+    let src = |sel: &str| format!("part p material PLA {{\n  a = box(70, 80, h: 6)\n  b = add box(70, 6, h: 90) at {{x: 0, y: 20, z: 3}} along [0, -0.3, 1]\n  j = {sel}\n}}\n");
+    let with = src("fillet edges(b, a.top) 1");
+    let m = evaluate(&with);
+    let r = rendered(&m, &with);
+    assert!(r.contains("W0533") && r.contains("small flat notch at"), "{r}");
+    let at = r.find("(`fillet edges(").expect("a pick") + 2;
+    let pick = &r[at..at + r[at..].find('`').unwrap()];
+    let alone = src(&format!("{pick} 1"));
+    let m = evaluate(&alone);
+    let r = rendered(&m, &alone);
+    assert!(!r.contains("W0533") && !r.contains("error"), "{alone}{r}");
+}
