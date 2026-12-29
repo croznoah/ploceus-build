@@ -4496,39 +4496,84 @@ fn trace(
         cycles.push(cyc);
     }
     // Outer cycles have positive area (in mirrored uv), holes negative.
-    let sample = |c: &[usize]| -> Vec<Vec2> {
+    let steps = |h: &He| match h.pc {
+        PCurve::Line { .. } => 1,
+        PCurve::Circle { .. } => 32,
+        PCurve::OnSurface { .. } => 64,
+    };
+    // The points along a cycle, and its area: of the polygon through them, and of what a
+    // parabola through each three of a curve's bulges out of it (a boundary can run nearer
+    // another than the polygon stands off it).
+    let sample = |c: &[usize]| -> (Vec<Vec2>, f64) {
         let mut pts = Vec::new();
+        let mut bulge = 0.0;
         for &i in c {
             let h = &hes[i];
             let (ta, tb) = pieces[h.piece].range(h.fwd);
-            let k = match h.pc {
-                PCurve::Line { .. } => 1,
-                PCurve::Circle { .. } => 32,
-                PCurve::OnSurface { .. } => 64,
-            };
-            for j in 0..k {
-                pts.push(m(h.pc.eval(ta + (tb - ta) * j as f64 / k as f64)));
+            let k = steps(h);
+            let own: Vec<Vec2> = (0..=k).map(|j| m(h.pc.eval(ta + (tb - ta) * j as f64 / k as f64))).collect();
+            bulge += own.windows(3).step_by(2).map(|w| (w[1] - w[0]).cross(w[2] - w[1]) / 6.0).sum::<f64>();
+            pts.extend_from_slice(&own[..k]);
+        }
+        let around: f64 = (0..pts.len()).map(|i| pts[i].cross(pts[(i + 1) % pts.len()])).sum();
+        (pts, around / 2.0 + bulge)
+    };
+    // The box round a cycle's points, and round its curves: between two points one stays within
+    // their distance.
+    let around = |pts: &[Vec2]| -> (Vec2, Vec2) {
+        let r = (0..pts.len()).map(|i| (pts[(i + 1) % pts.len()] - pts[i]).length()).fold(0.0, f64::max);
+        let (lo, hi) = pts.iter().fold((pts[0], pts[0]), |(l, h), q| (v2(l.x.min(q.x), l.y.min(q.y)), v2(h.x.max(q.x), h.y.max(q.y))));
+        (lo - v2(r, r), hi + v2(r, r))
+    };
+    // Whether the point is inside a cycle: the polygon follows its curves more closely where
+    // they pass near the point.
+    let holds = |c: &[usize], pts: &[Vec2], p: Vec2| -> bool {
+        let mut poly = Vec::new();
+        // Where each piece's own points start in `pts`.
+        let mut first = 0;
+        for &i in c {
+            let h = &hes[i];
+            let (ta, tb) = pieces[h.piece].range(h.fwd);
+            let at = |t: f64| m(h.pc.eval(ta + (tb - ta) * t));
+            let k = steps(h);
+            if k == 1 {
+                poly.push(pts[first]);
+                first += 1;
+                continue;
+            }
+            // Spans still to do, the next one last.
+            let mut spans: Vec<(f64, Vec2, f64, Vec2, u32)> = Vec::new();
+            let mut own = pts[first..first + k].to_vec();
+            own.push(at(1.0));
+            first += k;
+            spans.extend((0..k).rev().map(|j| (j as f64 / k as f64, own[j], (j + 1) as f64 / k as f64, own[j + 1], 0)));
+            while let Some((t0, a, t1, b, depth)) = spans.pop() {
+                let away = segment_distance(p, a, b);
+                // (A curve that turns less than a right angle stays within its chord's length.)
+                if depth < 24 && away < (b - a).length() {
+                    let tm = 0.5 * (t0 + t1);
+                    let q = at(tm);
+                    if away < 4.0 * segment_distance(q, a, b) + 1e-15 {
+                        spans.push((tm, q, t1, b, depth + 1));
+                        spans.push((t0, a, tm, q, depth + 1));
+                        continue;
+                    }
+                }
+                poly.push(a);
             }
         }
-        pts
+        poly_contains(&poly, p)
     };
-    let area = |pts: &[Vec2]| -> f64 {
-        let mut a = 0.0;
-        for i in 0..pts.len() {
-            a += pts[i].cross(pts[(i + 1) % pts.len()]);
-        }
-        a / 2.0
-    };
-    let mut outers: Vec<(Vec<usize>, Vec<Vec2>, f64)> = Vec::new();
+    let mut outers: Vec<(Vec<usize>, Vec<Vec2>, (Vec2, Vec2), f64)> = Vec::new();
     let mut holes: Vec<(Vec<usize>, Vec2)> = Vec::new();
     for c in cycles {
-        let pts = sample(&c);
-        let a = area(&pts);
+        let (pts, a) = sample(&c);
         if a.abs() < 1e-14 {
             continue;
         }
         if a > 0.0 {
-            outers.push((c, pts, a));
+            let within = around(&pts);
+            outers.push((c, pts, within, a));
         } else {
             let h = &hes[c[0]];
             let (ta, tb) = pieces[h.piece].range(h.fwd);
@@ -4537,16 +4582,19 @@ fn trace(
     }
     let mut faces: Vec<Vec<Vec<He>>> = outers
         .iter()
-        .map(|(c, _, _)| vec![c.iter().map(|&i| hes[i].clone()).collect()])
+        .map(|(c, ..)| vec![c.iter().map(|&i| hes[i].clone()).collect()])
         .collect();
     for (c, probe) in holes {
         let mut best: Option<(f64, usize)> = None;
-        for (k, (oc, pts, a)) in outers.iter().enumerate() {
+        for (k, (oc, pts, (lo, hi), a)) in outers.iter().enumerate() {
+            if best.is_some_and(|(ba, _)| *a >= ba) || probe.x < lo.x || probe.y < lo.y || probe.x > hi.x || probe.y > hi.y {
+                continue;
+            }
             // An outer cycle running along the hole's own edges is the region inside the hole.
             let shares = oc
                 .iter()
                 .any(|&i| c.iter().any(|&j| hes[i].piece == hes[j].piece));
-            if !shares && poly_contains(pts, probe) && best.is_none_or(|(ba, _)| *a < ba) {
+            if !shares && holds(oc, pts, probe) {
                 best = Some((*a, k));
             }
         }
@@ -4607,6 +4655,13 @@ fn pole_jump(
     // The way along the row, as an angle in the mirrored (u, v) the trace turns in.
     let row = if (q.y - here.y).abs() < 1e-6 { v2(q.x - here.x, 0.0) } else { v2(0.0, q.y - here.y) };
     Some((k, row.y.datan2(row.x)))
+}
+
+/// How far `p` is from the segment `a`-`b`.
+fn segment_distance(p: Vec2, a: Vec2, b: Vec2) -> f64 {
+    let d = b - a;
+    let t = ((p - a).dot(d) / d.dot(d).max(1e-300)).clamp(0.0, 1.0);
+    (p - (a + d * t)).length()
 }
 
 /// Whether `p` lies inside the polygon (even-odd). Which side of each crossing edge `p` is on
