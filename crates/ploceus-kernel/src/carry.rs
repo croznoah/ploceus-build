@@ -32,6 +32,9 @@ pub(crate) enum How {
     OutEven,
     /// As `Corners`, with chamfers measured to meet at one height (`even`).
     CornersEven,
+    /// As `Out`, each blend at a corner that turns in carried on only past where the two contacts
+    /// cross, not as far as the other takes (which may run into something else).
+    Near,
 }
 
 thread_local! {
@@ -49,7 +52,7 @@ pub(crate) fn on() -> bool {
 
 /// Does an edge that leaves the part run on out through the face there?
 pub(crate) fn leaves_out() -> bool {
-    matches!(how(), How::Out | How::OutEven)
+    matches!(how(), How::Out | How::OutEven | How::Near)
 }
 
 /// Is a chamfer's size measured along each face's own direction at the edge (square to the
@@ -167,6 +170,14 @@ pub(crate) fn any(b: &Body, edges: &[EdgeId]) -> bool {
             && (matches!(ed.curve, Curve::Spline(_) | Curve::Section(_))
                 || matches!(ed.curve, Curve::Line { .. }) && b.edge_faces(e).iter().any(|f| matches!(b.surface_of(*f), Surface::Spline(_)))
                 || (!matches!(ed.curve, Curve::Line { .. }) || b.edge_faces(e).iter().any(|f| !matches!(b.surface_of(*f), Surface::Plane { .. }))) && ends(b, e).into_iter().any(|(v, t, s)| corner(b, e, v, ed.curve.deriv(t).normalized() * s, edges).is_some_and(|c| c.turn > 1e-4)))
+    })
+}
+
+/// Is there a corner of these edges that turns in?
+pub(crate) fn any_turns_in(b: &Body, edges: &[EdgeId]) -> bool {
+    edges.iter().any(|&e| {
+        let ed = &b.edges[e.ix()];
+        ed.start != ed.end && ends(b, e).into_iter().any(|(v, t, s)| corner(b, e, v, ed.curve.deriv(t).normalized() * s, edges).is_some_and(|c| c.turns_in))
     })
 }
 

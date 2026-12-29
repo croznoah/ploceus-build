@@ -1309,7 +1309,7 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
                         // notch is left in the corner. (Farther than the crossing where the outline
                         // turns less than about a right angle.)
                         let other = c.opens.map_or(back, set_back);
-                        let whole = (c.turn.dsin() > 0.2).then(|| 1.1 * other / c.turn.dsin() + 0.05 * big + 0.02).filter(|w| *w > far[0]);
+                        let whole = (c.turn.dsin() > 0.2 && crate::carry::how() != crate::carry::How::Near).then(|| 1.1 * other / c.turn.dsin() + 0.05 * big + 0.02).filter(|w| *w > far[0]);
                         // (Less far where the walls do not go on that long.)
                         let (with, ahead) = whole
                             .into_iter()

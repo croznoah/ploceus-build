@@ -72,7 +72,8 @@ fn carried_past(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature
         (BlendKind::Chamfer, true) => &[How::OutEven, How::CornersEven],
         (BlendKind::Chamfer, false) => &[How::OutEven],
     };
-    for &how in even.iter().chain(ways) {
+    let near: &[How] = if crate::carry::any_turns_in(b, edges) { &[How::Near] } else { &[] };
+    for &how in even.iter().chain(ways).chain(near) {
         let out = crate::blend::running_out(|| crate::carry::with(how, || blend_sized_raw(b, edges, kind, size, feature)));
         if std::env::var_os("PLOCEUS_DEBUG_ROUND").is_some() {
             eprintln!("  carried on: {}", match &out { Ok(o) => wrong(b, o).map_or_else(|| "no fault seen".into(), |w| w.text), Err(e) => e.message.clone() });

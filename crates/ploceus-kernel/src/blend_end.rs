@@ -460,58 +460,7 @@ fn sector(frame: &Frame, at: Vec3, profile: &Profile, rho: f64, half: f64, names
     let (a0, sweep) = if span >= 1.5 * PI { (0.0, TAU) } else { (phi - 0.5 * span, span) };
     let x0 = frame.x * a0.dcos() + frame.y * a0.dsin();
     let f = Frame { origin: frame.origin, x: x0, y: frame.z.cross(x0), z: frame.z };
-    let mut t = revolve(&f, profile, sweep, names).ok()?;
-    own_frame(&mut t, &f, frame, a0);
-    Some(t)
-}
-
-/// The round faces of `t`, turned about `frame`'s axis in `turned` (`frame` turned by `a0`),
-/// put on `frame` itself: the same surfaces, their u moved on by `a0`. What a cut by the wall's
-/// surface leaves on that surface past the wall's own edge is then the wall's face carried on,
-/// and a boolean joins the two (it knows two round faces for one only in one frame).
-fn own_frame(t: &mut Body, turned: &Frame, frame: &Frame, a0: f64) {
-    if a0 == 0.0 {
-        return;
-    }
-    for f in 0..t.faces.len() {
-        let sid = t.faces[f].surface;
-        let s = &t.surfaces[sid.ix()];
-        let (Surface::Cylinder { frame: sf, .. } | Surface::Cone { frame: sf, .. } | Surface::Torus { frame: sf, .. }) = s else { continue };
-        let on = Frame { origin: sf.origin, x: frame.x, y: frame.y, z: frame.z };
-        let new = if sf.x == turned.x && sf.y == turned.y {
-            match *s {
-                Surface::Cylinder { radius, .. } => Surface::Cylinder { frame: on, radius },
-                Surface::Cone { radius, half_angle, .. } => Surface::Cone { frame: on, radius, half_angle },
-                Surface::Torus { major, minor, .. } => Surface::Torus { frame: on, major, minor },
-                _ => continue,
-            }
-        } else if sf.x == frame.x && sf.y == frame.y {
-            // (Done for another face on it; this face's curves are still to move.)
-            s.clone()
-        } else {
-            continue;
-        };
-        let loops = t.faces[f].loops.clone();
-        for l in loops {
-            for c in t.loops[l.ix()].coedges.clone() {
-                let pc = &t.coedges[c.ix()].pcurve;
-                let moved = match pc {
-                    PCurve::OnSurface { curve, t_c, uv_c, slope, vslope, track, .. } => PCurve::OnSurface {
-                        curve: curve.clone(),
-                        surf: new.clone(),
-                        t_c: *t_c,
-                        uv_c: *uv_c + v2(a0, 0.0),
-                        slope: *slope,
-                        vslope: *vslope,
-                        track: track.as_ref().map(|tr| Arc::new(ploceus_geom::Track { t0: tr.t0, t1: tr.t1, uv: tr.uv.iter().map(|&p| p + v2(a0, 0.0)).collect() })),
-                    },
-                    pc => pc.shifted(a0, 0.0),
-                };
-                t.coedges[c.ix()].pcurve = moved;
-            }
-        }
-        t.surfaces[sid.ix()] = new;
-    }
+    revolve(&f, profile, sweep, names).ok()
 }
 
 /// Is `p` inside solid `b` (a ray's crossings, odd)? Rays along a few directions; the
