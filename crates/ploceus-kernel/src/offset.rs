@@ -397,7 +397,7 @@ fn shell_varied_watched(b: &Body, thickness: f64, open: &[FaceId], thick: &[(cra
                         .consequence("the inside face would vanish")
                         .hint("make the walls thinner than that face is wide, or shell first and add that detail after the shell"));
                     }
-                    return Err(e);
+                    return Err(runs_into_opening(cur, &open_now, feature).unwrap_or(e));
                 }
                 if first_gone.is_none() {
                     first_gone = Some((cur.faces[gone[0].ix()].tag.clone(), point_on(cur, gone[0])));
@@ -608,6 +608,28 @@ fn stitch_hollow(outer: &Body, inner: &Body, open: &[FaceId], feature: &str) -> 
         return None;
     }
     Some(out)
+}
+
+/// Where an open face runs smoothly into a round beside it (its own edges rounded, by more than
+/// the walls): the inside turns in under that round and never comes out through the opening.
+fn runs_into_opening(b: &Body, open: &[FaceId], feature: &str) -> Option<KernelError> {
+    let (f, g, at) = open.iter().find_map(|&f| {
+        b.faces[f.ix()].loops.iter().flat_map(|l| &b.loops[l.ix()].coedges).find_map(|c| {
+            let e = b.coedges[c.ix()].edge;
+            let g = b.edge_faces(e).into_iter().find(|g| !open.contains(g))?;
+            let ed = &b.edges[e.ix()];
+            crate::blend::edge_is_smooth(b, e).then(|| (f, g, ed.curve.eval(0.5 * (ed.t0 + ed.t1))))
+        })
+    })?;
+    let round = &b.faces[g.ix()].tag;
+    Some(
+        KernelError::new(format!("the open face {} runs smoothly into {round} near {}, which is bigger than the walls are thick: the inside would turn in under it and never reach the opening", b.faces[f.ix()].tag, show(at)))
+            .at_stage(crate::FaultOp::Shell, crate::Stage::OffsetFace, crate::FaultKind::NotBuilt)
+            .face(b, f, "open")
+            .face(b, g, "beside")
+            .place(at)
+            .hint(format!("leave the edges of {} out of `{}`; to have the opening rounded too, round them after `{feature}`, by less than half the walls", b.faces[f.ix()].tag, round.feature)),
+    )
 }
 
 /// The outline of planar face `f` in `fr` (whose xy plane it lies in), from its outer loop
