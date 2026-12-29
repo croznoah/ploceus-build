@@ -965,27 +965,25 @@ fn solve(cx: &Cx, c: &Climate) -> Res<AirRun> {
     Ok(AirRun { enclosures: out, cell: geo.cell, n: geo.n, lo: geo.lo, ambient_c: amb, notes, unsaid, off: geo.off })
 }
 
-/// The way out of a space `lo`..`hi` through one of its openings.
-/// How fast a fan's air goes past what is in its box, m/s: between what it leaves the fan with, where it blows
-/// in, and what it has over all of the box across its way (the mean of the two by their product: it slows as it
-/// spreads); that alone where it blows out. (Boxes with a part in the fan's way, worked out in full with k-omega
-/// SST: where it stands in the jet it is cooled a tenth to a
-/// third more than a plate at this speed, elsewhere about as much.)
+/// How fast the air a fan drives goes past what is in its box, m/s: the push it comes in with (its flow times its
+/// speed, through the fan or, where that blows out, through the other openings) spread over all of the box across
+/// its way. A jet keeps its push while it widens and slows. (Boxes with a part in them, worked out in full with
+/// k-omega SST: where the part stands in the jet it is cooled up to a third more than a plate at this speed,
+/// elsewhere about as much.)
 pub(crate) fn past(e: &Enclosure) -> f64 {
     let size = (e.hi - e.lo).to_array();
-    let fans: Vec<&Vent> = e.vents.iter().filter(|v| v.fan.is_some()).collect();
-    let each = e.flow_m3h / 3600.0 / fans.len().max(1) as f64;
-    let speed = |v: &&Vent| {
-        let across = (size[0] * size[1] * size[2] / size[v.axis].max(1e-6)).max(1.0) * 1e-6;
-        let spread = each / across;
-        match v.fan {
-            Some((_, true, _)) => (spread * each / (v.area.max(1.0) * 1e-6)).max(0.0).sqrt(),
-            _ => spread,
-        }
-    };
-    fans.iter().map(speed).fold(0.0, f64::max)
+    let blows_in = |v: &&Vent| matches!(v.fan, Some((_, true, _)));
+    let mut ins: Vec<&Vent> = e.vents.iter().filter(blows_in).collect();
+    if ins.is_empty() {
+        ins = e.vents.iter().filter(|v| v.fan.is_none()).collect();
+    }
+    let open: f64 = ins.iter().map(|v| v.area).sum::<f64>().max(1.0) * 1e-6;
+    let at = e.flow_m3h.max(0.0) / 3600.0 / open;
+    let across = |v: &Vent| (size[0] * size[1] * size[2] / size[v.axis].max(1e-6)).max(1.0) * 1e-6;
+    ins.iter().map(|v| at * at * v.area * 1e-6 / across(v)).sum::<f64>().sqrt()
 }
 
+/// The way out of a space `lo`..`hi` through one of its openings.
 fn outward(v: &Vent, lo: &Vec3, hi: &Vec3) -> Vec3 {
     let (at, mid) = (v.at.to_array()[v.axis], ((*lo + *hi) * 0.5).to_array()[v.axis]);
     let axis = [Vec3::X, Vec3::Y, Vec3::Z][v.axis];
