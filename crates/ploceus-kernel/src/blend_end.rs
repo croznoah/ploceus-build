@@ -109,6 +109,7 @@ pub(crate) fn walls(b: &Body, v: VertexId, sup: [FaceId; 2], out: Vec3, ahead: V
         }
     }
     let mut out_walls = Vec::new();
+    let mut square = Vec::new();
     for &f in &faces {
         let s = b.surface_of(f);
         if sup.iter().any(|&g| b.surface_of(g).same_domain(s, 1e-6)) {
@@ -138,6 +139,7 @@ pub(crate) fn walls(b: &Body, v: VertexId, sup: [FaceId; 2], out: Vec3, ahead: V
         let d = out.dot(n);
         // A flat face square to the edge: the cap already lies on it.
         if matches!(s, Surface::Plane { .. }) && d.abs() > 1.0 - 1e-9 {
+            square.push(Wall { face: f, at: p, air: d > 0.0, tangent: false, carries: None });
             continue;
         }
         let air = if d.abs() >= 0.05 {
@@ -154,6 +156,11 @@ pub(crate) fn walls(b: &Body, v: VertexId, sup: [FaceId; 2], out: Vec3, ahead: V
             side > 0.0
         };
         out_walls.push(Wall { face: f, at: p, air, tangent: d.abs() < 0.05, carries: None });
+    }
+    // Another face there makes the tool run on past the end (a slanted gusset beside a square
+    // end): then the square one cuts it too.
+    if out_walls.iter().any(|w: &Wall| !w.tangent && w.carries.is_none()) {
+        out_walls.append(&mut square);
     }
     // Walls rising from the blend's faces just short of the end.
     let mut round_sup: Vec<EdgeId> = sup.iter().flat_map(|&f| b.edges_of_face(f)).collect();

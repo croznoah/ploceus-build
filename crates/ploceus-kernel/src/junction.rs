@@ -40,7 +40,7 @@ fn one_pass(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &s
         }
     }
     // Curved edges that meet at a sharp corner: carried on past it.
-    if first.as_ref().is_err_and(|e| e.is(crate::FaultKind::SharpCurvedCorner) || e.is(crate::FaultKind::NotBuilt))
+    if first.as_ref().is_err_and(|e| e.is(crate::FaultKind::SharpCurvedCorner) || e.is(crate::FaultKind::NotBuilt) || e.is(crate::FaultKind::LeansAway))
         && crate::carry::any(b, edges)
         && !crate::budget::over("carrying a blend on past a corner")
     {
