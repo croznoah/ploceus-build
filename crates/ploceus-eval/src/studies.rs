@@ -892,8 +892,9 @@ pub fn heat_stress(model: &Model, part: &str, case: &str, warm: &Warm) -> Res<Ar
 /// faces and bores read from 4% under CalculiX to 5% over.
 const WARMED: f64 = 0.05;
 /// And at the edge of a held stretch of a face. Where that ends at the part's own side its stress rises twice over, and hangs
-/// on the mesh there: 18 straps held so read up to 13% under, and finer meshes of either did not bring them nearer. (Such
-/// an edge counts where another place reads a little higher, too.)
+/// on the mesh there: 18 straps held so read up to 13% under. What the wall carries there does have a value, but
+/// meshes come up to it slowly: a warmed slab is 12% under with elements a fifth of its thickness, 9 with a tenth, 4 with a
+/// fortieth. (Such an edge counts where another place reads a little higher, too.)
 const AT_A_STRETCH: f64 = 0.2;
 
 pub(crate) fn warm_stress(shop: &Shop, part: &str, case: &str, warm: &Warm, level: Level) -> Res<Arc<HeatStress>> {
