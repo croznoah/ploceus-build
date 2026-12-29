@@ -1839,6 +1839,16 @@ impl Fuse {
                 }
                 return Ok(PairCut::SameDomain(pts));
             }
+            // A straight stretch of a bent tube, met by a tube of the same size.
+            Ssi::Unsupported(_) if let Some(tubes) = straight_tubes(fa, fb) => {
+                for (tube, other) in tubes {
+                    let Ssi::Curves(cs) = intersect::surfaces(&tube, &other) else { continue };
+                    let cross = intersect::self_crossings(&tube, &other);
+                    for c in cs {
+                        out.extend(split_at(&c, trim(&c, fa, fb), &cross).into_iter().map(|(t0, t1)| (c.clone(), t0, t1)));
+                    }
+                }
+            }
             // Marched before for faces with exactly this content (an earlier boolean of this
             // build, or of the build before an edit): the same curves, without marching.
             Ssi::Unsupported(_) if let Some(cs) = crate::pair_cache::get(fa.key, fb.key) => return Ok(PairCut::Curves(cs)),
@@ -3644,6 +3654,53 @@ fn in_box(origin: Vec3, dir: Vec3, b: &(Vec3, Vec3)) -> Option<(Vec3, Vec3)> {
     Some((p.min(q) - g, p.max(q) + g))
 }
 
+/// The stretch of the edge `e` that marched curve `c` runs along, if there is one: a flat face
+/// in the plane of a loft's seam, covering part of it. (Along it the two cross again and again
+/// within round-off, and mean nothing by it.)
+fn shared_stretch(c: &Curve, (e, e0, e1): (&Curve, f64, f64)) -> Option<(f64, f64)> {
+    let Curve::Spline(sp) = c else { return None };
+    if sp.closed {
+        return None;
+    }
+    let (d0, d1) = sp.domain();
+    // The shared stretch runs between the ends of either that lie on the other, on `e`.
+    let mut ends: Vec<f64> = [e0, e1].into_iter().filter(|&t| {
+        let p = e.eval(t);
+        !c.clear_of(p, TOL) && c.eval(c.project(p)).distance(p) <= TOL
+    }).collect();
+    for p in [c.eval(d0), c.eval(d1)] {
+        if !e.clear_of(p, TOL)
+            && let Some(t) = rep_in(e, e.project(p), e0, e1, param_eps(e))
+            && e.eval(t).distance(p) <= TOL
+        {
+            ends.push(t);
+        }
+    }
+    let lo = ends.iter().copied().fold(f64::INFINITY, f64::min);
+    let hi = ends.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    // (Curves that only graze stay within the tolerance for a while too: a radius of a metre,
+    // for 0.3 mm.)
+    let one = lo < hi
+        && e.eval(lo).distance(e.eval(hi)) > 1.0
+        && (1..16).all(|k| {
+            let p = e.eval(lo + (hi - lo) * k as f64 / 16.0);
+            c.eval(c.project(p)).distance(p) <= TOL
+        });
+    one.then_some((lo, hi))
+}
+
+/// The cylinders a bent tube's face is where a cylinder of its size crosses it, each with that
+/// cylinder (`straight_tube::crossing_tubes`).
+fn straight_tubes(fa: &FaceData, fb: &FaceData) -> Option<Vec<(Surface, Surface)>> {
+    let near = (fa.lo.max(fb.lo), fa.hi.min(fb.hi));
+    let (sp, other) = match (&fa.surf, &fb.surf) {
+        (Surface::Spline(sp), other) | (other, Surface::Spline(sp)) => (sp, other),
+        _ => return None,
+    };
+    let tubes = crate::straight_tube::crossing_tubes(sp, other, near)?;
+    (!tubes.is_empty()).then(|| tubes.into_iter().map(|t| (t, other.clone())).collect())
+}
+
 /// Intervals of curve `c` lying on both faces.
 fn trim(c: &Curve, fa: &FaceData, fb: &FaceData) -> Vec<(f64, f64)> {
     let mut ts = Vec::new();
@@ -3709,9 +3766,14 @@ fn trim(c: &Curve, fa: &FaceData, fb: &FaceData) -> Vec<(f64, f64)> {
                     let p = ec.eval(e0 + (e1 - e0) * k);
                     !c.clear_of(p, TOL) && c.eval(c.project(p)).distance(p) <= TOL
                 });
+            // (Along part of it, the same goes for that part.)
+            let shared = if along { None } else { shared_stretch(c, (ec, e0, e1)) };
             let before = ts.len();
             for (s, t) in if along { Vec::new() } else { intersect::curves_near(c, ec, eb) } {
-                if rep_in(&ec, t, e0, e1, param_eps(&ec)).is_some() {
+                if let Some(t) = rep_in(ec, t, e0, e1, param_eps(ec)) {
+                    if shared.is_some_and(|(lo, hi)| t > lo && t < hi) {
+                        continue;
+                    }
                     ts.push(s);
                     // How squarely the curve crosses the edge there (0: grazing).
                     let cross = c.deriv(s).try_normalized().zip(ec.deriv(t).try_normalized()).map_or(1.0, |(a, b)| a.cross(b).length());

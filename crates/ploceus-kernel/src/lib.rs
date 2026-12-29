@@ -57,6 +57,7 @@ pub mod splines;
 mod section_track;
 mod snap;
 pub mod snapshot;
+mod straight_tube;
 mod straighten;
 pub mod step;
 pub mod step_read;

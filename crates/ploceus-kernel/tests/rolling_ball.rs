@@ -1127,3 +1127,26 @@ fn a_rim_across_a_free_form_seam_is_bevelled() {
         }
     }
 }
+
+/// A plate on a free-form body, its flat face in the plane of the body's seam and covering part
+/// of it: the two meet along the seam itself, in one piece.
+#[test]
+fn a_plate_in_the_plane_of_a_free_form_seam() {
+    let at = |z: f64| Frame::WORLD.offset(v3(0.0, 0.0, z));
+    for (radii, middle, h) in [
+        ([27.0, 32.0, 28.0, 16.0, 4.5], 96.0, 60.0),
+        ([27.3, 31.1, 24.7, 17.9, 6.1], 85.0, 60.0),
+        ([20.0, 33.0, 21.0, 25.0, 9.0], 110.7, 37.0),
+        ([11.3, 17.7, 26.1, 14.9, 12.3], 110.7, 83.0),
+    ] {
+        let rings: Vec<_> = radii.iter().zip([13.0, 41.0, 75.0, 105.0, 125.0]).map(|(&r, z)| (Profile::circle(r, "side"), at(z))).collect();
+        let body = loft(&rings, true, &SweepNames::new("body")).unwrap();
+        // Drawn in (x, z), reaching 6 to the -y side of the seam's plane.
+        let f = Frame { origin: v3(0.0, 0.0, middle), x: v3(1.0, 0.0, 0.0), y: v3(0.0, 0.0, 1.0), z: v3(0.0, -1.0, 0.0) };
+        let plate = extrude(&f, &Profile::rect(90.0, h), 6.0, &ExtrudeNames::new("plate")).unwrap();
+        let [sum, both] = [BoolOp::Union, BoolOp::Intersect].map(|op| boolean(&body, &plate, op).unwrap_or_else(|e| panic!("{radii:?} {op:?}: {}", e.message)));
+        valid(&sum);
+        valid(&both);
+        close(vol(&sum) + vol(&both), vol(&body) + vol(&plate), 1e-6);
+    }
+}

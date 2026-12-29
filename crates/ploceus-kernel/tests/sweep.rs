@@ -325,3 +325,25 @@ fn a_bore_inside_a_bent_tube_keeps_its_seam() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// A bar welded across a bent tube of its own size, its ends on the tube's axis (a rack). The
+/// tube's straight runs are cylinders, and two equal cylinders meet in two curves that cross.
+#[test]
+fn a_bar_across_a_bent_tube_of_its_size() {
+    let r = 5.0;
+    let path = Path::polyline(&[v3(-52.5, -150.0, 370.0), v3(-75.0, -72.0, 395.0), v3(-75.0, 215.0, 395.0), v3(75.0, 215.0, 395.0), v3(75.0, -72.0, 395.0), v3(52.5, -150.0, 370.0)], &[0.0, 30.0, 30.0, 30.0, 30.0, 0.0], v3(0.0, 0.0, 1.0)).unwrap();
+    let rail = sweep(&Profile::circle(r, "side"), &path, &SweepNames::new("rail")).unwrap();
+    // Half of the equal cylinders' common part (16 r^3 / 3) at each end.
+    let ends = 16.0 * r * r * r / 3.0;
+    for y in [-20.0, 25.0, 88.0, 151.0] {
+        let f = Frame { origin: v3(-75.0, y, 395.0), x: v3(0.0, 1.0, 0.0), y: v3(0.0, 0.0, 1.0), z: v3(1.0, 0.0, 0.0) };
+        let bar = extrude(&f, &Profile::circle(r, "side"), 150.0, &ExtrudeNames::new("bar")).unwrap();
+        for op in [BoolOp::Union, BoolOp::Subtract] {
+            let out = boolean(&rail, &bar, op).unwrap_or_else(|e| panic!("{op:?} at {y}: {}", e.message));
+            valid(&out);
+            let v = |b: &Body| mass_props(b).volume;
+            let want = if op == BoolOp::Union { v(&rail) + v(&bar) - ends } else { v(&rail) - ends };
+            assert!(rel(v(&out), want) < 1e-9, "{op:?} at {y}: {} against {want}", v(&out));
+        }
+    }
+}
