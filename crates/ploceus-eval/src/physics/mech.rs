@@ -224,6 +224,16 @@ pub(crate) fn cycle(cx: &Cx, args: &[Arg]) -> Res<Answer> {
     let (mech, index, held) = mechanism(cx, Some(k))?;
     let turns = turns_of(j, a, b);
     let sw = crate::kin::sweep(&mech, index[k], a, b, &SweepSettings { steps: steps_for(90, turns), mesh_every: 3, ..SweepSettings::default() });
+    // (Its range begins where the joints do not close: nothing was moved, and nothing looked at.)
+    if sw.samples.is_empty() {
+        let unit = if j.turns() { "°" } else { " mm" };
+        let to = |end: f64| Some(crate::kin::sweep(&mech, index[k], 0.0, end, &SweepSettings { steps: 120, mesh_every: usize::MAX, ..SweepSettings::default() })).filter(|s| !s.samples.is_empty()).map(|s| s.reached.1);
+        let gets = to(a).map_or(String::new(), |x| {
+            let x = if j.turns() { x.to_degrees() } else { x };
+            format!("; from where it is drawn it gets to about {}{unit}", r1(x))
+        });
+        return Ok(Answer::Verdict(false, format!("`{}` cannot get to {}{unit}, where its range begins: the parts it is joined to do not reach that far{gets}. Nothing past that was looked at{}", j.part, r1(if j.turns() { a.to_degrees() } else { a }), held_text(&held))));
+    }
     // (The sweep looks at the parts now and then; the motion check, all the way.)
     let hits: Vec<String> = if sw.collisions.is_empty() {
         let unit = if j.turns() { "°" } else { " mm" };

@@ -383,6 +383,19 @@ pub fn closest_on_triangle(p: Vec3, a: Vec3, b: Vec3, c: Vec3) -> (Vec3, Feature
     (a + ab * v + ac * w, Feature::Face)
 }
 
+/// How near the line from `a` to `b` comes to the one from `c` to `d`, and how far along the first.
+fn between_lines(a: Vec3, b: Vec3, c: Vec3, d: Vec3) -> (f64, f64) {
+    let (u, v, w) = (b - a, d - c, a - c);
+    let (uu, vv, uv, uw, vw) = (u.length_sq(), v.length_sq(), u.dot(v), u.dot(w), v.dot(w));
+    let part = |x: f64, y: f64| if y > 0.0 { (x / y).clamp(0.0, 1.0) } else { 0.0 };
+    let den = uu * vv - uv * uv;
+    let s = if den > 1e-12 * uu * vv { ((uv * vw - vv * uw) / den).clamp(0.0, 1.0) } else { 0.0 };
+    // (Nearest on the second to that, then on the first to what that gives.)
+    let t = part(uv * s + vw, vv);
+    let s = part(uv * t - uw, uu);
+    ((a.lerp(b, s) - c.lerp(d, t)).length(), s)
+}
+
 /// The nearest surface point to a query point.
 #[derive(Clone, Copy, Debug)]
 pub struct SurfacePoint {
@@ -413,6 +426,9 @@ pub struct Collider {
     /// on a flat face only touches things it faces; a corner touches more.
     pub sample_normals: Vec<(Vec3, f64)>,
     sample_bvh: Bvh,
+    /// The edges the surface bends at (not those across a flat face), in pieces no longer than the points are apart.
+    pub(crate) edges: Vec<(Vec3, Vec3)>,
+    edge_bvh: Bvh,
     pub bounds: Aabb,
 }
 
@@ -483,8 +499,17 @@ impl Collider {
                 sample_normals.push((edge_n[&(i, j)], cone(edge_cone[&(i, j)])));
             }
         }
+        let mut bends: Vec<(u32, u32)> = edge_cone.iter().filter(|e| *e.1 > 1e-3).map(|e| *e.0).collect();
+        bends.sort_unstable();
+        let mut edges = Vec::with_capacity(bends.len());
+        for (i, j) in bends {
+            let (p, q) = (mesh.positions[i as usize], mesh.positions[j as usize]);
+            let k = ((p - q).length() / spacing).ceil().max(1.0) as usize;
+            edges.extend((0..k).map(|s| (p.lerp(q, s as f64 / k as f64), p.lerp(q, (s + 1) as f64 / k as f64))));
+        }
+        let eboxes: Vec<Aabb> = edges.iter().map(|e| Aabb::of(&[e.0, e.1])).collect();
         let sboxes: Vec<Aabb> = samples.iter().map(|&p| Aabb { lo: p, hi: p }).collect();
-        Collider { tris: Bvh::build(&boxes), face_n, vert_n, edge_n, vert_fold, edge_fold, sample_bvh: Bvh::build(&sboxes), samples, sample_normals, bounds, mesh }
+        Collider { tris: Bvh::build(&boxes), face_n, vert_n, edge_n, vert_fold, edge_fold, sample_bvh: Bvh::build(&sboxes), edges, edge_bvh: Bvh::build(&eboxes), samples, sample_normals, bounds, mesh }
     }
 
     /// The tree over the sample points, each node as a ball that holds its points, and the
@@ -579,6 +604,88 @@ impl Collider {
             return false;
         }
         self.nearest(p, f64::INFINITY).is_some_and(|s| s.dist < 0.0)
+    }
+
+    /// The pieces of `edges` that come within the box `q` (local coordinates).
+    pub(crate) fn edges_in(&self, q: &Aabb, out: &mut Vec<u32>) {
+        out.clear();
+        self.edge_bvh.query_box(q, out);
+        out.sort_unstable();
+    }
+
+    /// How near the straight line from `a` to `b` (local coordinates) comes to the surface, or how deep it goes under it
+    /// (below zero), and where on the line: `None` where that is more than `reach` away. (Exact for the nearest; the
+    /// deepest is closed in on.) `under`: it may lie under the surface with none of it near.
+    pub(crate) fn along(&self, a: Vec3, b: Vec3, reach: f64, under: bool, tris: &mut Vec<u32>) -> Option<(f64, Vec3)> {
+        const ON: f64 = 1e-6;
+        tris.clear();
+        let by = Aabb::of(&[a, b]).grow(reach.max(0.0) + ON);
+        self.tris.query_box(&by, tris);
+        let at = |t: f64| a.lerp(b, t);
+        let (mut near, mut ways) = (None::<(f64, f64)>, Vec::new());
+        for &t in tris.iter() {
+            let c = self.mesh.tri(t as usize);
+            // (A leaf holds four.)
+            if !Aabb::of(&c).overlaps(&by) {
+                continue;
+            }
+            let mut told = |d: f64, t: f64| {
+                if d < ON {
+                    ways.push(t);
+                }
+                if near.is_none_or(|n| d < n.0) {
+                    near = Some((d, t));
+                }
+            };
+            // Through it, ...
+            let n = self.face_n[t as usize];
+            let (da, db) = ((a - c[0]).dot(n), (b - c[0]).dot(n));
+            if (da > 0.0) != (db > 0.0) {
+                let t = da / (da - db);
+                let p = at(t);
+                told((closest_on_triangle(p, c[0], c[1], c[2]).0 - p).length(), t);
+            }
+            // ... or nearest at an end, or at one of its sides.
+            for (p, t) in [(a, 0.0), (b, 1.0)] {
+                told((closest_on_triangle(p, c[0], c[1], c[2]).0 - p).length(), t);
+            }
+            for k in 0..3 {
+                let (d, t) = between_lines(a, b, c[k], c[(k + 1) % 3]);
+                told(d, t);
+            }
+        }
+        let signed = |t: f64| self.nearest(at(t), f64::INFINITY).map_or(f64::INFINITY, |s| s.dist);
+        let (d, t) = near.unwrap_or((f64::INFINITY, 0.5));
+        let out = |t: f64| !self.bounds.contains(at(t)) || signed(t) > 0.0;
+        if ways.is_empty() && ((d > reach && !under) || out(t)) {
+            return (d <= reach).then(|| (d, at(t)));
+        }
+        // Under it from one place it goes through to the next.
+        ways.extend([0.0, 1.0]);
+        ways.sort_unstable_by(f64::total_cmp);
+        let mut deep = (0.0, t);
+        for w in ways.windows(2).filter(|w| (w[1] - w[0]) * (b - a).length() > 1e-3) {
+            const PARTS: usize = 8;
+            let (mut lo, mut hi) = (w[0], w[1]);
+            for _ in 0..4 {
+                let to = |k: usize| lo + (hi - lo) * k as f64 / PARTS as f64;
+                let (mut best, mut k) = (f64::INFINITY, 0);
+                for i in 0..=PARTS {
+                    let d = signed(to(i));
+                    if d < best {
+                        (best, k) = (d, i);
+                    }
+                }
+                if best < deep.0 {
+                    deep = (best, to(k));
+                }
+                if best >= 0.0 {
+                    break;
+                }
+                (lo, hi) = (to(k.saturating_sub(1)), to((k + 1).min(PARTS)));
+            }
+        }
+        Some((deep.0, at(deep.1)))
     }
 
     /// Sample points (indices into `samples`) inside the box `q` (local coordinates).

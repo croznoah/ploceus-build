@@ -248,3 +248,20 @@ fn bad_closing_lines_are_refused_with_a_fix() {
     // crank, coupler pinned to the frame at (40, 35): a three-bar with one free motion short: locked.
     assert!(codes(&m).contains(&"W0722") || codes(&m).contains(&"W0711"), "{:#?}\n{:#?}", m.diags, m.notes);
 }
+
+#[test]
+fn a_range_that_begins_out_of_reach_fails_its_cycle_check() {
+    // Frame 40, crank 30, coupler 15, rocker 35: the crank swings from 29.0° to 90°, and is drawn at 53.1°.
+    let cycle = |range: &str| {
+        let m = evaluate(&format!(
+            "part crank material PLA {{\n  arm = {}\n}}\npart coupler material PLA {{\n  b = {}\n}}\npart rocker material PLA {{\n  arm = {}\n}}\nassembly {{\n  crank hinge +z at {{x: 0, y: 0}} range {range}\n  coupler hinge +z at {{x: 18, y: 24}} on crank\n  rocker hinge +z at {{x: 40, y: 0}}\n  coupler hinge +z at {{x: 29.659, y: 33.438}} on rocker\n}}\ncheck cycle(crank)\n",
+            bar((0.0, 0.0), (18.0, 24.0), 0.0),
+            bar((18.0, 24.0), (29.659, 33.438), 4.5),
+            bar((40.0, 0.0), (29.659, 33.438), 0.0)
+        ));
+        m.checks.into_iter().find(|c| c.text.starts_with("cycle(crank)")).expect("a cycle check")
+    };
+    let c = cycle("[-60, 30]");
+    assert!(c.pass == Some(false) && c.detail.contains("cannot get to -60°, where its range begins"), "{c:?}");
+    assert!((num_after(&c.detail, "it gets to about ") + 24.1).abs() < 0.5, "{c:?}");
+}
