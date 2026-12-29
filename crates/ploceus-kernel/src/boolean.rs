@@ -762,6 +762,17 @@ fn faces_cross(a: &FaceData, b: &FaceData, traced: bool) -> bool {
         }
         Some((d, y))
     };
+    // Is a touch at `y` on q only q ending on p: an edge of q right beside it lies on p's surface?
+    // (A round flush with a flat face is within TOL of it for some way in from its edge: 7 um
+    // for a 5 mm round.)
+    let ends_there = |q: &FaceData, y: Vec3, p: &FaceData| {
+        q.edges.iter().any(|(e, t0, t1)| {
+            let Some(t) = rep_in(e, e.project(y), *t0, *t1, param_eps(e)) else { return false };
+            let x = e.eval(t);
+            let uv = p.surf.project(x);
+            x.distance(y) <= 0.05 && p.surf.eval(uv.x, uv.y).distance(x) <= TOL
+        })
+    };
     // (crossing found, samples on both sides)
     let sides = |p: &FaceData, q: &FaceData| -> (bool, bool) {
         // Only samples near q count: where p crosses q some lie within a grid step of it on
@@ -779,7 +790,7 @@ fn faces_cross(a: &FaceData, b: &FaceData, traced: bool) -> bool {
                 pos.push(uv);
             } else if d < -TOL {
                 neg.push(uv);
-            } else if q.boundary_distance(y) > 1e-3 {
+            } else if q.boundary_distance(y) > 1e-3 && !ends_there(q, y, p) {
                 return (true, true); // touching inside both: treat as crossing
             }
         }
@@ -1969,7 +1980,10 @@ impl Fuse {
                 }
             }
             ts.sort_by(f64::total_cmp);
-            ts.dedup_by(|a, b| (*a - *b).abs() <= eps * 0.01);
+            // (One place twice; but where a plane cuts a cylinder all but along its axis, the curve
+            // runs its whole length within that much of angle.)
+            let apart = |a: f64, b: f64| matches!(s.curve, Curve::Section(_)) && a != b && s.curve.eval(a).distance(s.curve.eval(b)) > TOL;
+            ts.dedup_by(|a, b| (*a - *b).abs() <= eps * 0.01 && !apart(*a, *b));
             let mut list = Vec::new();
             for w in ts.windows(2) {
                 let (t0, t1) = (w[0], w[1]);

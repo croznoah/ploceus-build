@@ -1089,3 +1089,41 @@ fn a_chamfer_runs_out_where_an_overhang_does() {
         close(vol(&b) - vol(&out), want, 1e-4);
     }
 }
+
+/// A block set over a round that grows along its edge, its top level with the flat face the
+/// round runs out of: the round ends on that plane, tangent, and crosses nothing there.
+#[test]
+fn a_flush_block_over_a_growing_round() {
+    let a = block("base", v3(0.0, 0.0, 0.0), 20.0, 20.0, 10.0);
+    let a = blend_sized(&a, &[edge_at(&a, v3(10.0, 0.0, 10.0))], BlendKind::Fillet, Size::range(2.0, 4.0), "soft").unwrap();
+    // (Placed a little differently each time, for the check's samples to fall close to the
+    // round's edge.)
+    for i in 0..8 {
+        let b = block("pad", v3(7.0 + 0.01 * i as f64, 0.0, 5.0), 12.0, 12.0, 5.0);
+        let (u, n) = (boolean(&a, &b, BoolOp::Union).unwrap(), boolean(&a, &b, BoolOp::Intersect).unwrap());
+        valid(&u);
+        close(vol(&u) + vol(&n), vol(&a) + vol(&b), 1e-7);
+    }
+}
+
+/// A hole drilled into a free-form body across its seam, and its rim bevelled. The rim is one
+/// curve in the hole's wall and in the bevel's tool, which must not seem to cross itself; and at
+/// the seam the tool's side on the wall runs all but along the hole's axis.
+#[test]
+fn a_rim_across_a_free_form_seam_is_bevelled() {
+    let at = |z: f64| Frame::WORLD.offset(v3(0.0, 0.0, z));
+    let p = |r: f64| Profile::circle(r, "side");
+    let body = loft(&[(p(20.0), at(0.0)), (p(24.0), at(15.0)), (p(19.0), at(30.0)), (p(9.0), at(38.0))], true, &SweepNames::new("body")).unwrap();
+    for (tilt, r) in [(0.0f64, 4.0), (0.25, 4.3), (0.6, 3.0)] {
+        let (s, c) = (tilt.sin(), tilt.cos());
+        let f = Frame { origin: v3(8.0, 0.0, 15.0), x: v3(0.0, 1.0, 0.0), y: v3(-s, 0.0, c), z: v3(c, 0.0, s) };
+        let b = boolean(&body, &extrude(&f, &Profile::circle(r, "side"), 40.0, &ExtrudeNames::new("hole")).unwrap(), BoolOp::Subtract).unwrap();
+        let rim = between(&b, "body.side", "hole.side");
+        let length: f64 = rim.iter().map(|e| { let ed = &b.edges[e.ix()]; ed.curve.length(ed.t0, ed.t1) }).sum();
+        for size in [0.3, 0.8] {
+            let out = blend(&b, &rim, BlendKind::Chamfer, size, "mouth").unwrap_or_else(|e| panic!("tilt {tilt} size {size}, {} edges: {}", rim.len(), e.message));
+            valid(&out);
+            close(vol(&b) - vol(&out), 0.5 * size * size * length, 0.1);
+        }
+    }
+}
