@@ -1088,6 +1088,17 @@ fn fillet_into_a_slot_that_closes_to_nothing_says_so() {
     assert!(r.contains("E0904") && r.contains("sharp corner between curved side faces") && r.contains("where `body` and `ledge` meet"), "{r}");
 }
 
+/// A round smaller than the facets beside it are true to is no thin wall between the two faces it
+/// runs into.
+#[test]
+fn a_tiny_round_on_a_curved_outline_is_no_thin_wall() {
+    for r in ["0.05", "0.1", "0.15"] {
+        let src = format!("part p material PLA {{\n  body = spline([20, 0], [0, 14], [-20, 0], [0, -14], h: 4)\n  soft = fillet body.top.edges {r}\n}}\n");
+        let m = evaluate(&src);
+        assert_eq!(m.errors(), 0, "{}", rendered(&m, &src));
+    }
+}
+
 /// `fillet <edges> a..b along x`: the size follows position, from a at the edges' lowest x to b
 /// at their highest, round a whole closed outline. Rounding part of the outline at one size and
 /// the rest at another instead leaves a step, which is a warning (W0533) pointing at this form.

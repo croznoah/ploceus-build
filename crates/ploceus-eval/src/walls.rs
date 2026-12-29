@@ -352,7 +352,17 @@ fn measured(b: &Body, skip: &[String], threads: &[String], under: f64, from: &dy
             _ => None,
         })
         .collect();
-    let inside = inside_corners(m, &|f, g| (is_from[f.ix()] && !skipped[g.ix()] || is_from[g.ix()] && !skipped[f.ix()]) && !thread[f.ix()] && !thread[g.ix()]);
+    let mut inside = inside_corners(m, &|f, g| (is_from[f.ix()] && !skipped[g.ix()] || is_from[g.ix()] && !skipped[f.ix()]) && !thread[f.ix()] && !thread[g.ix()]);
+    // (The facets of a face a few hundredths across lean anyhow: two faces that really run
+    // smoothly into each other, as a small round does into the wall beside it, make no corner.)
+    inside.retain(|e| {
+        let p = (e.p + e.q) / 2.0;
+        let [n, o] = [e.faces.0, e.faces.1].map(|f| {
+            let uv = b.surface_of(f).project(p);
+            b.face_normal(f, uv.x, uv.y)
+        });
+        n.dot(o) < 0.9
+    });
     let mut look = Look { least: !under.is_finite(), b, bvh: &bvh, under, skipped, thread, beside, facing: vec![Default::default(); m.triangles.len()] };
     let todo: Vec<usize> = (0..m.triangles.len()).filter(|&i| is_from[m.tri_face[i].ix()]).collect();
     let area: f64 = todo.iter().map(|&i| Cell { tri: i, c: look.corners(i) }.area()).sum();
