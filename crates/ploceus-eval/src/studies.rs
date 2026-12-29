@@ -1220,6 +1220,10 @@ fn in_metal(yields: f64, d: f64, head: f64) -> f64 {
     (200.0 * std::f64::consts::FRAC_PI_4 * (0.88 * d).powi(2)).min(0.5 * yields * head)
 }
 
+/// The friction in a thread of metal in metal, dry and as bought. (Tables have 0.13 to 0.18 for zinc plated steel, a little
+/// less for what is smooth or oiled; what a joint is held by is best not thought too high.)
+const IN_THREAD: f64 = 0.12;
+
 fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f64>, asked: Asked, coarse: bool) -> Result<Together, No> {
     let forces = asked == Asked::Forces;
     static KEPT: Kept<Result<Arc<AssemblyResult>, No>> = Kept::large(12, |r| r.as_ref().map_or(0, |r| r.bodies.iter().map(|b| b.bytes()).sum()));
@@ -1281,7 +1285,7 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
                     let (Ok(own), Ok(m)) = ((shop.mat)(p), (shop.mat)(&shop.parts[j])) else { continue };
                     let head = std::f64::consts::FRAC_PI_4 * ((1.8 * d).powi(2) - (1.1 * d).powi(2));
                     let preload = tight.unwrap_or(if own.m.class.is_metal() && m.m.class.is_metal() { in_metal(own.m.yield_xy.min(m.m.yield_xy), *d, head) } else { 0.2 * own.m.yield_xy.min(m.m.yield_xy).min(60.0) * head });
-                    let bolt = Bolt { name: format!("{}.{feat}", p.name), parts: (i, j), head: p3(fr.origin + way * sunk), way: p3(way), d: *d, seats: shop.seats(&p.name, crate::value::split_copy(feat).0, fr.origin + way * sunk, way, *d, free - sunk), free: (free - sunk).max(0.5), thread: 0.0, bore: 0.0, nut: true, preload, e: 200_000.0, by_hold: false };
+                    let bolt = Bolt { name: format!("{}.{feat}", p.name), parts: (i, j), head: p3(fr.origin + way * sunk), way: p3(way), d: *d, seats: shop.seats(&p.name, crate::value::split_copy(feat).0, fr.origin + way * sunk, way, *d, free - sunk), free: (free - sunk).max(0.5), thread: 0.0, bore: 0.0, nut: true, preload, e: 200_000.0, rubs: IN_THREAD, by_hold: false };
                     screws.push(Screw { from: i, into: j, size: size.clone(), bolt });
                     continue;
                 }
@@ -1331,7 +1335,7 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
                     let pull = ploceus_sim::fasteners::self_tapping(&m.m, d.max(bore), 0.15 * d, thread).pullout;
                     (0.2 * own.m.yield_xy.min(60.0) * head).min(pull / 3.0)
                 });
-                let bolt = Bolt { name: format!("{}.{feat}", p.name), parts: (i, j), head: p3(fr.origin + way * sunk), way: p3(way), d: *d, seats: shop.seats(&p.name, crate::value::split_copy(feat).0, fr.origin + way * sunk, way, *d, free - sunk), free: (free - sunk).max(0.0), thread, bore, nut: false, preload, e: 200_000.0, by_hold: long.is_some() && m.m.class == ploceus_sim::material::Class::Wood && own.m.class == ploceus_sim::material::Class::Wood };
+                let bolt = Bolt { name: format!("{}.{feat}", p.name), parts: (i, j), head: p3(fr.origin + way * sunk), way: p3(way), d: *d, seats: shop.seats(&p.name, crate::value::split_copy(feat).0, fr.origin + way * sunk, way, *d, free - sunk), free: (free - sunk).max(0.0), thread, bore, nut: false, preload, e: 200_000.0, rubs: if bore > 0.0 || m.m.class.is_metal() { IN_THREAD } else { m.m.friction.clamp(0.05, 0.6) }, by_hold: long.is_some() && m.m.class == ploceus_sim::material::Class::Wood && own.m.class == ploceus_sim::material::Class::Wood };
                 screws.push(Screw { from: i, into: j, size: size.clone(), bolt });
             }
         }

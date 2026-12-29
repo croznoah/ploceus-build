@@ -59,6 +59,8 @@ pub struct Bolt {
     pub preload: f64,
     /// Its material's modulus, MPa.
     pub e: f64,
+    /// The friction in its thread.
+    pub rubs: f64,
     /// Judged by what it holds, not by the stress round it: a coarse run needs no fine mesh there
     /// (a frame with dozens of wood screws).
     pub by_hold: bool,
@@ -1613,9 +1615,7 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head],
                     let mut n: std::collections::BTreeMap<u32, f64> = Default::default();
                     a.into_iter().chain(c.into_iter().map(|(v, w)| (v, -w))).for_each(|(v, w)| *n.entry(v).or_default() += w);
                     let g = b.e / 2.6;
-                    // (It rubs in its thread as its head does on what it holds.)
-                    let rubs = heads.iter().find(|h| h.bolt == k).and_then(|h| joints.iter().find(|j| j.parts.1 == h.part)).map_or(0.3, |j| j.friction);
-                    Twist { nodes: n.into_iter().collect(), to, stiff: g * std::f64::consts::PI / 32.0 * wide.powi(4) / long / wide.powi(2), most: turns_back(b.d, rubs) / wide, gives: 1.0 }
+                    Twist { nodes: n.into_iter().collect(), to, stiff: g * std::f64::consts::PI / 32.0 * wide.powi(4) / long / wide.powi(2), most: turns_back(b.d, b.rubs) / wide, gives: 1.0 }
                 })
             };
             let nodes = both(&head, &thread);
@@ -2349,7 +2349,7 @@ mod tests {
         // (Unevenly spread, as the nodes of a mesh are.)
         let at: Vec<P3> = (0..90).map(|i| { let (s, c) = (i as f64 * 0.7 + 0.1 * (i % 3) as f64).dsin_cos(); [1.0 + 2.5 * c, 2.5 * s, 4.0 + 0.1 * i as f64] }).collect();
         let nodes: Vec<(u32, f64)> = (0..90).map(|i| (i, 1.0 / 90.0)).collect();
-        let b = Bolt { name: "m6".into(), parts: (0, 1), head: [1.0, 0.0, 0.0], way: [0.0, 0.0, 1.0], d: 6.0, free: 4.0, thread: 9.0, seats: [10.0; 2], bore: 0.0, nut: false, preload: 1.0, e: 2e5, by_hold: false };
+        let b = Bolt { name: "m6".into(), parts: (0, 1), head: [1.0, 0.0, 0.0], way: [0.0, 0.0, 1.0], d: 6.0, free: 4.0, thread: 9.0, seats: [10.0; 2], bore: 0.0, nut: false, preload: 1.0, e: 2e5, rubs: 0.3, by_hold: false };
         let l = leans(&nodes, |v| at[v as usize], &b);
         let sum = l.iter().fold([0.0; 3], |t: P3, x| std::array::from_fn(|k| t[k] + x.1[k]));
         let out: f64 = l.iter().map(|(v, f)| { let p = at[*v as usize]; ((p[0] - 1.0) * f[0] + p[1] * f[1]) / 2.5 }).sum();

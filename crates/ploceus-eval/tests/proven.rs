@@ -80,7 +80,7 @@ fn degrees(c: &ploceus_eval::CheckReport) -> f64 {
 fn a_temperature_kept_by_a_hair_is_not_proven() {
     let c = warm("check temperature(board) <= 500 degC\n").remove(0);
     let t = degrees(&c);
-    assert!(c.pass == Some(true) && c.detail.contains("a coarser grid says the same within"), "{}", c.detail);
+    assert!(c.pass == Some(true) && c.detail.contains("good to"), "{}", c.detail);
     let c = warm(&format!("check temperature(board) <= {} degC\ncheck temperature(board) <= {} degC\ncheck temperature(board) <= {} degC\n", t + 0.051, t + 5.0, t - 5.0));
     assert_eq!(c.iter().map(|c| c.pass).collect::<Vec<_>>(), [None, Some(true), Some(false)], "{c:?}");
     assert!(c[0].detail.starts_with("not proven"), "{}", c[0].detail);

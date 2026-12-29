@@ -253,7 +253,7 @@ impl HeatRun {
 
     pub fn tier(&self) -> String {
         format!(
-            "tier: steady conduction on {} cells of {} mm (a coarser grid says the same within {} °C){}{}{}",
+            "tier: steady conduction on {} cells of {} mm (good to {} °C){}{}{}",
             self.r.cells,
             trim((self.r.cell * 100.0).round() / 100.0),
             r1(self.off.max(0.1)),
@@ -338,7 +338,9 @@ pub(crate) fn settled(setup: &ThermalSetup) -> Res<Settled> {
                     // (Not known from one grid alone: all of it.)
                     let off = b.map_or(most, |b| r.parts.iter().zip(&b.r.parts).flat_map(|(n, o)| [n.max_c - o.max_c, n.min_c - o.min_c]).map(f64::abs).fold(0.0, f64::max));
                     let done = off <= (SETTLED * most).max(0.33);
-                    before = Some(Settled { r: std::sync::Arc::new(r), opts, off, sure: done });
+                    // (Two grids may agree by luck, and both be out by what cells of any size are: a thin round wall
+                    // made of their steps carries a little more or less than it does. Up to 1.6%, against CalculiX.)
+                    before = Some(Settled { r: std::sync::Arc::new(r), opts, off: off.max(0.02 * most), sure: done });
                     done
                 }
                 // (No room for a finer one: the one before, and by how much it still moved.)

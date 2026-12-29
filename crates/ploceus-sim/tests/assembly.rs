@@ -106,7 +106,7 @@ fn pulled(pull: f64, screw: f64) -> AssemblyResult {
     let mut plate = body([0.0, 0.0, 15.0], [20.0, 20.0, 20.0], 0.35, 3.0);
     block.supports.push(Support::fixed("floor", at(&block, |q| q[2] == 0.0)));
     plate.loads.push(Load::force("up", at(&plate, |q| q[2] == 20.0), [0.0, 0.0, pull]));
-    let bolt = Bolt { name: "m4".into(), parts: (1, 0), head: [10.0, 10.0, 20.0], way: [0.0, 0.0, -1.0], d: 4.0, seats: [7.0; 2], free: 5.0, thread: 8.0, bore: 0.0, nut: false, preload: screw, e: 200_000.0, by_hold: false };
+    let bolt = Bolt { name: "m4".into(), parts: (1, 0), head: [10.0, 10.0, 20.0], way: [0.0, 0.0, -1.0], d: 4.0, seats: [7.0; 2], free: 5.0, thread: 8.0, bore: 0.0, nut: false, preload: screw, e: 200_000.0, rubs: 0.3, by_hold: false };
     solve(&[block, plate], &[touching(0.3)], &[bolt], &opts()).unwrap()
 }
 
@@ -145,7 +145,7 @@ fn a_head_of_its_own_passes_on_all_that_pulls_and_pushes() {
             plate.triangles.extend([[a, b, c], [a, c, d]]);
         }
     }
-    let bolt = Bolt { name: "m4".into(), parts: (1, 0), head: [10.0, 10.0, 20.0], way: [0.0, 0.0, -1.0], d: 4.0, seats: [7.0; 2], free: 5.0, thread: 8.0, bore: 0.0, nut: false, preload: 400.0, e: 200_000.0, by_hold: false };
+    let bolt = Bolt { name: "m4".into(), parts: (1, 0), head: [10.0, 10.0, 20.0], way: [0.0, 0.0, -1.0], d: 4.0, seats: [7.0; 2], free: 5.0, thread: 8.0, bore: 0.0, nut: false, preload: 400.0, e: 200_000.0, rubs: 0.3, by_hold: false };
     let with = |force: P3, friction: f64| {
         let mut plate = plate.clone();
         plate.loads.push(Load::force("top", at(&plate, |q| q[2] == 20.0), force));
