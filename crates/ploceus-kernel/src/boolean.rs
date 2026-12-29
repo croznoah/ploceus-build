@@ -1774,6 +1774,22 @@ impl Fuse {
                 joined = true;
             }
         }
+        // Or a loose end a stub of an edge away from another vertex: where a section meets an
+        // edge at a tangent, that place too is known far less well along them than across, and
+        // the edge may have a vertex there already from an earlier cut in the same place.
+        for x in pieces.iter().filter(|x| x.v0 != x.v1 && self.pool.pts[x.v0].distance(self.pool.pts[x.v1]) <= SAME) {
+            if !loose.contains(&x.v0) && !loose.contains(&x.v1) {
+                continue;
+            }
+            let (v, d) = (x.v0.min(x.v1), self.pool.pts[x.v0].distance(self.pool.pts[x.v1]));
+            if self.pool.tol[v] < d {
+                self.pool.tol[v] = d * 1.01;
+                if !self.pool.wide.contains(&v) {
+                    self.pool.wide.push(v);
+                }
+                joined = true;
+            }
+        }
         joined
     }
 
