@@ -1353,13 +1353,14 @@ fn run_to_point(cx: &SegCx, k: usize, f: &mut Fitted, pole: St, at_start: bool) 
 
 /// The tools for a chain (one, or one per part where it cannot run on as one).
 /// `ext`: how far (mm) an open chain runs on past its start and its end, where it meets
-/// another blend in a mitre; only along straight and round edges (others stop at the corner).
+/// another blend in a mitre; only along straight and round edges (others stop at the corner),
+/// and along any edge the caller has `carried` on that far at that end (`carry::carried`).
 ///
 /// `holds`: for a size that follows position, where the chain ends in a sharp corner with
 /// other blends of the same size: the centre of the ball that touches all three faces there,
 /// the direction out of the chain past it, and its size. Balls past it keep that size, so
 /// the blends meeting there end alike (see `blend_pass`).
-pub fn chain_tools(b: &Body, chain: &Chain, kind: BlendKind, size: Size, feature: &str, ext: [f64; 2], holds: &[(Vec3, Vec3, f64)]) -> Result<Vec<Tool>, KernelError> {
+pub fn chain_tools(b: &Body, chain: &Chain, kind: BlendKind, size: Size, feature: &str, ext: [f64; 2], carried: [bool; 2], holds: &[(Vec3, Vec3, f64)]) -> Result<Vec<Tool>, KernelError> {
     crate::budget::guard("rolling a ball along a chain of edges")?;
     let mut size = size;
     if size.varies() && !size.by_position() {
@@ -1415,12 +1416,12 @@ pub fn chain_tools(b: &Body, chain: &Chain, kind: BlendKind, size: Size, feature
             // (A spline only where it has been carried on that far: see `carry`.)
             let goes_on = match c {
                 Curve::Line { .. } | Curve::Circle { .. } => true,
-                Curve::Section(_) => crate::carry::on(),
+                Curve::Section(_) => crate::carry::on() || carried[k],
                 Curve::Spline(sp) => {
                     let (at, d) = if k == 0 { (s.ta, s.ta - s.tb) } else { (s.tb, s.tb - s.ta) };
                     let (a, z) = sp.domain();
                     let t = at + d.signum() * ext[k] / c.deriv(at).length().max(1e-12);
-                    crate::carry::on() && t > a - 1e-9 && t < z + 1e-9
+                    (crate::carry::on() || carried[k]) && t > a - 1e-9 && t < z + 1e-9
                 }
             };
             if ext[k] <= 0.0 || !goes_on {
@@ -1603,14 +1604,16 @@ pub fn chain_tools(b: &Body, chain: &Chain, kind: BlendKind, size: Size, feature
             turned[m] = turned[0];
         }
     }
-    let e = match build_tool(b, &segs, &orig, ran_on, fade, &cxs, chain.closed, kind, !size.varies(), feature, &turned) {
+    // (Buried where the caller carried the edge on into what covers its end, and the chain ran on.)
+    let buried = [carried[0] && ran_on[0], carried[1] && ran_on[1]];
+    let e = match build_tool(b, &segs, &orig, ran_on, fade, buried, &cxs, chain.closed, kind, !size.varies(), feature, &turned) {
         // A contact is on the face across a smooth edge of its own.
         Err(e) if !size.varies() && e.fault.entity("across").is_some() => e,
         r => return r.map(|t| vec![t]),
     };
     // In the middle of an edge: cut there into pieces on its own face and pieces across.
     let Some((segs, orig, cxs, turned)) = over_seams(b, &segs, &orig, cxs, &turned, chain.closed) else { return Err(e) };
-    build_tool(b, &segs, &orig, ran_on, fade, &cxs, chain.closed, kind, true, feature, &turned).map(|t| vec![t]).map_err(|_| e)
+    build_tool(b, &segs, &orig, ran_on, fade, buried, &cxs, chain.closed, kind, true, feature, &turned).map(|t| vec![t]).map_err(|_| e)
 }
 
 /// Is `p` on face `f` (within `tol`)?
@@ -2453,9 +2456,11 @@ fn tightest(cx: &SegCx, ta: f64, tb: f64) -> Option<(f64, Vec3)> {
 }
 
 /// Does the cross-section fit on its faces? Its contact points must lie on them (with `pieces`
-/// on the very face; without, on any piece of its surface: see `on_other_piece`).
-fn check_fit(b: &Body, segs: &[Seg], orig: &[(f64, f64)], fits: &[Fitted], kind: BlendKind, pieces: Option<&std::cell::Cell<bool>>) -> Result<(), KernelError> {
-    for ((s, f), &(oa, ob)) in segs.iter().zip(fits).zip(orig) {
+/// on the very face; without, on any piece of its surface: see `on_other_piece`). `buried`: the
+/// chain's ends that run on into what covers the edge there (`carry::sunk`).
+fn check_fit(b: &Body, segs: &[Seg], orig: &[(f64, f64)], fits: &[Fitted], kind: BlendKind, buried: [bool; 2], pieces: Option<&std::cell::Cell<bool>>) -> Result<(), KernelError> {
+    let chain: Vec<EdgeId> = segs.iter().map(|s| s.edge).collect();
+    for (j, ((s, f), &(oa, ob))) in segs.iter().zip(fits).zip(orig).enumerate() {
         let (lo, hi) = (oa.min(ob), oa.max(ob));
         let polys: Vec<(Surface, FacePoly)> = [s.left, s.right]
             .iter()
@@ -2493,6 +2498,13 @@ fn check_fit(b: &Body, segs: &[Seg], orig: &[(f64, f64)], fits: &[Fitted], kind:
         }
         let widest = f.sts.iter().map(|x| x.p1.distance(x.q).max(x.p2.distance(x.q))).fold(0.0, f64::max);
         let ends = [b.edges[s.edge.ix()].start, b.edges[s.edge.ix()].end].map(|v| (b.vertices[v.ix()].point, crate::blend::tapers(b, s.edge, v, widest)));
+        // A chain end buried in what covers the edge there: how far from it each face is cut short.
+        let sunk = [(buried[0] && j == 0, oa), (buried[1] && j + 1 == segs.len(), ob)].map(|(there, t)| {
+            let ed = &b.edges[s.edge.ix()];
+            let v = if (t - ed.t0).abs() < (t - ed.t1).abs() { ed.start } else { ed.end };
+            let far = |g: FaceId| if there { crate::carry::sinks_along(b, s.edge, v, g, widest, &chain) } else { None };
+            (b.vertices[v.ix()].point, [far(s.left), far(s.right)])
+        });
         for (i, st) in f.sts.iter().enumerate() {
             // The ends may sit on the face's edge, a little past it where the next face is
             // not square to the edge: only check inside.
@@ -2540,6 +2552,10 @@ fn check_fit(b: &Body, segs: &[Seg], orig: &[(f64, f64)], fits: &[Fitted], kind:
                         .face(b, g, "across")
                         .place(p)
                         .hint("a smaller size does not help where the crease itself crosses that edge; leave this edge sharp, or blend a shape whose face the crease stays on (a cylinder standing out of the body blends round its foot)"));
+                    }
+                    // Under what covers the edge's end, where the blend is buried with it.
+                    if sunk.iter().any(|(v, far)| far[k].is_some_and(|far| v.distance(st.q) < far)) && crate::blend_end::inside(b, p) {
+                        continue;
                     }
                     // (Nor where that face only rises from the end, beside the one the blend ends on.)
                     if crate::blend::runs_out() || ends.iter().any(|(v, x)| x.is_some_and(|(f, far)| f == fa && v.distance(st.q) < far)) || crate::blend::cut_off(b, s.edge, kind, st.r, p) {
@@ -2691,10 +2707,10 @@ fn joint_curve(st: &St, kind: BlendKind) -> Option<(Curve, f64, f64)> {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn build_tool(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2], fade: [bool; 2], cxs: &[SegCx], closed: bool, kind: BlendKind, constant: bool, feature: &str, turned: &[Option<(St, (St, St))>]) -> Result<Tool, KernelError> {
+fn build_tool(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2], fade: [bool; 2], buried: [bool; 2], cxs: &[SegCx], closed: bool, kind: BlendKind, constant: bool, feature: &str, turned: &[Option<(St, (St, St))>]) -> Result<Tool, KernelError> {
     // Whether a contact left its face for another piece of the face's own surface.
     let piece = std::cell::Cell::new(false);
-    let with = |seams: bool, strict: bool| build_tool_with(b, segs, orig, ran_on, fade, cxs, closed, kind, constant, feature, turned, seams, strict.then_some(&piece));
+    let with = |seams: bool, strict: bool| build_tool_with(b, segs, orig, ran_on, fade, buried, cxs, closed, kind, constant, feature, turned, seams, strict.then_some(&piece));
     let e = match with(false, true) {
         Err(e) => e,
         r => return r,
@@ -2715,7 +2731,7 @@ fn build_tool(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2], fa
 }
 
 #[allow(clippy::too_many_arguments)]
-fn build_tool_with(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2], fade: [bool; 2], cxs: &[SegCx], closed: bool, kind: BlendKind, constant: bool, feature: &str, turned: &[Option<(St, (St, St))>], seams: bool, pieces: Option<&std::cell::Cell<bool>>) -> Result<Tool, KernelError> {
+fn build_tool_with(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2], fade: [bool; 2], buried: [bool; 2], cxs: &[SegCx], closed: bool, kind: BlendKind, constant: bool, feature: &str, turned: &[Option<(St, (St, St))>], seams: bool, pieces: Option<&std::cell::Cell<bool>>) -> Result<Tool, KernelError> {
     let m = segs.len();
     let name = |f: FaceId| b.faces[f.ix()].tag.to_string();
     // (Which size would fit: no ball rolls round a bend tighter than itself.)
@@ -2986,7 +3002,7 @@ fn build_tool_with(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2
         }
         fits.push(f);
     }
-    check_fit(b, segs, orig, &fits, kind, pieces).map_err(|e| {
+    check_fit(b, segs, orig, &fits, kind, buried, pieces).map_err(|e| {
         let most = |e: &KernelError| e.fault.number("largest").unwrap_or(f64::INFINITY);
         let tight = if e.is(crate::FaultKind::TooTight) { (0..m).filter_map(bend).min_by(|x, y| most(x).total_cmp(&most(y))) } else { None };
         tight.unwrap_or(e)

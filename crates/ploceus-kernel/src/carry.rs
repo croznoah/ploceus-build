@@ -161,6 +161,54 @@ pub(crate) fn leaves_by(b: &Body, e: EdgeId, v: VertexId, out: Vec3, picked: &[E
     (normal(b, wall, b.vertices[v.ix()].point).dot(out) > 1e-6).then_some(wall)
 }
 
+/// A chain's end at a corner of three faces where no other picked edge ends, and all three
+/// edges are inside creases (the crease of two bodies running on into a third that covers it):
+/// the third face, into whose material the edge goes on. A blend that fills runs on through
+/// that face and ends buried behind it (`sunk`). Not a flat face square to the edge, which the
+/// blend's flat end lies on; nor one the edge all but runs along.
+pub(crate) fn sinks_by(b: &Body, e: EdgeId, v: VertexId, out: Vec3, picked: &[EdgeId]) -> Option<FaceId> {
+    let inside = |x: EdgeId| !crate::blend::edge_is_sharp_outside(b, x) && !crate::blend::edge_is_smooth(b, x);
+    let there = b.edges_at(v);
+    if there.len() != 3 || !there.contains(&e) || picked.iter().any(|o| *o != e && there.contains(o)) || !inside(e) {
+        return None;
+    }
+    let fs = b.edge_faces(e);
+    let mut wall: Option<FaceId> = None;
+    for &o in there.iter().filter(|o| **o != e) {
+        let of = b.edge_faces(o);
+        if fs.len() != 2 || of.len() != 2 || !inside(o) || !of.iter().any(|f| fs.contains(f)) {
+            return None;
+        }
+        let w = *of.iter().find(|f| !fs.contains(f))?;
+        if wall.is_some_and(|x| x != w) {
+            return None;
+        }
+        wall = Some(w);
+    }
+    let wall = wall?;
+    let d = normal(b, wall, b.vertices[v.ix()].point).dot(out);
+    let square = matches!(b.surface_of(wall), Surface::Plane { .. }) && d < -1.0 + 1e-9;
+    (d < -0.05 && !square).then_some(wall)
+}
+
+/// Where a blend along `e` ends buried at `v` (`sinks_by`): how far from `v` the edge's face `f`
+/// is narrower than `setback` beside the edge, cut short there by its crease with what covers
+/// the end. The blend's strip on `f` runs under that cover along there, so it need not fit.
+/// (None where the face is narrower all along: then the blend is too big for it.)
+pub(crate) fn sinks_along(b: &Body, e: EdgeId, v: VertexId, f: FaceId, setback: f64, picked: &[EdgeId]) -> Option<f64> {
+    let ed = &b.edges[e.ix()];
+    let out = if ed.start == v { -ed.curve.deriv(ed.t0) } else { ed.curve.deriv(ed.t1) }.normalized();
+    let wall = sinks_by(b, e, v, out, picked)?;
+    let x = b.edges_at(v).iter().copied().find(|&x| {
+        let fs = b.edge_faces(x);
+        x != e && fs.contains(&f) && fs.contains(&wall)
+    })?;
+    let xe = &b.edges[x.ix()];
+    let (t0, t1) = if xe.start == v { (xe.t0, xe.t1) } else { (xe.t1, xe.t0) };
+    let far = (1..=256).map(|k| xe.curve.eval(t0 + (t1 - t0) * k as f64 / 256.0)).find(|&q| ed.curve.eval(ed.curve.project(q)).distance(q) >= setback - ploceus_geom::tol::LINEAR)?;
+    Some(far.distance(b.vertices[v.ix()].point))
+}
+
 /// Is there a corner here that only this builds: one where a curved edge, or one beside
 /// a curved face, meets another?
 pub(crate) fn any(b: &Body, edges: &[EdgeId]) -> bool {
@@ -310,24 +358,33 @@ pub(crate) fn carried(b: &Body, e: EdgeId, at_end: bool, reach: f64, kept: bool)
     }
 }
 
-/// How far the blend along `e` has to run on past its end before its section there is clear
-/// of `wall`, the side face of the edge it meets: on its open side (a tool that cuts) or
-/// in its material (one that fills). `b`: with the edge carried on `reach`.
-pub(crate) fn clear(b: &Body, e: EdgeId, at_end: bool, wall: FaceId, kind: BlendKind, size: f64, reach: f64) -> Option<f64> {
-    let ed = &b.edges[e.ix()];
-    let (te, sg) = if at_end { (ed.t1, 1.0) } else { (ed.t0, -1.0) };
-    let p = ed.curve.eval(te);
-    let speed = ed.curve.deriv(te).length();
-    let cuts = crate::blend::edge_is_sharp_outside(b, e);
-    let fs = b.edge_faces(e);
-    let on: Vec<Surface> = fs.iter().map(|&f| carried_on(b.surface_of(f), p, 1.5 * reach)).collect();
-    let w = carried_on(b.surface_of(wall), p, 2.0 * reach);
-    let sw = if b.faces[wall.ix()].sense { 1.0 } else { -1.0 } * if cuts { 1.0 } else { -1.0 };
-    let margin = 0.05 * size + 0.02;
-    let n = 40;
-    for i in 1..=n {
-        let far = reach * i as f64 / n as f64;
-        let t = te + sg * far / speed;
+/// The end of an edge and its two faces, carried on `reach` past it.
+struct Past<'a> {
+    b: &'a Body,
+    e: EdgeId,
+    te: f64,
+    sg: f64,
+    speed: f64,
+    on: Vec<Surface>,
+}
+
+impl<'a> Past<'a> {
+    fn new(b: &'a Body, e: EdgeId, at_end: bool, reach: f64) -> Past<'a> {
+        let ed = &b.edges[e.ix()];
+        let (te, sg) = if at_end { (ed.t1, 1.0) } else { (ed.t0, -1.0) };
+        let p = ed.curve.eval(te);
+        let on = b.edge_faces(e).iter().map(|&f| carried_on(b.surface_of(f), p, 1.5 * reach)).collect();
+        Past { b, e, te, sg, speed: ed.curve.deriv(te).length(), on }
+    }
+
+    /// The blend's section `far` past the end: the edge's point there and where the blend leaves
+    /// each face (as the faces' tangent planes have it), and how far from the edge that is.
+    fn section(&self, far: f64, kind: BlendKind, size: f64) -> ([Vec3; 3], f64) {
+        let (b, e, te, on) = (self.b, self.e, self.te, &self.on);
+        let ed = &b.edges[e.ix()];
+        let fs = b.edge_faces(e);
+        let p = ed.curve.eval(te);
+        let t = te + self.sg * far / self.speed;
         let (q, d) = (ed.curve.eval(t), ed.curve.deriv(t).normalized());
         // Into each face, square to the edge.
         let into: Vec<Vec3> = (0..2)
@@ -343,13 +400,169 @@ pub(crate) fn clear(b: &Body, e: EdgeId, at_end: bool, wall: FaceId, kind: Blend
             .collect();
         let opening = into[0].dot(into[1]).clamp(-1.0, 1.0).dacos();
         let back = if kind == BlendKind::Fillet { size / (opening / 2.0).dtan() } else { size };
-        let clear = [q, q + into[0] * back, q + into[1] * back].iter().all(|&x| {
+        ([q, q + into[0] * back, q + into[1] * back], back)
+    }
+
+    /// A ball of `size` on the two faces as they bend, its centre in the plane square to the
+    /// edge `far` past the end: the centre, and where it touches each face. (On faces that are
+    /// round at the blend's own scale the tangent planes of `section` put these a good way off.)
+    fn ball(&self, far: f64, size: f64) -> Option<(Vec3, [Vec3; 2])> {
+        let ([q, a, c], back) = self.section(far, BlendKind::Fillet, size);
+        if back < 1e-9 {
+            return None;
+        }
+        let into = [(a - q) / back, (c - q) / back];
+        // From where the tangent planes have it.
+        let mut centre = q + (into[0] + into[1]) * (back / (1.0 + into[0].dot(into[1])));
+        let side = [centre - a, centre - c];
+        for _ in 0..30 {
+            let feet = [0, 1].map(|k| {
+                let uv = foot(&self.on[k], centre);
+                self.on[k].eval(uv.x, uv.y)
+            });
+            let off = [centre - feet[0], centre - feet[1]];
+            let gap = [off[0].length(), off[1].length()];
+            // (Through a face, or on its far side: not this ball.)
+            if (0..2).any(|k| gap[k] < 1e-9 || off[k].dot(side[k]) <= 0.0) {
+                return None;
+            }
+            if (0..2).all(|k| (gap[k] - size).abs() < 1e-9 * (1.0 + size)) {
+                return Some((centre, feet));
+            }
+            let n = [off[0] / gap[0], off[1] / gap[1]];
+            let m = [[n[0].dot(into[0]), n[0].dot(into[1])], [n[1].dot(into[0]), n[1].dot(into[1])]];
+            let det = m[0][0] * m[1][1] - m[0][1] * m[1][0];
+            if det.abs() < 1e-12 {
+                return None;
+            }
+            let r = [size - gap[0], size - gap[1]];
+            centre = centre + into[0] * ((r[0] * m[1][1] - r[1] * m[0][1]) / det) + into[1] * ((r[1] * m[0][0] - r[0] * m[1][0]) / det);
+        }
+        None
+    }
+
+    /// The outline of a blend's flat end `far` past the end: the edge's point there first, and
+    /// how far from it the blend reaches. A fillet's end lies in the plane of a ball's centre
+    /// and its two contacts, which need not be square to the edge: of the ball whose plane
+    /// passes through the edge's point (as `rollball` ends a tool). The contacts, then points
+    /// of each face between the edge and its contact, and of the arc. (The three points of
+    /// `section` where no such ball is found.)
+    fn outline(&self, far: f64, kind: BlendKind, size: f64) -> (Vec<Vec3>, f64) {
+        let ([q, a, c], back) = self.section(far, kind, size);
+        let flat = (vec![q, a, c], back);
+        if kind != BlendKind::Fillet {
+            return flat;
+        }
+        // How far the edge's point is off the plane of the ball at `x`.
+        let off = |x: f64| {
+            let (centre, feet) = self.ball(x, size)?;
+            let n = (feet[0] - centre).cross(feet[1] - centre).try_normalized()?;
+            Some(((q - centre).dot(n), centre, feet))
+        };
+        let (Some(mut was), Some(mut now)) = (off(far).map(|o| (far, o)), off(far - 0.01 * size).map(|o| (far - 0.01 * size, o))) else { return flat };
+        for _ in 0..20 {
+            if now.1.0.abs() < 1e-9 * (1.0 + size) || (now.1.0 - was.1.0).abs() < 1e-300 {
+                break;
+            }
+            let x = now.0 - now.1.0 * (now.0 - was.0) / (now.1.0 - was.1.0);
+            let Some(o) = off(x) else { return flat };
+            was = now;
+            now = (x, o);
+        }
+        let (_, (_, centre, feet)) = now;
+        let on = |k: usize, x: Vec3| {
+            let uv = foot(&self.on[k], x);
+            self.on[k].eval(uv.x, uv.y)
+        };
+        let mut pts = vec![q, feet[0], feet[1]];
+        for i in 1..4 {
+            let t = i as f64 / 4.0;
+            pts.extend([on(0, q + (feet[0] - q) * t), on(1, q + (feet[1] - q) * t)]);
+            pts.push(centre - ((centre - feet[0]) * (1.0 - t) + (centre - feet[1]) * t).normalized() * size);
+        }
+        (pts, feet[0].distance(q).max(feet[1].distance(q)))
+    }
+}
+
+/// How far the blend along `e` has to run on past its end before its section there is clear
+/// of `wall`, the side face of the edge it meets: on its open side (a tool that cuts) or
+/// in its material (one that fills). `b`: with the edge carried on `reach`.
+pub(crate) fn clear(b: &Body, e: EdgeId, at_end: bool, wall: FaceId, kind: BlendKind, size: f64, reach: f64) -> Option<f64> {
+    clear_by(b, e, at_end, wall, size, reach, |past, far| past.section(far, kind, size).0.to_vec())
+}
+
+/// `clear`, of the points `section` gives so far past the end.
+fn clear_by(b: &Body, e: EdgeId, at_end: bool, wall: FaceId, size: f64, reach: f64, section: impl Fn(&Past, f64) -> Vec<Vec3>) -> Option<f64> {
+    let ed = &b.edges[e.ix()];
+    let p = ed.curve.eval(if at_end { ed.t1 } else { ed.t0 });
+    let cuts = crate::blend::edge_is_sharp_outside(b, e);
+    let past = Past::new(b, e, at_end, reach);
+    let w = carried_on(b.surface_of(wall), p, 2.0 * reach);
+    let sw = if b.faces[wall.ix()].sense { 1.0 } else { -1.0 } * if cuts { 1.0 } else { -1.0 };
+    let margin = 0.05 * size + 0.02;
+    let n = 40;
+    (1..=n).map(|i| reach * i as f64 / n as f64).find(|&far| {
+        section(&past, far).iter().all(|&x| {
             let uv = foot(&w, x);
             (x - w.eval(uv.x, uv.y)).dot(w.normal(uv.x, uv.y)) * sw > margin
-        });
-        if clear {
-            return Some(far);
+        })
+    })
+}
+
+/// How far from the end of `e` a blend's section reaches on its two faces there.
+pub(crate) fn wide_at(b: &Body, e: EdgeId, at_end: bool, kind: BlendKind, size: f64) -> f64 {
+    Past::new(b, e, at_end, size).outline(0.0, kind, size).1
+}
+
+/// A blend's end buried in the part.
+pub(crate) struct Sunk {
+    /// The part, with the edge carried on.
+    pub with: Body,
+    /// How far the blend runs on past the edge's end.
+    pub run: f64,
+    /// Where it ends, on the edge carried on, and how far from there its section reaches.
+    pub at: Vec3,
+    pub wide: f64,
+}
+
+/// Edge `e` carried on past its end into the material behind `wall` (`sinks_by`), as far as a
+/// blend that fills has to run on before its end is buried: the outline of its flat end inside
+/// the part and clear of `wall`, the edge inside the part all the way there. None where it is not buried
+/// within a few sizes (a body too thin, or one the edge enters at a slant), or where it comes
+/// as near another open end of the picked edges (`ends`) as its own: that one's blend may run
+/// on to meet it, and the two would lie on each other. `base`: the part, its other end carried
+/// on already or not. `again`: another place for the end, for where the first did not join on
+/// or showed (any place inside is as good). First by the faces' tangent planes; then by the
+/// outline of the flat end itself, which lies deeper where the faces are round at the blend's
+/// own scale; then half the blend's width further in.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn sunk(b: &Body, base: &Body, e: EdgeId, at_end: bool, wall: FaceId, kind: BlendKind, size: f64, kept: bool, ends: &[VertexId], again: u8) -> Option<Sunk> {
+    let ed = &b.edges[e.ix()];
+    let v = if at_end { ed.end } else { ed.start };
+    let p = b.vertices[v.ix()].point;
+    let others: Vec<Vec3> = ends.iter().filter(|w| **w != v).map(|w| b.vertices[w.ix()].point).collect();
+    let end = |past: &Past, far: f64| match again {
+        0 => {
+            let (at, back) = past.section(far, kind, size);
+            (at.to_vec(), back)
         }
-    }
-    None
+        _ => past.outline(far, kind, size),
+    };
+    let (with, run, reach) = [0.5, 1.0, 2.0, 4.0, 8.0].into_iter().find_map(|x| {
+        let reach = x * size + 0.5;
+        let with = carried(base, e, at_end, reach, kept)?;
+        let run = clear_by(&with, e, at_end, wall, size, reach, |past, far| end(past, far).0)?;
+        let run = if again > 1 { run + 0.5 * end(&Past::new(&with, e, at_end, reach), run).1 } else { run };
+        (run <= reach).then_some((with, run, reach))
+    })?;
+    let past = Past::new(&with, e, at_end, reach);
+    let n = 8;
+    let buried = (1..=n).all(|i| {
+        let (at, back) = end(&past, run * i as f64 / n as f64);
+        crate::blend_end::inside(b, at[0])
+            && others.iter().all(|&w| at[0].distance(p) + 2.0 * back < at[0].distance(w))
+            && (i < n || at.iter().all(|&x| crate::blend_end::inside(b, x)))
+    });
+    let (at, wide) = end(&past, run);
+    buried.then_some(Sunk { with, run, at: at[0], wide })
 }

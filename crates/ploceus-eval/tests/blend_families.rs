@@ -953,3 +953,77 @@ fn a_flat_notch_where_an_inside_edge_meets_an_outside_one_is_told() {
     let r = rendered(&m, &alone);
     assert!(!r.contains("W0533") && !r.contains("error"), "{alone}{r}");
 }
+
+// COVERED-CREASE: the crease of two rounded bodies that a third covers part of (three balls; an
+// agent's sleeping fox, its snout's crease running in under the tail). The crease ends where
+// three inside creases meet, with no face there for the fill to end on: it runs on along the
+// crease's own continuation into the third body and ends buried in it, the other two creases
+// running across its face up to the third. Between balls it was refused at every size (the
+// tool, run on by a crude length, wound round onto itself); between a loft and an ellipsoid it
+// was built with a flat end face left at each corner. Against a sum made without the kernel
+// (cells of size/40: a point is filled where it is outside all three and no ball of the size
+// kept outside the first two holds it; good to about 1 in 1000), on one line with size, and
+// towards what the uncovered crease gives as the size goes to nothing: the section between the
+// faces' tangent planes, tan(a/2) - a/2 for normals a apart, along its length.
+
+fn covered(a: &str, b: &str, c: &str, blend: &str) -> String {
+    format!("part p material PLA {{\n  a = {a}\n  b = add {b}\n  c = add {c}\n{blend}}}\n")
+}
+
+#[test]
+fn a_fill_runs_on_under_a_third_body_that_covers_its_crease() {
+    // What the fill adds over the size squared: no flat end left, a face of it along each edge
+    // of the crease and nothing else new.
+    let adds = |shapes: [&str; 3], faces: usize, s: f64, tier: &str| {
+        let bare = volume(&clean(&covered(shapes[0], shapes[1], shapes[2], "")), "p");
+        let m = clean(&covered(shapes[0], shapes[1], shapes[2], &format!("  j = blend a to b {s}{tier}\n")));
+        no_end_faces(&m, "j");
+        assert_eq!(body(&m, "p").faces.len(), faces, "size {s}");
+        (volume(&m, "p") - bare) / (s * s)
+    };
+    // Where four sizes point at a fifth among them (1, 2, 4 and 6 at 3).
+    let between = |at: [f64; 4]| -0.2 * at[0] + 0.75 * at[1] + 0.5 * at[2] - 0.05 * at[3];
+
+    // Three balls, the round (a ball rolled along the crease).
+    let balls = ["sphere(d: 40) at {x: 0, y: 0, z: 30}", "sphere(d: 30) at {x: 24, y: 0, z: 30}", "sphere(d: 24) at {x: 12, y: -16, z: 28}"];
+    let round = |s: f64| adds(balls, 15, s, " continuity: G1");
+    let (h, a, b, c, d) = (round(0.5), round(1.0), round(2.0), round(4.0), round(6.0));
+    // (The sum's: 9.6657, 9.0228, 7.9131, 6.2862 and 5.1242 mm^3 per mm^2 of size.)
+    close(h, 9.6657, 2e-3);
+    close(a, 9.0228, 2e-3);
+    close(b, 7.9131, 2e-3);
+    close(c, 6.2862, 2e-3);
+    close(d, 5.1242, 2e-3);
+    close(round(3.0), between([a, b, c, d]), 1e-3);
+    // The crease is a circle where the first two balls meet, their normals `apart` there; the
+    // third leaves `open` of it uncovered. Sizes halving towards nothing point at that (the
+    // line bends a little, so three of them).
+    let x: f64 = (24.0 * 24.0 + 20.0 * 20.0 - 15.0 * 15.0) / 48.0;
+    let rho = (20.0 * 20.0 - x * x).sqrt();
+    let apart = ((20.0 * 20.0 + 15.0 * 15.0 - 24.0 * 24.0) / (2.0 * 20.0 * 15.0_f64)).acos();
+    let (cx, cy, cz) = (12.0 - x, -16.0_f64, -2.0);
+    let open = 2.0 * (PI - ((cx * cx + cy * cy + cz * cz + rho * rho - 12.0 * 12.0) / (2.0 * rho * cy.hypot(cz))).acos());
+    let limit = ((apart / 2.0).tan() - apart / 2.0) * rho * open;
+    close((8.0 * round(0.125) - 6.0 * round(0.25) + h) / 3.0, limit, 2e-4);
+
+    // The blend as written (G2) ends the same way: on one line, and towards its own section
+    // between flat faces (a quartic from contact to contact, its second points half way to
+    // where the tangents cross and its middle one there: a tenth of the parallelogram on the
+    // two tangents, each `size * tan(apart / 2)` long).
+    let smooth = |s: f64| adds(balls, 15, s, "");
+    close(smooth(3.0), between([smooth(1.0), smooth(2.0), smooth(4.0), smooth(6.0)]), 1e-3);
+    let limit = 0.1 * (apart / 2.0).tan().powi(2) * apart.sin() * rho * open;
+    close((8.0 * smooth(0.125) - 6.0 * smooth(0.25) + smooth(0.5)) / 3.0, limit, 2e-4);
+
+    // Three ellipsoids (spline faces, the crease a spline carried on).
+    let eggs = ["ellipsoid(44, 36, h: 38) at {x: 0, y: 0, z: 30}", "ellipsoid(30, 26, h: 34) at {x: 24, y: 0, z: 30}", "ellipsoid(24, 30, h: 22) at {x: 12, y: -16, z: 28}"];
+    // (The sum's: 6.0348 and 4.3273.)
+    close(adds(eggs, 15, 1.0, " continuity: G1"), 6.0348, 2e-3);
+    close(adds(eggs, 15, 4.0, " continuity: G1"), 4.3273, 2e-3);
+
+    // A loft and an ellipsoid under a ball, which kept flat ends: none now, and on one line
+    // (1, 1.5, 2.5 and 3 at 2).
+    let loft = ["loft(circle(d: 28), circle(d: 42), circle(d: 28), at: [0, 25, 50]) at {x: 0, y: -25, z: 30} along +y", eggs[1], "sphere(d: 24) at {x: 16, y: -14, z: 32}"];
+    let l = |s: f64| adds(loft, 13, s, " continuity: G1");
+    close(l(2.0), (4.0 * (l(1.5) + l(2.5)) - l(1.0) - l(3.0)) / 6.0, 1e-3);
+}
