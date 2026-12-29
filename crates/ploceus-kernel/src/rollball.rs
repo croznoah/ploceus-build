@@ -2208,7 +2208,9 @@ fn build_tool_with(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2
         let st = if !interior && j == 0 {
             cap_station(&cxs[0], segs[0].ta, end_point(0), None)
         } else if !interior {
-            cap_station(&cxs[m - 1], segs[m - 1].tb, end_point(m), joints.last())
+            // (From the ball at the other end; or afresh, where that is far off along a curve.)
+            let (t, p) = (segs[m - 1].tb, end_point(m));
+            cap_station(&cxs[m - 1], t, p, joints.last()).or_else(|| cap_station(&cxs[m - 1], t, p, None))
         } else {
             let k = j % m; // start of segment k
             let kp = (k + m - 1) % m;
