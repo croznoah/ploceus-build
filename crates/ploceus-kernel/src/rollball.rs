@@ -577,8 +577,15 @@ impl SegCx {
             Some(g) => (g.uv1, g.uv2),
             None => (self.s1.seed(q), self.s2.seed(q)),
         };
-        let q1 = self.s1.foot(q, g1).unwrap_or(g1);
-        let q2 = self.s2.foot(q, g2).unwrap_or(g2);
+        // A chamfer measured along the faces' own directions at the edge (`carry::even`) needs
+        // them at the edge's point on each face: not at a foot the search from a contact found
+        // far off (round a tube's other side).
+        let even = self.kind == BlendKind::Chamfer && crate::carry::even();
+        let at_edge = |sp: &Sup, g: Vec2| {
+            let near = |uv: &Vec2| !even || sp.at(*uv).distance(q) < r;
+            sp.foot(q, g).filter(near).or_else(|| if even { sp.foot(q, sp.seed(q)).filter(near) } else { None }).unwrap_or(g)
+        };
+        let (q1, q2) = (at_edge(&self.s1, g1), at_edge(&self.s2, g2));
         let (n1, n2) = (self.s1.normal(q1), self.s2.normal(q2));
         let w1 = n1.cross(tn).try_normalized()?;
         let w2 = n2.cross(-tn).try_normalized()?;
@@ -631,17 +638,21 @@ impl SegCx {
                 None
             }
             BlendKind::Chamfer => {
+                // The contact on a face: the size from the edge as the chord, or (`carry::even`)
+                // along the face's own direction there.
                 let on = |sp: &Sup, w: Vec3, seed: Vec2| -> Option<(Vec3, Vec2)> {
-                    let mut uv = sp.foot(q + w * r, seed).unwrap_or_else(|| sp.seed(q + w * r));
+                    // (Even: not from a foot found far off, where the face may cross this plane again.)
+                    let mut uv = sp.foot(q + w * r, seed).filter(|&uv| !even || sp.at(uv).distance(q) < 2.0 * r).unwrap_or_else(|| sp.seed(q + w * r));
                     for _ in 0..50 {
                         let x = sp.at(uv);
                         let (su, sv) = sp.s.derivs(uv.x, uv.y);
                         let d = x - q;
-                        let f = [d.dot(tn), d.dot(d) - r * r];
+                        let f = [d.dot(tn), if even { d.dot(w) - r } else { d.dot(d) - r * r }];
                         if f[0].abs() < 1e-12 * (1.0 + r) && f[1].abs() < 1e-12 * (1.0 + r * r) {
-                            return ((x - q).dot(w) > 0.0).then_some((x, uv));
+                            return (if even { d.length() < 2.0 * r } else { d.dot(w) > 0.0 }).then_some((x, uv));
                         }
-                        let (a11, a12, a21, a22) = (su.dot(tn), sv.dot(tn), 2.0 * d.dot(su), 2.0 * d.dot(sv));
+                        let (a21, a22) = if even { (su.dot(w), sv.dot(w)) } else { (2.0 * d.dot(su), 2.0 * d.dot(sv)) };
+                        let (a11, a12) = (su.dot(tn), sv.dot(tn));
                         let det = a11 * a22 - a12 * a21;
                         if det.abs() < 1e-300 {
                             return None;
@@ -3026,7 +3037,9 @@ fn build_tool_with(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2
                 continue;
             };
             let bpc = body_pcurve(b, s.edge, fid).ok_or_else(|| KernelError::new("a blend's edge has no pcurve (kernel bug)"))?;
-            let hint = |tt: f64| bpc.eval(tt);
+            // (Within the edge itself: where the tool runs on past its end, the part's pcurve
+            // may be anywhere, a turn of the face off.)
+            let hint = |tt: f64| bpc.eval(tt.clamp(orig[k].0.min(orig[k].1), orig[k].0.max(orig[k].1)));
             let tm = 0.5 * (s.ta + s.tb);
             let cpc = pc_on(cc, cr.1, cr.2, &sup.s, hint(tm))?;
             let pa = pc_on(ca, *a0, *a1, &sup.s, hint(s.ta))?;

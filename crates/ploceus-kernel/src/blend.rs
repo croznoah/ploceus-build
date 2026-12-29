@@ -1202,7 +1202,7 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
                 }
                 // An end no other picked edge comes to, at a corner that sticks out: on through
                 // the face there into the open, far enough to be clear of it.
-                if crate::carry::how() == crate::carry::How::Out
+                if crate::carry::leaves_out()
                     && !crate::blend_end::on()
                     && let Some(wall) = crate::carry::leaves_by(b, sg.edge, v, out, picked)
                 {

@@ -63,8 +63,16 @@ fn carried_past(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature
     use crate::carry::How;
     // Where an edge leaves the part with no other to meet: out through the face there, or else
     // ending on it.
-    let ways: &[How] = if crate::carry::any_leaves(b, edges) { &[How::Out, How::Corners] } else { &[How::Out] };
-    for &how in ways {
+    let leaves = crate::carry::any_leaves(b, edges);
+    let ways: &[How] = if leaves { &[How::Out, How::Corners] } else { &[How::Out] };
+    // Chamfers first measured to meet at one height: they cut each other cleanly where chords
+    // leave a neck, which is slow to fail.
+    let even: &[How] = match (kind, leaves) {
+        (BlendKind::Fillet, _) => &[],
+        (BlendKind::Chamfer, true) => &[How::OutEven, How::CornersEven],
+        (BlendKind::Chamfer, false) => &[How::OutEven],
+    };
+    for &how in even.iter().chain(ways) {
         let out = crate::blend::running_out(|| crate::carry::with(how, || blend_sized_raw(b, edges, kind, size, feature)));
         if std::env::var_os("PLOCEUS_DEBUG_ROUND").is_some() {
             eprintln!("  carried on: {}", match &out { Ok(o) => wrong(b, o).map_or_else(|| "no fault seen".into(), |w| w.text), Err(e) => e.message.clone() });

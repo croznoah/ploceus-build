@@ -28,6 +28,10 @@ pub(crate) enum How {
     Out,
     /// Past corners two picked edges make only; an edge that leaves the part ends there.
     Corners,
+    /// As `Out`, with chamfers measured to meet at one height (`even`).
+    OutEven,
+    /// As `Corners`, with chamfers measured to meet at one height (`even`).
+    CornersEven,
 }
 
 thread_local! {
@@ -41,6 +45,21 @@ pub(crate) fn how() -> How {
 /// Are blends being carried on past such corners?
 pub(crate) fn on() -> bool {
     how() != How::Off
+}
+
+/// Does an edge that leaves the part run on out through the face there?
+pub(crate) fn leaves_out() -> bool {
+    matches!(how(), How::Out | How::OutEven)
+}
+
+/// Is a chamfer's size measured along each face's own direction at the edge (square to the
+/// edge), not as the chord to where the face has curved away to? On a wall that curves the
+/// chord comes short of the size in depth (by size³/8R²), on a flat wall not: two chamfers
+/// round a flat face's outline reach the edge between their walls a hair apart, and carried on
+/// past their corner they leave a neck that thin between them, which no boolean cuts cleanly.
+/// Measured this way, both are the size deep wherever their walls stand square to the face.
+pub(crate) fn even() -> bool {
+    matches!(how(), How::OutEven | How::CornersEven)
 }
 
 pub(crate) fn set(how: How) {
@@ -204,6 +223,23 @@ fn foot(s: &Surface, x: Vec3) -> Vec2 {
     }
 }
 
+/// A curve's derivative at its end `te` (`sg`: which end). Where a spline's knot span there is
+/// a hair long its own derivative is mostly rounding (as in `rollball`): the span beside it
+/// tells which way the curve goes.
+fn end_deriv(c: &Curve, te: f64, sg: f64) -> Vec3 {
+    if let Curve::Spline(sp) = c {
+        let (a, b) = sp.domain();
+        let hair = 1e-6 * (b - a);
+        if let Some(&(h0, h1)) = sp.spans().iter().find(|w| w.1 - w.0 < hair && te > w.0 - hair && te < w.1 + hair) {
+            let t = if sg > 0.0 { h0 - 1e-9 * (b - a) } else { h1 + 1e-9 * (b - a) };
+            if t > a && t < b {
+                return sp.deriv(t);
+            }
+        }
+    }
+    c.deriv(te)
+}
+
 /// `b` with edge `e` carried on `reach` (mm) past its end `at_end`, along where its two faces
 /// meet when they are carried on. None where they do not, that far. `kept`: its other end has
 /// been carried on already, and stays so.
@@ -214,7 +250,7 @@ pub(crate) fn carried(b: &Body, e: EdgeId, at_end: bool, reach: f64, kept: bool)
     let p = ed.curve.eval(te);
     let on: Vec<Surface> = fs.iter().map(|&f| carried_on(b.surface_of(f), p, 1.5 * reach)).collect();
     let sign = [0, 1].map(|i| if b.faces[fs[i].ix()].sense { 1.0 } else { -1.0 });
-    let d = ed.curve.deriv(te);
+    let d = end_deriv(&ed.curve, te, sg);
     let (speed, out) = (d.length(), d.normalized() * sg);
     if !(speed > 1e-9) {
         return None;

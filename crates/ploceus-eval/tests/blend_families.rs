@@ -288,3 +288,18 @@ fn a_round_too_large_for_a_bend_says_how_tight_it_is() {
     let m = evaluate(&dish(&format!("{:.2}", 0.95 * r)));
     assert_eq!(m.errors(), 0, "{r}: {:?}", m.diags.iter().map(|d| (d.code, d.message.clone())).collect::<Vec<_>>());
 }
+
+/// Two crossing balls cut in half, bevelled round the flat face: the bevels meet at one height
+/// in the neck between them and pass each other cleanly. What each takes goes with the square of
+/// its size, and one of 0.1 mm leaves no thin wall.
+#[test]
+fn a_bevel_round_half_a_snowman_passes_its_neck() {
+    let took = |s: &str| {
+        let m = clean(&format!("part p material PLA {{\n  body = sphere(d: 30)\n  head = add sphere(d: 20) at {{x: 16, y: 0, z: 0}}\n  split = intersect box(200, 100, h: 200) at {{x: 0, y: 50, z: -100}}\n  lead = chamfer split.edges {s}\n}}\n"));
+        let half = clean("part p material PLA {\n  body = sphere(d: 30)\n  head = add sphere(d: 20) at {x: 16, y: 0, z: 0}\n  split = intersect box(200, 100, h: 200) at {x: 0, y: 50, z: -100}\n}\n");
+        let s: f64 = s.parse().unwrap();
+        (volume(&half, "p") - volume(&m, "p")) / (s * s)
+    };
+    let (a, b, c) = (took("0.1"), took("0.4"), took("1.2"));
+    assert!((a - b).abs() < 0.01 * a && (a - c).abs() < 0.03 * a, "{a} {b} {c}");
+}
