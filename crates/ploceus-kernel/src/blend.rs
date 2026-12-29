@@ -1047,16 +1047,7 @@ pub(crate) fn crease_ends(new: &Body, edges: &[EdgeId], feature: &str) -> Vec<Ed
 pub(crate) fn flat(s: &Surface) -> bool {
     match s {
         Surface::Plane { .. } => true,
-        Surface::Spline(sp) => {
-            let p0 = sp.ctrl[0];
-            let far = sp.ctrl.iter().copied().max_by(|a, c| a.distance(p0).total_cmp(&c.distance(p0))).unwrap_or(p0);
-            let d = far - p0;
-            let n = sp.ctrl.iter().map(|&p| d.cross(p - p0)).max_by(|a, c| a.length().total_cmp(&c.length()));
-            match n.and_then(|n| n.try_normalized()) {
-                Some(n) => sp.ctrl.iter().all(|&p| (p - p0).dot(n).abs() < 1e-9),
-                None => false,
-            }
-        }
+        Surface::Spline(sp) => sp.is_flat(),
         _ => false,
     }
 }

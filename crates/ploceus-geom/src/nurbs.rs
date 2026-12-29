@@ -1141,6 +1141,30 @@ pub struct SplineSurface {
     fp: FpCache,
     block_tree: BlockTree,
     edge_accel: EdgeAccel,
+    flat: FlatMemo,
+}
+
+/// Whether the surface is flat, once asked. Not part of its value: a clone starts empty (its
+/// control points may be moved) and equality ignores it.
+#[derive(Default)]
+struct FlatMemo(std::sync::OnceLock<bool>);
+
+impl Clone for FlatMemo {
+    fn clone(&self) -> Self {
+        FlatMemo::default()
+    }
+}
+
+impl PartialEq for FlatMemo {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl std::fmt::Debug for FlatMemo {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("FlatMemo")
+    }
 }
 
 /// `project` is a pure function of the surface and the point, and the same points come back
@@ -1384,7 +1408,7 @@ impl SplineSurface {
         assert_eq!(ctrl.len(), nu * nv);
         assert!(weights.is_empty() || weights.len() == ctrl.len());
         let (bu, bv) = (Basis::new(du, &ku, nu), Basis::new(dv, &kv, nv));
-        let mut s = SplineSurface { du, dv, ku, kv, nu, nv, ctrl, weights, closed_u, closed_v, tol, grid: Vec::new(), reach: Vec::new(), reach_most: 0.0, gnu: 0, gnv: 0, blocks: Vec::new(), base: None, memo: ProjMemo::default(), speeds: EdgeSpeeds::default(), cells: Cells::default(), bu, bv, fp: FpCache::default(), block_tree: BlockTree::default(), edge_accel: EdgeAccel::default() };
+        let mut s = SplineSurface { du, dv, ku, kv, nu, nv, ctrl, weights, closed_u, closed_v, tol, grid: Vec::new(), reach: Vec::new(), reach_most: 0.0, gnu: 0, gnv: 0, blocks: Vec::new(), base: None, memo: ProjMemo::default(), speeds: EdgeSpeeds::default(), cells: Cells::default(), bu, bv, fp: FpCache::default(), block_tree: BlockTree::default(), edge_accel: EdgeAccel::default(), flat: FlatMemo::default() };
         let (us, vs) = (sample_params(&s.ku, s.du, s.nu, 3), sample_params(&s.kv, s.dv, s.nv, 3));
         // Closer together where the surface doubles back on itself: one sample at the tip of a
         // thin lobe would stand for both its sides.
@@ -2545,6 +2569,17 @@ impl SplineSurface {
         SplineSurface::new(self.du, self.dv, self.ku.clone(), self.kv.clone(), self.nu, self.nv, self.ctrl.iter().map(|&p| f(p)).collect(), self.weights.clone(), self.closed_u, self.closed_v, self.tol)
     }
 
+    /// Do all its control points lie in one plane (to 1e-9 mm)?
+    pub fn is_flat(&self) -> bool {
+        *self.flat.0.get_or_init(|| {
+            let p0 = self.ctrl[0];
+            let far = self.ctrl.iter().copied().max_by(|a, c| a.distance(p0).total_cmp(&c.distance(p0))).unwrap_or(p0);
+            let d = far - p0;
+            let n = self.ctrl.iter().map(|&p| d.cross(p - p0)).max_by(|a, c| a.length().total_cmp(&c.length()));
+            n.and_then(|n| n.try_normalized()).is_some_and(|n| self.ctrl.iter().all(|&p| (p - p0).dot(n).abs() < 1e-9))
+        })
+    }
+
     /// The same surface moved rigidly by `fr` (orthonormal, right-handed): its control points
     /// and its sample grid moved with it, not sampled again (a rigid motion keeps distances,
     /// so the blocks keep their radii). Like `transformed`, the copy does not keep `base`.
@@ -2576,6 +2611,7 @@ impl SplineSurface {
             fp: FpCache::default(),
             block_tree: BlockTree::default(),
             edge_accel: EdgeAccel::default(),
+            flat: FlatMemo::default(),
         }
     }
 
@@ -3249,7 +3285,7 @@ impl Fingerprint for SplineSurface {
     fn fingerprint<H: std::hash::Hasher>(&self, h: &mut H) {
         let &(h1, h2) = self.fp.0.get_or_init(|| {
             // The sample grid and its blocks are derived from the rest.
-            let SplineSurface { du, dv, ku, kv, nu, nv, ctrl, weights, closed_u, closed_v, tol, grid: _, reach: _, reach_most: _, gnu: _, gnv: _, blocks: _, base: _, memo: _, speeds: _, cells: _, bu: _, bv: _, fp: _, block_tree: _, edge_accel: _ } = self;
+            let SplineSurface { du, dv, ku, kv, nu, nv, ctrl, weights, closed_u, closed_v, tol, grid: _, reach: _, reach_most: _, gnu: _, gnv: _, blocks: _, base: _, memo: _, speeds: _, cells: _, bu: _, bv: _, fp: _, block_tree: _, edge_accel: _, flat: _ } = self;
             let mut a = std::collections::hash_map::DefaultHasher::new();
             let mut b = BitsHasher(0x9e37_79b9_7f4a_7c15);
             du.fingerprint(&mut a);
