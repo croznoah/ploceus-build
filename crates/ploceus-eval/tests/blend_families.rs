@@ -523,3 +523,21 @@ fn arm_rounds_of_two_radii_fade_out_on_a_straight_line_of_sizes() {
     // A ball as large as the round it must roll in still does not fit.
     refused(&arm(3.0, 10.0, &format!("  soft = fillet {picked} 3\n")), "E0520");
 }
+
+/// The same on a body that widens steeply, where the round along the handle's side touches its
+/// end past the body, which cuts it; and under a handle with spline sides, where the crease of
+/// the round along the body runs out along the handle's outline and ends a hair short.
+#[test]
+fn a_handles_underside_rounds_on_a_cone_and_under_spline_sides() {
+    let straight = "[30, -17], [110, -17], [110, 17], [30, 17]";
+    let spline = "[30, -20], spline([48, -17], [70, -10.5], [90, -13], [105, -9], [112, 0], [105, 9], [90, 13], [70, 10.5], [48, 17]), [30, 20]";
+    for (body, handle) in [("[0, 0], [35, 0], [60, 40], [0, 40]", straight), ("[0, 0], [50, 0], [50, 40], [0, 40]", spline), ("[0, 0], [49, 0], [51, 40], [0, 40]", spline)] {
+        let part = format!("part p material PLA {{\n  body = revolve(polygon({body}))\n  handle = add polygon({handle}, h: 10) at {{x: 0, y: 0, z: 15}}\n");
+        let bare = volume(&clean(&format!("{part}}}\n")), "p");
+        let took = |s: f64| (bare - volume(&clean(&format!("{part}  soft = fillet handle.bottom.edges {s}\n}}\n")), "p")) / (s * s);
+        let (a, b, c, d) = (took(0.5), took(1.0), took(1.5), took(2.5));
+        assert!(a > b && b > c && c > d, "{a} {b} {c} {d}");
+        close((b - c) / 0.5, (a - b) / 0.5, 0.1);
+        close((c - d) / 1.0, (b - c) / 0.5, 0.1);
+    }
+}

@@ -238,9 +238,11 @@ pub(crate) fn blend_sized_raw(b: &Body, edges: &[EdgeId], kind: BlendKind, size:
         (once(), None)
     };
     // Ending on faces cannot widen a face/gap too narrow for the blend or loosen a corner
-    // tighter than the radius, and gets no time a budget has already spent.
+    // tighter than the radius, and gets no time a budget has already spent. (A tool the
+    // boolean finds only touching the part along an edge may do so with its flat cap alone,
+    // which an end cut by a face has not.)
     let hopeless = first.as_ref().is_err_and(|e| {
-        e.is(crate::FaultKind::ZeroThickness)
+        e.is(crate::FaultKind::ZeroThickness) && e.fault.stage != crate::Stage::ZeroThickness
             || e.is(crate::FaultKind::FaceTooNarrow)
             || e.is(crate::FaultKind::TooTight)
             || e.is(crate::FaultKind::Budget)
@@ -943,6 +945,51 @@ pub(crate) fn follow(old: &Body, rest: &[EdgeId], new: &Body, feature: &str) -> 
         .collect();
     out.extend(corners);
     out
+}
+
+/// Of `edges`, which `follow` found on `new` for a second pass: the last hairs of creases the
+/// first pass made, which are no pieces of an old edge. Where one of its rounds touches a face
+/// of an old edge along a line that crosses the edge, the crease between the round and the
+/// edge's other face runs out along the edge to that line, and lies on it for a hair's length
+/// before. (Left out, the edge's own round runs on past the line by itself: `rollball::phantom`.)
+pub(crate) fn crease_ends(new: &Body, edges: &[EdgeId], feature: &str) -> Vec<EdgeId> {
+    let touches = |v: VertexId, e: EdgeId| new.edges[e.ix()].start == v || new.edges[e.ix()].end == v;
+    let made = |f: &FaceId| new.faces[f.ix()].tag.feature == feature;
+    // Does `e` lie on the curve of `x`, carried on?
+    let along = |e: EdgeId, x: EdgeId| {
+        let (ed, c) = (&new.edges[e.ix()], &new.edges[x.ix()].curve);
+        [ed.t0, (ed.t0 + ed.t1) / 2.0, ed.t1].iter().all(|&t| {
+            let p = ed.curve.eval(t);
+            c.eval(c.project(p)).distance(p) < 1e-6
+        })
+    };
+    // Each with the edge it runs out along.
+    let mut ends: Vec<(EdgeId, EdgeId)> = Vec::new();
+    for &e in edges {
+        let (ed, fs) = (&new.edges[e.ix()], new.edge_faces(e));
+        let on = [ed.start, ed.end].into_iter().find_map(|v| {
+            edges.iter().copied().find(|&x| {
+                let xs = new.edge_faces(x);
+                x != e
+                    && touches(v, x)
+                    && along(e, x)
+                    && new.edges_at(v).iter().any(|&s| {
+                        let gs = new.edge_faces(s);
+                        s != e && s != x && edge_is_smooth(new, s) && gs.iter().any(|g| made(g) && fs.contains(g)) && gs.iter().any(|f| !fs.contains(f) && xs.contains(f))
+                    })
+            })
+        });
+        ends.extend(on.map(|x| (e, x)));
+    }
+    // (And what runs on from one between the same two faces.)
+    while let Some(next) = edges.iter().find_map(|&e| {
+        let (ed, fs) = (&new.edges[e.ix()], new.edge_faces(e));
+        let from = |h: EdgeId| (touches(ed.start, h) || touches(ed.end, h)) && new.edge_faces(h).iter().all(|f| fs.contains(f));
+        ends.iter().find(|&&(h, x)| e != x && from(h) && along(e, x)).filter(|_| ends.iter().all(|z| z.0 != e)).map(|&(_, x)| (e, x))
+    }) {
+        ends.push(next);
+    }
+    ends.into_iter().map(|z| z.0).collect()
 }
 
 /// Is the surface flat: a plane, or a spline whose control points all lie in one plane?

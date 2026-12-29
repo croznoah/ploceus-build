@@ -1660,7 +1660,9 @@ fn phantom(b: &Body, seg: &Seg, cx: &SegCx, end: bool) -> Option<(Seg, SegCx)> {
                 return None;
             }
             let g = *fs.iter().find(|&&g| g != f)?;
-            (g != o && normal(g).dot(nf) > 1.0 - 1e-9).then_some(g)
+            // (Not another piece of the face's own surface: on that the ball is as on the face.)
+            let other = || !b.surface_of(g).same_domain(b.surface_of(f), ploceus_geom::tol::LINEAR);
+            (g != o && normal(g).dot(nf) > 1.0 - 1e-9 && other()).then_some(g)
         });
         let Some(g) = next else { continue };
         let (left, right) = if first { (g, o) } else { (o, g) };
@@ -1685,7 +1687,10 @@ fn phantom(b: &Body, seg: &Seg, cx: &SegCx, end: bool) -> Option<(Seg, SegCx)> {
             ball: cx.ball,
         };
         let st = cap_station(&pcx, 0.0, vp, None)?;
-        if !on_face(b, left, st.p1, tol) || !on_face(b, right, st.p2, tol) {
+        // (On the chain's other face the ball may touch past a face the blend ends on, which
+        // cuts the tool there: `blend::cut_off`.)
+        let there = |f: FaceId, p: Vec3| on_face(b, f, p, tol) || (f == o && crate::blend::cut_off(b, seg.edge, cx.kind, r, p));
+        if !there(left, st.p1) || !there(right, st.p2) {
             return None;
         }
         return Some((Seg { edge: seg.edge, ta: 0.0, tb: 0.0, left, right }, pcx));

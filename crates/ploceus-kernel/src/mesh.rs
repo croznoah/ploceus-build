@@ -1423,7 +1423,10 @@ fn triangulate_face(
             }
         }
     }
-    let pinches = pinch_corners(polys, face.sense);
+    // (Not where the triangulation holds a point for each: the samples of two edges that run
+    // together into a cusp lie a hair apart just short of it, and each is a corner of its own.)
+    let mut pinches = pinch_corners(polys, face.sense);
+    pinches.retain(|x| cdt.vertices().filter(|v| (v.data().uv - x.0).length() <= 1e-9).count() == 1);
     for vs in kept {
         // CDT triangles are counter-clockwise in uv, so they face along the natural normal.
         let [mut a, mut bb, mut cc] = vs.map(|v| v.id);

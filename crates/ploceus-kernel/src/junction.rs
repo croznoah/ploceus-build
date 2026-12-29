@@ -344,8 +344,17 @@ fn staged(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str
     if next.is_empty() {
         return None;
     }
-    let done = pass(&mid, &next, kind, size, feature).ok()?;
-    wrong(b, &done).is_none().then_some(done)
+    let then = |next: &[EdgeId]| pass(&mid, next, kind, size, feature).ok().filter(|done| wrong(b, done).is_none());
+    let done = then(&next);
+    // The last hair of a crease the first pass made, where it runs out along one of these
+    // edges, is rounded with the edge as a piece of it; or, where that gives no right result,
+    // left out, and the edge's round runs on past its end by itself.
+    let ends = crate::blend::crease_ends(&mid, &next, feature);
+    if ends.is_empty() || ends.len() == next.len() || done.as_ref().is_some_and(meshes) {
+        return done;
+    }
+    let rest: Vec<EdgeId> = next.iter().copied().filter(|e| !ends.contains(e)).collect();
+    then(&rest).or(done)
 }
 
 /// Every picked edge at a corner where outside and inside picked edges meet, or four or
