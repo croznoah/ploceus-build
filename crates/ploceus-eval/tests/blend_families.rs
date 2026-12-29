@@ -337,3 +337,38 @@ fn a_bores_bevel_passes_under_a_key_it_does_not_reach() {
     assert!(a < b && b < c, "{a} {b} {c}");
     close((c - b) / 0.18, (b - a) / 0.2, 0.2);
 }
+
+/// A round boss standing flush out of a plate's rounded edge: a blend of its rim ends where its
+/// side comes out of the round, and takes only what stands above it. The volumes are the strip
+/// under the blend and over the plate's round, added up in small steps.
+#[test]
+fn a_blend_of_a_flush_boss_ends_where_it_comes_out_of_a_round() {
+    let took = |kind: &str, soft: f64, x: f64, s: f64| {
+        let part = format!("part p material PLA {{\n  plate = box(60, 30, h: 12)\n  soft = fillet plate.top.edges {soft}\n  cam = add cylinder(d: 20, h: 12) at {{x: {x}, y: 0, z: 0}}\n");
+        volume(&clean(&format!("{part}}}\n")), "p") - volume(&clean(&format!("{part}  brim = {kind} edges(cam.top, cam) {s}\n}}\n")), "p")
+    };
+    let want = |fillet: bool, soft: f64, x: f64, s: f64| {
+        let (n, m) = (100, 800);
+        let mut v = 0.0;
+        for i in 0..n {
+            let d = (f64::from(i) + 0.5) * s / f64::from(n);
+            let rho = 10.0 - s + d;
+            let cone = if fillet { s - (s * s - d * d).sqrt() } else { d };
+            for j in 0..m {
+                let c = ((f64::from(j) + 0.5) * std::f64::consts::PI / f64::from(m)).cos();
+                let (at, line) = (x + rho * c, 30.0 - soft);
+                if x + 10.0 * c < line || at < line {
+                    continue;
+                }
+                let round = if at > 30.0 { f64::MAX } else { soft - (soft * soft - (at - line).powi(2)).sqrt() };
+                v += cone.min(round) * rho;
+            }
+        }
+        2.0 * v * s / f64::from(n) * std::f64::consts::PI / f64::from(m)
+    };
+    // (At 1.5 and up the plate's own side is within reach too: only what is behind both is in the way.)
+    for (fillet, soft, x, s) in [(false, 5.0, 28.0, 0.5), (false, 5.0, 34.0, 2.0), (false, 5.0, 20.0, 1.0), (false, 2.0, 34.0, 2.2), (true, 2.0, 28.0, 1.5), (true, 2.0, 34.0, 2.0), (true, 5.0, 20.0, 1.0)] {
+        let (a, b) = (took(if fillet { "fillet" } else { "chamfer" }, soft, x, s), want(fillet, soft, x, s));
+        assert!((a - b).abs() < 0.005 * b + 0.01, "fillet {fillet}, plate {soft}, at {x}, size {s}: took {a}, not {b}");
+    }
+}

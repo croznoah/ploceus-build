@@ -2375,6 +2375,8 @@ fn check_fit(b: &Body, segs: &[Seg], orig: &[(f64, f64)], fits: &[Fitted], kind:
                 }
             }
         }
+        let widest = f.sts.iter().map(|x| x.p1.distance(x.q).max(x.p2.distance(x.q))).fold(0.0, f64::max);
+        let ends = [b.edges[s.edge.ix()].start, b.edges[s.edge.ix()].end].map(|v| (b.vertices[v.ix()].point, crate::blend::tapers(b, s.edge, v, widest)));
         for (i, st) in f.sts.iter().enumerate() {
             // The ends may sit on the face's edge, a little past it where the next face is
             // not square to the edge: only check inside.
@@ -2423,7 +2425,8 @@ fn check_fit(b: &Body, segs: &[Seg], orig: &[(f64, f64)], fits: &[Fitted], kind:
                         .place(p)
                         .hint("a smaller size does not help where the crease itself crosses that edge; leave this edge sharp, or blend a shape whose face the crease stays on (a cylinder standing out of the body blends round its foot)"));
                     }
-                    if crate::blend::runs_out() {
+                    // (Nor where that face only rises from the end, beside the one the blend ends on.)
+                    if crate::blend::runs_out() || ends.iter().any(|(v, x)| x.is_some_and(|(f, far)| f == fa && v.distance(st.q) < far)) {
                         continue;
                     }
                     return Err(KernelError::new(format!(
