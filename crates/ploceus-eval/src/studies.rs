@@ -1097,6 +1097,8 @@ pub struct Together {
     /// Bought parts with no material, so not in the solve, that lie against each part solved.
     pub without: Vec<Vec<String>>,
     pub notes: Vec<String>,
+    /// The friction taken between each two of them that touch and are not glued.
+    pub rubs: Vec<((usize, usize), f64)>,
 }
 
 impl Together {
@@ -1421,6 +1423,7 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
             }
         }
     }
+    let rubs = joints.iter().filter(|j| !j.glued).map(|j| (j.parts, j.friction)).collect();
     if let Glued::These(v) = glued
         && let Some(p) = v.iter().find(|p| !joints.iter().any(|j| j.glued && [j.parts.0, j.parts.1].iter().any(|&k| shop.parts[members[k]].name == **p)))
     {
@@ -1578,11 +1581,11 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
         Some(Err(why)) => open.iter_mut().for_each(|o| *o = Some(why.clone())),
         _ => {}
     }
-    Ok(Together { parts: members, result, strength, leaning, screwed, open, screws: screws.into_iter().map(|s| (s.from, s.into, s.size, s.bolt.preload)).collect(), without, notes })
+    Ok(Together { rubs, parts: members, result, strength, leaning, screwed, open, screws: screws.into_iter().map(|s| (s.from, s.into, s.size, s.bolt.preload)).collect(), without, notes })
 }
 
 /// The length of a wood screw by its size (`4x30 wood`), as the hardware line gives it.
-fn wood_screw(size: &str) -> Option<f64> {
+pub(crate) fn wood_screw(size: &str) -> Option<f64> {
     size.strip_suffix(" wood")?.split_once('x')?.1.parse().ok()
 }
 

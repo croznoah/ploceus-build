@@ -664,7 +664,7 @@ impl Asked<'_, '_> {
                 String::new()
             } else {
                 let top = r.bolts.iter().map(|b| b.tension).fold(0.0, f64::max);
-                format!("; {} screw{} tightened to {} N{}, pulled with up to {} N", t.screws.len(), if t.screws.len() == 1 { "" } else { "s" }, g(t.screws.iter().map(|s| s.3).fold(0.0, f64::max)), if tight.is_some() { "" } else { " (assumed; `tight: 300 N` to say)" }, g(top))
+                format!("; {} screw{} tightened to {} N{}, pulled with up to {} N{}", t.screws.len(), if t.screws.len() == 1 { "" } else { "s" }, g(t.screws.iter().map(|s| s.3).fold(0.0, f64::max)), if tight.is_some() { "" } else { " (assumed; `tight: 300 N` to say)" }, g(top), if t.screws.iter().any(|s| crate::studies::wood_screw(&s.2).is_none()) { ", steel of class 8.8" } else { "" })
             };
             let loose = if r.loose.is_empty() { String::new() } else { format!("; {} comes loose: nothing ends up holding it", r.loose.iter().map(|&k| name(k)).collect::<Vec<_>>().join(" and ")) };
             let joints: Vec<String> = r.joints.iter().filter(|j| j.area.0 > 0.0 || j.area.1 > 0.0).map(|j| {
@@ -673,7 +673,7 @@ impl Asked<'_, '_> {
                     true if crate::welds::joined(self.shop.welds, named(j.parts.0), named(j.parts.1)) => "welded".to_string(),
                     true => format!("glued, the glue pulled at up to {} MPa (compare with your glue's strength)", g(j.glue)),
                     false if j.area.1 < 1e-9 => "apart".into(),
-                    false => format!("pressed with {} N, {}", g(j.press), if j.slides > 0.9 { "sliding".to_string() } else if j.slides > 0.02 { format!("{}% of that slipping", g((100.0 * j.slides).round())) } else { "not slipping".into() }),
+                    false => format!("pressed with {} N{}, {}", g(j.press), t.rubs.iter().find(|r| r.0 == j.parts).map(|r| format!(", friction {}", g(r.1))).unwrap_or_default(), if j.slides > 0.9 { "sliding".to_string() } else if j.slides > 0.02 { format!("{}% of that slipping", g((100.0 * j.slides).round())) } else { "not slipping".into() }),
                 };
                 format!("{} on {} {how}", name(j.parts.0), name(j.parts.1))
             }).collect();

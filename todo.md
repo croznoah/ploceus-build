@@ -117,7 +117,7 @@ Those 60 led to fixes, so they no longer count as unseen. A second 60 showed two
 
 All 240 solves of the second set agree when turned, doubled or scaled, and 10 of 528 answers are "not proven". A third set is frozen (60 single, 24 glued, 24 pinned or bolted) and is the real test.
 
-Still open: hollow struts read 8 to 20% above CalculiX beside a glued edge and do not settle.
+Hollow struts read 8 to 20% above CalculiX beside a glued edge and did not settle. Read a little way off the edge and carried on to it, as welded joints are, they do. A much finer slice of such a joint has them 8 to 12% high still, on the safe side.
 
 Twelve pinned designs with a snug pin are held against CalculiX on a mesh of its own: movement within 0.5%, stress within 6.4% on the coarse mesh and 3.9% on the finer one. Twelve unseen designs with a loose pin: the links, which decide the verdict, are within 5% (1 to 5% low), the pins within 6%. The forks carry far less, and there CalculiX's own figure moves by 7% either way from mesh to mesh (91.5, 95.4 and 83.2 MPa on three of them, where Ploceus has 87.4); on its finest mesh two of them read 5 and 9% high. The 96 unseen solves with snug and loose pins had no wrong verdict, and 3% were "not proven". **Pinned parts are checked off.**
 
@@ -230,8 +230,8 @@ Printed parts after many loads (fatigue) are still judged at the highest stress.
 **Which answers get a second solve on a turned mesh:** all of them in the tester. For users, only answers close to the limit or slow to settle, plus every contact answer until contact is checked off. Where meshes are refined evenly, use the standard Grid Convergence Index for the error. Where they aren't, it doesn't apply.
 
 ### 6. Release
-- [ ] Publish a list of the supported types. Anything else is labelled "estimate" and never counts towards "every check passes".
-- [ ] Every answer states the material grade, bolt class, tightness and friction it assumed.
+- [x] Publish a list of the supported types. Anything else is labelled "estimate" and never counts towards "every check passes". (`docs/accuracy.md`.)
+- [ ] Every answer states the material grade, bolt class, tightness and friction it assumed. (Parts together: done. Single parts name the grade and its yield strength.)
 - [ ] Fresh audits of the checks and docs.
 - [ ] Rounds of complex designs through the real agent, with no wrong answers from the build two rounds in a row.
 

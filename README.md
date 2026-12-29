@@ -47,7 +47,8 @@ the simulations.
   change.
 
 > Ploceus is young and changes often. Simulation results are estimates from published material
-> data: test anything that could hurt someone or break something.
+> data: test anything that could hurt someone or break something. [How far to trust
+> them](docs/accuracy.md) says what has been compared with what, and how closely.
 
 ## Try it
 
