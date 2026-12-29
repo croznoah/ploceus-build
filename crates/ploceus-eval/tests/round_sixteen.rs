@@ -30,8 +30,8 @@ fn a_sun_shield_warms_the_room_and_not_the_box_it_stands_round() {
     let (alone, shone, both) = (inside(""), inside("heat 20 W in shield"), inside("heat 3 W in case"));
     assert!(alone.contains("(5 W inside"), "{alone}");
     assert!(shone.contains("(5 W inside"), "{shone}");
-    // The box's own heat still counts.
-    assert!(both.contains("(8 W inside"), "{both}");
+    // Of the box's own heat the inner half of its walls' counts.
+    assert!(both.contains("(6.5 W inside"), "{both}");
 }
 
 const CLAMPED: &str = "part base material MAT made: machined {\n  b = box(60, 30, h: 20)\n  taps = cut hole(M6 tap, depth: 15) on b.top at [{x: -20, y: 0}, {x: 20, y: 0}]\n}\npart lid material MAT made: machined {\n  b = box(60, 30, h: 8) at {x: 0, y: 0, z: 20}\n  holes = cut hole(M6 clearance) on b.top at [{x: -20, y: 0}, {x: 20, y: 0}] through\n}\nhardware M6x20 socket head screw x2 at lid.holes\nfixed base.b.bottom\nload 200 N on lid.b.top toward +z\n";

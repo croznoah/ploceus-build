@@ -640,6 +640,11 @@ fn warms(cx: &Cx, s: &super::Source, of: usize, lo: Vec3, hi: Vec3) -> bool {
     within >= 0.5 * all
 }
 
+/// Whether a source is all of the enclosure's own walls: half of what they give goes to the room from their outside.
+fn walls_heat(s: &super::Source, of: usize) -> bool {
+    s.part == of && matches!(s.region, ploceus_sim::thermal::Region::Whole)
+}
+
 fn inside(p: Vec3, lo: Vec3, hi: Vec3) -> bool {
     p.x >= lo.x && p.y >= lo.y && p.z >= lo.z && p.x <= hi.x && p.y <= hi.y && p.z <= hi.z
 }
@@ -840,7 +845,7 @@ fn solve(cx: &Cx, c: &Climate) -> Res<AirRun> {
                 placed[k] = true;
             }
         }
-        let heat_w: f64 = c.sources.iter().filter(|s| warms(cx, s, *part, *lo, *hi)).map(|s| s.watts).sum();
+        let heat_w: f64 = c.sources.iter().filter(|s| warms(cx, s, *part, *lo, *hi)).map(|s| s.watts * if walls_heat(s, *part) { 0.5 } else { 1.0 }).sum();
         let nfans = vents.iter().filter(|v| v.fan.is_some()).count();
         let joined: Vec<usize> = geo.inner.iter().filter_map(|(a, b, _)| if *a == si { Some(*b) } else if *b == si { Some(*a) } else { None }).collect();
         let mut e = Enclosure { part: *part, lo: *lo, hi: *hi, volume: *volume, vents, fans: nfans, heat_w, air_c: None, flow_m3h: 0.0, wall_w: 0.0, wall_ua: 0.0, lines: Vec::new(), cells: geo.cells[si].clone(), joined };
@@ -870,7 +875,8 @@ fn solve(cx: &Cx, c: &Climate) -> Res<AirRun> {
                     Some((size, blows_in, _)) => {
                         let curve = super::heat::fan_curve(*size);
                         let (a, b) = if *blows_in { (room, inn) } else { (inn, room) };
-                        net.add(&format!("fan{k}"), a, b, BranchKind::Fan { curve }, z);
+                        let to = through(&mut net, &format!("fan{k}"), b, *size, v);
+                        net.add(&format!("fan{k}"), a, to, BranchKind::Fan { curve }, z);
                     }
                     None => {
                         net.add(&format!("vent{k}"), room, inn, BranchKind::Orifice { area_mm2: v.area, cd: 0.61 }, z);
@@ -1037,7 +1043,8 @@ fn solve_system(cx: &Cx, amb: f64, out: &mut [Enclosure], members: &[usize], inn
                 Some((size, blows_in, _)) => {
                     let curve = super::heat::fan_curve(*size);
                     let (a, b) = if *blows_in { (room, nodes[m]) } else { (nodes[m], room) };
-                    net.add(&format!("fan{m}_{k}"), a, b, BranchKind::Fan { curve }, v.at.z);
+                    let to = through(&mut net, &format!("fan{m}_{k}"), b, *size, v);
+                    net.add(&format!("fan{m}_{k}"), a, to, BranchKind::Fan { curve }, v.at.z);
                 }
                 None => {
                     net.add(&format!("vent{m}_{k}"), room, nodes[m], BranchKind::Orifice { area_mm2: v.area, cd: 0.61 }, v.at.z);
@@ -1117,11 +1124,25 @@ fn solve_system(cx: &Cx, amb: f64, out: &mut [Enclosure], members: &[usize], inn
 
 fn tier(a: &AirRun) -> String {
     format!(
-        "tier: airflow network (each space one mixed air node; openings found on a {} mm grid, up to {} mm across (wider under a fan, and up to {} mm in a flat wall when a heat source is otherwise in no enclosure); sharp-edged, Cd 0.61; the heat put into the air leaves by the openings and through the walls (films 4 and 8 W/m²K); all of it is taken to go into the inside air, so a heatsink that reaches outside makes the real rise smaller)",
+        "tier: airflow network (each space one mixed air node; openings found on a {} mm grid, up to {} mm across (wider under a fan, and up to {} mm in a flat wall when a heat source is otherwise in no enclosure); sharp-edged, Cd 0.61; the heat put into the air leaves by the openings and through the walls (films 4 and 8 W/m²K); all of it is taken to go into the inside air (of what warms the walls themselves, half), so a heatsink that reaches outside makes the real rise smaller)",
         trim((a.cell * 100.0).round() / 100.0),
         trim(2.0 * CLOSE),
         trim(2.0 * WIDE)
     )
+}
+
+/// Where a fan of `size` mm at opening `v` blows to, on its way to `to`: through what of the opening is narrower than the
+/// fan itself, which its curve knows nothing of.
+fn through(net: &mut Network, name: &str, to: usize, size: f64, v: &Vent) -> usize {
+    // (The bore of a fan is some 95% as wide as its frame.)
+    let own = std::f64::consts::FRAC_PI_4 * (0.95 * size).powi(2);
+    if v.area >= 0.98 * own {
+        return to;
+    }
+    let area_mm2 = v.area.max(1.0) / (1.0 - (v.area / own).powi(2)).sqrt();
+    let mouth = net.inside(&format!("{name} opening"), 0.0);
+    net.add(&format!("{name} opening"), mouth, to, BranchKind::Orifice { area_mm2, cd: 0.61 }, v.at.z);
+    mouth
 }
 
 /// Conductance (W/K) from the air in an enclosure to the room through its walls: the inside

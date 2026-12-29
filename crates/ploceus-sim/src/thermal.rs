@@ -880,7 +880,7 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
         Fixed(f64),
         Film(f64, f64),
         /// In still air of this temperature; where a box is round it, what a fan's air takes there besides.
-        Still(f64, crate::still::Spot, f64, Option<f64>),
+        Still(f64, crate::still::Spot, f64, Option<(f64, bool)>),
         Cavity(u32, crate::still::Spot),
     }
     let whose = |c: usize| (owner[c] != EMPTY).then_some(owner[c]);
@@ -932,7 +932,7 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
                     };
                     let still = |(air_c, boxed): (f64, Option<(f64, usize, &[Stream])>)| {
                         let (spot, open) = air_cells.look(d, dir, lean);
-                        FaceKind::Still(air_c, if boxed.is_some() { air_cells.look_within(d, dir, lean) } else { spot }, open, boxed.map(|(v, way, streams)| if v > 0.0 { let (v, way) = air_cells.streamed(d, grid.centre(d), streams).filter(|s| s.0 > v).unwrap_or((v, way)); air_cells.blown(d, dir, v, way, lean.map_or(0.0, |l| l.0.reach)) } else { 0.0 }))
+                        FaceKind::Still(air_c, if boxed.is_some() { air_cells.look_within(d, dir, lean) } else { spot }, open, boxed.map(|(v, way, streams)| (if v > 0.0 { let (v, way) = air_cells.streamed(d, grid.centre(d), streams).filter(|s| s.0 > v).unwrap_or((v, way)); air_cells.blown(d, dir, v, way, lean.map_or(0.0, |l| l.0.reach)) } else { 0.0 }, way == 2 && streams.iter().any(|s| s.axis == 2 && s.up))))
                     };
                     let mut kind = FaceKind::Room;
                     let mut rests = setup.still.then_some((setup.ambient_c, None));
@@ -1050,14 +1050,15 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
     }
 
     // Radiation is linearised about the current surface temperature and re-solved until
-    // the surface temperatures settle (three passes are plenty for printed parts).
+    // the surface temperatures settle, and with them how well the air cools each.
     let ta_k = setup.ambient_c + 273.15;
     let any_rad = faces.iter().any(|f| f.eps > 0.0 && matches!(f.kind, FaceKind::Room)) || faces.iter().any(|f| matches!(f.kind, FaceKind::Still(..)));
     let mut t = vec![setup.ambient_c; n_unk];
     let mut iterations = 0;
     let mut residual = 0.0;
     let mut converged = true;
-    let passes = if glow.is_some() { 24 } else if any_rad { 4 } else { 1 };
+    let settles = glow.is_some() || any_rad;
+    let passes = if settles { 24 } else { 1 };
     let mut sinks_out: Vec<(u32, f64, f64, bool)> = Vec::new(); // (unknown, conductance, sink temp, fixed)
     // What passes between two unknowns is the same at every pass; only the ways out change.
     // (But for the films in air shut in, which go by how warm it all is: all of it again until they settle.)
@@ -1171,7 +1172,7 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
             for _ in 0..if glow.is_some() { 3 } else { 1 } {
                 ways_out(&t, &mut skin, false, &mut sinks_out);
             }
-            let was = if glow.is_some() { t.clone() } else { Vec::new() };
+            let was = if settles { t.clone() } else { Vec::new() };
             for &(u, g, ts, _) in &sinks_out {
                 diag[u as usize] += g;
                 rhs[u as usize] += g * ts;
@@ -1186,13 +1187,13 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
                 }
             }
             a.set(&diag);
-            let r = a.solve(&rhs, &mut t, false, if glow.is_some() && far > 1.0 { opts.tol.max(1e-5) } else { opts.tol }, t0 + opts.budget);
+            let r = a.solve(&rhs, &mut t, false, if settles && far > 1.0 { opts.tol.max(1e-5) } else { opts.tol }, t0 + opts.budget);
             if r.timed_out {
                 return Err(ThermalError::OutOfTime { budget: opts.budget });
             }
             iterations += r.iterations;
             (residual, converged) = (r.residual, r.converged);
-            if glow.is_some() && converged {
+            if settles && converged {
                 let went: Vec<f64> = t.iter().zip(&was).map(|(a, b)| a - b).collect();
                 let loose = far > 1.0;
                 far = went.iter().fold(0.0, |m: f64, d| m.max(d.abs()));
@@ -1217,6 +1218,9 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
                 notes.push(format!("the solve did not converge on pass {} of {} (residual {residual:.1e} after {} iterations)", pass + 1, passes, r.iterations));
                 break;
             }
+        }
+        if settles && converged && far > 1.0 {
+            notes.push(format!("the temperatures had not settled (by up to {far:.0} °C still from one pass to the next): take them as rough"));
         }
         if rounds == 1 || !converged {
             break;

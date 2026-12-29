@@ -40,6 +40,9 @@ pub enum Spot {
     /// In a hollow shut all round and at one end, as a tray is: what goes out of its mouth, `size` its area over what is
     /// round it and `high` as deep, is spread over all of its inside, `share` as large as that. `up`: the mouth looks up.
     Hollow { size: f64, high: f64, share: f64, up: bool },
+    /// In a level groove between two ribs of an upright wall: what goes out of its mouth, as from that wall, `high` up all
+    /// its ribs, is spread over all of its inside, `share` as large as that.
+    Groove { high: f64, share: f64 },
     /// Slanted or round, this long the way the air goes along it, and so much of it upright (1; level: 0);
     /// `size` as of a floor, and whether it looks up.
     Slant { long: f64, upright: f64, size: f64, up: bool },
@@ -77,6 +80,9 @@ impl Spot {
             // 0.44 of that by: three trays, 15 and 40 mm deep.
             Spot::Hollow { size, high, share, up: true } => share * Spot::Floor { size, high }.film_by(over),
             Spot::Hollow { size, high, share, up: false } => share * (1.0 - 0.57 * (high / 10.0).min(1.0)) * Spot::Ceiling { size }.film_by(over),
+            // (Ribs 4 to 20 deep and 5 to 10 apart on a wall 100 high, worked out in full: with them it sheds 0.96 to 1.06
+            // of what it does without, whatever they add to its area.)
+            Spot::Groove { high, share } => share * Spot::Wall { high }.film_by(over),
             // (A wall whose air is driven by so much of its weight as goes along it: Incropera, ch. 9, for plates up
             // to 60° off upright; for a rod lying and a ball, 2% and 10% under Churchill's formulas for those. Nearly
             // level, never less than a floor or a ceiling, driven by the rest of its weight.)
@@ -116,13 +122,16 @@ impl Spot {
     }
 
     /// By [`Spot::film_within`] where a box is round it, else by [`Spot::film`]. `boxed`: what the air a fan
-    /// drives through that box takes besides, by [`blown`]; the two together go by their cubes (Incropera, ch. 9).
-    pub fn film_in(&self, over: f64, boxed: Option<f64>) -> f64 {
+    /// drives through that box takes besides, by [`blown`], and whether it drives it up. The two together go by their
+    /// cubes there (Incropera, ch. 9); blown sideways or down, the air that would rise is in the way, and the one that
+    /// takes more is all there is. (A block of 40 K in a fan of 1.5 m³/h, worked out in full, sheds 2.29 W blown on from
+    /// the side, 2.14 from above and 2.59 from below.)
+    pub fn film_in(&self, over: f64, boxed: Option<(f64, bool)>) -> f64 {
         match boxed {
             None => self.film(over),
-            Some(b) if b > 0.0 => {
+            Some((b, up)) if b > 0.0 => {
                 let own = self.film_within(over);
-                (own * own * own + b * b * b).dpowf(1.0 / 3.0)
+                if up { (own * own * own + b * b * b).dpowf(1.0 / 3.0) } else { own.max(b) }
             }
             Some(_) => self.film_within(over),
         }
@@ -152,6 +161,23 @@ pub(crate) fn blown_between(speed: f64, wide: f64, long: f64) -> f64 {
     let nu = (1.0 / (most * most * most) + 1.0 / (starts * starts * starts)).dpowf(-1.0 / 3.0);
     nu * K / s
 }
+
+/// How much of what goes up between two endless walls `wide` apart goes up a hole that wide and `other` the other way, for
+/// as much of its surface (laminar, by its hydraulic diameter; what rubs in it by Shah and London's fit for such ducts). Two
+/// square holes 5 to 8 mm wide and 100 long, worked out in full: 0.31, 0.58, 1.12 and 1.57 W/(m² K); so 0.34, 0.65, 1.10
+/// and 1.58.
+fn hole(wide: f64, other: f64) -> f64 {
+    let (s, b) = (wide.min(other), wide.max(other).max(1e-6));
+    let a = s / b;
+    let rubs = 96.0 * (1.0 - a * (1.3553 - a * (1.9467 - a * (1.7012 - a * (0.9564 - a * 0.2537)))));
+    let d = 2.0 * b / (s + b);
+    // (By the narrower way; the wide sides' air is the same.)
+    (12.0 * d * d * d / rubs * (s / wide).powi(3)).min(1.0)
+}
+
+/// Ribs and grooves this deep, and gaps this wide between ribs, do not stop the air that goes up a wall, mm.
+const RIB: f64 = 12.0;
+const RIBS_APART: f64 = 20.0;
 
 /// Walls further apart than this do not feel each other, and what is this far off is not seen as
 /// a wall for radiation, mm.
@@ -283,6 +309,8 @@ impl Cells<'_> {
                 // go down round it: three such sinks take 1.6 to 4.2, and this 9% less to 6% more.)
                 (_, above) => (high + beside, if beside.is_finite() { high / (high + beside) } else { 1.0 } * if above { 0.6 } else { 1.0 }),
             };
+            // (A hole through, not a gap between two walls: all four of its sides hold the air back.)
+            let rises = if up[0].2 || up[1].2 || !beside.is_infinite() { rises } else { rises * hole(wide, long(side, ends)) };
             // (Shut all round, what goes up in the middle has to come down there too.)
             Spot::Gap { wide, path: if path.is_finite() { path } else { 4.0 * high }, rises }
         } else {
@@ -298,10 +326,11 @@ impl Cells<'_> {
                 far
             };
             let path = if up[0].2 && up[1].2 { 2.0 * deep(up[0], -1).min(deep(up[1], 1)) } else { 0.0 };
-            if high < OPEN * path { Spot::Level { wide: high, path } } else { Spot::Wall { high } }
+            if high < OPEN * path { Spot::Level { wide: high, path } } else { Spot::Wall { high: self.rise(at, out).max(high) } }
         };
         let spot = slanted(spot, lean);
-        let spot = self.hollow(at).filter(|h| h.film(20.0) < spot.film(20.0)).unwrap_or(spot);
+        let less = |spot: Spot, by: Option<Spot>| by.filter(|h| h.film(20.0) < spot.film(20.0)).unwrap_or(spot);
+        let spot = less(less(spot, self.hollow(at, dir, mine)), self.groove(at));
         (spot, self.open(c, mine, dir, &sides))
     }
 
@@ -342,7 +371,7 @@ impl Cells<'_> {
         let both = |a: usize| [self.run(at, along(a, -1), f64::INFINITY, behind), self.run(at, along(a, 1), f64::INFINITY, behind)];
         let long = |a: usize, r: &[(i64, f64, bool); 2]| r[0].1 + r[1].1 + here[a];
         if axis != 2 {
-            return Spot::Wall { high: long(2, &both(2)) };
+            return Spot::Wall { high: self.rise(at, out).max(long(2, &both(2))) };
         }
         let (x, y) = (both(0), both(1));
         let (a, b) = (long(0, &x), long(1, &y));
@@ -433,8 +462,88 @@ impl Cells<'_> {
         long((axis + 1) % 3).max(long((axis + 2) % 3))
     }
 
-    /// The hollow air cell `at` is in, if it is in one: something solid all four ways aside, and above or below it.
-    fn hollow(&self, at: At) -> Option<Spot> {
+    /// How high the wall goes that air cell `at` lies on, looking `out`: past ribs and grooves on it, which the air that
+    /// comes up along it goes past too.
+    fn rise(&self, at: At, out: At) -> f64 {
+        let axis = (0..3).find(|&a| out[a] != 0).unwrap_or(0);
+        let back = out.map(|x| -x);
+        // (Whether the wall is there at that height, a rib's depth nearer or further.)
+        let there = |p: At| {
+            if self.is(p) == Some(true) {
+                let (mut q, mut far) = (p, 0.0);
+                while self.is(q) == Some(true) && far <= RIB {
+                    far += self.planes.width(axis, q[axis] as usize);
+                    q = plus(q, out);
+                }
+                far <= RIB
+            } else {
+                self.is(p).is_some() && self.run(p, back, RIB, |_| true).2
+            }
+        };
+        let mut high = self.planes.width(2, at[2] as usize);
+        for s in [-1, 1] {
+            let (mut p, mut far, mut gap) = (at, 0.0, 0.0);
+            loop {
+                p[2] += s;
+                if self.is(p).is_none() || gap > RIBS_APART {
+                    break;
+                }
+                let d = self.planes.width(2, p[2] as usize);
+                if there(p) {
+                    far += gap + d;
+                    gap = 0.0;
+                } else if self.is(p) == Some(true) {
+                    break;
+                } else {
+                    gap += d;
+                }
+            }
+            high += far;
+        }
+        high
+    }
+
+    /// The level groove between two ribs of an upright wall that air cell `at` is in, if it is in one.
+    fn groove(&self, at: At) -> Option<Spot> {
+        let z = |s: i64| -> At { [0, 0, s] };
+        let (down, up) = (self.run(at, z(-1), FAR, |_| true), self.run(at, z(1), FAR, |_| true));
+        if !down.2 || !up.2 {
+            return None;
+        }
+        let wide = down.1 + up.1 + self.planes.width(2, at[2] as usize);
+        let mut best: Option<(f64, Spot)> = None;
+        for d in 0..4 {
+            let axis = d / 2;
+            let out: At = std::array::from_fn(|k| if k == axis { if d % 2 == 1 { 1 } else { -1 } } else { 0 });
+            let back = self.run(at, out.map(|x| -x), FAR, |_| true);
+            if !back.2 || self.run(at, out, FAR, |_| true).2 {
+                continue;
+            }
+            // How far out the shorter of the two ribs goes from here, and the air before its end.
+            let (mut p, mut rest) = (at, 0.0);
+            let rib = |p: At, s: i64, r: (i64, f64, bool)| self.is(plus(p, z(s * (r.0 + 1)))) == Some(true);
+            loop {
+                p = plus(p, out);
+                if self.is(p) != Some(false) || !rib(p, -1, down) || !rib(p, 1, up) {
+                    break;
+                }
+                rest += self.planes.width(axis, p[axis] as usize);
+            }
+            let deep = back.1 + self.planes.width(axis, at[axis] as usize) + rest;
+            if self.is(p) != Some(false) || wide > FAR || best.as_ref().is_some_and(|b| b.0 <= deep) {
+                continue;
+            }
+            // (By the lip of one that ends there.)
+            let (s, r) = if rib(p, -1, down) { (1, up) } else { (-1, down) };
+            let high = self.rise(plus(p, z(s * (r.0 + 1))), out);
+            best = Some((deep, Spot::Groove { high, share: wide / (wide + 2.0 * deep) }));
+        }
+        best.map(|b| b.1)
+    }
+
+    /// The hollow that the face of `mine` looking `dir` from air cell `at` is a side of, if it is one: something solid all four
+    /// ways aside, and above or below it. (What stands in a box is in no hollow: the room's air comes down to it.)
+    fn hollow(&self, at: At, dir: usize, mine: Option<u16>) -> Option<Spot> {
         let way = |a: usize, s: i64| -> At { std::array::from_fn(|k| if k == a { s } else { 0 }) };
         let here: [f64; 3] = std::array::from_fn(|a| self.planes.width(a, at[a] as usize));
         let aside = [(0, -1), (0, 1), (1, -1), (1, 1)];
@@ -448,16 +557,31 @@ impl Cells<'_> {
             far[k] = r.1;
             walls[k][a] += s * r.0;
         }
-        let (down, up) = (self.run(at, way(2, -1), f64::INFINITY, |_| true), self.run(at, way(2, 1), f64::INFINITY, |_| true));
-        if down.2 == up.2 {
+        let own = |p: At| self.at(p).flatten() == mine;
+        let bottom = || {
+            let under = way(2, if dir == 5 { -1 } else { 1 });
+            dir / 2 == 2 && aside.iter().all(|&(a, s)| self.run(at, way(a, s), f64::INFINITY, |p| own(plus(p, under))).2)
+        };
+        if !aside.iter().zip(walls).all(|(&(a, s), w)| own(plus(w, way(a, s)))) && !bottom() {
             return None;
         }
+        let (down, up) = (self.run(at, way(2, -1), f64::INFINITY, |_| true), self.run(at, way(2, 1), f64::INFINITY, |_| true));
         // (As deep as the lowest of its walls stands.)
-        let s = if down.2 { 1 } else { -1 };
-        let rest = aside.iter().zip(walls).map(|(&(a, t), w)| self.run(w, way(2, s), f64::INFINITY, |p| self.is(plus(p, way(a, t))) == Some(true)).1).fold(f64::INFINITY, f64::min);
-        let deep = if down.2 { down.1 } else { up.1 } + here[2] + rest;
+        let rest = |s: i64| aside.iter().zip(walls).map(|(&(a, t), w)| self.run(w, way(2, s), f64::INFINITY, |p| self.is(plus(p, way(a, t))) == Some(true)).1).fold(f64::INFINITY, f64::min);
+        let (above, below) = (rest(1), rest(-1));
+        // (What is over its mouth, further off than its walls go, does not shut it.)
+        let opens = match (down.2, up.2) {
+            (true, true) => match (up.1 > above + self.cell, down.1 > below + self.cell) {
+                (true, false) => true,
+                (false, true) => false,
+                _ => return None,
+            },
+            (false, false) => return None,
+            (floor, _) => floor,
+        };
+        let deep = if opens { down.1 + above } else { up.1 + below } + here[2];
         let (a, b) = (far[0] + here[0] + far[1], far[2] + here[1] + far[3]);
-        Some(Spot::Hollow { size: a * b / (2.0 * (a + b)), high: deep, share: a * b / (a * b + 2.0 * deep * (a + b)), up: down.2 })
+        Some(Spot::Hollow { size: a * b / (2.0 * (a + b)), high: deep, share: a * b / (a * b + 2.0 * deep * (a + b)), up: opens })
     }
 
     /// How far down what holds up the floor under `at` goes at its edges, where it has one: `runs` are how
