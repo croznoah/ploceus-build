@@ -15,9 +15,10 @@ use ploceus_geom::math::Math;
 use crate::extrude::{ExtrudeNames, extrude};
 use crate::profile::{Profile, ProfileLoop, Seg};
 use crate::revolve::{RevolveNames, revolve};
-use crate::topo::{Body, EdgeId, FaceId, VertexId};
-use ploceus_geom::{Curve, Frame, Surface, Vec2, Vec3, v2};
+use crate::topo::{Body, EdgeId, FaceId, Tag, VertexId};
+use ploceus_geom::{Curve, Frame, PCurve, SplineSurface, Surface, Vec2, Vec3, v2};
 use std::cell::Cell;
+use std::sync::Arc;
 use std::f64::consts::{PI, TAU};
 
 thread_local! {
@@ -89,10 +90,10 @@ fn clear_of(c: &Curve, t0: f64, t1: f64, p: Vec3, r: f64) -> bool {
 /// run on: which side of a face meeting the edge tangent (a box's rounded corner rising from
 /// a ledge) the blend heads into.
 /// Also each face rising out of one of the blend's faces (an inside edge between them) within
-/// `near` of `v` but not at it (a wall the blend's strip runs under just short of its end,
-/// across a face narrower than the blend): its material cut away from a cutting tool
+/// `near` of `v` but not at it and within `across` of the edge (a wall the blend's strip runs
+/// under just short of its end, across a face narrower than the blend): its material cut away from a cutting tool
 /// (`convex`), its open side from a filling one.
-pub(crate) fn walls(b: &Body, v: VertexId, sup: [FaceId; 2], out: Vec3, ahead: Vec3, near: f64, convex: bool) -> Vec<Wall> {
+pub(crate) fn walls(b: &Body, v: VertexId, sup: [FaceId; 2], out: Vec3, ahead: Vec3, [near, across]: [f64; 2], convex: bool) -> Vec<Wall> {
     let p = b.vertices[v.ix()].point;
     let at_v = b.edges_at(v);
     let mut faces: Vec<FaceId> = Vec::new();
@@ -108,15 +109,24 @@ pub(crate) fn walls(b: &Body, v: VertexId, sup: [FaceId; 2], out: Vec3, ahead: V
         }
     }
     let mut out_walls = Vec::new();
+    let mut square = Vec::new();
     for &f in &faces {
         let s = b.surface_of(f);
         if sup.iter().any(|&g| b.surface_of(g).same_domain(s, 1e-6)) {
             continue;
         }
-        if matches!(s, Surface::Spline(_)) {
+        let n = normal_at(b, f, p);
+        // A face lying smoothly beside one of the blend's faces along an edge that runs straight
+        // on from this one (a flat front below its rounded top edge): beside the way on, not in it.
+        let beside = at_v.iter().any(|&e| {
+            let fs = b.edge_faces(e);
+            let ed = &b.edges[e.ix()];
+            let t = if ed.start == v { ed.curve.deriv(ed.t0) } else { -ed.curve.deriv(ed.t1) };
+            fs.contains(&f) && sup.iter().any(|g| fs.contains(g) && normal_at(b, *g, p).dot(n) > 1.0 - 1e-6) && t.normalized().dot(out) > 1.0 - 1e-6
+        });
+        if beside {
             continue;
         }
-        let n = normal_at(b, f, p);
         // A face running on smoothly from one of the blend's faces, on the material side of
         // the other (a rounded corner's side running on below a top the blend stops along):
         // not in the way, the blend just stops there.
@@ -137,6 +147,7 @@ pub(crate) fn walls(b: &Body, v: VertexId, sup: [FaceId; 2], out: Vec3, ahead: V
         let d = out.dot(n);
         // A flat face square to the edge: the cap already lies on it.
         if matches!(s, Surface::Plane { .. }) && d.abs() > 1.0 - 1e-9 {
+            square.push(Wall { face: f, at: p, air: d > 0.0, tangent: false, carries: None });
             continue;
         }
         let air = if d.abs() >= 0.05 {
@@ -153,6 +164,40 @@ pub(crate) fn walls(b: &Body, v: VertexId, sup: [FaceId; 2], out: Vec3, ahead: V
             side > 0.0
         };
         out_walls.push(Wall { face: f, at: p, air, tangent: d.abs() < 0.05, carries: None });
+    }
+    // A filling blend that ends flush with the part's outline: where the outline curves away or
+    // turns within the blend's width, the next face round it cuts the tool too.
+    if !convex {
+        let ends: Vec<FaceId> = square.iter().chain(&out_walls).filter(|w| w.air && w.carries.is_none()).map(|w| w.face).collect();
+        for f in ends {
+            for e in b.edges_of_face(f) {
+                let ed = &b.edges[e.ix()];
+                if at_v.contains(&e) || ed.start == ed.end || clear_of(&ed.curve, ed.t0, ed.t1, p, near) {
+                    continue;
+                }
+                let fs = b.edge_faces(e);
+                let Some(&g) = fs.iter().find(|&&g| g != f) else { continue };
+                if sup.contains(&g) || faces.contains(&g) || out_walls.iter().any(|w| w.face == g) || matches!(b.surface_of(g), Surface::Spline(_)) {
+                    continue;
+                }
+                let q = ed.curve.eval(ed.curve.project(p).clamp(ed.t0.min(ed.t1), ed.t0.max(ed.t1)));
+                // (The other side of the plate the blend stands on is never in its way.)
+                let behind = sup.iter().any(|&s| normal_at(b, s, p).dot(normal_at(b, g, q)) < -0.9);
+                if q.distance(p) > near || behind || !(crate::blend::edge_is_smooth(b, e) || crate::blend::edge_is_sharp_outside(b, e)) {
+                    continue;
+                }
+                let w = Wall { face: g, at: q, air: true, tangent: false, carries: None };
+                // (Where it cannot be cut by that one, the first one alone may still do.)
+                if side_solid(b, &w, near).is_some() {
+                    out_walls.push(w);
+                }
+            }
+        }
+    }
+    // Another face there makes the tool run on past the end (a slanted gusset beside a square
+    // end): then the square one cuts it too.
+    if out_walls.iter().any(|w: &Wall| !w.tangent && w.carries.is_none()) {
+        out_walls.append(&mut square);
     }
     // Walls rising from the blend's faces just short of the end.
     let mut round_sup: Vec<EdgeId> = sup.iter().flat_map(|&f| b.edges_of_face(f)).collect();
@@ -185,7 +230,7 @@ pub(crate) fn walls(b: &Body, v: VertexId, sup: [FaceId; 2], out: Vec3, ahead: V
         }
         let in_strip = |x: Vec3| {
             let along = (x - p).dot(out);
-            ((x - p) - out * along).length() <= 0.75 * near && along.abs() <= near
+            ((x - p) - out * along).length() <= across && along.abs() <= near
         };
         let pts: Vec<Vec3> = (0..=32).map(|k| ed.curve.eval(lo + (hi - lo) * k as f64 / 32.0)).chain([ed.curve.eval(t.clamp(lo, hi))]).collect();
         let Some(&q) = pts.iter().filter(|&&x| in_strip(x)).min_by(|a, c| a.distance(p).total_cmp(&c.distance(p))) else { continue };
@@ -201,8 +246,69 @@ pub(crate) fn walls(b: &Body, v: VertexId, sup: [FaceId; 2], out: Vec3, ahead: V
     out_walls
 }
 
+/// Where face `f`, a wall beside a blend's faces `sup`, ends and the next face takes over: each
+/// edge of `f` that comes down to the blend's faces, the face beyond it, and the point there,
+/// where both faces rise out of the blend's faces (an inside edge between them).
+pub(crate) fn joints(b: &Body, sup: [FaceId; 2], f: FaceId) -> Vec<(EdgeId, FaceId, Vec3)> {
+    let rises = |f: FaceId, v: VertexId| {
+        b.edges_at(v).iter().any(|&x| {
+            let fs = b.edge_faces(x);
+            fs.len() == 2 && fs.contains(&f) && fs.iter().any(|g| sup.contains(g)) && !crate::blend::edge_is_smooth(b, x) && !crate::blend::edge_is_sharp_outside(b, x)
+        })
+    };
+    let mut out = Vec::new();
+    for e in b.edges_of_face(f) {
+        let (ed, fs) = (&b.edges[e.ix()], b.edge_faces(e));
+        let Some(&n) = fs.iter().find(|&&g| g != f) else { continue };
+        if fs.len() != 2 || ed.start == ed.end || sup.contains(&n) || sup.iter().any(|&g| b.surface_of(g).same_domain(b.surface_of(n), 1e-6)) {
+            continue;
+        }
+        out.extend([ed.start, ed.end].into_iter().filter(|&v| rises(f, v) && rises(n, v)).map(|v| (e, n, b.vertices[v.ix()].point)));
+    }
+    out
+}
+
+/// The walls that wall `w` of a blend's end (between the faces `sup`) goes on into. A wall is
+/// in the way only as far as it goes: where it ends at an outside edge that comes down to the
+/// blend's faces, or runs on smoothly into the next face there, that face takes over, and
+/// `w`'s surface alone, run on past the edge, would cut the blend off in the open space before
+/// it (`cut_by_walls`). Each such face, at the joint; on through those faces' own joints. Only
+/// joints within `reach` of `w`'s own point (its side is cut away no further, `side_solid`)
+/// and `under` the blend's strip.
+pub(crate) fn joined(b: &Body, sup: [FaceId; 2], w: &Wall, reach: f64, under: impl Fn(Vec3) -> bool) -> Vec<Wall> {
+    let mut out: Vec<Wall> = Vec::new();
+    let mut todo = vec![w.face];
+    while let Some(f) = todo.pop() {
+        for (e, n, j) in joints(b, sup, f) {
+            if n == w.face || out.iter().any(|o| o.face == n) || j.distance(w.at) > reach || !under(j) {
+                continue;
+            }
+            if crate::blend::edge_is_sharp_outside(b, e) || crate::blend::edge_is_smooth(b, e) {
+                out.push(Wall { face: n, at: j, air: w.air, tangent: true, carries: None });
+                todo.push(n);
+            }
+        }
+    }
+    out
+}
+
+/// Does face `f`'s surface, run on past its edge `e` where it goes on smoothly into face `n`,
+/// leave the part: `n` curving away behind it (a flat side past the round corner it runs
+/// into)? Looked at `step` past the edge at `at`.
+pub(crate) fn leaves_past(b: &Body, f: FaceId, e: EdgeId, n: FaceId, at: Vec3, step: f64) -> bool {
+    let ed = &b.edges[e.ix()];
+    let t = ed.curve.project(at).clamp(ed.t0.min(ed.t1), ed.t0.max(ed.t1));
+    let Some(into) = crate::blend::inward(b, e, t, f) else { return false };
+    let (sf, sn) = (b.surface_of(f), b.surface_of(n));
+    let uv = sf.project(ed.curve.eval(t) - into * step);
+    let q = sf.eval(uv.x, uv.y);
+    let uv = sn.project(q);
+    let out = sn.normal(uv.x, uv.y) * if b.faces[n.ix()].sense { 1.0 } else { -1.0 };
+    (q - sn.eval(uv.x, uv.y)).dot(out) > 1e-7 * (1.0 + step)
+}
+
 /// Face `f`'s outward normal at (or nearest) `p`.
-fn normal_at(b: &Body, f: FaceId, p: Vec3) -> Vec3 {
+pub(crate) fn normal_at(b: &Body, f: FaceId, p: Vec3) -> Vec3 {
     let s = b.surface_of(f);
     let uv = s.project(p);
     s.normal(uv.x, uv.y) * if b.faces[f.ix()].sense { 1.0 } else { -1.0 }
@@ -229,7 +335,10 @@ pub(crate) fn side_solid(b: &Body, w: &Wall, half: f64) -> Option<Body> {
             let (r0, r1) = if away { (radius, radius + half) } else { ((radius - half).max(0.0), radius) };
             let h = (w.at - frame.origin).dot(frame.z);
             let quad = [v2(r0, h - half), v2(r1, h - half), v2(r1, h + half), v2(r0, h + half)];
-            sector(&frame, w.at, &polygon(&quad), radius, half, &names)
+            // (Round the outside of a corner, no further than a quarter turn either way: what lies
+            // behind its axis is not past it.)
+            let round = if away { half.min(0.4999 * PI * radius) } else { half };
+            sector(&frame, w.at, &polygon(&quad), radius, round, &names)
         }
         Surface::Cone { frame, radius, half_angle } => {
             let away = (sign > 0.0) == w.air;
@@ -264,8 +373,74 @@ pub(crate) fn side_solid(b: &Body, w: &Wall, half: f64) -> Option<Body> {
             let profile = Profile { outer: crate::profile::circle_loop(v2(major, 0.0), minor, "face"), holes: vec![] };
             sector(&frame, w.at, &profile, major - minor, half, &names)
         }
-        Surface::Spline(_) => None,
+        Surface::Spline(_) => {
+            let Surface::Spline(sp) = crate::rollball::carried_on(s, w.at, 1.5 * half) else { return None };
+            slab(&sp, w.at, half, if w.air { sign } else { -sign })
+        }
     }
+}
+
+/// The space within `half` of `at` (on `s`) to one side of a spline surface (`side`: along its
+/// normal, or against it): the patch of it there, moved straight on by `half`.
+fn slab(s: &Arc<SplineSurface>, at: Vec3, half: f64, side: f64) -> Option<Body> {
+    let c = s.project(at);
+    let (_, su, sv) = s.derivs1(c.x, c.y);
+    let (hu, hv) = (half / su.length(), half / sv.length());
+    let ((ua, ub), (va, vb)) = (s.domain_u(), s.domain_v());
+    let (u, v) = ([(c.x - hu).max(ua), (c.x + hu).min(ub)], [(c.y - hv).max(va), (c.y + hv).min(vb)]);
+    // (Not across a closed surface's seam.)
+    if !(hu.is_finite() && hv.is_finite()) || (s.closed_u && (c.x - hu < ua || c.x + hu > ub)) || (s.closed_v && (c.y - hv < va || c.y + hv > vb)) {
+        return None;
+    }
+    let n = su.cross(sv).normalized() * side;
+    let up = n * half;
+    // The way on has to leave the patch all over it.
+    for i in 0..=8 {
+        for k in 0..=8 {
+            let (_, a, b) = s.derivs1(u[0] + (u[1] - u[0]) * i as f64 / 8.0, v[0] + (v[1] - v[0]) * k as f64 / 8.0);
+            if a.cross(b).normalized().dot(n) * side < 0.2 {
+                return None;
+            }
+        }
+    }
+    let mut t = Body::default();
+    let shell = t.add_shell();
+    let tag = || Tag::new("end_trim", "face");
+    let far = Arc::new(s.transformed(|p| p + up));
+    let corner = [(0, 0), (1, 0), (1, 1), (0, 1)].map(|(i, k)| v2(u[i], v[k]));
+    let vs: Vec<[VertexId; 2]> = corner.iter().map(|q| { let p = s.eval(q.x, q.y); [t.add_vertex(p), t.add_vertex(p + up)] }).collect();
+    let ups: Vec<EdgeId> = (0..4).map(|i| t.add_edge(Curve::Line { origin: s.eval(corner[i].x, corner[i].y), dir: n }, 0.0, half, vs[i][0], vs[i][1])).collect();
+    // Round the patch: along u, v, u, v; each side's curve, and its range.
+    let mut near_loop = Vec::new();
+    let mut far_loop = Vec::new();
+    for i in 0..4 {
+        let j = (i + 1) % 4;
+        let along_v = i % 2 == 1;
+        let (at, (a, z)) = if along_v { (corner[i].x, (v[0], v[1])) } else { (corner[i].y, (u[0], u[1])) };
+        let (lo, hi) = if i < 2 { (i, j) } else { (j, i) };
+        let curve = [s.iso(along_v, at), far.iso(along_v, at)];
+        let es = [0, 1].map(|k| t.add_edge(Curve::Spline(Arc::new(curve[k].clone())), a, z, vs[lo][k], vs[hi][k]));
+        let pc = || if along_v { PCurve::Line { origin: v2(at, 0.0), dir: v2(0.0, 1.0) } } else { PCurve::Line { origin: v2(0.0, at), dir: v2(1.0, 0.0) } };
+        near_loop.push((es[0], pc()));
+        far_loop.push((es[1], pc()));
+        let c = &curve[0];
+        let ctrl: Vec<Vec3> = c.ctrl.iter().flat_map(|&p| [p, p + up]).collect();
+        let w: Vec<f64> = c.weights.iter().flat_map(|&w| [w, w]).collect();
+        let wall = SplineSurface::new(c.degree, 1, c.knots.clone(), vec![0.0, 0.0, 1.0, 1.0], c.ctrl.len(), 2, ctrl, w, false, false, 0.0);
+        let mid = 0.5 * (a + z);
+        let (cu, cv) = (0.5 * (u[0] + u[1]), 0.5 * (v[0] + v[1]));
+        let outward = c.eval(mid) - s.eval(cu, cv);
+        let sense = wall.derivs1(mid, 0.5).1.cross(wall.derivs1(mid, 0.5).2).dot(outward) > 0.0;
+        let sid = t.add_surface(Surface::Spline(Arc::new(wall)));
+        let line = |y: f64| PCurve::Line { origin: v2(0.0, y), dir: v2(1.0, 0.0) };
+        let rise = |x: f64| PCurve::Line { origin: v2(x, 0.0), dir: v2(0.0, 1.0 / half) };
+        crate::rollball::add_face_cycle(&mut t, shell, sid, sense, tag(), vec![(es[0], line(0.0)), (ups[hi], rise(z)), (es[1], line(1.0)), (ups[lo], rise(a))]).ok()?;
+    }
+    let sid = t.add_surface(Surface::Spline(s.clone()));
+    crate::rollball::add_face_cycle(&mut t, shell, sid, side < 0.0, tag(), near_loop).ok()?;
+    let sid = t.add_surface(Surface::Spline(far));
+    crate::rollball::add_face_cycle(&mut t, shell, sid, side > 0.0, tag(), far_loop).ok()?;
+    crate::check::check(&t).is_valid().then_some(t)
 }
 
 /// A closed polygon profile.

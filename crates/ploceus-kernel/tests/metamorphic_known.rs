@@ -88,38 +88,58 @@ fn sequential_fillet_just_under_the_first() {
 #[test]
 #[ignore = "known failure: spline family on seed 0x3e7a1001"]
 fn known_spline_family() {
-    let f = failures_of(&[("splines", 335, None), ("splines", 537, None)]);
+    let f = failures_of(&[("splines", 335, None)]);
     assert!(f.is_empty(), "{}", f.join("\n"));
 }
 
-/// The same request moved rigidly (an odd rotation, quarter and half turns) fails where the
-/// case builds: invalid bodies and meshes that are not watertight, and a fillet at a mixed
-/// three-edge corner whose volume changes by 2-3 mm^3 under the odd rotation (one of the two
-/// results is wrong; both pass every validity check).
+/// Two boxes and a turn of 0.7 rad: "the shapes meet too close to an edge or a corner to tell
+/// which way they pass it" where the case builds.
 #[test]
-#[ignore = "known failure: results that depend on placement"]
+#[ignore = "known failure: a union that depends on placement"]
 fn known_rigid_move_failures() {
-    let r = Some(Relation::Rigid);
-    let f = failures_of(&[
+    let f = failures_of(&[("pairs", 116, Some(Relation::Rigid))]);
+    assert!(f.is_empty(), "{}", f.join("\n"));
+}
+
+/// Fixed (were known failures): the same request moved rigidly, scaled, with its operands
+/// swapped or as NURBS failed where the case builds, or gave another valid solid. The last were
+/// fillets at a corner of outside and inside edges: which edge was rounded first went by which
+/// is upright, so a tilted part rounded another one and came out 0.327 r^3 different. Now it is
+/// the odd one out, whichever way the part lies (`blend::corner_split`).
+#[test]
+fn placement_scale_order_and_form_do_not_matter() {
+    let (r, n) = (Some(Relation::Rigid), Some(Relation::Nurbs));
+    let mut f = failures_of(&[
+        ("splines", 537, None),
         ("junction", 16, r),
         ("junction", 964, r),
         ("loftloft", 133, r),
         ("loftloft", 162, r),
         ("loftloft", 176, r),
-        ("pairs", 116, r),
         ("seqblend", 415, r),
         ("seqblend", 56, r),
         ("seqblend", 760, r),
         ("splines", 416, r),
+        ("round", 8, Some(Relation::Scale)),
+        ("splines", 78, Some(Relation::Swap)),
+        ("fillet", 136, n),
+        ("fillet", 289, n),
+        ("fillet", 30, n),
+        ("seqblend", 9, n),
+        ("seqblend", 15, n),
+        ("seqblend", 995, n),
+        ("near", 7, n),
+        ("near", 36, n),
+        ("near", 154, n),
+        ("near", 236, n),
+        ("near", 300, n),
+        ("near", 383, n),
+        ("near", 436, n),
     ]);
-    assert!(f.is_empty(), "{}", f.join("\n"));
-}
-
-/// Scaled by 0.5/2/3.7 or with operands swapped, the boolean fails where the case builds.
-#[test]
-#[ignore = "known failure: results that depend on scale or operand order"]
-fn known_scale_and_swap_failures() {
-    let f = failures_of(&[("round", 8, Some(Relation::Scale)), ("splines", 78, Some(Relation::Swap))]);
+    f.extend(failures_at(0x3e7a_2002, &[("loftloft", 112, None), ("loftloft", 394, None), ("round", 33, None), ("round", 365, None), ("splines", 755, None), ("seqblend", 483, None), ("seqblend", 736, None)]));
+    f.extend(failures_at(0x6d_21c5, &[("junction", 8, r), ("junction", 56, r), ("junction", 84, r)]));
+    f.extend(failures_at(0x4b1d_0005, &[("loft", 0, Some(Relation::Swap))]));
+    f.extend(failures_at(0x51c0_ffe7, &[("interrupted", 223, r), ("junction", 316, r), ("loft", 225, r), ("pairs", 307, r), ("seqblend", 328, r)]));
     assert!(f.is_empty(), "{}", f.join("\n"));
 }
 
@@ -127,23 +147,23 @@ fn known_scale_and_swap_failures() {
 /// rebuild face r.tool1: edges cross", "tool edge does not lie on its spline surface", a
 /// mesh far from the exact volume) where the analytic form refuses precisely (the round is
 /// too big for the corner) or builds: the general rolling-ball blend does not check what the
-/// analytic one checks. 175 cases in the run; a sample.
+/// analytic one checks. A sample.
 #[test]
 #[ignore = "known failure: blends on spline faces past what fits"]
 fn known_spline_form_blends() {
     let r = Some(Relation::Nurbs);
-    let f = failures_of(&[("fillet", 136, r), ("fillet", 21, r), ("fillet", 29, r), ("fillet", 289, r), ("fillet", 30, r), ("seqblend", 9, r), ("seqblend", 15, r), ("seqblend", 995, r)]);
+    let f = failures_of(&[("fillet", 21, r), ("fillet", 29, r)]);
     assert!(f.is_empty(), "{}", f.join("\n"));
 }
 
 /// Near-coincident operands in exact NURBS form: invalid bodies, slivers with no interior,
 /// "could not decide whether a face is inside", where the analytic form builds (the analytic
-/// pairs are settled by closed forms the spline path does not have). 112 cases; a sample.
+/// pairs are settled by closed forms the spline path does not have). A sample.
 #[test]
 #[ignore = "known failure: near-coincident spline faces"]
 fn known_spline_form_near() {
     let r = Some(Relation::Nurbs);
-    let f = failures_of(&[("near", 4, r), ("near", 7, r), ("near", 36, r), ("near", 47, r), ("near", 154, r), ("near", 236, r), ("near", 300, r), ("near", 383, r), ("near", 436, r), ("near", 992, r)]);
+    let f = failures_of(&[("near", 4, r), ("near", 47, r), ("near", 992, r)]);
     assert!(f.is_empty(), "{}", f.join("\n"));
 }
 
@@ -153,21 +173,16 @@ fn known_spline_form_near() {
 #[test]
 #[ignore = "known failure: base cases of seed 0x3e7a2002"]
 fn known_unseen_seed_base_failures() {
-    let f = failures_at(
-        0x3e7a_2002,
-        &[
-            ("loft", 135, None),
-            ("loftloft", 15, None),
-            ("loftloft", 112, None),
-            ("loftloft", 394, None),
-            ("loftloft", 626, None),
-            ("round", 33, None),
-            ("round", 365, None),
-            ("splines", 755, None),
-            ("seqblend", 483, None),
-            ("seqblend", 736, None),
-        ],
-    );
+    let f = failures_at(0x3e7a_2002, &[("loft", 135, None), ("loftloft", 15, None), ("loftloft", 626, None)]);
+    assert!(f.is_empty(), "{}", f.join("\n"));
+}
+
+/// Fixed: two rings that lean into each other along 1.4 mm on their far side, less than a cell
+/// of the grid their crossings are looked for on. The second overlap was not seen, and the union
+/// was 0.08 mm^3 large with nothing said; as splines, sampled elsewhere, it was right.
+#[test]
+fn an_overlap_smaller_than_the_grid_is_seen() {
+    let f = failures_at(0x7a1a_6e03, &[("splines", 608, None)]);
     assert!(f.is_empty(), "{}", f.join("\n"));
 }
 
@@ -190,7 +205,7 @@ fn asymmetries_stay_safe() {
         ("interrupted", 461, Relation::EdgeOrder),
         ("junction", 415, Relation::EdgeOrder),
     ];
-    let known_fail = ["pairs 116", "splines 416", "loftloft 162", "round 8"];
+    let known_fail = ["pairs 116"];
     let mut unsafe_ = Vec::new();
     for (family, index, rel) in cases {
         let seed = if index == 1465 { 0xa001 } else { SEED };
@@ -207,25 +222,4 @@ fn asymmetries_stay_safe() {
         }
     }
     assert!(unsafe_.is_empty(), "{}", unsafe_.join("\n"));
-}
-
-/// Found by the verifier on seeds no campaign had used (`metamorphic::fillet_junctions` with
-/// `PLOCEUS_FUZZ_SEED=0x6d21c5 PLOCEUS_FUZZ=900`, `fuzz_nightly --ops 1500 --seed 0x4b1d0005`
-/// and `--ops 11000 --seed 0x51c0ffe7`). Under the odd rotation (0.7 rad about (0.31, -0.57, 0.76)), a fillet on a
-/// mixed three-edge corner gives another valid solid than the case and the quarter, half and
-/// z turns (which agree with each other to 1e-12): junction 84 comes out with exactly the
-/// unfilleted volume (4125 mm^3) and one face fewer, junction 8 13 mm^3 more. The rotated
-/// result is the wrong one. And loft 0's intersection is an invalid body with the operands
-/// swapped.
-#[test]
-#[ignore = "known failure: mixed-corner fillets under an odd rotation, a swapped loft intersection"]
-fn known_unseen_seed_relation_failures() {
-    let r = Some(Relation::Rigid);
-    let mut f = failures_at(0x6d_21c5, &[("junction", 8, r), ("junction", 56, r), ("junction", 84, r)]);
-    f.extend(failures_at(0x4b1d_0005, &[("loft", 0, Some(Relation::Swap))]));
-    // fuzz_nightly --ops 11000 --seed 0x51c0ffe7 (all relations, second machine): the same
-    // placement dependence in more families (meshes not watertight, a face that cannot be
-    // rebuilt, another mixed-corner fillet volume).
-    f.extend(failures_at(0x51c0_ffe7, &[("interrupted", 223, r), ("junction", 316, r), ("loft", 225, r), ("pairs", 307, r), ("seqblend", 328, r)]));
-    assert!(f.is_empty(), "{}", f.join("\n"));
 }

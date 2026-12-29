@@ -254,11 +254,37 @@ pub struct SplineCurve {
     /// Balls round runs of `LUMP` samples: (centre, radius, longest step from a sample of it
     /// to a neighbour). A nearest-point search looks only into those near enough.
     lumps: Vec<(Vec3, f64, f64)>,
+    /// Balls round runs of `HEAP` lumps, and all in them, where there are many: (centre,
+    /// radius, longest step). What is too far off is passed over a heap at a time.
+    heaps: Vec<(Vec3, f64, f64)>,
+    hulls: Hulls,
     basis: Basis,
     fp: FpCache,
 }
 
+type Box3 = (Vec3, Vec3);
+
+/// The boxes of a curve's control points, `RUN` spans to a box, and the boxes of `HEAP` of
+/// those: found when first asked for (derived data, excluded from equality). None where a
+/// weight is not positive: the curve may then leave them.
+#[derive(Clone, Default)]
+struct Hulls(std::sync::OnceLock<Option<(Vec<Box3>, Vec<Box3>)>>);
+
+impl PartialEq for Hulls {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+impl std::fmt::Debug for Hulls {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Hulls")
+    }
+}
+
 const LUMP: usize = 12;
+const HEAP: usize = 24;
+/// Up to this many lumps are looked through one by one.
+const FEW: usize = 64;
 
 fn lumps(samples: &[(f64, Vec3)]) -> Vec<(Vec3, f64, f64)> {
     let step = |i: usize, j: usize| samples[i].1.distance(samples[j].1);
@@ -276,13 +302,28 @@ fn lumps(samples: &[(f64, Vec3)]) -> Vec<(Vec3, f64, f64)> {
         .collect()
 }
 
+fn heaps(lumps: &[(Vec3, f64, f64)]) -> Vec<(Vec3, f64, f64)> {
+    if lumps.len() <= FEW {
+        return Vec::new();
+    }
+    lumps
+        .chunks(HEAP)
+        .map(|l| {
+            let (lo, hi) = l.iter().fold((l[0].0, l[0].0), |(lo, hi), x| (lo.min(x.0), hi.max(x.0)));
+            let c = (lo + hi) * 0.5;
+            let r = l.iter().map(|x| x.0.distance(c) + x.1).fold(0.0, f64::max);
+            (c, r * (1.0 + 1e-9) + 1e-9, l.iter().map(|x| x.2).fold(0.0, f64::max))
+        })
+        .collect()
+}
+
 impl SplineCurve {
     pub fn new(degree: usize, knots: Vec<f64>, ctrl: Vec<Vec3>, weights: Vec<f64>, closed: bool, tol: f64) -> SplineCurve {
         assert!(degree >= 1 && degree <= MAX_DEG, "spline degree {degree}");
         assert_eq!(knots.len(), ctrl.len() + degree + 1, "knot count");
         assert!(weights.is_empty() || weights.len() == ctrl.len());
         let basis = Basis::new(degree, &knots, ctrl.len());
-        let mut c = SplineCurve { degree, knots, ctrl, weights, closed, tol, samples: Vec::new(), lumps: Vec::new(), basis, fp: FpCache::default() };
+        let mut c = SplineCurve { degree, knots, ctrl, weights, closed, tol, samples: Vec::new(), lumps: Vec::new(), heaps: Vec::new(), hulls: Hulls::default(), basis, fp: FpCache::default() };
         if closed {
             let (a, b) = c.domain();
             assert!(a.abs() < 1e-12 && (b - TAU).abs() < 1e-9, "a closed spline runs over [0, 2pi]");
@@ -299,6 +340,7 @@ impl SplineCurve {
         let (_, b) = c.domain();
         s.push((b, c.eval_raw(b)));
         c.lumps = lumps(&s);
+        c.heaps = heaps(&c.lumps);
         c.samples = s;
         c
     }
@@ -458,32 +500,33 @@ impl SplineCurve {
     /// Parameter of the closest point (in [0, 2pi) for a closed curve).
     pub fn project(&self, p: Vec3) -> f64 {
         // Best few samples, each polished by Newton on (C - p) . C' = 0.
-        // Stack-allocated top-3 and lump distances (avoids heap allocs per project call).
         let mut best: [(f64, usize); 3] = [(f64::INFINITY, 0); 3];
         let mut best_n = 0usize;
         // (A full ball has at least three samples, so the nearest three lie no farther than
         // its far side.)
         let n = self.samples.len();
         let nl = self.lumps.len();
-        let mut away_stack = [0.0f64; 64];
-        let mut away_heap = Vec::new();
-        let away: &mut [f64] = if nl <= away_stack.len() {
-            &mut away_stack[..nl]
-        } else {
-            away_heap.resize(nl, 0.0);
-            &mut away_heap[..]
+        // How far off each lump is: kept where they are few, else found again for the near ones.
+        let mut kept = [0.0f64; FEW];
+        if nl <= FEW {
+            self.lumps.iter().zip(&mut kept).for_each(|(l, a)| *a = l.0.distance(p));
+        }
+        let away = |i: usize| if nl <= FEW { kept[i] } else { self.lumps[i].0.distance(p) };
+        // The lumps in heaps that may hold one nearer (but for its size and its step) than `x`.
+        let near = |x: f64, step: f64| {
+            let runs = self.heaps.len().max(1);
+            (0..runs).filter(move |&h| self.heaps.get(h).is_none_or(|g| g.0.distance(p) - g.1 - step * g.2 <= x)).flat_map(move |h| if self.heaps.is_empty() { 0..nl } else { h * HEAP..((h + 1) * HEAP).min(nl) })
         };
         let full = n / LUMP;
-        let mut reach = f64::INFINITY;
-        for (i, l) in self.lumps.iter().enumerate() {
-            let a = l.0.distance(p);
-            away[i] = a;
+        // (The far side of a heap whose first lump is full is no nearer than that lump's.)
+        let mut reach = self.heaps.iter().enumerate().filter(|(h, _)| h * HEAP < full).map(|(_, g)| g.0.distance(p) + g.1).fold(f64::INFINITY, f64::min);
+        for i in near(reach, 0.0) {
             if i < full {
-                reach = reach.min(a + l.1);
+                reach = reach.min(away(i) + self.lumps[i].1);
             }
         }
-        for (i, l) in self.lumps.iter().enumerate() {
-            if away[i] - l.1 > reach {
+        for i in near(reach, 0.0) {
+            if away(i) - self.lumps[i].1 > reach {
                 continue;
             }
             for k in i * LUMP..((i + 1) * LUMP).min(n) {
@@ -513,8 +556,9 @@ impl SplineCurve {
         // Not on the curve: the nearest samples may all lie on another part of it. Every
         // sample nearer than its neighbours that could still lead closer starts a search too.
         if out.0 > 1e-6 {
-            for (i, l) in self.lumps.iter().enumerate() {
-                if away[i] - l.1 - l.2 >= out.0 {
+            for i in near(out.0, 1.0) {
+                let l = &self.lumps[i];
+                if away(i) - l.1 - l.2 >= out.0 {
                     continue;
                 }
                 for k in i * LUMP..((i + 1) * LUMP).min(n) {
@@ -756,15 +800,26 @@ impl SplineCurve {
     /// the box of its control points; they are tried a few spans at a time.
     pub fn clear_of(&self, p: Vec3, d: f64) -> bool {
         const RUN: usize = 8;
-        if self.weights.iter().any(|&w| w <= 0.0) {
+        let hulls = self.hulls.0.get_or_init(|| {
+            if self.weights.iter().any(|&w| w <= 0.0) {
+                return None;
+            }
+            let runs: Vec<Box3> = (0..self.ctrl.len() - self.degree)
+                .step_by(RUN)
+                .map(|i| {
+                    let q = &self.ctrl[i..(i + RUN + self.degree).min(self.ctrl.len())];
+                    q.iter().fold((q[0], q[0]), |(l, h), &c| (l.min(c), h.max(c)))
+                })
+                .collect();
+            let all = runs.chunks(HEAP).map(|b| b.iter().fold(b[0], |(l, h), x| (l.min(x.0), h.max(x.1)))).collect();
+            Some((runs, all))
+        });
+        let Some((runs, all)) = hulls else {
             return false;
-        }
+        };
         let d = d * (1.0 + 1e-9) + 1e-12 * (1.0 + p.length());
-        (0..self.ctrl.len() - self.degree).step_by(RUN).all(|i| {
-            let q = &self.ctrl[i..(i + RUN + self.degree).min(self.ctrl.len())];
-            let (lo, hi) = q.iter().fold((q[0], q[0]), |(l, h), &c| (l.min(c), h.max(c)));
-            (lo - p).max(p - hi).max(Vec3::ZERO).length() > d
-        })
+        let off = |&(lo, hi): &Box3| (lo - p).max(p - hi).max(Vec3::ZERO).length() > d;
+        all.iter().zip(runs.chunks(HEAP)).all(|(a, b)| off(a) || b.iter().all(off))
     }
 
     /// A box holding the curve over [t0, t1]: the control points of the spans there. `None`
@@ -839,12 +894,118 @@ impl SplineCurve {
             tol: self.tol,
             samples: self.samples.iter().map(|&(t, p)| (t, fr.to_world(p))).collect(),
             lumps: self.lumps.iter().map(|&(c, r, step)| (fr.to_world(c), r, step)).collect(),
+            heaps: self.heaps.iter().map(|&(c, r, step)| (fr.to_world(c), r, step)).collect(),
+            hulls: Hulls::default(),
             basis: self.basis.clone(),
             fp: FpCache::default(),
         }
     }
     pub fn mirrored(&self, m: &Mirror) -> SplineCurve {
         self.transformed(|p| m.point(p))
+    }
+
+    /// The same curve as one of degree `p` (at least its own), exactly.
+    pub fn raised(&self, p: usize) -> Option<SplineCurve> {
+        let q = self.degree;
+        if q == p {
+            return Some(self.clone());
+        }
+        if p < q || p > MAX_DEG || self.closed {
+            return None;
+        }
+        let w = |i: usize| if self.weights.is_empty() { 1.0 } else { self.weights[i] };
+        let mut pts: Vec<[f64; 4]> = self.ctrl.iter().enumerate().map(|(i, c)| [c.x * w(i), c.y * w(i), c.z * w(i), w(i)]).collect();
+        let mut knots = self.knots.clone();
+        // Bezier pieces, each raised.
+        let spans = self.spans();
+        for s in &spans[1..] {
+            for _ in knots.iter().filter(|&&x| x == s.0).count()..q {
+                insert_knot(q, &mut knots, &mut pts, s.0);
+            }
+        }
+        if pts.len() != spans.len() * q + 1 {
+            return None;
+        }
+        let mut out = vec![pts[0]];
+        for i in 0..spans.len() {
+            let mut piece = pts[i * q..=(i + 1) * q].to_vec();
+            for n in q..p {
+                let m = (n + 1) as f64;
+                piece = (0..=n + 1)
+                    .map(|j| {
+                        let a = j as f64 / m;
+                        let (lo, hi) = (piece[j.saturating_sub(1)], piece[j.min(n)]);
+                        [0, 1, 2, 3].map(|c| if j == 0 { hi[c] } else if j == n + 1 { lo[c] } else { lo[c] * a + hi[c] * (1.0 - a) })
+                    })
+                    .collect();
+            }
+            out.extend_from_slice(&piece[1..]);
+        }
+        let inner: Vec<f64> = spans[1..].iter().flat_map(|s| std::iter::repeat_n(s.0, p)).collect();
+        let (a, z) = self.domain();
+        let ctrl = out.iter().map(|h| Vec3 { x: h[0] / h[3], y: h[1] / h[3], z: h[2] / h[3] }).collect();
+        let weights = if self.weights.is_empty() { Vec::new() } else { out.iter().map(|h| h[3]).collect() };
+        Some(SplineCurve::new(p, clamped_knots(p, a, z, &inner), ctrl, weights, false, self.tol))
+    }
+
+    /// This curve from `a` to `z` only, with the same parameters.
+    pub fn part(&self, a: f64, z: f64) -> Option<SplineCurve> {
+        let (p, (d0, d1)) = (self.degree, self.domain());
+        if self.closed || !(a < z) || a < d0 || z > d1 {
+            return None;
+        }
+        let w = |i: usize| if self.weights.is_empty() { 1.0 } else { self.weights[i] };
+        let mut pts: Vec<[f64; 4]> = self.ctrl.iter().enumerate().map(|(i, c)| [c.x * w(i), c.y * w(i), c.z * w(i), w(i)]).collect();
+        let mut knots = self.knots.clone();
+        // A knot a hair off a cut is the cut (an edge's end found again a few ulps off the knot
+        // it was made at): the span between them would have no derivative to speak of.
+        let hair = 1e-10 * (d1 - d0);
+        for t in [a, z] {
+            if t > d0 + hair && t < d1 - hair {
+                knots.iter_mut().filter(|x| (**x - t).abs() <= hair).for_each(|x| *x = t);
+            }
+        }
+        for t in [a, z] {
+            if t > d0 && t < d1 {
+                for _ in knots.iter().filter(|&&x| x == t).count()..p {
+                    insert_knot(p, &mut knots, &mut pts, t);
+                }
+            }
+        }
+        // The first point of the piece from `a`, and the last of the one up to `z`.
+        let i = knots.iter().rposition(|&x| x == a)? - p;
+        let j = knots.iter().position(|&x| x == z)? - 1;
+        let inner: Vec<f64> = knots.iter().copied().filter(|&x| x > a && x < z).collect();
+        let pts = &pts[i..=j];
+        let ctrl = pts.iter().map(|h| Vec3 { x: h[0] / h[3], y: h[1] / h[3], z: h[2] / h[3] }).collect::<Vec<_>>();
+        if ctrl.len() != inner.len() + p + 1 {
+            return None;
+        }
+        let weights = if self.weights.is_empty() { Vec::new() } else { pts.iter().map(|h| h[3]).collect() };
+        Some(SplineCurve::new(p, clamped_knots(p, a, z, &inner), ctrl, weights, false, self.tol))
+    }
+
+    /// This curve and then `next`, which starts where it ends (parameter and point), as one.
+    pub fn joined(&self, next: &SplineCurve) -> Option<SplineCurve> {
+        let p = self.degree.max(next.degree);
+        let (a, z) = (self.raised(p)?, next.raised(p)?);
+        let clamped = |c: &SplineCurve| c.knots[0] == c.knots[p] && c.knots[c.knots.len() - 1] == c.knots[c.knots.len() - 1 - p];
+        if a.closed || z.closed || !clamped(&a) || !clamped(&z) || (a.domain().1 - z.domain().0).abs() > 1e-12 * (1.0 + a.domain().1.abs()) {
+            return None;
+        }
+        let mut knots = a.knots[..a.knots.len() - 1].to_vec();
+        knots.extend_from_slice(&z.knots[p + 1..]);
+        let mut ctrl = a.ctrl.clone();
+        ctrl.extend_from_slice(&z.ctrl[1..]);
+        let weights = if a.weights.is_empty() && z.weights.is_empty() {
+            Vec::new()
+        } else {
+            let of = |c: &SplineCurve| if c.weights.is_empty() { vec![1.0; c.ctrl.len()] } else { c.weights.clone() };
+            let (wa, wz) = (of(&a), of(&z));
+            let k = wa[wa.len() - 1] / wz[0];
+            wa.iter().copied().chain(wz[1..].iter().map(|w| w * k)).collect()
+        };
+        Some(SplineCurve::new(p, knots, ctrl, weights, false, a.tol.max(z.tol)))
     }
 
     /// The same curve run backwards: t -> a + b - t on its domain [a, b].
@@ -980,6 +1141,30 @@ pub struct SplineSurface {
     fp: FpCache,
     block_tree: BlockTree,
     edge_accel: EdgeAccel,
+    flat: FlatMemo,
+}
+
+/// Whether the surface is flat, once asked. Not part of its value: a clone starts empty (its
+/// control points may be moved) and equality ignores it.
+#[derive(Default)]
+struct FlatMemo(std::sync::OnceLock<bool>);
+
+impl Clone for FlatMemo {
+    fn clone(&self) -> Self {
+        FlatMemo::default()
+    }
+}
+
+impl PartialEq for FlatMemo {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl std::fmt::Debug for FlatMemo {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("FlatMemo")
+    }
 }
 
 /// `project` is a pure function of the surface and the point, and the same points come back
@@ -1163,6 +1348,33 @@ impl std::hash::Hasher for BitsHasher {
     }
 }
 
+/// Sample parameters with more put in wherever a direction along them (`at`, on a few lines)
+/// turns by more than 60 degrees from one to the next.
+fn closer_at_turns(at: Vec<f64>, dirs: impl Fn(f64) -> [Vec3; 3]) -> Vec<f64> {
+    const MOST: usize = 96;
+    let turns = |a: &[Vec3; 3], b: &[Vec3; 3]| a.iter().zip(b).any(|(x, y)| x.dot(*y) < 0.5 * x.length() * y.length());
+    let known: Vec<[Vec3; 3]> = at.iter().map(|&t| dirs(t)).collect();
+    let mut out = vec![at[0]];
+    let mut more = 0;
+    for (w, d) in at.windows(2).zip(known.windows(2)) {
+        // The pieces of this step still to look at, the first on top.
+        let mut left = vec![(w[0], d[0], w[1], d[1], 0)];
+        while let Some((a, da, b, db, depth)) = left.pop() {
+            let m = 0.5 * (a + b);
+            let dm = (depth < 5 && more < MOST).then(|| dirs(m));
+            match dm {
+                Some(dm) if turns(&da, &dm) || turns(&dm, &db) || turns(&da, &db) => {
+                    more += 1;
+                    left.push((m, dm, b, db, depth + 1));
+                    left.push((a, da, m, dm, depth + 1));
+                }
+                _ => out.push(b),
+            }
+        }
+    }
+    out
+}
+
 const BLOCK: usize = 8;
 
 /// A nearest point of the surface to some p, for `side`.
@@ -1196,9 +1408,14 @@ impl SplineSurface {
         assert_eq!(ctrl.len(), nu * nv);
         assert!(weights.is_empty() || weights.len() == ctrl.len());
         let (bu, bv) = (Basis::new(du, &ku, nu), Basis::new(dv, &kv, nv));
-        let mut s = SplineSurface { du, dv, ku, kv, nu, nv, ctrl, weights, closed_u, closed_v, tol, grid: Vec::new(), reach: Vec::new(), reach_most: 0.0, gnu: 0, gnv: 0, blocks: Vec::new(), base: None, memo: ProjMemo::default(), speeds: EdgeSpeeds::default(), cells: Cells::default(), bu, bv, fp: FpCache::default(), block_tree: BlockTree::default(), edge_accel: EdgeAccel::default() };
-        let us = sample_params(&s.ku, s.du, s.nu, 3);
-        let vs = sample_params(&s.kv, s.dv, s.nv, 3);
+        let mut s = SplineSurface { du, dv, ku, kv, nu, nv, ctrl, weights, closed_u, closed_v, tol, grid: Vec::new(), reach: Vec::new(), reach_most: 0.0, gnu: 0, gnv: 0, blocks: Vec::new(), base: None, memo: ProjMemo::default(), speeds: EdgeSpeeds::default(), cells: Cells::default(), bu, bv, fp: FpCache::default(), block_tree: BlockTree::default(), edge_accel: EdgeAccel::default(), flat: FlatMemo::default() };
+        let (us, vs) = (sample_params(&s.ku, s.du, s.nu, 3), sample_params(&s.kv, s.dv, s.nv, 3));
+        // Closer together where the surface doubles back on itself: one sample at the tip of a
+        // thin lobe would stand for both its sides.
+        let few = |x: &[f64]| [x[0], x[x.len() / 2], x[x.len() - 1]];
+        let (across_u, across_v) = (few(&vs), few(&us));
+        let us = if s.du > 1 { closer_at_turns(us, |u| across_u.map(|v| s.derivs1(u, v).1)) } else { us };
+        let vs = if s.dv > 1 { closer_at_turns(vs, |v| across_v.map(|u| s.derivs1(u, v).2)) } else { vs };
         let mut g = Vec::with_capacity(us.len() * vs.len());
         for &u in &us {
             for &v in &vs {
@@ -2352,6 +2569,17 @@ impl SplineSurface {
         SplineSurface::new(self.du, self.dv, self.ku.clone(), self.kv.clone(), self.nu, self.nv, self.ctrl.iter().map(|&p| f(p)).collect(), self.weights.clone(), self.closed_u, self.closed_v, self.tol)
     }
 
+    /// Do all its control points lie in one plane (to 1e-9 mm)?
+    pub fn is_flat(&self) -> bool {
+        *self.flat.0.get_or_init(|| {
+            let p0 = self.ctrl[0];
+            let far = self.ctrl.iter().copied().max_by(|a, c| a.distance(p0).total_cmp(&c.distance(p0))).unwrap_or(p0);
+            let d = far - p0;
+            let n = self.ctrl.iter().map(|&p| d.cross(p - p0)).max_by(|a, c| a.length().total_cmp(&c.length()));
+            n.and_then(|n| n.try_normalized()).is_some_and(|n| self.ctrl.iter().all(|&p| (p - p0).dot(n).abs() < 1e-9))
+        })
+    }
+
     /// The same surface moved rigidly by `fr` (orthonormal, right-handed): its control points
     /// and its sample grid moved with it, not sampled again (a rigid motion keeps distances,
     /// so the blocks keep their radii). Like `transformed`, the copy does not keep `base`.
@@ -2383,6 +2611,7 @@ impl SplineSurface {
             fp: FpCache::default(),
             block_tree: BlockTree::default(),
             edge_accel: EdgeAccel::default(),
+            flat: FlatMemo::default(),
         }
     }
 
@@ -2410,6 +2639,29 @@ impl SplineSurface {
     /// de Casteljau's construction past its end. `None` where an end span is too short to
     /// carry on that far, or a weight would fall to zero. A closed direction is not extended.
     pub fn extended(this: &Arc<SplineSurface>, ext: [f64; 4]) -> Option<SplineSurface> {
+        SplineSurface::extended_by(this, ext, false)
+    }
+
+    /// How far `extended` carries each edge on (u start, u end, v start, v end; parameter
+    /// lengths): a little under three times its end span.
+    pub fn carries_on_by(&self) -> [f64; 4] {
+        let ends = |p: usize, k: &[f64], n: usize| {
+            let (a, b) = (k[p], k[n]);
+            let first = k[p..=n].iter().copied().filter(|&x| x > a).fold(b, f64::min) - a;
+            let last = b - k[p..=n].iter().copied().filter(|&x| x < b).fold(a, f64::max);
+            [2.99 * first, 2.99 * last]
+        };
+        let (u, v) = (ends(self.du, &self.ku, self.nu), ends(self.dv, &self.kv, self.nv));
+        [u[0], u[1], v[0], v[1]]
+    }
+
+    /// As `extended`, but straight on from the old edge, tangent to the surface there (C1), so
+    /// as far as is asked however short its end spans are.
+    pub fn extended_straight(this: &Arc<SplineSurface>, ext: [f64; 4]) -> Option<SplineSurface> {
+        SplineSurface::extended_by(this, ext, true)
+    }
+
+    fn extended_by(this: &Arc<SplineSurface>, ext: [f64; 4], straight: bool) -> Option<SplineSurface> {
         let rational = !this.weights.is_empty();
         let (nu, nv) = (this.nu, this.nv);
         let h = |i: usize| {
@@ -2423,7 +2675,7 @@ impl SplineSurface {
         if !this.closed_u {
             let mut k = Vec::new();
             for c in cols.iter_mut() {
-                let (kk, pts) = extend_bspline(this.du, &this.ku, c, ext[0], ext[1])?;
+                let (kk, pts) = extend_bspline(this.du, &this.ku, c, ext[0], ext[1], straight)?;
                 k = kk;
                 *c = pts;
             }
@@ -2436,7 +2688,7 @@ impl SplineSurface {
         if !this.closed_v {
             let mut k = Vec::new();
             for r in rows.iter_mut() {
-                let (kk, pts) = extend_bspline(this.dv, &this.kv, r, ext[2], ext[3])?;
+                let (kk, pts) = extend_bspline(this.dv, &this.kv, r, ext[2], ext[3], straight)?;
                 k = kk;
                 *r = pts;
             }
@@ -2522,19 +2774,20 @@ fn insert_knot(p: usize, knots: &mut Vec<f64>, pts: &mut Vec<[f64; 4]>, t: f64) 
 }
 
 /// A clamped B-spline (degree `p`, homogeneous points) carried on by `lo` before its start
-/// and `hi` past its end on its end spans' polynomials: its new knots and points.
-fn extend_bspline(p: usize, knots: &[f64], pts: &[[f64; 4]], lo: f64, hi: f64) -> Option<(Vec<f64>, Vec<[f64; 4]>)> {
+/// and `hi` past its end on its end spans' polynomials (or `straight` on): its new knots and
+/// points.
+fn extend_bspline(p: usize, knots: &[f64], pts: &[[f64; 4]], lo: f64, hi: f64, straight: bool) -> Option<(Vec<f64>, Vec<[f64; 4]>)> {
     let mut k = knots.to_vec();
     let mut q = pts.to_vec();
     if hi > 0.0 {
-        extend_end(p, &mut k, &mut q, hi)?;
+        extend_end(p, &mut k, &mut q, hi, straight)?;
     }
     if lo > 0.0 {
         // The start is the end of the reversed spline.
         let (a, b) = (k[p], k[q.len()]);
         let mut kr: Vec<f64> = k.iter().rev().map(|x| a + b - x).collect();
         let mut qr: Vec<[f64; 4]> = q.iter().rev().copied().collect();
-        extend_end(p, &mut kr, &mut qr, lo)?;
+        extend_end(p, &mut kr, &mut qr, lo, straight)?;
         let old = k.clone();
         // Back, with the knots kept exactly (round trips of a + b - x round off).
         k = kr.iter().rev().map(|x| a + b - x).map(|x| old.iter().copied().find(|&o| (o - x).abs() <= 1e-12 * (1.0 + o.abs())).unwrap_or(x)).collect();
@@ -2546,13 +2799,22 @@ fn extend_bspline(p: usize, knots: &[f64], pts: &[[f64; 4]], lo: f64, hi: f64) -
     Some((k, q))
 }
 
-fn extend_end(p: usize, k: &mut Vec<f64>, q: &mut Vec<[f64; 4]>, by: f64) -> Option<()> {
+fn extend_end(p: usize, k: &mut Vec<f64>, q: &mut Vec<[f64; 4]>, by: f64, straight: bool) -> Option<()> {
     let n = q.len();
     let b = k[n];
     // The last span [a, b], as a Bezier piece: its start knot to multiplicity p.
     let a = k[..n].iter().copied().filter(|&x| x < b).fold(f64::NEG_INFINITY, f64::max);
     if !(a.is_finite() && b > a) {
         return None;
+    }
+    if straight {
+        // Its Bezier points evenly along the end tangent (of the homogeneous curve).
+        let (e, d) = (q[n - 1], [0, 1, 2, 3].map(|c| (q[n - 1][c] - q[n - 2][c]) / (b - a)));
+        q.extend((1..=p).map(|j| [0, 1, 2, 3].map(|c| e[c] + d[c] * by * j as f64)));
+        k.truncate(n);
+        k.extend(std::iter::repeat_n(b, p));
+        k.extend(std::iter::repeat_n(b + by, p + 1));
+        return Some(());
     }
     // Not much further than the span is long: a polynomial wanders off past that.
     let s = (b + by - a) / (b - a);
@@ -2671,6 +2933,33 @@ impl SplineSurface {
 #[cfg(test)]
 mod tests {
     use crate::math::Math;
+    use super::{SplineCurve, Vec3};
+
+    /// A long winding curve: looked through a heap of samples at a time, the nearest point is
+    /// the very one found looking through all of them.
+    #[test]
+    fn the_nearest_point_on_a_long_curve_is_the_same_by_heaps() {
+        let at = |i: usize| {
+            let a = i as f64 * 0.05;
+            let r = 10.0 + 3.0 * (7.3 * a).dcos();
+            Vec3 { x: r * a.dcos(), y: r * a.dsin(), z: 3.0 * (7.3 * a).dsin() + 0.2 * a }
+        };
+        let n = 900;
+        let mut knots = vec![0.0; 4];
+        knots.extend((1..n - 3).map(|i| i as f64));
+        knots.extend([(n - 3) as f64; 4]);
+        let c = SplineCurve::new(3, knots, (0..n).map(at).collect(), Vec::new(), false, 0.0);
+        assert!(c.heaps.len() > 10);
+        let mut plain = c.clone();
+        plain.heaps = Vec::new();
+        for i in 0..400 {
+            let q = at((i * 37) % n);
+            let off = 0.02 * (i % 97) as f64;
+            let p = Vec3 { x: q.x + off, y: q.y - 0.7 * off, z: q.z + 0.4 * off };
+            assert_eq!(c.project(p).to_bits(), plain.project(p).to_bits(), "from {p:?}");
+        }
+    }
+
     /// The unrolled basis functions agree with the general ones to the bit, inside spans, at
     /// knots and across repeated knots.
     #[test]
@@ -2897,6 +3186,42 @@ mod tests {
         assert!(SplineSurface::extended(&s, [0.0, 2.0, 0.0, 0.0]).is_none());
     }
 
+    /// Raising a curve's degree, joining a piece on, and carrying a surface straight on past an
+    /// edge leave what was there as it was.
+    #[test]
+    fn raised_joined_and_carried_on_straight() {
+        let v = |x: f64, y: f64, z: f64| Vec3 { x, y, z };
+        let c = SplineCurve::new(2, vec![0.0, 0.0, 0.0, 0.3, 0.3, 0.7, 1.0, 1.0, 1.0], vec![v(0.0, 0.0, 0.0), v(1.0, 2.0, 0.5), v(2.0, -1.0, 1.0), v(3.0, 0.0, 0.0), v(4.0, 3.0, 2.0), v(6.0, 1.0, 1.0)], vec![1.0, 0.8, 1.2, 1.0, 0.7, 1.5], false, 0.0);
+        let r = c.raised(5).unwrap();
+        for (a, z) in [(0.0, 0.4), (0.3, 0.8), (0.1, 0.2), (0.75, 1.0)] {
+            let q = c.part(a, z).unwrap();
+            assert_eq!(q.domain(), (a, z));
+            assert!((0..=10).map(|i| a + (z - a) * i as f64 / 10.0).all(|t| q.eval(t).distance(c.eval(t)) < 1e-12));
+        }
+        let on = SplineCurve::hermite(&[1.0, 1.5, 2.0], &[c.eval(1.0), v(7.0, 0.0, 0.0), v(8.0, 0.0, 0.0)], &[c.deriv(1.0), v(2.0, 0.0, 0.0), v(2.0, 0.0, 0.0)], false, 0.0);
+        let j = c.joined(&on).unwrap();
+        for i in 0..=40 {
+            let t = i as f64 / 40.0;
+            assert!(r.eval(t).distance(c.eval(t)) < 1e-12 && r.deriv(t).distance(c.deriv(t)) < 1e-10, "{t}");
+            assert!(j.eval(t).distance(c.eval(t)) < 1e-12, "{t}");
+            assert!(j.eval(1.0 + t).distance(on.eval(1.0 + t)) < 1e-12, "{t}");
+        }
+        assert_eq!(j.domain(), (0.0, 2.0));
+        let (ku, kv) = (vec![0.0, 0.0, 0.0, 0.0, 0.98, 1.0, 1.0, 1.0, 1.0], vec![0.0, 0.0, 1.0, 1.0]);
+        let ctrl: Vec<Vec3> = (0..5).flat_map(|i| (0..2).map(move |k| v(i as f64, k as f64 * 3.0, (i * i) as f64 * 0.1 + k as f64))).collect();
+        let s = Arc::new(SplineSurface::new(3, 1, ku, kv, 5, 2, ctrl, Vec::new(), false, false, 0.0));
+        assert!(SplineSurface::extended(&s, [0.0, 0.5, 0.0, 0.0]).is_none());
+        let x = SplineSurface::extended_straight(&s, [0.0, 0.5, 0.0, 0.0]).unwrap();
+        for i in 0..=20 {
+            for k in 0..=4 {
+                let (u, w) = (i as f64 / 20.0, k as f64 / 4.0);
+                assert!(x.eval(u, w).distance(s.eval(u, w)) < 1e-12);
+                let (e, d) = (s.eval(1.0, w), s.derivs1(1.0, w).1);
+                assert!(x.eval(1.0 + 0.5 * u, w).distance(e + d * (0.5 * u)) < 1e-9);
+            }
+        }
+    }
+
     #[test]
     fn surface_derivatives_match_differences() {
         // A rational surface: an arc in u swept along a cubic in v.
@@ -2934,7 +3259,7 @@ impl Fingerprint for SplineCurve {
     fn fingerprint<H: std::hash::Hasher>(&self, h: &mut H) {
         let &(h1, h2) = self.fp.0.get_or_init(|| {
             // `samples` are derived from the rest.
-            let SplineCurve { degree, knots, ctrl, weights, closed, tol, samples: _, lumps: _, basis: _, fp: _ } = self;
+            let SplineCurve { degree, knots, ctrl, weights, closed, tol, samples: _, lumps: _, heaps: _, hulls: _, basis: _, fp: _ } = self;
             let mut a = std::collections::hash_map::DefaultHasher::new();
             let mut b = BitsHasher(0x9e37_79b9_7f4a_7c15);
             degree.fingerprint(&mut a);
@@ -2960,7 +3285,7 @@ impl Fingerprint for SplineSurface {
     fn fingerprint<H: std::hash::Hasher>(&self, h: &mut H) {
         let &(h1, h2) = self.fp.0.get_or_init(|| {
             // The sample grid and its blocks are derived from the rest.
-            let SplineSurface { du, dv, ku, kv, nu, nv, ctrl, weights, closed_u, closed_v, tol, grid: _, reach: _, reach_most: _, gnu: _, gnv: _, blocks: _, base: _, memo: _, speeds: _, cells: _, bu: _, bv: _, fp: _, block_tree: _, edge_accel: _ } = self;
+            let SplineSurface { du, dv, ku, kv, nu, nv, ctrl, weights, closed_u, closed_v, tol, grid: _, reach: _, reach_most: _, gnu: _, gnv: _, blocks: _, base: _, memo: _, speeds: _, cells: _, bu: _, bv: _, fp: _, block_tree: _, edge_accel: _, flat: _ } = self;
             let mut a = std::collections::hash_map::DefaultHasher::new();
             let mut b = BitsHasher(0x9e37_79b9_7f4a_7c15);
             du.fingerprint(&mut a);

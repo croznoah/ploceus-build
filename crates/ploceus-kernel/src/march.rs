@@ -7,7 +7,8 @@
 //! 1. Seeds: where the faces' boundary edges cross the other surface (every piece of
 //!    intersection that leaves a face crosses its boundary there), plus sign changes of the
 //!    other surface's (signed) distance along a grid over each face's (u, v) window, for
-//!    loops lying inside both faces.
+//!    loops lying inside both faces; and, for loops smaller than its cells, the way down from
+//!    each point of the grid nearer the other surface than all round it.
 //! 2. Each seed is refined onto both surfaces by Newton in (u_a, v_a, u_b, v_b) and traced
 //!    both ways along t = n_a x n_b, the step set by the curve's turning, each new point
 //!    corrected onto both surfaces in the plane square to the step, until the trace leaves
@@ -23,6 +24,11 @@ use std::sync::Arc;
 
 /// Fitted intersection curves stay this close to the exact intersection (mm).
 pub const FIT_TOL: f64 = 2e-8;
+
+/// Surfaces whose normals are this close to parallel (the sine between them) touch, as far
+/// as placing a point of both goes: across their intersection it is off by their own error
+/// over the sine.
+const TOUCHING: f64 = 1e-3;
 
 /// One face's part in an intersection: its surface, its (u, v) window (unwrapped, as its
 /// pcurves have it), its 3D box, and its boundary edges (curve, t0, t1).
@@ -187,6 +193,16 @@ impl Ctx<'_> {
         p.x >= self.lo.x && p.y >= self.lo.y && p.z >= self.lo.z && p.x <= self.hi.x && p.y <= self.hi.y && p.z <= self.hi.z
     }
 
+    /// The sine of the angle between the surfaces at a point of both.
+    fn sine(&self, p: &Pt) -> f64 {
+        let (_, _, _, na) = frame_at(self.sa, p.a);
+        let (_, _, _, nb) = frame_at(self.sb, p.b);
+        match (na.try_normalized(), nb.try_normalized()) {
+            (Some(a), Some(b)) => a.cross(b).length(),
+            _ => 0.0,
+        }
+    }
+
     /// A seed: refine a point near both surfaces (with its parameters on each).
     fn seed(&self, a: Vec2, b: Vec2, x: Vec3) -> Option<Pt> {
         let (_, _, _, na) = frame_at(self.sa, a);
@@ -347,11 +363,16 @@ fn fit(ctx: &Ctx, mut pts: Vec<Pt>, closed: bool) -> Option<Curve> {
                 }
                 continue;
             };
-            let e = q.distance(m);
+            let (_, _, _, na) = frame_at(ctx.sa, a);
+            let (_, _, _, nb) = frame_at(ctx.sb, b);
+            // Where the surfaces touch, the point found is no better placed across the curve
+            // than the curve's own: it is the surfaces the curve has to stay on there.
+            let e = match (na.try_normalized(), nb.try_normalized()) {
+                (Some(ua), Some(ub)) if ua.cross(ub).length() < TOUCHING => (q - m).dot(ua).abs().max((q - m).dot(ub).abs()),
+                _ => q.distance(m),
+            };
             worst = worst.max(e);
             if e > FIT_TOL {
-                let (_, _, _, na) = frame_at(ctx.sa, a);
-                let (_, _, _, nb) = frame_at(ctx.sb, b);
                 if let Some(t) = tangent(na, nb) {
                     let t = if t.dot(pts[k].t) < 0.0 { -t } else { t };
                     insert.push((k + 1, Pt { a, b, p: q, t }));
@@ -391,9 +412,17 @@ fn fit(ctx: &Ctx, mut pts: Vec<Pt>, closed: bool) -> Option<Curve> {
 /// along the edge (1e-4 mm off for a distance of 1e-9 to both surfaces), while the
 /// crossing of an edge with the other surface (a seed found along that edge), or of an
 /// edge of one face with an edge of the other, at the same place is exact.
-fn snap_ends(ctx: &Ctx, fa: &FaceDomain, fb: &FaceDomain, pts: &mut [Pt], boundary: &[Pt], near: f64) {
-    let n = pts.len();
-    for k in [0, n - 1] {
+///
+/// Where the surfaces touch at the end (two rounds running out on one face, each tangent to
+/// it along its own edge: they are tangent to each other where those edges cross, and the
+/// crease between them ends there), the trace's last steps are not placed at all: across
+/// the curve a point is off by the surfaces' own error over the sine between them, which
+/// goes to nothing. The crossing of the two edges is the end, and the steps that close to
+/// it are left out: the curve runs to it from the last one well placed.
+fn snap_ends(ctx: &Ctx, fa: &FaceDomain, fb: &FaceDomain, pts: &mut Vec<Pt>, boundary: &[Pt], near: f64) {
+    for last in [false, true] {
+        let n = pts.len();
+        let k = if last { n - 1 } else { 0 };
         let p = pts[k].p;
         let mut cands: Vec<Pt> = boundary.iter().filter(|b| b.p.distance(p) < near).copied().collect();
         // Edges of each face passing near the end, and where an edge of one meets one of the other.
@@ -410,6 +439,7 @@ fn snap_ends(ctx: &Ctx, fa: &FaceDomain, fb: &FaceDomain, pts: &mut [Pt], bounda
         };
         let (ea, eb) = (close(fa), close(fb));
         let bx = (p - v3(near, near, near), p + v3(near, near, near));
+        let mut met: Vec<Pt> = Vec::new();
         for (c1, a0, a1) in &ea {
             for (c2, b0, b1) in &eb {
                 for (s1, s2) in crate::intersect::curves_near(c1, c2, &bx) {
@@ -422,13 +452,42 @@ fn snap_ends(ctx: &Ctx, fa: &FaceDomain, fb: &FaceDomain, pts: &mut [Pt], bounda
                         };
                         let a = unwrap(ctx.sa, ctx.sa.project(q), pts[k].a);
                         let b = unwrap(ctx.sb, ctx.sb.project(q), pts[k].b);
-                        cands.push(Pt { a, b, p: q, t: pts[k].t });
+                        met.push(Pt { a, b, p: q, t: pts[k].t });
                     }
                 }
             }
         }
-        let best = cands.into_iter().min_by(|x, y| x.p.distance(p).total_cmp(&y.p.distance(p)));
-        if let Some(b) = best {
+        let nearest = |c: &[Pt]| c.iter().copied().min_by(|x, y| x.p.distance(p).total_cmp(&y.p.distance(p)));
+        if ctx.sine(&pts[k]) < TOUCHING
+            && let Some(b) = nearest(&met)
+        {
+            // The steps left out: those within the reach of what moved the end (a curve
+            // that misses the point by m bends away from it over a few m).
+            let reach = 8.0 * b.p.distance(p);
+            let far = |q: &Pt| q.p.distance(b.p) > reach && q.p.distance(p) > reach;
+            let kept = if last { (0..n - 1).rev().find(|&j| far(&pts[j])) } else { (1..n).find(|&j| far(&pts[j])) };
+            if let Some(j) = kept {
+                // Along the trace, from the last step kept to the end or back from it.
+                let along = if last { b.p - pts[j].p } else { pts[j].p - b.p };
+                if let Some(c) = along.try_normalized()
+                    && c.dot(pts[j].t) > 0.9
+                {
+                    // (The end's own direction is no more to be had than its place: the
+                    // arc's that leaves the kept step along its direction.)
+                    let t = (c * (2.0 * c.dot(pts[j].t)) - pts[j].t).normalized();
+                    if last {
+                        pts.truncate(j + 1);
+                        pts.push(Pt { t, ..b });
+                    } else {
+                        pts.drain(..j);
+                        pts.insert(0, Pt { t, ..b });
+                    }
+                    continue;
+                }
+            }
+        }
+        cands.extend(met);
+        if let Some(b) = nearest(&cands) {
             // Not past the neighbour: the snapped end keeps the trace's order.
             let other = pts[if k == 0 { 1 } else { n - 2 }].p;
             if b.p.distance(other) > 0.5 * p.distance(other) {
@@ -729,6 +788,66 @@ pub fn intersect_faces(fa: &FaceDomain, fb: &FaceDomain) -> Result<Vec<Curve>, S
                 }
             }
         }
+        // A loop smaller than the grid's cells (two rings that lean into each other along
+        // 1.4 mm) shows in no sign. Somewhere inside it one face goes deepest into the other:
+        // from each grid point nearer the other surface than all round it, down to there.
+        for i in 0..=N {
+            for j in 0..=N {
+                let v = val[i][j];
+                if !v.is_finite() {
+                    continue;
+                }
+                let around = || (i.saturating_sub(1)..=(i + 1).min(N)).flat_map(|k| (j.saturating_sub(1)..=(j + 1).min(N)).map(move |l| (k, l))).filter(|&kl| kl != (i, j)).map(|(k, l)| val[k][l]);
+                if around().any(|w| w.is_finite() && ((w < 0.0) != (v < 0.0) || w.abs() < v.abs())) {
+                    continue;
+                }
+                let on_me = |uv: Vec2| {
+                    let uv = clamp_domain(me.surf, uv);
+                    (uv, me.surf.eval(uv.x, uv.y))
+                };
+                let (from, p) = (at(i, j), on_me(at(i, j)).1);
+                let cell = v2((me.uv_hi.x - me.uv_lo.x) / N as f64, (me.uv_hi.y - me.uv_lo.y) / N as f64);
+                let reach = [v2(cell.x, 0.0), v2(-cell.x, 0.0), v2(0.0, cell.y), v2(0.0, -cell.y)].map(|d| on_me(from + d).1.distance(p)).into_iter().fold(0.0, f64::max);
+                // (Faces that lie on each other are near all over, and cross nowhere.)
+                let near = gap(other.surf, p);
+                if near > 0.5 * reach || near < tol::LINEAR {
+                    continue;
+                }
+                let within = |x: f64, lo: f64, hi: f64| x >= lo.min(hi) && x <= lo.max(hi);
+                let down = |uv: Vec2| side(other.surf, on_me(uv).1) * v.signum();
+                let (mut best, mut low, mut step) = (from, v.abs(), 0.5);
+                // (Only through it by more than fitted faces that touch are apart: a fillet's own
+                // two, 3e-5 mm, crossed all along.)
+                let through = |uv: Vec2, d: f64| d < 0.0 && gap(other.surf, on_me(uv).1) >= 1e-3;
+                while step > 1e-3 && !through(best, low) {
+                    let next = [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0), (1.0, 1.0), (-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0)]
+                        .map(|(x, y)| best + v2(x * step * cell.x, y * step * cell.y))
+                        .into_iter()
+                        .filter(|q| (q.x - from.x).abs() <= 1.01 * cell.x.abs() && (q.y - from.y).abs() <= 1.01 * cell.y.abs())
+                        // (Past the face's window it is no loop inside it: what leaves the face
+                        // is found on its boundary.)
+                        .filter(|q| within(q.x, me.uv_lo.x, me.uv_hi.x) && within(q.y, me.uv_lo.y, me.uv_hi.y))
+                        .map(|q| (q, down(q)))
+                        .min_by(|a, b| a.1.total_cmp(&b.1));
+                    match next {
+                        Some((q, d)) if d < low => (best, low) = (q, d),
+                        _ => step *= 0.5,
+                    }
+                }
+                if !through(best, low) {
+                    continue;
+                }
+                let line = |s: f64| from + (best - from) * s;
+                if let Some(s) = crossing((0.0, 1.0), (v, low * v.signum()), &|s| down(line(s)) * v.signum(), &|_, _, _| false) {
+                    let (uv, x) = on_me(line(s));
+                    let ub = other.surf.project(x);
+                    let (a, b) = if mine_is_a { (uv, ub) } else { (ub, uv) };
+                    if let Some(sd) = ctx.seed(a, b, x) {
+                        take(sd, &mut traced);
+                    }
+                }
+            }
+        }
     }
     Ok(out)
 }
@@ -748,6 +867,97 @@ pub fn follow(fa: &FaceDomain, fb: &FaceDomain, p: Vec3) -> Option<Curve> {
         ctx.trace(&s, -1.0).0.into_iter().rev().chain(std::iter::once(s)).chain(fwd).collect()
     };
     fit(&ctx, pts, closed)
+}
+
+/// The curves in which two faces' surfaces meet that run out from `p`, a point of both: the one
+/// `follow` finds through it; or where the surfaces touch there, as the walls of a plate and of
+/// its mirror image do where their outline turns back, each branch of the crossing on its own.
+pub fn follow_all(fa: &FaceDomain, fb: &FaceDomain, p: Vec3) -> Vec<Curve> {
+    // The ring the branches are looked for on, and how near the point they are traced (mm).
+    const RING: f64 = 0.02;
+    const NEAR: f64 = 1e-3;
+    const N: usize = 72;
+    let (_, _, _, na) = frame_at(fa.surf, fa.surf.project(p));
+    let (_, _, _, nb) = frame_at(fb.surf, fb.surf.project(p));
+    let (Some(na), Some(nb)) = (na.try_normalized(), nb.try_normalized()) else { return Vec::new() };
+    if na.cross(nb).length() > TOUCHING {
+        return follow(fa, fb, p).into_iter().collect();
+    }
+    let e1 = na.any_perpendicular().normalized();
+    let e2 = na.cross(e1);
+    // The point of `a` beside `o`, and how far off `b` it lies.
+    let beside = |o: Vec3, x: f64, y: f64| {
+        let uv = fa.surf.project(o + e1 * x + e2 * y);
+        let q = fa.surf.eval(uv.x, uv.y);
+        (uv, q, side(fb.surf, q))
+    };
+    // The place itself: where the one's distance from the other is level. (An end of a trace
+    // that came in along one branch is known to a few 1e-6 mm only.)
+    let mut at = p;
+    for _ in 0..4 {
+        let h = 0.5 * RING;
+        let g = |i: f64, j: f64| beside(at, i * h, j * h).2;
+        let (c, l, r, d, u) = (g(0.0, 0.0), g(-1.0, 0.0), g(1.0, 0.0), g(0.0, -1.0), g(0.0, 1.0));
+        let (gx, gy) = (0.5 * (r - l), 0.5 * (u - d));
+        let (xx, yy, xy) = (l + r - 2.0 * c, d + u - 2.0 * c, 0.25 * (g(1.0, 1.0) + g(-1.0, -1.0) - g(1.0, -1.0) - g(-1.0, 1.0)));
+        let det = xx * yy - xy * xy;
+        // (A pass between two rises: elsewhere they touch without crossing.)
+        if !(det < 0.0) {
+            return Vec::new();
+        }
+        let (dx, dy) = ((xy * gy - yy * gx) / det * h, (xy * gx - xx * gy) / det * h);
+        let to = beside(at, dx, dy).1;
+        if to.distance(p) > 0.9 * ploceus_geom::tol::LINEAR.max(1e-5) {
+            at = p;
+            break;
+        }
+        at = to;
+    }
+    let pad = 1e-3 + 0.05 * ((fa.hi - fa.lo).length().min((fb.hi - fb.lo).length()));
+    let lo = fa.lo.max(fb.lo) - v3(pad, pad, pad);
+    let hi = fa.hi.min(fb.hi) + v3(pad, pad, pad);
+    let ctx = Ctx { sa: fa.surf, sb: fb.surf, lo, hi, hmax: ((hi - lo).length() / 8.0).max(1e-3) };
+    let slow = Ctx { sa: fa.surf, sb: fb.surf, lo, hi, hmax: 0.1 * RING };
+    let on_ring = |w: f64| beside(at, RING * w.dcos(), RING * w.dsin());
+    let angle = |i: usize| std::f64::consts::TAU * (i as f64 + 0.37) / N as f64;
+    let ring: Vec<f64> = (0..=N).map(|i| on_ring(angle(i)).2).collect();
+    let mut out = Vec::new();
+    for i in 0..N {
+        if (ring[i] > 0.0) == (ring[i + 1] > 0.0) {
+            continue;
+        }
+        let (mut w0, mut w1) = (angle(i), angle(i + 1));
+        for _ in 0..50 {
+            let w = 0.5 * (w0 + w1);
+            if (on_ring(w).2 > 0.0) == (ring[i] > 0.0) { w0 = w } else { w1 = w }
+        }
+        let (uv, q, _) = on_ring(0.5 * (w0 + w1));
+        let Some(s) = ctx.seed(uv, fb.surf.project(q), q) else { continue };
+        let inward = if s.t.dot(at - s.p) > 0.0 { 1.0 } else { -1.0 };
+        // Back to the point as far as the steps are well placed, and out the other way.
+        let mut back: Vec<Pt> = Vec::new();
+        let mut was = s.p.distance(at);
+        for q in slow.trace(&s, inward).0 {
+            let d = q.p.distance(at);
+            if d < NEAR || d > was {
+                break;
+            }
+            was = d;
+            back.push(q);
+        }
+        let last = *back.last().unwrap_or(&s);
+        let Some(way) = ((at - last.p) * inward).try_normalized() else { continue };
+        if way.dot(last.t) < 0.99 {
+            continue;
+        }
+        let end = Pt { a: fa.surf.project(at), b: fb.surf.project(at), p: at, t: (way * (2.0 * way.dot(last.t)) - last.t).normalized() };
+        let mut pts: Vec<Pt> = std::iter::once(end).chain(back.into_iter().rev()).chain(std::iter::once(s)).chain(ctx.trace(&s, -inward).0).collect();
+        if inward > 0.0 {
+            pts.reverse();
+        }
+        out.extend(fit(&ctx, pts, false));
+    }
+    out
 }
 
 // ---------------------------------------------------------------------------------------
@@ -1248,6 +1458,9 @@ pub fn pcurve_projected_in(c: &Curve, s: &Surface, t_hint: f64, hint: Vec2, rang
     let (d0, d1) = range.map_or(whole, |(a, b)| (a.min(b), a.max(b)));
     let local = range.is_some() && (d1 - d0) < (whole.1 - whole.0) * (1.0 - 1e-9);
     let periodic = (s.u_period().is_some(), s.v_period().is_some());
+    // Only a parameter that comes round again: one that is a length (along a tube) goes as far
+    // as it goes, and a step of 42 mm is not one of -1.9.
+    let whole_turns = |d: f64, periodic: bool| if periodic { (d / TAU).round() * TAU } else { 0.0 };
     let (mut su, mut sv) = (0.0, 0.0);
     let mut track: Option<Vec<Vec2>> = None;
     if periodic.0 || periodic.1 {
@@ -1266,8 +1479,8 @@ pub fn pcurve_projected_in(c: &Curve, s: &Surface, t_hint: f64, hint: Vec2, rang
             if k > 0 {
                 let du = uv.x - prev.x;
                 let dv = uv.y - prev.y;
-                acc_u += du - (du / TAU).round() * TAU;
-                acc_v += dv - (dv / TAU).round() * TAU;
+                acc_u += du - whole_turns(du, periodic.0);
+                acc_v += dv - whole_turns(dv, periodic.1);
             }
             prev = uv;
             samples.push(v2(acc_u, acc_v));
@@ -1310,7 +1523,7 @@ pub fn pcurve_projected_in(c: &Curve, s: &Surface, t_hint: f64, hint: Vec2, rang
         // In the same window as the hint.
         let tr = ploceus_geom::Track { t0: d0, t1: d1, uv: pts.clone() };
         let at = tr.at(t_hint);
-        let shift = v2(((uv.x - at.x) / TAU).round() * TAU, ((uv.y - at.y) / TAU).round() * TAU);
+        let shift = v2(whole_turns(uv.x - at.x, periodic.0), whole_turns(uv.y - at.y, periodic.1));
         for p in &mut pts {
             *p = *p + shift;
         }
@@ -1323,6 +1536,21 @@ pub fn pcurve_projected_in(c: &Curve, s: &Surface, t_hint: f64, hint: Vec2, rang
 mod tests {
     use ploceus_geom::math::Math;
     use super::*;
+
+    /// The track of an edge along a long tube goes the length of it: the distance along is no
+    /// angle, to be taken less whole turns (the edge was sent 700 mm off, and a face that
+    /// followed it there measured 0.4% small).
+    #[test]
+    fn a_track_along_a_tube_is_as_long_as_the_tube() {
+        let f = ploceus_geom::Frame::from_normal(v3(13.7, -5.1, 2.9), v3(0.31, -0.57, 0.76));
+        let s = Surface::Spline(ploceus_geom::SplineSurface::revolution(&f, 1, vec![0.0, 0.0, 1300.0, 1300.0], &[(6.0, 0.0), (9.0, 1300.0)], &[], false).into());
+        let c = Curve::Spline(ploceus_geom::SplineCurve::new(1, vec![0.0, 0.0, 1300.0, 1300.0], vec![s.eval(1.0, 0.0), s.eval(1.0, 1300.0)], Vec::new(), false, 0.0).into());
+        let pc = pcurve_projected_in(&c, &s, 650.0, v2(1.0, 650.0), Some((0.0, 1300.0))).unwrap();
+        let PCurve::OnSurface { track: Some(track), .. } = &pc else { panic!("no track: {pc:?}") };
+        for t in [0.0, 100.0, 650.0, 1300.0] {
+            assert!((track.at(t) - v2(1.0, t)).length() < 1e-6, "at {t}: {:?}", track.at(t));
+        }
+    }
 
     /// `solve` is `solve_dense`, to the bit.
     #[test]

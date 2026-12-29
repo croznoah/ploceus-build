@@ -199,6 +199,31 @@ fn random_booleans_validate_clean() {
 }
 
 #[test]
+fn a_post_a_hair_inside_a_round_pocket_passes_through_nothing() {
+    // The wall and the post are a gap apart that is narrower than the chord error of the mesh the
+    // test runs on: the chords cross, the faces do not. With the post over the wall by as much as
+    // the gap was wide, and not joined to it, they do cross.
+    let tray = |gap: f64, joined: bool| {
+        let b = boolean(&cyl("tray", Vec3::ZERO, 48.0, 2.0), &cyl("pocket", v3(0.0, 0.0, 1.0), 42.0, 5.0), BoolOp::Subtract).unwrap();
+        let post = cyl("post", v3(38.0 - gap, 0.0, if joined { 1.0 } else { 1.5 }), 4.0, 2.0);
+        if joined {
+            return boolean(&b, &post, BoolOp::Union).unwrap();
+        }
+        let mut b = b;
+        ploceus_kernel::text::append(&mut b, &post);
+        b
+    };
+    for gap in [0.05, 0.02, 0.01, 0.005] {
+        let v = validate(&tray(gap, true));
+        assert!(v.is_clean(), "gap {gap}: {:?}", v.problems);
+    }
+    for over in [0.05, 0.2, 1.0] {
+        let v = validate(&tray(-over, false));
+        assert!(v.of_kind(Kind::SelfIntersection).next().is_some(), "over by {over}: {:?}", v.problems);
+    }
+}
+
+#[test]
 fn shells_nested_the_right_way_are_valid_and_a_solid_inside_a_solid_is_not() {
     // A sealed cavity (two shells: outward skin, inward void) is a valid solid.
     let outer = block("body", Vec3::ZERO, 30.0, 30.0, 20.0);

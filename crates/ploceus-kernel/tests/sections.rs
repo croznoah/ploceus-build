@@ -1,7 +1,7 @@
 //! Booleans whose faces meet in section curves (no closed form): crossing cylinders,
 //! slanted planes through cylinders, cylinders through spheres and cones.
 
-use ploceus_geom::{Frame, Vec3, v3};
+use ploceus_geom::{Frame, Vec3, v2, v3};
 use ploceus_kernel::*;
 use std::f64::consts::PI;
 
@@ -134,4 +134,29 @@ fn dome_sector() {
     let t = revolve(&Frame::WORLD, &Profile { outer: ProfileLoop { segs }, holes: vec![] }, PI / 2.0, &RevolveNames::new("t")).unwrap();
     valid(&t);
     close(mass_props(&t).volume, PI * r.powi(3) / 4.0 - 4.0 / 3.0 * PI * r.powi(3) / 8.0, 1e-6);
+}
+
+/// A mug's half-ring handle, its section a square with rounded corners, let into the wall:
+/// at the flat side's rim the wall just grazes the round, where two crossings are one.
+#[test]
+fn a_ring_handle_let_into_a_mug() {
+    let mug = cyl("mug", Frame::WORLD, 44.0, 80.0);
+    let line = |a: (f64, f64), b: (f64, f64), n: &str| Seg::Line { a: v2(a.0, a.1), b: v2(b.0, b.1), role: n.into() };
+    let arc = |c: (f64, f64), a0: f64, n: &str| Seg::Arc { c: v2(c.0, c.1), r: 6.0, a0, sweep: PI / 2.0, role: n.into() };
+    let segs = vec![
+        line((19.0, -6.0), (21.0, -6.0), "low"),
+        arc((21.0, 0.0), -PI / 2.0, "r1"),
+        arc((21.0, 0.0), 0.0, "r2"),
+        line((21.0, 6.0), (19.0, 6.0), "high"),
+        arc((19.0, 0.0), PI / 2.0, "r3"),
+        arc((19.0, 0.0), PI, "r4"),
+    ];
+    let p = Profile { outer: ProfileLoop { segs }, holes: vec![] };
+    let f = Frame { origin: v3(42.5, 0.0, 42.0), x: v3(0.0, 0.0, -1.0), y: v3(1.0, 0.0, 0.0), z: v3(0.0, -1.0, 0.0) };
+    let ring = revolve(&f, &p, PI, &RevolveNames::new("handle")).unwrap();
+    let (a, b) = (mass_props(&mug).volume, mass_props(&ring).volume);
+    let r = boolean(&mug, &ring, BoolOp::Union).unwrap();
+    let both = boolean(&mug, &ring, BoolOp::Intersect).unwrap();
+    valid(&r);
+    close(mass_props(&r).volume, a + b - mass_props(&both).volume, 1e-9);
 }

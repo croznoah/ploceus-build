@@ -143,6 +143,20 @@ fn run_mended(op: BoolOp, make: impl Fn() -> Result<Fuse, KernelError>) -> Resul
                 Err(e) if std::env::var_os("PLOCEUS_BOOL_DEBUG").is_some() => eprintln!("after mending: {e}"),
                 Err(_) => {}
             }
+            // And where a curve runs along part of an edge, with that stretch in one piece.
+            let mut f = make()?;
+            f.whole_stretches = true;
+            match f.run(op) {
+                Ok(r) => return Ok(r),
+                Err(e) if std::env::var_os("PLOCEUS_BOOL_DEBUG").is_some() => eprintln!("with whole stretches: {e}"),
+                Err(_) => {}
+            }
+            // And where a sliver between two copies of one curve could be put on neither side.
+            if e.is(crate::FaultKind::Unclassified)
+                && let Ok(r) = crate::uvpoly::by_chords(|| make()?.run(op))
+            {
+                return Ok(r);
+            }
         }
         Err(e.op(crate::FaultOp::of_bool(op)))
     })
@@ -762,6 +776,17 @@ fn faces_cross(a: &FaceData, b: &FaceData, traced: bool) -> bool {
         }
         Some((d, y))
     };
+    // Is a touch at `y` on q only q ending on p: an edge of q right beside it lies on p's surface?
+    // (A round flush with a flat face is within TOL of it for some way in from its edge: 7 um
+    // for a 5 mm round.)
+    let ends_there = |q: &FaceData, y: Vec3, p: &FaceData| {
+        q.edges.iter().any(|(e, t0, t1)| {
+            let Some(t) = rep_in(e, e.project(y), *t0, *t1, param_eps(e)) else { return false };
+            let x = e.eval(t);
+            let uv = p.surf.project(x);
+            x.distance(y) <= 0.05 && p.surf.eval(uv.x, uv.y).distance(x) <= TOL
+        })
+    };
     // (crossing found, samples on both sides)
     let sides = |p: &FaceData, q: &FaceData| -> (bool, bool) {
         // Only samples near q count: where p crosses q some lie within a grid step of it on
@@ -779,7 +804,7 @@ fn faces_cross(a: &FaceData, b: &FaceData, traced: bool) -> bool {
                 pos.push(uv);
             } else if d < -TOL {
                 neg.push(uv);
-            } else if q.boundary_distance(y) > 1e-3 {
+            } else if q.boundary_distance(y) > 1e-3 && !ends_there(q, y, p) {
                 return (true, true); // touching inside both: treat as crossing
             }
         }
@@ -1191,6 +1216,10 @@ struct Fuse {
     shells: bool,
     /// Look for pieces of sections missing between loose ends (`mend`).
     mending: bool,
+    /// Marched curves are not cut where they run along part of an edge (`shared_stretch`).
+    whole_stretches: bool,
+    /// Was there one?
+    stretches: std::sync::atomic::AtomicBool,
     /// `PLOCEUS_BOOL_DEBUG`: say what is done on stderr.
     debug: bool,
     /// Each operand's faces by where they are.
@@ -1297,6 +1326,8 @@ impl Fuse {
             imprint: false, apart: false,
             shells: false,
             mending: false,
+            whole_stretches: false,
+            stretches: std::sync::atomic::AtomicBool::new(false),
             debug,
             trees,
         })
@@ -1630,6 +1661,9 @@ impl Fuse {
             }
         }
         let found = crate::par::map(&pairs, |&(ia, ib)| self.intersect_pair(&self.faces[ia], &self.faces[ib]));
+        if self.whole_stretches && !*self.stretches.get_mut() {
+            return Err(KernelError::new("no curve runs along part of an edge").stage(Stage::Intersect));
+        }
         let n_pairs = pairs.len();
         for (&(ia, ib), found) in pairs.iter().zip(found) {
             let found = found.map_err(|e| e.stage(Stage::Intersect).entity(self.entity(ia, "a")).entity(self.entity(ib, "b")).num("pairs", n_pairs as f64));
@@ -1720,11 +1754,11 @@ impl Fuse {
             for &ia in here.iter().filter(|&&g| g < self.n_a) {
                 for &ib in here.iter().filter(|&&g| g >= self.n_a) {
                     let (fa, fb) = (&self.faces[ia], &self.faces[ib]);
-                    let c = crate::march::follow(&fa.domain(), &fb.domain(), p);
+                    let cs = crate::march::follow_all(&fa.domain(), &fb.domain(), p);
                     if debug {
-                        eprintln!("mend at {p:?}: {} x {}: {:?}", fa.tag, fb.tag, c.as_ref().map(|c| trim(c, fa, fb).into_iter().map(|(a, b)| (c.eval(a), c.eval(b))).collect::<Vec<_>>()));
+                        eprintln!("mend at {p:?}: {} x {}: {:?}", fa.tag, fb.tag, cs.iter().map(|c| trim(c, fa, fb).into_iter().map(|(a, b)| (c.eval(a), c.eval(b))).collect::<Vec<_>>()).collect::<Vec<_>>());
                     }
-                    let Some(c) = c else { continue };
+                    for c in cs {
                     // (A section may end where nothing does: at a turn of the form it has. The
                     // curve followed runs on through there.)
                     for (t0, t1) in split_at(&c, trim(&c, fa, fb), &points) {
@@ -1740,6 +1774,7 @@ impl Fuse {
                         if !known && new && !(edge(fa) && edge(fb)) {
                             found.push((ia, ib, c.clone(), t0, t1));
                         }
+                    }
                     }
                 }
             }
@@ -1767,6 +1802,22 @@ impl Fuse {
                 && d <= SAME
                 && self.pool.tol[v] < d
             {
+                self.pool.tol[v] = d * 1.01;
+                if !self.pool.wide.contains(&v) {
+                    self.pool.wide.push(v);
+                }
+                joined = true;
+            }
+        }
+        // Or a loose end a stub of an edge away from another vertex: where a section meets an
+        // edge at a tangent, that place too is known far less well along them than across, and
+        // the edge may have a vertex there already from an earlier cut in the same place.
+        for x in pieces.iter().filter(|x| x.v0 != x.v1 && self.pool.pts[x.v0].distance(self.pool.pts[x.v1]) <= SAME) {
+            if !loose.contains(&x.v0) && !loose.contains(&x.v1) {
+                continue;
+            }
+            let (v, d) = (x.v0.min(x.v1), self.pool.pts[x.v0].distance(self.pool.pts[x.v1]));
+            if self.pool.tol[v] < d {
                 self.pool.tol[v] = d * 1.01;
                 if !self.pool.wide.contains(&v) {
                     self.pool.wide.push(v);
@@ -1812,9 +1863,19 @@ impl Fuse {
                 }
                 return Ok(PairCut::SameDomain(pts));
             }
+            // A straight stretch of a bent tube, met by a tube of the same size.
+            Ssi::Unsupported(_) if let Some(tubes) = straight_tubes(fa, fb) => {
+                for (tube, other) in tubes {
+                    let Ssi::Curves(cs) = intersect::surfaces(&tube, &other) else { continue };
+                    let cross = intersect::self_crossings(&tube, &other);
+                    for c in cs {
+                        out.extend(split_at(&c, trim(&c, fa, fb), &cross).into_iter().map(|(t0, t1)| (c.clone(), t0, t1)));
+                    }
+                }
+            }
             // Marched before for faces with exactly this content (an earlier boolean of this
             // build, or of the build before an edit): the same curves, without marching.
-            Ssi::Unsupported(_) if let Some(cs) = crate::pair_cache::get(fa.key, fb.key) => return Ok(PairCut::Curves(cs)),
+            Ssi::Unsupported(_) if !self.whole_stretches && let Some(cs) = crate::pair_cache::get(fa.key, fb.key) => return Ok(PairCut::Curves(cs)),
             // Faces that keep clear of each other: nothing to march for.
             Ssi::Unsupported(_) if crate::apart::apart(&fa.domain(), &fb.domain()) => crate::pair_cache::put(fa.key, fb.key, &out),
             Ssi::Unsupported(why) => {
@@ -1839,7 +1900,10 @@ impl Fuse {
                     })
                 };
                 for c in cs {
-                    let kept = trim(&c, fa, fb);
+                    let (kept, shared) = trim_with(&c, fa, fb, self.whole_stretches);
+                    if shared {
+                        self.stretches.store(true, std::sync::atomic::Ordering::Relaxed);
+                    }
                     found |= !kept.is_empty();
                     // Pieces along an edge already there, or straight (a plane through a
                     // loft's ruling), become that edge's curve or an exact line.
@@ -1887,7 +1951,7 @@ impl Fuse {
                         .hint("this case is not built yet; reordering or renaming the features will not avoid it. Leave this feature out and tell the user"));
                 }
                 // Not a march the budget cut short: that one may have stopped part way along.
-                if !crate::budget::spent() {
+                if !crate::budget::spent() && !self.whole_stretches {
                     crate::pair_cache::put(fa.key, fb.key, &out);
                 }
                 return Ok(PairCut::Curves(out));
@@ -1953,7 +2017,10 @@ impl Fuse {
                 }
             }
             ts.sort_by(f64::total_cmp);
-            ts.dedup_by(|a, b| (*a - *b).abs() <= eps * 0.01);
+            // (One place twice; but where a plane cuts a cylinder all but along its axis, the curve
+            // runs its whole length within that much of angle.)
+            let apart = |a: f64, b: f64| matches!(s.curve, Curve::Section(_)) && a != b && s.curve.eval(a).distance(s.curve.eval(b)) > TOL;
+            ts.dedup_by(|a, b| (*a - *b).abs() <= eps * 0.01 && !apart(*a, *b));
             let mut list = Vec::new();
             for w in ts.windows(2) {
                 let (t0, t1) = (w[0], w[1]);
@@ -2731,8 +2798,9 @@ impl Fuse {
                 _ => None,
             }
         };
-        // Curved surfaces whose (u, v) differ by a shift only: one axis frame, the origins
-        // apart along the axis at most (cylinders, cones).
+        // Curved surfaces whose (u, v) differ by a shift only: one axis, the frames turned about
+        // it at most (a solid cut by an arc of one starts its turn where the arc does), and the
+        // origins apart along it at most (cylinders, cones).
         let alike = |a: &Surface, b: &Surface| -> bool {
             if !a.same_domain(b, TOL) {
                 return false;
@@ -2742,7 +2810,8 @@ impl Fuse {
                 (Surface::Plane { .. }, _) | (_, Surface::Plane { .. }) => false,
                 _ => {
                     let (fa, fb) = (a.frame(), b.frame());
-                    let axes = (fa.x - fb.x).length() < 1e-12 && (fa.y - fb.y).length() < 1e-12 && (fa.z - fb.z).length() < 1e-12;
+                    let turn = |f: &ploceus_geom::Frame| (f.y - f.z.cross(f.x)).length();
+                    let axes = (fa.z - fb.z).length() < 1e-12 && turn(&fa) < 1e-12 && turn(&fb) < 1e-12;
                     let off = fb.origin - fa.origin;
                     axes && match a {
                         Surface::Cylinder { .. } | Surface::Cone { .. } => off.cross(fa.z).length() < TOL,
@@ -2756,10 +2825,24 @@ impl Fuse {
             if a.sense != b.sense || !alike(sa, sb) {
                 return false;
             }
+            // (Turned about the axis from each other, only faces of two features: one feature's
+            // own were drawn apart.)
+            let turned = !matches!(sa, Surface::Spline(_)) && (sa.frame().x - sb.frame().x).length() >= 1e-12;
+            if turned && self.faces[a.gi].tag.feature == self.faces[b.gi].tag.feature {
+                return false;
+            }
             let (ua, ub) = (sa.project(p), sb.project(p));
             sa.normal(ua.x, ua.y).dot(sb.normal(ub.x, ub.y)) > 0.0
         };
+        // A ball's faces may have any frames, their (u, v) no shift apart: a face of another
+        // feature is merged into one of them (not the ball's own patches into each other, which
+        // keep clear of their poles).
+        let balls = |a: &SubFace, b: &SubFace| -> bool {
+            let (fa, fb) = (&self.faces[a.gi], &self.faces[b.gi]);
+            a.sense == b.sense && fa.tag.feature != fb.tag.feature && matches!((&fa.surf, &fb.surf), (Surface::Sphere { .. }, Surface::Sphere { .. })) && fa.surf.same_domain(&fb.surf, TOL)
+        };
         let mut any = false;
+        let mut taken = vec![false; n];
         let mut piece_ids: Vec<&usize> = uses.keys().collect();
         piece_ids.sort();
         for pid in piece_ids {
@@ -2772,8 +2855,14 @@ impl Fuse {
                 (None, None) => curved_alike(&kept[us[0]], &kept[us[1]], pieces[*pid].mid()),
                 _ => false,
             };
-            if same {
+            // (Each into one face only.)
+            let ball = !same && !taken[us[0]] && !taken[us[1]] && balls(&kept[us[0]], &kept[us[1]]);
+            if same || ball {
                 let (ra, rb) = (find(&mut parent, us[0]), find(&mut parent, us[1]));
+                if ball && ra != rb {
+                    let small = |k: usize| kept[k].loops.iter().map(Vec::len).sum::<usize>();
+                    taken[if small(us[0]) < small(us[1]) { us[0] } else { us[1] }] = true;
+                }
                 if ra != rb {
                     parent[ra.max(rb)] = ra.min(rb);
                     any = true;
@@ -2844,29 +2933,68 @@ impl Fuse {
                 // be traced (faces round a whole turn of a cylinder from different sides, which
                 // would need a new seam) leaves the faces as they were.
                 let rep = &self.faces[rep_gi];
+                let turn = rep.surf.u_period();
+                // Pieces of one face in one frame that were cut from each other along a line where
+                // another shape touches it stay apart: joined round the whole turn they would lose
+                // the line.
+                let touched = |pid: usize| {
+                    self.sec_faces[pieces[pid].from].is_some_and(|(a, b)| self.faces[a].side != self.faces[b].side && [a, b].iter().any(|&g| !self.faces[g].surf.same_domain(&rep.surf, TOL)))
+                };
+                let whole = !owner.keys().any(|&k| internal(k) && touched(k)) || members.iter().any(|&m| (self.faces[kept[m].as_ref().unwrap().gi].surf.frame().x - rep.surf.frame().x).length() >= 1e-12);
                 let boundary: Option<Vec<He>> = (|| {
                     let mut boundary = Vec::new();
+                    // Where the pieces between two members lie, as the first of them has it.
+                    let mut between: HashMap<usize, (Vec2, He)> = HashMap::new();
                     for &m in &members {
                         let hs: Vec<&He> = kept[m].as_ref().unwrap().loops.iter().flatten().collect();
                         // The shift, from a piece that is not a seam (on a seam the rep's window
-                        // could put the point at either end of the turn).
-                        let h0 = hs.iter().find(|h| hs.iter().filter(|g| g.piece == h.piece).count() == 1)?;
-                        let p0 = &pieces[h0.piece];
-                        let t0 = 0.5 * (p0.t0 + p0.t1);
-                        let d = rep.uv(p0.curve.eval(t0)) - h0.pc.eval(t0);
+                        // could put the point at either end of the turn), its own or the rep's.
+                        let once = |h: &He| hs.iter().filter(|g| g.piece == h.piece).count() == 1;
+                        let mid = |h: &He| 0.5 * (pieces[h.piece].t0 + pieces[h.piece].t1);
+                        let place = |h: &He| rep.uv(pieces[h.piece].curve.eval(mid(h)));
+                        let off_seam = |h: &He| turn.is_none_or(|w| ((place(h).x / w).round() * w - place(h).x).abs() > 1e-6);
+                        let h0 = hs.iter().find(|h| once(h) && off_seam(h)).or_else(|| hs.iter().find(|h| once(h)))?;
+                        let d = place(h0) - h0.pc.eval(mid(h0));
+                        let shifted = alike(&rep.surf, &self.faces[kept[m].as_ref().unwrap().gi].surf);
+                        // (On a ball in another frame: where each piece lies there, in the turn
+                        // the first one is in.)
+                        let there = |h: &He| {
+                            let mut uv = place(h);
+                            if let Some(w) = turn {
+                                uv.x += ((place(h0).x - uv.x) / w).round() * w;
+                            }
+                            uv
+                        };
                         for h in hs {
-                            if internal(h.piece) {
+                            let p = &pieces[h.piece];
+                            let tm = mid(h);
+                            let hint = if shifted { h.pc.eval(tm) + d } else { there(h) };
+                            let within = internal(h.piece);
+                            if within && !whole {
                                 continue;
                             }
-                            let p = &pieces[h.piece];
-                            let tm = 0.5 * (p.t0 + p.t1);
-                            let own = h.pc.eval(tm);
-                            let hint = own + d;
+                            if within && let Some((at, _)) = between.get(&h.piece) {
+                                // The two agree: inside the merged face. A turn apart they lie on
+                                // the rep's seam, which runs on there.
+                                if (*at - hint).length() <= 1e-6 {
+                                    between.remove(&h.piece);
+                                    continue;
+                                }
+                                if !turn.is_some_and(|w| ((*at - hint).length() - w).abs() <= 1e-6) {
+                                    return None;
+                                }
+                            }
                             let pc = pcurve_of(p, &rep.surf, hint)?;
                             if (pc.eval(tm) - hint).length() > 1e-6 {
                                 return None;
                             }
-                            boundary.push(He { piece: h.piece, fwd: h.fwd, pc });
+                            let he = He { piece: h.piece, fwd: h.fwd, pc };
+                            if within && !between.contains_key(&h.piece) {
+                                between.insert(h.piece, (hint, he));
+                            } else {
+                                boundary.extend(between.remove(&h.piece).map(|x| x.1));
+                                boundary.push(he);
+                            }
                         }
                     }
                     Some(boundary)
@@ -3014,6 +3142,10 @@ impl Fuse {
         .place(p)
         .consequence(format!("the solids touch {what}"))
         .hint(fix);
+        // Every other place they touch, for a caller that can live with some of them.
+        let mut ps: Vec<usize> = uses.iter().filter(|&(_, &n)| n > 2).map(|(&i, _)| i).collect();
+        ps.sort_unstable();
+        e.fault.also = ps.into_iter().map(|i| pieces[i].mid()).chain(non_manifold_vertices(kept, pieces, false).into_iter().map(|v| self.pool.pts[v])).filter(|q| q.distance(p) > 1e-9).collect();
         // The faces that meet there.
         let mut gis: Vec<usize> = kept.iter().filter(|s| s.loops.iter().flatten().any(|h| pieces[h.piece].mid().distance(p) < 1e-6)).map(|s| s.gi).collect();
         gis.sort_unstable();
@@ -3243,6 +3375,10 @@ impl Fuse {
                 }
                 if poly.boundary_distance(uv) > 10.0 * TOL
                     && crate::uvpoly::loops_contain_cached(&loops, cache.get_or_init(|| crate::uvpoly::contain_cache(&loops)), uv) == Some(true)
+                    // (Not one that runs along the face's own edge: a crease that leaves an
+                    // edge tangent to it stays within the tolerance of it for a stretch, and
+                    // the sampled outline does not tell the two apart.)
+                    && !mine.iter().any(|&q| dist_to_edge(&pieces[q].curve, pieces[q].t0, pieces[q].t1, m) <= TOL)
                 {
                     found.push((p, s.gi));
                 }
@@ -3378,6 +3514,11 @@ fn edge_tolerances(b: &mut Body) {
 
 /// A vertex whose face corners form more than one fan: solids touching at a point.
 fn non_manifold_vertex(kept: &[SubFace], pieces: &[Piece]) -> Option<usize> {
+    non_manifold_vertices(kept, pieces, true).pop()
+}
+
+/// Every such vertex, or just the `first`.
+fn non_manifold_vertices(kept: &[SubFace], pieces: &[Piece], first: bool) -> Vec<usize> {
     // Corners: (vertex, incoming edge end, outgoing edge end) of every loop, an edge end
     // being a piece and which of its ends (a closed piece, a rim round from a vertex back to
     // it, has both at that vertex). Corners at one vertex that share an edge end are
@@ -3392,6 +3533,7 @@ fn non_manifold_vertex(kept: &[SubFace], pieces: &[Piece]) -> Option<usize> {
     }
     let mut vs: Vec<_> = at.into_iter().collect();
     vs.sort_by_key(|(v, _)| *v);
+    let mut found = Vec::new();
     for (v, corners) in vs {
         let n = corners.len();
         let mut comp: Vec<usize> = (0..n).collect();
@@ -3414,10 +3556,13 @@ fn non_manifold_vertex(kept: &[SubFace], pieces: &[Piece]) -> Option<usize> {
         }
         let fans = (0..n).filter(|&i| root(&mut comp, i) == i).count();
         if fans > 1 {
-            return Some(v);
+            found.push(v);
+            if first {
+                break;
+            }
         }
     }
-    None
+    found
 }
 
 fn clean(x: f64) -> f64 {
@@ -3495,7 +3640,8 @@ fn iso_pcurve(p: &Piece, s: &Surface, hint: Vec2) -> Option<PCurve> {
         Some(per) => x + ((h - x) / per).round() * per,
         None => x,
     };
-    if uvs.iter().zip(&ts).all(|(uv, &t)| close(uv.x, uvs[0].x) && close(uv.y, t)) {
+    // (On a closed face's seam the projection lands on either side of it, a whole turn apart.)
+    if uvs.iter().zip(&ts).all(|(uv, &t)| close(periodic(uv.x, uvs[0].x, s.u_period()), uvs[0].x) && close(uv.y, t)) {
         let u = periodic(uvs[0].x, hint.x, s.u_period());
         let tm = 0.5 * (p.t0 + p.t1);
         let shift = s.v_period().map_or(0.0, |per| ((hint.y - tm) / per).round() * per);
@@ -3613,12 +3759,70 @@ fn in_box(origin: Vec3, dir: Vec3, b: &(Vec3, Vec3)) -> Option<(Vec3, Vec3)> {
     Some((p.min(q) - g, p.max(q) + g))
 }
 
+/// The stretch of the edge `e` that marched curve `c` runs along, if there is one: a flat face
+/// in the plane of a loft's seam, covering part of it. (Along it the two cross again and again
+/// within round-off, and mean nothing by it.)
+fn shared_stretch(c: &Curve, (e, e0, e1): (&Curve, f64, f64)) -> Option<(f64, f64)> {
+    let Curve::Spline(sp) = c else { return None };
+    if sp.closed {
+        return None;
+    }
+    let (d0, d1) = sp.domain();
+    // The shared stretch runs between the ends of either that lie on the other, on `e`.
+    let mut ends: Vec<f64> = [e0, e1].into_iter().filter(|&t| {
+        let p = e.eval(t);
+        !c.clear_of(p, TOL) && c.eval(c.project(p)).distance(p) <= TOL
+    }).collect();
+    for p in [c.eval(d0), c.eval(d1)] {
+        if !e.clear_of(p, TOL)
+            && let Some(t) = rep_in(e, e.project(p), e0, e1, param_eps(e))
+            && e.eval(t).distance(p) <= TOL
+        {
+            ends.push(t);
+        }
+    }
+    let lo = ends.iter().copied().fold(f64::INFINITY, f64::min);
+    let hi = ends.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    // (Curves that only graze stay within the tolerance for a while too, with a radius of a
+    // metre for 0.3 mm; over a short stretch they must agree better than that.)
+    let long = if lo < hi { e.eval(lo).distance(e.eval(hi)) } else { 0.0 };
+    let near = if long > 1.0 { TOL } else { 0.1 * TOL };
+    let one = long > 0.05
+        && (1..16).all(|k| {
+            let p = e.eval(lo + (hi - lo) * k as f64 / 16.0);
+            c.eval(c.project(p)).distance(p) <= near
+        });
+    one.then_some((lo, hi))
+}
+
+/// The cylinders a bent tube's face is where a cylinder of its size crosses it, each with that
+/// cylinder (`straight_tube::crossing_tubes`).
+fn straight_tubes(fa: &FaceData, fb: &FaceData) -> Option<Vec<(Surface, Surface)>> {
+    let near = (fa.lo.max(fb.lo), fa.hi.min(fb.hi));
+    let (sp, other) = match (&fa.surf, &fb.surf) {
+        (Surface::Spline(sp), other) | (other, Surface::Spline(sp)) => (sp, other),
+        _ => return None,
+    };
+    let tubes = crate::straight_tube::crossing_tubes(sp, other, near)?;
+    (!tubes.is_empty()).then(|| tubes.into_iter().map(|t| (t, other.clone())).collect())
+}
+
 /// Intervals of curve `c` lying on both faces.
 fn trim(c: &Curve, fa: &FaceData, fb: &FaceData) -> Vec<(f64, f64)> {
+    trim_with(c, fa, fb, false).0
+}
+
+/// `trim`, or (`whole`) leaving out the crossings with an edge along a stretch the two share;
+/// and whether there was such a stretch.
+fn trim_with(c: &Curve, fa: &FaceData, fb: &FaceData, whole: bool) -> (Vec<(f64, f64)>, bool) {
+    let mut stretch = false;
     let mut ts = Vec::new();
     // Breaks where the curve grazes an edge: placed badly along the curve (a curve tangent
     // to an edge meets it within round-off of the surfaces over a long stretch).
     let mut grazing: Vec<f64> = Vec::new();
+    // Breaks that are well placed whatever grazes there too: where the curve crosses an edge
+    // squarely, and where it ends.
+    let mut square: Vec<f64> = Vec::new();
     // The pieces kept lie on both faces, so within both faces' boxes: an edge outside
     // either can only split the curve where it is off a face, and the pieces there are
     // dropped whether split or not.
@@ -3647,7 +3851,7 @@ fn trim(c: &Curve, fa: &FaceData, fb: &FaceData) -> Vec<(f64, f64)> {
             // (It leaves the box once: past there it is on neither face.)
             Some(sb) => match in_box(origin, dir, sb) {
                 Some(b) => Some(b),
-                None => return Vec::new(),
+                None => return (Vec::new(), false),
             },
             None => None,
         },
@@ -3656,7 +3860,7 @@ fn trim(c: &Curve, fa: &FaceData, fb: &FaceData) -> Vec<(f64, f64)> {
     if let (Some(cb), Some(sb)) = (&cbox, &sure)
         && !boxes_meet(cb, sb)
     {
-        return Vec::new();
+        return (Vec::new(), false);
     }
     for f in [fa, fb] {
         for (k, ((ec, e0, e1), eb)) in f.edges.iter().zip(f.edge_boxes()).enumerate() {
@@ -3678,14 +3882,22 @@ fn trim(c: &Curve, fa: &FaceData, fb: &FaceData) -> Vec<(f64, f64)> {
                     let p = ec.eval(e0 + (e1 - e0) * k);
                     !c.clear_of(p, TOL) && c.eval(c.project(p)).distance(p) <= TOL
                 });
+            // (Along part of it, the same goes for that part.)
+            let shared = if along || !whole { None } else { shared_stretch(c, (ec, e0, e1)) };
+            stretch |= shared.is_some();
             let before = ts.len();
             for (s, t) in if along { Vec::new() } else { intersect::curves_near(c, ec, eb) } {
-                if rep_in(&ec, t, e0, e1, param_eps(&ec)).is_some() {
+                if let Some(t) = rep_in(ec, t, e0, e1, param_eps(ec)) {
+                    if shared.is_some_and(|(lo, hi)| t > lo && t < hi) {
+                        continue;
+                    }
                     ts.push(s);
                     // How squarely the curve crosses the edge there (0: grazing).
                     let cross = c.deriv(s).try_normalized().zip(ec.deriv(t).try_normalized()).map_or(1.0, |(a, b)| a.cross(b).length());
                     if cross < GRAZING {
                         grazing.push(s);
+                    } else {
+                        square.push(s);
                     }
                 }
             }
@@ -3717,6 +3929,8 @@ fn trim(c: &Curve, fa: &FaceData, fb: &FaceData) -> Vec<(f64, f64)> {
         let (d0, d1) = sp.domain();
         ts.push(d0);
         ts.push(d1);
+        square.push(d0);
+        square.push(d1);
         ts.retain(|&t| t >= d0 - 1e-12 && t <= d1 + 1e-12);
     }
     let periodic = c.is_periodic();
@@ -3731,7 +3945,7 @@ fn trim(c: &Curve, fa: &FaceData, fb: &FaceData) -> Vec<(f64, f64)> {
     // A grazing break next to a square one is the same point, badly placed: the square one
     // stands (the piece between them would be a sliver of the march's error).
     if !grazing.is_empty() && ts.len() > 1 {
-        let is_grazing = |t: f64| grazing.iter().any(|&g| (g - t).abs() <= eps);
+        let is_grazing = |t: f64| grazing.iter().any(|&g| (g - t).abs() <= eps) && !square.iter().any(|&g| (g - t).abs() <= eps);
         let mut keep = vec![true; ts.len()];
         for k in 0..ts.len() {
             if !is_grazing(ts[k]) {
@@ -3772,7 +3986,7 @@ fn trim(c: &Curve, fa: &FaceData, fb: &FaceData) -> Vec<(f64, f64)> {
         }
     }
     let scale = c.scale();
-    intervals
+    let kept = intervals
         .into_iter()
         .filter(|&(t0, t1)| {
             // A section moves fast in t next to a turn (as the square root): a piece 1e-6
@@ -3795,7 +4009,8 @@ fn trim(c: &Curve, fa: &FaceData, fb: &FaceData) -> Vec<(f64, f64)> {
             let m = c.eval((t0 + t1) / 2.0);
             fa.contains(m) && fb.contains(m)
         })
-        .collect()
+        .collect();
+    (kept, stretch)
 }
 
 /// Whether `p` is inside the body of `faces` by the side of its nearest face it lies on:
@@ -4127,6 +4342,20 @@ fn trace(
             eprintln!("    he piece {} t {ta}..{tb} uv {:?} -> {:?}", h.piece, h.pc.eval(ta), h.pc.eval(tb));
         }
     }
+    // Two edges of the face that run on one another to within the resolution next to the
+    // corner between them (the arc of a round's end cap and the straight edge it touches
+    // there, cut a little way from the corner) are one piece there, which the face uses both
+    // ways: it bounds nothing, and is pruned below as an inner edge that leads nowhere is.
+    // (A seam is used both ways too, a period apart: at other nodes.)
+    for i in 0..boundary.len() {
+        if twin[i].is_some() {
+            continue;
+        }
+        let back = (i + 1..boundary.len()).find(|&j| twin[j].is_none() && hes[j].piece == hes[i].piece && hes[j].fwd != hes[i].fwd && ends[j] == (ends[i].1, ends[i].0) && ends[i].0 != ends[i].1);
+        if let Some(j) = back {
+            (twin[i], twin[j]) = (Some(j), Some(i));
+        }
+    }
     let nn = nodes.len();
     // A node at a singular point of the surface with another copy of its vertex along the
     // same row is joined to it through the row (no edge): it is not a dangling end.
@@ -4169,7 +4398,10 @@ fn trace(
     // along the same tangent, as tangent curves do.
     // The third value is a curvature estimate from a short chord, which still tells apart
     // curves that touch to higher order (curvatures equal); the fourth is its round-off.
-    let dir_made = |h: &He, at_start: bool| -> (f64, f64, f64, f64) {
+    // The last is the round-off of the curvature itself: none for a line or a circle in
+    // (u, v); a projected curve's comes from differences of points 1e-4 apart in its
+    // parameter, and is good only to their round-off over that step squared.
+    let dir_made = |h: &He, at_start: bool| -> (f64, f64, f64, f64, f64) {
         let p = &pieces[h.piece];
         let (ta, tb) = p.range(h.fwd);
         let (t, sgn) = if at_start {
@@ -4181,6 +4413,10 @@ fn trace(
         let d2 = m(h.pc.deriv2_toward(t, sgn));
         let len = d1.length();
         let by_derivs = (d1.y.datan2(d1.x), d1.cross(d2) / (len * len * len));
+        let k_tol = match h.pc {
+            PCurve::OnSurface { .. } => 4e-14 * (1.0 + h.pc.eval(t).length()) / (1e-4 * len).powi(2).max(1e-300),
+            _ => 0.0,
+        };
         // Where the curve's parameter is singular (a section curve where its two branches
         // meet) the derivatives point the wrong way: check them against short chords, and
         // use the chords if they disagree.
@@ -4202,7 +4438,7 @@ fn trace(
         let s = 1e-4 * span;
         let ((c1, dt1), (c2, _)) = (at(s), at(2.0 * s));
         if c1.length() < 0.5 * s {
-            return (by_derivs.0, by_derivs.1, by_derivs.1, 0.0);
+            return (by_derivs.0, by_derivs.1, by_derivs.1, 0.0, k_tol);
         }
         let lat = {
             let u = c1 / c1.length();
@@ -4215,16 +4451,16 @@ fn trace(
         // direction may be right but its curvature is not.
         let singular = len * dt1 > 1e2 * s;
         if off.abs() < 1e-2 && !singular {
-            return (by_derivs.0, by_derivs.1, lat, lat_tol);
+            return (by_derivs.0, by_derivs.1, lat, lat_tol, k_tol);
         }
         let e = c2 - c1;
         let k = 2.0 * c1.cross(e) / (c1.length() * e.length() * c2.length()).max(1e-300);
-        (a1, k, lat, lat_tol)
+        (a1, k, lat, lat_tol, 0.0)
     };
     // Each is asked for at every turn past its node, and a section's two half-edges run along
     // one curve: worked out once per curve and end.
-    let dirs = std::cell::RefCell::new(vec![[None::<(f64, f64, f64, f64)>; 2]; hes.len()]);
-    let dir = |i: usize, at_start: bool| -> (f64, f64, f64, f64) {
+    let dirs = std::cell::RefCell::new(vec![[None::<(f64, f64, f64, f64, f64)>; 2]; hes.len()]);
+    let dir5 = |i: usize, at_start: bool| -> (f64, f64, f64, f64, f64) {
         let (k, end) = (twin[i].map_or(i, |t| t.min(i)), usize::from(at_start == hes[i].fwd));
         if let Some(d) = dirs.borrow()[k][end] {
             return d;
@@ -4233,6 +4469,12 @@ fn trace(
         dirs.borrow_mut()[k][end] = Some(d);
         d
     };
+    let dir = |i: usize, at_start: bool| -> (f64, f64, f64, f64) {
+        let d = dir5(i, at_start);
+        (d.0, d.1, d.2, d.3)
+    };
+    // How far apart two curvatures must be to tell two half-edges apart: beyond round-off.
+    let k_sure = |i: usize, i_start: bool, j: usize, j_start: bool| 1e-9 + dir5(i, i_start).4 + dir5(j, j_start).4;
     // `dir`'s angle alone, where it is plainly the derivative's: a step of `dir`'s first
     // chord's length along the tangent stays by the curve (two evaluations, not a hundred).
     let angles = std::cell::RefCell::new(vec![[None::<Option<f64>>; 2]; hes.len()]);
@@ -4383,7 +4625,7 @@ fn trace(
                     let apart = [1.0, 3.0, 8.0].into_iter().map(|f| cw_chord(o, f * s_of(&[o]))).find(|&c| c > SURE && c < TAU - SURE);
                     let right = if let Some(c) = apart {
                         c < PI
-                    } else if (k_ref - k).abs() > 1e-9 {
+                    } else if (k_ref - k).abs() > k_sure(cur, false, o, true) {
                         k_ref - k > 0.0
                     } else if (l_ref - l).abs() > lt_ref + lt {
                         l_ref - l > 0.0
@@ -4415,7 +4657,7 @@ fn trace(
                     {
                         // Clearly apart a short way out (see above).
                         x.0 < x.1
-                    } else if (key.1 - b.1).abs() > 1e-9 || key.1.is_infinite() || b.1.is_infinite() {
+                    } else if (key.1 - b.1).abs() > k_sure(o, true, bo, true) || key.1.is_infinite() || b.1.is_infinite() {
                         key.1 < b.1 - 1e-9
                     } else if (key.2 - b.2).abs() > key.3 + b.3 {
                         key.2 < b.2
@@ -4495,39 +4737,84 @@ fn trace(
         cycles.push(cyc);
     }
     // Outer cycles have positive area (in mirrored uv), holes negative.
-    let sample = |c: &[usize]| -> Vec<Vec2> {
+    let steps = |h: &He| match h.pc {
+        PCurve::Line { .. } => 1,
+        PCurve::Circle { .. } => 32,
+        PCurve::OnSurface { .. } => 64,
+    };
+    // The points along a cycle, and its area: of the polygon through them, and of what a
+    // parabola through each three of a curve's bulges out of it (a boundary can run nearer
+    // another than the polygon stands off it).
+    let sample = |c: &[usize]| -> (Vec<Vec2>, f64) {
         let mut pts = Vec::new();
+        let mut bulge = 0.0;
         for &i in c {
             let h = &hes[i];
             let (ta, tb) = pieces[h.piece].range(h.fwd);
-            let k = match h.pc {
-                PCurve::Line { .. } => 1,
-                PCurve::Circle { .. } => 32,
-                PCurve::OnSurface { .. } => 64,
-            };
-            for j in 0..k {
-                pts.push(m(h.pc.eval(ta + (tb - ta) * j as f64 / k as f64)));
+            let k = steps(h);
+            let own: Vec<Vec2> = (0..=k).map(|j| m(h.pc.eval(ta + (tb - ta) * j as f64 / k as f64))).collect();
+            bulge += own.windows(3).step_by(2).map(|w| (w[1] - w[0]).cross(w[2] - w[1]) / 6.0).sum::<f64>();
+            pts.extend_from_slice(&own[..k]);
+        }
+        let around: f64 = (0..pts.len()).map(|i| pts[i].cross(pts[(i + 1) % pts.len()])).sum();
+        (pts, around / 2.0 + bulge)
+    };
+    // The box round a cycle's points, and round its curves: between two points one stays within
+    // their distance.
+    let around = |pts: &[Vec2]| -> (Vec2, Vec2) {
+        let r = (0..pts.len()).map(|i| (pts[(i + 1) % pts.len()] - pts[i]).length()).fold(0.0, f64::max);
+        let (lo, hi) = pts.iter().fold((pts[0], pts[0]), |(l, h), q| (v2(l.x.min(q.x), l.y.min(q.y)), v2(h.x.max(q.x), h.y.max(q.y))));
+        (lo - v2(r, r), hi + v2(r, r))
+    };
+    // Whether the point is inside a cycle: the polygon follows its curves more closely where
+    // they pass near the point.
+    let holds = |c: &[usize], pts: &[Vec2], p: Vec2| -> bool {
+        let mut poly = Vec::new();
+        // Where each piece's own points start in `pts`.
+        let mut first = 0;
+        for &i in c {
+            let h = &hes[i];
+            let (ta, tb) = pieces[h.piece].range(h.fwd);
+            let at = |t: f64| m(h.pc.eval(ta + (tb - ta) * t));
+            let k = steps(h);
+            if k == 1 {
+                poly.push(pts[first]);
+                first += 1;
+                continue;
+            }
+            // Spans still to do, the next one last.
+            let mut spans: Vec<(f64, Vec2, f64, Vec2, u32)> = Vec::new();
+            let mut own = pts[first..first + k].to_vec();
+            own.push(at(1.0));
+            first += k;
+            spans.extend((0..k).rev().map(|j| (j as f64 / k as f64, own[j], (j + 1) as f64 / k as f64, own[j + 1], 0)));
+            while let Some((t0, a, t1, b, depth)) = spans.pop() {
+                let away = segment_distance(p, a, b);
+                // (A curve that turns less than a right angle stays within its chord's length.)
+                if depth < 24 && away < (b - a).length() {
+                    let tm = 0.5 * (t0 + t1);
+                    let q = at(tm);
+                    if away < 4.0 * segment_distance(q, a, b) + 1e-15 {
+                        spans.push((tm, q, t1, b, depth + 1));
+                        spans.push((t0, a, tm, q, depth + 1));
+                        continue;
+                    }
+                }
+                poly.push(a);
             }
         }
-        pts
+        poly_contains(&poly, p)
     };
-    let area = |pts: &[Vec2]| -> f64 {
-        let mut a = 0.0;
-        for i in 0..pts.len() {
-            a += pts[i].cross(pts[(i + 1) % pts.len()]);
-        }
-        a / 2.0
-    };
-    let mut outers: Vec<(Vec<usize>, Vec<Vec2>, f64)> = Vec::new();
+    let mut outers: Vec<(Vec<usize>, Vec<Vec2>, (Vec2, Vec2), f64)> = Vec::new();
     let mut holes: Vec<(Vec<usize>, Vec2)> = Vec::new();
     for c in cycles {
-        let pts = sample(&c);
-        let a = area(&pts);
+        let (pts, a) = sample(&c);
         if a.abs() < 1e-14 {
             continue;
         }
         if a > 0.0 {
-            outers.push((c, pts, a));
+            let within = around(&pts);
+            outers.push((c, pts, within, a));
         } else {
             let h = &hes[c[0]];
             let (ta, tb) = pieces[h.piece].range(h.fwd);
@@ -4536,16 +4823,19 @@ fn trace(
     }
     let mut faces: Vec<Vec<Vec<He>>> = outers
         .iter()
-        .map(|(c, _, _)| vec![c.iter().map(|&i| hes[i].clone()).collect()])
+        .map(|(c, ..)| vec![c.iter().map(|&i| hes[i].clone()).collect()])
         .collect();
     for (c, probe) in holes {
         let mut best: Option<(f64, usize)> = None;
-        for (k, (oc, pts, a)) in outers.iter().enumerate() {
+        for (k, (oc, pts, (lo, hi), a)) in outers.iter().enumerate() {
+            if best.is_some_and(|(ba, _)| *a >= ba) || probe.x < lo.x || probe.y < lo.y || probe.x > hi.x || probe.y > hi.y {
+                continue;
+            }
             // An outer cycle running along the hole's own edges is the region inside the hole.
             let shares = oc
                 .iter()
                 .any(|&i| c.iter().any(|&j| hes[i].piece == hes[j].piece));
-            if !shares && poly_contains(pts, probe) && best.is_none_or(|(ba, _)| *a < ba) {
+            if !shares && holds(oc, pts, probe) {
                 best = Some((*a, k));
             }
         }
@@ -4606,6 +4896,13 @@ fn pole_jump(
     // The way along the row, as an angle in the mirrored (u, v) the trace turns in.
     let row = if (q.y - here.y).abs() < 1e-6 { v2(q.x - here.x, 0.0) } else { v2(0.0, q.y - here.y) };
     Some((k, row.y.datan2(row.x)))
+}
+
+/// How far `p` is from the segment `a`-`b`.
+fn segment_distance(p: Vec2, a: Vec2, b: Vec2) -> f64 {
+    let d = b - a;
+    let t = ((p - a).dot(d) / d.dot(d).max(1e-300)).clamp(0.0, 1.0);
+    (p - (a + d * t)).length()
 }
 
 /// Whether `p` lies inside the polygon (even-odd). Which side of each crossing edge `p` is on

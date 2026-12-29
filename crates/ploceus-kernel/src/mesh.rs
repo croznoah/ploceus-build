@@ -523,8 +523,14 @@ fn match_cusp_samples(b: &Body, ts: &mut [Vec<f64>], params: &MeshParams) {
                         .map_or(o.last().map_or(0.0, |l| l.1), |l| l.1)
                 };
                 let d_max = reach(&oa, ea, eb).max(reach(&ob, eb, ea));
-                // (Not the vertex itself: an edge's end can sit a round-off off its vertex.)
-                let wanted: Vec<f64> = oa.iter().skip(1).chain(ob.iter().skip(1)).map(|l| l.1).filter(|&d| d > 1e-5 && d < d_max).collect();
+                // (Not the vertex itself: an edge's end can sit a round-off off its vertex. Nor the
+                // far ends where both edges stop at one vertex, which is one point of the mesh: a
+                // curve that stopped 8e-6 mm short of it had the other sampled that far from the
+                // vertex, on the very spot where the face between them holds the vertex, and that
+                // face's mesh did not close there.)
+                let far = |i: usize, start: bool| if start { b.edges[i].end } else { b.edges[i].start };
+                let last = usize::from(far(ea, sa) == far(eb, sb));
+                let wanted: Vec<f64> = oa[1..oa.len() - last].iter().chain(&ob[1..ob.len() - last]).map(|l| l.1).filter(|&d| d > 1e-5 && d < d_max).collect();
                 for (i, o) in [(ea, &oa), (eb, &ob)] {
                     let c = &b.edges[i].curve;
                     let mut add = Vec::new();
@@ -1120,6 +1126,7 @@ fn triangulate_face(
     // Interior points. A surface straight in v (cylinder, cone) needs columns of points only
     // at the heights of its boundary vertices, so no triangle spans a wide angle; a surface
     // curved both ways needs a grid.
+    let mut turns = None;
     if s.ruled_in_v() && s.u_period().is_some() {
         let (lo, hi) = uv_bounds(polys);
         let step_u = match max_edge {
@@ -1171,36 +1178,9 @@ fn triangulate_face(
                 }
             }
         }
-        // A triangle that still spans several columns and cuts across the round: a point at
-        // its middle, for a few rounds. (One to a cone's tip spans any angle and is right.)
-        let wide = 2.5 * (hi.x - lo.x) / nu as f64;
-        for _round in 0..6 {
-            let mut adds = Vec::new();
-            for tri in cdt.inner_faces() {
-                let ids = tri.vertices().map(|h| h.data().id);
-                let vs = tri.vertices().map(|h| h.data().uv);
-                let (a, b) = (vs[0].x.min(vs[1].x).min(vs[2].x), vs[0].x.max(vs[1].x).max(vs[2].x));
-                if b - a <= wide {
-                    continue;
-                }
-                // The cylinder now depends on its placement, even when the test
-                // below decides against further refinement.
-                mesh.sampled_world = true;
-                let g = (mesh.at(ids[0]) + mesh.at(ids[1]) + mesh.at(ids[2])) / 3.0;
-                let on = s.project(g);
-                let c = (vs[0] + vs[1] + vs[2]) / 3.0;
-                if s.eval(on.x, on.y).distance(g) > 2.0 * params.chord_tol && bnd.inside(c) && bnd.clear_by(c, clear) {
-                    adds.push(c);
-                }
-            }
-            if adds.is_empty() {
-                break;
-            }
-            for uv in adds {
-                let id = mesh.push(s.eval(uv.x, uv.y));
-                let _ = cdt.insert(V { p: scale(uv), id, uv });
-            }
-        }
+        let columns = (lo.x, hi.x, nu);
+        across_turns(&s, &mut cdt, mesh, &bnd, columns, 2.5, clear, params, &scale);
+        turns = Some((columns, clear));
     } else if let Some((lo, hi, nu, nv)) = grid {
         // Grid points kept a chord tolerance clear of the boundary: the face across an edge
         // meshes it with flat triangles on the edge's chords, which lie up to the tolerance off
@@ -1357,6 +1337,14 @@ fn triangulate_face(
         }
     }
 
+    // (A few points put in one place on a cylinder or cone: triangles from them reach across the
+    // turn beside it.)
+    if !near.is_empty()
+        && let Some((columns, clear)) = turns
+    {
+        across_turns(&s, &mut cdt, mesh, &bnd, columns, 1.5, clear, params, &scale);
+    }
+
     // Analysis: split what is still longer than the side length asked (cones, splines, grid
     // cells the CDT joined across), at the triangle's middle in (u, v), for a few rounds.
     if let Some(h) = max_edge
@@ -1435,7 +1423,10 @@ fn triangulate_face(
             }
         }
     }
-    let pinches = pinch_corners(polys, face.sense);
+    // (Not where the triangulation holds a point for each: the samples of two edges that run
+    // together into a cusp lie a hair apart just short of it, and each is a corner of its own.)
+    let mut pinches = pinch_corners(polys, face.sense);
+    pinches.retain(|x| cdt.vertices().filter(|v| (v.data().uv - x.0).length() <= 1e-9).count() == 1);
     for vs in kept {
         // CDT triangles are counter-clockwise in uv, so they face along the natural normal.
         let [mut a, mut bb, mut cc] = vs.map(|v| v.id);
@@ -1456,6 +1447,51 @@ fn triangulate_face(
         mesh.tri_face.push(f);
     }
     crossed
+}
+
+/// On a cylinder or cone, triangles that span more than `most` of the columns of points (from u, to
+/// u, how many) and cut across the round: a point at the middle of each, for a few rounds. (One
+/// to a cone's tip spans any angle and is right.) Where that does not do (triangles fan out from
+/// a point alone, and each one added is another such), rows of points at their heights.
+#[allow(clippy::too_many_arguments)]
+fn across_turns(s: &Surface, cdt: &mut ConstrainedDelaunayTriangulation<V>, mesh: &mut Patch, bnd: &Boundary, (lo, hi, n): (f64, f64, usize), most: f64, clear: f64, params: &MeshParams, scale: &dyn Fn(Vec2) -> Point2<f64>) {
+    let wide = most * (hi - lo) / n as f64;
+    for round in 0..10 {
+        let mut adds = Vec::new();
+        let mut rows: std::collections::BTreeSet<(i64, usize)> = Default::default();
+        for tri in cdt.inner_faces() {
+            let ids = tri.vertices().map(|h| h.data().id);
+            let vs = tri.vertices().map(|h| h.data().uv);
+            let (a, b) = (vs[0].x.min(vs[1].x).min(vs[2].x), vs[0].x.max(vs[1].x).max(vs[2].x));
+            if b - a <= wide {
+                continue;
+            }
+            // The cylinder now depends on its placement, even when the test
+            // below decides against further refinement.
+            mesh.sampled_world = true;
+            let g = (mesh.at(ids[0]) + mesh.at(ids[1]) + mesh.at(ids[2])) / 3.0;
+            let on = s.project(g);
+            let c = (vs[0] + vs[1] + vs[2]) / 3.0;
+            if s.eval(on.x, on.y).distance(g) > 2.0 * params.chord_tol && bnd.inside(c) && bnd.clear_by(c, clear) {
+                if round < 6 {
+                    adds.push(c);
+                } else {
+                    // (The columns it spans and one more either side.)
+                    let col = |x: f64| ((x - lo) / (hi - lo) * n as f64).clamp(0.0, n as f64);
+                    let (i, j) = ((col(a).floor() as usize).max(1), (col(b).ceil() as usize + 1).min(n));
+                    rows.extend(vs.iter().flat_map(|v| (i..j).map(|k| ((v.y * 1e6).round() as i64, k))));
+                }
+            }
+        }
+        adds.extend(rows.into_iter().map(|(v, i)| v2(lo + (hi - lo) * i as f64 / n as f64, v as f64 * 1e-6)).filter(|&uv| bnd.inside(uv) && bnd.clear_by(uv, clear)));
+        if adds.is_empty() {
+            break;
+        }
+        for uv in adds {
+            let id = mesh.push(s.eval(uv.x, uv.y));
+            let _ = cdt.insert(V { p: scale(uv), id, uv });
+        }
+    }
 }
 
 /// Points where a face's boundary passes one (u, v) position as two different vertices (a
@@ -1947,5 +1983,29 @@ mod tests {
         let sp = ploceus_geom::SplineSurface::new(2, 1, vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0], vec![0.0, 0.0, 1.0, 1.0], 3, 2, ctrl, w, false, false, 0.0);
         let (su, sv) = spline_steps(&sp, &MeshParams { chord_tol: 0.02, max_angle: 0.25 });
         assert!(su > 1e-3 && sv > 1e-3, "steps {su} {sv}");
+    }
+
+    /// A peg meshed finer at a few places along it: triangles from there must not reach across
+    /// the turn (they lay 0.8 mm off a pocket's wall at a tolerance of 0.02).
+    #[test]
+    fn finer_places_on_a_round_face_leave_no_triangle_across_it() {
+        for (r, h) in [(3.2, 10.0), (4.2, 14.0), (4.0, 60.0)] {
+            let b = crate::extrude(&ploceus_geom::Frame::WORLD, &crate::Profile::circle(r, "side"), h, &crate::ExtrudeNames::new("peg")).unwrap();
+            let side = (0..b.faces.len() as u32).find(|&f| matches!(b.surface_of(FaceId(f)), Surface::Cylinder { .. })).unwrap();
+            let params = MeshParams { chord_tol: 0.02, max_angle: 0.3 };
+            let mut finer = Finer::default();
+            for (a, z, step) in [(0.4f64, 0.3, 0.2), (0.7, 0.4, 0.05), (3.0, 0.5, 0.1), (3.1, 0.35, 0.02)] {
+                finer.near.push((v3(r * a.dcos(), r * a.dsin(), z * h), step));
+                finer.faces.entry(side).or_default().push(finer.near.len() - 1);
+            }
+            let m = tessellate_inner(&b, &params, None, &finer, None);
+            assert!(m.is_watertight());
+            let worst = m.triangles.iter().zip(&m.tri_face).filter(|(_, f)| f.0 == side).map(|(t, _)| {
+                let c = t.iter().fold(Vec3::ZERO, |s, &i| s + m.positions[i as usize]) / 3.0;
+                r - c.x.dhypot(c.y)
+            });
+            let worst = worst.fold(0.0, f64::max);
+            assert!(worst < 0.06, "r {r} h {h}: {worst} mm off");
+        }
     }
 }

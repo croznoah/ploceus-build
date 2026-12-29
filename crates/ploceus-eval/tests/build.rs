@@ -420,11 +420,14 @@ fn shells() {
     let m = evaluate(sharp);
     assert_eq!(m.errors(), 0, "{}", rendered(&m, sharp));
     close(volume(&m, "p"), rr_area(60.0, 40.0, 2.0) * 25.0 - 56.0 * 36.0 * 23.0);
-    // ... but not yet where a small rounding ends on another rounding.
+    // ... and where a small rounding runs round over those.
     let thick = "part p material PLA {\n  body = rounded_box(60, 40, h: 25, r: 2)\n  e = fillet body.bottom.edges 1\n  w = shell body.top 2\n}\n";
     let m = evaluate(thick);
-    let out = rendered(&m, thick);
-    assert!(out.contains("thinner than 2 mm"), "{out}");
+    assert_eq!(m.errors(), 0, "{}", rendered(&m, thick));
+    // (What the round takes: its section along the straights, and turned at the corners.)
+    let (section, in_from_side) = (1.0 - PI / 4.0, (10.0 - 3.0 * PI) / (3.0 * (4.0 - PI)));
+    let round = section * (2.0 * (56.0 + 36.0) + 2.0 * PI * (2.0 - in_from_side));
+    close(volume(&m, "p"), rr_area(60.0, 40.0, 2.0) * 25.0 - round - 56.0 * 36.0 * 23.0);
     // A chamfered rim with walls thicker than the chamfer: the chamfer is filled back to the
     // sharp rim, whose bit of cylinder merges with the body's, and the inside is a plain
     // cylinder. The chamfer ring takes (1/2) c^2 at the centroid's radius.
@@ -1061,20 +1064,42 @@ fn tipping_and_standing_water() {
 }
 
 /// A loft from a sharp-cornered rect to a rounded one: at its bottom corners the side between
-/// the flat sides is a cone with its tip at the corner, which fillets do not round yet. The
-/// error names the corner and the way round, not a size or a boolean failure; with rounded
-/// corners the outline rounds. (A rect to a circle, curved sides creased at the corners,
-/// rounds: `loft_outline_with_sharp_corners_meets_in_mitres`.)
+/// the flat sides is a cone with its tip at the corner. Both that outline and one with rounded
+/// corners round. (A rect to a circle, curved sides creased at the corners, rounds too:
+/// `loft_outline_with_sharp_corners_meets_in_mitres`.)
 #[test]
-fn fillet_on_a_sharp_corner_between_curved_sides_says_so() {
+fn a_loft_from_a_sharp_outline_to_a_rounded_one_rounds() {
     let src = "part a material PLA {\n  b = loft(rect(60, 40), rect(40, 30, r: 10), h: 25)\n  f = fillet b.bottom.edges 2\n}\n";
     let m = evaluate(src);
-    let r = rendered(&m, src);
-    assert_eq!(m.errors(), 1, "{r}");
-    assert!(r.contains("E0904") && r.contains("sharp corner between curved side faces") && r.contains("r: 4"), "{r}");
+    assert_eq!(m.errors(), 0, "{}", rendered(&m, src));
+    // (Its edges' own cross-sections taken along them come to 355 mm³, the corners' overlap in it.)
+    let took = m.parts[0].features[0].volume.unwrap() - m.parts[0].features[1].volume.unwrap();
+    assert!((took - 339.6).abs() < 0.5, "{took}");
     let src = "part a material PLA {\n  b = loft(rect(60, 40, r: 6), rect(40, 30, r: 10), h: 25)\n  f = fillet b.bottom.edges 2\n}\n";
     let m = evaluate(src);
     assert_eq!(m.errors(), 0, "{}", rendered(&m, src));
+}
+
+/// A block flush with the tangent line of a body's rounded corner leaves a slot of no width there:
+/// no round runs into it. The error names the corner, and neither a size nor a boolean failure.
+#[test]
+fn fillet_into_a_slot_that_closes_to_nothing_says_so() {
+    let src = "part a material PLA {\n  body = rounded_box(140, 50, 90, r: 6)\n  ledge = add box(140, 30, 34) on body.side(-y) at {z: 15}\n  foot = fillet body.bottom.edges 1.5\n}\n";
+    let m = evaluate(src);
+    let r = rendered(&m, src);
+    assert_eq!(m.errors(), 1, "{r}");
+    assert!(r.contains("E0904") && r.contains("sharp corner between curved side faces") && r.contains("where `body` and `ledge` meet"), "{r}");
+}
+
+/// A round smaller than the facets beside it are true to is no thin wall between the two faces it
+/// runs into.
+#[test]
+fn a_tiny_round_on_a_curved_outline_is_no_thin_wall() {
+    for r in ["0.05", "0.1", "0.15"] {
+        let src = format!("part p material PLA {{\n  body = spline([20, 0], [0, 14], [-20, 0], [0, -14], h: 4)\n  soft = fillet body.top.edges {r}\n}}\n");
+        let m = evaluate(&src);
+        assert_eq!(m.errors(), 0, "{}", rendered(&m, &src));
+    }
 }
 
 /// `fillet <edges> a..b along x`: the size follows position, from a at the edges' lowest x to b
@@ -1222,3 +1247,70 @@ check width(p.missing) >= 1
         [Some(true), Some(false), Some(true), Some(true), Some(true), Some(true), Some(true), None],
         "{}", ploceus_eval::digest(&m, src, "dimensions.weave"));
 }
+
+/// Two mirror-image plates leaning through each other: where their outline turns back, their
+/// walls touch at a point that four branches of the crossing run out from.
+#[test]
+fn plates_that_mirror_each_other_join_where_their_walls_touch() {
+    let at = |y: f64| {
+        let src = "let lean = 16
+let membrane(s, h) = polygon([s*-9, 0], spline([s*-11, 18]), [s*-6, 36], spline([s*12, 47]), [s*34, 51], spline([s*25.5, 41]), [s*25, 31], spline([s*17.5, 24.5]), [s*17, 17], spline([s*12.5, 9]), [s*12, 0], h: h)
+part a material PLA {
+  wing_out = membrane(-1, h: 2.8) at {x: -3, y: 0, z: 0} along [-cos(lean), 0, sin(lean)]
+  wing_in  = add membrane(1, h: 2.8) at {x: 3, y: 0, z: 0} along [cos(lean), 0, sin(lean)]
+}\n".replace("{x: 3, y: 0,", &format!("{{x: 3, y: {y},"));
+        let m = evaluate(&src);
+        assert_eq!(m.diags.len(), 0, "{}", rendered(&m, &src));
+        volume(&m, "a")
+    };
+    let (exact, nudged) = (at(0.0), at(0.01));
+    assert!((exact - nudged).abs() < 0.3, "{exact} {nudged}");
+}
+
+/// A toe whose round end crosses the dish's wall for 0.0005 mm, between the chords its outline
+/// is walked by and the outline itself.
+#[test]
+fn a_toe_joins_where_its_end_only_just_meets_the_wall() {
+    let src = "param R = 75
+param H = 52
+part bowl material PLA {
+  dish = revolve(polygon([0, 0], [R-28, 0], spline([R-15.5, 14], [R-3, 30]), [R+8, H-2], [R+7, H], [R-7, H], [R-8, H-2], spline([R-8, 30], [R-19, 13]), [R-34, 4], [0, 4]))
+  for i, a in [203] {
+    leg_in[i]  = add loft(circle(d: 10), circle(d: 9), circle(d: 7), circle(d: 8.5), along: spline([(R-4)*cos(a-5), (R-4)*sin(a-5), H+7], [(R-9)*cos(a-4), (R-9)*sin(a-4), H-2], [(R-9.5)*cos(a+3), (R-9.5)*sin(a+3), H-17])) at {x: 0, y: 0, z: 0}
+    for k in 1..3 {
+      let c = a + 3 + (k-2)*3
+      let e = a + 5 + (k-2)*6
+      toe_in[i*10+k] = add loft(circle(d: 5.5), circle(d: 4.5), circle(d: 1.2), along: spline([(R-9.5)*cos(c), (R-9.5)*sin(c), H-14], [(R-9.5)*cos(e), (R-9.5)*sin(e), H-20], [(R-10)*cos(e), (R-10)*sin(e), H-27])) at {x: 0, y: 0, z: 0}
+    }
+  }
+}\n";
+    let m = evaluate(src);
+    assert_eq!(m.diags.iter().filter(|d| d.code.starts_with("E05")).count(), 0, "{}", rendered(&m, src));
+}
+
+/// A loft whose fitted outline lies on an ellipsoid's widest section weaves in and out of it by
+/// 1e-6 mm, and leaves lens-shaped faces between its two edges there. One edge of a lens stops
+/// 8e-6 mm short of the vertex both end at; the mesh closes at that tip all the same.
+#[test]
+fn lenses_between_a_fitted_outline_and_the_section_it_lies_on_mesh_closed() {
+    for x in [0.0, 0.05] {
+        let src = format!("part a material PLA {{\n  head = ellipsoid(68, 38, h: 33) at {{x: 0, y: 0, z: 0}}\n  rump = add loft(ellipse(38, 33), ellipse(26, 22), h: 43) at {{x: {x}, y: 0, z: 0}} along +x\n}}\n");
+        let m = evaluate(&src);
+        assert_eq!(m.errors(), 0, "{}", rendered(&m, &src));
+        let mesh = ploceus_kernel::tessellate(m.parts[0].body.as_ref().expect("body"), &ploceus_kernel::MeshParams::default());
+        assert!(mesh.is_watertight(), "at x = {x}: {} sides of the mesh are open", mesh.open_edges().len());
+    }
+}
+
+/// A stake with a head no offset is built for (a cone's point), fitted into a block round its
+/// foot: only the stretch near the block has to grow.
+#[test]
+fn a_fit_grows_the_other_part_only_near_this_one() {
+    let src = |head: &str| format!("part stake material PLA {{\n  body = cylinder(d: 8, h: 60)\n{head}}}\npart block material PLA {{\n  body = box(30, 30, h: 12)\n  seat = cut fit(stake, 0.2)\n}}\n");
+    let with = evaluate(&src("  leaf = add polygon([3, 40], spline([12, 44], [24, 41]), [30, 47], spline([22, 52], [12, 50]), h: 2) at {x: 0, y: 1, z: 0} along -y\n  vein = cut stroke([6, 44], [14, 47], [26, 46.5], w: 0.7, r: 20, h: 20) at {x: 0, y: -0.4, z: 0} along -y\n"));
+    assert_eq!(with.errors(), 0, "{}", rendered(&with, ""));
+    let v = |m: &ploceus_eval::Model| ploceus_kernel::mass_props(m.parts[1].body.as_ref().unwrap()).volume;
+    let want = 30.0 * 30.0 * 12.0 - std::f64::consts::PI * 4.2 * 4.2 * 12.0;
+    assert!((v(&with) - want).abs() < 1e-3 * want, "{} {want}", v(&with));
+}
+

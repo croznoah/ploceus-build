@@ -330,10 +330,18 @@ pub fn shell(b: &Body, thickness: f64, open: &[FaceId], feature: &str) -> Result
 /// inside faces meet where their offsets cross, as in any CAD tool's multi-thickness shell.
 pub fn shell_varied(b: &Body, thickness: f64, open: &[FaceId], thick: &[(crate::topo::Tag, f64)], feature: &str) -> Result<Body, KernelError> {
     let call = || crate::capture::Call::Shell { thickness, open: open.to_vec(), thick: thick.to_vec(), feature: feature.to_string() };
-    crate::capture::watch(&[b], call, || shell_varied_watched(b, thickness, open, thick, feature))
+    crate::capture::watch(&[b], call, || shell_varied_watched(b, b, thickness, open, thick, feature))
 }
 
-fn shell_varied_watched(b: &Body, thickness: f64, open: &[FaceId], thick: &[(crate::topo::Tag, f64)], feature: &str) -> Result<Body, KernelError> {
+/// `b` hollowed by the inside of `plain`, which is `b` before some of its outside edges were
+/// blended (`open` are faces of `plain`): behind a blend smaller than the walls the inside has
+/// the corner the blend took off, whatever the faces beside it are.
+pub fn shell_from(b: &Body, plain: &Body, thickness: f64, open: &[FaceId], thick: &[(crate::topo::Tag, f64)], feature: &str) -> Result<Body, KernelError> {
+    shell_varied_watched(b, plain, thickness, open, thick, feature)
+}
+
+/// (`onto`: what the inside of `b` is taken out of.)
+fn shell_varied_watched(onto: &Body, b: &Body, thickness: f64, open: &[FaceId], thick: &[(crate::topo::Tag, f64)], feature: &str) -> Result<Body, KernelError> {
     if !(thickness > 1e-6) {
         return Err(KernelError::new(format!("shell thickness must be positive (got {thickness} mm)")));
     }
@@ -397,7 +405,7 @@ fn shell_varied_watched(b: &Body, thickness: f64, open: &[FaceId], thick: &[(cra
                         .consequence("the inside face would vanish")
                         .hint("make the walls thinner than that face is wide, or shell first and add that detail after the shell"));
                     }
-                    return Err(e);
+                    return Err(runs_into_opening(cur, &open_now, feature).unwrap_or(e));
                 }
                 if first_gone.is_none() {
                     first_gone = Some((cur.faces[gone[0].ix()].tag.clone(), point_on(cur, gone[0])));
@@ -457,37 +465,19 @@ fn shell_varied_watched(b: &Body, thickness: f64, open: &[FaceId], thick: &[(cra
         f.tag = main;
         f.merged = also;
     }
-    match boolean(b, &inner, BoolOp::Subtract) {
+    match boolean(onto, &inner, BoolOp::Subtract) {
         Ok(out) => {
-            // Never more than the part: an inside that crossed itself (walls thicker than a
-            // detail the shell did not see as thin) shows up as a result outside the part.
-            if let (Some((lo, hi)), Some((olo, ohi))) = (b.bounds(), out.bounds()) {
-                let past = (lo - olo).max(ohi - hi);
-                if past.x.max(past.y).max(past.z) > 1e-4 {
-                    let at = if (lo - olo).max(Vec3::ZERO).length() > (ohi - hi).max(Vec3::ZERO).length() { olo } else { ohi };
-                    return Err(KernelError::new(format!(
-                        "the walls ({} mm) are thicker than half of a wall of the part somewhere: its inside would cross itself (seen near {})",
-                        mm(thickness),
-                        show(at)
-                    ))
-                    .at_stage(crate::FaultOp::Shell, crate::Stage::Validate, crate::FaultKind::Folds)
-                    .num("thickness", thickness)
-                    .num("past", past.x.max(past.y).max(past.z))
-                    .place(at)
-                    .consequence("the inside crosses itself and reaches outside the part")
-                    .hint("make the walls thinner than half the thinnest wall, or shell first and cut the pockets and holes that come close to the outside after the shell"));
-                }
-            }
+            sticks_out(b, &out, thickness).map_or(Ok(()), Err)?;
             Ok(out)
         }
         Err(bool_err) => {
-            if filled.is_none() && sharp.is_none() && slim.is_none() && !open_now.is_empty()
+            if std::ptr::eq(onto, b) && filled.is_none() && sharp.is_none() && slim.is_none() && !open_now.is_empty()
                 && open_now.iter().all(|&f| matches!(base.surface_of(f), Surface::Plane { .. }) && base.faces[f.ix()].loops.len() == 1)
             {
                 match offset_faces(base, |f| if open_now.contains(&f) { 0.0 } else { -wall(base, f) }) {
                     Ok(inner0) => {
                         if let Some(stitched) = stitch_hollow(base, &inner0, &open_now, feature) {
-                            return Ok(stitched);
+                            return sticks_out(b, &stitched, thickness).map_or(Ok(stitched), Err);
                         }
                         if std::env::var_os("PLOCEUS_OFFSET_DEBUG").is_some() {
                             eprintln!("stitch_hollow returned None");
@@ -503,6 +493,38 @@ fn shell_varied_watched(b: &Body, thickness: f64, open: &[FaceId], thick: &[(cra
             Err(bool_err)
         }
     }
+}
+
+/// Why `out`, `b` hollowed to walls of `thickness`, cannot be right: it is more than the part.
+fn sticks_out(b: &Body, out: &Body, thickness: f64) -> Option<KernelError> {
+    // Never more than the part: an inside that crossed itself (walls thicker than a
+    // detail the shell did not see as thin) shows up as a result outside the part.
+    if let (Some((lo, hi)), Some((olo, ohi))) = (b.bounds(), out.bounds()) {
+        let past = (lo - olo).max(ohi - hi);
+        // (A curved face's box is taken from samples inside its outline drawn with
+        // chords, which can lie a hair outside it: then its edges tell.)
+        let edges_past = || {
+            let of = |f: fn(Vec3, Vec3) -> Vec3, k: fn(&crate::topo::Edge) -> Vec3, z: Vec3| out.edges.iter().map(k).fold(z, f);
+            let (elo, ehi) = (of(Vec3::min, |e| crate::topo::edge_box(e).0, hi), of(Vec3::max, |e| crate::topo::edge_box(e).1, lo));
+            (lo - elo).max(ehi - hi)
+        };
+        let most = |v: Vec3| v.x.max(v.y).max(v.z);
+        if most(past) > 1e-4 && (most(past) > 5e-3 || most(edges_past()) > 1e-4) {
+            let at = if (lo - olo).max(Vec3::ZERO).length() > (ohi - hi).max(Vec3::ZERO).length() { olo } else { ohi };
+            return Some(KernelError::new(format!(
+                "the walls ({} mm) are thicker than half of a wall of the part somewhere: its inside would cross itself (seen near {})",
+                mm(thickness),
+                show(at)
+            ))
+            .at_stage(crate::FaultOp::Shell, crate::Stage::Validate, crate::FaultKind::Folds)
+            .num("thickness", thickness)
+            .num("past", past.x.max(past.y).max(past.z))
+            .place(at)
+            .consequence("the inside crosses itself and reaches outside the part")
+            .hint("make the walls thinner than half the thinnest wall, or shell first and cut the pockets and holes that come close to the outside after the shell"));
+        }
+    }
+    None
 }
 
 /// Stitch an open-ended hollow body directly from `outer` and its flush inward offset `inner`
@@ -608,6 +630,28 @@ fn stitch_hollow(outer: &Body, inner: &Body, open: &[FaceId], feature: &str) -> 
         return None;
     }
     Some(out)
+}
+
+/// Where an open face runs smoothly into a round beside it (its own edges rounded, by more than
+/// the walls): the inside turns in under that round and never comes out through the opening.
+fn runs_into_opening(b: &Body, open: &[FaceId], feature: &str) -> Option<KernelError> {
+    let (f, g, at) = open.iter().find_map(|&f| {
+        b.faces[f.ix()].loops.iter().flat_map(|l| &b.loops[l.ix()].coedges).find_map(|c| {
+            let e = b.coedges[c.ix()].edge;
+            let g = b.edge_faces(e).into_iter().find(|g| !open.contains(g))?;
+            let ed = &b.edges[e.ix()];
+            crate::blend::edge_is_smooth(b, e).then(|| (f, g, ed.curve.eval(0.5 * (ed.t0 + ed.t1))))
+        })
+    })?;
+    let round = &b.faces[g.ix()].tag;
+    Some(
+        KernelError::new(format!("the open face {} runs smoothly into {round} near {}, which is bigger than the walls are thick: the inside would turn in under it and never reach the opening", b.faces[f.ix()].tag, show(at)))
+            .at_stage(crate::FaultOp::Shell, crate::Stage::OffsetFace, crate::FaultKind::NotBuilt)
+            .face(b, f, "open")
+            .face(b, g, "beside")
+            .place(at)
+            .hint(format!("leave the edges of {} out of `{}`; to have the opening rounded too, round them after `{feature}`, by less than half the walls", b.faces[f.ix()].tag, round.feature)),
+    )
 }
 
 /// The outline of planar face `f` in `fr` (whose xy plane it lies in), from its outer loop
@@ -1184,6 +1228,189 @@ fn fill_ring(b: &Body, f: FaceId, ax: &Frame) -> Option<Body> {
     Some(r)
 }
 
+/// `b` with the rounds of radius at most `t` that run right round an outline of a flat face
+/// (a box's bottom edges, a hole's mouth) filled back to the sharp edge between that face and the
+/// sides, where those stand square on it; and bevels too narrow to have an inside behind walls of
+/// `t`. Between the round's two outlines, the one it leaves the
+/// face at and the one it meets the sides at, the filling is a ring as deep as the radius: its
+/// outer side is the sides themselves carried on, whatever turns the outline makes. None if there
+/// is none (rounds of another make are left as they are).
+fn square_rims(b: &Body, t: f64) -> Result<Option<Body>, KernelError> {
+    // One outline at a time: where three rounds meet in a ball at a corner, the first filling
+    // leaves a round along the third edge only.
+    let mut out: Option<Body> = None;
+    while let Some(tool) = rim_filling(out.as_ref().unwrap_or(b), t)? {
+        let mut whole = boolean(out.as_ref().unwrap_or(b), &tool, BoolOp::Union)?;
+        for f in &mut whole.faces {
+            if f.tag.feature == "fill"
+                && let Some(k) = f.merged.iter().position(|m| m.feature != "fill")
+            {
+                f.tag = f.merged.swap_remove(k);
+            }
+            f.merged.retain(|m| m.feature != "fill");
+        }
+        out = Some(whole);
+    }
+    Ok(out)
+}
+
+/// The ring that fills the first such round of `b`.
+fn rim_filling(b: &Body, t: f64) -> Result<Option<Body>, KernelError> {
+    use crate::extrude::{ExtrudeNames, extrude};
+    use crate::profile::{Profile, ProfileLoop, Seg};
+    for i in 0..b.faces.len() as u32 {
+        let flat = FaceId(i);
+        if !matches!(b.surface_of(flat), Surface::Plane { .. }) {
+            continue;
+        }
+        let n = b.face_normal(flat, 0.0, 0.0);
+        for (k, &l) in b.faces[flat.ix()].loops.iter().enumerate() {
+            let rim: Vec<crate::topo::EdgeId> = b.loops[l.ix()].coedges.iter().map(|c| b.coedges[c.ix()].edge).collect();
+            let Some((r, mut across)) = blended_rim(b, flat, n, &rim, t) else { continue };
+            // The ring stands the way the round sides do, for a boolean to know its sides for
+            // theirs.
+            let p = b.vertices[b.edges[rim[0].ix()].start.ix()].point;
+            let way = across.iter().flat_map(|&e| b.edge_faces(e)).find_map(|g| match *b.surface_of(g) {
+                Surface::Cylinder { frame, .. } if (frame.z.dot(n).abs() - 1.0).abs() < 1e-9 => Some(frame),
+                _ => None,
+            });
+            let fr = match way {
+                Some(f) => Frame { origin: f.origin + f.z * ((p - f.origin).dot(f.z) - if f.z.dot(n) > 0.0 { r } else { 0.0 }), ..f },
+                None => Frame::from_normal(p - n * r, n),
+            };
+            let seg = |e: crate::topo::EdgeId| -> Option<Seg> {
+                let ed = &b.edges[e.ix()];
+                let flat2 = |p: Vec3| {
+                    let q = fr.to_local(p);
+                    v2(q.x, q.y)
+                };
+                match ed.curve {
+                    Curve::Line { .. } => Some(Seg::Line { a: flat2(ed.curve.eval(ed.t0)), b: flat2(ed.curve.eval(ed.t1)), role: "side".into() }),
+                    Curve::Circle { frame: cf, radius } if (cf.z.dot(fr.z).abs() - 1.0).abs() < 1e-9 => {
+                        let c = flat2(cf.origin);
+                        let a = flat2(ed.curve.eval(ed.t0)) - c;
+                        Some(Seg::Arc { c, r: radius, a0: a.y.datan2(a.x), sweep: (ed.t1 - ed.t0) * cf.z.dot(fr.z).signum(), role: "side".into() })
+                    }
+                    _ => None,
+                }
+            };
+            let outline = |es: &mut Vec<crate::topo::EdgeId>| -> Option<ProfileLoop> {
+                // End to end, each turned to run on from the last.
+                let mut segs: Vec<Seg> = Vec::new();
+                while !es.is_empty() {
+                    let next = match segs.last() {
+                        None => seg(es.remove(0))?,
+                        Some(s) => {
+                            let at = s.end();
+                            let k = es.iter().position(|&e| seg(e).is_some_and(|s| s.start().distance(at) < 1e-6 || s.end().distance(at) < 1e-6))?;
+                            let s = seg(es.remove(k))?;
+                            if s.start().distance(at) < 1e-6 { s } else { s.reversed() }
+                        }
+                    };
+                    segs.push(next);
+                }
+                (segs.first()?.start().distance(segs.last()?.end()) < 1e-6).then_some(ProfileLoop { segs })
+            };
+            let (Some(on_flat), Some(on_sides)) = (outline(&mut rim.clone()), outline(&mut across)) else { continue };
+            let (outer, hole) = if k == 0 { (on_sides, on_flat) } else { (on_flat, on_sides) };
+            let mut tool = extrude(&fr, &Profile { outer, holes: vec![hole] }.normalized(), r, &ExtrudeNames::new("fill"))?;
+            for k in 0..tool.faces.len() {
+                let s = tool.surface_of(FaceId(k as u32)).clone();
+                if let Some(g) = (0..b.faces.len() as u32).map(FaceId).find(|&g| b.surface_of(g).same_domain(&s, 1e-7)) {
+                    // (A round side keeps a feature of its own: a boolean joins two pieces of one
+                    // cylinder a turn apart only where they are of two features.)
+                    if !matches!(s, Surface::Cylinder { .. }) {
+                        tool.faces[k].tag = b.faces[g.ix()].tag.clone();
+                    }
+                }
+            }
+            return Ok(Some(tool));
+        }
+    }
+    Ok(None)
+}
+
+/// Where every face beyond the outline `rim` of the flat face `flat` (looking along `n`) is a
+/// round of one radius bulging out, or a bevel of one slope and size, running into sides that
+/// stand square on that face, and walls of `t` leave it no inside: how deep it goes, and the
+/// edges where it meets the sides.
+fn blended_rim(b: &Body, flat: FaceId, n: Vec3, rim: &[crate::topo::EdgeId], t: f64) -> Option<(f64, Vec<crate::topo::EdgeId>)> {
+    let at = b.vertices[b.edges[rim.first()?.ix()].start.ix()].point;
+    let below = |p: Vec3| (at - p).dot(n);
+    // A face's depth, and the turn from the flat face to it (none for a round).
+    let blend = |g: FaceId| -> Option<(f64, f64)> {
+        let deepest = || {
+            let es = b.faces[g.ix()].loops.iter().flat_map(|l| &b.loops[l.ix()].coedges).map(|c| &b.edges[b.coedges[c.ix()].edge.ix()]);
+            es.flat_map(|ed| [ed.t0, ed.t1].map(|x| below(ed.curve.eval(x)))).fold(0.0, f64::max)
+        };
+        match *b.surface_of(g) {
+            Surface::Cylinder { frame, radius } if b.faces[g.ix()].sense && frame.z.dot(n).abs() < 1e-9 => Some((radius, 0.0)),
+            Surface::Torus { frame, minor, .. } if b.faces[g.ix()].sense && (frame.z.dot(n).abs() - 1.0).abs() < 1e-9 => Some((minor, 0.0)),
+            Surface::Sphere { radius, .. } if b.faces[g.ix()].sense => Some((radius, 0.0)),
+            Surface::Plane { .. } => Some((deepest(), b.face_normal(g, 0.0, 0.0).dot(n).clamp(-1.0, 1.0).dacos())),
+            Surface::Cone { frame, .. } if (frame.z.dot(n).abs() - 1.0).abs() < 1e-9 => {
+                let uv = b.surface_of(g).project(point_on(b, g));
+                Some((deepest(), b.face_normal(g, uv.x, uv.y).dot(n).clamp(-1.0, 1.0).dacos()))
+            }
+            _ => None,
+        }
+    };
+    let mut todo: Vec<FaceId> = rim.iter().map(|&e| b.edge_faces(e).into_iter().find(|&g| g != flat)).collect::<Option<_>>()?;
+    let (depth, turn) = blend(*todo.first()?)?;
+    let vanishes = if turn == 0.0 {
+        depth <= t + 1e-3
+    } else {
+        // (A bevel's inside is narrower by what the walls take at its two edges.)
+        let quarter = std::f64::consts::FRAC_PI_2;
+        turn > 0.05 && turn < quarter - 0.05 && depth / turn.dsin() <= t * ((0.5 * turn).dtan() + (0.5 * (quarter - turn)).dtan()) + 1e-3
+    };
+    if !vanishes {
+        return None;
+    }
+    let mut seen: Vec<FaceId> = Vec::new();
+    let mut across = Vec::new();
+    // (A corner of the outline that is sharp on the flat face has a ball's piece at it, which
+    // meets that face in a point: found from the pieces beside it.)
+    while let Some(g) = todo.pop() {
+        if seen.contains(&g) {
+            continue;
+        }
+        let (d, a) = blend(g)?;
+        if (d - depth).abs() > 1e-7 || (a - turn).abs() > 1e-9 {
+            return None;
+        }
+        seen.push(g);
+        for &l in &b.faces[g.ix()].loops {
+            for &c in &b.loops[l.ix()].coedges {
+                let e = b.coedges[c.ix()].edge;
+                if rim.contains(&e) {
+                    continue;
+                }
+                let ed = &b.edges[e.ix()];
+                let mid = ed.curve.eval(0.5 * (ed.t0 + ed.t1));
+                let Some(other) = b.edge_faces(e).into_iter().find(|&x| x != g) else { continue };
+                if [ed.curve.eval(ed.t0), mid, ed.curve.eval(ed.t1)].iter().all(|&p| (below(p) - depth).abs() < 1e-6) {
+                    // Where it meets a side.
+                    let square = match b.surface_of(other) {
+                        Surface::Plane { .. } => true,
+                        Surface::Cylinder { frame, .. } => (frame.z.dot(n).abs() - 1.0).abs() < 1e-9,
+                        _ => false,
+                    };
+                    let uv = b.surface_of(other).project(mid);
+                    if !square || b.face_normal(other, uv.x, uv.y).dot(n).abs() > 1e-9 {
+                        return None;
+                    }
+                    across.push(e);
+                } else {
+                    // Between two pieces of it.
+                    todo.push(other);
+                }
+            }
+        }
+    }
+    Some((depth, across))
+}
+
 /// `b` with each convex round face of radius at most `t` (a rounded corner the walls of a
 /// shell `t` thick would swallow) filled back to the sharp corner between its two flat
 /// neighbours. None if there is none. Rounds ending anywhere but on flat caps square to them
@@ -1191,6 +1418,9 @@ fn fill_ring(b: &Body, f: FaceId, ax: &Frame) -> Option<Body> {
 fn sharpen(b: &Body, t: f64, open: &[FaceId]) -> Result<Option<Body>, KernelError> {
     use crate::extrude::{ExtrudeNames, extrude};
     use crate::profile::{Profile, ProfileLoop, Seg};
+    let squared = square_rims(b, t)?;
+    let still: Vec<FaceId> = squared.as_ref().map_or_else(|| open.to_vec(), |s| (0..s.faces.len() as u32).map(FaceId).filter(|f| open.iter().any(|o| b.faces[o.ix()].tag == s.faces[f.ix()].tag)).collect());
+    let (b, open) = (squared.as_ref().unwrap_or(b), &still);
     let mut tools: Vec<Body> = Vec::new();
     for (i, f) in b.faces.iter().enumerate() {
         let fid = FaceId(i as u32);
@@ -1233,6 +1463,8 @@ fn sharpen(b: &Body, t: f64, open: &[FaceId]) -> Result<Option<Body>, KernelErro
                             flats.push((other, n));
                         }
                     }
+                    // (The round carried on, as a filled corner leaves it: each piece is filled.)
+                    (Curve::Circle { .. }, s @ Surface::Cylinder { .. }) if s.same_domain(b.surface_of(fid), 1e-7) => {}
                     (Curve::Circle { .. }, Surface::Plane { .. }) => {
                         let n = b.face_normal(other, 0.0, 0.0);
                         if n.cross(frame.z).length() > 1e-9 {
@@ -1289,7 +1521,7 @@ fn sharpen(b: &Body, t: f64, open: &[FaceId]) -> Result<Option<Body>, KernelErro
         tools.push(tool);
     }
     if tools.is_empty() {
-        return Ok(None);
+        return Ok(squared);
     }
     let mut out = b.clone();
     for tool in tools {
@@ -2055,9 +2287,15 @@ fn offset_general(b: &Body, ds: &[f64]) -> Result<Body, KernelError> {
         let closed = ed.start == ed.end;
         let speed = ed.curve.deriv((ed.t0 + ed.t1) / 2.0).length().max(1e-9);
         let ext = if closed { 0.0 } else { (reach / speed).min(0.5 * (ed.t1 - ed.t0)) };
-        let (ta, tb) = (ed.t0 - ext, ed.t1 + ext);
-        let brks = ed.curve.breaks(ta, tb);
-        let c = fit_curve5(&g, ta, tb, &brks, closed, EDGE_TOL).ok_or_else(|| refuse(format!("the offset of edge {e} could not be fitted")))?;
+        // (A spline carried on past its end soon runs wild: less far, where it cannot be fitted.)
+        let tries = if closed { 1 } else { 12 };
+        let (c, ta, tb) = (0..tries)
+            .find_map(|k| {
+                let ext = ext * 0.5f64.powi(k);
+                let (ta, tb) = (ed.t0 - ext, ed.t1 + ext);
+                Some((fit_curve5(&g, ta, tb, &ed.curve.breaks(ta, tb), closed, EDGE_TOL)?, ta, tb))
+            })
+            .ok_or_else(|| refuse(format!("the offset of edge {e} could not be fitted")))?;
         let (s0, s1) = (if closed { 0.0 } else { ta }, if closed { TAU } else { tb });
         smooth_curve[e] = Some((Curve::Spline(Arc::new(c)), s0, s1));
         if closed {
@@ -2264,6 +2502,9 @@ fn offset_general(b: &Body, ds: &[f64]) -> Result<Body, KernelError> {
         let lim = 0.25 * (ed.t1 - ed.t0);
         let ta = foot_on_curve(&ed.curve, ps, ed.t0, lim);
         let tb = if closed && ed.curve.is_periodic() { ta + (ed.t1 - ed.t0) } else { foot_on_curve(&ed.curve, pe, ed.t1, lim) };
+        // (Aside of the old edge, but running its way still: it is there, only small.)
+        let aside = tb <= ta && !closed && (pe - ps).dot(ed.curve.eval(ed.t1) - ed.curve.eval(ed.t0)) > 0.9 * pe.distance(ps) * ed.curve.eval(ed.t1).distance(ed.curve.eval(ed.t0));
+        let (ta, tb) = if aside { (ed.t0, ed.t1) } else { (ta, tb) };
         if tb <= ta {
             return Err(refuse(format!("the faces {} and {} no longer meet along their edge once moved (one of them vanishes)", b.faces[fa.ix()].tag, b.faces[fb.ix()].tag)));
         }
@@ -2274,14 +2515,32 @@ fn offset_general(b: &Body, ds: &[f64]) -> Result<Body, KernelError> {
         };
         let edge_tol = EDGE_TOL.max(surf_tol(sa).max(surf_tol(sb)));
         let mut used_miter = false;
-        let c = fit_curve5(&g, ta, tb, &brks, closed, edge_tol)
+        let c = (!aside)
+            .then(|| fit_curve5(&g, ta, tb, &brks, closed, edge_tol))
+            .flatten()
             .or_else(|| {
-                if both_spline && same_d {
+                if both_spline && same_d && !aside {
                     used_miter = true;
                     fit_curve5(&g_miter, ta, tb, &brks, closed, edge_tol)
                 } else {
                     None
                 }
+            })
+            .or_else(|| {
+                // A corner that the walls leave little of lies aside of the old edge's normal
+                // planes: in planes square to the line between its own two ends, then.
+                let along = (pe - ps).try_normalized().filter(|_| !closed && pe.distance(ps) > 1e-3)?;
+                let (a0, a1) = (uv_on(ca, ed.t0), uv_on(ca, ed.t1));
+                let (b0, b1) = (uv_on(cb, ed.t0), uv_on(cb, ed.t1));
+                let across = |t: f64| -> Option<Vec3> {
+                    let f = (t - ta) / (tb - ta);
+                    let q = ps + (pe - ps) * f;
+                    let mut ss = [(sa, a0 + (a1 - a0) * f), (sb, b0 + (b1 - b0) * f)];
+                    settle_near(q, &mut ss, &[(along, q)]).map(|x| x.0)
+                };
+                // (Its ends must be the corners it was drawn between, not another meeting.)
+                let ends = across(ta)?.distance(ps).max(across(tb)?.distance(pe));
+                if ends > 1e-4 { None } else { fit_curve5(&across, ta, tb, &[], false, edge_tol) }
             })
             .ok_or_else(|| {
                 refuse(format!("the moved faces {} and {} do not meet all along their edge near {}", b.faces[fa.ix()].tag, b.faces[fb.ix()].tag, show(ed.curve.eval((ed.t0 + ed.t1) / 2.0))))

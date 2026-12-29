@@ -485,7 +485,8 @@ impl Section {
             let Surface::Plane { frame: pf } = self.other else { return pt };
             let (fv, ft) = (pf.z.dot(pv), pf.z.dot(pt));
             if fv.abs() < 1e-12 * self.tube {
-                return pv * if ft > 0.0 { -1e6 } else { 1e6 };
+                // (The plane's height over the circle falls past the upper meeting.)
+                return pv * if (ft > 0.0) == (self.branch > 0) { 1e6 } else { -1e6 };
             }
             return pt + pv * (-ft / fv);
         }
@@ -508,8 +509,13 @@ impl Section {
                 let h = 1e-5;
                 return (self.eval(t + h) - self.eval(t - h)) / (2.0 * h);
             }
-            // A turning point: the tangent runs along the base's generator.
-            return pv * if ft > 0.0 { -1e6 } else { 1e6 };
+            // A turning point, where the curve goes over from one root to the other: the tangent
+            // runs along the base's generator, one way on the upper root and the other on the
+            // lower. (The upper root is where the surface is left going up, its implicit rising,
+            // unless the generator is inside it far out.)
+            let opens_up = self.is_quartic() || self.coeffs(t).2 >= 0.0;
+            let rises = (self.branch > 0) == opens_up;
+            return pv * if (ft > 0.0) == rises { -1e6 } else { 1e6 };
         }
         pt + pv * (-ft / fv)
     }
@@ -968,8 +974,12 @@ fn monotone_root(c: &[f64], d: &[f64], w0: f64, w1: f64, last: Option<f64>) -> O
         if dx == 0.0 {
             break;
         }
-        let nx = x - f(x) / dx;
-        if nx >= w0 && nx <= w1 {
+        let fx = f(x);
+        let nx = x - fx / dx;
+        // (Where two roots meet, value and slope are both round-off, and their quotient any
+        // length at all: a step that moves the root must bring the value down.)
+        let small = (nx - x).abs() <= 1e-9 * (1.0 + x.abs());
+        if nx >= w0 && nx <= w1 && (small || f(nx).abs() < fx.abs()) {
             x = nx;
         }
     }

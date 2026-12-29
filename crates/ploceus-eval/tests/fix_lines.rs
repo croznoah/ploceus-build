@@ -166,3 +166,15 @@ fn a_right_fix_that_uncovers_the_next_problem_says_so() {
         assert!(!d.fix.as_deref().unwrap_or("").contains(fixes::REVEALS_START), "{:?}", d.fix);
     }
 }
+
+/// A pick that names an earlier round (`[ledge, vert]`) takes in the inside edge at the foot of
+/// the corner it rounded, and is refused there: the fix picks the wall too, at the size asked
+/// for, and says what that adds.
+#[test]
+fn a_pick_that_catches_the_foot_of_a_rounded_corner_is_given_the_wall_too() {
+    let src = "part p material PLA {\n  body = box(60, 40, h: 60)\n  ledge = add box(60, 30, h: 20) at {y: -35}\n  vert = fillet body.edges(along: z) 3\n  top = fillet edges(ledge.top, [ledge, vert]) 1.2\n}\n";
+    let mut m = built(src, None);
+    fixes::verify(&mut m, src, None, std::time::Duration::from_secs(120));
+    let fix = m.diags.iter().find(|d| d.code == "E0520").and_then(|d| d.fix.clone()).unwrap_or_else(|| panic!("{:?}", m.diags));
+    assert!(fix.starts_with("`top = fillet edges(ledge.top, [ledge, vert, body]) 1.2` (tried: it builds)"), "{fix}");
+}

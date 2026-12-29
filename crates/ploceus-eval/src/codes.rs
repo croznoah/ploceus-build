@@ -220,7 +220,7 @@ pub const CODES: &[(&str, &str)] = &[
     ("W0530", "`…` has a wall … mm thick … near … (… mm² of it under … mm): thinner than two lines of a 0.4 mm nozzle, it prints …"),
     ("W0531", "`…` (…) and `…` (…) share an axis but have different pitches (… and … mm): they will not screw together"),
     ("W0532", "`…` (d …) is smaller than `…` (d …): the threads will not go together"),
-    ("W0533", "`…` meets `…` in a visible step at … end…: `…` is … mm there and `…` … mm, and the end of `…` stays as a flat notch …"),
+    ("W0533", "`…` meets `…` in a visible step at … end…: `…` is … mm there and `…` … mm, and the end of `…` stays as a flat notch …; or `…` leaves a small flat notch at … corner… where an inside edge meets an outside one"),
     ("W0536", "`…` meets the rest of `…` only along a line or at a point near (…): zero thickness there, so it prints as a separate piece or snaps off (or touches the part, or a cut leaves it touching itself, so where it is joined elsewhere)"),
     ("W0540", "`…`, let go where it is modelled, stops inside `…` on … with its centre at ……: it never comes out"),
     ("W0541", "`…` comes loose……: under … …"),

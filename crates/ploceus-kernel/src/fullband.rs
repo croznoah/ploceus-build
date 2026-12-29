@@ -263,7 +263,7 @@ fn band_tool(b: &Body, f: FaceId, chamfer: bool, s: f64, feature: &str) -> Optio
         pieces.push(crate::blend_join::Piece { body, apart_ok: false });
     }
     let mut apart = Vec::new();
-    let tool = crate::blend_join::join(pieces, &[], &mut apart, |e| e).ok()??;
+    let tool = crate::blend_join::join(pieces, &[], &mut apart, None, |e| e).ok()??;
     apart.is_empty().then(|| (tool, outside, b.surface_of(f).clone()))
 }
 

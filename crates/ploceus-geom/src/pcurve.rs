@@ -117,7 +117,10 @@ impl PCurve {
                     }
                     let (u, v) = sp.newton_project(p, g.x, g.y);
                     if sp.eval(u, v).distance(p) <= 1e-6 {
-                        return v2(u, v);
+                        // Next to the track: along a seam, round-off in the point lands the
+                        // projection on either side of it, a whole turn away.
+                        let turn = |x: f64, near: f64, closed: bool| if closed { x + ((near - x) / TAU).round() * TAU } else { x };
+                        return v2(turn(u, g.x, sp.closed_u), turn(v, g.y, sp.closed_v));
                     }
                 }
                 let mut uv = surf.project(p);

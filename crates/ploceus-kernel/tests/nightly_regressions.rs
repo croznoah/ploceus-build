@@ -472,6 +472,30 @@ fn nightly_cases_fixed() {
         ("loft 0xe001 413", Lying { at: Vec3 { x: -5.0, y: -7.5, z: 2.5 }, r: 1.5, l: 30.0, along_y: true }, Loft { at: Vec3 { x: 10.0, y: -2.5, z: 0.0 }, h: 5.0, outlines: [(1, 25.0, 15.0), (0, 30.0, 10.0), (1, 25.0, 20.0)], n: 2, smooth: false }, None),
         // Subtract: mesh volume 176.521 far from exact 185.759
         ("pairs 0xe001 445", Lying { at: Vec3 { x: 10.0, y: 10.0, z: 2.5 }, r: 1.5, l: 30.0, along_y: false }, Rounded { at: Vec3 { x: -10.0, y: 2.5, z: 2.5 }, w: 25.0, d: 20.0, h: 15.0, r: 2.5 }, None),
+        // Fixed with the kernel's refusals of December 2026 (sliver pieces, thin ends, seams).
+        // Intersect: boolean produced an invalid body: edge 2 is used by 1 coedges (a closed solid needs 2); edge 3 is u
+        ("loft 0xa001 3000", Rounded { at: Vec3 { x: 5.0, y: 2.5, z: -2.5 }, w: 10.0, d: 25.0, h: 20.0, r: 5.0 }, Loft { at: Vec3 { x: 5.0, y: -7.5, z: 10.0 }, h: 5.0, outlines: [(2, 5.0, 20.0), (0, 10.0, 5.0), (1, 10.0, 10.0)], n: 2, smooth: false }, None),
+        // Intersect: boolean produced an invalid body: edge 2 is used by 1 coedges (a closed solid needs 2); edge 3 is u
+        ("loftloft 0xa002 4944", Loft { at: Vec3 { x: 2.5, y: -2.5, z: 10.0 }, h: 10.0, outlines: [(2, 5.0, 15.0), (0, 30.0, 10.0), (0, 15.0, 10.0)], n: 2, smooth: false }, Loft { at: Vec3 { x: 6.993769167508907, y: 11.287337356858428, z: 11.075858013544293 }, h: 10.0, outlines: [(2, 30.0, 30.0), (2, 25.0, 15.0), (2, 10.0, 5.0)], n: 2, smooth: false }, None),
+        // Intersect: boolean produced an invalid body: edge 0 is used by 1 coedges (a closed solid needs 2); edge 1 is u
+        ("round 0xa002 4759", Torus { at: Vec3 { x: -3.7, y: -2.2, z: -1.9 }, major: 8.0, minor: 2.0, tilt: Vec3 { x: 0.0, y: 0.0, z: 1.0 } }, Ball { at: Vec3 { x: -7.7, y: 3.8, z: 0.1 }, r: 4.5 }, None),
+        // Intersect: boolean produced an invalid body: edge 0 is used by 1 coedges (a closed solid needs 2); edge 3 is u
+        ("splines 0xa001 4079", Ball { at: Vec3 { x: 8.3, y: -0.2, z: 0.1 }, r: 6.0 }, Cyl { at: Vec3 { x: 5.0, y: -5.0, z: -5.0 }, r: 10.0, h: 5.0 }, Some((false, true))),
+        // FAIL Intersect: boolean produced an invalid body: edge 0 is used by 1 coedges (a closed solid needs 2); edge 3 is u
+        ("round 0xc202 952", Ball { at: Vec3 { x: 4.3, y: 5.8, z: 2.1 }, r: 3.0 }, Torus { at: Vec3 { x: -5.7, y: 5.8, z: 0.1 }, major: 6.0, minor: 3.0, tilt: Vec3 { x: -0.14834045293024462, y: 0.0, z: 0.9889363528682975 } }, None),
+        // FAIL Subtract: boolean produced an invalid body: edge 0 is used by 1 coedges (a closed solid needs 2); edge 3 is us
+        ("splines 0xc202 1614", Blob { at: Vec3 { x: -0.23197382764637098, y: -4.587425732110853, z: 2.148969523240577 }, s: 1.379443609431996, h: 12.268027280161583, k: 1 }, Blob { at: Vec3 { x: -3.3398313686028924, y: -1.4246781548791514, z: 0.14526851826474996 }, s: 1.2457193061183813, h: 8.804084647676355, k: 1 }, None),
+        // Subtract: boolean produced an invalid body: edge 2 is used by 1 coedges (a closed solid needs 2); edge 3 is us
+        ("loftloft 0x71a6 249", Loft { at: Vec3 { x: 0.0, y: 0.0, z: 10.0 }, h: 5.0, outlines: [(2, 20.0, 30.0), (2, 30.0, 20.0), (1, 10.0, 15.0)], n: 2, smooth: false }, Loft { at: Vec3 { x: 5.346562199850441, y: -1.1697277969472797, z: 8.301871475213412 }, h: 15.0, outlines: [(1, 15.0, 15.0), (2, 25.0, 15.0), (2, 5.0, 20.0)], n: 2, smooth: false }, None),
+        // Fixed by looking for overlaps smaller than the grid: one form saw them, the other not.
+        // Intersect: spline 135.611282703 vs analytic 135.613027851
+        ("splines 0xa001 2222", Torus { at: Vec3 { x: 2.3, y: 3.8, z: 0.1 }, major: 6.0, minor: 2.0, tilt: Vec3 { x: -0.37964208654863796, y: 0.37964208654863796, z: 0.8436490812191956 } }, Cyl { at: Vec3 { x: 2.5, y: 2.5, z: -5.0 }, r: 5.0, h: 20.0 }, Some((false, false))),
+        // Union: spline 1065.608606798 vs analytic 1065.634205586
+        ("splines 0xa001 2573", Torus { at: Vec3 { x: -5.7, y: 1.8, z: 2.1 }, major: 10.0, minor: 1.5, tilt: Vec3 { x: 0.14673479641335554, y: 0.14673479641335554, z: 0.978231976089037 } }, Torus { at: Vec3 { x: 6.3, y: 3.8, z: -1.9 }, major: 8.0, minor: 2.0, tilt: Vec3 { x: 0.0, y: 0.0, z: 1.0 } }, Some((false, false))),
+        // Intersect: spline 0.000000000 vs analytic 0.000485619
+        ("splines 0x7a17e001 81", Torus { at: Vec3 { x: 2.3, y: 3.8, z: -1.9 }, major: 8.0, minor: 2.0, tilt: Vec3 { x: 0.28442727788398636, y: -0.14221363894199318, z: 0.9480909262799545 } }, Ball { at: Vec3 { x: -7.7, y: -6.2, z: 4.1 }, r: 6.0 }, Some((true, true))),
+        // Union: spline 1967.665597183 vs analytic 1967.663382175; Intersect: spline 0.000000000 vs analytic 0.002215013
+        ("splines 0x7a17e001 442", Torus { at: Vec3 { x: -1.7, y: -4.2, z: 2.1 }, major: 10.0, minor: 2.0, tilt: Vec3 { x: -0.406578556307363, y: 0.13552618543578768, z: 0.9035079029052513 } }, Cyl { at: Vec3 { x: 7.5, y: 10.0, z: 0.0 }, r: 5.0, h: 15.0 }, Some((true, false))),
     ];
     let wrong = run_recorded(&cases, Expect::Succeed, FIXED_RECORDS);
     assert!(wrong.is_empty(), "{} of {} not as recorded:\n{}", wrong.len(), cases.len(), wrong.join("\n"));
@@ -482,50 +506,28 @@ fn nightly_cases_fixed() {
 fn nightly_known_failures() {
     let cases: Vec<NightlyCase> = vec![
         // From a verifying run, --ops 9000 --seed 0x7e57.
-        // Intersect: boolean produced an invalid body: edge 2 is used by 1 coedges (a closed solid needs 2); edge 3 is u
-        ("loft 0xa001 3000", Rounded { at: Vec3 { x: 5.0, y: 2.5, z: -2.5 }, w: 10.0, d: 25.0, h: 20.0, r: 5.0 }, Loft { at: Vec3 { x: 5.0, y: -7.5, z: 10.0 }, h: 5.0, outlines: [(2, 5.0, 20.0), (0, 10.0, 5.0), (1, 10.0, 10.0)], n: 2, smooth: false }, None),
         // Intersect: boolean produced an invalid body: edge 8 is used by 1 coedges (a closed solid needs 2); edge 19 is 
         ("loftloft 0xa001 3866", Loft { at: Vec3 { x: 11.089417237620863, y: -1.6676915527822322, z: 4.968727926560804 }, h: 10.0, outlines: [(1, 20.0, 25.0), (0, 30.0, 30.0), (0, 25.0, 10.0)], n: 2, smooth: false }, Loft { at: Vec3 { x: 14.251696579829263, y: 5.447447183090835, z: 4.424380089158452 }, h: 5.0, outlines: [(0, 15.0, 10.0), (1, 25.0, 15.0), (2, 30.0, 20.0)], n: 3, smooth: true }, None),
         // Intersect: boolean produced an invalid body: edge 8 is used by 1 coedges (a closed solid needs 2); edge 9 is u
         ("loftloft 0xa001 4622", Loft { at: Vec3 { x: 6.0011984122601, y: -4.7305853814712036, z: 0.7594132964049198 }, h: 10.0, outlines: [(0, 25.0, 20.0), (0, 25.0, 30.0), (0, 10.0, 20.0)], n: 2, smooth: false }, Loft { at: Vec3 { x: 8.453035053969757, y: -7.51851706666204, z: 0.48922748239920577 }, h: 10.0, outlines: [(2, 20.0, 5.0), (0, 10.0, 5.0), (0, 10.0, 25.0)], n: 3, smooth: true }, None),
-        // Intersect: boolean produced an invalid body: edge 2 is used by 1 coedges (a closed solid needs 2); edge 3 is u
-        ("loftloft 0xa002 4944", Loft { at: Vec3 { x: 2.5, y: -2.5, z: 10.0 }, h: 10.0, outlines: [(2, 5.0, 15.0), (0, 30.0, 10.0), (0, 15.0, 10.0)], n: 2, smooth: false }, Loft { at: Vec3 { x: 6.993769167508907, y: 11.287337356858428, z: 11.075858013544293 }, h: 10.0, outlines: [(2, 30.0, 30.0), (2, 25.0, 15.0), (2, 10.0, 5.0)], n: 2, smooth: false }, None),
         // Union: mesh not watertight
         ("loftloft 0xa002 5396", Loft { at: Vec3 { x: 4.95302476366885, y: -4.489947349062918, z: 4.152412967463742 }, h: 10.0, outlines: [(0, 25.0, 10.0), (1, 15.0, 20.0), (0, 30.0, 15.0)], n: 3, smooth: false }, Loft { at: Vec3 { x: 12.905127360199712, y: -1.84330273614394, z: 9.224771419065831 }, h: 10.0, outlines: [(0, 25.0, 5.0), (2, 5.0, 5.0), (0, 20.0, 25.0)], n: 3, smooth: true }, None),
         // Intersect: boolean produced an invalid body: edge 0 is used by 1 coedges (a closed solid needs 2); edge 5 is u
         ("round 0xa001 1266", Torus { at: Vec3 { x: -7.7, y: -0.2, z: -3.9 }, major: 6.0, minor: 1.5, tilt: Vec3 { x: 0.406578556307363, y: -0.13552618543578768, z: 0.9035079029052513 } }, Lying { at: Vec3 { x: -2.5, y: -7.5, z: 0.0 }, r: 5.0, l: 20.0, along_y: false }, None),
-        // Intersect: boolean produced an invalid body: edge 0 is used by 1 coedges (a closed solid needs 2); edge 1 is u
-        ("round 0xa002 4759", Torus { at: Vec3 { x: -3.7, y: -2.2, z: -1.9 }, major: 8.0, minor: 2.0, tilt: Vec3 { x: 0.0, y: 0.0, z: 1.0 } }, Ball { at: Vec3 { x: -7.7, y: 3.8, z: 0.1 }, r: 4.5 }, None),
-        // Intersect: spline 135.611282703 vs analytic 135.613027851
-        ("splines 0xa001 2222", Torus { at: Vec3 { x: 2.3, y: 3.8, z: 0.1 }, major: 6.0, minor: 2.0, tilt: Vec3 { x: -0.37964208654863796, y: 0.37964208654863796, z: 0.8436490812191956 } }, Cyl { at: Vec3 { x: 2.5, y: 2.5, z: -5.0 }, r: 5.0, h: 20.0 }, Some((false, false))),
-        // Union: spline 1065.608606798 vs analytic 1065.634205586
-        ("splines 0xa001 2573", Torus { at: Vec3 { x: -5.7, y: 1.8, z: 2.1 }, major: 10.0, minor: 1.5, tilt: Vec3 { x: 0.14673479641335554, y: 0.14673479641335554, z: 0.978231976089037 } }, Torus { at: Vec3 { x: 6.3, y: 3.8, z: -1.9 }, major: 8.0, minor: 2.0, tilt: Vec3 { x: 0.0, y: 0.0, z: 1.0 } }, Some((false, false))),
-        // Intersect: boolean produced an invalid body: edge 0 is used by 1 coedges (a closed solid needs 2); edge 3 is u
-        ("splines 0xa001 4079", Ball { at: Vec3 { x: 8.3, y: -0.2, z: 0.1 }, r: 6.0 }, Cyl { at: Vec3 { x: 5.0, y: -5.0, z: -5.0 }, r: 10.0, h: 5.0 }, Some((false, true))),
         // From a 100k-operation run, --ops 33400 at seeds 0xc201, 0xc202 and 0xc203.
         // FAIL Intersect: mesh not watertight
         ("loftloft 0xc201 600", Loft { at: Vec3 { x: -10.0, y: 0.0, z: 0.0 }, h: 10.0, outlines: [(1, 20.0, 20.0), (1, 20.0, 25.0), (2, 5.0, 15.0)], n: 2, smooth: false }, Loft { at: Vec3 { x: -4.841637103844148, y: -1.8802474899415458, z: 2.817523095416634 }, h: 5.0, outlines: [(1, 30.0, 5.0), (2, 30.0, 5.0), (1, 5.0, 25.0)], n: 3, smooth: true }, None),
         // FAIL Subtract: boolean produced an invalid body: edge 14 is used by 1 coedges (a closed solid needs 2); edge 16 is 
         ("loftloft 0xc201 1487", Loft { at: Vec3 { x: -2.5, y: 10.0, z: 15.0 }, h: 15.0, outlines: [(0, 20.0, 10.0), (0, 5.0, 5.0), (2, 10.0, 10.0)], n: 2, smooth: false }, Loft { at: Vec3 { x: 0.5555862359816626, y: 2.1251176421013085, z: 15.205968599404052 }, h: 5.0, outlines: [(1, 30.0, 20.0), (2, 5.0, 30.0), (2, 25.0, 20.0)], n: 3, smooth: true }, None),
-        // FAIL Intersect: boolean produced an invalid body: edge 0 is used by 1 coedges (a closed solid needs 2); edge 3 is u
-        ("round 0xc202 952", Ball { at: Vec3 { x: 4.3, y: 5.8, z: 2.1 }, r: 3.0 }, Torus { at: Vec3 { x: -5.7, y: 5.8, z: 0.1 }, major: 6.0, minor: 3.0, tilt: Vec3 { x: -0.14834045293024462, y: 0.0, z: 0.9889363528682975 } }, None),
-        // FAIL Subtract: boolean produced an invalid body: edge 0 is used by 1 coedges (a closed solid needs 2); edge 3 is us
-        ("splines 0xc202 1614", Blob { at: Vec3 { x: -0.23197382764637098, y: -4.587425732110853, z: 2.148969523240577 }, s: 1.379443609431996, h: 12.268027280161583, k: 1 }, Blob { at: Vec3 { x: -3.3398313686028924, y: -1.4246781548791514, z: 0.14526851826474996 }, s: 1.2457193061183813, h: 8.804084647676355, k: 1 }, None),
         // FAIL Intersect: boolean produced an invalid body: edge 0 is used by 1 coedges (a closed solid needs 2); edge 5 is u
         ("round 0xc203 862", Torus { at: Vec3 { x: -1.7, y: 1.8, z: 2.1 }, major: 10.0, minor: 1.5, tilt: Vec3 { x: -0.13552618543578768, y: 0.406578556307363, z: 0.9035079029052513 } }, Lying { at: Vec3 { x: -10.0, y: 7.5, z: 7.5 }, r: 5.0, l: 30.0, along_y: true }, None),
         // From unseen-seed runs (fuzz_nightly --ops 12000 --seed 0x7a17e001; --ops 6000 --seeds
         // 0x9e2c1221 and 0x51de2212), kept so the discoveries are not lost (also in
         // corpus/refusals/fuzz.tsv). Replay: fuzz_nightly --seed SEED --case family:index.
-        // Intersect: spline 0.000000000 vs analytic 0.000485619
-        ("splines 0x7a17e001 81", Torus { at: Vec3 { x: 2.3, y: 3.8, z: -1.9 }, major: 8.0, minor: 2.0, tilt: Vec3 { x: 0.28442727788398636, y: -0.14221363894199318, z: 0.9480909262799545 } }, Ball { at: Vec3 { x: -7.7, y: -6.2, z: 4.1 }, r: 6.0 }, Some((true, true))),
         // Union: boolean produced an invalid body: b.bottom loop 0 winds the wrong way in its surface's parameters (area
         ("loftloft 0x7a17e001 414", Loft { at: Vec3 { x: -7.5, y: 0.0, z: -5.0 }, h: 10.0, outlines: [(0, 30.0, 25.0), (2, 25.0, 25.0), (1, 15.0, 10.0)], n: 2, smooth: false }, Loft { at: Vec3 { x: -6.084292304943382, y: -7.7013218874812015, z: -2.131054343654796 }, h: 15.0, outlines: [(0, 25.0, 30.0), (0, 15.0, 25.0), (2, 15.0, 30.0)], n: 3, smooth: true }, None),
-        // Union: spline 1967.665597183 vs analytic 1967.663382175; Intersect: spline 0.000000000 vs analytic 0.002215013
-        ("splines 0x7a17e001 442", Torus { at: Vec3 { x: -1.7, y: -4.2, z: 2.1 }, major: 10.0, minor: 2.0, tilt: Vec3 { x: -0.406578556307363, y: 0.13552618543578768, z: 0.9035079029052513 } }, Cyl { at: Vec3 { x: 7.5, y: 10.0, z: 0.0 }, r: 5.0, h: 15.0 }, Some((true, false))),
         // Subtract: boolean produced an invalid body: edge 14 is used by 1 coedges (a closed solid needs 2); edge 19 is 
         ("loft 0x71a5 949", Slot { at: Vec3 { x: 7.5, y: -7.5, z: 5.0 }, l: 25.0, w: 10.0, h: 15.0 }, Loft { at: Vec3 { x: 0.0, y: -10.0, z: 15.0 }, h: 5.0, outlines: [(0, 10.0, 30.0), (1, 10.0, 10.0), (0, 20.0, 30.0)], n: 2, smooth: false }, None),
-        // Subtract: boolean produced an invalid body: edge 2 is used by 1 coedges (a closed solid needs 2); edge 3 is us
-        ("loftloft 0x71a6 249", Loft { at: Vec3 { x: 0.0, y: 0.0, z: 10.0 }, h: 5.0, outlines: [(2, 20.0, 30.0), (2, 30.0, 20.0), (1, 10.0, 15.0)], n: 2, smooth: false }, Loft { at: Vec3 { x: 5.346562199850441, y: -1.1697277969472797, z: 8.301871475213412 }, h: 15.0, outlines: [(1, 15.0, 15.0), (2, 25.0, 15.0), (2, 5.0, 20.0)], n: 2, smooth: false }, None),
         // From a 60k-operation run with every relation, --ops 60000 --seed 0xe001.
         // Union, Intersect, Subtract: mesh not watertight
         ("loftloft 0xe001 1336", Loft { at: Vec3 { x: -0.6168959344495336, y: 3.3383129961310907, z: 16.298716485326686 }, h: 15.0, outlines: [(1, 5.0, 25.0), (2, 5.0, 20.0), (0, 25.0, 25.0)], n: 3, smooth: true }, Loft { at: Vec3 { x: 0.13218920544631863, y: 10.155178768054663, z: 13.384464431556015 }, h: 15.0, outlines: [(2, 20.0, 25.0), (0, 25.0, 20.0), (2, 20.0, 20.0)], n: 3, smooth: false }, None),

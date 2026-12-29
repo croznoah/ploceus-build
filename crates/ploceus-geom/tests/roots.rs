@@ -57,3 +57,19 @@ fn quartic_with_no_real_roots_and_a_double_root() {
     assert!((r[0] + 1.0).abs() < 1e-12);
     assert!(r[1..].iter().all(|x| (x - 2.0).abs() < 1e-6), "{r:?}");
 }
+
+/// Where a cylinder of 44 mm grazes the round of a mug's handle two crossings meet in one, and
+/// round-off decides whether there are two roots or none: whatever it says, the root found
+/// is there, not a step of any length from it (it was 0.8 mm off).
+#[test]
+fn a_root_where_two_meet_stays_where_they_meet() {
+    let c = [1971738.036115182, -235903.23086239176, 9864.371795980855, -168.0, 1.0];
+    let near = [23.031_233_513_758, 60.968_766_486_242];
+    for k in -40..=40 {
+        let mut c = c;
+        c[0] += k as f64 * 2.4e-10;
+        for r in real_roots(&c, -2e6, 2e6) {
+            assert!(near.iter().any(|n| (r - n).abs() < 1e-5), "{r} is no root (c0 {:+} steps)", k);
+        }
+    }
+}

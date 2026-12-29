@@ -289,3 +289,61 @@ fn a_helix_keeps_the_outline_facing_outward() {
     let bar = extrude_profile_square(2.0, v2(0.0, 0.0));
     valid(&sweep(&bar, &path, &SweepNames::new("s")).unwrap());
 }
+
+/// A bent pipe closed at both ends: a tube with a thinner one cut from inside it. The bore's
+/// seam is read from either side of it (0 or a whole turn) as rounding has it, and is still one
+/// straight line on the bore.
+#[test]
+fn a_bore_inside_a_bent_tube_keeps_its_seam() {
+    let tube = |r: f64, pts: &[ploceus_geom::Vec3], seam: ploceus_geom::Vec3, name: &str| {
+        let path = Path::polyline(pts, &vec![30.0; pts.len()], seam).unwrap();
+        sweep(&Profile::circle(r, "side"), &path, &SweepNames::new(name)).unwrap()
+    };
+    let bends: [(&[ploceus_geom::Vec3], &[ploceus_geom::Vec3]); 3] = [
+        (&[v3(0.0, 0.0, 0.0), v3(0.0, 60.0, 0.0), v3(60.0, 60.0, 60.0)], &[v3(0.0, 3.0, 0.0), v3(0.0, 60.0, 0.0), v3(57.0, 60.0, 57.0)]),
+        (&[v3(0.0, 0.0, 0.0), v3(0.0, 60.0, 0.0), v3(60.0, 60.0, 0.0)], &[v3(0.0, 3.0, 0.0), v3(0.0, 60.0, 0.0), v3(57.0, 60.0, 0.0)]),
+        (
+            &[v3(-52.5, -152.0, 370.0), v3(-52.5, -122.0, 386.0), v3(-75.0, -72.0, 395.0), v3(-75.0, 215.0, 395.0), v3(75.0, 215.0, 395.0)],
+            &[v3(-52.5, -149.0, 371.6), v3(-52.5, -122.0, 386.0), v3(-75.0, -72.0, 395.0), v3(-75.0, 215.0, 395.0), v3(72.0, 215.0, 395.0)],
+        ),
+    ];
+    // Which side a point of the seam is read from depends on where on the tube the seam is.
+    let seams = [v3(-1.0, 0.0, 0.0), v3(1.0, 0.0, 0.0), v3(0.0, 0.0, 1.0), v3(0.0, 0.0, -1.0), v3(1.0, 0.0, 2.0)];
+    let mut bad = Vec::new();
+    for (k, (outer, inner)) in bends.into_iter().enumerate() {
+        for seam in seams {
+            let (a, b) = (tube(5.0, outer, seam, "tube"), tube(3.5, inner, seam, "bore"));
+            match feature_boolean(&a, &b, BoolOp::Subtract) {
+                Ok(pipe) => {
+                    valid(&pipe);
+                    let want = mass_props(&a).volume - mass_props(&b).volume;
+                    assert!(rel(mass_props(&pipe).volume, want) < 1e-9);
+                }
+                Err(e) => bad.push(format!("bend {k}, seam {seam:?}: {e}")),
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// A bar welded across a bent tube of its own size, its ends on the tube's axis (a rack). The
+/// tube's straight runs are cylinders, and two equal cylinders meet in two curves that cross.
+#[test]
+fn a_bar_across_a_bent_tube_of_its_size() {
+    let r = 5.0;
+    let path = Path::polyline(&[v3(-52.5, -150.0, 370.0), v3(-75.0, -72.0, 395.0), v3(-75.0, 215.0, 395.0), v3(75.0, 215.0, 395.0), v3(75.0, -72.0, 395.0), v3(52.5, -150.0, 370.0)], &[0.0, 30.0, 30.0, 30.0, 30.0, 0.0], v3(0.0, 0.0, 1.0)).unwrap();
+    let rail = sweep(&Profile::circle(r, "side"), &path, &SweepNames::new("rail")).unwrap();
+    // Half of the equal cylinders' common part (16 r^3 / 3) at each end.
+    let ends = 16.0 * r * r * r / 3.0;
+    for y in [-20.0, 25.0, 88.0, 151.0] {
+        let f = Frame { origin: v3(-75.0, y, 395.0), x: v3(0.0, 1.0, 0.0), y: v3(0.0, 0.0, 1.0), z: v3(1.0, 0.0, 0.0) };
+        let bar = extrude(&f, &Profile::circle(r, "side"), 150.0, &ExtrudeNames::new("bar")).unwrap();
+        for op in [BoolOp::Union, BoolOp::Subtract] {
+            let out = boolean(&rail, &bar, op).unwrap_or_else(|e| panic!("{op:?} at {y}: {}", e.message));
+            valid(&out);
+            let v = |b: &Body| mass_props(b).volume;
+            let want = if op == BoolOp::Union { v(&rail) + v(&bar) - ends } else { v(&rail) - ends };
+            assert!(rel(v(&out), want) < 1e-9, "{op:?} at {y}: {} against {want}", v(&out));
+        }
+    }
+}

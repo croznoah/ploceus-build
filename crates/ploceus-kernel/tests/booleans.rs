@@ -1,6 +1,6 @@
 //! Booleans: exact volumes, valid topology, clean faces after merging.
 
-use ploceus_geom::{Frame, Vec3, v3};
+use ploceus_geom::{Frame, Vec3, v2, v3};
 use ploceus_kernel::*;
 use std::f64::consts::PI;
 
@@ -198,4 +198,24 @@ fn merged_face_names_survive_later_booleans() {
     let c = boolean(&u, &hole, BoolOp::Subtract).unwrap();
     valid(&c);
     assert!(c.has_tag(&side), "merged name lost by a later boolean");
+}
+
+/// A disc standing on a larger one, its edge closer to the larger one's than a polygon drawn
+/// for a circle stands off it: still one face with the other's outline inside it.
+#[test]
+fn an_outline_just_inside_a_circle_is_inside_it() {
+    let disc = |r: f64, a0: f64, z: f64, name: &str| {
+        let half = |a0: f64| Seg::Arc { c: v2(0.0, 0.0), r, a0, sweep: PI, role: "side".into() };
+        extrude(&Frame::WORLD.offset(v3(0.0, 0.0, z)), &Profile { outer: ProfileLoop { segs: vec![half(a0), half(a0 + PI)] }, holes: vec![] }, 3.0, &ExtrudeNames::new(name)).unwrap()
+    };
+    let big = disc(36.65, 0.0, 0.0, "big");
+    for gap in [0.15, 0.01, 1e-3] {
+        for a0 in [0.05, 0.4, 1.0] {
+            let small = disc(36.65 - gap, a0, 3.0, "small");
+            let e = boolean(&big, &small, BoolOp::Intersect).unwrap_err();
+            assert!(e.is(FaultKind::Empty), "{gap} {a0}: {e}");
+            let (u, c) = (boolean(&big, &small, BoolOp::Union).unwrap(), boolean(&big, &small, BoolOp::Subtract).unwrap());
+            assert!((vol(&u) - vol(&big) - vol(&small)).abs() < 1e-6 * vol(&big) && (vol(&c) - vol(&big)).abs() < 1e-6 * vol(&big), "{gap} {a0}");
+        }
+    }
 }

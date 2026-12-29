@@ -201,13 +201,13 @@ test file, d342bf4) and new run back to back:
 
 The fastest way to work on the kernel. Every boolean, fillet, chamfer, shell and offset the
 corpus, the failed agent attempts, the failure families and the eval designs ever asked for is
-stored with its exact operands (~9,400 distinct cases in `target/lab/cases`). The lab rebuilds
+stored with its exact operands (68,318 distinct cases in `target/lab/cases`, 19 GB). The lab rebuilds
 only the kernel and replays them in parallel: no language, no evaluator, no designs to rebuild.
 
     scripts/lab --rebase       # once, before you edit: the kernel as it is now is the base
-    scripts/lab --failing      # ~20 s: what does not build today; what did the edit fix?
+    scripts/lab --failing      # 5-8 min: what does not build today; what did the edit fix?
     scripts/lab --quick        # ~20 s: every case the base did in under 150 ms; anything worse?
-    scripts/lab                # ~90 s: every case, before you commit
+    scripts/lab                # ~12 min on 8 cores: every case, before you hand over
     scripts/lab --only <id|design|call|outcome text>      # one family or one case
     scripts/lab --accept       # the last full run becomes the base, once you have read it
 
@@ -219,6 +219,15 @@ shape. Timings come from one loaded run: rerun a `slower` case with `--only` bef
 Add new designs with `scripts/lab --record F.weave...`; `scripts/lab --help` has the rest. It is
 not a substitute for `scripts/check`: it knows nothing of the evaluator or of new operand shapes
 that an earlier operation now makes.
+
+**Valid is not right.** The lab asks whether a result is sound, not whether it is the shape asked
+for: a round that stops short of its corner is sound too. For a blend there is a cheap answer by
+hand. As its size `s` goes to nothing, the change in volume over `s^2` goes to a sum along the
+picked edges: `tan(a/2) - a/2` times the length for a fillet, `sin(a)/2` for a chamfer (`a`: the
+angle between the two faces' normals; minus on outside edges). Build at two or three small sizes,
+carry the line on to 0 and compare; then see that the full size lies on the same line. On
+2026-12-29 that found 17 recorded shapes that every other check had passed, 16 of them 3 to 15%
+short.
 
 ### Why a boolean fails: loose ends
 

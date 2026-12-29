@@ -377,12 +377,60 @@ pub fn curved_corner(b: &Body, edges: &[EdgeId]) -> bool {
 /// The chamfer of `size` round every loop of one flat face that `edges` take whole, where an
 /// outline turns a sharp corner beside a curved wall (else None: the edge-by-edge blend builds
 /// it). Some(Err) where this way does not build (the caller then tries the edge-by-edge blend).
-pub fn bevel(b: &Body, edges: &[EdgeId], size: f64, feature: &str) -> Option<Result<Body, KernelError>> {
+/// `keep`: the face's other holes may stay as they are, and a picked one whose walls lean (a
+/// countersink) is blended by itself.
+pub fn bevel(b: &Body, edges: &[EdgeId], size: f64, feature: &str, keep: bool) -> Option<Result<Body, KernelError>> {
     let (f, loops) = whole_loops(b, edges)?;
     if !loops.iter().any(|&l| sharp_by_curved(b, f, l)) {
         return None;
     }
-    Some(build(b, f, &loops, size, feature, false))
+    // Outlines nearer each other than twice the size, their bevels meeting in a ridge: one band
+    // round both would run through itself. The band takes those that turn sharp corners, no two
+    // of them that near; the others are bevelled edge by edge on what it leaves.
+    let lines: Vec<Vec<Vec3>> = loops.iter().map(|&l| outline(b, l)).collect();
+    let clear = |i: usize, k: usize| apart(&lines[i], &lines[k]) >= 2.0 * size - 1e-9;
+    if (0..loops.len()).all(|i| (0..i).all(|k| clear(i, k))) {
+        return Some(build(b, f, &loops, size, feature, false, keep));
+    }
+    let mut first: Vec<usize> = Vec::new();
+    for i in (0..loops.len()).filter(|&i| sharp_by_curved(b, f, loops[i])) {
+        if first.iter().all(|&k| clear(i, k)) {
+            first.push(i);
+        }
+    }
+    let (one, rest): (Vec<usize>, Vec<usize>) = (0..loops.len()).partition(|i| first.contains(i));
+    let of = |is: &[usize]| -> Vec<LoopId> { is.iter().map(|&i| loops[i]).collect() };
+    let edges_of = |ls: &[LoopId]| -> Vec<EdgeId> { ls.iter().flat_map(|&l| &b.loops[l.ix()].coedges).map(|&c| b.coedges[c.ix()].edge).collect() };
+    Some(build(b, f, &of(&one), size, feature, false, true).and_then(|mid| {
+        let next = crate::blend::follow(b, &edges_of(&of(&rest)), &mid, feature);
+        bevel(&mid, &next, size, feature, true).unwrap_or_else(|| crate::blend::blend_edges(&mid, &next, crate::BlendKind::Chamfer, size, feature))
+    }))
+}
+
+/// The points of a loop, close together, back to the first.
+fn outline(b: &Body, l: LoopId) -> Vec<Vec3> {
+    let mut out: Vec<Vec3> = b.loops[l.ix()].coedges.iter().flat_map(|&c| {
+        let ce = &b.coedges[c.ix()];
+        let e = &b.edges[ce.edge.ix()];
+        let n = if matches!(e.curve, ploceus_geom::Curve::Line { .. }) { 1 } else { 24 };
+        (0..n).map(move |k| {
+            let s = k as f64 / n as f64;
+            e.curve.eval(e.t0 + (e.t1 - e.t0) * if ce.forward { s } else { 1.0 - s })
+        })
+    }).collect();
+    out.extend(out.first().copied());
+    out
+}
+
+/// The least distance between two outlines of one flat face.
+fn apart(a: &[Vec3], b: &[Vec3]) -> f64 {
+    let one = |p: &[Vec3], q: &[Vec3]| {
+        p.iter().flat_map(|&x| q.windows(2).map(move |w| {
+            let d = w[1] - w[0];
+            x.distance(w[0] + d * ((x - w[0]).dot(d) / d.dot(d).max(1e-300)).clamp(0.0, 1.0))
+        })).fold(f64::INFINITY, f64::min)
+    };
+    one(a, b).min(one(b, a))
 }
 
 /// The fillet of radius `r` round every loop that `edges` take whole of flat faces whose walls
@@ -394,7 +442,7 @@ pub fn round(b: &Body, edges: &[EdgeId], r: f64, feature: &str, any: bool) -> Op
         if !any && !loops.iter().any(|&l| sharp_by_curved(b, f, l)) {
             return None;
         }
-        return Some(build(b, f, &loops, r, feature, true));
+        return Some(build(b, f, &loops, r, feature, true, any));
     }
     if !any {
         return None;
@@ -455,7 +503,7 @@ fn split_edge(b: &mut Body, e: EdgeId, p: Vec3) -> Result<EdgeId, KernelError> {
     Ok(new)
 }
 
-fn build(b: &Body, f: FaceId, loops: &[LoopId], s: f64, feature: &str, round: bool) -> Result<Body, KernelError> {
+fn build(b: &Body, f: FaceId, loops: &[LoopId], s: f64, feature: &str, round: bool, keep: bool) -> Result<Body, KernelError> {
     let what = if round { "fillet" } else { "chamfer" };
     let refuse = |why: &str| KernelError::new(format!("a {what} of {s} mm round this outline is not built: {why}"));
     let Surface::Plane { frame: pf } = b.surface_of(f) else { return Err(refuse("its face is not flat")) };
@@ -487,8 +535,24 @@ fn build(b: &Body, f: FaceId, loops: &[LoopId], s: f64, feature: &str, round: bo
     };
     let up: Vec<LoopId> = loops.iter().copied().filter(|&l| rises(l)).collect();
     let loops: Vec<LoopId> = loops.iter().copied().filter(|l| !up.contains(l)).collect();
+    // The face's other holes, and picked ones whose walls lean (a countersink): left as they are
+    // in the band (`kept`, it is cut to the part), the picked ones blended by themselves after.
+    let leans = |l: LoopId| {
+        b.loops[l.ix()].coedges.iter().any(|&c| {
+            let e = b.coedges[c.ix()].edge;
+            let ed = &b.edges[e.ix()];
+            let uv_n = |w: FaceId, q: Vec3| {
+                let uv = b.surface_of(w).project(q);
+                b.face_normal(w, uv.x, uv.y).dot(out_n).abs()
+            };
+            other_face(b, e, f).is_some_and(|w| uv_n(w, ed.curve.eval(0.5 * (ed.t0 + ed.t1))) > if round { 1e-9 } else { 0.5 })
+        })
+    };
+    let outer = b.faces[f.ix()].loops.first().copied();
+    let (after, loops): (Vec<LoopId>, Vec<LoopId>) = loops.into_iter().partition(|&l| keep && Some(l) != outer && leans(l));
     let loops = &loops[..];
-    if loops.is_empty() || b.faces[f.ix()].loops.iter().any(|l| !loops.contains(l) && !(round && rises(*l))) {
+    let kept = keep && up.is_empty() && b.faces[f.ix()].loops.iter().any(|l| !loops.contains(l));
+    if loops.is_empty() || !kept && b.faces[f.ix()].loops.iter().any(|l| !loops.contains(l) && !(round && rises(*l))) {
         return Err(refuse("only some of the face's outlines are picked (pick them all: `edges(<face>, <feature>)`)"));
     }
     // The walls must stand about square to the face, and nothing else of the part may reach
@@ -546,8 +610,11 @@ fn build(b: &Body, f: FaceId, loops: &[LoopId], s: f64, feature: &str, round: bo
     let mut under: Vec<usize> = Vec::new();
     for i in 0..b.faces.len() {
         let g = FaceId(i as u32);
-        if g == f || walls.contains(&g) {
+        if g == f || walls.contains(&g) || kept && !beyond(g) {
             continue;
+        }
+        if kept {
+            return Err(refuse("something stands on the face, and only some of its outlines are picked"));
         }
         if beyond(g) {
             out_beyond = true;
@@ -579,18 +646,33 @@ fn build(b: &Body, f: FaceId, loops: &[LoopId], s: f64, feature: &str, round: bo
             return Err(refuse(&format!("{} comes within the size of the face (chamfer before adding it, or use a smaller size)", b.faces[i].tag)));
         }
     }
+    // An outline a side of which vanishes on the way in, or which folds (a chamfer): the band
+    // that follows such sides (`outline_round`), as every round's does.
+    let follows = round || loops.iter().any(|&l| {
+        let raw = &b.loops[l.ix()].coedges;
+        let segs: Option<Vec<Seg>> = raw.iter().map(|&c| seg_of(b, c, &fr)).collect();
+        segs.is_some_and(|segs| offset_loop(&join_split_sides(b, f, raw, segs).1, s).is_none())
+    });
     // The part from the size in: cut on the plane there.
     let (lo, hi) = b.bounds().ok_or_else(|| refuse("the part is empty"))?;
     // (`span` below also sizes the half the part beyond the face is taken from.)
     let span = (hi - lo).length() + 10.0;
     let names = crate::extrude::ExtrudeNames { feature: "__bevel", top: "top", bottom: "cut" };
     let above = crate::extrude::extrude(&deep, &Profile::rect(2.0 * span, 2.0 * span), 2.0 * span, &names)?;
-    let mut upper = boolean(b, &above, BoolOp::Intersect)?;
+    let mut upper = match boolean(b, &above, BoolOp::Intersect) {
+        // Nothing of the part past the size: the walls are just that high.
+        Err(e) if e.fault.signature().ends_with("/empty[]") && up.is_empty() && !out_beyond => {
+            let out = all_band(b, f, loops, s, feature, round, kept, &fr, &walls)?;
+            return then_leaning(b, out, &after, s, feature, round);
+        }
+        r => r?,
+    };
     let cut_face = (0..upper.faces.len()).map(|i| FaceId(i as u32)).find(|&g| upper.faces[g.ix()].tag.feature == "__bevel").ok_or_else(|| refuse("the cut the size in left no face"))?;
     let mut on_cut: Vec<EdgeId> = upper.faces[cut_face.ix()].loops.iter().flat_map(|&l| upper.loops[l.ix()].coedges.iter().map(|&c| upper.coedges[c.ix()].edge)).collect();
     let mut inner = Profile { outer: ProfileLoop { segs: vec![] }, holes: vec![] };
     let mut walls_at = Profile { outer: ProfileLoop { segs: vec![] }, holes: vec![] };
     let mut index = 0usize;
+    let mut traced: Vec<EdgeId> = Vec::new();
     for (li, &l) in loops.iter().enumerate() {
         let raw = &b.loops[l.ix()].coedges;
         let raw_segs: Vec<Seg> = raw.iter().map(|&c| seg_of(b, c, &fr)).collect::<Option<_>>().ok_or_else(|| refuse("an edge of it is not a line or an arc in the face"))?;
@@ -602,7 +684,7 @@ fn build(b: &Body, f: FaceId, loops: &[LoopId], s: f64, feature: &str, round: bo
         let tag = |k: usize| format!("bevel{}", index + k);
         // (A round's band moves the sides itself, letting a side round away where its
         // neighbours meet beyond it: `outline_round`.)
-        let off = if round { Some(Vec::new()) } else { offset_loop(&segs, s) };
+        let off = if follows { Some(Vec::new()) } else { offset_loop(&segs, s) };
         let off = off.ok_or_else(|| refuse("the setback outline would cross itself or lose a side (a detail narrower than twice the size)"))?;
         let off: Vec<Seg> = off.into_iter().enumerate().map(|(k, g)| with_role(g, tag(k))).collect();
         // Where each corner's wall edge crosses the plane.
@@ -672,6 +754,7 @@ fn build(b: &Body, f: FaceId, loops: &[LoopId], s: f64, feature: &str, round: bo
                 }),
             };
             let Some((e, fwd)) = found else { return Err(refuse("the walls' line the size in could not be traced")) };
+            traced.push(e);
             let ed = &upper.edges[e.ix()];
             let seg = edge_seg(&ed.curve, ed.t0, ed.t1, fwd, &deep).ok_or_else(|| refuse("a wall's line the size in is not a line, arc or spline in the plane"))?;
             // A round's walls stand square to the face, so their line the size in is the face's
@@ -679,7 +762,7 @@ fn build(b: &Body, f: FaceId, loops: &[LoopId], s: f64, feature: &str, round: bo
             // (the cut's line is fitted, a spline side's in hundreds of pieces, each of which
             // the band's faces would carry), and the cut's edge glued onto it.
             let seg = match &wall {
-                Some(w) if round && segs[k].start().distance(seg.start()) < 1e-7 && segs[k].end().distance(seg.end()) < 1e-7 && segs[k].sample(16).iter().all(|q| {
+                Some(w) if follows && segs[k].start().distance(seg.start()) < 1e-7 && segs[k].end().distance(seg.end()) < 1e-7 && segs[k].sample(16).iter().all(|q| {
                     let p = deep.to_world(v3(q.x, q.y, 0.0));
                     let uv = w.project(p);
                     w.eval(uv.x, uv.y).distance(p) <= 1e-9 * (1.0 + p.length())
@@ -689,8 +772,8 @@ fn build(b: &Body, f: FaceId, loops: &[LoopId], s: f64, feature: &str, round: bo
             // A spline side bending tighter than the round is split there, and one that closes
             // on itself in three (the band's rounds meet at the ends of sides). The face lies
             // to the right of travel.
-            let mut cuts = if round { crate::outline_round::tight_points(&seg, s, false) } else { Vec::new() };
-            if round && n == 1 && matches!(seg, Seg::Spline { .. }) {
+            let mut cuts = if follows { crate::outline_round::tight_points(&seg, s, false) } else { Vec::new() };
+            if follows && n == 1 && matches!(seg, Seg::Spline { .. }) {
                 while cuts.len() < 2 {
                     let mut ends = vec![0.0];
                     ends.extend(&cuts);
@@ -706,6 +789,7 @@ fn build(b: &Body, f: FaceId, loops: &[LoopId], s: f64, feature: &str, round: bo
                     let q = part.start();
                     let new = split_edge(&mut upper, last, deep.to_world(v3(q.x, q.y, 0.0)))?;
                     on_cut.push(new);
+                    traced.push(new);
                     if fwd {
                         last = new;
                     }
@@ -731,8 +815,8 @@ fn build(b: &Body, f: FaceId, loops: &[LoopId], s: f64, feature: &str, round: bo
     // further where a corner's two sides set back by different spans). A loft where the
     // draft does not build.
     let dnames = crate::extrude::ExtrudeNames { feature, top: "bevel_top", bottom: "bevel_floor" };
-    let taper = if round {
-        crate::outline_round::round_band(&fr, &walls_at, s, &dnames)?
+    let taper = if follows {
+        crate::outline_round::round_band(&fr, &walls_at, s, !round, &dnames)?
     } else {
         match crate::draft::extrude_drafted(&fr, &walls_at, s, -1.0, s, &dnames) {
             Ok(t) => t,
@@ -741,6 +825,10 @@ fn build(b: &Body, f: FaceId, loops: &[LoopId], s: f64, feature: &str, round: bo
     };
     // The taper meets the part above only along the line the size in, which both have as
     // edges: its faces and the walls (and the cut) are not intersected.
+    // (The walls of what is kept as it is do cross the cut.)
+    if kept {
+        on_cut.retain(|e| traced.contains(e));
+    }
     let deep_plane = upper.surface_of(cut_face).clone();
     let mut touching: Vec<(Surface, Surface)> = Vec::new();
     let upper_walls: Vec<([Vec3; 3], Surface)> = on_cut
@@ -779,11 +867,13 @@ fn build(b: &Body, f: FaceId, loops: &[LoopId], s: f64, feature: &str, round: bo
             }
         }
     }
+    let taper = if kept { crate::boolean::boolean_touching(&taper, b, BoolOp::Intersect, &touching)? } else { taper };
     // The taper's top is the cut face's outline, made from the same curves: joined on it
     // without a boolean where it matches edge for edge (far faster on a helical gear's
     // flanks), else by the boolean told what only touches.
     let top = (0..taper.faces.len()).map(|i| FaceId(i as u32)).find(|&g| taper.faces[g.ix()].tag.feature == feature && taper.faces[g.ix()].tag.role == "bevel_top");
-    let glued = top.and_then(|t| crate::glue::glue(&upper, cut_face, &taper, t).ok());
+    // (Glued, the walls of the holes kept as they are would stay in two at the cut.)
+    let glued = top.filter(|_| !kept).and_then(|t| crate::glue::glue(&upper, cut_face, &taper, t).ok());
     // The band lies between the face and the cut, the part above it beyond the cut: they
     // meet only on the cut, so for a round (whose band is built from the walls' own curves)
     // the band is what is checked, not the whole part again.
@@ -807,6 +897,85 @@ fn build(b: &Body, f: FaceId, loops: &[LoopId], s: f64, feature: &str, round: bo
     if out_beyond {
         let under: Vec<LoopId> = under.iter().map(|&k| up[k]).collect();
         out = join_beyond(b, out, &fr, span, &up, &under, s, feature)?;
+    }
+    then_leaning(b, out, &after, s, feature, round)
+}
+
+/// The picked loops `after` of `b` whose walls lean, blended by themselves on `out`.
+fn then_leaning(b: &Body, out: Body, after: &[LoopId], s: f64, feature: &str, round: bool) -> Result<Body, KernelError> {
+    if after.is_empty() {
+        return Ok(out);
+    }
+    let edges: Vec<EdgeId> = after.iter().flat_map(|&l| &b.loops[l.ix()].coedges).map(|&c| b.coedges[c.ix()].edge).collect();
+    let next = crate::blend::follow(b, &edges, &out, feature);
+    if next.is_empty() {
+        return Err(KernelError::new("a hole's rim could not be found again after the outline was done"));
+    }
+    crate::blend::blend_edges(&out, &next, if round { crate::BlendKind::Fillet } else { crate::BlendKind::Chamfer }, s, feature)
+}
+
+/// The blend of a plate exactly as thick as the size: the band is all there is of it, from the
+/// face to the one across.
+#[allow(clippy::too_many_arguments)]
+fn all_band(b: &Body, f: FaceId, loops: &[LoopId], s: f64, feature: &str, round: bool, kept: bool, fr: &Frame, walls: &[FaceId]) -> Result<Body, KernelError> {
+    let refuse = |why: &str| KernelError::new(format!("a blend of {s} mm as high as its walls is not built: {why}"));
+    let across = (0..b.faces.len() as u32).map(FaceId).find(|&g| {
+        matches!(b.surface_of(g), Surface::Plane { frame } if frame.z.cross(fr.z).length() < 1e-9 && ((frame.origin - fr.origin).dot(fr.z) - s).abs() < 1e-6)
+    });
+    let Some(across) = across else { return Err(refuse("no flat face lies across from it")) };
+    let square = |w: &FaceId| {
+        b.edges_of_face(*w).iter().all(|&e| {
+            let ed = &b.edges[e.ix()];
+            (0..=4).all(|k| {
+                let uv = b.surface_of(*w).project(ed.curve.eval(ed.t0 + (ed.t1 - ed.t0) * k as f64 / 4.0));
+                b.face_normal(*w, uv.x, uv.y).dot(fr.z).abs() < 1e-9
+            })
+        })
+    };
+    if !walls.iter().all(square) {
+        return Err(refuse("a side wall leans"));
+    }
+    let mut at = Profile { outer: ProfileLoop { segs: vec![] }, holes: vec![] };
+    let mut n = 0;
+    for &l in loops {
+        let raw = &b.loops[l.ix()].coedges;
+        let segs: Vec<Seg> = raw.iter().map(|&c| seg_of(b, c, fr)).collect::<Option<_>>().ok_or_else(|| refuse("an edge of it is not a line, arc or spline in the face"))?;
+        let segs: Vec<Seg> = join_split_sides(b, f, raw, segs)
+            .1
+            .into_iter()
+            .flat_map(|seg| {
+                let cuts = crate::outline_round::tight_points(&seg, s, false);
+                cut_seg(seg, &cuts)
+            })
+            .map(|seg| {
+                n += 1;
+                with_role(seg, format!("bevel{n}"))
+            })
+            .collect();
+        if b.faces[f.ix()].loops.first() == Some(&l) {
+            at.outer = ProfileLoop { segs };
+        } else {
+            at.holes.push(ProfileLoop { segs });
+        }
+    }
+    if at.outer.segs.is_empty() {
+        return Err(refuse("the face's outer outline is not picked"));
+    }
+    let names = crate::extrude::ExtrudeNames { feature, top: "bevel_top", bottom: "bevel_floor" };
+    let mut out = crate::outline_round::round_band(fr, &at, s, !round, &names)?;
+    if kept {
+        out = boolean(&out, b, BoolOp::Intersect)?;
+    }
+    for face in &mut out.faces {
+        if face.tag.feature != feature {
+            continue;
+        }
+        match face.tag.role.as_str() {
+            "bevel_floor" => face.tag = b.faces[f.ix()].tag.clone(),
+            "bevel_top" => face.tag = b.faces[across.ix()].tag.clone(),
+            r if r.starts_with("bevel") => face.tag.role = "face".into(),
+            _ => {}
+        }
     }
     Ok(out)
 }

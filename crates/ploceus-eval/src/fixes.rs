@@ -25,6 +25,7 @@ use ploceus_lang::Severity;
 use ploceus_lang::Span;
 use ploceus_lang::ast::{Expr, ExprKind, FeatureOp, File, Item};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -90,6 +91,7 @@ pub fn candidates(model: &Model, src: &str) -> Vec<Candidate> {
         if parsed && d.severity == Severity::Error {
             out.extend(smaller(i, d, src, &file));
             out.extend(smooth_point(i, d, src, &file));
+            out.extend(whole_foot(i, d, src, &file));
         }
         let Some(fix) = &d.fix else { continue };
         for (a, b) in snippets(fix) {
@@ -410,6 +412,75 @@ fn smooth_point(i: usize, d: &ploceus_lang::Diag, src: &str, file: &File) -> Vec
     vec![Candidate { diag: i, snippet: None, src: new, shown: line, size: None, repair: Some(format!("point {n} listed inside the smooth run beside it, so the outline runs through it smoothly")) }]
 }
 
+/// A blend refused where an earlier one left a face narrow at a corner (E0520), whose own pick
+/// names that earlier one (`edges(ledge.top, [ledge, vert])`): that takes in the short inside
+/// edge at the foot of the corner `vert` rounded, without the wall's foot it runs on into. The
+/// same line with the wall picked too, so the foot is rounded whole; or else without `vert`.
+fn whole_foot(i: usize, d: &ploceus_lang::Diag, src: &str, file: &File) -> Vec<Candidate> {
+    let Some((head, _)) = d.message.split_once("` already cut into ").filter(|_| d.code == "E0520") else { return Vec::new() };
+    let Some(earlier) = head.rsplit('`').next() else { return Vec::new() };
+    let Some((part, feat)) = d.path.as_deref().and_then(|p| p.split_once('.')) else { return Vec::new() };
+    let Some(p) = file.items.iter().find_map(|it| match it {
+        Item::Part(p) if p.name.name == part => Some(p),
+        _ => None,
+    }) else {
+        return Vec::new();
+    };
+    let op = |name: &str| p.features.iter().find(|f| f.name.name == name).and_then(|f| if let FeatureOp::Dress { edges, .. } = &f.op { Some((f, edges)) } else { None });
+    let (Some((f, edges)), Some((_, before))) = (op(feat), op(earlier)) else { return Vec::new() };
+    /// Every `edges(face, those)` in `e`: the second argument.
+    fn picks<'a>(e: &'a Expr, out: &mut Vec<&'a Expr>) {
+        match &e.kind {
+            ExprKind::Call { callee, args } if matches!(&callee.kind, ExprKind::Name(n) if n == "edges") && args.len() == 2 => out.push(&args[1].value),
+            ExprKind::List(xs) => xs.iter().for_each(|x| picks(x, out)),
+            _ => {}
+        }
+    }
+    /// The features an expression names.
+    fn named<'a>(e: &'a Expr, out: &mut Vec<&'a str>) {
+        match &e.kind {
+            ExprKind::Name(n) => out.push(n),
+            ExprKind::Field { base, .. } => named(base, out),
+            ExprKind::Call { callee, args } => {
+                named(callee, out);
+                args.iter().for_each(|a| named(&a.value, out));
+            }
+            ExprKind::List(xs) => xs.iter().for_each(|x| named(x, out)),
+            _ => {}
+        }
+    }
+    let text = |e: &Expr| &src[e.span.start as usize..e.span.end as usize];
+    let mut walls = Vec::new();
+    named(before, &mut walls);
+    walls.retain(|w| p.features.iter().any(|g| g.name.name == *w && matches!(g.op, FeatureOp::Shape { .. })));
+    walls.dedup();
+    let mut found = Vec::new();
+    picks(edges, &mut found);
+    let mut out = Vec::new();
+    for those in found {
+        let items: Vec<&str> = match &those.kind {
+            ExprKind::List(xs) => xs.iter().map(text).collect(),
+            _ => vec![text(those)],
+        };
+        if !items.contains(&earlier) {
+            continue;
+        }
+        let mut with = |list: Vec<&str>, what: String| {
+            let line = format!("{}[{}]{}", &src[f.span.start as usize..those.span.start as usize], list.join(", "), &src[those.span.end as usize..f.span.end as usize]);
+            let new = format!("{}{line}{}", &src[..f.span.start as usize], &src[f.span.end as usize..]);
+            out.push(Candidate { diag: i, snippet: None, src: new, shown: line, size: None, repair: Some(what) });
+        };
+        for w in walls.iter().filter(|w| !items.contains(*w)) {
+            with(items.iter().copied().chain([*w]).collect(), format!("`{earlier}` there also picks the inside edge at the foot of the corner it rounded; with `{w}` the foot of the wall is rounded too, all along"));
+        }
+        let rest: Vec<&str> = items.iter().copied().filter(|x| *x != earlier).collect();
+        if !rest.is_empty() {
+            with(rest, format!("`{earlier}` there also picks the inside edge at the foot of the corner it rounded; without it that, and the edges round `{earlier}`'s other corners, stay sharp"));
+        }
+    }
+    out
+}
+
 /// `full` and other word sizes.
 fn is_word(e: &Expr) -> bool {
     matches!(&e.kind, ExprKind::Name(n) if n == "full")
@@ -487,7 +558,9 @@ pub fn outcome(before: &Model, d: &ploceus_lang::Diag, trial: &Model) -> Outcome
     }
 }
 
-/// Build each candidate (in parallel, until `budget` runs out) and say how each went.
+/// Build each candidate (in parallel, until `budget` runs out) and say how each went. Of smaller
+/// sizes only the largest that builds is told: those below it are not waited for, and left
+/// `NotTried`.
 pub fn trial(model: &Model, src: &str, cands: &[Candidate], dir: Option<&Path>, budget: Duration) -> Vec<Outcome> {
     let mut out = vec![Outcome::NotTried; cands.len()];
     if cands.is_empty() {
@@ -500,8 +573,11 @@ pub fn trial(model: &Model, src: &str, cands: &[Candidate], dir: Option<&Path>, 
     let dir: Option<PathBuf> = dir.map(Path::to_path_buf);
     let deadline = t0 + budget;
     let (tx, rx) = mpsc::channel::<(usize, Option<Model>)>();
+    // The candidates whose answer nobody will read (`smaller` lists the largest size first).
+    let moot: std::sync::Arc<Vec<AtomicBool>> = std::sync::Arc::new(cands.iter().map(|_| AtomicBool::new(false)).collect());
+    let mut open: Vec<bool> = vec![true; cands.len()];
     for _ in 0..workers {
-        let (queue, srcs, dir, tx) = (queue.clone(), srcs.clone(), dir.clone(), tx.clone());
+        let (queue, srcs, dir, tx, moot) = (queue.clone(), srcs.clone(), dir.clone(), tx.clone(), moot.clone());
         // Detached: a trial still running at the deadline finishes on its own (its parts land
         // in the cache) while the digest goes out without it.
         std::thread::spawn(move || {
@@ -510,6 +586,9 @@ pub fn trial(model: &Model, src: &str, cands: &[Candidate], dir: Option<&Path>, 
                     break;
                 }
                 let Some(k) = queue.lock().ok().and_then(|mut q| q.pop_front()) else { break };
+                if moot[k].load(Ordering::Relaxed) {
+                    continue;
+                }
                 let m = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| crate::asked::with(crate::asked::Run::known(), || crate::evaluate_in(&srcs[k], dir.as_deref())))).ok();
                 if tx.send((k, m)).is_err() {
                     break;
@@ -518,18 +597,26 @@ pub fn trial(model: &Model, src: &str, cands: &[Candidate], dir: Option<&Path>, 
         });
     }
     drop(tx);
-    loop {
+    while open.contains(&true) {
         let left = deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {
             break;
         }
         match rx.recv_timeout(left) {
+            Ok((k, _)) if !open[k] => {}
             Ok((k, m)) => {
+                open[k] = false;
                 let d = &model.diags[cands[k].diag];
                 out[k] = match m {
                     Some(m) => outcome_at(model, d, src, &m, &cands[k].src),
                     None => Outcome::DoesNot,
                 };
+                if cands[k].size.is_some() && out[k] == Outcome::Builds {
+                    for j in (k + 1..cands.len()).filter(|&j| cands[j].diag == cands[k].diag && cands[j].size.is_some()) {
+                        moot[j].store(true, Ordering::Relaxed);
+                        (open[j], out[j]) = (false, Outcome::NotTried);
+                    }
+                }
             }
             Err(_) => break,
         }

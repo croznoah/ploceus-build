@@ -573,6 +573,12 @@ fn curves_timed(a: &Curve, b: &Curve, near: Option<&(Vec3, Vec3)>) -> Vec<(f64, 
 
 fn curves_inner(a: &Curve, b: &Curve, near: Option<&(Vec3, Vec3)>) -> Vec<(f64, f64)> {
     let mut out = Vec::new();
+    // A curve with itself (an edge two bodies share, as a blend's tool does its edge with the
+    // part): searched for by its values, it would seem to meet itself all along, wherever
+    // round-off puts one copy on the other side.
+    if matches!(a, Curve::Spline(_) | Curve::Section(_)) && a == b {
+        return out;
+    }
     match (a, b) {
         (Curve::Spline(_), _) | (_, Curve::Spline(_)) => return crate::march::curve_meets_near(a, b, near),
         (Curve::Section(sa), _) => return section_meets(sa, b, near),

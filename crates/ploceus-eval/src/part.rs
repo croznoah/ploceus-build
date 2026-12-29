@@ -6,7 +6,7 @@ use crate::expr::{R, as_len};
 use crate::value::{EdgeSel, FaceSel, Head, PartRef, ShapeKind, Value};
 use crate::cache::{self, Made};
 use crate::reads::{Dep, Fp, Key, part_key};
-use crate::{Ev, FeatInfo, FeatureReport, Fail, Inst, PartModel, Status};
+use crate::{Ev, FeatInfo, FeatureReport, Fail, Inst, PartModel, Status, Unblended};
 use ploceus_geom::{Frame, Vec3, v2, v3};
 use ploceus_kernel::FaultKind;
 use ploceus_kernel::{BlendKind, BoolOp, Body, Size, blend_sized, EdgeId, ExtrudeNames, ProfileLoop, RevolveNames, RoundPlace, Seg, revolve, FaceId, FacePlace, Profile, Tag, blend, edge_is_smooth, extrude, face_place, mass_props, ray_hits, round_place};
@@ -392,7 +392,9 @@ impl Ev {
                     return Err(Fail::D(Diag::error("E0328", "`fit` is made where the other part is: leave out `on`, `at` and `along`", span)));
                 }
                 let mut g = if *clearance > 0.0 {
-                    ploceus_kernel::offset_faces(other, |_| *clearance).map_err(|e| kernel(e, span))?
+                    ploceus_kernel::offset_faces(other, |_| *clearance)
+                        .or_else(|e| if mode == Mode::Cut { near_part(other, pm.body.as_ref(), *clearance).ok_or(e) } else { Err(e) })
+                        .map_err(|e| kernel(e, span))?
                 } else {
                     other.clone()
                 };
@@ -2493,10 +2495,22 @@ impl Ev {
         notes.extend(outline_part(body, &ids));
         let steps = steps_at_caps(&new_body, name);
         notes.extend(steps_note(&steps));
-        if let Some(w) = step_warning(&steps, name, kind, span) {
+        if let Some(w) = step_warning(&steps, name, kind, span).or_else(|| notch_warning(body, &ids, &new_body, name, kind, span)) {
             self.diags.push(w);
         }
-        pm.body = Some(new_body);
+        let inner: Vec<ploceus_kernel::EdgeId> = ids.iter().copied().filter(|&e| !ploceus_kernel::edge_is_sharp_outside(body, e)).collect();
+        // (Of one size only: which of two an inside edge has is not kept.)
+        let kept = inner.len() < ids.len() && (inner.is_empty() || size_lo == size_hi);
+        let was = pm.body.replace(new_body);
+        // (A bevel cuts nearer to the inside's corner than a round of its size.)
+        let hidden_by = size_lo.max(size_hi) * if kind == "fillet" { 1.0 } else { 1.0 / (2.0 - std::f64::consts::SQRT_2) };
+        let before = pm.unblended.take().filter(|u| pm.feats.last().is_some_and(|f| f.name == u.last));
+        pm.unblended = match (before.filter(|_| inner.is_empty()), was) {
+            _ if !kept => None,
+            (Some(u), _) => Some(std::sync::Arc::new(Unblended { body: u.body.clone(), inner: u.inner.clone(), last: name.to_string(), hidden_by: hidden_by.max(u.hidden_by) })),
+            (None, Some(body)) => Some(std::sync::Arc::new(Unblended { body, inner: (!inner.is_empty()).then_some((inner, k, size_lo)), last: name.to_string(), hidden_by })),
+            (None, None) => None,
+        };
         pm.feats.push(FeatInfo { name: name.to_string(), instances: vec![Inst { frame: Frame::WORLD, faces, centroid, number: 0, entry: (Vec3::ZERO, Vec3::Z), extent: None }] });
         let n = ids.len();
         let shown_size = match &along {
@@ -2738,7 +2752,7 @@ impl Ev {
             match r {
                 Ok(after) => match crate::blend_walls::fin(b, &after, name) {
                     Some(f) => Err(crate::blend_walls::fin_error(s, k, &after, &f)),
-                    None => Ok(after),
+                    None => crate::blend_walls::spoils(b, &after, edges, s, k, name).map_or(Ok(after), Err),
                 },
                 e => e,
             }
@@ -3576,7 +3590,24 @@ impl Ev {
                 }
             }
         }
-        let new_body = match ploceus_kernel::shell_varied(body, t, &open, &thick, name) {
+        // Behind blends smaller than the walls, the inside is that of the part before them.
+        let thinnest = thick.iter().map(|x| x.1).fold(t, f64::min);
+        let unblended = pm.unblended.as_ref().filter(|u| pm.feats.last().is_some_and(|f| f.name == u.last) && u.hidden_by <= thinnest + 1e-9);
+        let from_unblended = || {
+            let u = unblended?;
+            let rounded = match &u.inner {
+                Some((edges, k, size)) => Some(ploceus_kernel::blend(&u.body, edges, *k, *size, &u.last).ok()?),
+                None => None,
+            };
+            let plain = rounded.as_ref().unwrap_or(&u.body);
+            let mut there = Vec::new();
+            for &f in &open {
+                there.push(FaceId(plain.faces.iter().position(|g| g.tag == body.faces[f.ix()].tag)? as u32));
+            }
+            let out = ploceus_kernel::shell_from(body, plain, t, &there, &thick, name).ok()?;
+            (!crate::shell_law::hollowed_nothing(body, &out) && ploceus_kernel::check(&out).is_valid()).then_some(out)
+        };
+        let new_body = match ploceus_kernel::shell_varied(body, t, &open, &thick, name).or_else(|e| from_unblended().ok_or(e)) {
             Ok(b) if !crate::shell_law::hollowed_nothing(body, &b) => b,
             // Walls as thick as the part (failing, or filling it all): say between which
             // faces, with a thickness that builds.
@@ -3927,6 +3958,24 @@ pub(crate) fn tag_box(b: &Body, feature: &str, instance: u32) -> Option<(Vec3, V
         }
     }
     acc
+}
+
+/// `other` grown by `c` all round, near `body` only: for a part that cannot be grown whole for
+/// a corner far from the one it is cut out of. It is first cut to a box round `body`, wide
+/// enough that the faces the cut leaves stay clear of it. None where that does not grow either.
+fn near_part(other: &Body, body: Option<&Body>, c: f64) -> Option<Body> {
+    let (lo, hi) = body?.bounds()?;
+    // (No round number, so that no face of either part lies in the box's.)
+    let m = 2.0 * c + 1.137;
+    let (lo, hi) = (lo - v3(m, m, m), hi + v3(m, m, m));
+    let (olo, ohi) = other.bounds()?;
+    if olo.x > lo.x && olo.y > lo.y && olo.z > lo.z && ohi.x < hi.x && ohi.y < hi.y && ohi.z < hi.z {
+        return None;
+    }
+    let frame = Frame::WORLD.offset(v3(0.5 * (lo.x + hi.x), 0.5 * (lo.y + hi.y), lo.z));
+    let near = extrude(&frame, &Profile::rect(hi.x - lo.x, hi.y - lo.y), hi.z - lo.z, &ExtrudeNames::new("near")).ok()?;
+    let part = ploceus_kernel::boolean(other, &near, BoolOp::Intersect).ok()?;
+    ploceus_kernel::offset_faces(&part, |_| c).ok()
 }
 
 /// Whether flat face `f` runs across the opening that cut face `g` bounds, at their shared
@@ -4661,6 +4710,55 @@ fn step_warning(steps: &[(String, f64, f64)], name: &str, kind: &str, span: Span
             "for a round that changes size with no step, replace both with one {kind} round the whole outline whose size follows position (such as `{kind} body.top.edges 1..4 along x`: 1 mm at the outline's lowest x, 4 mm at its highest, smooth all the way round); or give `{name}` the size it meets ({} mm)",
             theirs.join(", ")
         )),
+    )
+}
+
+/// W0533 within one blend: where a picked inside edge meets a picked outside one, what fills the
+/// inside edge can stop short of the corner, and its flat end shows beside the blend of the
+/// outside one. (An end with only its own blend beside it is where a selection stops.)
+fn notch_warning(was: &Body, picked: &[EdgeId], b: &Body, name: &str, kind: &str, span: Span) -> Option<Diag> {
+    let mut at: Vec<Vec3> = Vec::new();
+    for (i, f) in b.faces.iter().enumerate() {
+        if f.tag.feature != name || !matches!(f.tag.role.as_str(), "start" | "end") {
+            continue;
+        }
+        let fid = FaceId(i as u32);
+        let mut beside: Vec<FaceId> = (0..b.edges.len() as u32).map(|e| b.edge_faces(EdgeId(e))).filter(|fs| fs.contains(&fid)).flatten().filter(|g| *g != fid && b.faces[g.ix()].tag.feature == name && b.faces[g.ix()].tag.role == "face").collect();
+        beside.sort_by_key(|g| g.0);
+        beside.dedup();
+        if beside.len() > 1 {
+            at.push(ploceus_kernel::mass::face_area_centroid(b, fid).1);
+        }
+    }
+    let p = at.first()?;
+    let r = |x: f64| trim((x * 10.0).round() / 10.0);
+    // The inside edges that end beside a notch, each by its own two faces: `edges(wall, base.top)`
+    // would take the edges round the wall's foot too, where the wall is flush with the base.
+    let mut inside: Vec<String> = Vec::new();
+    for q in &at {
+        let far = |e: &EdgeId| {
+            let e = &was.edges[e.ix()];
+            was.vertices[e.start.ix()].point.distance(*q).min(was.vertices[e.end.ix()].point.distance(*q))
+        };
+        let near = picked.iter().filter(|e| !ploceus_kernel::edge_is_sharp_outside(was, **e)).min_by(|a, b| far(a).total_cmp(&far(b)));
+        if let Some(&e) = near {
+            if let [f, g] = was.edge_faces(e)[..] {
+                let s = format!("edges({}, {})", was.faces[f.ix()].tag, was.faces[g.ix()].tag);
+                if !inside.contains(&s) {
+                    inside.push(s);
+                }
+            }
+        }
+    }
+    let (n, s) = (at.len(), if at.len() == 1 { "" } else { "s" });
+    let (pick, edge) = match &inside[..] {
+        [] => return None,
+        [one] => (one.clone(), "edge"),
+        more => (format!("[{}]", more.join(", ")), "edges"),
+    };
+    Some(
+        Diag::warning("W0533", format!("`{name}` leaves a small flat notch at {n} corner{s} where an inside edge it takes meets an outside one, the first near ({}, {}, {})", r(p.x), r(p.y), r(p.z)), span)
+            .fix(format!("leave the outside edges that end at {} sharp (`{kind} {pick}` takes the inside {edge} alone); or use a smaller {kind}, whose notch is smaller", if n == 1 { "that corner" } else { "those corners" })),
     )
 }
 

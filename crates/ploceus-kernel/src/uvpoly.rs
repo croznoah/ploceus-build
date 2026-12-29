@@ -382,6 +382,29 @@ pub fn loops_contain(loops: &[UvLoop], p: Vec2) -> Option<bool> {
     loops_contain_cached(loops, &contain_cache(loops), p)
 }
 
+thread_local! {
+    /// Outlines taken for the chords they are walked by (`by_chords`).
+    static CHORDS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// While `f` runs, a point is inside an outline by the chords it is walked by, not by the curve
+/// they stand for: a second go for where two copies of one curve lie a hair apart, and by the
+/// exact one no point between them is clear of both.
+pub(crate) fn by_chords<R>(f: impl FnOnce() -> R) -> R {
+    let was = CHORDS.with(|c| c.replace(true));
+    let r = f();
+    CHORDS.with(|c| c.set(was));
+    r
+}
+
+pub(crate) fn chords() -> bool {
+    CHORDS.with(std::cell::Cell::get)
+}
+
+pub(crate) fn set_chords(on: bool) {
+    CHORDS.with(|c| c.set(on));
+}
+
 /// The polylines `loops_contain` walks along curves without a closed form, per loop and
 /// pcurve, each made when a test first needs it: worth keeping for a face tested many times
 /// (each point is a projection onto the surface).
@@ -423,6 +446,53 @@ impl Walk {
         // (Not `<=`: a point that is not a number must be walked, as without the boxes.)
         !(d.cross(w).abs() > across + slack || d.dot(w) < -(along + slack))
     }
+
+    /// Does `p` lie between the polyline and the curve it stands for, where a test against the
+    /// polyline gives the wrong side? (On an edge 17 mm round the chords keep up to 2e-4 mm
+    /// inside it: more than the short stretches two solids can meet along there.)
+    fn beside(&self, pc: &PCurve, lo: f64, hi: f64, p: Vec2) -> bool {
+        const FINE: usize = 16;
+        let n = self.pts.len() - 1;
+        let bend = |i: usize| {
+            if i == 0 || i >= n {
+                return Vec2::ZERO;
+            }
+            let b = self.pts[i - 1] + self.pts[i + 1] - self.pts[i] * 2.0;
+            v2(b.x.abs(), b.y.abs())
+        };
+        let mut odd = false;
+        for (c, (m, h)) in self.boxes.iter().enumerate() {
+            if (p.x - m.x).abs() > 1.25 * h.x || (p.y - m.y).abs() > 1.25 * h.y {
+                continue;
+            }
+            for i in c * CHUNK..(c + 1) * CHUNK {
+                // The curve keeps an eighth of its bend from the chord: look at twice that.
+                let (a, b) = (self.pts[i], self.pts[i + 1]);
+                let (ba, bb) = (bend(i), bend(i + 1));
+                let off = v2(ba.x.max(bb.x), ba.y.max(bb.y)) * 0.25;
+                let e = b - a;
+                if p.x < a.x.min(b.x) - off.x
+                    || p.x > a.x.max(b.x) + off.x
+                    || p.y < a.y.min(b.y) - off.y
+                    || p.y > a.y.max(b.y) + off.y
+                    || e.cross(p - a).abs() > e.x.abs() * off.y + e.y.abs() * off.x
+                {
+                    continue;
+                }
+                let step = (hi - lo) / n as f64;
+                let (mut q, mut last) = (b, a);
+                for k in 0..=FINE {
+                    let r = if k == 0 { a } else if k == FINE { b } else { pc.eval_near(lo + step * (i as f64 + k as f64 / FINE as f64), last) };
+                    last = r;
+                    if (q.y > p.y) != (r.y > p.y) && p.x < q.x + (p.y - q.y) / (r.y - q.y) * (r.x - q.x) {
+                        odd = !odd;
+                    }
+                    q = r;
+                }
+            }
+        }
+        odd
+    }
 }
 
 pub fn contain_cache(loops: &[UvLoop]) -> UvCache {
@@ -463,6 +533,7 @@ pub fn loops_contain_cached(loops: &[UvLoop], cache: &UvCache, p: Vec2) -> Optio
                         // A fine polyline; crossings near its ends or at a joint are retried.
                         let walk = cache.0[li][pi].get_or_init(|| Walk::new(pc, lo, hi));
                         // Most of the trims of a perforated face are nowhere near this ray.
+                        odd ^= !chords() && walk.beside(pc, lo, hi, p);
                         if !Walk::near(walk.whole, p, d) {
                             continue;
                         }
@@ -566,10 +637,14 @@ impl FacePoly {
         let mut cdt: ConstrainedDelaunayTriangulation<Point2<f64>> =
             ConstrainedDelaunayTriangulation::new();
         for poly in &self.polys {
-            let hs: Vec<_> = corners(poly.iter().map(|p| v2(flush(p.x * su), flush(p.y * sv))).collect())
-                .into_iter()
-                .filter_map(|p| cdt.insert(Point2::new(p.x, p.y)).ok())
-                .collect();
+            let ps = corners(poly.iter().map(|p| v2(flush(p.x * su), flush(p.y * sv))).collect());
+            // Points put in along a curve turn over more and more of the triangles before them
+            // (half a second for 5,000): a long outline goes in scattered, coarse to fine.
+            let mut at: Vec<_> = vec![None; ps.len()];
+            for i in scattered(ps.len()) {
+                at[i] = cdt.insert(Point2::new(ps[i].x, ps[i].y)).ok();
+            }
+            let hs: Vec<_> = at.into_iter().flatten().collect();
             for k in 0..hs.len() {
                 let (a, b) = (hs[k], hs[(k + 1) % hs.len()]);
                 if a != b && cdt.can_add_constraint(a, b) {
@@ -593,6 +668,22 @@ impl FacePoly {
         tris.sort_by(|a, b| b.0.total_cmp(&a.0));
         tris.into_iter().filter(|(_, c)| self.contains(*c)).take(n).map(|t| t.1).collect()
     }
+}
+
+/// 0..n, each once: in order for a short outline, else every 2^k-th, then those halfway
+/// between, and so on.
+fn scattered(n: usize) -> Vec<usize> {
+    if n < 500 {
+        return (0..n).collect();
+    }
+    let mut step = n.next_power_of_two();
+    let mut out = vec![0];
+    while step > 1 {
+        let half = step / 2;
+        out.extend((half..n).step_by(step));
+        step = half;
+    }
+    out
 }
 
 /// The outline without the points along its straight runs (closer than 1e-12 mm to the line
@@ -628,6 +719,35 @@ fn flush(x: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_long_outline_goes_in_scattered_each_point_once() {
+        for n in [0, 1, 499, 500, 777, 1024, 1025] {
+            let mut s = scattered(n);
+            s.sort_unstable();
+            assert_eq!(s, (0..n).collect::<Vec<_>>());
+        }
+    }
+
+    /// A round outline kept as a curve on its face: a point between it and the chords it is
+    /// walked by is on the side of the curve.
+    #[test]
+    fn a_point_is_inside_by_the_curve_not_by_its_chords() {
+        use ploceus_geom::Curve;
+        let surf = Surface::Plane { frame: ploceus_geom::Frame::WORLD };
+        let curve = Curve::Circle { frame: ploceus_geom::Frame::WORLD, radius: 10.0 };
+        let round = PCurve::OnSurface { curve, surf, t_c: 0.0, uv_c: v2(10.0, 0.0), slope: 0.0, vslope: 0.0, track: None };
+        let loops = vec![vec![(round, 0.0, TAU)]];
+        let cache = contain_cache(&loops);
+        // (The chords' middles lie 7.5e-4 inside the circle, their ends on it.)
+        for k in 0..CONTAIN_N {
+            for part in [0.13, 0.5, 0.77] {
+                let t = TAU * (k as f64 + part) / CONTAIN_N as f64;
+                let at = |r: f64| loops_contain_cached(&loops, &cache, v2(r * t.dcos(), r * t.dsin()));
+                assert_eq!((at(9.99999), at(9.9998), at(10.00001), at(10.01)), (Some(true), Some(true), Some(false), Some(false)), "{k} {part}");
+            }
+        }
+    }
 
     /// A strip 1e-5 mm wide, its long sides sampled 10,000 times each: an answer at once, on
     /// the strip's middle line, not minutes of triangulating points in a line.

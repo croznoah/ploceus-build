@@ -49,8 +49,11 @@ fn an_extruded_profile_rounds_both_cap_outlines() {
 /// A notch 3 mm past an open-top well, beside a curved top (the u26 pin slot). The notch's
 /// upright edges were rounded at 2.5, and the round's end ran out on the curved top in a strip
 /// 0.5 mm wide beside a slit: a 0 mm wall (W0530, min_wall 0 mm), and the round was kept. Now
-/// that round is refused: those edges are left sharp and listed, saying why and where, and no
-/// wall under the printable minimum is left.
+/// the notch's upright edges round cleanly, and it is the short edge along the notch's back, half a
+/// millimetre from the outline's round, that is left: a round there cuts into that one and leaves
+/// a sharp ridge. So with the rim beside the notch: stopped where the edge goes on round the
+/// notch's rounded corner, it leaves a horn (1.1 mm thick). Those edges are left sharp and
+/// listed, saying why and where, and no thin wall is left.
 #[test]
 fn a_round_that_leaves_a_fin_is_not_kept() {
     let src = "part body material PLA {\n  shell  = polygon([-60, 0], [80, 0], [80, 70], spline([25, 101], [-20, 94]), [-60, 60], h: 50) at {x: 0, y: -25, z: 0} along +y\n  well_o = cut box(x: 70, y: 23, z: 80) at {x: 0, y: 0, z: 50}\n  pin_l  = cut box(x: 6.5, y: 29, z: 80) at {x: 0, y: 0, z: 50}\n  soft   = fillet outside 10\n}\ncheck min_wall(body) >= 1.6\n";
@@ -62,7 +65,12 @@ fn a_round_that_leaves_a_fin_is_not_kept() {
     assert!(r.contains("fillet 10 on outside"), "{r}");
     let w = w0524(&m);
     let all = format!("{}\n{}", w.message, w.detail.as_deref().unwrap_or(""));
-    assert!(all.contains("leaves a wall 0 mm thick"), "{all}");
+    assert!(all.contains("leaves a sharp ridge where it cuts into the round beside it"), "{all}");
+    assert!(all.contains("leaves a horn where it stops"), "{all}");
+    // The outline's rounds are whole: nothing cut into them where the notch is.
+    let b = m.parts[0].body.as_ref().expect("body");
+    let height = |x: f64| ploceus_kernel::ray_hits(b, ploceus_geom::v3(x, 19.0, 200.0), ploceus_geom::v3(0.0, 0.0, -1.0)).iter().map(|h| 200.0 - h.0).fold(0.0, f64::max);
+    assert!((height(0.0) - (height(-4.0) + height(4.0)) / 2.0).abs() < 0.3, "{} {} {}", height(-4.0), height(0.0), height(4.0));
 }
 
 /// W0524 with many groups: the longest edges lead the short form, its headline gives the

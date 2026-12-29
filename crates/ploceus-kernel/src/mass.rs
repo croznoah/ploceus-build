@@ -1009,29 +1009,56 @@ fn crossing(mut l: f64, mut fl: f64, mut h: f64, mut fh: f64, f: impl Fn(f64) ->
 /// The integral of Q(u, v) dv along w in [a, b] for a pcurve given by `uv(w)`, smooth in w:
 /// the 20-point rule on `pieces` equal parts, with dv/dw at each node from the derivative of
 /// the degree-19 polynomial through the 20 nodes (exact for polynomials, and not swayed by
-/// round-off in the points the way a difference quotient is).
+/// round-off in the points the way a difference quotient is). A part where that polynomial
+/// misses the curve's own ends does not follow it (a crossing that runs nearly straight up for
+/// a hundredth of its length: a face came out 3% large): it is halved until it does.
 fn integrate_spectral<const M: usize>(a: f64, b: f64, pieces: usize, uv: &mut dyn FnMut(f64) -> Vec2, q: &dyn Fn(f64, f64) -> [f64; M]) -> [f64; M] {
-    let (x, wts) = gauss::rule20();
-    let d = spectral_matrix();
     let h = (b - a) / pieces as f64;
     let mut sum = [0.0; M];
-    let n = x.len();
-    let mut pts = vec![Vec2 { x: 0.0, y: 0.0 }; n];
+    let mut start = uv(a).y;
     for k in 0..pieces {
-        let mid = a + h * (k as f64 + 0.5);
-        for i in 0..n {
-            pts[i] = uv(mid + x[i] * h / 2.0);
+        let end = uv(if k + 1 == pieces { b } else { a + h * (k + 1) as f64 }).y;
+        let (part, _) = spectral_part(a + h * (k as f64 + 0.5), h, (start, end), HALVINGS, uv, q);
+        for c in 0..M {
+            sum[c] += part[c];
         }
-        for i in 0..n {
-            // dv/dx on [-1, 1]; dx/dw = 2 / h and dw = h / 2 dx cancel.
-            let dv: f64 = (0..n).map(|j| d[i * n + j] * pts[j].y).sum();
-            let v = q(pts[i].x, pts[i].y);
-            for c in 0..M {
-                sum[c] += wts[i] * v[c] * dv;
-            }
-        }
+        start = end;
     }
     sum
+}
+
+/// How often a part of `integrate_spectral` is halved at most.
+const HALVINGS: u32 = 10;
+
+/// One part of `integrate_spectral`: `h` wide about `mid`, v at its ends in `ends`, halved
+/// at most `halvings` times. Also by how much what it is taken for misses those ends.
+fn spectral_part<const M: usize>(mid: f64, h: f64, ends: (f64, f64), halvings: u32, uv: &mut dyn FnMut(f64) -> Vec2, q: &dyn Fn(f64, f64) -> [f64; M]) -> ([f64; M], f64) {
+    let (x, wts) = gauss::rule20();
+    let d = spectral_matrix();
+    const N: usize = 20;
+    let pts: [Vec2; N] = std::array::from_fn(|i| uv(mid + x[i] * h / 2.0));
+    // dv/dx on [-1, 1]; dx/dw = 2 / h and dw = h / 2 dx cancel.
+    let dvs: [f64; N] = std::array::from_fn(|i| (0..N).map(|j| d[i * N + j] * pts[j].y).sum());
+    let mut sum = [0.0; M];
+    for i in 0..N {
+        let v = q(pts[i].x, pts[i].y);
+        for c in 0..M {
+            sum[c] += wts[i] * v[c] * dvs[i];
+        }
+    }
+    let rise: f64 = dvs.iter().zip(wts).map(|(dv, w)| dv * w).sum();
+    let miss = (rise - (ends.1 - ends.0)).abs();
+    if halvings == 0 || !(miss > 1e-6 * (1.0 + (ends.1 - ends.0).abs())) {
+        return (sum, miss);
+    }
+    let vm = uv(mid).y;
+    let (one, m1) = spectral_part(mid - h / 4.0, h / 2.0, (ends.0, vm), halvings - 1, uv, q);
+    let (two, m2) = spectral_part(mid + h / 4.0, h / 2.0, (vm, ends.1), halvings - 1, uv, q);
+    // Where a curve turns, its end is up to 1e-5 off by round-off, and smaller parts beside it
+    // only follow that: their miss falls 26 times at most, over the whole part. Where the
+    // polynomial did not follow the curve it falls more than 1000 times.
+    let helps = if halvings == HALVINGS { 0.01 } else { 0.5 };
+    if m1 + m2 < helps * miss { (std::array::from_fn(|c| one[c] + two[c]), m1 + m2) } else { (sum, miss) }
 }
 
 /// The differentiation matrix of the 20-point Gauss nodes: row i gives the derivative at

@@ -90,3 +90,18 @@ fn spheres_on_spline_bodies() {
     assert!(grazes.len() * 50 <= n, "too many refused as grazing: {grazes:?}");
     assert!(fails.is_empty(), "{} of {n} failed:\n{}", fails.len(), fails.join("\n"));
 }
+
+/// Boxes standing out of an ellipsoid (a tail, a leg), rounded where they leave it. At each corner
+/// the two rounds and the body are tangent at one point, where the crease between the rounds ends:
+/// it was traced in a zigzag there, and none of these built.
+#[test]
+fn a_box_out_of_an_ellipsoid_is_rounded_at_its_foot() {
+    for (name, tail) in [("high", "box(40, 12, h: 8) at {x: 30, y: 3, z: 23}"), ("low", "box(40, 10, h: 8) at {x: 30, y: 7, z: 14}")] {
+        let part = |more: &str| volume(&format!("part p material PLA {{\n  body = ellipsoid(60, 40, h: 40)\n  tail = add {tail}\n{more}}}\n")).unwrap_or_else(|e| panic!("{name} {more}: {e}"));
+        let bare = part("");
+        // What a round adds goes by its radius squared, but for its corners: a smooth line.
+        let [small, mid, large] = [0.5, 1.0, 1.5].map(|r: f64| (part(&format!("  hips = fillet edges(body, tail) {r}\n")) - bare) / (r * r));
+        assert!(large > 4.0 && small > mid && mid > large, "{name}: {small} {mid} {large}");
+        assert!((mid - 0.5 * (small + large)).abs() < 0.01 * mid, "{name}: {small} {mid} {large}");
+    }
+}

@@ -54,3 +54,21 @@ fn volumes_stay_put_when_moved_and_match_spline_twins() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// A bar through a ring, near its end: their crossing runs nearly straight up the bar's side
+/// for a hundredth of its length, which twenty points a part stepped over (what the two share
+/// came out 17.97 mm^3, not 16.72).
+#[test]
+fn a_crossing_with_a_steep_stretch_is_measured_whole() {
+    let ring = Torus { at: Vec3 { x: 0.3, y: -8.2, z: -3.9 }, major: 8.0, minor: 3.0, tilt: Vec3 { x: -0.13552618543578768, y: -0.406578556307363, z: 0.9035079029052513 } }.body("a").unwrap();
+    let bar = Lying { at: Vec3 { x: -7.5, y: -2.5, z: 5.0 }, r: 4.0, l: 20.0, along_y: false }.body("b").unwrap();
+    let vol = |op| mass_props(&boolean(&ring, &bar, op).unwrap()).volume;
+    let (a, b) = (mass_props(&ring).volume, mass_props(&bar).volume);
+    let both = vol(BoolOp::Intersect);
+    assert!((vol(BoolOp::Union) - (a + b - both)).abs() < 1e-4);
+    assert!((vol(BoolOp::Subtract) - (a - both)).abs() < 1e-4);
+    // And by the mesh, which follows the shape and not the measure of it.
+    let shared = boolean(&ring, &bar, BoolOp::Intersect).unwrap();
+    let mesh = tessellate(&shared, &MeshParams { chord_tol: 0.001, max_angle: 0.1 }).volume();
+    assert!((mesh - both).abs() < 0.05, "mesh {mesh}, exact {both}");
+}

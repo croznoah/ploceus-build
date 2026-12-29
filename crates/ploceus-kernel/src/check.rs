@@ -2,7 +2,8 @@
 //! A body that fails it is never handed to the user: the operation reports an error instead.
 
 use crate::topo::{Body, CoedgeId, FaceId, LoopId};
-use ploceus_geom::Vec2;
+use ploceus_geom::math::Math;
+use ploceus_geom::{Curve, Vec2};
 use std::sync::Arc;
 
 #[derive(Debug, Clone)]
@@ -223,6 +224,14 @@ pub fn check_located(b: &Body) -> (Vec<Located>, Option<i64>) {
     (p, genus)
 }
 
+/// Does the curve (a section, one of two halves) end where it turns back into its other half
+/// at `t0` or `t1`? It runs infinitely fast in its parameter there.
+pub(crate) fn ends_in_a_turn(c: &Curve, t0: f64, t1: f64) -> bool {
+    let Curve::Section(s) = c else { return false };
+    let mean = c.eval(t0).distance(c.eval(t1)) / (t1 - t0).abs();
+    s.branch != 0 && [t0, t1].iter().any(|&t| c.deriv(t).length() > 1e4 * mean)
+}
+
 /// Signed area enclosed by a loop in its face's (u, v) space (Green: 1/2 closed integral of u dv - v du).
 /// Taken about the loop's first point: a small loop far from the (u, v) origin (a sliver
 /// high up a cylinder) is otherwise a small difference of large terms, and a pcurve whose
@@ -250,10 +259,17 @@ fn loop_uv_area_on(b: &Body, l: LoopId, surf: &ploceus_geom::Surface) -> f64 {
         let pc = &b.coedges[c.ix()].pcurve;
         let (t0, t1) = b.coedge_range(c);
         span = span + (pc.eval(t1) - pc.eval(t0));
-        a += ploceus_geom::gauss::integrate(t0, t1, 2, |t| {
+        let at = |t: f64| {
             let (p, d): (Vec2, Vec2) = pc.eval_deriv(t);
             0.5 * (p - o).cross(d)
-        });
+        };
+        a += if ends_in_a_turn(&b.edges[b.coedges[c.ix()].edge.ix()].curve, t0, t1) {
+            // Its speed grows there as one over a root: evenly in the angle, it does not.
+            let (m, h) = (0.5 * (t0 + t1), 0.5 * (t1 - t0));
+            ploceus_geom::gauss::integrate(0.0, std::f64::consts::PI, 2, |q| at(m - h * q.dcos()) * h * q.dsin())
+        } else {
+            ploceus_geom::gauss::integrate(t0, t1, 2, at)
+        };
         let next = cs[(k + 1) % n];
         let end = pc.eval(t1);
         let start = {

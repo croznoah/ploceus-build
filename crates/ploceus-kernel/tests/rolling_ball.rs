@@ -899,3 +899,451 @@ fn fillet_outline_of_a_loft_with_sharp_corners() {
     // Mirror images.
     close(removed[0], removed[1], 1e-6);
 }
+
+/// A hipped roof, its corners rounded more at the foot than at the flat on top, so the seams
+/// between its flat sides and its corners lean away from the top's outline: a chamfer round
+/// the top crosses each of them past the outline's own corner.
+#[test]
+fn a_chamfer_crosses_seams_that_lean() {
+    let at = |z: f64| Frame::WORLD.offset(v3(0.0, 0.0, z));
+    for (foot, top) in [(8.0, 2.0), (2.0, 7.0)] {
+        let b = loft(&[(Profile::rounded_rect(40.0, 40.0, foot), at(0.0)), (Profile::rounded_rect(16.0, 16.0, top), at(12.0))], false, &SweepNames::new("roof")).unwrap();
+        let flat = |b: &Body| (0..b.faces.len() as u32).map(FaceId).find(|&f| b.faces[f.ix()].tag.to_string() == "roof.top").unwrap();
+        let edges = b.edges_of_face(flat(&b));
+        for size in [0.4, 1.0] {
+            let out = blend(&b, &edges, BlendKind::Chamfer, size, "soft").unwrap();
+            valid(&out);
+            // The flat is the outline moved in by the size, all round.
+            let (w, r) = (16.0 - 2.0 * size, top - size);
+            close(ploceus_kernel::mass::face_area(&out, flat(&out)), w * w - (4.0 - PI) * r * r, 1e-6);
+            // The sides fall at 45 degrees; the corners less, the more they are rounded on top.
+            let around = 4.0 * (16.0 - 2.0 * top) + TAU * top;
+            let taken = (vol(&b) - vol(&out)) / (0.5 * size * size * 0.5f64.sqrt() * around);
+            assert!((0.8..1.03).contains(&taken), "{taken} of the triangle carried round");
+        }
+    }
+}
+
+/// Two overlapping discs, and what they share (a lens), each standing on a wider one so that the
+/// side walls lean, splines: outlines of two arcs whose corners turn in, or stick out. Rounded or
+/// bevelled, the blends along the two arcs go on past the corners to meet.
+#[test]
+fn curved_edges_blend_on_past_a_sharp_corner() {
+    let (r, half) = (10.0, 6.0);
+    let outline = |k: f64, lens: bool| {
+        // Discs of radius r k about (-half k, 0) and (half k, 0), corners at (0, +-h).
+        let (r, c) = (r * k, half * k);
+        let a = (c / r).acos();
+        let arc = |x: f64, a0: f64, sweep: f64, role: &str| Seg::Arc { c: v2(x, 0.0), r, a0, sweep, role: role.into() };
+        let segs = if lens { vec![arc(-c, -a, 2.0 * a, "one"), arc(c, PI - a, 2.0 * a, "two")] } else { vec![arc(c, -(PI - a), 2.0 * (PI - a), "one"), arc(-c, a, 2.0 * (PI - a), "two")] };
+        Profile { outer: ProfileLoop { segs }, holes: vec![] }
+    };
+    // What two discs of radius r about points 2 half apart share.
+    let shared = |r: f64| 2.0 * r * r * (half / r).acos() - 2.0 * half * (r * r - half * half).sqrt();
+    let at = |z: f64| Frame::WORLD.offset(v3(0.0, 0.0, z));
+    for lens in [true, false] {
+        let b = loft(&[(outline(1.4, lens), at(0.0)), (outline(1.15, lens), at(4.0)), (outline(1.0, lens), at(8.0))], false, &SweepNames::new("plug")).unwrap();
+        let flat = |b: &Body| (0..b.faces.len() as u32).map(FaceId).find(|&f| b.faces[f.ix()].tag.to_string() == "plug.top").unwrap();
+        let edges = b.edges_of_face(flat(&b));
+        for (kind, size) in [(BlendKind::Chamfer, 0.4), (BlendKind::Chamfer, 1.0), (BlendKind::Fillet, 0.6)] {
+            let out = blend(&b, &edges, kind, size, "soft").unwrap();
+            valid(&out);
+            let taken = vol(&b) - vol(&out);
+            assert!(taken > 0.0 && taken < size * size * 60.0, "{taken}");
+            // A bevel moves the outline in by its size: two smaller discs.
+            if kind == BlendKind::Chamfer {
+                let r = r - size;
+                let want = if lens { shared(r) } else { 2.0 * PI * r * r - shared(r) };
+                close(ploceus_kernel::mass::face_area(&out, flat(&out)), want, 1e-6);
+            }
+        }
+    }
+}
+
+/// Half a disc whose round wall leans in as it goes up (a spline), rounded along the curved edges
+/// where that wall meets the flat one: the round starts across the edge's end, a hair past it.
+/// Then the same standing on a plate, flush with its side: rounded along its foot (an inside
+/// edge) with the outside edges that start at the foot's ends, the plate's or its own.
+#[test]
+fn a_leaning_half_disc_rounds_along_its_curved_edges() {
+    let half = |r: f64| {
+        let segs = vec![Seg::Arc { c: v2(0.0, 0.0), r, a0: 0.0, sweep: PI, role: "round".into() }, Seg::Line { a: v2(-r, 0.0), b: v2(r, 0.0), role: "flush".into() }];
+        Profile { outer: ProfileLoop { segs }, holes: vec![] }
+    };
+    let at = |z: f64| Frame::WORLD.offset(v3(0.0, 0.0, z));
+    let d = loft(&[(half(10.0), at(0.0)), (half(8.5), at(4.0)), (half(8.0), at(8.0))], true, &SweepNames::new("half")).unwrap();
+    // What a square edge loses, or a square corner gains, along each mm.
+    let square = |s: f64| (1.0 - PI / 4.0) * s * s;
+    let pick = |b: &Body, f: &dyn Fn([Vec3; 3]) -> bool| -> Vec<EdgeId> {
+        (0..b.edges.len() as u32)
+            .map(EdgeId)
+            .filter(|e| {
+                let ed = &b.edges[e.ix()];
+                f([ed.t0, (ed.t0 + ed.t1) / 2.0, ed.t1].map(|t| ed.curve.eval(t)))
+            })
+            .collect()
+    };
+    let up = |p: [Vec3; 3]| p.iter().all(|p| p.y.abs() < 1e-6) && p[1].z > 1.0 && p[1].z < 7.0;
+    let foot = |p: [Vec3; 3]| p.iter().all(|p| p.z.abs() < 1e-9) && p[1].length() < 12.0 && p[1].y > 1.0;
+    let edges = pick(&d, &up);
+    assert_eq!(edges.len(), 2);
+    let ed = &d.edges[edges[0].ix()];
+    let up_length = 2.0 * ed.curve.length(ed.t0, ed.t1);
+    for size in [0.25, 0.5, 1.0] {
+        let out = blend(&d, &edges, BlendKind::Fillet, size, "soft").unwrap();
+        valid(&out);
+        let lost = (vol(&d) - vol(&out)) / (up_length * square(size));
+        // (A bit more the bigger the round, as the wall is round too.)
+        assert!((0.0..0.22 * size).contains(&(lost - 1.0)), "{lost} at {size}");
+    }
+    let plate = extrude(&Frame::WORLD.offset(v3(0.0, 15.0, -5.0)), &Profile::rect(50.0, 30.0), 5.0, &ExtrudeNames::new("plate")).unwrap();
+    let b = boolean(&plate, &d, BoolOp::Union).unwrap();
+    let wall = b.surface_of((0..b.faces.len() as u32).map(FaceId).find(|&f| b.faces[f.ix()].tag.to_string() == "half.round").unwrap());
+    let uv = wall.project(v3(0.0, 10.0, 0.0));
+    let turn = wall.normal(uv.x, uv.y).z.abs().acos();
+    let gain = |s: f64| PI * 10.0 * ((turn / 2.0).tan() - turn / 2.0) * s * s;
+    let beside = pick(&b, &|p| foot(p) || p.iter().all(|p| p.y.abs() < 1e-9 && p.z.abs() < 1e-9));
+    let above = pick(&b, &|p| foot(p) || up(p));
+    assert_eq!((beside.len(), above.len()), (3, 3));
+    for (edges, length, size) in [(&beside, 30.0, 0.25), (&beside, 30.0, 1.0), (&above, up_length, 0.25)] {
+        let out = blend(&b, edges, BlendKind::Fillet, size, "soft").unwrap();
+        valid(&out);
+        // (The foot gains more the bigger the round: it lies outside the foot, and the wall
+        // stands steeper higher up. The edges above lose a bit more than square ones, as before.)
+        let lost = length * square(size) * if length == 30.0 { 1.0 } else { 1.0 + 0.18 * size };
+        let more = (vol(&out) - vol(&b) + lost) / gain(size) - 1.0;
+        assert!((-0.03..0.2 * size.max(0.3)).contains(&more), "{more} more at {size}");
+    }
+}
+
+/// An inside edge whose end is made by two faces: the base stops square to it, the arm beside
+/// it on a slant. The round stops at both.
+#[test]
+fn a_round_stops_at_both_the_square_face_and_the_slanted_one() {
+    // (Drawn in y and z, pulled along x.)
+    let along_x = Frame { origin: v3(-10.0, 0.0, 0.0), x: v3(0.0, 1.0, 0.0), y: v3(0.0, 0.0, 1.0), z: v3(1.0, 0.0, 0.0) };
+    let pts = [(-20.0, -20.0), (8.0, -20.0), (20.0, 0.0), (20.0, 10.0), (-20.0, 10.0)];
+    let segs = (0..5).map(|i| Seg::Line { a: v2(pts[i].0, pts[i].1), b: v2(pts[(i + 1) % 5].0, pts[(i + 1) % 5].1), role: format!("s{i}") }).collect();
+    let arm = extrude(&along_x, &Profile { outer: ProfileLoop { segs }, holes: vec![] }, 10.0, &ExtrudeNames::new("arm")).unwrap();
+    let b = boolean(&arm, &block("base", v3(10.0, 0.0, 0.0), 20.0, 40.0, 10.0), BoolOp::Union).unwrap();
+    let e = edge_at(&b, v3(0.0, 0.0, 0.0));
+    for r in [1.0, 4.0] {
+        let out = blend(&b, &[e], BlendKind::Fillet, r, "web").unwrap();
+        valid(&out);
+        // The fill's section, and how far below the base its middle is: there the slant has
+        // come in by 0.6 of that.
+        let area = (1.0 - PI / 4.0) * r * r;
+        let deep = r - r * r * r / 6.0 / area;
+        close(vol(&out) - vol(&b), area * (40.0 - 0.6 * deep), 1e-6);
+    }
+}
+
+/// A bar's top edges, running into a wall that leans and bends (a spline): their rounds stop
+/// on the wall.
+#[test]
+fn a_round_stops_at_a_free_form_wall() {
+    let half = |r: f64| {
+        let segs = vec![Seg::Arc { c: v2(0.0, 0.0), r, a0: 0.0, sweep: PI, role: "round".into() }, Seg::Line { a: v2(-r, 0.0), b: v2(r, 0.0), role: "flush".into() }];
+        Profile { outer: ProfileLoop { segs }, holes: vec![] }
+    };
+    let at = |z: f64| Frame::WORLD.offset(v3(0.0, 0.0, z));
+    let d = loft(&[(half(10.0), at(0.0)), (half(8.5), at(4.0)), (half(8.0), at(8.0))], true, &SweepNames::new("half")).unwrap();
+    let b = boolean(&d, &block("bar", v3(3.0, 12.5, 2.0), 4.0, 15.0, 4.0), BoolOp::Union).unwrap();
+    let edges = [1.0, 5.0].map(|x| edge_at(&b, v3(x, 15.0, 6.0)));
+    let length: f64 = edges.iter().map(|e| { let ed = &b.edges[e.ix()]; ed.curve.length(ed.t0, ed.t1) }).sum();
+    for r in [0.5, 1.0] {
+        let out = blend(&b, &edges, BlendKind::Fillet, r, "soft").unwrap();
+        valid(&out);
+        close(vol(&b) - vol(&out), (1.0 - PI / 4.0) * r * r * length, 0.02);
+    }
+}
+
+
+/// A plate with a rounded top edge over a round-cornered block, flush at the front: the overhang
+/// at the corner tapers to nothing where the corner's round begins. A chamfer along it runs out
+/// there on the corner's own surface; the flat front beside the end is not in its way.
+#[test]
+fn a_chamfer_runs_out_where_an_overhang_does() {
+    let post = extrude(&Frame::WORLD, &Profile::rounded_rect(20.0, 20.0, 4.0), 10.0, &ExtrudeNames::new("post")).unwrap();
+    let along_x = Frame { origin: v3(-10.0, 0.0, 10.0), x: v3(0.0, 1.0, 0.0), y: v3(0.0, 0.0, 1.0), z: v3(1.0, 0.0, 0.0) };
+    let segs = vec![
+        Seg::Line { a: v2(-10.0, 0.0), b: v2(10.0, 0.0), role: "under".into() },
+        Seg::Arc { c: v2(9.0, 0.0), r: 1.0, a0: 0.0, sweep: PI / 2.0, role: "round".into() },
+        Seg::Line { a: v2(9.0, 1.0), b: v2(-10.0, 1.0), role: "top".into() },
+        Seg::Line { a: v2(-10.0, 1.0), b: v2(-10.0, 0.0), role: "back".into() },
+    ];
+    let plate = extrude(&along_x, &Profile { outer: ProfileLoop { segs }, holes: vec![] }, 20.0, &ExtrudeNames::new("plate")).unwrap();
+    let b = boolean(&post, &plate, BoolOp::Union).unwrap();
+    let e = edge_at(&b, v3(8.0, 10.0, 10.0));
+    for s in [0.3, 0.5] {
+        let out = blend(&b, &[e], BlendKind::Chamfer, s, "soft").unwrap();
+        valid(&out);
+        // At depth u behind the front: how high the bevel is there (under the round nearest it),
+        // and how much of the edge has an overhang that deep.
+        let a = 2.0 * (s / 2.0f64).asin();
+        let (n, near, up) = (20_000, 1.0 - a.cos(), a.sin());
+        let want: f64 = (0..n).map(|i| {
+            let u = s * (i as f64 + 0.5) / n as f64;
+            let high = if u > near { up * (s - u) / (s - near) } else { (1.0 - (1.0 - u) * (1.0 - u)).sqrt() };
+            high * (4.0 - (16.0 - (4.0 - u) * (4.0 - u)).sqrt()) * s / n as f64
+        }).sum();
+        close(vol(&b) - vol(&out), want, 1e-4);
+    }
+}
+
+/// A block set over a round that grows along its edge, its top level with the flat face the
+/// round runs out of: the round ends on that plane, tangent, and crosses nothing there.
+#[test]
+fn a_flush_block_over_a_growing_round() {
+    let a = block("base", v3(0.0, 0.0, 0.0), 20.0, 20.0, 10.0);
+    let a = blend_sized(&a, &[edge_at(&a, v3(10.0, 0.0, 10.0))], BlendKind::Fillet, Size::range(2.0, 4.0), "soft").unwrap();
+    // (Placed a little differently each time, for the check's samples to fall close to the
+    // round's edge.)
+    for i in 0..8 {
+        let b = block("pad", v3(7.0 + 0.01 * i as f64, 0.0, 5.0), 12.0, 12.0, 5.0);
+        let (u, n) = (boolean(&a, &b, BoolOp::Union).unwrap(), boolean(&a, &b, BoolOp::Intersect).unwrap());
+        valid(&u);
+        close(vol(&u) + vol(&n), vol(&a) + vol(&b), 1e-7);
+    }
+}
+
+/// A hole drilled into a free-form body across its seam, and its rim bevelled. The rim is one
+/// curve in the hole's wall and in the bevel's tool, which must not seem to cross itself; and at
+/// the seam the tool's side on the wall runs all but along the hole's axis.
+#[test]
+fn a_rim_across_a_free_form_seam_is_bevelled() {
+    let at = |z: f64| Frame::WORLD.offset(v3(0.0, 0.0, z));
+    let p = |r: f64| Profile::circle(r, "side");
+    let body = loft(&[(p(20.0), at(0.0)), (p(24.0), at(15.0)), (p(19.0), at(30.0)), (p(9.0), at(38.0))], true, &SweepNames::new("body")).unwrap();
+    for (tilt, r) in [(0.0f64, 4.0), (0.25, 4.3), (0.6, 3.0)] {
+        let (s, c) = (tilt.sin(), tilt.cos());
+        let f = Frame { origin: v3(8.0, 0.0, 15.0), x: v3(0.0, 1.0, 0.0), y: v3(-s, 0.0, c), z: v3(c, 0.0, s) };
+        let b = boolean(&body, &extrude(&f, &Profile::circle(r, "side"), 40.0, &ExtrudeNames::new("hole")).unwrap(), BoolOp::Subtract).unwrap();
+        let rim = between(&b, "body.side", "hole.side");
+        let length: f64 = rim.iter().map(|e| { let ed = &b.edges[e.ix()]; ed.curve.length(ed.t0, ed.t1) }).sum();
+        for size in [0.3, 0.8] {
+            let out = blend(&b, &rim, BlendKind::Chamfer, size, "mouth").unwrap_or_else(|e| panic!("tilt {tilt} size {size}, {} edges: {}", rim.len(), e.message));
+            valid(&out);
+            close(vol(&b) - vol(&out), 0.5 * size * size * length, 0.1);
+        }
+    }
+}
+
+/// A hole drilled into an egg (a ball stretched, so its side is three fitted patches) beside the
+/// line between two of the patches, 0.3 from it: the rim's bevel or round, wider than that, has
+/// its outer line run over the line onto the next patch and come back, in the middle of the
+/// rim. Each size takes off material by its square, on one smooth line with the size that does
+/// not reach the patches' line.
+#[test]
+fn a_rim_beside_a_smooth_edge_is_blended_across_it() {
+    struct Stretch;
+    impl ploceus_kernel::deform::Warp for Stretch {
+        fn map(&self, _zone: usize, p: Vec3) -> Vec3 {
+            v3(p.x * 1.2, p.y * 0.9, p.z * 1.4)
+        }
+    }
+    let half = Profile { outer: ProfileLoop { segs: vec![Seg::Arc { c: v2(0.0, 0.0), r: 20.0, a0: -PI / 2.0, sweep: PI, role: "side".into() }, Seg::Line { a: v2(0.0, 20.0), b: v2(0.0, -20.0), role: "axis".into() }] }, holes: vec![] };
+    let ball = revolve(&Frame::WORLD, &half, TAU, &RevolveNames::new("body")).unwrap();
+    let (egg, _) = ploceus_kernel::deform::deform(&ball, &Stretch, ploceus_kernel::deform::FIT_TOL).unwrap();
+    // The patches meet on y = 0 where x > 0; the hole is to either side of it.
+    for side in [1.0, -1.0] {
+        let f = Frame { origin: v3(8.0, side * 4.3, 5.0), x: v3(0.0, 1.0, 0.0), y: v3(0.0, 0.0, 1.0), z: v3(1.0, 0.0, 0.0) };
+        let b = boolean(&egg, &extrude(&f, &Profile::circle(4.0, "side"), 40.0, &ExtrudeNames::new("hole")).unwrap(), BoolOp::Subtract).unwrap();
+        let rim = between(&b, "body.side", "hole.side");
+        assert_eq!(rim.len(), 1, "the hole is cut by the line between the patches");
+        for kind in [BlendKind::Chamfer, BlendKind::Fillet] {
+            let per: Vec<f64> = [0.2, 0.5, 0.8, 1.2]
+                .iter()
+                .map(|&size| {
+                    let out = blend(&b, &rim, kind, size, "mouth").unwrap_or_else(|e| panic!("side {side} {kind:?} {size}: {}", e.message));
+                    valid(&out);
+                    none_left(&b, &rim, &out);
+                    (vol(&b) - vol(&out)) / (size * size)
+                })
+                .collect();
+            close(per[1], per[0] + 0.3 * (per[3] - per[0]), 0.01);
+            close(per[2], per[0] + 0.6 * (per[3] - per[0]), 0.01);
+        }
+    }
+}
+
+/// A plate on a free-form body, its flat face in the plane of the body's seam and covering part
+/// of it: the two meet along the seam itself, in one piece.
+#[test]
+fn a_plate_in_the_plane_of_a_free_form_seam() {
+    let at = |z: f64| Frame::WORLD.offset(v3(0.0, 0.0, z));
+    for (radii, middle, h) in [
+        ([27.0, 32.0, 28.0, 16.0, 4.5], 96.0, 60.0),
+        ([27.3, 31.1, 24.7, 17.9, 6.1], 85.0, 60.0),
+        ([20.0, 33.0, 21.0, 25.0, 9.0], 110.7, 37.0),
+        ([11.3, 17.7, 26.1, 14.9, 12.3], 110.7, 83.0),
+    ] {
+        let rings: Vec<_> = radii.iter().zip([13.0, 41.0, 75.0, 105.0, 125.0]).map(|(&r, z)| (Profile::circle(r, "side"), at(z))).collect();
+        let body = loft(&rings, true, &SweepNames::new("body")).unwrap();
+        // Drawn in (x, z), reaching 6 to the -y side of the seam's plane.
+        let f = Frame { origin: v3(0.0, 0.0, middle), x: v3(1.0, 0.0, 0.0), y: v3(0.0, 0.0, 1.0), z: v3(0.0, -1.0, 0.0) };
+        let plate = extrude(&f, &Profile::rect(90.0, h), 6.0, &ExtrudeNames::new("plate")).unwrap();
+        let [sum, both] = [BoolOp::Union, BoolOp::Intersect].map(|op| boolean(&body, &plate, op).unwrap_or_else(|e| panic!("{radii:?} {op:?}: {}", e.message)));
+        valid(&sum);
+        valid(&both);
+        close(vol(&sum) + vol(&both), vol(&body) + vol(&plate), 1e-6);
+    }
+}
+
+/// A scallop cut into a disc's side by a cylinder whose side is in two halves, parting a
+/// millimetre from one of the two upright edges the cut leaves: a round along that edge is
+/// wider than the strip between, so its ball touches the cylinder's other half, past the
+/// parting, all the way up. The two halves are one face to the ball: both edges round alike,
+/// each by the closed form's area.
+#[test]
+fn a_round_wider_than_a_strip_rolls_on_past_the_seam() {
+    let (big, small, d, h, r) = (40.0f64, 10.0f64, 44.0f64, 10.0, 3.0f64);
+    // Half the scallop's width seen from the small cylinder's axis (the disc is toward -x).
+    let half = ((d * d + small * small - big * big) / (2.0 * d * small)).acos();
+    let part = PI - half + 1.0 / small;
+    let arc = |a0: f64| Seg::Arc { c: v2(0.0, 0.0), r: small, a0, sweep: PI, role: "side".into() };
+    let outline = Profile { outer: ProfileLoop { segs: vec![arc(part), arc(part + PI)] }, holes: vec![] };
+    let deck = disk("deck", Vec3::ZERO, big, h);
+    let grip = extrude(&Frame::WORLD.offset(v3(d, 0.0, 0.0)), &outline, h, &ExtrudeNames::new("grip")).unwrap();
+    let b = boolean(&deck, &grip, BoolOp::Subtract).unwrap();
+    let pieces = b.faces.iter().filter(|f| f.tag.to_string() == "grip.side").count();
+    assert_eq!(pieces, 2, "the parting does not cut the scallop in two");
+    assert_eq!(between(&b, "grip.side", "grip.side").len(), 1);
+    let es = between(&b, "deck.side", "grip.side");
+    assert_eq!(es.len(), 2);
+    let out = blend(&b, &es, BlendKind::Fillet, r, "soft").unwrap();
+    valid(&out);
+    // In plan: the corner, the ball's centre, and where it touches each circle.
+    let on = |r1: f64, r2: f64| {
+        let x = (r1 * r1 - r2 * r2 + d * d) / (2.0 * d);
+        v2(x, (r1 * r1 - x * x).sqrt())
+    };
+    let (p, c) = (on(big, small), on(big - r, small + r));
+    let (t1, t2) = (c * (big / (big - r)), v2(d, 0.0) + (c - v2(d, 0.0)) * (small / (small + r)));
+    let seg = |rad: f64, a: Vec2, z: Vec2| {
+        let th = 2.0 * ((a - z).length() / (2.0 * rad)).asin();
+        0.5 * rad * rad * (th - th.sin())
+    };
+    let tri = 0.5 * ((t1.x - p.x) * (t2.y - p.y) - (t1.y - p.y) * (t2.x - p.x)).abs();
+    let area = tri + seg(big, p, t1) - seg(small, t2, p) - seg(r, t1, t2);
+    close(vol(&b) - vol(&out), 2.0 * h * area, 1e-6);
+}
+
+/// No picked edge is left in `out`, sharp from end to end.
+fn none_left(b: &Body, es: &[EdgeId], out: &Body) {
+    for &e in es {
+        let ed = &b.edges[e.ix()];
+        let p = ed.curve.eval(0.5 * (ed.t0 + ed.t1));
+        let near = |x: &ploceus_kernel::topo::Edge| x.curve.eval(x.curve.project(p).clamp(x.t0, x.t1)).distance(p);
+        assert!(out.edges.iter().all(|x| near(x) > 1e-3), "the edge at {p:?} is still there");
+    }
+}
+
+/// A grip with a round-ended notch in each side (recorded from a design): the notch's rim is
+/// one chain that comes back beside itself. The mitre at one end is no reason to cut off its
+/// other side (six edges stayed sharp, and nothing said so).
+#[test]
+fn a_mitre_at_a_notchs_mouth_leaves_its_other_side_alone() {
+    // (0.15 to 0.6 mm; where the mitre's cut ended in the tool it left a step at the largest.)
+    recorded("notched_grip.case", &[0.6, 1.0, 1.6, 2.16, 2.4], 0.03);
+}
+
+/// An arm flush with a block's side, its end round: the arm's rims meet the block's upright
+/// edges, which end at box corners below and above. Every picked edge is rounded (the arm's
+/// were lost between two passes, and nothing said so).
+#[test]
+fn an_arms_rims_are_rounded_with_the_block_it_leaves() {
+    let at = |p| Frame::WORLD.offset(p);
+    let crown = extrude(&at(v3(0.0, 0.0, 0.0)), &Profile::rect(40.0, 12.0), 30.0, &ExtrudeNames::new("crown")).unwrap();
+    let arm = extrude(&at(v3(17.0, 15.0, 7.0)), &Profile::rect(6.0, 34.0), 16.0, &ExtrudeNames::new("arm")).unwrap();
+    let f = Frame { origin: v3(14.0, 32.0, 15.0), x: v3(0.0, 1.0, 0.0), y: v3(0.0, 0.0, 1.0), z: v3(1.0, 0.0, 0.0) };
+    let boss = extrude(&f, &Profile::circle(8.0, "side"), 6.0, &ExtrudeNames::new("boss")).unwrap();
+    let b = boolean(&boolean(&crown, &arm, BoolOp::Union).unwrap(), &boss, BoolOp::Union).unwrap();
+    let es: Vec<EdgeId> = (0..b.edges.len() as u32).map(EdgeId).filter(|&e| edge_is_sharp_outside(&b, e)).collect();
+    let mut per = vec![];
+    for r in [0.4, 1.5] {
+        let out = blend(&b, &es, BlendKind::Fillet, r, "soft").unwrap();
+        valid(&out);
+        none_left(&b, &es, &out);
+        per.push((vol(&b) - vol(&out)) / (r * r));
+    }
+    close(per[0], per[1], 0.03);
+}
+
+/// A blend recorded from a design: it builds at each share of its size, leaves no picked edge,
+/// and takes off material by the size squared, to within `rel` of what the smallest does.
+fn recorded(name: &str, shares: &[f64], rel: f64) {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data").join(name);
+    let (_, fx) = lab::load(&path).unwrap();
+    let capture::Call::Blend { edges, kind, size, .. } = &fx.call else { panic!("not a blend") };
+    let b = &fx.operands[0];
+    let mut per = vec![];
+    for k in shares {
+        let r = size.start * k;
+        let out = blend(b, edges, *kind, r, "soft").unwrap_or_else(|e| panic!("{name} at {r}: {e}"));
+        valid(&out);
+        none_left(b, edges, &out);
+        per.push((vol(b) - vol(&out)) / (r * r));
+    }
+    for v in &per {
+        close(*v, per[0], rel);
+    }
+}
+
+/// A bevel round a foot whose end leans, where its curved edge comes to a corner no other
+/// picked edge comes to: it runs on out through the face there.
+#[test]
+fn a_bevel_leaves_the_part_through_a_leaning_end() {
+    recorded("leaning_foot.case", &[0.25, 0.5, 1.0], 0.05);
+}
+
+/// A round whose flat end leaves a corner along the same curve as its side does, to the fourth
+/// order: which lies on which side is not told by a curvature that is all round-off.
+#[test]
+fn a_round_that_ends_along_a_curve_it_all_but_shares() {
+    recorded("tip_on_a_cylinder.case", &[0.25, 0.5, 1.0], 0.1);
+}
+
+/// A ledge beside a block whose upright corners are rounded, both flush at the sides: the
+/// ledge's top narrows to nothing beside each corner. Its rim and the wall's foot round at
+/// any size: whether the inside round stops short is looked for back along the edge, which
+/// bends, and the rim's straight round and its corner's only touch, though a wall ends one.
+#[test]
+fn a_ledge_rounds_beside_a_rounded_corner_at_any_size() {
+    recorded("ledge_by_a_round.case", &[0.2, 0.5, 0.7, 0.9, 1.0], 0.1);
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/ledge_by_a_round.case");
+    let (_, fx) = lab::load(&path).unwrap();
+    let capture::Call::Blend { edges, kind, .. } = &fx.call else { panic!("not a blend") };
+    let b = &fx.operands[0];
+    let rim: Vec<EdgeId> = edges.iter().copied().filter(|&e| ploceus_kernel::blend::edge_is_sharp_outside(b, e)).collect();
+    assert_eq!(rim.len(), 5);
+    for r in [0.12, 0.48, 0.599, 0.6, 0.601] {
+        let out = blend(b, &rim, *kind, r, "soft").unwrap_or_else(|e| panic!("{r}: {e}"));
+        valid(&out);
+        close((vol(b) - vol(&out)) / (r * r), 26.1, 0.02);
+    }
+}
+
+/// A square tail out of a ball: at its corners the rounds in the creases beside it meet along the
+/// tail's own upright edge alone, until what both do past the corner is in too. And the same where
+/// the rounds take off (the outline of a grip).
+#[test]
+fn rounds_that_meet_along_a_corners_edge_alone_are_joined_past_it_first() {
+    recorded("tail_on_a_ball.case", &[0.25, 0.5, 0.9, 1.0], 0.05);
+    recorded("grip_outline.case", &[0.25, 0.5, 0.9, 1.0], 0.1);
+}
+
+/// Troughs cut in a slope: at the mouth's corners the trough's side and its end wall lean
+/// differently, so the plane halving the corner left a step. Carried on past it, the two rounds cut
+/// each other where they meet.
+#[test]
+fn rounds_beside_walls_that_lean_differently_meet_past_the_corner() {
+    recorded("trough_mouth.case", &[0.25, 0.5, 0.8, 1.0], 0.05);
+}
+
+/// A crease that leaves another round's edge tangent to it runs within the tolerance of it for a
+/// stretch: that is no edge lying in the face, and no zero thickness.
+#[test]
+fn a_crease_that_leaves_an_edge_tangent_to_it_is_no_zero_thickness() {
+    recorded("crease_along_an_edge.case", &[0.25, 0.5, 0.75, 1.0], 0.02);
+}

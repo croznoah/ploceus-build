@@ -53,6 +53,26 @@ How each source was read:
 - **Reduction:** `ploceus reduce --keep <code>` (same failure signature) for refusals;
   `--keep invalid` for broken meshes, checked afterwards that it kept the same kind of break.
 
+## Where the examples stand (2026-12-29, branch `kernel-refusals`)
+
+20 of the 31 files in `docs/failure-families/` build. What the other eleven still say, and whether
+that is right:
+
+| Example | Today | |
+|---|---|---|
+| `blend-terminate-organizer-cup` | sharp corner | fair as reduced: the cut-out's round eats the corner's wall; builds at sensible sizes |
+| `blends-meet-organizer-cells` | zero thickness | fair: rounds of 1.5 on a 2 mm wall |
+| `cusp-organizer` | cusp | fair: two faces tangent with a gap closing to nothing |
+| `junction-reaches-outside-organizer` | reaches outside | open: two rounded corners face each other across a 1 mm notch, and the fill between has nothing to end on (0.5 and 1.5 mm build) |
+| `narrow-seqfuzz-102`, `-127` | too narrow | fair: a face 0.01 mm wide |
+| `overflow-earlier-round-deck`, `-ledge` | too narrow | fair: strips of 0.01-0.02 mm |
+| `overflow-earlier-round-organizer`, `-mug-arm` | too narrow | reduced too far: a 1 mm round on a 2 mm box, a 3 mm round on a 1 mm arm |
+| `rebuild-face-lamp` | walls too thick | fair: 4 mm walls hollow out of a 1 mm disc. (The hollow used to be built 3 mm outside the part, and the hole after it failed.) 3 mm is offered and builds |
+
+`blend-terminate-knob-chamfer` and `-mug-handle` were reduced too far as well (nothing was left
+of the face the blend ended on): both are replaced by the smallest versions that failed for the
+reason given and build now.
+
 ## Ranking
 
 Real-world sources first: a family is ranked by the agent sessions and corpus designs it
@@ -134,7 +154,7 @@ sides back (knob grooves). (2) A curved edge running into a crease between two c
 no longer refused up front when ending on faces: its tool is cut by the crease's far face
 (knob chamfer 0728b0b7, organizer ledge 45f321b1, mugs 1c633a16/a2427edc, knob 95dba29b, gear
 tips alone). Closed-form volume bounds in `ploceus-eval` `blend_families::knob_*`, `ledge_*`.
-Still refused: crease of two earlier rounds (8aee535d), the mug-handle reproducer. New: two
+Still refused: crease of two earlier rounds (8aee535d). New: two
 seqfuzz `fillet outside` meshes cross at such ends (MESH-CROSS, `seqfuzz_known`).
 Verified: a third such end (a small boss's top round ending on an overlapping larger boss,
 seed 0x9c4d0e16 program 54, refused E0904 before) made a mesh crossing by 5e-4 mm: mesh grid
@@ -158,7 +178,8 @@ itself").
 - `blend-terminate-knob-grooves.weave`: a d35 disc with two d2 grooves cut through its rim,
   `fillet body.top.edges 1`. The top outline turns sharp corners where the disc's cylinder
   meets each groove's cylinder.
-- `blend-terminate-knob-chamfer.weave`: the same with a chamfer on the bottom edges.
+- `blend-terminate-knob-chamfer.weave`: grooves right through a disc's rim, a chamfer on the
+  bottom edges.
 - `blend-terminate-mug-handle.weave`: a rounded-box handle added to a cylinder, fillet on the
   handle's top edges, which meet the cylinder at a sharp corner.
 - `blend-trace-mug-handle-crease.weave`: fillet all the handle's edges; the crease between the
@@ -415,6 +436,10 @@ should split the face is placed outside every boundary of it.
 body.bottom 4`, a d1 hole through the side at one place. The hole meets the shelled ceiling
 where it meets the collar's inner wall: two section curves almost tangent.
 
+**Found (2026-12-29).** The hole was never at fault: `shell 4` on a 1 mm disc came out 3 mm outside
+the part. It is refused now (`offset.rs`, `sticks_out`), with a size that builds. What follows was
+written before that.
+
 **Hypothesis.** Two section curves that touch tangentially (the hole's cylinder against both
 the ceiling plane and the collar's cylinder at nearly the same point) are classified
 inside/outside the face by a point test at the global tolerance; the loop that sits within
@@ -584,6 +609,13 @@ the junction family. Known (`known_rigid_move_failures`).
 is decided by comparisons of world coordinates or by edge order, not by invariant geometry, so
 a rotated part takes another path. **Acceptance:** 0 rigid differs and failed in junction.
 
+**Status (branch `kernel-refusals`): fixed.** `blend::corner_split` rounded the upright edge of a
+corner of three first, so a part that leans rounded another one: a step, and a second way of
+making the corner 0.327 r^3 apart. It takes the odd one out now (the one inside edge between two
+outside ones, or the other way round), which does not turn with the part. 1500 junction cases of
+seed 0x7a1a6e01 under `rigid`: 0 differ, 0 failed. Tested by
+`metamorphic_known::placement_scale_order_and_form_do_not_matter`.
+
 ### F5. SPLINE-BOOLEAN base failures
 
 **Counts (base cases, three seeds).** 63 failed cases outside seqblend: loftloft 27 (meshes
@@ -605,6 +637,24 @@ contact decision is not shared between the three operations), mesh holes on trim
 faces. **Acceptance:** these cases come to valid or a refusal in all three operations;
 failed% 0 on loft, loftloft, splines, round, interrupted on the three seeds; splines 608's two
 forms agree to 1e-6 relative; no case over 2 s alone.
+
+**Status (branch `kernel-refusals`).** `--ops 23000 --relations none` on the three seeds and two
+never used before (0x29dec001, 0x29dec0f7): 7 failed operations of 79924 (0.009%, was 0.076%), in 3
+cases, no crash, no hang, none wrong with nothing said. Two that were are fixed:
+
+- `round:647` was measured wrong, not built wrong: a crossing that runs nearly straight up for a
+  hundredth of its length was stepped over (`mass::integrate_spectral` halves a part now where it
+  misses the edge's own ends and halving makes that fall sharply).
+- `splines:608` missed a second overlap of the two rings, smaller than a cell of the grid
+  crossings are looked for on (`march::intersect_faces` follows the way down from the grid's
+  nearest points now, to overlaps a micron deep). Four defects kept in `nightly_regressions` were
+  the same.
+
+What is left ends in an error: `round:497` of 0x7a1a6e02 and `round:11` of 0x29dec0f7 (two rings
+whose crossing touches a seam at its corner; `splines:335` of 0x3e7a1001 is the same), and
+`loftloft:669` of 0x29dec001 (two lofts that nearly graze). Under every relation (seed 0x29dec0f8,
+6246 operations) sizes differ by 0.001 mm^3 at most; as free-form faces, near-coincident pairs are
+refused or fail with an error where the plain ones build.
 
 ### F6. CLASSIFY-DISAGREE: sub-faces of one patch classified differently
 
