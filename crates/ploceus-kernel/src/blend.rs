@@ -1455,10 +1455,9 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
         touching.extend(touches);
         round_corners.extend(corners);
         // A tool run out past its faces (a fillet's margin) has faces off them, square to
-        // the faces; only plain tools pair up at a smooth joint.
-        if !trimmed || kind != BlendKind::Fillet {
-            tool_surfaces.push((e, tool.faces.iter().filter(|g| !matches!(g.tag.role.as_str(), "start" | "end")).map(|g| tool.surfaces[g.surface.ix()].clone()).collect()));
-        }
+        // the faces: of those only the round itself pairs up at a smooth joint.
+        let plain = !trimmed || kind != BlendKind::Fillet;
+        tool_surfaces.push((e, tool.faces.iter().filter(|g| if plain { !matches!(g.tag.role.as_str(), "start" | "end") } else { g.tag.role == "face" }).map(|g| tool.surfaces[g.surface.ix()].clone()).collect()));
         let acc = if convex { &mut cut_tools } else { &mut add_tools };
         acc.push(crate::blend_join::Piece { body: tool, apart_ok: convex && is_circle });
     }
@@ -1663,7 +1662,18 @@ fn end_on_walls(b: &Body, v: VertexId, sd: &[Side; 2], out: Vec3, picked: &[Edge
         return None;
     }
     let cos = sd[0].inward.dot(sd[1].inward).clamp(-1.0, 1.0);
-    let keep = (cos > -0.85).then(|| p - out * (2.0 * size).min(0.5 * room) + into);
+    // (Back along the edge itself: where it bends, straight back from its end is beside it, and may
+    // be past a face the blend runs out through.)
+    let back = (2.0 * size).min(0.5 * room);
+    let along = || {
+        let e = *b.edges_at(v).iter().find(|&&o| b.edges[o.ix()].start != b.edges[o.ix()].end && b.edge_faces(o).iter().all(|f| *f == sd[0].face || *f == sd[1].face))?;
+        let ed = &b.edges[e.ix()];
+        let (t, to) = if ed.start == v { (ed.t0, ed.t1) } else { (ed.t1, ed.t0) };
+        let t = t + (to - t) * (back / (ed.curve.deriv(t).length() * (to - t).abs())).min(0.5);
+        let [s0, s1] = sides(b, e, t).ok()?;
+        Some(ed.curve.eval(t) + (s0.inward + s1.inward) * (0.05 * size))
+    };
+    let keep = (cos > -0.85).then(|| along().unwrap_or(p - out * back + into));
     Some(EndWalls { walls, keep })
 }
 

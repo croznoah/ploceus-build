@@ -1265,3 +1265,23 @@ fn a_bevel_leaves_the_part_through_a_leaning_end() {
 fn a_round_that_ends_along_a_curve_it_all_but_shares() {
     recorded("tip_on_a_cylinder.case", &[0.25, 0.5, 1.0], 0.1);
 }
+
+/// A ledge beside a block whose upright corners are rounded, both flush at the sides: the
+/// ledge's top narrows to nothing beside each corner. Its rim and the wall's foot round at
+/// any size: whether the inside round stops short is looked for back along the edge, which
+/// bends, and the rim's straight round and its corner's only touch, though a wall ends one.
+#[test]
+fn a_ledge_rounds_beside_a_rounded_corner_at_any_size() {
+    recorded("ledge_by_a_round.case", &[0.2, 0.5, 0.7, 0.9, 1.0], 0.1);
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/ledge_by_a_round.case");
+    let (_, fx) = lab::load(&path).unwrap();
+    let capture::Call::Blend { edges, kind, .. } = &fx.call else { panic!("not a blend") };
+    let b = &fx.operands[0];
+    let rim: Vec<EdgeId> = edges.iter().copied().filter(|&e| ploceus_kernel::blend::edge_is_sharp_outside(b, e)).collect();
+    assert_eq!(rim.len(), 5);
+    for r in [0.12, 0.48, 0.599, 0.6, 0.601] {
+        let out = blend(b, &rim, *kind, r, "soft").unwrap_or_else(|e| panic!("{r}: {e}"));
+        valid(&out);
+        close((vol(b) - vol(&out)) / (r * r), 26.1, 0.02);
+    }
+}
