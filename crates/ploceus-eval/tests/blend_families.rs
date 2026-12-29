@@ -596,3 +596,20 @@ fn a_box_handle_is_rounded_all_over_on_a_ball() {
     close(b, a, 1e-3);
     close(c, a, 5e-3);
 }
+
+/// A ledge as long as the wall it stands on, rounded along its front, one end and its
+/// underside: at that end six edges meet the wall's own, and those that make a corner
+/// together are rounded together.
+#[test]
+fn a_ledge_flush_with_its_walls_ends_is_rounded_on_three_sides() {
+    let part = "part p material PETG {\n  body = box(156, 5, h: 50)\n  ledge = add box(156, 40, 20) on body.side(-y) at {z: 20}\n";
+    let bare = volume(&clean(&format!("{part}}}\n")), "p");
+    let took = |pick: &str, s: f64| bare - volume(&clean(&format!("{part}  soft = fillet [{pick}] {s}\n}}\n")), "p");
+    let (top, end, under) = ("edges(ledge.top)", "edges(ledge.side(+x))", "edges(ledge.side(-z))");
+    let all = |s: f64| took(&format!("{top}, {end}, {under}"), s);
+    // The two pairs, less what they share: the end, and the edge between front and underside.
+    let shared = (1.0 - std::f64::consts::FRAC_PI_4) * 1.5 * 1.5 * 156.0;
+    let pairs = took(&format!("{top}, {end}"), 1.5) + took(&format!("{end}, {under}"), 1.5) - took(end, 1.5) - shared;
+    close(all(1.5), pairs, 3e-3);
+    close(all(0.5) / 0.25, all(1.0), 5e-3);
+}

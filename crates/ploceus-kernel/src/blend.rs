@@ -871,6 +871,35 @@ fn corner_split(b: &Body, edges: &[EdgeId]) -> Option<(Vec<EdgeId>, Vec<EdgeId>)
     };
     let mut order: Vec<EdgeId> = edges.to_vec();
     order.sort_by_key(|&e| !upright(e));
+    let ends = |e: EdgeId| [b.edges[e.ix()].start.0, b.edges[e.ix()].end.0];
+    // Edges that meet at any other corner make it together: whole groups of them go first, one
+    // edge at each corner of three, where that serves every such corner.
+    let mut groups: Vec<Vec<EdgeId>> = Vec::new();
+    for &e in &order {
+        let meets = |g: &Vec<EdgeId>| g.iter().any(|&o| ends(o).into_iter().any(|v| !corner(v) && ends(e).contains(&v)));
+        let (mut with, apart): (Vec<_>, Vec<_>) = groups.into_iter().partition(meets);
+        groups = apart;
+        // (In its place in the order: where the first of them was.)
+        let mut g: Vec<EdgeId> = with.drain(..).flatten().collect();
+        g.push(e);
+        groups.push(g);
+    }
+    let place = |e: EdgeId| order.iter().position(|&o| o == e);
+    groups.sort_by_key(|g| g.iter().filter_map(|&e| place(e)).min());
+    let mut used: Vec<u32> = Vec::new();
+    let (mut first, mut rest) = (Vec::new(), Vec::new());
+    for g in groups {
+        let cs: Vec<u32> = g.iter().flat_map(|&e| ends(e)).filter(|&v| corner(v)).collect();
+        if !cs.is_empty() && cs.iter().enumerate().all(|(i, v)| !used.contains(v) && !cs[..i].contains(v)) {
+            used.extend(cs);
+            first.extend(g);
+        } else {
+            rest.extend(g);
+        }
+    }
+    if degree.keys().all(|&v| !corner(v) || used.contains(&v)) {
+        return Some((first, rest));
+    }
     let mut used: Vec<u32> = Vec::new();
     let (mut first, mut rest) = (Vec::new(), Vec::new());
     for e in order {
@@ -886,7 +915,6 @@ fn corner_split(b: &Body, edges: &[EdgeId]) -> Option<(Vec<EdgeId>, Vec<EdgeId>)
     // An edge with no such corner that meets one of the first set at its other end (an arm's
     // rim, where the block it leaves has an upright edge above and below it) goes with it: the
     // two rounds make their corner together, or not at all. So does what runs on from it.
-    let ends = |e: EdgeId| [b.edges[e.ix()].start.0, b.edges[e.ix()].end.0];
     let free = |e: EdgeId| !ends(e).into_iter().any(corner);
     loop {
         let (go, stay): (Vec<EdgeId>, Vec<EdgeId>) = rest.iter().partition(|&&e| free(e) && first.iter().any(|&f| ends(f).into_iter().any(|v| ends(e).contains(&v))));
