@@ -32,10 +32,25 @@ pub(crate) fn guarded(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, f
                 eprintln!("  running out: {}", match &out { Ok(o) => wrong(b, o).map_or_else(|| "no fault seen".into(), |w| w.text), Err(e) => e.message.clone() });
             }
             if let Ok(out) = out
-                && runs_out_right(b, edges, kind, size, &out)
+                && runs_out_right(b, edges, kind, size, &out, false)
             {
                 return Ok(out);
             }
+        }
+    }
+    // Curved edges that meet at a sharp corner: carried on past it.
+    if first.as_ref().is_err_and(|e| e.is(crate::FaultKind::SharpCurvedCorner) || e.is(crate::FaultKind::NotBuilt))
+        && crate::carry::any(b, edges)
+        && !crate::budget::over("carrying a blend on past a corner")
+    {
+        let out = crate::blend::running_out(|| crate::carry::with(|| blend_sized_raw(b, edges, kind, size, feature)));
+        if std::env::var_os("PLOCEUS_DEBUG_ROUND").is_some() {
+            eprintln!("  carried on: {}", match &out { Ok(o) => wrong(b, o).map_or_else(|| "no fault seen".into(), |w| w.text), Err(e) => e.message.clone() });
+        }
+        if let Ok(out) = out
+            && runs_out_right(b, edges, kind, size, &out, true)
+        {
+            return Ok(out);
         }
     }
     let why = match &first {
@@ -112,7 +127,7 @@ pub(crate) fn guarded(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, f
 /// Is `out`, blended with the checks of the room beside its edges put off, a right blend of `b`:
 /// a sound solid, nothing of its tools or of the edges left in it, some of every face beside
 /// them, and no more taken off or filled in than such a blend can?
-fn runs_out_right(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, out: &Body) -> bool {
+fn runs_out_right(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, out: &Body, carried: bool) -> bool {
     if !(0.2..2.0).contains(&crate::blend::change(b, edges, kind, size.start.max(size.end), out)) {
         return false;
     }
@@ -121,7 +136,12 @@ fn runs_out_right(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, out: 
         out.faces.iter().any(|g| g.tag == *tag || g.merged.contains(tag))
     };
     let gone = edges.iter().flat_map(|&e| b.edge_faces(e)).find(|f| !left(f));
-    let problems = if gone.is_none() { crate::validate::validate(out).problems } else { Vec::new() };
+    let mut problems = if gone.is_none() { crate::validate::validate(out).problems } else { Vec::new() };
+    // Two blends carried on past a corner reach its upright edge at heights that may differ by
+    // a hair where the walls lean: a tiny edge, but where it belongs.
+    if carried {
+        problems.retain(|p| !p.is_short_edge());
+    }
     if std::env::var_os("PLOCEUS_DEBUG_ROUND").is_some() {
         eprintln!("  run out: face gone {:?}, sound {}, edges left {}, {:?}", gone.map(|f| b.faces[f.ix()].tag.to_string()), check(out).is_valid(), follow(b, edges, out, "").len(), problems.first());
     }

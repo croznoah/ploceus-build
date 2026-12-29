@@ -847,6 +847,102 @@ impl SplineCurve {
         self.transformed(|p| m.point(p))
     }
 
+    /// The same curve as one of degree `p` (at least its own), exactly.
+    pub fn raised(&self, p: usize) -> Option<SplineCurve> {
+        let q = self.degree;
+        if q == p {
+            return Some(self.clone());
+        }
+        if p < q || p > MAX_DEG || self.closed {
+            return None;
+        }
+        let w = |i: usize| if self.weights.is_empty() { 1.0 } else { self.weights[i] };
+        let mut pts: Vec<[f64; 4]> = self.ctrl.iter().enumerate().map(|(i, c)| [c.x * w(i), c.y * w(i), c.z * w(i), w(i)]).collect();
+        let mut knots = self.knots.clone();
+        // Bezier pieces, each raised.
+        let spans = self.spans();
+        for s in &spans[1..] {
+            for _ in knots.iter().filter(|&&x| x == s.0).count()..q {
+                insert_knot(q, &mut knots, &mut pts, s.0);
+            }
+        }
+        if pts.len() != spans.len() * q + 1 {
+            return None;
+        }
+        let mut out = vec![pts[0]];
+        for i in 0..spans.len() {
+            let mut piece = pts[i * q..=(i + 1) * q].to_vec();
+            for n in q..p {
+                let m = (n + 1) as f64;
+                piece = (0..=n + 1)
+                    .map(|j| {
+                        let a = j as f64 / m;
+                        let (lo, hi) = (piece[j.saturating_sub(1)], piece[j.min(n)]);
+                        [0, 1, 2, 3].map(|c| if j == 0 { hi[c] } else if j == n + 1 { lo[c] } else { lo[c] * a + hi[c] * (1.0 - a) })
+                    })
+                    .collect();
+            }
+            out.extend_from_slice(&piece[1..]);
+        }
+        let inner: Vec<f64> = spans[1..].iter().flat_map(|s| std::iter::repeat_n(s.0, p)).collect();
+        let (a, z) = self.domain();
+        let ctrl = out.iter().map(|h| Vec3 { x: h[0] / h[3], y: h[1] / h[3], z: h[2] / h[3] }).collect();
+        let weights = if self.weights.is_empty() { Vec::new() } else { out.iter().map(|h| h[3]).collect() };
+        Some(SplineCurve::new(p, clamped_knots(p, a, z, &inner), ctrl, weights, false, self.tol))
+    }
+
+    /// This curve from `a` to `z` only, with the same parameters.
+    pub fn part(&self, a: f64, z: f64) -> Option<SplineCurve> {
+        let (p, (d0, d1)) = (self.degree, self.domain());
+        if self.closed || !(a < z) || a < d0 || z > d1 {
+            return None;
+        }
+        let w = |i: usize| if self.weights.is_empty() { 1.0 } else { self.weights[i] };
+        let mut pts: Vec<[f64; 4]> = self.ctrl.iter().enumerate().map(|(i, c)| [c.x * w(i), c.y * w(i), c.z * w(i), w(i)]).collect();
+        let mut knots = self.knots.clone();
+        for t in [a, z] {
+            if t > d0 && t < d1 {
+                for _ in knots.iter().filter(|&&x| x == t).count()..p {
+                    insert_knot(p, &mut knots, &mut pts, t);
+                }
+            }
+        }
+        // The first point of the piece from `a`, and the last of the one up to `z`.
+        let i = knots.iter().rposition(|&x| x == a)? - p;
+        let j = knots.iter().position(|&x| x == z)? - 1;
+        let inner: Vec<f64> = knots.iter().copied().filter(|&x| x > a && x < z).collect();
+        let pts = &pts[i..=j];
+        let ctrl = pts.iter().map(|h| Vec3 { x: h[0] / h[3], y: h[1] / h[3], z: h[2] / h[3] }).collect::<Vec<_>>();
+        if ctrl.len() != inner.len() + p + 1 {
+            return None;
+        }
+        let weights = if self.weights.is_empty() { Vec::new() } else { pts.iter().map(|h| h[3]).collect() };
+        Some(SplineCurve::new(p, clamped_knots(p, a, z, &inner), ctrl, weights, false, self.tol))
+    }
+
+    /// This curve and then `next`, which starts where it ends (parameter and point), as one.
+    pub fn joined(&self, next: &SplineCurve) -> Option<SplineCurve> {
+        let p = self.degree.max(next.degree);
+        let (a, z) = (self.raised(p)?, next.raised(p)?);
+        let clamped = |c: &SplineCurve| c.knots[0] == c.knots[p] && c.knots[c.knots.len() - 1] == c.knots[c.knots.len() - 1 - p];
+        if a.closed || z.closed || !clamped(&a) || !clamped(&z) || a.domain().1 != z.domain().0 {
+            return None;
+        }
+        let mut knots = a.knots[..a.knots.len() - 1].to_vec();
+        knots.extend_from_slice(&z.knots[p + 1..]);
+        let mut ctrl = a.ctrl.clone();
+        ctrl.extend_from_slice(&z.ctrl[1..]);
+        let weights = if a.weights.is_empty() && z.weights.is_empty() {
+            Vec::new()
+        } else {
+            let of = |c: &SplineCurve| if c.weights.is_empty() { vec![1.0; c.ctrl.len()] } else { c.weights.clone() };
+            let (wa, wz) = (of(&a), of(&z));
+            let k = wa[wa.len() - 1] / wz[0];
+            wa.iter().copied().chain(wz[1..].iter().map(|w| w * k)).collect()
+        };
+        Some(SplineCurve::new(p, knots, ctrl, weights, false, a.tol.max(z.tol)))
+    }
+
     /// The same curve run backwards: t -> a + b - t on its domain [a, b].
     pub fn reversed(&self) -> SplineCurve {
         let (a, b) = self.domain();
@@ -2410,6 +2506,16 @@ impl SplineSurface {
     /// de Casteljau's construction past its end. `None` where an end span is too short to
     /// carry on that far, or a weight would fall to zero. A closed direction is not extended.
     pub fn extended(this: &Arc<SplineSurface>, ext: [f64; 4]) -> Option<SplineSurface> {
+        SplineSurface::extended_by(this, ext, false)
+    }
+
+    /// As `extended`, but straight on from the old edge, tangent to the surface there (C1), so
+    /// as far as is asked however short its end spans are.
+    pub fn extended_straight(this: &Arc<SplineSurface>, ext: [f64; 4]) -> Option<SplineSurface> {
+        SplineSurface::extended_by(this, ext, true)
+    }
+
+    fn extended_by(this: &Arc<SplineSurface>, ext: [f64; 4], straight: bool) -> Option<SplineSurface> {
         let rational = !this.weights.is_empty();
         let (nu, nv) = (this.nu, this.nv);
         let h = |i: usize| {
@@ -2423,7 +2529,7 @@ impl SplineSurface {
         if !this.closed_u {
             let mut k = Vec::new();
             for c in cols.iter_mut() {
-                let (kk, pts) = extend_bspline(this.du, &this.ku, c, ext[0], ext[1])?;
+                let (kk, pts) = extend_bspline(this.du, &this.ku, c, ext[0], ext[1], straight)?;
                 k = kk;
                 *c = pts;
             }
@@ -2436,7 +2542,7 @@ impl SplineSurface {
         if !this.closed_v {
             let mut k = Vec::new();
             for r in rows.iter_mut() {
-                let (kk, pts) = extend_bspline(this.dv, &this.kv, r, ext[2], ext[3])?;
+                let (kk, pts) = extend_bspline(this.dv, &this.kv, r, ext[2], ext[3], straight)?;
                 k = kk;
                 *r = pts;
             }
@@ -2522,19 +2628,20 @@ fn insert_knot(p: usize, knots: &mut Vec<f64>, pts: &mut Vec<[f64; 4]>, t: f64) 
 }
 
 /// A clamped B-spline (degree `p`, homogeneous points) carried on by `lo` before its start
-/// and `hi` past its end on its end spans' polynomials: its new knots and points.
-fn extend_bspline(p: usize, knots: &[f64], pts: &[[f64; 4]], lo: f64, hi: f64) -> Option<(Vec<f64>, Vec<[f64; 4]>)> {
+/// and `hi` past its end on its end spans' polynomials (or `straight` on): its new knots and
+/// points.
+fn extend_bspline(p: usize, knots: &[f64], pts: &[[f64; 4]], lo: f64, hi: f64, straight: bool) -> Option<(Vec<f64>, Vec<[f64; 4]>)> {
     let mut k = knots.to_vec();
     let mut q = pts.to_vec();
     if hi > 0.0 {
-        extend_end(p, &mut k, &mut q, hi)?;
+        extend_end(p, &mut k, &mut q, hi, straight)?;
     }
     if lo > 0.0 {
         // The start is the end of the reversed spline.
         let (a, b) = (k[p], k[q.len()]);
         let mut kr: Vec<f64> = k.iter().rev().map(|x| a + b - x).collect();
         let mut qr: Vec<[f64; 4]> = q.iter().rev().copied().collect();
-        extend_end(p, &mut kr, &mut qr, lo)?;
+        extend_end(p, &mut kr, &mut qr, lo, straight)?;
         let old = k.clone();
         // Back, with the knots kept exactly (round trips of a + b - x round off).
         k = kr.iter().rev().map(|x| a + b - x).map(|x| old.iter().copied().find(|&o| (o - x).abs() <= 1e-12 * (1.0 + o.abs())).unwrap_or(x)).collect();
@@ -2546,13 +2653,22 @@ fn extend_bspline(p: usize, knots: &[f64], pts: &[[f64; 4]], lo: f64, hi: f64) -
     Some((k, q))
 }
 
-fn extend_end(p: usize, k: &mut Vec<f64>, q: &mut Vec<[f64; 4]>, by: f64) -> Option<()> {
+fn extend_end(p: usize, k: &mut Vec<f64>, q: &mut Vec<[f64; 4]>, by: f64, straight: bool) -> Option<()> {
     let n = q.len();
     let b = k[n];
     // The last span [a, b], as a Bezier piece: its start knot to multiplicity p.
     let a = k[..n].iter().copied().filter(|&x| x < b).fold(f64::NEG_INFINITY, f64::max);
     if !(a.is_finite() && b > a) {
         return None;
+    }
+    if straight {
+        // Its Bezier points evenly along the end tangent (of the homogeneous curve).
+        let (e, d) = (q[n - 1], [0, 1, 2, 3].map(|c| (q[n - 1][c] - q[n - 2][c]) / (b - a)));
+        q.extend((1..=p).map(|j| [0, 1, 2, 3].map(|c| e[c] + d[c] * by * j as f64)));
+        k.truncate(n);
+        k.extend(std::iter::repeat_n(b, p));
+        k.extend(std::iter::repeat_n(b + by, p + 1));
+        return Some(());
     }
     // Not much further than the span is long: a polynomial wanders off past that.
     let s = (b + by - a) / (b - a);
@@ -2895,6 +3011,42 @@ mod tests {
         }
         // Too far past a short end span: refused.
         assert!(SplineSurface::extended(&s, [0.0, 2.0, 0.0, 0.0]).is_none());
+    }
+
+    /// Raising a curve's degree, joining a piece on, and carrying a surface straight on past an
+    /// edge leave what was there as it was.
+    #[test]
+    fn raised_joined_and_carried_on_straight() {
+        let v = |x: f64, y: f64, z: f64| Vec3 { x, y, z };
+        let c = SplineCurve::new(2, vec![0.0, 0.0, 0.0, 0.3, 0.3, 0.7, 1.0, 1.0, 1.0], vec![v(0.0, 0.0, 0.0), v(1.0, 2.0, 0.5), v(2.0, -1.0, 1.0), v(3.0, 0.0, 0.0), v(4.0, 3.0, 2.0), v(6.0, 1.0, 1.0)], vec![1.0, 0.8, 1.2, 1.0, 0.7, 1.5], false, 0.0);
+        let r = c.raised(5).unwrap();
+        for (a, z) in [(0.0, 0.4), (0.3, 0.8), (0.1, 0.2), (0.75, 1.0)] {
+            let q = c.part(a, z).unwrap();
+            assert_eq!(q.domain(), (a, z));
+            assert!((0..=10).map(|i| a + (z - a) * i as f64 / 10.0).all(|t| q.eval(t).distance(c.eval(t)) < 1e-12));
+        }
+        let on = SplineCurve::hermite(&[1.0, 1.5, 2.0], &[c.eval(1.0), v(7.0, 0.0, 0.0), v(8.0, 0.0, 0.0)], &[c.deriv(1.0), v(2.0, 0.0, 0.0), v(2.0, 0.0, 0.0)], false, 0.0);
+        let j = c.joined(&on).unwrap();
+        for i in 0..=40 {
+            let t = i as f64 / 40.0;
+            assert!(r.eval(t).distance(c.eval(t)) < 1e-12 && r.deriv(t).distance(c.deriv(t)) < 1e-10, "{t}");
+            assert!(j.eval(t).distance(c.eval(t)) < 1e-12, "{t}");
+            assert!(j.eval(1.0 + t).distance(on.eval(1.0 + t)) < 1e-12, "{t}");
+        }
+        assert_eq!(j.domain(), (0.0, 2.0));
+        let (ku, kv) = (vec![0.0, 0.0, 0.0, 0.0, 0.98, 1.0, 1.0, 1.0, 1.0], vec![0.0, 0.0, 1.0, 1.0]);
+        let ctrl: Vec<Vec3> = (0..5).flat_map(|i| (0..2).map(move |k| v(i as f64, k as f64 * 3.0, (i * i) as f64 * 0.1 + k as f64))).collect();
+        let s = Arc::new(SplineSurface::new(3, 1, ku, kv, 5, 2, ctrl, Vec::new(), false, false, 0.0));
+        assert!(SplineSurface::extended(&s, [0.0, 0.5, 0.0, 0.0]).is_none());
+        let x = SplineSurface::extended_straight(&s, [0.0, 0.5, 0.0, 0.0]).unwrap();
+        for i in 0..=20 {
+            for k in 0..=4 {
+                let (u, w) = (i as f64 / 20.0, k as f64 / 4.0);
+                assert!(x.eval(u, w).distance(s.eval(u, w)) < 1e-12);
+                let (e, d) = (s.eval(1.0, w), s.derivs1(1.0, w).1);
+                assert!(x.eval(1.0 + 0.5 * u, w).distance(e + d * (0.5 * u)) < 1e-9);
+            }
+        }
     }
 
     #[test]

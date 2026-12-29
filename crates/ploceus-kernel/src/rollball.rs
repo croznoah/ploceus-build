@@ -201,6 +201,7 @@ impl Size {
 
 /// A tool for one chain: subtract it (convex edges) or add it (concave), with the surface
 /// pairs that only touch along its contact curves.
+#[derive(Clone)]
 pub struct Tool {
     pub body: Body,
     pub convex: bool,
@@ -1083,6 +1084,11 @@ fn fit_fn(f: &dyn Fn(f64, Vec2) -> Option<(Vec3, Vec3, Vec2)>, s0: f64, s1: f64,
     None
 }
 
+/// A curve through `f(t)` (point, derivative) over [a, z], within the fit tolerance.
+pub(crate) fn fit_curve(f: &dyn Fn(f64) -> Option<(Vec3, Vec3)>, a: f64, z: f64) -> Option<SplineCurve> {
+    fit_fn(&|t, uv| f(t).map(|(p, d)| (p, d, uv)), a, z, v2(0.0, 0.0))
+}
+
 /// The curve on `s` from `a` to `b` (both on it) in the plane through them with normal `n`,
 /// and its parameters at a and b (in either order). Exact where the plane's section of the
 /// surface has a closed form (it may run along an edge the part already has, which the
@@ -1233,7 +1239,18 @@ pub fn chain_tools(b: &Body, chain: &Chain, kind: BlendKind, size: Size, feature
         for (k, i) in [(0usize, 0usize), (1, m - 1)] {
             let s = &mut segs[i];
             let c = &b.edges[s.edge.ix()].curve;
-            if ext[k] <= 0.0 || !matches!(c, Curve::Line { .. } | Curve::Circle { .. }) {
+            // (A spline only where it has been carried on that far: see `carry`.)
+            let goes_on = match c {
+                Curve::Line { .. } | Curve::Circle { .. } => true,
+                Curve::Section(_) => crate::carry::on(),
+                Curve::Spline(sp) => {
+                    let (at, d) = if k == 0 { (s.ta, s.ta - s.tb) } else { (s.tb, s.tb - s.ta) };
+                    let (a, z) = sp.domain();
+                    let t = at + d.signum() * ext[k] / c.deriv(at).length().max(1e-12);
+                    crate::carry::on() && t > a - 1e-9 && t < z + 1e-9
+                }
+            };
+            if ext[k] <= 0.0 || !goes_on {
                 continue;
             }
             let dir = if s.tb > s.ta { 1.0 } else { -1.0 };
@@ -1481,7 +1498,7 @@ fn phantom(b: &Body, seg: &Seg, cx: &SegCx, end: bool) -> Option<(Seg, SegCx)> {
 /// A spline surface carried on about `reach` (mm) past those of its open edges that run
 /// through `at` (a chain's end vertex, where the ball rolls on past the face), as far as its
 /// end spans allow; other surfaces as they are.
-fn carried_on(s: &Surface, at: Vec3, reach: f64) -> Surface {
+pub(crate) fn carried_on(s: &Surface, at: Vec3, reach: f64) -> Surface {
     let Surface::Spline(sp) = s else { return s.clone() };
     let uv = sp.project(at);
     if sp.eval(uv.x, uv.y).distance(at) > 1e-6 {
@@ -1491,7 +1508,7 @@ fn carried_on(s: &Surface, at: Vec3, reach: f64) -> Surface {
     let (va, vb) = sp.domain_v();
     let (_, su, sv) = sp.derivs1(uv.x, uv.y);
     let near = |x: f64, e: f64, len: f64| (x - e).abs() <= 1e-7 * len;
-    let by = |speed: f64, len: f64| if speed > 1e-12 { (reach / speed).min(len) } else { 0.0 };
+    let by = |speed: f64, len: f64| if speed > 1e-12 { (reach / speed).min(if crate::carry::on() { f64::INFINITY } else { len }) } else { 0.0 };
     let (eu, ev) = (by(su.length(), ub - ua), by(sv.length(), vb - va));
     let mut ext = [
         if near(uv.x, ua, ub - ua) { eu } else { 0.0 },
@@ -1501,6 +1518,9 @@ fn carried_on(s: &Surface, at: Vec3, reach: f64) -> Surface {
     ];
     if ext.iter().all(|&e| e == 0.0) {
         return s.clone();
+    }
+    if crate::carry::on() {
+        return SplineSurface::extended(sp, ext).or_else(|| SplineSurface::extended_straight(sp, ext)).map_or_else(|| s.clone(), |x| Surface::Spline(Arc::new(x)));
     }
     for _ in 0..8 {
         if let Some(x) = SplineSurface::extended(sp, ext) {
@@ -2514,7 +2534,7 @@ fn build_tool_with(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2
             let pb = pc_on(cb, *b0, *b1, &sup.s, hint(s.tb))?;
             // Run on past the edge's end: the part's pcurve need not carry on with it.
             let runs = (s.ta - orig[k].0).abs() > 1e-12 || (s.tb - orig[k].1).abs() > 1e-12;
-            let epc = if runs && !matches!(sup.s, Surface::Plane { .. }) { pc_on(&ed.curve, lo, hi, &sup.s, hint(0.5 * (orig[k].0 + orig[k].1)))? } else { bpc.clone() };
+            let epc = if runs && (!matches!(sup.s, Surface::Plane { .. }) || matches!(ed.curve, Curve::Spline(_))) { pc_on(&ed.curve, lo, hi, &sup.s, hint(0.5 * (orig[k].0 + orig[k].1)))? } else { bpc.clone() };
             add_face_cycle(&mut t, shell, sid, sense, Tag::new(feature, role), vec![(e, epc), (*lb, pb), (ce, cpc), (*la, pa)])?;
             touching.push((bsurf.clone(), sup.s.clone()));
         }
@@ -2606,7 +2626,7 @@ fn faces_at(b: &Body, v: VertexId) -> Vec<FaceId> {
 
 /// Add a face bounded by one loop of edges given in cyclic order (either way round): the
 /// directions follow from the shared vertices, the winding from the face's sense.
-fn add_face_cycle(t: &mut Body, shell: ShellId, surf: SurfId, sense: bool, tag: Tag, cycle: Vec<(EdgeId, PCurve)>) -> Result<FaceId, KernelError> {
+pub(crate) fn add_face_cycle(t: &mut Body, shell: ShellId, surf: SurfId, sense: bool, tag: Tag, cycle: Vec<(EdgeId, PCurve)>) -> Result<FaceId, KernelError> {
     let n = cycle.len();
     let ends = |t: &Body, e: EdgeId| (t.edges[e.ix()].start, t.edges[e.ix()].end);
     let (s0, e0) = ends(t, cycle[0].0);

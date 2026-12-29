@@ -7,6 +7,7 @@ mod apart;
 pub mod arena;
 pub mod blend;
 mod blend_end;
+mod carry;
 mod blend_join;
 pub mod boolean;
 mod bulge;

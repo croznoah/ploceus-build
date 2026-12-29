@@ -62,6 +62,13 @@ pub struct Problem {
     pub size: Option<f64>,
 }
 
+impl Problem {
+    /// Only an edge too short, not a face too narrow (whose message names it as a face).
+    pub(crate) fn is_short_edge(&self) -> bool {
+        self.kind == Kind::Sliver && !self.message.starts_with("face ")
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Validation {
     pub problems: Vec<Problem>,

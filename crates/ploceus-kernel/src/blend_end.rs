@@ -15,9 +15,10 @@ use ploceus_geom::math::Math;
 use crate::extrude::{ExtrudeNames, extrude};
 use crate::profile::{Profile, ProfileLoop, Seg};
 use crate::revolve::{RevolveNames, revolve};
-use crate::topo::{Body, EdgeId, FaceId, VertexId};
-use ploceus_geom::{Curve, Frame, Surface, Vec2, Vec3, v2};
+use crate::topo::{Body, EdgeId, FaceId, Tag, VertexId};
+use ploceus_geom::{Curve, Frame, PCurve, SplineSurface, Surface, Vec2, Vec3, v2};
 use std::cell::Cell;
+use std::sync::Arc;
 use std::f64::consts::{PI, TAU};
 
 thread_local! {
@@ -264,8 +265,75 @@ pub(crate) fn side_solid(b: &Body, w: &Wall, half: f64) -> Option<Body> {
             let profile = Profile { outer: crate::profile::circle_loop(v2(major, 0.0), minor, "face"), holes: vec![] };
             sector(&frame, w.at, &profile, major - minor, half, &names)
         }
+        Surface::Spline(_) if crate::carry::on() => {
+            let Surface::Spline(sp) = crate::rollball::carried_on(s, w.at, 1.5 * half) else { return None };
+            slab(&sp, w.at, half, if w.air { sign } else { -sign })
+        }
         Surface::Spline(_) => None,
     }
+}
+
+/// The space within `half` of `at` (on `s`) to one side of a spline surface (`side`: along its
+/// normal, or against it): the patch of it there, moved straight on by `half`.
+fn slab(s: &Arc<SplineSurface>, at: Vec3, half: f64, side: f64) -> Option<Body> {
+    let c = s.project(at);
+    let (_, su, sv) = s.derivs1(c.x, c.y);
+    let (hu, hv) = (half / su.length(), half / sv.length());
+    let ((ua, ub), (va, vb)) = (s.domain_u(), s.domain_v());
+    let (u, v) = ([(c.x - hu).max(ua), (c.x + hu).min(ub)], [(c.y - hv).max(va), (c.y + hv).min(vb)]);
+    // (Not across a closed surface's seam.)
+    if !(hu.is_finite() && hv.is_finite()) || (s.closed_u && (c.x - hu < ua || c.x + hu > ub)) || (s.closed_v && (c.y - hv < va || c.y + hv > vb)) {
+        return None;
+    }
+    let n = su.cross(sv).normalized() * side;
+    let up = n * half;
+    // The way on has to leave the patch all over it.
+    for i in 0..=8 {
+        for k in 0..=8 {
+            let (_, a, b) = s.derivs1(u[0] + (u[1] - u[0]) * i as f64 / 8.0, v[0] + (v[1] - v[0]) * k as f64 / 8.0);
+            if a.cross(b).normalized().dot(n) * side < 0.2 {
+                return None;
+            }
+        }
+    }
+    let mut t = Body::default();
+    let shell = t.add_shell();
+    let tag = || Tag::new("end_trim", "face");
+    let far = Arc::new(s.transformed(|p| p + up));
+    let corner = [(0, 0), (1, 0), (1, 1), (0, 1)].map(|(i, k)| v2(u[i], v[k]));
+    let vs: Vec<[VertexId; 2]> = corner.iter().map(|q| { let p = s.eval(q.x, q.y); [t.add_vertex(p), t.add_vertex(p + up)] }).collect();
+    let ups: Vec<EdgeId> = (0..4).map(|i| t.add_edge(Curve::Line { origin: s.eval(corner[i].x, corner[i].y), dir: n }, 0.0, half, vs[i][0], vs[i][1])).collect();
+    // Round the patch: along u, v, u, v; each side's curve, and its range.
+    let mut near_loop = Vec::new();
+    let mut far_loop = Vec::new();
+    for i in 0..4 {
+        let j = (i + 1) % 4;
+        let along_v = i % 2 == 1;
+        let (at, (a, z)) = if along_v { (corner[i].x, (v[0], v[1])) } else { (corner[i].y, (u[0], u[1])) };
+        let (lo, hi) = if i < 2 { (i, j) } else { (j, i) };
+        let curve = [s.iso(along_v, at), far.iso(along_v, at)];
+        let es = [0, 1].map(|k| t.add_edge(Curve::Spline(Arc::new(curve[k].clone())), a, z, vs[lo][k], vs[hi][k]));
+        let pc = || if along_v { PCurve::Line { origin: v2(at, 0.0), dir: v2(0.0, 1.0) } } else { PCurve::Line { origin: v2(0.0, at), dir: v2(1.0, 0.0) } };
+        near_loop.push((es[0], pc()));
+        far_loop.push((es[1], pc()));
+        let c = &curve[0];
+        let ctrl: Vec<Vec3> = c.ctrl.iter().flat_map(|&p| [p, p + up]).collect();
+        let w: Vec<f64> = c.weights.iter().flat_map(|&w| [w, w]).collect();
+        let wall = SplineSurface::new(c.degree, 1, c.knots.clone(), vec![0.0, 0.0, 1.0, 1.0], c.ctrl.len(), 2, ctrl, w, false, false, 0.0);
+        let mid = 0.5 * (a + z);
+        let (cu, cv) = (0.5 * (u[0] + u[1]), 0.5 * (v[0] + v[1]));
+        let outward = c.eval(mid) - s.eval(cu, cv);
+        let sense = wall.derivs1(mid, 0.5).1.cross(wall.derivs1(mid, 0.5).2).dot(outward) > 0.0;
+        let sid = t.add_surface(Surface::Spline(Arc::new(wall)));
+        let line = |y: f64| PCurve::Line { origin: v2(0.0, y), dir: v2(1.0, 0.0) };
+        let rise = |x: f64| PCurve::Line { origin: v2(x, 0.0), dir: v2(0.0, 1.0 / half) };
+        crate::rollball::add_face_cycle(&mut t, shell, sid, sense, tag(), vec![(es[0], line(0.0)), (ups[hi], rise(z)), (es[1], line(1.0)), (ups[lo], rise(a))]).ok()?;
+    }
+    let sid = t.add_surface(Surface::Spline(s.clone()));
+    crate::rollball::add_face_cycle(&mut t, shell, sid, side < 0.0, tag(), near_loop).ok()?;
+    let sid = t.add_surface(Surface::Spline(far));
+    crate::rollball::add_face_cycle(&mut t, shell, sid, side > 0.0, tag(), far_loop).ok()?;
+    crate::check::check(&t).is_valid().then_some(t)
 }
 
 /// A closed polygon profile.

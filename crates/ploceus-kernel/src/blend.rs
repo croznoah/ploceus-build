@@ -147,7 +147,7 @@ fn kept(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str, 
         for s in &b.shells {
             s.faces.hash(&mut h);
         }
-        (feature, edges, kind == BlendKind::Chamfer, crate::rollball::g2(), crate::blend_end::on(), runs_out()).hash(&mut h);
+        (feature, edges, kind == BlendKind::Chamfer, crate::rollball::g2(), crate::blend_end::on(), runs_out(), crate::carry::on()).hash(&mut h);
         let along = size.along.map(|(d, l, r)| [d.x, d.y, d.z, l, r].map(f64::to_bits));
         (size.start.to_bits(), size.end.to_bits(), along, crate::rollball::fit_tol().to_bits()).hash(&mut h);
         h.finish()
@@ -673,6 +673,7 @@ pub(crate) fn blend_edges(b: &Body, edges: &[EdgeId], kind: BlendKind, size: f64
             // Ending on the faces it runs into, the tool is cut by the crease's far face
             // (`blend_end`): the blend ends where its surface meets that face.
             if !crate::blend_end::on()
+                && !crate::carry::on()
                 && let Some(o) = crease_at(b, e, v, edges)
                 && mitre_partner(b, e, k, v, edges, &[]).is_none()
             {
@@ -1045,7 +1046,7 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
     let mut exact: Vec<EdgeId> = Vec::new();
     let mut general: Vec<crate::rollball::Chain> = Vec::new();
     for ch in crate::rollball::chains(b, edges) {
-        if size.varies() || crate::rollball::g2() || ch.segs.iter().any(|s| !analytic(b, s.edge)) {
+        if size.varies() || crate::rollball::g2() || crate::carry::on() || ch.segs.iter().any(|s| !analytic(b, s.edge)) {
             general.push(ch);
         } else {
             exact.extend(ch.segs.iter().map(|s| s.edge));
@@ -1072,7 +1073,7 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
     let mut g2_taken: Vec<VertexId> = Vec::new();
     // The tools of one chain, with the ends it meets others at in a G2 mitre and what they
     // only touch.
-    type Made = (Vec<(Body, bool, Vec<(Surface, Surface)>)>, Vec<VertexId>);
+    type Made = (Vec<(Body, bool, Vec<(Surface, Surface)>)>, Vec<VertexId>, Vec<(VertexId, crate::rollball::Tool)>);
     let chain = |ch: &crate::rollball::Chain| -> Result<Made, KernelError> {
         let mut g2_mitres: Vec<VertexId> = Vec::new();
         // Chain ends meeting another picked edge in a mitre: run on past the corner (where
@@ -1082,6 +1083,11 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
         let mut trims: Vec<(Vec3, Vec3)> = Vec::new();
         let mut holds: Vec<(Vec3, Vec3, f64)> = Vec::new();
         let mut walls: Vec<EndWalls> = Vec::new();
+        // Carried on past corners along curved edges (`carry`): the body the tools are built on,
+        // and what both blends at a corner that turns in would do past it.
+        let mut on_with: Option<Body> = None;
+        let mut past: Vec<(VertexId, crate::rollball::Tool)> = Vec::new();
+        let mut stops: Vec<(VertexId, FaceId, f64)> = Vec::new();
         if !ch.closed {
             let m = ch.segs.len();
             for (k, sg) in [(0usize, &ch.segs[0]), (1, &ch.segs[m - 1])] {
@@ -1094,6 +1100,39 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
                 let out = if k == 0 { -along } else { along };
                 let mine: Vec<EdgeId> = ch.segs.iter().map(|s| s.edge).collect();
                 let others: Vec<EdgeId> = picked.iter().copied().filter(|o| !mine.contains(o)).collect();
+                if crate::carry::on()
+                    && let Some(c) = crate::carry::corner(b, sg.edge, v, out, picked)
+                {
+                    let at_end = (k == 1) == forward;
+                    let big = size.start.max(size.end);
+                    let short_of = || {
+                        KernelError::new(format!("a {} cannot be carried on past the sharp corner at ({:.2}, {:.2}, {:.2})", kind.name(), b.vertices[v.ix()].point.x, b.vertices[v.ix()].point.y, b.vertices[v.ix()].point.z))
+                            .at_stage(crate::FaultOp::of_blend(kind), crate::Stage::BlendTerminate, crate::FaultKind::SharpCurvedCorner)
+                    };
+                    let base = on_with.as_ref().unwrap_or(b);
+                    if c.turns_in {
+                        // (The two contacts on the face they share cross this far on.)
+                        let theta = sd[0].inward.dot(sd[1].inward).clamp(-1.0, 1.0).dacos();
+                        let back = if kind == BlendKind::Fillet { big / (theta / 2.0).dtan() } else { big };
+                        let ahead = 1.4 * back * (c.turn / 2.0).dtan() + 0.5 * big + 0.05;
+                        if c.turn > 2.6 {
+                            return Err(short_of());
+                        }
+                        on_with = Some(crate::carry::carried(base, sg.edge, at_end, ahead + 0.01).ok_or_else(short_of)?);
+                        ext[k] = ahead;
+                        stops.push((v, c.wall, ahead));
+                    } else {
+                        let far = [4.0, 8.0].into_iter().find_map(|x| {
+                            let reach = x * big + 0.5;
+                            let with = crate::carry::carried(base, sg.edge, at_end, reach)?;
+                            crate::carry::clear(&with, sg.edge, at_end, c.wall, kind, big, reach).map(|r| (with, r))
+                        });
+                        let (with, run) = far.ok_or_else(short_of)?;
+                        on_with = Some(with);
+                        ext[k] = run;
+                    }
+                    continue;
+                }
                 if let Some((_, nb, extend)) = mitre_at(b, sg.edge, &sd, v, out, &others, |_| true) {
                     if extend {
                         ext[k] = reach;
@@ -1144,10 +1183,21 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
             )).place(p).at_stage(crate::FaultOp::of_blend(kind), crate::Stage::BlendTerminate, crate::FaultKind::NotBuilt)
             .hint(hint));
         }
-        let tools = crate::rollball::chain_tools(b, ch, kind, size, feature, ext, &holds)?;
+        let tools = crate::rollball::chain_tools(on_with.as_ref().unwrap_or(b), ch, kind, size, feature, ext, &holds)?;
         let mut made = Vec::new();
         for tool in tools {
             let mut tool = tool;
+            // At a corner that turns in: the whole tool for what both do past it, and up to the
+            // other wall by itself.
+            for &(v, _, _) in &stops {
+                past.push((v, tool.clone()));
+            }
+            for &(v, wall, ahead) in &stops {
+                // (Up to where the other wall, carried on, has it: there both apply.)
+                let w = crate::blend_end::Wall { face: wall, at: b.vertices[v.ix()].point, air: !tool.convex, tangent: false, carries: None };
+                let half = crate::blend_end::side_solid(b, &w, 1.5 * ahead + 2.0 * size.start.max(size.end)).ok_or_else(|| KernelError::new(format!("a {} that runs into {} is not built yet there", kind.name(), b.faces[wall.ix()].tag)).kind(crate::FaultKind::NotBuilt))?;
+                tool.body = boolean(&tool.body, &half, BoolOp::Subtract).map_err(|e| corner(e, kind))?;
+            }
             for &(vp, nb) in &trims {
                 let x = nb.any_perpendicular().normalized();
                 let hf = Frame { origin: vp, x, y: nb.cross(x), z: nb };
@@ -1161,9 +1211,11 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
             touching.extend(tool.touching.iter().cloned());
             made.push((tool.body, tool.convex, touching));
         }
-        Ok((made, g2_mitres))
+        Ok((made, g2_mitres, past))
     };
-    for (tools, g2_mitres) in crate::par::try_map(&general, chain)? {
+    let mut past_corners: Vec<(VertexId, crate::rollball::Tool)> = Vec::new();
+    for (tools, g2_mitres, past) in crate::par::try_map(&general, chain)? {
+        past_corners.extend(past);
         for (body, convex, touches) in tools {
             touching.extend(touches);
             // Two cutting tools that cross where their contact lines on a common face meet
@@ -1353,6 +1405,18 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
     }
     let size = sz;
     let mut out = b.clone();
+    // Past a corner carried on to (`carry`), what both blends would do.
+    let mut corner_adds: Vec<Body> = Vec::new();
+    let mut last_cuts: Vec<Body> = Vec::new();
+    while let Some((v, t)) = past_corners.pop() {
+        let Some(i) = past_corners.iter().position(|x| x.0 == v) else { continue };
+        let (_, u) = past_corners.swap_remove(i);
+        touching.extend(t.touching.iter().chain(&u.touching).cloned());
+        let both = boolean(&t.body, &u.body, BoolOp::Intersect).map_err(|e| corner(e, kind))?;
+        if !both.faces.is_empty() {
+            if t.convex { last_cuts.push(both) } else { corner_adds.push(both) }
+        }
+    }
     // Corners apart from each other join cheaply into one cut, made once on the part.
     let mut joined: Vec<Body> = Vec::new();
     for t in corner_cuts {
@@ -1370,8 +1434,12 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
     if let Some(t) = cut {
         out = boolean_touching(&out, &t, BoolOp::Subtract, &touching).map_err(|e| too_big(corner(e, kind), kind, size))?;
     }
-    if let Some(t) = add {
-        out = boolean_touching(&out, &t, BoolOp::Union, &touching).map_err(|e| too_big(corner(e, kind), kind, size))?;
+    // (Only now: by itself it meets the open along nothing but the corner's own edge.)
+    for t in &last_cuts {
+        out = boolean_touching(&out, t, BoolOp::Subtract, &touching).map_err(|e| too_big(corner(e, kind), kind, size))?;
+    }
+    for t in add.iter().chain(&corner_adds) {
+        out = boolean_touching(&out, t, BoolOp::Union, &touching).map_err(|e| too_big(corner(e, kind), kind, size))?;
     }
     // Blends on two edges of a face narrower than both together eat the face between them:
     // the rounds then meet in a sharp ridge instead of running into the face. Refuse that,
@@ -1849,6 +1917,11 @@ pub(crate) struct Side {
     face: FaceId,
     normal: Vec3,
     inward: Vec3,
+}
+
+/// Into face `f` from its edge `e` at the parameter `at`, square to the edge.
+pub(crate) fn inward(b: &Body, e: EdgeId, at: f64, f: FaceId) -> Option<Vec3> {
+    sides(b, e, at).ok()?.into_iter().find(|s| s.face == f).map(|s| s.inward)
 }
 
 fn sides(b: &Body, e: EdgeId, at: f64) -> Result<[Side; 2], KernelError> {

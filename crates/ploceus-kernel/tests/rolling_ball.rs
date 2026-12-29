@@ -923,3 +923,39 @@ fn a_chamfer_crosses_seams_that_lean() {
         }
     }
 }
+
+/// Two overlapping discs, and what they share (a lens), each standing on a wider one so that the
+/// side walls lean, splines: outlines of two arcs whose corners turn in, or stick out. Rounded or
+/// bevelled, the blends along the two arcs go on past the corners to meet.
+#[test]
+fn curved_edges_blend_on_past_a_sharp_corner() {
+    let (r, half) = (10.0, 6.0);
+    let outline = |k: f64, lens: bool| {
+        // Discs of radius r k about (-half k, 0) and (half k, 0), corners at (0, +-h).
+        let (r, c) = (r * k, half * k);
+        let a = (c / r).acos();
+        let arc = |x: f64, a0: f64, sweep: f64, role: &str| Seg::Arc { c: v2(x, 0.0), r, a0, sweep, role: role.into() };
+        let segs = if lens { vec![arc(-c, -a, 2.0 * a, "one"), arc(c, PI - a, 2.0 * a, "two")] } else { vec![arc(c, -(PI - a), 2.0 * (PI - a), "one"), arc(-c, a, 2.0 * (PI - a), "two")] };
+        Profile { outer: ProfileLoop { segs }, holes: vec![] }
+    };
+    // What two discs of radius r about points 2 half apart share.
+    let shared = |r: f64| 2.0 * r * r * (half / r).acos() - 2.0 * half * (r * r - half * half).sqrt();
+    let at = |z: f64| Frame::WORLD.offset(v3(0.0, 0.0, z));
+    for lens in [true, false] {
+        let b = loft(&[(outline(1.4, lens), at(0.0)), (outline(1.15, lens), at(4.0)), (outline(1.0, lens), at(8.0))], false, &SweepNames::new("plug")).unwrap();
+        let flat = |b: &Body| (0..b.faces.len() as u32).map(FaceId).find(|&f| b.faces[f.ix()].tag.to_string() == "plug.top").unwrap();
+        let edges = b.edges_of_face(flat(&b));
+        for (kind, size) in [(BlendKind::Chamfer, 0.4), (BlendKind::Chamfer, 1.0), (BlendKind::Fillet, 0.6)] {
+            let out = blend(&b, &edges, kind, size, "soft").unwrap();
+            valid(&out);
+            let taken = vol(&b) - vol(&out);
+            assert!(taken > 0.0 && taken < size * size * 60.0, "{taken}");
+            // A bevel moves the outline in by its size: two smaller discs.
+            if kind == BlendKind::Chamfer {
+                let r = r - size;
+                let want = if lens { shared(r) } else { 2.0 * PI * r * r - shared(r) };
+                close(ploceus_kernel::mass::face_area(&out, flat(&out)), want, 1e-6);
+            }
+        }
+    }
+}
