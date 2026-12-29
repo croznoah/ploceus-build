@@ -2928,10 +2928,13 @@ impl Fuse {
                 // would need a new seam) leaves the faces as they were.
                 let rep = &self.faces[rep_gi];
                 let turn = rep.surf.u_period();
-                // Only where the members' frames differ: pieces of one face in one frame were cut
-                // from each other for a reason (along a line another shape touches), and joined
-                // round the whole turn they would lose it.
-                let turned = members.iter().any(|&m| (self.faces[kept[m].as_ref().unwrap().gi].surf.frame().x - rep.surf.frame().x).length() >= 1e-12);
+                // Pieces of one face in one frame that were cut from each other along a line where
+                // another shape touches it stay apart: joined round the whole turn they would lose
+                // the line.
+                let touched = |pid: usize| {
+                    self.sec_faces[pieces[pid].from].is_some_and(|(a, b)| self.faces[a].side != self.faces[b].side && [a, b].iter().any(|&g| !self.faces[g].surf.same_domain(&rep.surf, TOL)))
+                };
+                let whole = !owner.keys().any(|&k| internal(k) && touched(k)) || members.iter().any(|&m| (self.faces[kept[m].as_ref().unwrap().gi].surf.frame().x - rep.surf.frame().x).length() >= 1e-12);
                 let boundary: Option<Vec<He>> = (|| {
                     let mut boundary = Vec::new();
                     // Where the pieces between two members lie, as the first of them has it.
@@ -2961,7 +2964,7 @@ impl Fuse {
                             let tm = mid(h);
                             let hint = if shifted { h.pc.eval(tm) + d } else { there(h) };
                             let within = internal(h.piece);
-                            if within && !turned {
+                            if within && !whole {
                                 continue;
                             }
                             if within && let Some((at, _)) = between.get(&h.piece) {

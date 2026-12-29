@@ -1311,13 +1311,19 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
                             Some(other) if c.turn.dsin() > 0.2 => even.max(((other - back * c.turn.dcos()) / c.turn.dsin()).min(4.0 * even + 2.0 * big)),
                             _ => even,
                         };
+                        let far = [(1.4, 0.5), (1.15, 0.15)].map(|(m, more)| m * cross + more * big + 0.05);
+                        // Past that crossing the other blend still takes what lies under it behind
+                        // this one's wall, out to where its own contact crosses this edge's way on:
+                        // the tool has to reach there, or what both take ends on its cap and a
+                        // notch is left in the corner. (Farther than the crossing where the outline
+                        // turns less than about a right angle.)
+                        let other = c.opens.map_or(back, set_back);
+                        let whole = (c.turn.dsin() > 0.2).then(|| 1.1 * other / c.turn.dsin() + 0.05 * big + 0.02).filter(|w| *w > far[0]);
                         // (Less far where the walls do not go on that long.)
-                        let (with, ahead) = [(1.4, 0.5), (1.15, 0.15)]
+                        let (with, ahead) = whole
                             .into_iter()
-                            .find_map(|(m, more)| {
-                                let ahead = m * cross + more * big + 0.05;
-                                Some((crate::carry::carried(base, sg.edge, at_end, ahead + 0.01, kept)?, ahead))
-                            })
+                            .chain(far)
+                            .find_map(|ahead| Some((crate::carry::carried(base, sg.edge, at_end, ahead + 0.01, kept)?, ahead)))
                             .ok_or_else(short_of)?;
                         on_with = Some(with);
                         ext[k] = ahead;
@@ -1951,6 +1957,16 @@ fn end_on_walls(b: &Body, v: VertexId, sd: &[Side; 2], out: Vec3, picked: &[Edge
     if !open {
         // At a mitre the corner's own faces are the mitre's: only walls short of it.
         walls.retain(|w| w.at.distance(p) > 1e-9 && w.carries.is_none());
+    }
+    // Nor is a wall of the corner at the edge's other end one this end runs into, however near
+    // a short edge brings it: the picked edge it stands on meets this one there, and that
+    // corner is made as a corner. (Cut by it as well, each of the two rounds stops on the
+    // other's wall and what both would take is left standing between them.)
+    let edge = b.edges_at(v).iter().copied().find(|&o| b.edges[o.ix()].start != b.edges[o.ix()].end && b.edge_faces(o).iter().all(|f| *f == sd[0].face || *f == sd[1].face));
+    if let Some(e) = edge {
+        let far = if b.edges[e.ix()].start == v { b.edges[e.ix()].end } else { b.edges[e.ix()].start };
+        let theirs: Vec<FaceId> = picked.iter().filter(|&&o| o != e && (b.edges[o.ix()].start == far || b.edges[o.ix()].end == far)).flat_map(|&o| b.edge_faces(o)).collect();
+        walls.retain(|w| !theirs.contains(&w.face));
     }
     if std::env::var_os("PLOCEUS_DEBUG_ROUND").is_some() {
         eprintln!("  end at {p:?} out {out:?} between {} and {}: faces {:?}", b.faces[sd[0].face.ix()].tag, b.faces[sd[1].face.ix()].tag, walls.iter().map(|w| (b.faces[w.face.ix()].tag.to_string(), b.surface_of(w.face).kind(), w.air)).collect::<Vec<_>>());

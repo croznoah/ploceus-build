@@ -719,3 +719,40 @@ fn a_leafs_pockets_round_all_over_on_one_line_with_size() {
         }
     }
 }
+
+// STEPPED-MOUTH: a mouth cut through a turned ring whose bore steps in over a leaning wall
+// (corpus/attempts/5b0d4714aa24a05d, the tips of a bottle cage's arms). The mouth's faces
+// hold the ring's axis, so every wall stands square on them, but the walls lean differently
+// to each other: where the outline turns in (bore wall to cone) each round goes on behind the
+// other's wall as far as the other's contact crosses its way, and the two reach the walls'
+// common edge a hair apart. Sizes between 0.7 and 3 were refused as leaving a step or built
+// with flats in that corner. Against a sum made without the kernel (cells of size/120, the
+// kept solid the outline's and/or form of each wall's wedge with its edge rolled round;
+// good to about 1 in 1000), and on one smooth line. (Sizes 1 and 1.5 are not built yet.)
+
+fn stepped_ring(tips: &str) -> String {
+    format!(
+        "part p material PETG {{\n  arms = revolve(polygon([34.5, 0], [42, 0], [42, 12], [37, 12], [37, 8], [34.5, 4]))\n  mouth = cut polygon([0, 0], [80*sin(120), 80*cos(120)], [80*sin(120), -90], [-80*sin(120), -90], [-80*sin(120), 80*cos(120)], h: 40) at {{x: 0, y: 0, z: -10}}\n{tips}}}\n"
+    )
+}
+
+#[test]
+fn a_mouth_through_a_stepped_ring_rounds_past_the_corner_that_turns_in() {
+    let bare = volume(&clean(&stepped_ring("")), "p");
+    let took = |s: f64| {
+        let m = clean(&stepped_ring(&format!("  tips = fillet edges(mouth, arms) {s}\n")));
+        no_end_faces(&m, "tips");
+        // The ring's eight faces and one round an edge: no flat left in a corner.
+        assert_eq!(body(&m, "p").faces.len(), 20, "size {s}");
+        (bare - volume(&m, "p")) / (s * s)
+    };
+    let (a, b, c, d) = (took(0.5), took(2.0), took(2.5), took(3.0));
+    // (The sum's: 15.5801, 14.4365, 14.0753 and 13.7111 mm^3 per mm^2 of size.)
+    close(a, 15.5801, 2e-3);
+    close(b, 14.4365, 2e-3);
+    close(d, 13.7111, 2e-3);
+    // One line: evenly between its neighbours, and the small size where the large ones point
+    // (the line bends a little).
+    close(c, (b + d) / 2.0, 2e-4);
+    close(a, b + 1.5 * (b - d), 5e-3);
+}
