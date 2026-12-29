@@ -1009,8 +1009,45 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
         })
     });
     let glow = glow.filter(|g| !g.pairs.is_empty());
-    // (Between two greys that see little but each other.)
-    let greys = |a: &Face, b: &Face| if a.eps > 0.0 && b.eps > 0.0 { 1.0 / (1.0 / a.eps + 1.0 / b.eps - 1.0) } else { 0.0 };
+    // What leaves each surface, its own glow and what it throws back, and what of the others' comes
+    // to it (W/m2): a grey enclosure's balance. What a part throws back goes where that part looks,
+    // most often out into the room, and to the other only as far as it is seen.
+    let beams = std::cell::RefCell::new(vec![(0.0f64, 0.0f64); if glow.is_some() { faces.len() } else { 0 }]);
+    let fourth = |c: f64| SIGMA * (c + 273.15).powi(4);
+    // What of a face looks at the room, past the others; and what it takes up of what comes to it
+    // in the end: what it throws back at its own part comes to it again.
+    let to_room = |f: &Face, others: f64| match f.kind {
+        FaceKind::Cavity(..) => 0.0,
+        FaceKind::Still(_, _, open, _) => (open.min(1.0) - others).max(0.0),
+        _ => (1.0 - others).max(0.0),
+    };
+    let own_back = |f: &Face, others: f64| (1.0 - (1.0 - f.eps) * (1.0 - others - to_room(f, others)).max(0.0)).max(1e-3);
+    let taken = |f: &Face, others: f64| f.eps / own_back(f, others);
+    let shine = |g: &crate::glow::Glow, skin: &[f64], off: bool| {
+        let mut beams = beams.borrow_mut();
+        for _ in 0..200 {
+            beams.iter_mut().for_each(|b| b.1 = 0.0);
+            for &(a, b, mm2) in &g.pairs {
+                let (a, b) = (a as usize, b as usize);
+                let (from_a, from_b) = (beams[a].0, beams[b].0);
+                beams[a].1 += mm2 * 1e-6 / faces[a].area * from_b;
+                beams[b].1 += mm2 * 1e-6 / faces[b].area * from_a;
+            }
+            let mut far = 0.0f64;
+            for (i, (f, beam)) in faces.iter().zip(beams.iter_mut()).enumerate() {
+                // (Rays are counted: their shares can come to a little over the whole.)
+                let others = g.others[i];
+                beam.1 /= others.max(1.0);
+                let air = if let (FaceKind::Still(air, ..), false) = (&f.kind, off) { *air } else { setup.ambient_c };
+                let new = (f.eps * fourth(skin[i]) + (1.0 - f.eps) * (beam.1 + to_room(f, others) * fourth(air))) / own_back(f, others);
+                far = far.max((new - beam.0).abs() / new.max(1.0));
+                beam.0 = new;
+            }
+            if far < 1e-4 {
+                break;
+            }
+        }
+    };
 
     // Every connected group of unknowns needs a way out for its heat.
     {
@@ -1079,23 +1116,22 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
         sinks_out.clear();
         if let Some(g) = &glow {
             // Each surface loses to the air, to what it sees of the room, and to the others it sees.
-            let mut to = vec![(0.0, 0.0); faces.len()];
-            for &(a, b, mm2) in &g.pairs {
-                let (fa, fb) = (&faces[a as usize], &faces[b as usize]);
-                let (ta, tb) = (skin[a as usize] + 273.15, skin[b as usize] + 273.15);
-                let both = mm2 * 1e-6 * greys(fa, fb) * SIGMA * (ta * ta + tb * tb) * (ta + tb);
-                let (h, back) = (both / fa.area, both / fb.area);
-                to[a as usize].0 += h;
-                to[a as usize].1 += h * skin[b as usize];
-                to[b as usize].0 += back;
-                to[b as usize].1 += back * skin[a as usize];
-            }
+            shine(g, skin, off);
+            let beams = beams.borrow();
             for (i, f) in faces.iter().enumerate() {
                 let u = f.u as usize;
-                let (mut h, mut ht) = to[i];
+                // (As from surroundings all of the warmth that what comes in from the others has.)
+                let share = g.others[i].min(1.0);
+                let eps = taken(f, g.others[i]);
+                let (mut h, mut ht) = (0.0, 0.0);
+                if share > 0.0 && f.eps > 0.0 {
+                    let (own, to) = (skin[i] + 273.15, (beams[i].1 / share / SIGMA).sqrt().sqrt());
+                    h = share * eps * SIGMA * (own * own + to * to) * (own + to);
+                    ht = h * (to - 273.15);
+                }
                 let sees = |open: f64| (open - g.others[i]).max(0.0);
                 let ts = skin[i] + 273.15;
-                let room = |share: f64, air: f64| share * f.eps * SIGMA * (ts * ts + (air + 273.15).powi(2)) * (ts + air + 273.15);
+                let room = |share: f64, air: f64| share * eps * SIGMA * (ts * ts + (air + 273.15).powi(2)) * (ts + air + 273.15);
                 match f.kind {
                     // (What it gives the air shut in with it is in the equations already.)
                     FaceKind::Cavity(m, _) => {
@@ -1145,7 +1181,7 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
                 }
                 FaceKind::Still(air, spot, open, boxed) => {
                     let (ts, ta) = (t[u] + 273.15, air + 273.15);
-                    let h = f.skin * spot.film_in(t[u] - air, boxed) + open * f.eps * SIGMA * (ts * ts + ta * ta) * (ts + ta);
+                    let h = f.skin * spot.film_in(t[u] - air, boxed) + open * taken(f, 0.0) * SIGMA * (ts * ts + ta * ta) * (ts + ta);
                     sinks_out.push((f.u, f.area / (f.r_half + 1.0 / h), air, false));
                 }
                 FaceKind::Fixed(tf) => sinks_out.push((f.u, f.area / f.r_half, tf, true)),
@@ -1250,18 +1286,17 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
         (back, far) = (None, f64::INFINITY);
     }
     let flow = |fixed: bool| -> f64 { sinks_out.iter().filter(|s| s.3 == fixed).map(|&(u, g, ts, _)| g * (t[u as usize] - ts)).sum() };
-    // What goes from surface to surface: all of it, and what of it comes from held faces.
+    // What parts take up of what comes from others, and what held faces give the others.
     let (mut passed, mut from_held) = (0.0, 0.0);
-    for &(i, j, mm2) in glow.iter().flat_map(|g| &g.pairs) {
-        let (fa, fb) = (&faces[i as usize], &faces[j as usize]);
-        let (ta, tb) = (skin[i as usize] + 273.15, skin[j as usize] + 273.15);
-        let w = mm2 * 1e-6 * greys(fa, fb) * SIGMA * (ta.powi(4) - tb.powi(4));
-        passed += w.abs();
-        match (matches!(fa.kind, FaceKind::Fixed(_)), matches!(fb.kind, FaceKind::Fixed(_))) {
-            (true, false) => from_held += w,
-            (false, true) => from_held -= w,
-            _ => {}
+    if let Some(g) = &glow {
+        shine(g, &skin, false);
+        let beams = beams.borrow();
+        for &(i, j, mm2) in &g.pairs {
+            let (i, j) = (i as usize, j as usize);
+            let takes = |a: usize, b: usize| taken(&faces[a], g.others[a]) * (beams[b].0 - fourth(skin[a]));
+            passed += mm2 * 1e-6 * takes(i, j).max(takes(j, i)).max(0.0);
         }
+        from_held = faces.iter().enumerate().filter(|(_, f)| matches!(f.kind, FaceKind::Fixed(_))).map(|(i, f)| f.area * taken(f, g.others[i]) * (g.others[i].min(1.0) * fourth(skin[i]) - beams[i].1)).sum();
     }
     let (watts_out, watts_to_fixed) = (flow(false) + from_held, flow(true) - from_held);
     let scale = watts_in.abs().max(watts_out.abs()).max(watts_to_fixed.abs());
@@ -1439,7 +1474,7 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
         for f in &faces {
             if let FaceKind::Still(air, spot, open, boxed) = f.kind {
                 let (ts, ta) = (t[f.u as usize] + 273.15, air + 273.15);
-                let (on, h) = (f.skin * f.area, f.skin * spot.film_in(ts - ta, boxed) + open * f.eps * SIGMA * (ts * ts + ta * ta) * (ts + ta));
+                let (on, h) = (f.skin * f.area, f.skin * spot.film_in(ts - ta, boxed) + open * taken(f, 0.0) * SIGMA * (ts * ts + ta * ta) * (ts + ta));
                 all = (all.0 + h * f.area, all.1 + on);
                 if let crate::still::Spot::Gap { wide: w, .. } | crate::still::Spot::Level { wide: w, .. } = spot {
                     near = (near.0 + h * f.area, near.1 + on);

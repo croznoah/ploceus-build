@@ -281,11 +281,42 @@ fn a_hot_plate_warms_the_one_across_from_it() {
         // Two greys of 0.9 pass 0.818 of what two blacks would.
         let seen = r.glow / (0.01 * 0.818 * SIGMA * (t4(300.0) - t4(cold)));
         assert!((seen - factor).abs() < 0.02, "{gap}: sees {seen} for {factor}");
-        // All of it comes from the held plate, and goes to the room.
-        assert!(near(r.watts_out, -r.watts_to_fixed, 0.01) && near(r.glow, r.watts_out, 0.02), "{gap}: {} W out, {} held, {} across", r.watts_out, r.watts_to_fixed, r.glow);
+        // All of it comes from the held plate, and goes to the room: from the other, and what that
+        // throws back past the first.
+        assert!(near(r.watts_out, -r.watts_to_fixed, 0.01) && near(r.glow * (1.0 + 0.1 / 0.9 * (1.0 - factor)), r.watts_out, 0.02), "{gap}: {} W out, {} held, {} across", r.watts_out, r.watts_to_fixed, r.glow);
     }
     // Bare metal gives and takes far less.
     assert!(with(0.1, 10.0).parts[1].mean_c < 60.0);
+}
+
+/// Two bare blocks side by side, and one shut in a bare box: what one gives the other is what it
+/// sends out times the share the other takes up in the end, however often it is thrown back. That
+/// share is by following rays until they are taken up, and in the box by the textbook's formula.
+/// (Counted as two wide plates that see only each other, the blocks passed half as much again;
+/// with what the box throws back at itself left out, it took up half.)
+#[test]
+fn bare_parts_throw_heat_back_at_the_room_and_at_themselves() {
+    let t4 = |c: f64| (c + 273.15).powi(4);
+    let glows = |hot: SolidMesh, other: SolidMesh, eps: (f64, f64), hi: Vec3| {
+        let part = |n: &str, m: SolidMesh, eps: f64| ThermalPart { emissivity: eps, ..ThermalPart::new(n, m, 200.0) };
+        let mut s = ThermalSetup::new(vec![part("hot", hot, eps.0), part("other", other, eps.1)], 20.0);
+        s.still = true;
+        s.sources.push(HeatSource { name: "heat".into(), part: 0, watts: 60.0, region: Region::Box { lo: v3(-1.0, -1.0, -1.0), hi } });
+        let r = solve(&s, &opts(2.0)).unwrap();
+        r.glow / (6.0 * 0.04 * 0.04 * SIGMA * (t4(r.parts[0].mean_c) - t4(r.parts[1].mean_c)))
+    };
+    let cube = |x: f64| SolidMesh::cuboid(v3(x, 0.0, 0.0), v3(x + 40.0, 40.0, 40.0));
+    for (eps, share) in [((0.3, 0.3), 0.0405), ((0.4, 0.8), 0.0889)] {
+        let got = glows(cube(0.0), cube(50.0), eps, v3(41.0, 41.0, 41.0)) / eps.0;
+        assert!((got / share - 1.0).abs() < 0.08, "{eps:?}: takes up {got} for {share}");
+    }
+    let n = 44;
+    let shell = SolidMesh::from_voxels(v3(-24.0, -24.0, -24.0), 2.0, [n, n, n], |i, j, k| [i, j, k].iter().any(|&x| x < 2 || x + 2 >= n));
+    for eps in [(0.9, 0.9), (0.3, 0.3), (0.8, 0.05)] {
+        let got = glows(cube(0.0), shell.clone(), eps, v3(41.0, 41.0, 41.0));
+        let want = 1.0 / (1.0 / eps.0 + (40.0f64 / 80.0).powi(2) * (1.0 / eps.1 - 1.0));
+        assert!((got / want - 1.0).abs() < 0.06, "{eps:?} in a box: {got} for {want}");
+    }
 }
 
 /// A round rod held warm at one end and cooled by the air along it: as warm at the other as the formula for a fin says.
