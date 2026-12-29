@@ -55,13 +55,12 @@ How each source was read:
 
 ## Where the examples stand (2026-12-29, branch `kernel-refusals`)
 
-21 of the 31 files in `docs/failure-families/` build. What the other ten still say, and whether
+20 of the 31 files in `docs/failure-families/` build. What the other eleven still say, and whether
 that is right:
 
 | Example | Today | |
 |---|---|---|
 | `blend-terminate-organizer-cup` | sharp corner | fair as reduced: the cut-out's round eats the corner's wall; builds at sensible sizes |
-| `blend-trace-mug-handle-crease` | sharp corner | open: the crease turns back on itself |
 | `blends-meet-organizer-cells` | zero thickness | fair: rounds of 1.5 on a 2 mm wall |
 | `cusp-organizer` | cusp | fair: two faces tangent with a gap closing to nothing |
 | `junction-reaches-outside-organizer` | reaches outside | open: two rounded corners face each other across a 1 mm notch, and the fill between has nothing to end on (0.5 and 1.5 mm build) |
