@@ -237,6 +237,13 @@ pub(crate) fn cycle(cx: &Cx, args: &[Arg]) -> Res<Answer> {
         lines.retain(|l| !l.contains("closest approach") && !l.contains("nothing runs into"));
         lines.extend(hits);
     }
+    // (A shallow catch near where it is drawn is taken for a snap: that it goes past one is no clear way.)
+    let begins = format!("motion: `{}` ", j.part);
+    let snaps: Vec<String> = cx.model.notes.iter().filter(|n| n.text.starts_with(&begins)).filter_map(|n| Some(n.text.split_once(": snaps past ")?.1.split(" of it (").next()?.to_string())).collect();
+    if !snaps.is_empty() {
+        lines.retain(|l| !l.contains("closest approach") && !l.contains("nothing runs into"));
+        lines.extend(snaps.iter().map(|x| format!("it snaps past {x} of it, so something has to bend that far (if nothing can, it is in the way)")));
+    }
     if turns > 1.0 {
         lines.push(format!("everything is back where it started after {turns} turns of `{}`", j.part));
     } else if j.endless && moves(cx).repeats_after(&j.part).is_none() {

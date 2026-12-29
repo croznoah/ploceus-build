@@ -161,3 +161,14 @@ fn loads_and_mistakes_read_plainly() {
     let unknown = only(&format!("{base}check moves(shelf, weight: 2 kg) <= 1 mm\n"));
     assert!(unknown.detail.contains("has no `weight:`"), "{unknown:?}");
 }
+
+/// A blade that goes past a thin pin near where it is drawn passes as a snap, and `cycle` says so.
+#[test]
+fn a_cycle_says_what_it_snaps_past() {
+    let c = only(
+        "part base material PETG fixed { plate = box(200, 100, h: 8) at {x: 0, y: 0, z: -10}\n  pin = add cylinder(d: 0.4, h: 13) at {x: 8.31, y: 0, z: -2.5} }\n\
+         part bolt material PETG { b = box(0.3, 20, h: 10) at {x: 0, y: 0, z: 0} }\n\
+         assembly { bolt slide +x range [0, 60] }\ncheck cycle(bolt)\n",
+    );
+    assert!(c.detail.contains("snaps past `base`") && !c.detail.contains("closest approach"), "{c:?}");
+}
