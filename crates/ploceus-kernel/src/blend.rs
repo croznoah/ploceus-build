@@ -118,7 +118,22 @@ pub fn blend(b: &Body, edges: &[EdgeId], kind: BlendKind, size: f64, feature: &s
 /// passes (see `junction`).
 pub fn blend_sized(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str) -> Result<Body, KernelError> {
     let call = || crate::capture::Call::Blend { edges: edges.to_vec(), kind, size, feature: feature.to_string() };
-    crate::capture::watch(&[b], call, || kept(b, edges, kind, size, feature, || crate::junction::guarded(b, edges, kind, size, feature)))
+    crate::capture::watch(&[b], call, || {
+        kept(b, edges, kind, size, feature, || {
+            // Again with room not asked for where the blend is cut off (`cut_off`), if that was all
+            // that stood in the way of one of its tries: last, as those that need no such leave run
+            // on round a corner where this may stop short of it.
+            let before = CUT_OFFS.load(std::sync::atomic::Ordering::Relaxed);
+            let first = crate::junction::guarded(b, edges, kind, size, feature);
+            if first.is_ok() || CUT_OFFS.load(std::sync::atomic::Ordering::Relaxed) == before {
+                return first;
+            }
+            let was = LEAVES_CUT_OFF.with(|c| c.replace(true));
+            let again = crate::junction::guarded(b, edges, kind, size, feature);
+            LEAVES_CUT_OFF.with(|c| c.set(was));
+            again.or(first)
+        })
+    })
 }
 
 /// A blend's fingerprint, and its result.
@@ -169,6 +184,19 @@ fn kept(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str, 
 
 thread_local! {
     static RUNNING_OUT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static LEAVES_CUT_OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// How often `cut_off` would have let a blend through that was not given that leave.
+static CUT_OFFS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Need a blend not fit where a face it ends on cuts it off (`cut_off`)?
+pub(crate) fn leaves_cut_off() -> bool {
+    LEAVES_CUT_OFF.with(std::cell::Cell::get)
+}
+
+pub(crate) fn set_leaves_cut_off(on: bool) {
+    LEAVES_CUT_OFF.with(|c| c.set(on));
 }
 
 /// While `f` runs, a blend may reach past the edge of a face beside it (`junction::guarded`
@@ -1922,8 +1950,8 @@ fn check_edge_room(b: &Body, e: EdgeId, kind: BlendKind, size: f64) -> Result<()
 /// Where a blend along `e` ends at `v` on a face that rises beside one of the edge's own two (a
 /// boss standing flush out of a plate's rounded edge: its side is no height at all where it
 /// comes out, and grows from there), with blends ending on faces: that one of the two, and how
-/// far from `v` it is narrower than `setback`. The blend is cut by the rising face along there,
-/// so it need not fit.
+/// far from `v` it is narrower than `setback`. The blend is cut by the rising face along there, so
+/// it need not fit. (None where it is narrower all along: then the blend is too big for it.)
 pub(crate) fn tapers(b: &Body, e: EdgeId, v: VertexId, setback: f64) -> Option<(FaceId, f64)> {
     let ed = &b.edges[e.ix()];
     if !crate::blend_end::on() || ed.start == ed.end {
@@ -1942,7 +1970,7 @@ pub(crate) fn tapers(b: &Body, e: EdgeId, v: VertexId, setback: f64) -> Option<(
         let f = *fs.iter().find(|f| sup.contains(f))?;
         let (t0, t1) = if xe.start == v { (xe.t0, xe.t1) } else { (xe.t1, xe.t0) };
         let at = |k: usize| xe.curve.eval(t0 + (t1 - t0) * k as f64 / 256.0);
-        let far = (1..=256).map(at).find(|&q| ed.curve.eval(ed.curve.project(q)).distance(q) >= setback).unwrap_or_else(|| at(256));
+        let far = (1..=256).map(at).find(|&q| ed.curve.eval(ed.curve.project(q)).distance(q) >= setback - tol::LINEAR)?;
         Some((f, far.distance(p)))
     })
 }
@@ -1965,6 +1993,48 @@ fn back_over(b: &Body, e: EdgeId, v: VertexId, f: FaceId) -> Option<Vec3> {
         let n = n.try_normalized()?;
         (n.dot(to) < -1e-6 && n.dot(ld) > 1e-3).then_some(-n)
     })
+}
+
+/// Does `p`, where a blend of `size` along `e` would touch a face beside it, lie past a face the
+/// blend ends on (`blend_end`)? The blend is cut by that face there, so it need not fit: under a
+/// handle whose side does not meet the wall it stands on squarely, the strip along the wall reaches
+/// out past that side at one of its two edges.
+fn cut_off_there(b: &Body, e: EdgeId, kind: BlendKind, size: f64, p: Vec3) -> bool {
+    let ed = &b.edges[e.ix()];
+    if !crate::blend_end::on() || ed.start == ed.end {
+        return false;
+    }
+    let half = 4.0 * size + 1.0;
+    [(ed.start, ed.t0, -1.0), (ed.end, ed.t1, 1.0)].into_iter().filter(|&(v, ..)| b.vertices[v.ix()].point.distance(p) < 0.9 * half).any(|(v, t, sign)| {
+        let Ok(sd) = sides(b, e, t) else { return false };
+        let (at, out) = (b.vertices[v.ix()].point, ed.curve.deriv(t).normalized() * sign);
+        let into = sd[0].inward + sd[1].inward;
+        let across = if kind == BlendKind::Chamfer { 0.999 * size } else { 1.5 * size + 0.075 };
+        let walls = crate::blend_end::walls(b, v, [sd[0].face, sd[1].face], out, at + out * (0.3 * size) + into * (0.05 * size), [2.0 * size + 0.1, across], into.dot(sd[0].normal) < 0.0);
+        // (Not a face that rises beside the edge: how far that one is in the way, `tapers` tells.)
+        let own = b.edge_faces(e);
+        let beside = |f: FaceId| b.edges_at(v).iter().any(|&x| {
+            let (xe, fs) = (&b.edges[x.ix()], b.edge_faces(x));
+            let way = if xe.start == v { xe.curve.deriv(xe.t0) } else { -xe.curve.deriv(xe.t1) };
+            x != e && fs.contains(&f) && fs.iter().any(|g| own.contains(g)) && way.normalized().dot(-out) > 0.9999
+        });
+        walls.iter().filter(|w| w.carries.is_none() && w.at.distance(p) < 0.9 * half && !beside(w.face)).any(|w| {
+            let s = b.surface_of(w.face);
+            let uv = s.project(p);
+            let n = s.normal(uv.x, uv.y) * if b.faces[w.face.ix()].sense { 1.0 } else { -1.0 };
+            let past = (p - s.eval(uv.x, uv.y)).dot(n);
+            if w.air { past > 0.0 } else { past < 0.0 }
+        })
+    })
+}
+
+/// `cut_off_there`, once a blend has that leave (`blend_sized`).
+pub(crate) fn cut_off(b: &Body, e: EdgeId, kind: BlendKind, size: f64, p: Vec3) -> bool {
+    let there = cut_off_there(b, e, kind, size, p);
+    if there && !leaves_cut_off() {
+        CUT_OFFS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+    there && leaves_cut_off()
 }
 
 /// Does a blend of `size` fit beside the edge? Its setback (how far the blend reaches into

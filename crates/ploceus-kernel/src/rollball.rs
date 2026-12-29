@@ -2426,7 +2426,7 @@ fn check_fit(b: &Body, segs: &[Seg], orig: &[(f64, f64)], fits: &[Fitted], kind:
                         .hint("a smaller size does not help where the crease itself crosses that edge; leave this edge sharp, or blend a shape whose face the crease stays on (a cylinder standing out of the body blends round its foot)"));
                     }
                     // (Nor where that face only rises from the end, beside the one the blend ends on.)
-                    if crate::blend::runs_out() || ends.iter().any(|(v, x)| x.is_some_and(|(f, far)| f == fa && v.distance(st.q) < far)) {
+                    if crate::blend::runs_out() || ends.iter().any(|(v, x)| x.is_some_and(|(f, far)| f == fa && v.distance(st.q) < far)) || crate::blend::cut_off(b, s.edge, kind, st.r, p) {
                         continue;
                     }
                     return Err(KernelError::new(format!(

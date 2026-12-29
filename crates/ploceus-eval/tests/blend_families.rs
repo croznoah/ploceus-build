@@ -372,3 +372,18 @@ fn a_blend_of_a_flush_boss_ends_where_it_comes_out_of_a_round() {
         assert!((a - b).abs() < 0.005 * b + 0.01, "fillet {fillet}, plate {soft}, at {x}, size {s}: took {a}, not {b}");
     }
 }
+
+/// The underside of a straight handle on a body that widens or narrows upward, all its edges
+/// rounded at once: the round along the body reaches out past the handle's side, which cuts it.
+/// What it takes per size squared runs evenly on from the sizes where it does not.
+#[test]
+fn a_handles_underside_rounds_on_a_leaning_body() {
+    for body in ["[0, 0], [49, 0], [51, 40], [0, 40]", "[0, 0], [60, 0], [40, 40], [0, 40]"] {
+        let part = format!("part p material PLA {{\n  body = revolve(polygon({body}))\n  handle = add polygon([30, -17], [110, -17], [110, 17], [30, 17], h: 10) at {{x: 0, y: 0, z: 15}}\n");
+        let bare = volume(&clean(&format!("{part}}}\n")), "p");
+        let took = |s: f64| (bare - volume(&clean(&format!("{part}  soft = fillet handle.bottom.edges {s}\n}}\n")), "p")) / (s * s);
+        let (a, b, c) = (took(1.0), took(1.5), took(2.5));
+        assert!(a > b && b > c, "{a} {b} {c}");
+        close((b - c) / 1.0, (a - b) / 0.5, 0.3);
+    }
+}
