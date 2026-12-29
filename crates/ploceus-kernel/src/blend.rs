@@ -224,8 +224,14 @@ pub(crate) fn blend_sized_raw(b: &Body, edges: &[EdgeId], kind: BlendKind, size:
     if std::env::var_os("PLOCEUS_DEBUG_ROUND").is_some() {
         eprintln!("  ends on faces: {}", match &again { Ok(o) => crate::junction::wrong(b, o).map_or_else(|| "right".into(), |w| w.text), Err(e) => e.message.clone() });
     }
+    // Running out, only a sound result is taken (`junction::runs_out_right`): ends cut by
+    // faces that leave a sliver give way to flat caps that came out right, as ends that fail
+    // do. (Of outside edges only: the checks see what a flat cap leaves wrong at the end of a
+    // tool that cuts, not of one that fills.)
+    let cuts = || edges.iter().all(|&e| edge_is_sharp_outside(b, e));
+    let unsound = |o: &Body| runs_out() && right && cuts() && crate::validate::validate(o).problems.iter().any(|p| !(crate::carry::on() && p.is_short_edge()));
     match again {
-        Ok(o) if crate::junction::wrong(b, &o).is_none() => Ok(o),
+        Ok(o) if crate::junction::wrong(b, &o).is_none() && !unsound(&o) => Ok(o),
         Ok(_) | Err(_) => first,
     }
 }

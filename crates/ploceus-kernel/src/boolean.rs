@@ -4220,6 +4220,20 @@ fn trace(
             eprintln!("    he piece {} t {ta}..{tb} uv {:?} -> {:?}", h.piece, h.pc.eval(ta), h.pc.eval(tb));
         }
     }
+    // Two edges of the face that run on one another to within the resolution next to the
+    // corner between them (the arc of a round's end cap and the straight edge it touches
+    // there, cut a little way from the corner) are one piece there, which the face uses both
+    // ways: it bounds nothing, and is pruned below as an inner edge that leads nowhere is.
+    // (A seam is used both ways too, a period apart: at other nodes.)
+    for i in 0..boundary.len() {
+        if twin[i].is_some() {
+            continue;
+        }
+        let back = (i + 1..boundary.len()).find(|&j| twin[j].is_none() && hes[j].piece == hes[i].piece && hes[j].fwd != hes[i].fwd && ends[j] == (ends[i].1, ends[i].0) && ends[i].0 != ends[i].1);
+        if let Some(j) = back {
+            (twin[i], twin[j]) = (Some(j), Some(i));
+        }
+    }
     let nn = nodes.len();
     // A node at a singular point of the surface with another copy of its vertex along the
     // same row is joined to it through the row (no edge): it is not a dangling end.
@@ -4262,7 +4276,10 @@ fn trace(
     // along the same tangent, as tangent curves do.
     // The third value is a curvature estimate from a short chord, which still tells apart
     // curves that touch to higher order (curvatures equal); the fourth is its round-off.
-    let dir_made = |h: &He, at_start: bool| -> (f64, f64, f64, f64) {
+    // The last is the round-off of the curvature itself: none for a line or a circle in
+    // (u, v); a projected curve's comes from differences of points 1e-4 apart in its
+    // parameter, and is good only to their round-off over that step squared.
+    let dir_made = |h: &He, at_start: bool| -> (f64, f64, f64, f64, f64) {
         let p = &pieces[h.piece];
         let (ta, tb) = p.range(h.fwd);
         let (t, sgn) = if at_start {
@@ -4274,6 +4291,10 @@ fn trace(
         let d2 = m(h.pc.deriv2_toward(t, sgn));
         let len = d1.length();
         let by_derivs = (d1.y.datan2(d1.x), d1.cross(d2) / (len * len * len));
+        let k_tol = match h.pc {
+            PCurve::OnSurface { .. } => 4e-14 * (1.0 + h.pc.eval(t).length()) / (1e-4 * len).powi(2).max(1e-300),
+            _ => 0.0,
+        };
         // Where the curve's parameter is singular (a section curve where its two branches
         // meet) the derivatives point the wrong way: check them against short chords, and
         // use the chords if they disagree.
@@ -4295,7 +4316,7 @@ fn trace(
         let s = 1e-4 * span;
         let ((c1, dt1), (c2, _)) = (at(s), at(2.0 * s));
         if c1.length() < 0.5 * s {
-            return (by_derivs.0, by_derivs.1, by_derivs.1, 0.0);
+            return (by_derivs.0, by_derivs.1, by_derivs.1, 0.0, k_tol);
         }
         let lat = {
             let u = c1 / c1.length();
@@ -4308,16 +4329,16 @@ fn trace(
         // direction may be right but its curvature is not.
         let singular = len * dt1 > 1e2 * s;
         if off.abs() < 1e-2 && !singular {
-            return (by_derivs.0, by_derivs.1, lat, lat_tol);
+            return (by_derivs.0, by_derivs.1, lat, lat_tol, k_tol);
         }
         let e = c2 - c1;
         let k = 2.0 * c1.cross(e) / (c1.length() * e.length() * c2.length()).max(1e-300);
-        (a1, k, lat, lat_tol)
+        (a1, k, lat, lat_tol, 0.0)
     };
     // Each is asked for at every turn past its node, and a section's two half-edges run along
     // one curve: worked out once per curve and end.
-    let dirs = std::cell::RefCell::new(vec![[None::<(f64, f64, f64, f64)>; 2]; hes.len()]);
-    let dir = |i: usize, at_start: bool| -> (f64, f64, f64, f64) {
+    let dirs = std::cell::RefCell::new(vec![[None::<(f64, f64, f64, f64, f64)>; 2]; hes.len()]);
+    let dir5 = |i: usize, at_start: bool| -> (f64, f64, f64, f64, f64) {
         let (k, end) = (twin[i].map_or(i, |t| t.min(i)), usize::from(at_start == hes[i].fwd));
         if let Some(d) = dirs.borrow()[k][end] {
             return d;
@@ -4326,6 +4347,12 @@ fn trace(
         dirs.borrow_mut()[k][end] = Some(d);
         d
     };
+    let dir = |i: usize, at_start: bool| -> (f64, f64, f64, f64) {
+        let d = dir5(i, at_start);
+        (d.0, d.1, d.2, d.3)
+    };
+    // How far apart two curvatures must be to tell two half-edges apart: beyond round-off.
+    let k_sure = |i: usize, i_start: bool, j: usize, j_start: bool| 1e-9 + dir5(i, i_start).4 + dir5(j, j_start).4;
     // `dir`'s angle alone, where it is plainly the derivative's: a step of `dir`'s first
     // chord's length along the tangent stays by the curve (two evaluations, not a hundred).
     let angles = std::cell::RefCell::new(vec![[None::<Option<f64>>; 2]; hes.len()]);
@@ -4476,7 +4503,7 @@ fn trace(
                     let apart = [1.0, 3.0, 8.0].into_iter().map(|f| cw_chord(o, f * s_of(&[o]))).find(|&c| c > SURE && c < TAU - SURE);
                     let right = if let Some(c) = apart {
                         c < PI
-                    } else if (k_ref - k).abs() > 1e-9 {
+                    } else if (k_ref - k).abs() > k_sure(cur, false, o, true) {
                         k_ref - k > 0.0
                     } else if (l_ref - l).abs() > lt_ref + lt {
                         l_ref - l > 0.0
@@ -4508,7 +4535,7 @@ fn trace(
                     {
                         // Clearly apart a short way out (see above).
                         x.0 < x.1
-                    } else if (key.1 - b.1).abs() > 1e-9 || key.1.is_infinite() || b.1.is_infinite() {
+                    } else if (key.1 - b.1).abs() > k_sure(o, true, bo, true) || key.1.is_infinite() || b.1.is_infinite() {
                         key.1 < b.1 - 1e-9
                     } else if (key.2 - b.2).abs() > key.3 + b.3 {
                         key.2 < b.2
