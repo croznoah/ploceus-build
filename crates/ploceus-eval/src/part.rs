@@ -2498,15 +2498,18 @@ impl Ev {
         if let Some(w) = step_warning(&steps, name, kind, span) {
             self.diags.push(w);
         }
-        let sharp = ids.iter().all(|&e| ploceus_kernel::edge_is_sharp_outside(body, e));
+        let inner: Vec<ploceus_kernel::EdgeId> = ids.iter().copied().filter(|&e| !ploceus_kernel::edge_is_sharp_outside(body, e)).collect();
+        // (Of one size only: which of two an inside edge has is not kept.)
+        let kept = inner.len() < ids.len() && (inner.is_empty() || size_lo == size_hi);
         let was = pm.body.replace(new_body);
         // (A bevel cuts nearer to the inside's corner than a round of its size.)
         let hidden_by = size_lo.max(size_hi) * if kind == "fillet" { 1.0 } else { 1.0 / (2.0 - std::f64::consts::SQRT_2) };
         let before = pm.unblended.take().filter(|u| pm.feats.last().is_some_and(|f| f.name == u.last));
-        pm.unblended = match (sharp, before, was) {
-            (false, ..) | (_, None, None) => None,
-            (_, Some(u), _) => Some(std::sync::Arc::new(Unblended { body: u.body.clone(), last: name.to_string(), hidden_by: hidden_by.max(u.hidden_by) })),
-            (_, None, Some(body)) => Some(std::sync::Arc::new(Unblended { body, last: name.to_string(), hidden_by })),
+        pm.unblended = match (before.filter(|_| inner.is_empty()), was) {
+            _ if !kept => None,
+            (Some(u), _) => Some(std::sync::Arc::new(Unblended { body: u.body.clone(), inner: u.inner.clone(), last: name.to_string(), hidden_by: hidden_by.max(u.hidden_by) })),
+            (None, Some(body)) => Some(std::sync::Arc::new(Unblended { body, inner: (!inner.is_empty()).then_some((inner, k, size_lo)), last: name.to_string(), hidden_by })),
+            (None, None) => None,
         };
         pm.feats.push(FeatInfo { name: name.to_string(), instances: vec![Inst { frame: Frame::WORLD, faces, centroid, number: 0, entry: (Vec3::ZERO, Vec3::Z), extent: None }] });
         let n = ids.len();
@@ -3592,11 +3595,16 @@ impl Ev {
         let unblended = pm.unblended.as_ref().filter(|u| pm.feats.last().is_some_and(|f| f.name == u.last) && u.hidden_by <= thinnest + 1e-9);
         let from_unblended = || {
             let u = unblended?;
+            let rounded = match &u.inner {
+                Some((edges, k, size)) => Some(ploceus_kernel::blend(&u.body, edges, *k, *size, &u.last).ok()?),
+                None => None,
+            };
+            let plain = rounded.as_ref().unwrap_or(&u.body);
             let mut there = Vec::new();
             for &f in &open {
-                there.push(FaceId(u.body.faces.iter().position(|g| g.tag == body.faces[f.ix()].tag)? as u32));
+                there.push(FaceId(plain.faces.iter().position(|g| g.tag == body.faces[f.ix()].tag)? as u32));
             }
-            let out = ploceus_kernel::shell_from(body, &u.body, t, &there, &thick, name).ok()?;
+            let out = ploceus_kernel::shell_from(body, plain, t, &there, &thick, name).ok()?;
             (!crate::shell_law::hollowed_nothing(body, &out) && ploceus_kernel::check(&out).is_valid()).then_some(out)
         };
         let new_body = match ploceus_kernel::shell_varied(body, t, &open, &thick, name).or_else(|e| from_unblended().ok_or(e)) {

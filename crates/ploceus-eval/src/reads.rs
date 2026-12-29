@@ -591,7 +591,7 @@ pub(crate) fn part_key(pm: &PartModel) -> Key {
     match unblended.as_deref() {
         None => h.int(0),
         // (Which line they end with, `feats` says.)
-        Some(crate::Unblended { body, last: _, hidden_by }) => h.int(1).key(body_key(body)).num(*hidden_by),
+        Some(crate::Unblended { body, inner, last: _, hidden_by }) => h.int(1).key(body_key(body)).debug(inner).num(*hidden_by),
     };
     h.int(features.len());
     for FeatureReport { name, summary, status, volume, ms: _, extent } in features {

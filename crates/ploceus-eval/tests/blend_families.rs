@@ -907,3 +907,31 @@ fn a_small_cap_is_hollowed_by_walls_nearly_its_corners_radius() {
     let took = |s: &str| volume(&clean(s), "p") - volume(&clean(&s.replace("}\n", "  v = shell a.bottom 1.5\n}\n")), "p");
     close(took(&solid.replace("}\n", "  t = fillet a.top.edges 0.5\n}\n")), took(solid), 1e-5);
 }
+
+// Every edge of an L rounded, then hollowed: the round of its inside corner is followed (the
+// inside turns round it by the walls more), those of the outside edges are not. Refused before.
+
+#[test]
+fn an_l_with_every_edge_rounded_is_hollowed() {
+    let a = "polygon([0, 0], [60, 0], [60, 30], [30, 30], [30, 60], [0, 60], h: 25)";
+    for r in [0.5, 1.0, 2.0] {
+        for (open, h) in [("a.top ", 23.0), ("", 21.0)] {
+            let solid = format!("part p material PLA {{\n  a = {a}\n  b = fillet a.edges {r}\n}}\n");
+            let took = volume(&clean(&solid), "p") - volume(&clean(&solid.replace("}\n", &format!("  v = shell {open}2\n}}\n"))), "p");
+            close(took, (56.0 * 26.0 + 26.0 * 30.0 + (1.0 - PI / 4.0) * (r + 2.0) * (r + 2.0)) * h, 1e-6);
+        }
+    }
+}
+
+// Two bevels that meet at a corner of a lug on a round body, with a sliver along their mitre:
+// that was taken for a wall 0.2 mm thick between them.
+
+#[test]
+fn bevels_that_meet_at_a_lugs_corner_are_no_thin_wall() {
+    let lug = |r: f64| volume(&clean(&format!("part p material PLA {{\n  a = cylinder(d: 60, h: 30)\n  h = add slot(40, 16, h: 8) at {{x: 32, y: 0, z: 0}}\n  j = chamfer edges(h, a) {r}\n}}\n")), "p");
+    let sharp = volume(&clean("part p material PLA {\n  a = cylinder(d: 60, h: 30)\n  h = add slot(40, 16, h: 8) at {x: 32, y: 0, z: 0}\n}\n"), "p");
+    for r in [1.0, 1.6, 2.0, 2.5, 3.0] {
+        let k = (lug(r) - sharp) / (r * r);
+        assert!((k - (15.83 + 0.55 * r)).abs() < 0.05, "{r}: {k} r²");
+    }
+}

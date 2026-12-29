@@ -23,6 +23,8 @@ const APART: f64 = 1.0;
 const MANY: f64 = 30_000.0;
 /// How fast a wall between facing faces can thin out along itself (they are within 26 degrees).
 const SLOPE: f64 = 0.5;
+/// A face narrower than this (mm) between two others is a strip, not a side of its own.
+const STRIP: f64 = 0.3;
 
 /// Thin walls of one body: per pair of faces, the thinnest spot, where, and how much area.
 #[derive(Clone, Debug)]
@@ -324,6 +326,38 @@ fn inside_corners(body: &Body, m: &ploceus_kernel::Mesh, takes: &dyn Fn(FaceId, 
     out
 }
 
+/// Pairs of faces with only a narrow strip between them that look much the same way: beside each
+/// other but for the strip (two bevels and the sliver along their mitre). The two sides of a thin
+/// wall have one between them too, its rim, but look away from each other.
+fn across_strips(b: &Body) -> Vec<(FaceId, FaceId)> {
+    let mut out = Vec::new();
+    for (i, face) in b.faces.iter().enumerate() {
+        let s = FaceId(i as u32);
+        let edges: Vec<ploceus_kernel::EdgeId> = face.loops.iter().flat_map(|l| &b.loops[l.ix()].coedges).map(|c| b.coedges[c.ix()].edge).collect();
+        if edges.len() > 8 {
+            continue;
+        }
+        let round: f64 = edges.iter().map(|e| &b.edges[e.ix()]).map(|e| e.curve.length(e.t0, e.t1)).sum();
+        // (A strip's area is its width times half the way round it.)
+        if 2.0 * ploceus_kernel::mass::face_area(b, s).abs() >= STRIP * round {
+            continue;
+        }
+        let around: Vec<(FaceId, Vec3)> = edges
+            .iter()
+            .filter_map(|&e| {
+                let g = b.edge_faces(e).into_iter().find(|g| *g != s)?;
+                let ed = &b.edges[e.ix()];
+                let uv = b.surface_of(g).project(ed.curve.eval((ed.t0 + ed.t1) / 2.0));
+                Some((g, b.face_normal(g, uv.x, uv.y)))
+            })
+            .collect();
+        for (k, (f, n)) in around.iter().enumerate() {
+            out.extend(around[..k].iter().filter(|(g, m)| f != g && n.dot(*m) > 0.0).map(|(g, _)| pair(*f, *g)));
+        }
+    }
+    out
+}
+
 /// [`walls`], measured only from the faces `from` takes (the rest are still what they meet).
 pub(crate) fn walls_from(b: &Body, skip: &[String], under: f64, from: &dyn Fn(FaceId) -> bool) -> Vec<Wall> {
     measured(b, skip, &[], under, from)
@@ -361,6 +395,7 @@ fn measured(b: &Body, skip: &[String], threads: &[String], under: f64, from: &dy
             [f, g] if f != g => Some(pair(f, g)),
             _ => None,
         })
+        .chain(across_strips(b))
         .collect();
     let inside = inside_corners(b, m, &|f, g| (is_from[f.ix()] && !skipped[g.ix()] || is_from[g.ix()] && !skipped[f.ix()]) && !thread[f.ix()] && !thread[g.ix()]);
     let mut look = Look { least: !under.is_finite(), b, bvh: &bvh, under, skipped, thread, beside, facing: vec![Default::default(); m.triangles.len()] };
