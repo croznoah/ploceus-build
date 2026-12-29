@@ -432,7 +432,9 @@ struct Over {
 fn turn_at(c: &Curve, ta: f64, tb: f64, t: f64) -> Option<Vec3> {
     let Curve::Section(s) = c else { return None };
     let mean = c.eval(ta).distance(c.eval(tb)) / (tb - ta).abs();
-    if s.branch == 0 || !(c.deriv(t).length() > 1e4 * mean) {
+    // (Exactly in the turn a section says 1e6 for its infinite speed: over a short stretch of
+    // the parameter that is no great multiple of its mean.)
+    if s.branch == 0 || !(c.deriv(t).length() > (1e4 * mean).min(9e5)) {
         return None;
     }
     let (p, q) = (s.eval(t), s.with(|o| o.branch = -o.branch).eval(t));

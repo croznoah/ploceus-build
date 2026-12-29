@@ -857,3 +857,29 @@ fn leaning_walls_thicker_than_the_round_below_them_are_hollowed_as_before_it() {
     let (one, two) = (plain - took(&solid(4.0), 3.0), plain - took(&solid(5.0), 3.0));
     assert!(one > 20.0 && one < 45.0 && (two / one - 4.0).abs() < 0.1, "{one} then {two}");
 }
+
+// A plate with round corners, or a slot or a disc on its side, set into a round body (a flat mug
+// handle): where the plate's round corner crosses the body's side the crease turns back, and one
+// that ended exactly in its turn was not known for one (its mirror image, a hair off, was).
+
+#[test]
+fn a_round_cornered_plate_set_into_a_round_body_is_rounded_all_over() {
+    let plate = |at: &str, r: Option<f64>| {
+        let round = r.map_or(String::new(), |r| format!("  j = fillet edges(h, b) {r}\n"));
+        volume(&clean(&format!("part p material PLA {{\n  b = cylinder(d: 80, h: 60)\n  h = add {at} along +y\n{round}}}\n")), "p")
+    };
+    for (at, k) in [
+        ("rect(50, 30, r: 12, h: 8) at {x: 55, y: -4, z: 30}", 14.5),
+        ("rect(50, 30, r: 12, h: 2) at {x: 55, y: -1, z: 30}", 12.7),
+        ("slot(50, 30, h: 8) at {x: 52, y: -4, z: 30}", 15.0),
+        ("cylinder(d: 24, h: 8) at {x: 40, y: -4, z: 30}", 11.0),
+        // Across the body's bottom rim too.
+        ("rect(50, 30, r: 12, h: 8) at {x: 55, y: -4, z: 0}", 13.5),
+    ] {
+        let sharp = plate(at, None);
+        for r in [0.6, 1.0, 2.0] {
+            let added = (plate(at, Some(r)) - sharp) / (r * r);
+            assert!((added / k - 1.0).abs() < 0.08, "{at} {r}: {added} r²");
+        }
+    }
+}
