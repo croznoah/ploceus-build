@@ -622,6 +622,41 @@ fn a_box_handle_is_rounded_all_over_on_a_round_body() {
     }
 }
 
+/// A bar, a boss and a crossbar that stand across the rim of a round body, every edge rounded
+/// or bevelled. Round the outside of the rim the upright between a side and the body's wall
+/// meets the line between that side and the body's flat end: each fill stops at the other's
+/// face, and what both would fill past it is filled. On the boss what the two ends lose and
+/// what the foot gains all but cancel. At small sizes each edge counts once: what the outside
+/// edges lose, less what the inside ones gain, the uprights opening wider than square by the
+/// angle the body's wall has turned through there.
+#[test]
+fn what_stands_across_a_round_bodys_rim_is_blended_all_over() {
+    // Where the bars' sides leave the body, the wall across a bar, the foot of the boss on
+    // one flat end, and how far the uprights open (the same for bar and boss here).
+    let (foot, across, round) = (1575.0f64.sqrt(), 80.0 * 0.125f64.asin(), 20.0 * 0.125f64.acos());
+    let open = PI / 2.0 + 0.125f64.asin();
+    // The feature, its outside edges, its square inside ones, its uprights.
+    let shapes = [
+        ("box(50, 10, h: 20) at {x: 58, y: 0, z: -10}", 120.0 + 2.0 * (83.0 - foot) + 10.0 + 40.0 + 20.0, 2.0 * (foot - 33.0) + 10.0 + across, 20.0),
+        ("cylinder(d: 20, h: 50) at {x: 40, y: 0, z: -10}", 2.0 * 20.0 * PI, 2.0 * round, 60.0),
+        ("box(100, 10, h: 10) at {x: 0, y: 0, z: 25}", 220.0 + 2.0 * (2.0 * (50.0 - foot) + 10.0) + 40.0, 4.0 * foot + 2.0 * across, 20.0),
+    ];
+    for (feature, outside, square, uprights) in shapes {
+        let part = format!("part p material PLA {{\n  body = cylinder(d: 80, h: 30)\n  f = add {feature}\n");
+        let bare = volume(&clean(&format!("{part}}}\n")), "p");
+        // Per mm of a square edge, and of an inside one that opens to `open`.
+        for (blend, each, wide) in [("fillet", 1.0 - PI / 4.0, 1.0 / (open / 2.0).tan() - (PI - open) / 2.0), ("chamfer", 0.5, open.sin() / 2.0)] {
+            let took = |s: f64| (bare - volume(&clean(&format!("{part}  soft = {blend} f.edges {s}\n}}\n")), "p")) / (s * s);
+            let [a, b, c, d] = [0.25, 0.5, 0.75, 1.0].map(took);
+            let gained = each * square + wide * uprights;
+            // Where the parabola through three sizes starts, against what the outside edges lose.
+            close((8.0 * a - 6.0 * b + d) / 3.0 + gained, each * outside, 2e-3);
+            // On one line with size: the fourth lies on that parabola.
+            close(c + gained, b + (d - a) / 3.0 + gained, 2e-5);
+        }
+    }
+}
+
 /// The same on a ball, whose own faces are cut into patches with axes of their own.
 #[test]
 fn a_box_handle_is_rounded_all_over_on_a_ball() {

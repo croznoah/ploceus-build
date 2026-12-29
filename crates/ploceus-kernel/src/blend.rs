@@ -2533,6 +2533,24 @@ pub(crate) fn change(b: &Body, edges: &[EdgeId], kind: BlendKind, size: f64, out
     (crate::mass::mass_props(out).volume - crate::mass::mass_props(b).volume).abs() / whole.max(1e-300)
 }
 
+/// Is `out` as much less or more than `b` as a blend of these edges may leave it? Of outside
+/// edges alone, or inside ones, a `change` from 0.2 to 2. With both in one blend what is taken
+/// off and what is filled in may all but cancel (a boss standing across a rim: its two ends
+/// cut, its foot filled), which is no sign that nothing came of it: there, less by a fifth of
+/// to twice what the outside edges take off where nothing is in their way (`section_volume`),
+/// more by as much of what the inside ones fill in.
+pub(crate) fn changes_as_much(b: &Body, edges: &[EdgeId], kind: BlendKind, size: f64, out: &Body) -> bool {
+    let (mut cut, mut fill) = (0.0, 0.0);
+    for &e in edges {
+        *if edge_is_sharp_outside(b, e) { &mut cut } else { &mut fill } += section_volume(b, e, kind, size);
+    }
+    if !(cut > 0.0 && fill > 0.0) {
+        return (0.2..2.0).contains(&change(b, edges, kind, size, out));
+    }
+    let more = crate::mass::mass_props(out).volume - crate::mass::mass_props(b).volume;
+    more > 0.2 * fill - 2.0 * cut && more < 2.0 * fill - 0.2 * cut
+}
+
 /// About how much a blend of `size` takes off (or fills in) along the edge: its cross-section
 /// between the faces' tangent planes, times the edge's length.
 pub(crate) fn section_volume(b: &Body, e: EdgeId, kind: BlendKind, size: f64) -> f64 {

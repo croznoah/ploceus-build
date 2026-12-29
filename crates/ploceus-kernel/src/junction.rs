@@ -61,6 +61,22 @@ fn one_pass(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &s
     first
 }
 
+/// `one_pass`, or, where what that builds is no right blend, the blend carried on past its
+/// corners if that is one. (Two rounds meeting walls that lean differently leave a step on the
+/// plane halving their corner: carried on past it they cut each other where they really meet.
+/// So do two fills that meet round the outside of a rim, a bar's side between a round body's
+/// wall and its flat end: each stops at the other's face, and what both fill past it is filled.)
+fn right_pass(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str) -> Result<Body, KernelError> {
+    let first = one_pass(b, edges, kind, size, feature);
+    let right = |o: &Body| wrong(b, o).is_none() && left_sharp(b, edges, o).is_none();
+    if first.as_ref().is_ok_and(|o| !right(o))
+        && let Some(out) = carried_past(b, edges, kind, size, feature, &mut None).filter(right)
+    {
+        return Ok(out);
+    }
+    first
+}
+
 /// The blend carried on past the sharp corners its edges make along curved edges or beside curved
 /// faces (`carry`), where that is a right blend; else why the first way of it failed, in `why`.
 fn carried_past(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str, why: &mut Option<KernelError>) -> Option<Body> {
@@ -97,16 +113,11 @@ fn carried_past(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature
 }
 
 pub(crate) fn guarded(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str) -> Result<Body, KernelError> {
-    let first = one_pass(b, edges, kind, size, feature);
+    let first = right_pass(b, edges, kind, size, feature);
     let why = match &first {
         Ok(out) => match wrong(b, out).or_else(|| left_sharp(b, edges, out)) {
             None => return first,
-            // (Two rounds meeting walls that lean differently leave a step on the plane halving
-            // their corner: carried on past it they cut each other where they really meet.)
-            Some(w) => match carried_past(b, edges, kind, size, feature, &mut None).filter(|o| wrong(b, o).is_none() && left_sharp(b, edges, o).is_none()) {
-                Some(out) => return Ok(out),
-                None => Some(w),
-            },
+            w => w,
         },
         Err(_) => None,
     };
@@ -193,9 +204,9 @@ pub(crate) fn guarded(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, f
 
 /// Is `out`, blended with the checks of the room beside its edges put off, a right blend of `b`:
 /// a sound solid (its mesh too), nothing of its tools or of the edges left in it, some of every face beside
-/// them, and no more taken off or filled in than such a blend can?
+/// them, and no more taken off or filled in than such a blend can (`changes_as_much`)?
 fn runs_out_right(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, out: &Body, carried: bool) -> bool {
-    if !(0.2..2.0).contains(&crate::blend::change(b, edges, kind, size.start.max(size.end), out)) {
+    if !crate::blend::changes_as_much(b, edges, kind, size.start.max(size.end), out) {
         return false;
     }
     let left = |f: &crate::topo::FaceId| {
@@ -352,11 +363,12 @@ fn busiest_corner(b: &Body, edges: &[EdgeId]) -> Option<VertexId> {
 }
 
 /// The outside edges, then the inside ones on the result (or the other way round): each pass
-/// by every way there is of making it, or (`quick`, for a hint) only the plain one.
+/// by every way there is of making it, a step it leaves looked for as in the whole blend
+/// (`right_pass`), or (`quick`, for a hint) only the plain one.
 fn staged(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str, outside_first: bool, quick: bool) -> Option<Body> {
     let (out, inn): (Vec<EdgeId>, Vec<EdgeId>) = edges.iter().partition(|&&e| edge_is_sharp_outside(b, e));
     let (first, second) = if outside_first { (out, inn) } else { (inn, out) };
-    passes(b, &first, &second, kind, size, feature, if quick { blend_sized_raw } else { one_pass })
+    passes(b, &first, &second, kind, size, feature, if quick { blend_sized_raw } else { right_pass })
 }
 
 /// Where picked outside edges of one flat face meet picked inside ones at its corners (a box
