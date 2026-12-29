@@ -1184,6 +1184,189 @@ fn fill_ring(b: &Body, f: FaceId, ax: &Frame) -> Option<Body> {
     Some(r)
 }
 
+/// `b` with the rounds of radius at most `t` that run right round an outline of a flat face
+/// (a box's bottom edges, a hole's mouth) filled back to the sharp edge between that face and the
+/// sides, where those stand square on it; and bevels too narrow to have an inside behind walls of
+/// `t`. Between the round's two outlines, the one it leaves the
+/// face at and the one it meets the sides at, the filling is a ring as deep as the radius: its
+/// outer side is the sides themselves carried on, whatever turns the outline makes. None if there
+/// is none (rounds of another make are left as they are).
+fn square_rims(b: &Body, t: f64) -> Result<Option<Body>, KernelError> {
+    // One outline at a time: where three rounds meet in a ball at a corner, the first filling
+    // leaves a round along the third edge only.
+    let mut out: Option<Body> = None;
+    while let Some(tool) = rim_filling(out.as_ref().unwrap_or(b), t)? {
+        let mut whole = boolean(out.as_ref().unwrap_or(b), &tool, BoolOp::Union)?;
+        for f in &mut whole.faces {
+            if f.tag.feature == "fill"
+                && let Some(k) = f.merged.iter().position(|m| m.feature != "fill")
+            {
+                f.tag = f.merged.swap_remove(k);
+            }
+            f.merged.retain(|m| m.feature != "fill");
+        }
+        out = Some(whole);
+    }
+    Ok(out)
+}
+
+/// The ring that fills the first such round of `b`.
+fn rim_filling(b: &Body, t: f64) -> Result<Option<Body>, KernelError> {
+    use crate::extrude::{ExtrudeNames, extrude};
+    use crate::profile::{Profile, ProfileLoop, Seg};
+    for i in 0..b.faces.len() as u32 {
+        let flat = FaceId(i);
+        if !matches!(b.surface_of(flat), Surface::Plane { .. }) {
+            continue;
+        }
+        let n = b.face_normal(flat, 0.0, 0.0);
+        for (k, &l) in b.faces[flat.ix()].loops.iter().enumerate() {
+            let rim: Vec<crate::topo::EdgeId> = b.loops[l.ix()].coedges.iter().map(|c| b.coedges[c.ix()].edge).collect();
+            let Some((r, mut across)) = blended_rim(b, flat, n, &rim, t) else { continue };
+            // The ring stands the way the round sides do, for a boolean to know its sides for
+            // theirs.
+            let p = b.vertices[b.edges[rim[0].ix()].start.ix()].point;
+            let way = across.iter().flat_map(|&e| b.edge_faces(e)).find_map(|g| match *b.surface_of(g) {
+                Surface::Cylinder { frame, .. } if (frame.z.dot(n).abs() - 1.0).abs() < 1e-9 => Some(frame),
+                _ => None,
+            });
+            let fr = match way {
+                Some(f) => Frame { origin: f.origin + f.z * ((p - f.origin).dot(f.z) - if f.z.dot(n) > 0.0 { r } else { 0.0 }), ..f },
+                None => Frame::from_normal(p - n * r, n),
+            };
+            let seg = |e: crate::topo::EdgeId| -> Option<Seg> {
+                let ed = &b.edges[e.ix()];
+                let flat2 = |p: Vec3| {
+                    let q = fr.to_local(p);
+                    v2(q.x, q.y)
+                };
+                match ed.curve {
+                    Curve::Line { .. } => Some(Seg::Line { a: flat2(ed.curve.eval(ed.t0)), b: flat2(ed.curve.eval(ed.t1)), role: "side".into() }),
+                    Curve::Circle { frame: cf, radius } if (cf.z.dot(fr.z).abs() - 1.0).abs() < 1e-9 => {
+                        let c = flat2(cf.origin);
+                        let a = flat2(ed.curve.eval(ed.t0)) - c;
+                        Some(Seg::Arc { c, r: radius, a0: a.y.datan2(a.x), sweep: (ed.t1 - ed.t0) * cf.z.dot(fr.z).signum(), role: "side".into() })
+                    }
+                    _ => None,
+                }
+            };
+            let outline = |es: &mut Vec<crate::topo::EdgeId>| -> Option<ProfileLoop> {
+                // End to end, each turned to run on from the last.
+                let mut segs: Vec<Seg> = Vec::new();
+                while !es.is_empty() {
+                    let next = match segs.last() {
+                        None => seg(es.remove(0))?,
+                        Some(s) => {
+                            let at = s.end();
+                            let k = es.iter().position(|&e| seg(e).is_some_and(|s| s.start().distance(at) < 1e-6 || s.end().distance(at) < 1e-6))?;
+                            let s = seg(es.remove(k))?;
+                            if s.start().distance(at) < 1e-6 { s } else { s.reversed() }
+                        }
+                    };
+                    segs.push(next);
+                }
+                (segs.first()?.start().distance(segs.last()?.end()) < 1e-6).then_some(ProfileLoop { segs })
+            };
+            let (Some(on_flat), Some(on_sides)) = (outline(&mut rim.clone()), outline(&mut across)) else { continue };
+            let (outer, hole) = if k == 0 { (on_sides, on_flat) } else { (on_flat, on_sides) };
+            let mut tool = extrude(&fr, &Profile { outer, holes: vec![hole] }.normalized(), r, &ExtrudeNames::new("fill"))?;
+            for k in 0..tool.faces.len() {
+                let s = tool.surface_of(FaceId(k as u32)).clone();
+                if let Some(g) = (0..b.faces.len() as u32).map(FaceId).find(|&g| b.surface_of(g).same_domain(&s, 1e-7)) {
+                    // (A round side keeps a feature of its own: a boolean joins two pieces of one
+                    // cylinder a turn apart only where they are of two features.)
+                    if !matches!(s, Surface::Cylinder { .. }) {
+                        tool.faces[k].tag = b.faces[g.ix()].tag.clone();
+                    }
+                }
+            }
+            return Ok(Some(tool));
+        }
+    }
+    Ok(None)
+}
+
+/// Where every face beyond the outline `rim` of the flat face `flat` (looking along `n`) is a
+/// round of one radius bulging out, or a bevel of one slope and size, running into sides that
+/// stand square on that face, and walls of `t` leave it no inside: how deep it goes, and the
+/// edges where it meets the sides.
+fn blended_rim(b: &Body, flat: FaceId, n: Vec3, rim: &[crate::topo::EdgeId], t: f64) -> Option<(f64, Vec<crate::topo::EdgeId>)> {
+    let at = b.vertices[b.edges[rim.first()?.ix()].start.ix()].point;
+    let below = |p: Vec3| (at - p).dot(n);
+    // A face's depth, and the turn from the flat face to it (none for a round).
+    let blend = |g: FaceId| -> Option<(f64, f64)> {
+        let deepest = || {
+            let es = b.faces[g.ix()].loops.iter().flat_map(|l| &b.loops[l.ix()].coedges).map(|c| &b.edges[b.coedges[c.ix()].edge.ix()]);
+            es.flat_map(|ed| [ed.t0, ed.t1].map(|x| below(ed.curve.eval(x)))).fold(0.0, f64::max)
+        };
+        match *b.surface_of(g) {
+            Surface::Cylinder { frame, radius } if b.faces[g.ix()].sense && frame.z.dot(n).abs() < 1e-9 => Some((radius, 0.0)),
+            Surface::Torus { frame, minor, .. } if b.faces[g.ix()].sense && (frame.z.dot(n).abs() - 1.0).abs() < 1e-9 => Some((minor, 0.0)),
+            Surface::Sphere { radius, .. } if b.faces[g.ix()].sense => Some((radius, 0.0)),
+            Surface::Plane { .. } => Some((deepest(), b.face_normal(g, 0.0, 0.0).dot(n).clamp(-1.0, 1.0).dacos())),
+            Surface::Cone { frame, .. } if (frame.z.dot(n).abs() - 1.0).abs() < 1e-9 => {
+                let uv = b.surface_of(g).project(point_on(b, g));
+                Some((deepest(), b.face_normal(g, uv.x, uv.y).dot(n).clamp(-1.0, 1.0).dacos()))
+            }
+            _ => None,
+        }
+    };
+    let mut todo: Vec<FaceId> = rim.iter().map(|&e| b.edge_faces(e).into_iter().find(|&g| g != flat)).collect::<Option<_>>()?;
+    let (depth, turn) = blend(*todo.first()?)?;
+    let vanishes = if turn == 0.0 {
+        depth <= t + 1e-3
+    } else {
+        // (A bevel's inside is narrower by what the walls take at its two edges.)
+        let quarter = std::f64::consts::FRAC_PI_2;
+        turn > 0.05 && turn < quarter - 0.05 && depth / turn.dsin() <= t * ((0.5 * turn).dtan() + (0.5 * (quarter - turn)).dtan()) + 1e-3
+    };
+    if !vanishes {
+        return None;
+    }
+    let mut seen: Vec<FaceId> = Vec::new();
+    let mut across = Vec::new();
+    // (A corner of the outline that is sharp on the flat face has a ball's piece at it, which
+    // meets that face in a point: found from the pieces beside it.)
+    while let Some(g) = todo.pop() {
+        if seen.contains(&g) {
+            continue;
+        }
+        let (d, a) = blend(g)?;
+        if (d - depth).abs() > 1e-7 || (a - turn).abs() > 1e-9 {
+            return None;
+        }
+        seen.push(g);
+        for &l in &b.faces[g.ix()].loops {
+            for &c in &b.loops[l.ix()].coedges {
+                let e = b.coedges[c.ix()].edge;
+                if rim.contains(&e) {
+                    continue;
+                }
+                let ed = &b.edges[e.ix()];
+                let mid = ed.curve.eval(0.5 * (ed.t0 + ed.t1));
+                let Some(other) = b.edge_faces(e).into_iter().find(|&x| x != g) else { continue };
+                if [ed.curve.eval(ed.t0), mid, ed.curve.eval(ed.t1)].iter().all(|&p| (below(p) - depth).abs() < 1e-6) {
+                    // Where it meets a side.
+                    let square = match b.surface_of(other) {
+                        Surface::Plane { .. } => true,
+                        Surface::Cylinder { frame, .. } => (frame.z.dot(n).abs() - 1.0).abs() < 1e-9,
+                        _ => false,
+                    };
+                    let uv = b.surface_of(other).project(mid);
+                    if !square || b.face_normal(other, uv.x, uv.y).dot(n).abs() > 1e-9 {
+                        return None;
+                    }
+                    across.push(e);
+                } else {
+                    // Between two pieces of it.
+                    todo.push(other);
+                }
+            }
+        }
+    }
+    Some((depth, across))
+}
+
 /// `b` with each convex round face of radius at most `t` (a rounded corner the walls of a
 /// shell `t` thick would swallow) filled back to the sharp corner between its two flat
 /// neighbours. None if there is none. Rounds ending anywhere but on flat caps square to them
@@ -1191,6 +1374,9 @@ fn fill_ring(b: &Body, f: FaceId, ax: &Frame) -> Option<Body> {
 fn sharpen(b: &Body, t: f64, open: &[FaceId]) -> Result<Option<Body>, KernelError> {
     use crate::extrude::{ExtrudeNames, extrude};
     use crate::profile::{Profile, ProfileLoop, Seg};
+    let squared = square_rims(b, t)?;
+    let still: Vec<FaceId> = squared.as_ref().map_or_else(|| open.to_vec(), |s| (0..s.faces.len() as u32).map(FaceId).filter(|f| open.iter().any(|o| b.faces[o.ix()].tag == s.faces[f.ix()].tag)).collect());
+    let (b, open) = (squared.as_ref().unwrap_or(b), &still);
     let mut tools: Vec<Body> = Vec::new();
     for (i, f) in b.faces.iter().enumerate() {
         let fid = FaceId(i as u32);
@@ -1233,6 +1419,8 @@ fn sharpen(b: &Body, t: f64, open: &[FaceId]) -> Result<Option<Body>, KernelErro
                             flats.push((other, n));
                         }
                     }
+                    // (The round carried on, as a filled corner leaves it: each piece is filled.)
+                    (Curve::Circle { .. }, s @ Surface::Cylinder { .. }) if s.same_domain(b.surface_of(fid), 1e-7) => {}
                     (Curve::Circle { .. }, Surface::Plane { .. }) => {
                         let n = b.face_normal(other, 0.0, 0.0);
                         if n.cross(frame.z).length() > 1e-9 {
@@ -1289,7 +1477,7 @@ fn sharpen(b: &Body, t: f64, open: &[FaceId]) -> Result<Option<Body>, KernelErro
         tools.push(tool);
     }
     if tools.is_empty() {
-        return Ok(None);
+        return Ok(squared);
     }
     let mut out = b.clone();
     for tool in tools {

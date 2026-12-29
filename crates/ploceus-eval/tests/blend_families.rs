@@ -756,3 +756,43 @@ fn a_mouth_through_a_stepped_ring_rounds_past_the_corner_that_turns_in() {
     close(c, (b + d) / 2.0, 2e-4);
     close(a, b + 1.5 * (b - d), 5e-3);
 }
+
+// THIN-ROUND: walls thicker than a round that runs right round a flat face's outline (a box's
+// bottom edges, all its edges, a hole's mouth). The inside has a sharp corner there: the hollow
+// is that of the part with the round filled back. Every one of these was refused.
+
+#[test]
+fn walls_thicker_than_the_round_along_an_outline_leave_a_sharp_corner_inside() {
+    use std::f64::consts::PI;
+    // The hollow of a w by d outline with corners of r.
+    let hollow = |w: f64, d: f64, r: f64, h: f64| (w * d - (4.0 - PI) * r * r) * h;
+    for (body, round, shell, inside) in [
+        ("box(60, 40, h: 30)", "a.bottom.edges 1", "a.top 2.4", hollow(55.2, 35.2, 0.0, 27.6)),
+        ("box(60, 40, h: 30)", "a.edges 1", "a.top 2.4", hollow(55.2, 35.2, 0.0, 27.6)),
+        ("box(60, 40, h: 30)", "a.edges 1", "2.4", hollow(55.2, 35.2, 0.0, 25.2)),
+        ("rect(60, 40, r: 6, h: 30)", "a.bottom.edges 1", "a.top 2.4", hollow(55.2, 35.2, 3.6, 27.6)),
+        ("rect(60, 40, r: 6, h: 30)", "a.bottom.edges 2.4", "a.top 2.4", hollow(55.2, 35.2, 3.6, 27.6)),
+        ("rect(60, 40, r: 6, h: 30)", "a.top.edges 1", "a.top 2.4", hollow(55.2, 35.2, 3.6, 27.6)),
+        ("cylinder(d: 40, h: 30)", "a.bottom.edges 1", "a.top 2.4", PI * 17.6 * 17.6 * 27.6),
+        ("polygon([0, 0], [50, 0], [50, 20], [20, 20], [20, 50], [0, 50], h: 25)", "a.bottom.edges 1.5", "a.top 2", (46.0 * 16.0 + 16.0 * 30.0) * 23.0),
+    ] {
+        let solid = format!("part p material PLA {{\n  a = {body}\n  b = fillet {round}\n}}\n");
+        let walls = solid.replace("}\n", &format!("  v = shell {shell}\n}}\n"));
+        let took = volume(&clean(&solid), "p") - volume(&clean(&walls), "p");
+        close(took, inside, 1e-6);
+    }
+    // Bevels too narrow for an inside of their own.
+    for (body, inside) in [("rect(60, 40, r: 6, h: 30)", hollow(55.2, 35.2, 3.6, 27.6)), ("cylinder(d: 40, h: 30)", PI * 17.6 * 17.6 * 27.6)] {
+        let solid = format!("part p material PLA {{\n  a = {body}\n  b = chamfer a.bottom.edges 1\n}}\n");
+        let took = volume(&clean(&solid), "p") - volume(&clean(&solid.replace("}\n", "  v = shell a.top 2.4\n}\n")), "p");
+        close(took, inside, 1e-6);
+    }
+    // A slot rounded at both mouths and the outline round it: the tube round the slot too.
+    let slotted = "part p material PLA {\n  a = rect(60, 40, r: 6, h: 20)\n  s = cut slot(20, 5) on a.top through\n  b = fillet a.top.edges 1\n  c = fillet edges(s, a.bottom) 0.8\n}\n";
+    let took = volume(&clean(slotted), "p") - volume(&clean(&slotted.replace("}\n", "  v = shell a.bottom 2\n}\n")), "p");
+    close(took, hollow(56.0, 36.0, 4.0, 18.0) - (PI * 4.5 * 4.5 + 15.0 * 9.0) * 18.0, 1e-6);
+    // A hole's mouth: its tube keeps its wall.
+    let holed = "part p material PLA {\n  a = rect(60, 40, r: 6, h: 30)\n  h = cut hole(d: 12) on a.top through\n  b = fillet h.edges 1\n}\n";
+    let took = volume(&clean(holed), "p") - volume(&clean(&holed.replace("}\n", "  v = shell a.bottom 2.4\n}\n")), "p");
+    close(took, hollow(55.2, 35.2, 3.6, 27.6) - PI * 8.4 * 8.4 * 27.6, 1e-6);
+}

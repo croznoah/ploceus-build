@@ -420,11 +420,14 @@ fn shells() {
     let m = evaluate(sharp);
     assert_eq!(m.errors(), 0, "{}", rendered(&m, sharp));
     close(volume(&m, "p"), rr_area(60.0, 40.0, 2.0) * 25.0 - 56.0 * 36.0 * 23.0);
-    // ... but not yet where a small rounding ends on another rounding.
+    // ... and where a small rounding runs round over those.
     let thick = "part p material PLA {\n  body = rounded_box(60, 40, h: 25, r: 2)\n  e = fillet body.bottom.edges 1\n  w = shell body.top 2\n}\n";
     let m = evaluate(thick);
-    let out = rendered(&m, thick);
-    assert!(out.contains("thinner than 2 mm"), "{out}");
+    assert_eq!(m.errors(), 0, "{}", rendered(&m, thick));
+    // (What the round takes: its section along the straights, and turned at the corners.)
+    let (section, in_from_side) = (1.0 - PI / 4.0, (10.0 - 3.0 * PI) / (3.0 * (4.0 - PI)));
+    let round = section * (2.0 * (56.0 + 36.0) + 2.0 * PI * (2.0 - in_from_side));
+    close(volume(&m, "p"), rr_area(60.0, 40.0, 2.0) * 25.0 - round - 56.0 * 36.0 * 23.0);
     // A chamfered rim with walls thicker than the chamfer: the chamfer is filled back to the
     // sharp rim, whose bit of cylinder merges with the body's, and the inside is a plain
     // cylinder. The chamfer ring takes (1/2) c^2 at the centroid's radius.
