@@ -303,3 +303,23 @@ fn a_bevel_round_half_a_snowman_passes_its_neck() {
     let (a, b, c) = (took("0.1"), took("0.4"), took("1.2"));
     assert!((a - b).abs() < 0.01 * a && (a - c).abs() < 0.03 * a, "{a} {b} {c}");
 }
+
+/// A bevel along an outline that bends by hardly anything (two bars laid a few microns out of
+/// line), outward or inward, and along the foot of such a shape: as large as along a straight one.
+#[test]
+fn a_bevel_passes_a_slight_bend_of_its_outline() {
+    for bend in [1e-5, 1e-4, 3e-4, 1e-3, 1e-2] {
+        for y in [-5.0 - 20.0 * bend, -5.0 + 20.0 * bend] {
+            let bar = format!("polygon([-20, -5], [0, -5], [20, {y:.9}], [20, 5], [-20, 5], h: 6)");
+            let took = |src: &str| {
+                let bare: String = src.lines().filter(|l| !l.contains("chamfer")).map(|l| format!("{l}\n")).collect();
+                (volume(&clean(src), "p") - volume(&clean(&bare), "p")).abs()
+            };
+            let rim = took(&format!("part p material PLA {{\n  body = {bar}\n  soft = chamfer body.top.edges 0.5\n}}\n"));
+            // Half the size squared all the way round, less what the four corners share.
+            close(rim, 0.125 * 100.0 - 4.0 * 0.125 / 3.0, 0.01);
+            let foot = took(&format!("part p material PLA {{\n  body = box(60, 30, h: 4)\n  up = add {bar} on body.top\n  soft = chamfer edges(body, up) 0.5\n}}\n"));
+            close(foot, 0.125 * 100.0 + 4.0 * 0.125 / 3.0, 0.01);
+        }
+    }
+}

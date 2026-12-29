@@ -1398,7 +1398,12 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
         let mut walls: Vec<EndWalls> = Vec::new();
         if matches!(ed.curve, Curve::Line { .. } | Curve::Circle { .. }) && ed.start != ed.end {
             for (k, v) in [ed.start, ed.end].into_iter().enumerate() {
-                if let Some((o, nb, extend)) = mitre_partner(b, e, k, v, picked, &general_edges) {
+                if kind == BlendKind::Chamfer
+                    && let Some(nb) = slight_bend(b, e, v, picked)
+                {
+                    ext[k] = reach;
+                    trims.push((b.vertices[v.ix()].point, nb));
+                } else if let Some((o, nb, extend)) = mitre_partner(b, e, k, v, picked, &general_edges) {
                     if curved_creases && !extend && round_meets_round(b, e, o, edges, false) {
                         // Filling rounds into a corner: each fill stands where it is the
                         // higher, so their union alone has the true (curved) crease.
@@ -2247,6 +2252,27 @@ fn edge_tool_span(b: &Body, e: EdgeId, ext: [f64; 2], span: Option<(f64, f64)>, 
         }
         _ => Err(not_built()),
     }
+}
+
+/// Where straight edge `e` ends at `v` and one other picked straight edge goes on from there
+/// with hardly a bend, between flat faces, one of them shared: the plane halving the bend,
+/// facing on along the edges. Each stopping square at the corner, their bevels would overlap or
+/// stand apart by a wedge too thin to cut cleanly: both run on past it and stop on that plane.
+fn slight_bend(b: &Body, e: EdgeId, v: VertexId, picked: &[EdgeId]) -> Option<Vec3> {
+    let away = |x: EdgeId| {
+        let ed = &b.edges[x.ix()];
+        let Curve::Line { dir, .. } = ed.curve else { return None };
+        b.edge_faces(x).iter().all(|&f| matches!(b.surface_of(f), Surface::Plane { .. })).then_some(if ed.start == v { dir } else { -dir }.normalized())
+    };
+    let mut here = picked.iter().copied().filter(|&o| o != e && (b.edges[o.ix()].start == v || b.edges[o.ix()].end == v));
+    let (Some(o), None) = (here.next(), here.next()) else { return None };
+    let (of, ef) = (b.edge_faces(o), b.edge_faces(e));
+    if ef.iter().filter(|f| of.contains(f)).count() != 1 {
+        return None;
+    }
+    let (back, on) = (away(e)?, away(o)?);
+    let bend = back.cross(on).length();
+    (back.dot(on) < 0.0 && bend > 1e-9 && bend < 0.02).then(|| (on - back).normalized())
 }
 
 /// If straight edge `e` ends (end `k`: 0 start, 1 end) at `v` on a corner where another
