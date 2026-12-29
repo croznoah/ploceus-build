@@ -124,6 +124,22 @@ pub(crate) fn blown(speed: f64, mm: f64) -> f64 {
     0.664 * (speed.max(0.0) * l / 1.65e-5).sqrt() * 0.892 * K / l
 }
 
+/// W/(m² K) by air that is pushed at `speed` against a gap `wide` between two faces, open at both ends and `long`
+/// the way it goes. It goes through only as fast as its push lasts against what rubs at the faces (laminar, and
+/// what it takes to get in and out), and takes no more than warms it up to them (Teertstra, Yovanovich and Culham,
+/// J. Electronics Manufacturing 9, 1999).
+pub(crate) fn blown_between(speed: f64, wide: f64, long: f64) -> f64 {
+    const NU: f64 = 1.65e-5;
+    let (s, l, u) = (wide.max(0.05) * 1e-3, long.max(wide).max(1.0) * 1e-3, speed.max(0.0));
+    // (½ u² = 12 ν l v / s² + ¾ v², by the density.)
+    let rub = 12.0 * NU * l / (s * s);
+    let v = 2.0 * (0.5 * u * u) / (rub + (rub * rub + 1.5 * u * u).sqrt()).max(1e-12);
+    let re = (v * s / NU * s / l).max(1e-9);
+    let (most, starts) = (0.355 * re, 0.664 * re.sqrt() * 0.892 * (1.0 + 3.65 / re.sqrt()).sqrt());
+    let nu = (1.0 / (most * most * most) + 1.0 / (starts * starts * starts)).dpowf(-1.0 / 3.0);
+    nu * K / s
+}
+
 /// Walls further apart than this do not feel each other, and what is this far off is not seen as
 /// a wall for radiation, mm.
 pub const FAR: f64 = 50.0;
@@ -274,6 +290,23 @@ impl Cells<'_> {
         (slanted(spot, lean), self.open(c, mine, dir, &sides))
     }
 
+    /// Whether `part` is round air cell `at` on nearly all sides, as a box is and what stands between fins is not:
+    /// it is met going at least five of the six ways from there, whatever else is on the way.
+    fn housed(&self, at: At, part: Option<Option<u16>>) -> bool {
+        let meets = |axis: usize, s: i64| {
+            let way: At = std::array::from_fn(|k| if k == axis { s } else { 0 });
+            let mut p = plus(at, way);
+            while let Some(here) = self.at(p) {
+                if Some(here) == part {
+                    return true;
+                }
+                p = plus(p, way);
+            }
+            false
+        };
+        (0..6).filter(|&d| meets(d / 2, if d % 2 == 1 { 1 } else { -1 })).count() > 4
+    }
+
     /// What is round a face that looks into air shut in: as [`Cells::look`], but that what lies across is as
     /// a rule not as warm as it, and holds it back only between fins.
     pub fn look_within(&self, c: usize, dir: usize, lean: Option<(Lean, bool)>) -> Spot {
@@ -283,8 +316,9 @@ impl Cells<'_> {
         let along = |a: usize, s: i64| -> At { std::array::from_fn(|k| if k == a { s } else { 0 }) };
         let out = along(axis, if dir % 2 == 1 { 1 } else { -1 });
         let behind = |p: At| self.is(plus(p, out.map(|x| -x))) == Some(true);
-        let (across, off, wall) = self.run(at, out, FINS, |_| true);
-        if wall && off + here[axis] < FINS && self.at(plus(at, out.map(|x| x * (across + 1)))) == self.at(plus(at, out.map(|x| -x))) {
+        let (across, off, wall) = self.run(at, out, FAR, |_| true);
+        let mine = self.at(plus(at, out.map(|x| -x)));
+        if wall && self.at(plus(at, out.map(|x| x * (across + 1)))) == mine && (off + here[axis] < FINS || !self.housed(at, mine)) {
             return self.look(c, dir, lean).0;
         }
         if lean.is_some() {
@@ -301,9 +335,56 @@ impl Cells<'_> {
         if dir == 5 { Spot::Floor { size, high: self.sides(at, [x, y]) } } else { Spot::Ceiling { size } }
     }
 
+    /// W/(m² K) a fan's air takes from a face it goes past at `speed`, m/s, along `way` (0 x, 1 y, 2 z). `reach`: how
+    /// long the surface is that the face is a step of, 0 for one that is none.
+    ///
+    /// Along the face's longer side, which cools the least. In a gap, no more than goes through it, and
+    /// nothing where the gap is shut at an end or lies across the way.
+    pub fn blown(&self, c: usize, dir: usize, speed: f64, way: usize, reach: f64) -> f64 {
+        let at = self.planes.split(c).map(|k| k as i64);
+        let axis = dir / 2;
+        let step = |a: usize, s: i64| -> At { std::array::from_fn(|k| if k == a { s } else { 0 }) };
+        let out = step(axis, if dir % 2 == 1 { 1 } else { -1 });
+        let open = blown(speed, self.along(c, dir).max(reach));
+        let (across, off, wall) = self.run(at, out, FAR, |_| true);
+        let wide = off + self.planes.size(c)[axis];
+        // (As wide as it is long, it is no gap.)
+        let between = |p: At| {
+            let mut q = p;
+            (0..=across).for_each(|_| q = plus(q, out));
+            self.is(plus(p, out.map(|x| -x))) == Some(true) && self.is(q) == Some(true)
+        };
+        if !wall || !between(at) {
+            return open;
+        }
+        let ends = |a: usize| [self.run(at, step(a, -1), f64::INFINITY, between), self.run(at, step(a, 1), f64::INFINITY, between)];
+        let long = |a: usize, r: &[(i64, f64, bool); 2]| r[0].1 + r[1].1 + self.planes.size(c)[a];
+        let (a, b) = ((axis + 1) % 3, (axis + 2) % 3);
+        if wide > OPEN * long(a, &ends(a)).max(long(b, &ends(b))) {
+            return open;
+        }
+        if axis == way {
+            return 0.0;
+        }
+        let r = ends(way);
+        if r[0].2 || r[1].2 {
+            return 0.0;
+        }
+        // (Open at a side, as fins are at their tips, it takes in and lets out air all along there: no further than
+        // it is deep from there.)
+        let other = 3 - axis - way;
+        let o = ends(other);
+        let deep = match (o[0].2, o[1].2) {
+            (true, true) => f64::INFINITY,
+            (false, false) => 0.5 * long(other, &o),
+            _ => long(other, &o),
+        };
+        open.min(blown_between(speed, wide, long(way, &r).min(deep)))
+    }
+
     /// How far the air goes along a face that is blown on, from whichever side it comes: its
     /// longer way, which cools the least.
-    pub fn along(&self, c: usize, dir: usize) -> f64 {
+    fn along(&self, c: usize, dir: usize) -> f64 {
         let at = self.planes.split(c).map(|k| k as i64);
         let here = self.planes.size(c);
         let axis = dir / 2;

@@ -100,8 +100,9 @@ pub enum Boundary {
     /// Still air of this temperature: what it takes goes by how the surface lies in it and what is
     /// across from it ([`crate::still`]).
     Still { region: Region, air_c: f64 },
-    /// The same inside a box that a fan drives its air through, past what is in there at `speed`, m/s.
-    Blown { region: Region, air_c: f64, speed: f64 },
+    /// The same inside a box that a fan drives its air through, past what is in there at `speed`, m/s, along
+    /// `way` (0 x, 1 y, 2 z).
+    Blown { region: Region, air_c: f64, speed: f64, way: usize },
 }
 
 /// A part flat and thinner than a cell.
@@ -918,9 +919,9 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
                         let g = v3(by(n.x, size[0]), by(n.y, size[1]), by(n.z, size[2]));
                         Region::Box { lo: lo - g, hi: hi + g }.contains(p)
                     };
-                    let still = |(air_c, boxed): (f64, Option<f64>)| {
+                    let still = |(air_c, boxed): (f64, Option<(f64, usize)>)| {
                         let (spot, open) = air_cells.look(d, dir, lean);
-                        FaceKind::Still(air_c, if boxed.is_some() { air_cells.look_within(d, dir, lean) } else { spot }, open, boxed.map(|v| if v > 0.0 { crate::still::blown(v, air_cells.along(d, dir).max(lean.map_or(0.0, |l| l.0.reach))) } else { 0.0 }))
+                        FaceKind::Still(air_c, if boxed.is_some() { air_cells.look_within(d, dir, lean) } else { spot }, open, boxed.map(|(v, way)| if v > 0.0 { air_cells.blown(d, dir, v, way, lean.map_or(0.0, |l| l.0.reach)) } else { 0.0 }))
                     };
                     let mut kind = FaceKind::Room;
                     let mut rests = setup.still.then_some((setup.ambient_c, None));
@@ -936,8 +937,8 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
                             }
                             Boundary::Insulated { region } if region.contains(fc) => (kind, rests) = (FaceKind::Film(0.0, setup.ambient_c), None),
                             Boundary::Film { region, h, air_c } if region.contains(fc) => (kind, rests) = (FaceKind::Film(h, air_c), None),
-                            Boundary::Still { region, air_c } if region.contains(fc) => rests = Some((air_c, Some(0.0))),
-                            Boundary::Blown { region, air_c, speed } if region.contains(fc) => rests = Some((air_c, Some(speed))),
+                            Boundary::Still { region, air_c } if region.contains(fc) => rests = Some((air_c, Some((0.0, 0)))),
+                            Boundary::Blown { region, air_c, speed, way } if region.contains(fc) => rests = Some((air_c, Some((speed, way)))),
                             _ => {}
                         }
                     }
@@ -1055,10 +1056,10 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
         _ => None,
     };
     let coords = unknown_coords(&cells_of, nx, ny);
-    let tied = || Cells::new(&coords, cavities.len(), &beside, &faces.iter().zip(&within).filter_map(inside).collect::<Vec<_>>());
+    let pockets = cavities.len();
+    let tied = || Cells::new(&coords, pockets, &beside, &faces.iter().zip(&within).filter_map(inside).collect::<Vec<_>>());
     let mut a = tied();
     let mut between = a.between();
-    let pockets = cavities.len();
     let mut skin: Vec<f64> = if glow.is_some() { faces.iter().map(|f| if let FaceKind::Fixed(tf) = f.kind { tf } else { setup.ambient_c }).collect() } else { Vec::new() };
     // The ways out for a surface as warm as `t`: (unknown, conductance, where to, fixed). `off`:
     // the heat is off, nothing is held warm and the air round it is the room's.
@@ -1206,7 +1207,7 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
                 break;
             }
         }
-        if round + 1 == rounds || !converged {
+        if rounds == 1 || !converged {
             break;
         }
         let mut most = 0.0f64;
@@ -1215,10 +1216,18 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
                 let own = if glow.is_some() { skin[i] } else { t[f.u as usize] };
                 let new = spot.film_within(own - t[n_solid + m as usize]);
                 most = most.max((new / film.get() - 1.0).abs());
-                film.set((new * film.get()).sqrt());
+                if round + 1 < rounds {
+                    film.set((new * film.get()).sqrt());
+                }
             }
         }
         if most < 0.02 {
+            break;
+        }
+        if round + 1 == rounds {
+            if most > 0.1 {
+                notes.push(format!("how the air shut in moves had not settled (by up to {:.0}% still at one face): take the temperatures as rough", 100.0 * most));
+            }
             break;
         }
         a = tied();
@@ -1351,6 +1360,22 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
                 // Twice as long every six, up to an eighth of the whole.
                 if k > 0 && k % 6 == 0 && 2.0 * step <= (scale / 8.0).max(time / 12.0) {
                     step *= 2.0;
+                }
+                // The films in air shut in go by how warm it all is by now.
+                let mut moved = false;
+                for ((i, f), film) in faces.iter().enumerate().zip(&within) {
+                    if let FaceKind::Cavity(m, spot) = f.kind {
+                        let own = if glow.is_some() { skin[i] } else { now[f.u as usize] };
+                        let new = spot.film_within(own - now[n_solid + m as usize]);
+                        if (new / film.get() - 1.0).abs() > 0.03 {
+                            film.set(new);
+                            moved = true;
+                        }
+                    }
+                }
+                if moved {
+                    a = tied();
+                    between = a.between();
                 }
                 let before = now.clone();
                 let mut base = now.clone();

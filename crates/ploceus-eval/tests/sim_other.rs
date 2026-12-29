@@ -206,6 +206,19 @@ fn level_gaps_and_hanging_fins_hold_their_air() {
     assert!((18.0..24.0).contains(&level) && (19.0..24.0).contains(&hanging), "level {level} K, hanging {hanging} K");
 }
 
+/// A warm block shut in a box cools ever more slowly, for the air in there moves less the less warm it is. Two lumps
+/// with what steady runs at 0.12 to 3 W have pass between them take 108 minutes down to 25 degrees; with the air
+/// kept as it was with the heat on it was 83.
+#[test]
+fn a_sealed_box_cools_slower_as_it_cools() {
+    let src = "material metal from al6061 { emissivity: 0.02 }\nambient 20 degC\npart case material ABS {\n  shell = box(106, 86, h: 56) at {x: 0, y: 0, z: 0}\n  room = cut box(100, 80, h: 50) at {x: 0, y: 0, z: 3}\n}\npart block material metal { b = box(60, 40, h: 10) at {x: 0, y: 0, z: 18} }\nheat 3 W in block\ncheck cooling_time(block, to: 25 degC) <= 600 min\n";
+    let m = evaluate(src);
+    assert_eq!(m.errors(), 0, "{}", rendered(&m, src));
+    let c = check(&m, "cooling_time(block");
+    let min = num_after(&c.detail, "cooling_time is");
+    assert!((98.0..118.0).contains(&min), "{min}: {}", c.detail);
+}
+
 /// By the textbook (Churchill and Chu for a plate with what of its weight goes along it and for a lying rod,
 /// Churchill for a ball): 33, 25.5 and 27.7 K over the room. Cooled step by step of the grid they were 19, 18 and 18.
 #[test]

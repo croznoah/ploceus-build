@@ -965,12 +965,12 @@ fn solve(cx: &Cx, c: &Climate) -> Res<AirRun> {
     Ok(AirRun { enclosures: out, cell: geo.cell, n: geo.n, lo: geo.lo, ambient_c: amb, notes, unsaid, off: geo.off })
 }
 
-/// How fast the air a fan drives goes past what is in its box, m/s: the push it comes in with (its flow times its
+/// How fast the air a fan drives goes past what is in its box, m/s, and along which axis: the push it comes in with (its flow times its
 /// speed, through the fan or, where that blows out, through the other openings) spread over all of the box across
 /// its way. A jet keeps its push while it widens and slows. (Boxes with a part in them, worked out in full with
 /// k-omega SST: where the part stands in the jet it is cooled up to a third more than a plate at this speed,
 /// elsewhere about as much.)
-pub(crate) fn past(e: &Enclosure) -> f64 {
+pub(crate) fn past(e: &Enclosure) -> (f64, usize) {
     let size = (e.hi - e.lo).to_array();
     let blows_in = |v: &&Vent| matches!(v.fan, Some((_, true, _)));
     let mut ins: Vec<&Vent> = e.vents.iter().filter(blows_in).collect();
@@ -980,7 +980,10 @@ pub(crate) fn past(e: &Enclosure) -> f64 {
     let open: f64 = ins.iter().map(|v| v.area).sum::<f64>().max(1.0) * 1e-6;
     let at = e.flow_m3h.max(0.0) / 3600.0 / open;
     let across = |v: &Vent| (size[0] * size[1] * size[2] / size[v.axis].max(1e-6)).max(1.0) * 1e-6;
-    ins.iter().map(|v| at * at * v.area * 1e-6 / across(v)).sum::<f64>().sqrt()
+    let mut push = [0.0f64; 3];
+    ins.iter().for_each(|v| push[v.axis] += at * at * v.area * 1e-6 / across(v));
+    let way = (0..3).max_by(|&a, &b| push[a].total_cmp(&push[b]).then(b.cmp(&a))).unwrap_or(0);
+    ((push[0] + push[1] + push[2]).sqrt(), way)
 }
 
 /// The way out of a space `lo`..`hi` through one of its openings.

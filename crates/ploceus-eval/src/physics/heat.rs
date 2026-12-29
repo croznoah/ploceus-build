@@ -478,8 +478,8 @@ fn solve(cx: &Cx, case: &str, c: &Climate) -> Res<HeatRun> {
             if let Some(t) = e.air_c {
                 air_off = air_off.max(air.off * (t - air.ambient_c).abs());
                 let region = Region::Box { lo: e.lo, hi: e.hi };
-                let speed = super::air::past(e);
-                setup.boundaries.push(if e.fans > 0 { Boundary::Blown { region, air_c: t, speed } } else { Boundary::Still { region, air_c: t } });
+                let (speed, way) = super::air::past(e);
+                setup.boundaries.push(if e.fans > 0 { Boundary::Blown { region, air_c: t, speed, way } } else { Boundary::Still { region, air_c: t } });
                 let how = if e.fans > 0 { format!(", blown past what is inside at {} m/s", trim((speed * 100.0).round() / 100.0)) } else { String::new() };
                 let line = format!("air inside `{}` at {} °C from the airflow network{how}", cx.ev.parts[e.part].name, r1(t));
                 if !assumed.contains(&line) {
