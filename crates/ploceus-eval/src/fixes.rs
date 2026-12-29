@@ -90,6 +90,7 @@ pub fn candidates(model: &Model, src: &str) -> Vec<Candidate> {
         if parsed && d.severity == Severity::Error {
             out.extend(smaller(i, d, src, &file));
             out.extend(smooth_point(i, d, src, &file));
+            out.extend(whole_foot(i, d, src, &file));
         }
         let Some(fix) = &d.fix else { continue };
         for (a, b) in snippets(fix) {
@@ -408,6 +409,75 @@ fn smooth_point(i: usize, d: &ploceus_lang::Diag, src: &str, file: &File) -> Vec
     let line = format!("{}{}{}", &src[f.span.start as usize..c0], new_call, &src[c1..f.span.end as usize]);
     let new = format!("{}{}{}", &src[..f.span.start as usize], line, &src[f.span.end as usize..]);
     vec![Candidate { diag: i, snippet: None, src: new, shown: line, size: None, repair: Some(format!("point {n} listed inside the smooth run beside it, so the outline runs through it smoothly")) }]
+}
+
+/// A blend refused where an earlier one left a face narrow at a corner (E0520), whose own pick
+/// names that earlier one (`edges(ledge.top, [ledge, vert])`): that takes in the short inside
+/// edge at the foot of the corner `vert` rounded, without the wall's foot it runs on into. The
+/// same line with the wall picked too, so the foot is rounded whole; or else without `vert`.
+fn whole_foot(i: usize, d: &ploceus_lang::Diag, src: &str, file: &File) -> Vec<Candidate> {
+    let Some((head, _)) = d.message.split_once("` already cut into ").filter(|_| d.code == "E0520") else { return Vec::new() };
+    let Some(earlier) = head.rsplit('`').next() else { return Vec::new() };
+    let Some((part, feat)) = d.path.as_deref().and_then(|p| p.split_once('.')) else { return Vec::new() };
+    let Some(p) = file.items.iter().find_map(|it| match it {
+        Item::Part(p) if p.name.name == part => Some(p),
+        _ => None,
+    }) else {
+        return Vec::new();
+    };
+    let op = |name: &str| p.features.iter().find(|f| f.name.name == name).and_then(|f| if let FeatureOp::Dress { edges, .. } = &f.op { Some((f, edges)) } else { None });
+    let (Some((f, edges)), Some((_, before))) = (op(feat), op(earlier)) else { return Vec::new() };
+    /// Every `edges(face, those)` in `e`: the second argument.
+    fn picks<'a>(e: &'a Expr, out: &mut Vec<&'a Expr>) {
+        match &e.kind {
+            ExprKind::Call { callee, args } if matches!(&callee.kind, ExprKind::Name(n) if n == "edges") && args.len() == 2 => out.push(&args[1].value),
+            ExprKind::List(xs) => xs.iter().for_each(|x| picks(x, out)),
+            _ => {}
+        }
+    }
+    /// The features an expression names.
+    fn named<'a>(e: &'a Expr, out: &mut Vec<&'a str>) {
+        match &e.kind {
+            ExprKind::Name(n) => out.push(n),
+            ExprKind::Field { base, .. } => named(base, out),
+            ExprKind::Call { callee, args } => {
+                named(callee, out);
+                args.iter().for_each(|a| named(&a.value, out));
+            }
+            ExprKind::List(xs) => xs.iter().for_each(|x| named(x, out)),
+            _ => {}
+        }
+    }
+    let text = |e: &Expr| &src[e.span.start as usize..e.span.end as usize];
+    let mut walls = Vec::new();
+    named(before, &mut walls);
+    walls.retain(|w| p.features.iter().any(|g| g.name.name == *w && matches!(g.op, FeatureOp::Shape { .. })));
+    walls.dedup();
+    let mut found = Vec::new();
+    picks(edges, &mut found);
+    let mut out = Vec::new();
+    for those in found {
+        let items: Vec<&str> = match &those.kind {
+            ExprKind::List(xs) => xs.iter().map(text).collect(),
+            _ => vec![text(those)],
+        };
+        if !items.contains(&earlier) {
+            continue;
+        }
+        let mut with = |list: Vec<&str>, what: String| {
+            let line = format!("{}[{}]{}", &src[f.span.start as usize..those.span.start as usize], list.join(", "), &src[those.span.end as usize..f.span.end as usize]);
+            let new = format!("{}{line}{}", &src[..f.span.start as usize], &src[f.span.end as usize..]);
+            out.push(Candidate { diag: i, snippet: None, src: new, shown: line, size: None, repair: Some(what) });
+        };
+        for w in walls.iter().filter(|w| !items.contains(*w)) {
+            with(items.iter().copied().chain([*w]).collect(), format!("`{earlier}` there also picks the inside edge at the foot of the corner it rounded; with `{w}` the foot of the wall is rounded too, all along"));
+        }
+        let rest: Vec<&str> = items.iter().copied().filter(|x| *x != earlier).collect();
+        if !rest.is_empty() {
+            with(rest, format!("`{earlier}` there also picks the inside edge at the foot of the corner it rounded; without it that, and the edges round `{earlier}`'s other corners, stay sharp"));
+        }
+    }
+    out
 }
 
 /// `full` and other word sizes.
