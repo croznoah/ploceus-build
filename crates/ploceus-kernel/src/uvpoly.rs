@@ -566,10 +566,14 @@ impl FacePoly {
         let mut cdt: ConstrainedDelaunayTriangulation<Point2<f64>> =
             ConstrainedDelaunayTriangulation::new();
         for poly in &self.polys {
-            let hs: Vec<_> = corners(poly.iter().map(|p| v2(flush(p.x * su), flush(p.y * sv))).collect())
-                .into_iter()
-                .filter_map(|p| cdt.insert(Point2::new(p.x, p.y)).ok())
-                .collect();
+            let ps = corners(poly.iter().map(|p| v2(flush(p.x * su), flush(p.y * sv))).collect());
+            // Points put in along a curve turn over more and more of the triangles before them
+            // (half a second for 5,000): a long outline goes in scattered, coarse to fine.
+            let mut at: Vec<_> = vec![None; ps.len()];
+            for i in scattered(ps.len()) {
+                at[i] = cdt.insert(Point2::new(ps[i].x, ps[i].y)).ok();
+            }
+            let hs: Vec<_> = at.into_iter().flatten().collect();
             for k in 0..hs.len() {
                 let (a, b) = (hs[k], hs[(k + 1) % hs.len()]);
                 if a != b && cdt.can_add_constraint(a, b) {
@@ -593,6 +597,22 @@ impl FacePoly {
         tris.sort_by(|a, b| b.0.total_cmp(&a.0));
         tris.into_iter().filter(|(_, c)| self.contains(*c)).take(n).map(|t| t.1).collect()
     }
+}
+
+/// 0..n, each once: in order for a short outline, else every 2^k-th, then those halfway
+/// between, and so on.
+fn scattered(n: usize) -> Vec<usize> {
+    if n < 500 {
+        return (0..n).collect();
+    }
+    let mut step = n.next_power_of_two();
+    let mut out = vec![0];
+    while step > 1 {
+        let half = step / 2;
+        out.extend((half..n).step_by(step));
+        step = half;
+    }
+    out
 }
 
 /// The outline without the points along its straight runs (closer than 1e-12 mm to the line
@@ -628,6 +648,15 @@ fn flush(x: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_long_outline_goes_in_scattered_each_point_once() {
+        for n in [0, 1, 499, 500, 777, 1024, 1025] {
+            let mut s = scattered(n);
+            s.sort_unstable();
+            assert_eq!(s, (0..n).collect::<Vec<_>>());
+        }
+    }
 
     /// A strip 1e-5 mm wide, its long sides sampled 10,000 times each: an answer at once, on
     /// the strip's middle line, not minutes of triangulating points in a line.
