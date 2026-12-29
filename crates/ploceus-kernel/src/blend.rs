@@ -2185,6 +2185,35 @@ fn end_touching(b: &Body, ends: &[EndWalls]) -> Vec<(Surface, Surface)> {
 /// `tool` cut by the faces its open ends run into, within `half` of each end; refused where
 /// such a cut is not built or would take the tool's end itself away.
 fn cut_by_walls(b: &Body, tool: Body, ends: &[EndWalls], size: f64, kind: BlendKind) -> Result<Body, KernelError> {
+    let first = cut_by_walls_within(b, tool.clone(), ends, size, kind, 1.0)?;
+    // A curved wall carried on past its end can bend back over the edge a way on, and what is cut
+    // away behind it there takes a bite out of the edge itself: then no further than need be.
+    // (Asked just inside the blend beside the edge, a twentieth of its size in.)
+    let on = crate::blend_end::inside;
+    let along: Vec<Vec3> = ends
+        .iter()
+        .filter_map(|e| Some((e.at, e.edge?)))
+        .flat_map(|(at, e)| {
+            let (ed, fs) = (&b.edges[e.ix()], b.edge_faces(e));
+            let side = if edge_is_sharp_outside(b, e) { -0.05 * size } else { 0.05 * size };
+            let n = (2.0 * ed.curve.length(ed.t0, ed.t1).abs() / size).clamp(12.0, 400.0) as usize;
+            let room = 2.0 * (4.0 * size + 1.0);
+            (1..n).map(move |k| ed.curve.eval(ed.t0 + (ed.t1 - ed.t0) * k as f64 / n as f64)).filter(move |p| (2.0 * size..room).contains(&p.distance(at))).map(move |p| {
+                let way = fs.iter().fold(Vec3::ZERO, |s, &f| s + crate::blend_end::normal_at(b, f, p));
+                p + way.try_normalized().unwrap_or(Vec3::ZERO) * side
+            })
+        })
+        .filter(|&p| !on(&first, p) && on(&tool, p))
+        .collect();
+    if along.is_empty() {
+        return Ok(first);
+    }
+    let closer = [0.75, 0.5].into_iter().filter_map(|f| cut_by_walls_within(b, tool.clone(), ends, size, kind, f).ok()).find(|t| along.iter().all(|&p| on(t, p)));
+    Ok(closer.unwrap_or(first))
+}
+
+/// [`cut_by_walls`], what is cut away behind each wall reaching `share` as far as usual.
+fn cut_by_walls_within(b: &Body, tool: Body, ends: &[EndWalls], size: f64, kind: BlendKind, share: f64) -> Result<Body, KernelError> {
     if ends.is_empty() {
         return Ok(tool);
     }
@@ -2200,7 +2229,7 @@ fn cut_by_walls(b: &Body, tool: Body, ends: &[EndWalls], size: f64, kind: BlendK
         tool = boolean(&tool, &h.map_err(|e| corner(e, kind))?, BoolOp::Subtract).map_err(|e| corner(e, kind))?;
     }
     for end in ends {
-        let half = half.max(1.3 * end.far + size);
+        let half = (share * half).max(1.3 * end.far + size);
         // (Each wall with how far round its point its side is cut away.)
         let mut walls: Vec<(crate::blend_end::Wall, f64)> = end.walls.iter().filter(|w| w.carries.is_none()).map(|&w| (w, half)).collect();
         // A wall in the way that ends under the blend's strip, within what is cut away behind

@@ -1075,3 +1075,24 @@ fn a_blend_that_ends_in_a_flat_larger_than_itself_is_refused() {
     let r = rendered(&m, &src);
     assert!(r.contains("hind_r") && m.errors() > 0, "{r}");
 }
+
+/// A ski rack's arm on its back plate: the arm's bottom ends in an inside round, and that round's
+/// surface, carried on past the end of the crease, comes back over it lower down. What was cut away
+/// behind it there left 1.9 mm of the crease bare in the middle of its fill.
+#[test]
+fn a_fill_is_not_bitten_by_the_round_it_ends_at() {
+    let all = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../corpus/attempts/bbd39683a155ca6c/design.weave")).unwrap();
+    let at = all.find("    root = ").unwrap();
+    let with = |last: &str| format!("{}{last}  }}\n}}\n", all[..at].replace("for i in 1..3 {", "for i in 2..2 {"));
+    let v = |last: &str| {
+        let src = with(last);
+        let m = evaluate(&src);
+        assert_eq!(m.errors(), 0, "{}", rendered(&m, &src));
+        m.parts.iter().map(|p| p.body.as_ref().map_or(0.0, ploceus_kernel::mass::body_volume)).sum::<f64>()
+    };
+    let v0 = v("");
+    let k = |r: f64| (v(&format!("    root = fillet edges(web.side(-y), [arm, arm2]) {r}\n")) - v0) / (r * r);
+    // (Two creases of 97.79 mm; the round of the arm takes a little off the top end.)
+    close(k(0.3), 2.0 * 97.79 * (1.0 - PI / 4.0), 3e-3);
+    close(k(2.4), 41.1, 3e-3);
+}

@@ -320,7 +320,7 @@ pub(crate) fn left_sharp(b: &Body, edges: &[EdgeId], size: Size, out: &Body) -> 
             out.edges.iter().enumerate().find_map(|(i, x)| {
                 let of = [0.0, 0.5, 1.0].map(|s| x.curve.eval(x.t0 + (x.t1 - x.t0) * s));
                 let p = of.into_iter().find(past)?;
-                (x.start != x.end && of.iter().all(|&q| on(ed, q)) && sharp(i)).then_some(p)
+                (x.start != x.end && x.curve.length(x.t0, x.t1).abs() > 0.5 * size.start.max(size.end) && of.iter().all(|&q| on(ed, q)) && sharp(i)).then_some(p)
             })
         };
         whole.or_else(part).map(|p| Wrong { text: format!("leave a picked edge sharp (near {})", show(p)), kind: crate::FaultKind::NotBuilt, at: Some(p), face: None })
@@ -329,7 +329,8 @@ pub(crate) fn left_sharp(b: &Body, edges: &[EdgeId], size: Size, out: &Body) -> 
 
 /// A flat end of the blend larger than its section is: a cut through more than the blend, where
 /// its tool came apart from what it was to join. (Two blends side by side that end on one plane
-/// share one end twice that size.)
+/// share one end twice that size; and an end `b` has already, of a blend of this name made edge by
+/// edge, is not this one's.)
 fn end_too_big(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str, out: &Body) -> Option<Wrong> {
     let end = |f: &crate::topo::Face| f.tag.feature == feature && matches!(f.tag.role.as_str(), "start" | "end");
     if !out.faces.iter().any(end) {
@@ -349,9 +350,11 @@ fn end_too_big(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature:
             most.max(if kind == BlendKind::Fillet { (a / 2.0).dtan() - a / 2.0 } else { 0.5 * a.dsin() })
         })
     });
-    let (at, area) = out.faces.iter().enumerate().filter(|(_, f)| end(f)).map(|(i, _)| (crate::topo::FaceId(i as u32), crate::mass::face_area(out, crate::topo::FaceId(i as u32)))).max_by(|x, y| x.1.total_cmp(&y.1))?;
+    let ends = |b: &Body| -> Vec<crate::topo::FaceId> { b.faces.iter().enumerate().filter(|(_, f)| end(f)).map(|(i, _)| crate::topo::FaceId(i as u32)).collect() };
+    let had: Vec<&ploceus_geom::Surface> = ends(b).into_iter().map(|f| b.surface_of(f)).collect();
+    let old = |c: Vec3| had.iter().any(|h| { let uv = h.project(c); h.eval(uv.x, uv.y).distance(c) < 1e-6 });
+    let (area, c) = ends(out).into_iter().map(|f| crate::mass::face_area_centroid(out, f)).filter(|&(_, c)| !old(c)).max_by(|x, y| x.0.total_cmp(&y.0))?;
     (area > 2.05 * most * s * s + 1e-6).then(|| {
-        let (_, c) = crate::mass::face_area_centroid(out, at);
         Wrong { text: format!("end in a flat larger than the {} is (near {})", kind.name(), show(c)), kind: crate::FaultKind::ToolStep, at: Some(c), face: None }
     })
 }
