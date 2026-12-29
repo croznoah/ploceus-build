@@ -891,7 +891,9 @@ fn fit(cx: &SegCx, k: usize, first: St, last: St, lo: f64, hi: f64) -> Result<Fi
             // Its knots, and its ends where the stations run on past them (on the tangent).
             let (d0, d1) = sp.domain();
             let mut ks = sp.breaks(a.min(b), a.max(b));
-            ks.extend([d0, d1].into_iter().filter(|&d| d > a.min(b) && d < a.max(b)));
+            // (Run on by under 1e-4 mm, the tangent and the curve are the same to 1e-8 mm.)
+            let past = |d: f64| 1e-4 / sp.deriv(d).length().max(1e-12);
+            ks.extend([d0, d1].into_iter().filter(|&d| d > a.min(b) + past(d) && d < a.max(b) - past(d)));
             // Not a hair from the ends or from each other: a span that short is all rounding.
             let hair = 1e-6 * (b - a).abs();
             ks.sort_by(f64::total_cmp);
@@ -943,6 +945,8 @@ fn fit(cx: &SegCx, k: usize, first: St, last: St, lo: f64, hi: f64) -> Result<Fi
     };
     walls.extend(cx.bends.iter().copied().filter(|&t| inside(t)));
     let up = hi >= lo;
+    // (An end station may lie past the edge's own end: its cross-section goes through the end.)
+    let (lo, hi) = if up { (lo.min(a), hi.max(b)) } else { (lo.max(a), hi.min(b)) };
     let near = 1e-9 * (1.0 + lo.abs().max(hi.abs()));
     let before = |t: f64| {
         walls.iter().copied().filter(|&w| if up { w < t - near } else { w > t + near }).fold(lo, |m, w| if up { m.max(w) } else { m.min(w) })
