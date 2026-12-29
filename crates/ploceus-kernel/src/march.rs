@@ -1397,6 +1397,9 @@ pub fn pcurve_projected_in(c: &Curve, s: &Surface, t_hint: f64, hint: Vec2, rang
     let (d0, d1) = range.map_or(whole, |(a, b)| (a.min(b), a.max(b)));
     let local = range.is_some() && (d1 - d0) < (whole.1 - whole.0) * (1.0 - 1e-9);
     let periodic = (s.u_period().is_some(), s.v_period().is_some());
+    // Only a parameter that comes round again: one that is a length (along a tube) goes as far
+    // as it goes, and a step of 42 mm is not one of -1.9.
+    let whole_turns = |d: f64, periodic: bool| if periodic { (d / TAU).round() * TAU } else { 0.0 };
     let (mut su, mut sv) = (0.0, 0.0);
     let mut track: Option<Vec<Vec2>> = None;
     if periodic.0 || periodic.1 {
@@ -1415,8 +1418,8 @@ pub fn pcurve_projected_in(c: &Curve, s: &Surface, t_hint: f64, hint: Vec2, rang
             if k > 0 {
                 let du = uv.x - prev.x;
                 let dv = uv.y - prev.y;
-                acc_u += du - (du / TAU).round() * TAU;
-                acc_v += dv - (dv / TAU).round() * TAU;
+                acc_u += du - whole_turns(du, periodic.0);
+                acc_v += dv - whole_turns(dv, periodic.1);
             }
             prev = uv;
             samples.push(v2(acc_u, acc_v));
@@ -1459,7 +1462,7 @@ pub fn pcurve_projected_in(c: &Curve, s: &Surface, t_hint: f64, hint: Vec2, rang
         // In the same window as the hint.
         let tr = ploceus_geom::Track { t0: d0, t1: d1, uv: pts.clone() };
         let at = tr.at(t_hint);
-        let shift = v2(((uv.x - at.x) / TAU).round() * TAU, ((uv.y - at.y) / TAU).round() * TAU);
+        let shift = v2(whole_turns(uv.x - at.x, periodic.0), whole_turns(uv.y - at.y, periodic.1));
         for p in &mut pts {
             *p = *p + shift;
         }
@@ -1472,6 +1475,21 @@ pub fn pcurve_projected_in(c: &Curve, s: &Surface, t_hint: f64, hint: Vec2, rang
 mod tests {
     use ploceus_geom::math::Math;
     use super::*;
+
+    /// The track of an edge along a long tube goes the length of it: the distance along is no
+    /// angle, to be taken less whole turns (the edge was sent 700 mm off, and a face that
+    /// followed it there measured 0.4% small).
+    #[test]
+    fn a_track_along_a_tube_is_as_long_as_the_tube() {
+        let f = ploceus_geom::Frame::from_normal(v3(13.7, -5.1, 2.9), v3(0.31, -0.57, 0.76));
+        let s = Surface::Spline(ploceus_geom::SplineSurface::revolution(&f, 1, vec![0.0, 0.0, 1300.0, 1300.0], &[(6.0, 0.0), (9.0, 1300.0)], &[], false).into());
+        let c = Curve::Spline(ploceus_geom::SplineCurve::new(1, vec![0.0, 0.0, 1300.0, 1300.0], vec![s.eval(1.0, 0.0), s.eval(1.0, 1300.0)], Vec::new(), false, 0.0).into());
+        let pc = pcurve_projected_in(&c, &s, 650.0, v2(1.0, 650.0), Some((0.0, 1300.0))).unwrap();
+        let PCurve::OnSurface { track: Some(track), .. } = &pc else { panic!("no track: {pc:?}") };
+        for t in [0.0, 100.0, 650.0, 1300.0] {
+            assert!((track.at(t) - v2(1.0, t)).length() < 1e-6, "at {t}: {:?}", track.at(t));
+        }
+    }
 
     /// `solve` is `solve_dense`, to the bit.
     #[test]
