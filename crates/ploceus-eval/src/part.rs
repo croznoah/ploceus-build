@@ -6,7 +6,7 @@ use crate::expr::{R, as_len};
 use crate::value::{EdgeSel, FaceSel, Head, PartRef, ShapeKind, Value};
 use crate::cache::{self, Made};
 use crate::reads::{Dep, Fp, Key, part_key};
-use crate::{Ev, FeatInfo, FeatureReport, Fail, Inst, PartModel, Status};
+use crate::{Ev, FeatInfo, FeatureReport, Fail, Inst, PartModel, Status, Unblended};
 use ploceus_geom::{Frame, Vec3, v2, v3};
 use ploceus_kernel::FaultKind;
 use ploceus_kernel::{BlendKind, BoolOp, Body, Size, blend_sized, EdgeId, ExtrudeNames, ProfileLoop, RevolveNames, RoundPlace, Seg, revolve, FaceId, FacePlace, Profile, Tag, blend, edge_is_smooth, extrude, face_place, mass_props, ray_hits, round_place};
@@ -2498,7 +2498,16 @@ impl Ev {
         if let Some(w) = step_warning(&steps, name, kind, span) {
             self.diags.push(w);
         }
-        pm.body = Some(new_body);
+        let sharp = ids.iter().all(|&e| ploceus_kernel::edge_is_sharp_outside(body, e));
+        let was = pm.body.replace(new_body);
+        // (A bevel cuts nearer to the inside's corner than a round of its size.)
+        let hidden_by = size_lo.max(size_hi) * if kind == "fillet" { 1.0 } else { 1.0 / (2.0 - std::f64::consts::SQRT_2) };
+        let before = pm.unblended.take().filter(|u| pm.feats.last().is_some_and(|f| f.name == u.last));
+        pm.unblended = match (sharp, before, was) {
+            (false, ..) | (_, None, None) => None,
+            (_, Some(u), _) => Some(std::sync::Arc::new(Unblended { body: u.body.clone(), last: name.to_string(), hidden_by: hidden_by.max(u.hidden_by) })),
+            (_, None, Some(body)) => Some(std::sync::Arc::new(Unblended { body, last: name.to_string(), hidden_by })),
+        };
         pm.feats.push(FeatInfo { name: name.to_string(), instances: vec![Inst { frame: Frame::WORLD, faces, centroid, number: 0, entry: (Vec3::ZERO, Vec3::Z), extent: None }] });
         let n = ids.len();
         let shown_size = match &along {
@@ -3578,7 +3587,19 @@ impl Ev {
                 }
             }
         }
-        let new_body = match ploceus_kernel::shell_varied(body, t, &open, &thick, name) {
+        // Behind blends smaller than the walls, the inside is that of the part before them.
+        let thinnest = thick.iter().map(|x| x.1).fold(t, f64::min);
+        let unblended = pm.unblended.as_ref().filter(|u| pm.feats.last().is_some_and(|f| f.name == u.last) && u.hidden_by <= thinnest + 1e-9);
+        let from_unblended = || {
+            let u = unblended?;
+            let mut there = Vec::new();
+            for &f in &open {
+                there.push(FaceId(u.body.faces.iter().position(|g| g.tag == body.faces[f.ix()].tag)? as u32));
+            }
+            let out = ploceus_kernel::shell_from(body, &u.body, t, &there, &thick, name).ok()?;
+            (!crate::shell_law::hollowed_nothing(body, &out) && ploceus_kernel::check(&out).is_valid()).then_some(out)
+        };
+        let new_body = match ploceus_kernel::shell_varied(body, t, &open, &thick, name).or_else(|e| from_unblended().ok_or(e)) {
             Ok(b) if !crate::shell_law::hollowed_nothing(body, &b) => b,
             // Walls as thick as the part (failing, or filling it all): say between which
             // faces, with a thickness that builds.

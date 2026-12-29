@@ -831,3 +831,29 @@ fn walls_thicker_than_the_round_along_an_outline_leave_a_sharp_corner_inside() {
     let took = volume(&clean(holed), "p") - volume(&clean(&holed.replace("}\n", "  v = shell a.bottom 2.4\n}\n")), "p");
     close(took, hollow(55.2, 35.2, 3.6, 27.6) - PI * 8.4 * 8.4 * 27.6, 1e-6);
 }
+
+// ... also where the sides lean or curve (a pot, a bowl, a tray with draft, an oval dish): the
+// hollow is that of the part before it was rounded. And a round there bigger than the walls has
+// an inside of its own.
+
+#[test]
+fn leaning_walls_thicker_than_the_round_below_them_are_hollowed_as_before_it() {
+    let took = |solid: &str, wall: f64| volume(&clean(solid), "p") - volume(&clean(&solid.replace("}\n", &format!("  v = shell a.top {wall}\n}}\n"))), "p");
+    let pot = "loft(rect(60, 60, r: 8), rect(90, 90, r: 12), at: [0, 80])";
+    for (body, wall) in [(pot, 3.0), ("loft(circle(d: 50), circle(d: 90), circle(d: 110), at: [0, 25, 50])", 3.0), ("rect(60, 40, r: 6, h: 30) draft 3", 2.4), ("ellipse(90, 60, h: 20)", 2.4)] {
+        let plain = took(&format!("part p material PLA {{\n  a = {body}\n}}\n"), wall);
+        for blend in ["fillet a.bottom.edges 1", "fillet a.bottom.edges 2", "chamfer a.bottom.edges 1"] {
+            // (The bowl leans so far that this bevel leaves a narrow one inside.)
+            if blend.starts_with("chamfer") && body.starts_with("loft(circle") {
+                continue;
+            }
+            close(took(&format!("part p material PLA {{\n  a = {body}\n  b = {blend}\n}}\n"), wall), plain, 1e-5);
+        }
+    }
+    // Round the 192 mm or so of the inside's edge, a round of r - wall takes about a fifth of
+    // its square (the pot's sides lean out).
+    let solid = |r: f64| format!("part p material PLA {{\n  a = {pot}\n  b = fillet a.bottom.edges {r}\n}}\n");
+    let plain = took(&solid(2.0), 3.0);
+    let (one, two) = (plain - took(&solid(4.0), 3.0), plain - took(&solid(5.0), 3.0));
+    assert!(one > 20.0 && one < 45.0 && (two / one - 4.0).abs() < 0.1, "{one} then {two}");
+}

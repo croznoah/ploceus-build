@@ -330,10 +330,18 @@ pub fn shell(b: &Body, thickness: f64, open: &[FaceId], feature: &str) -> Result
 /// inside faces meet where their offsets cross, as in any CAD tool's multi-thickness shell.
 pub fn shell_varied(b: &Body, thickness: f64, open: &[FaceId], thick: &[(crate::topo::Tag, f64)], feature: &str) -> Result<Body, KernelError> {
     let call = || crate::capture::Call::Shell { thickness, open: open.to_vec(), thick: thick.to_vec(), feature: feature.to_string() };
-    crate::capture::watch(&[b], call, || shell_varied_watched(b, thickness, open, thick, feature))
+    crate::capture::watch(&[b], call, || shell_varied_watched(b, b, thickness, open, thick, feature))
 }
 
-fn shell_varied_watched(b: &Body, thickness: f64, open: &[FaceId], thick: &[(crate::topo::Tag, f64)], feature: &str) -> Result<Body, KernelError> {
+/// `b` hollowed by the inside of `plain`, which is `b` before some of its outside edges were
+/// blended (`open` are faces of `plain`): behind a blend smaller than the walls the inside has
+/// the corner the blend took off, whatever the faces beside it are.
+pub fn shell_from(b: &Body, plain: &Body, thickness: f64, open: &[FaceId], thick: &[(crate::topo::Tag, f64)], feature: &str) -> Result<Body, KernelError> {
+    shell_varied_watched(b, plain, thickness, open, thick, feature)
+}
+
+/// (`onto`: what the inside of `b` is taken out of.)
+fn shell_varied_watched(onto: &Body, b: &Body, thickness: f64, open: &[FaceId], thick: &[(crate::topo::Tag, f64)], feature: &str) -> Result<Body, KernelError> {
     if !(thickness > 1e-6) {
         return Err(KernelError::new(format!("shell thickness must be positive (got {thickness} mm)")));
     }
@@ -457,7 +465,7 @@ fn shell_varied_watched(b: &Body, thickness: f64, open: &[FaceId], thick: &[(cra
         f.tag = main;
         f.merged = also;
     }
-    match boolean(b, &inner, BoolOp::Subtract) {
+    match boolean(onto, &inner, BoolOp::Subtract) {
         Ok(out) => {
             // Never more than the part: an inside that crossed itself (walls thicker than a
             // detail the shell did not see as thin) shows up as a result outside the part.
@@ -481,7 +489,7 @@ fn shell_varied_watched(b: &Body, thickness: f64, open: &[FaceId], thick: &[(cra
             Ok(out)
         }
         Err(bool_err) => {
-            if filled.is_none() && sharp.is_none() && slim.is_none() && !open_now.is_empty()
+            if std::ptr::eq(onto, b) && filled.is_none() && sharp.is_none() && slim.is_none() && !open_now.is_empty()
                 && open_now.iter().all(|&f| matches!(base.surface_of(f), Surface::Plane { .. }) && base.faces[f.ix()].loops.len() == 1)
             {
                 match offset_faces(base, |f| if open_now.contains(&f) { 0.0 } else { -wall(base, f) }) {
@@ -2265,9 +2273,15 @@ fn offset_general(b: &Body, ds: &[f64]) -> Result<Body, KernelError> {
         let closed = ed.start == ed.end;
         let speed = ed.curve.deriv((ed.t0 + ed.t1) / 2.0).length().max(1e-9);
         let ext = if closed { 0.0 } else { (reach / speed).min(0.5 * (ed.t1 - ed.t0)) };
-        let (ta, tb) = (ed.t0 - ext, ed.t1 + ext);
-        let brks = ed.curve.breaks(ta, tb);
-        let c = fit_curve5(&g, ta, tb, &brks, closed, EDGE_TOL).ok_or_else(|| refuse(format!("the offset of edge {e} could not be fitted")))?;
+        // (A spline carried on past its end soon runs wild: less far, where it cannot be fitted.)
+        let tries = if closed { 1 } else { 12 };
+        let (c, ta, tb) = (0..tries)
+            .find_map(|k| {
+                let ext = ext * 0.5f64.powi(k);
+                let (ta, tb) = (ed.t0 - ext, ed.t1 + ext);
+                Some((fit_curve5(&g, ta, tb, &ed.curve.breaks(ta, tb), closed, EDGE_TOL)?, ta, tb))
+            })
+            .ok_or_else(|| refuse(format!("the offset of edge {e} could not be fitted")))?;
         let (s0, s1) = (if closed { 0.0 } else { ta }, if closed { TAU } else { tb });
         smooth_curve[e] = Some((Curve::Spline(Arc::new(c)), s0, s1));
         if closed {

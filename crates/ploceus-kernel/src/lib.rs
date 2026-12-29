@@ -86,7 +86,7 @@ pub use extrude::{ExtrudeNames, extrude};
 pub use mass::{MassProps, Topology, body_volume, face_area_centroid, hollows, mass_and_topology, mass_props, shell_volumes, topology};
 pub use mesh_tidy::tidy;
 pub use mesh::{Mesh, MeshParams, tessellate, tessellate_clean, tessellate_faces, tessellate_for_analysis, tessellate_for_contact};
-pub use offset::{offset_faces, shell, shell_varied};
+pub use offset::{offset_faces, shell, shell_from, shell_varied};
 pub use profile::{Profile, ProfileLoop, Seg, circle_loop, polygon, polygon_smooth};
 pub use query::{FacePlace, Rays, RoundPlace, face_place, goes_round, ray_hits, round_place};
 pub use revolve::{RevolveNames, revolve};

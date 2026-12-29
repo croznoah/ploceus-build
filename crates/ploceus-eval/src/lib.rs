@@ -270,6 +270,17 @@ pub struct PartModel {
     pub(crate) marks: Vec<making::Mark>,
     /// Where it went once it was built: by its `include` line (true), or by a mate.
     pub(crate) moved: Vec<(bool, Frame)>,
+    /// The body before the outside edges its last lines blended ([`Unblended`]).
+    pub(crate) unblended: Option<std::sync::Arc<Unblended>>,
+}
+
+/// A part's body before the run of blends that ends with its last line, each of outside edges
+/// only: what a shell after them follows inside, behind blends smaller than its walls.
+pub(crate) struct Unblended {
+    pub body: Body,
+    /// The last of those blends, and the thinnest walls they all vanish behind.
+    pub last: String,
+    pub hidden_by: f64,
 }
 
 impl PartModel {
@@ -311,6 +322,7 @@ impl PartModel {
             mechs: Vec::new(),
             marks: Vec::new(),
             moved: Vec::new(),
+            unblended: None,
         }
     }
     /// How its first line starts, for a fix that writes that line anew: "part lid material al6061"
