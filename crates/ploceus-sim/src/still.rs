@@ -32,6 +32,9 @@ pub enum Spot {
     /// Another wall is this far off across from it, and air goes this long a way between them.
     /// `rises`: how much of that is driven by its rising, 1 for a gap that stands upright.
     Gap { wide: f64, path: f64, rises: f64 },
+    /// Level, with another level surface this far over or under it, and this far across to where the air comes in
+    /// and goes again (twice as far as it is deep, where it is open at one side only).
+    Level { wide: f64, path: f64 },
     /// Slanted or round, this long the way the air goes along it, and so much of it upright (1; level: 0);
     /// `size` as of a floor, and whether it looks up.
     Slant { long: f64, upright: f64, size: f64, up: bool },
@@ -40,6 +43,10 @@ pub enum Spot {
 /// Air at about 50 °C: W/(m K), and `g β / (ν α)`, 1/(m³ K).
 const K: f64 = 0.027;
 const LIFT: f64 = 6.5e7;
+/// How much of what drives an upright gap drives a level one.
+const LEVEL: f64 = 0.026;
+/// A level gap wider than so much of its way out is none: each side is cooled as by itself.
+const OPEN: f64 = 0.4;
 
 impl Spot {
     /// W/(m² K) by the air, for a surface so many degrees warmer (or cooler) than it.
@@ -65,6 +72,10 @@ impl Spot {
                 let level = (1.0 - upright * upright).max(0.0).sqrt();
                 wall.max(if up { Spot::Floor { size, high: f64::INFINITY } } else { Spot::Ceiling { size } }.film_by(over * level))
             }
+            // (What is driven by so little of its rising, and what goes to the sides through the air at rest. The air's
+            // flow between two plates of 80 by 60 mm 4, 8 and 16 mm apart, worked out in full, takes 0.6, 1.1 and
+            // 2.7 W/(m² K); this 0.5, 1.1 and 2.8.)
+            Spot::Level { wide, path } => Spot::Gap { wide, path, rises: LEVEL }.film(over) + K / (path.max(5.0) * 1e-3),
             Spot::Gap { wide, path, rises } => {
                 let (s, l) = (wide * 1e-3, path.max(wide).max(5.0) * 1e-3);
                 let el = (rises * LIFT * over * s.powi(4) / l).max(1e-9);
@@ -185,7 +196,6 @@ impl Cells<'_> {
         let mine = self.at(plus(at, out.map(|x| -x))).flatten();
         let (across, off, wall) = self.run(at, out, FAR, |_| true);
         let wide = off + here[axis];
-        let own = wall && self.at(plus(at, out.map(|x| x * (across + 1)))).flatten() == mine;
         // (Along one of its own directions, both ways: how far, and whether shut there.)
         let both = |a: usize, goes: &dyn Fn(At) -> bool| [self.run(at, along(a, -1), f64::INFINITY, goes), self.run(at, along(a, 1), f64::INFINITY, goes)];
         let long = |a: usize, r: [(i64, f64, bool); 2]| r[0].1 + r[1].1 + here[a];
@@ -195,14 +205,21 @@ impl Cells<'_> {
             (0..=across).for_each(|_| q = plus(q, out));
             behind(p) || self.is(q) == Some(true)
         };
-        // The nearest way out of a gap to its sides.
-        let aside = |r: [(i64, f64, bool); 2]| r.iter().filter(|r| !r.2).map(|r| r.1).fold(f64::INFINITY, f64::min);
+        // From side to side of a level gap, or twice as deep as it is where it is open at one only.
+        let across_it = |a: usize| {
+            let r = both(a, &between);
+            match (r[0].2, r[1].2) {
+                (true, true) => f64::INFINITY,
+                (false, false) => long(a, r),
+                _ => 2.0 * long(a, r),
+            }
+        };
         let spot = if axis == 2 {
             let (x, y) = (both(0, &behind), both(1, &behind));
-            if own {
-                // A flat gap: the air has nowhere to rise to.
-                let path = aside(both(0, &between)).min(aside(both(1, &between)));
-                Spot::Gap { wide, path: if path.is_finite() { 2.0 * path + here[0].max(here[1]) } else { 20.0 * FAR }, rises: 0.1 }
+            // (Whose ever the other side is: the air between them has nowhere to rise to.)
+            let path = if wall { across_it(0).min(across_it(1)).min(20.0 * FAR) } else { 0.0 };
+            if wide < OPEN * path {
+                Spot::Level { wide, path }
             } else {
                 let (a, b) = (long(0, x), long(1, y));
                 let shut = [x, y].iter().zip([a, b]).filter(|(r, l)| r[0].2 && r[1].2 && *l < FAR).map(|r| r.1).fold(f64::INFINITY, f64::min);
@@ -233,12 +250,26 @@ impl Cells<'_> {
                 // as it rises. (The air's flow between fins on a level base, worked out in full for six
                 // sinks, takes 2.8 to 5.5 W/(m² K); this 12% less to 3% more.)
                 (true, true) => (high + 2.0 * beside, 0.3),
-                _ => (high + beside, if beside.is_finite() { high / (high + beside) } else { 1.0 }),
+                // (Shut above, as between fins that hang down, the warm air has to turn under what shuts it and
+                // go down round it: three such sinks take 1.6 to 4.2, and this 9% less to 6% more.)
+                (_, above) => (high + beside, if beside.is_finite() { high / (high + beside) } else { 1.0 } * if above { 0.6 } else { 1.0 }),
             };
             // (Shut all round, what goes up in the middle has to come down there too.)
             Spot::Gap { wide, path: if path.is_finite() { path } else { 4.0 * high }, rises }
         } else {
-            Spot::Wall { high: long(2, both(2, &behind)) }
+            let up = both(2, &behind);
+            let high = long(2, up);
+            // (Between two level fins, as those are: how far they stand out over it, the nearer end of the two.)
+            let deep = |r: (i64, f64, bool), s: i64| {
+                let (mut p, mut far) = (plus(at, along(2, s * (r.0 + 1))), 0.0);
+                while self.is(p) == Some(true) {
+                    far += self.planes.width(axis, p[axis] as usize);
+                    p = plus(p, out);
+                }
+                far
+            };
+            let path = if up[0].2 && up[1].2 { 2.0 * deep(up[0], -1).min(deep(up[1], 1)) } else { 0.0 };
+            if high < OPEN * path { Spot::Level { wide: high, path } } else { Spot::Wall { high } }
         };
         (slanted(spot, lean), self.open(c, mine, dir, &sides))
     }

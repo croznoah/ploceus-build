@@ -181,6 +181,31 @@ fn a_vented_enclosure_balances_its_heat_between_openings_and_walls() {
     assert!(m.notes.iter().any(|n| n.starts_with("airflow: `case` encloses")), "{:?}", m.notes);
 }
 
+/// The air's flow worked out in full (OpenFOAM) has both of two level plates, 8 mm apart, at 40 K over the room with
+/// 1.57 W in the lower and 1.07 in the upper; fins 6 mm apart that lie level at 21 with 1.35 W, and hanging down with
+/// 2.25. Without a gap between parts, and with one that hardly held the air, they were 28, 13 and 18.
+#[test]
+fn level_gaps_and_hanging_fins_hold_their_air() {
+    let head = "material metal from al6061 { emissivity: 0.02 }\nambient 20 degC\n";
+    let rise = |src: &str, part: &str| {
+        let m = evaluate(src);
+        assert_eq!(m.errors(), 0, "{}", rendered(&m, src));
+        num_after(&check(&m, &format!("temperature({part})")).detail, "temperature is") - 20.0
+    };
+    let plates = format!("{head}part one material metal {{ a = box(80, 60, h: 2) at {{x: 0, y: 0, z: 200}} }}\npart two material metal {{ b = box(80, 60, h: 2) at {{x: 0, y: 0, z: 210}} }}\nheat 1.57 W in one\nheat 1.07 W in two\ncheck temperature(one) <= 500 degC\ncheck temperature(two) <= 500 degC\n");
+    for part in ["one", "two"] {
+        let k = rise(&plates, part);
+        assert!((35.0..46.0).contains(&k), "{part}: {k} K");
+    }
+    let sink = |base: &str, fin: &dyn Fn(f64) -> String, heat: f64| {
+        let fins: String = (0..7).map(|i| format!("  fin{i} = add {}\n", fin(8.0 * f64::from(i)))).collect();
+        rise(&format!("{head}part sink material metal {{\n  base = {base}\n{fins}}}\nheat {heat} W in sink\ncheck temperature(sink) <= 500 degC\n"), "sink")
+    };
+    let level = sink("box(60, 4, h: 50) at {x: 0, y: 2, z: 200}", &|s| format!("box(60, 26, h: 2) at {{x: 0, y: 16, z: {}}}", 200.0 + s), 1.35);
+    let hanging = sink("box(50, 60, h: 4) at {x: 0, y: 0, z: 200}", &|s| format!("box(2, 60, h: 26) at {{x: {}, y: 0, z: 175}}", s - 24.0), 2.25);
+    assert!((18.0..24.0).contains(&level) && (19.0..24.0).contains(&hanging), "level {level} K, hanging {hanging} K");
+}
+
 /// By the textbook (Churchill and Chu for a plate with what of its weight goes along it and for a lying rod,
 /// Churchill for a ball): 33, 25.5 and 27.7 K over the room. Cooled step by step of the grid they were 19, 18 and 18.
 #[test]

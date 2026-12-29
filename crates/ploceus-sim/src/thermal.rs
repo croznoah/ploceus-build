@@ -1401,7 +1401,7 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
                 let (ts, ta) = (t[f.u as usize] + 273.15, air + 273.15);
                 let (on, h) = (f.skin * f.area, f.skin * spot.film_in(ts - ta, boxed) + open * f.eps * SIGMA * (ts * ts + ta * ta) * (ts + ta));
                 all = (all.0 + h * f.area, all.1 + on);
-                if let crate::still::Spot::Gap { wide: w, .. } = spot {
+                if let crate::still::Spot::Gap { wide: w, .. } | crate::still::Spot::Level { wide: w, .. } = spot {
                     near = (near.0 + h * f.area, near.1 + on);
                     wide.push(w);
                 }
