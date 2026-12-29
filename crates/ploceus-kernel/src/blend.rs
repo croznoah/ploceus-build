@@ -921,7 +921,8 @@ fn rest_of_outline_watched(old: &Body, picked: &[EdgeId], new: &Body, kind: Blen
 }
 
 /// Split `edges` at corners where three or more of them meet and no other edge does: a first
-/// set with at most one edge at each such corner (upright edges first), and the rest.
+/// set with at most one edge at each such corner (the odd one out first: the one inside edge
+/// between two outside ones, or the other way round; then upright ones), and the rest.
 /// `grouped`: edges that meet at any other corner stay together, or none.
 fn corner_split(b: &Body, edges: &[EdgeId], grouped: bool) -> Option<(Vec<EdgeId>, Vec<EdgeId>)> {
     let mut degree: std::collections::HashMap<u32, (usize, usize)> = std::collections::HashMap::new();
@@ -944,9 +945,15 @@ fn corner_split(b: &Body, edges: &[EdgeId], grouped: bool) -> Option<(Vec<EdgeId
         Curve::Line { dir, .. } => dir.normalized().z.abs() > 0.99,
         _ => false,
     };
-    let mut order: Vec<EdgeId> = edges.to_vec();
-    order.sort_by_key(|&e| !upright(e));
     let ends = |e: EdgeId| [b.edges[e.ix()].start.0, b.edges[e.ix()].end.0];
+    // Rounded first, the odd one out leaves the other two running on into each other through its
+    // round. Any other first leaves a step there: and which one is upright turns with the part.
+    let odd = |e: EdgeId| {
+        let outside = edge_is_sharp_outside(b, e);
+        ends(e).into_iter().filter(|&v| corner(v) && degree[&v].0 == 3).any(|v| edges.iter().filter(|&&o| o != e && ends(o).contains(&v)).all(|&o| edge_is_sharp_outside(b, o) != outside))
+    };
+    let mut order: Vec<EdgeId> = edges.to_vec();
+    order.sort_by_key(|&e| (!odd(e), !upright(e)));
     if grouped {
         // Edges that meet at any other corner make it together: whole groups of them go first, one
         // edge at each corner of three, where that serves every such corner.
