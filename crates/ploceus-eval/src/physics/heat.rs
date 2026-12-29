@@ -477,12 +477,10 @@ fn solve(cx: &Cx, case: &str, c: &Climate) -> Res<HeatRun> {
         for e in &air.enclosures {
             if let Some(t) = e.air_c {
                 air_off = air_off.max(air.off * (t - air.ambient_c).abs());
-                // Convection (more with a fan) plus radiation to the walls round it (about
-                // 5 W/m²K for plastics near room temperature), taken to the air temperature.
                 let region = Region::Box { lo: e.lo, hi: e.hi };
-                let h = 20.0;
-                setup.boundaries.push(if e.fans > 0 { Boundary::Film { region, h, air_c: t } } else { Boundary::Still { region, air_c: t } });
-                let how = if e.fans > 0 { format!(", faces inside losing {} W/m²K to it (convection and radiation)", trim(h)) } else { String::new() };
+                let speed = super::air::past(e);
+                setup.boundaries.push(if e.fans > 0 { Boundary::Blown { region, air_c: t, speed } } else { Boundary::Still { region, air_c: t } });
+                let how = if e.fans > 0 { format!(", blown past what is inside at {} m/s", trim((speed * 100.0).round() / 100.0)) } else { String::new() };
                 let line = format!("air inside `{}` at {} °C from the airflow network{how}", cx.ev.parts[e.part].name, r1(t));
                 if !assumed.contains(&line) {
                     assumed.push(line);

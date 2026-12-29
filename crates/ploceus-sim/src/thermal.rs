@@ -100,6 +100,8 @@ pub enum Boundary {
     /// Still air of this temperature: what it takes goes by how the surface lies in it and what is
     /// across from it ([`crate::still`]).
     Still { region: Region, air_c: f64 },
+    /// The same inside a box that a fan drives its air through, past what is in there at `speed`, m/s.
+    Blown { region: Region, air_c: f64, speed: f64 },
 }
 
 /// A part flat and thinner than a cell.
@@ -844,8 +846,8 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
         Room,
         Fixed(f64),
         Film(f64, f64),
-        /// In still air of this temperature; whether a box is round it.
-        Still(f64, crate::still::Spot, f64, bool),
+        /// In still air of this temperature; where a box is round it, what a fan's air takes there besides.
+        Still(f64, crate::still::Spot, f64, Option<f64>),
         Cavity(u32, crate::still::Spot),
     }
     let whose = |c: usize| (owner[c] != EMPTY).then_some(owner[c]);
@@ -893,12 +895,12 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
                         let g = v3(by(n.x, size[0]), by(n.y, size[1]), by(n.z, size[2]));
                         Region::Box { lo: lo - g, hi: hi + g }.contains(p)
                     };
-                    let still = |(air_c, boxed): (f64, bool)| {
+                    let still = |(air_c, boxed): (f64, Option<f64>)| {
                         let (spot, open) = air_cells.look(d, dir);
-                        FaceKind::Still(air_c, if boxed { air_cells.look_within(d, dir) } else { spot }, open, boxed)
+                        FaceKind::Still(air_c, if boxed.is_some() { air_cells.look_within(d, dir) } else { spot }, open, boxed.map(|v| if v > 0.0 { crate::still::blown(v, air_cells.along(d, dir)) } else { 0.0 }))
                     };
                     let mut kind = FaceKind::Room;
-                    let mut rests = setup.still.then_some((setup.ambient_c, false));
+                    let mut rests = setup.still.then_some((setup.ambient_c, None));
                     let out = [v3(-1.0, 0.0, 0.0), v3(1.0, 0.0, 0.0), v3(0.0, -1.0, 0.0), v3(0.0, 1.0, 0.0), v3(0.0, 0.0, -1.0), v3(0.0, 0.0, 1.0)][dir];
                     let fc = if setup.boundaries.is_empty() { Vec3::ZERO } else { at_of(u) + out * (0.5 * size[dir / 2]) };
                     for b in &setup.boundaries {
@@ -911,7 +913,8 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
                             }
                             Boundary::Insulated { region } if region.contains(fc) => (kind, rests) = (FaceKind::Film(0.0, setup.ambient_c), None),
                             Boundary::Film { region, h, air_c } if region.contains(fc) => (kind, rests) = (FaceKind::Film(h, air_c), None),
-                            Boundary::Still { region, air_c } if region.contains(fc) => rests = Some((air_c, true)),
+                            Boundary::Still { region, air_c } if region.contains(fc) => rests = Some((air_c, Some(0.0))),
+                            Boundary::Blown { region, air_c, speed } if region.contains(fc) => rests = Some((air_c, Some(speed))),
                             _ => {}
                         }
                     }

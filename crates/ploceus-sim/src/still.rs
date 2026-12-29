@@ -75,10 +75,26 @@ impl Spot {
         }
     }
 
-    /// By [`Spot::film_within`] where a box is round it, else by [`Spot::film`].
-    pub fn film_in(&self, over: f64, boxed: bool) -> f64 {
-        if boxed { self.film_within(over) } else { self.film(over) }
+    /// By [`Spot::film_within`] where a box is round it, else by [`Spot::film`]. `boxed`: what the air a fan
+    /// drives through that box takes besides, by [`blown`]; the two together go by their cubes (Incropera, ch. 9).
+    pub fn film_in(&self, over: f64, boxed: Option<f64>) -> f64 {
+        match boxed {
+            None => self.film(over),
+            Some(b) if b > 0.0 => {
+                let own = self.film_within(over);
+                (own * own * own + b * b * b).dpowf(1.0 / 3.0)
+            }
+            Some(_) => self.film_within(over),
+        }
     }
+}
+
+/// W/(m² K) by air going past at `speed`, m/s, along `mm` of a flat face: a laminar layer's mean over it
+/// (Incropera, ch. 7).
+pub(crate) fn blown(speed: f64, mm: f64) -> f64 {
+    let l = mm.max(5.0) * 1e-3;
+    // (Air at about 35 °C: 1.65e-5 m²/s, Prandtl number 0.71.)
+    0.664 * (speed.max(0.0) * l / 1.65e-5).sqrt() * 0.892 * K / l
 }
 
 /// Walls further apart than this do not feel each other, and what is this far off is not seen as
@@ -223,6 +239,19 @@ impl Cells<'_> {
         let (a, b) = (long(0, &x), long(1, &y));
         let size = a * b / (2.0 * (a + b));
         if dir == 5 { Spot::Floor { size, high: self.sides(at, [x, y]) } } else { Spot::Ceiling { size } }
+    }
+
+    /// How far the air goes along a face that is blown on, from whichever side it comes: its
+    /// longer way, which cools the least.
+    pub fn along(&self, c: usize, dir: usize) -> f64 {
+        let at = self.planes.split(c).map(|k| k as i64);
+        let here = self.planes.size(c);
+        let axis = dir / 2;
+        let step = |a: usize, s: i64| -> At { std::array::from_fn(|k| if k == a { s } else { 0 }) };
+        let back = step(axis, if dir % 2 == 1 { -1 } else { 1 });
+        let behind = |p: At| self.is(plus(p, back)) == Some(true);
+        let long = |a: usize| self.run(at, step(a, -1), f64::INFINITY, behind).1 + self.run(at, step(a, 1), f64::INFINITY, behind).1 + here[a];
+        long((axis + 1) % 3).max(long((axis + 2) % 3))
     }
 
     /// How far down what holds up the floor under `at` goes at its edges, where it has one: `runs` are how

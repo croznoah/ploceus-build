@@ -966,6 +966,26 @@ fn solve(cx: &Cx, c: &Climate) -> Res<AirRun> {
 }
 
 /// The way out of a space `lo`..`hi` through one of its openings.
+/// How fast a fan's air goes past what is in its box, m/s: between what it leaves the fan with, where it blows
+/// in, and what it has over all of the box across its way (the mean of the two by their product: it slows as it
+/// spreads); that alone where it blows out. (Boxes with a part in the fan's way, worked out in full with k-omega
+/// SST: where it stands in the jet it is cooled a tenth to a
+/// third more than a plate at this speed, elsewhere about as much.)
+pub(crate) fn past(e: &Enclosure) -> f64 {
+    let size = (e.hi - e.lo).to_array();
+    let fans: Vec<&Vent> = e.vents.iter().filter(|v| v.fan.is_some()).collect();
+    let each = e.flow_m3h / 3600.0 / fans.len().max(1) as f64;
+    let speed = |v: &&Vent| {
+        let across = (size[0] * size[1] * size[2] / size[v.axis].max(1e-6)).max(1.0) * 1e-6;
+        let spread = each / across;
+        match v.fan {
+            Some((_, true, _)) => (spread * each / (v.area.max(1.0) * 1e-6)).max(0.0).sqrt(),
+            _ => spread,
+        }
+    };
+    fans.iter().map(speed).fold(0.0, f64::max)
+}
+
 fn outward(v: &Vent, lo: &Vec3, hi: &Vec3) -> Vec3 {
     let (at, mid) = (v.at.to_array()[v.axis], ((*lo + *hi) * 0.5).to_array()[v.axis]);
     let axis = [Vec3::X, Vec3::Y, Vec3::Z][v.axis];
