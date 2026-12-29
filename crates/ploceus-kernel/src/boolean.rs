@@ -2792,8 +2792,9 @@ impl Fuse {
                 _ => None,
             }
         };
-        // Curved surfaces whose (u, v) differ by a shift only: one axis frame, the origins
-        // apart along the axis at most (cylinders, cones).
+        // Curved surfaces whose (u, v) differ by a shift only: one axis, the frames turned about
+        // it at most (a solid cut by an arc of one starts its turn where the arc does), and the
+        // origins apart along it at most (cylinders, cones).
         let alike = |a: &Surface, b: &Surface| -> bool {
             if !a.same_domain(b, TOL) {
                 return false;
@@ -2803,7 +2804,8 @@ impl Fuse {
                 (Surface::Plane { .. }, _) | (_, Surface::Plane { .. }) => false,
                 _ => {
                     let (fa, fb) = (a.frame(), b.frame());
-                    let axes = (fa.x - fb.x).length() < 1e-12 && (fa.y - fb.y).length() < 1e-12 && (fa.z - fb.z).length() < 1e-12;
+                    let turn = |f: &ploceus_geom::Frame| (f.y - f.z.cross(f.x)).length();
+                    let axes = (fa.z - fb.z).length() < 1e-12 && turn(&fa) < 1e-12 && turn(&fb) < 1e-12;
                     let off = fb.origin - fa.origin;
                     axes && match a {
                         Surface::Cylinder { .. } | Surface::Cone { .. } => off.cross(fa.z).length() < TOL,
@@ -2905,29 +2907,48 @@ impl Fuse {
                 // be traced (faces round a whole turn of a cylinder from different sides, which
                 // would need a new seam) leaves the faces as they were.
                 let rep = &self.faces[rep_gi];
+                let turn = rep.surf.u_period();
                 let boundary: Option<Vec<He>> = (|| {
                     let mut boundary = Vec::new();
+                    // Where the pieces between two members lie, as the first of them has it.
+                    let mut between: HashMap<usize, (Vec2, He)> = HashMap::new();
                     for &m in &members {
                         let hs: Vec<&He> = kept[m].as_ref().unwrap().loops.iter().flatten().collect();
                         // The shift, from a piece that is not a seam (on a seam the rep's window
-                        // could put the point at either end of the turn).
-                        let h0 = hs.iter().find(|h| hs.iter().filter(|g| g.piece == h.piece).count() == 1)?;
-                        let p0 = &pieces[h0.piece];
-                        let t0 = 0.5 * (p0.t0 + p0.t1);
-                        let d = rep.uv(p0.curve.eval(t0)) - h0.pc.eval(t0);
+                        // could put the point at either end of the turn), its own or the rep's.
+                        let once = |h: &He| hs.iter().filter(|g| g.piece == h.piece).count() == 1;
+                        let mid = |h: &He| 0.5 * (pieces[h.piece].t0 + pieces[h.piece].t1);
+                        let place = |h: &He| rep.uv(pieces[h.piece].curve.eval(mid(h)));
+                        let off_seam = |h: &He| turn.is_none_or(|w| ((place(h).x / w).round() * w - place(h).x).abs() > 1e-6);
+                        let h0 = hs.iter().find(|h| once(h) && off_seam(h)).or_else(|| hs.iter().find(|h| once(h)))?;
+                        let d = place(h0) - h0.pc.eval(mid(h0));
                         for h in hs {
-                            if internal(h.piece) {
-                                continue;
-                            }
                             let p = &pieces[h.piece];
-                            let tm = 0.5 * (p.t0 + p.t1);
-                            let own = h.pc.eval(tm);
-                            let hint = own + d;
+                            let tm = mid(h);
+                            let hint = h.pc.eval(tm) + d;
+                            let within = internal(h.piece);
+                            if within && let Some((at, _)) = between.get(&h.piece) {
+                                // The two agree: inside the merged face. A turn apart they lie on
+                                // the rep's seam, which runs on there.
+                                if (*at - hint).length() <= 1e-6 {
+                                    between.remove(&h.piece);
+                                    continue;
+                                }
+                                if !turn.is_some_and(|w| ((*at - hint).length() - w).abs() <= 1e-6) {
+                                    return None;
+                                }
+                            }
                             let pc = pcurve_of(p, &rep.surf, hint)?;
                             if (pc.eval(tm) - hint).length() > 1e-6 {
                                 return None;
                             }
-                            boundary.push(He { piece: h.piece, fwd: h.fwd, pc });
+                            let he = He { piece: h.piece, fwd: h.fwd, pc };
+                            if within && !between.contains_key(&h.piece) {
+                                between.insert(h.piece, (hint, he));
+                            } else {
+                                boundary.extend(between.remove(&h.piece).map(|x| x.1));
+                                boundary.push(he);
+                            }
                         }
                     }
                     Some(boundary)

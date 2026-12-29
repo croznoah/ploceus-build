@@ -560,3 +560,28 @@ fn a_handles_underside_rounds_on_a_cone_and_under_spline_sides() {
         close((c - d) / 1.0, (b - c) / 0.5, 0.1);
     }
 }
+
+/// Every edge of a plain handle on a round body, root and rim together. The rims' rounds end
+/// at the body, and what they uncover of it there is one face with the rest of it, also where
+/// the body's seam runs along the handle's side (y = 0).
+#[test]
+fn a_box_handle_is_rounded_all_over_on_a_round_body() {
+    for (y, half) in [(-5.0, 5.0f64), (0.0, 0.0)] {
+        let part = format!("part p material PLA {{\n  body = cylinder(d: 80, h: 90)\n  handle = add box(50, 40, h: 10) at {{x: 58, y: {y}, z: 45}} along +y\n");
+        let bare = volume(&clean(&format!("{part}}}\n")), "p");
+        let took = |s: f64| (bare - volume(&clean(&format!("{part}  soft = fillet handle.edges {s}\n}}\n")), "p")) / (s * s);
+        // A vanishing round takes 1 - pi/4 of its size squared per mm of a square outside edge,
+        // and adds cot(a/2) - (pi - a)/2 per mm of an inside corner of angle a.
+        let ys = if half > 0.0 { [-half, half] } else { [0.0, 10.0] };
+        let rim: f64 = ys.iter().map(|&y| 2.0 * (83.0 - (1600.0 - y * y).sqrt())).sum::<f64>() + 80.0 + 20.0;
+        let fill = |a: f64| 1.0 / (a / 2.0).tan() - (PI - a) / 2.0;
+        // The body falls away from the handle's upper side, towards or from its lower one.
+        let root: f64 = [(ys[0], -1.0), (ys[1], 1.0)].iter().map(|&(y, n): &(f64, f64)| 40.0 * fill(PI / 2.0 + n * (y / 40.0).asin())).sum();
+        let arcs = 2.0 * 40.0 * ((ys[1] / 40.0).asin() - (ys[0] / 40.0).asin());
+        let limit = (rim - arcs) * (1.0 - PI / 4.0) - root;
+        let (a, b) = (took(0.5), took(1.0));
+        close(2.0 * a - b, limit, 2e-3);
+        let (c, d) = (took(2.0), took(3.0));
+        assert!(a > b && b > c && c > d && d > 0.98 * a, "{a} {b} {c} {d}");
+    }
+}
