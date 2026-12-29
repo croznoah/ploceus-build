@@ -177,6 +177,15 @@ fn known_unseen_seed_base_failures() {
     assert!(f.is_empty(), "{}", f.join("\n"));
 }
 
+/// Fixed: two rings that lean into each other along 1.4 mm on their far side, less than a cell
+/// of the grid their crossings are looked for on. The second overlap was not seen, and the union
+/// was 0.08 mm^3 large with nothing said; as splines, sampled elsewhere, it was right.
+#[test]
+fn an_overlap_smaller_than_the_grid_is_seen() {
+    let f = failures_at(0x7a1a_6e03, &[("splines", 608, None)]);
+    assert!(f.is_empty(), "{}", f.join("\n"));
+}
+
 /// Investigation cases: one form refuses where an equivalent one builds. Each form must stay
 /// safe; the test says which are still asymmetric (persisted with their signatures by the
 /// nightly's `--investigate`).

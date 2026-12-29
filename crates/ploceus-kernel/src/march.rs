@@ -7,7 +7,8 @@
 //! 1. Seeds: where the faces' boundary edges cross the other surface (every piece of
 //!    intersection that leaves a face crosses its boundary there), plus sign changes of the
 //!    other surface's (signed) distance along a grid over each face's (u, v) window, for
-//!    loops lying inside both faces.
+//!    loops lying inside both faces; and, for loops smaller than its cells, the way down from
+//!    each point of the grid nearer the other surface than all round it.
 //! 2. Each seed is refined onto both surfaces by Newton in (u_a, v_a, u_b, v_b) and traced
 //!    both ways along t = n_a x n_b, the step set by the curve's turning, each new point
 //!    corrected onto both surfaces in the plane square to the step, until the trace leaves
@@ -783,6 +784,61 @@ pub fn intersect_faces(fa: &FaceDomain, fb: &FaceDomain) -> Result<Vec<Curve>, S
                         if let Some(sd) = seed(uv, x, other.surf.project(x)) {
                             take(sd, &mut traced);
                         }
+                    }
+                }
+            }
+        }
+        // A loop smaller than the grid's cells (two rings that lean into each other along
+        // 1.4 mm) shows in no sign. Somewhere inside it one face goes deepest into the other:
+        // from each grid point nearer the other surface than all round it, down to there.
+        for i in 0..=N {
+            for j in 0..=N {
+                let v = val[i][j];
+                if !v.is_finite() {
+                    continue;
+                }
+                let around = || (i.saturating_sub(1)..=(i + 1).min(N)).flat_map(|k| (j.saturating_sub(1)..=(j + 1).min(N)).map(move |l| (k, l))).filter(|&kl| kl != (i, j)).map(|(k, l)| val[k][l]);
+                if around().any(|w| w.is_finite() && ((w < 0.0) != (v < 0.0) || w.abs() < v.abs())) {
+                    continue;
+                }
+                let on_me = |uv: Vec2| {
+                    let uv = clamp_domain(me.surf, uv);
+                    (uv, me.surf.eval(uv.x, uv.y))
+                };
+                let (from, p) = (at(i, j), on_me(at(i, j)).1);
+                let cell = v2((me.uv_hi.x - me.uv_lo.x) / N as f64, (me.uv_hi.y - me.uv_lo.y) / N as f64);
+                let reach = [v2(cell.x, 0.0), v2(-cell.x, 0.0), v2(0.0, cell.y), v2(0.0, -cell.y)].map(|d| on_me(from + d).1.distance(p)).into_iter().fold(0.0, f64::max);
+                // (Faces that lie on each other are near all over, and cross nowhere.)
+                let near = gap(other.surf, p);
+                if near > 0.5 * reach || near < tol::LINEAR {
+                    continue;
+                }
+                let down = |uv: Vec2| side(other.surf, on_me(uv).1) * v.signum();
+                let (mut best, mut low, mut step) = (from, v.abs(), 0.5);
+                // (Only through it by more than faces that touch are apart.)
+                let through = |uv: Vec2, d: f64| d < 0.0 && gap(other.surf, on_me(uv).1) >= tol::LINEAR;
+                while step > 1e-3 && !through(best, low) {
+                    let next = [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0), (1.0, 1.0), (-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0)]
+                        .map(|(x, y)| best + v2(x * step * cell.x, y * step * cell.y))
+                        .into_iter()
+                        .filter(|q| (q.x - from.x).abs() <= 1.01 * cell.x.abs() && (q.y - from.y).abs() <= 1.01 * cell.y.abs())
+                        .map(|q| (q, down(q)))
+                        .min_by(|a, b| a.1.total_cmp(&b.1));
+                    match next {
+                        Some((q, d)) if d < low => (best, low) = (q, d),
+                        _ => step *= 0.5,
+                    }
+                }
+                if !through(best, low) {
+                    continue;
+                }
+                let line = |s: f64| from + (best - from) * s;
+                if let Some(s) = crossing((0.0, 1.0), (v, low * v.signum()), &|s| down(line(s)) * v.signum(), &|_, _, _| false) {
+                    let (uv, x) = on_me(line(s));
+                    let ub = other.surf.project(x);
+                    let (a, b) = if mine_is_a { (uv, ub) } else { (ub, uv) };
+                    if let Some(sd) = ctx.seed(a, b, x) {
+                        take(sd, &mut traced);
                     }
                 }
             }
