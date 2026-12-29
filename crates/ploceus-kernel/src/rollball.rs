@@ -1524,7 +1524,19 @@ pub(crate) fn carried_on(s: &Surface, at: Vec3, reach: f64) -> Surface {
         return s.clone();
     }
     if crate::carry::on() {
-        return SplineSurface::extended(sp, ext).or_else(|| SplineSurface::extended_straight(sp, ext)).map_or_else(|| s.clone(), |x| Surface::Spline(Arc::new(x)));
+        // The same surface however far it is asked for (an edge is carried on along it, then
+        // the ball rolled on it further out): on each end span's own polynomial as far as
+        // that holds, straight on from there.
+        let most = sp.carries_on_by();
+        let own = [0, 1, 2, 3].map(|i| ext[i].min(most[i]));
+        let rest = [0, 1, 2, 3].map(|i| ext[i] - own[i]);
+        let Some(x) = SplineSurface::extended(sp, own).map(Arc::new) else {
+            return SplineSurface::extended_straight(sp, ext).map_or_else(|| s.clone(), |x| Surface::Spline(Arc::new(x)));
+        };
+        if rest.iter().all(|&r| r <= 0.0) {
+            return Surface::Spline(x);
+        }
+        return Surface::Spline(SplineSurface::extended_straight(&x, rest).map_or(x, Arc::new));
     }
     for _ in 0..8 {
         if let Some(x) = SplineSurface::extended(sp, ext) {

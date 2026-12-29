@@ -148,6 +148,11 @@ fn runs_out_right(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, out: 
     };
     let gone = edges.iter().flat_map(|&e| b.edge_faces(e)).find(|f| !left(f));
     let mut problems = if gone.is_none() { crate::validate::validate(out).problems } else { Vec::new() };
+    // (What was wrong with the part before, and is so still, is not the blend's doing.)
+    if !problems.is_empty() {
+        let before = crate::validate::validate(b).problems;
+        problems.retain(|p| !before.iter().any(|q| q.kind == p.kind && q.faces == p.faces && q.message == p.message));
+    }
     // Two blends carried on past a corner reach its upright edge at heights that may differ by
     // a hair where the walls lean: a tiny edge, but where it belongs.
     if carried {

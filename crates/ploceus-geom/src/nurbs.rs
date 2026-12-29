@@ -2566,6 +2566,19 @@ impl SplineSurface {
         SplineSurface::extended_by(this, ext, false)
     }
 
+    /// How far `extended` carries each edge on (u start, u end, v start, v end; parameter
+    /// lengths): a little under three times its end span.
+    pub fn carries_on_by(&self) -> [f64; 4] {
+        let ends = |p: usize, k: &[f64], n: usize| {
+            let (a, b) = (k[p], k[n]);
+            let first = k[p..=n].iter().copied().filter(|&x| x > a).fold(b, f64::min) - a;
+            let last = b - k[p..=n].iter().copied().filter(|&x| x < b).fold(a, f64::max);
+            [2.99 * first, 2.99 * last]
+        };
+        let (u, v) = (ends(self.du, &self.ku, self.nu), ends(self.dv, &self.kv, self.nv));
+        [u[0], u[1], v[0], v[1]]
+    }
+
     /// As `extended`, but straight on from the old edge, tangent to the surface there (C1), so
     /// as far as is asked however short its end spans are.
     pub fn extended_straight(this: &Arc<SplineSurface>, ext: [f64; 4]) -> Option<SplineSurface> {

@@ -85,6 +85,31 @@ pub(crate) fn corner(b: &Body, e: EdgeId, v: VertexId, out: Vec3, picked: &[Edge
     Some(Corner { wall, turns_in: (facing < 0.0) == cuts, turn: on.dot(out).clamp(-1.0, 1.0).dacos() })
 }
 
+/// A chain's end at a corner of three faces where no other picked edge ends, and both other
+/// edges stick out as this one does: the third face, where the edge leaves the part through
+/// it. A blend that cuts runs on through that face into the open.
+pub(crate) fn leaves_by(b: &Body, e: EdgeId, v: VertexId, out: Vec3, picked: &[EdgeId]) -> Option<FaceId> {
+    let there = b.edges_at(v);
+    if there.len() != 3 || !there.contains(&e) || picked.iter().any(|o| *o != e && there.contains(o)) || !crate::blend::edge_is_sharp_outside(b, e) {
+        return None;
+    }
+    let fs = b.edge_faces(e);
+    let mut wall: Option<FaceId> = None;
+    for &o in there.iter().filter(|o| **o != e) {
+        let of = b.edge_faces(o);
+        if fs.len() != 2 || of.len() != 2 || !crate::blend::edge_is_sharp_outside(b, o) || !of.iter().any(|f| fs.contains(f)) {
+            return None;
+        }
+        let w = *of.iter().find(|f| !fs.contains(f))?;
+        if wall.is_some_and(|x| x != w) {
+            return None;
+        }
+        wall = Some(w);
+    }
+    let wall = wall?;
+    (normal(b, wall, b.vertices[v.ix()].point).dot(out) > 1e-6).then_some(wall)
+}
+
 /// Is there a corner here that only this builds: one where a curved edge meets another?
 pub(crate) fn any(b: &Body, edges: &[EdgeId]) -> bool {
     edges.iter().any(|&e| {
@@ -140,8 +165,9 @@ fn foot(s: &Surface, x: Vec3) -> Vec2 {
 }
 
 /// `b` with edge `e` carried on `reach` (mm) past its end `at_end`, along where its two faces
-/// meet when they are carried on. None where they do not, that far.
-pub(crate) fn carried(b: &Body, e: EdgeId, at_end: bool, reach: f64) -> Option<Body> {
+/// meet when they are carried on. None where they do not, that far. `kept`: its other end has
+/// been carried on already, and stays so.
+pub(crate) fn carried(b: &Body, e: EdgeId, at_end: bool, reach: f64, kept: bool) -> Option<Body> {
     let ed = &b.edges[e.ix()];
     let (te, sg) = if at_end { (ed.t1, 1.0) } else { (ed.t0, -1.0) };
     let fs = b.edge_faces(e);
@@ -178,7 +204,8 @@ pub(crate) fn carried(b: &Body, e: EdgeId, at_end: bool, reach: f64) -> Option<B
             if te + sg * dt >= d0 && te + sg * dt <= d1 && own_way(dt) {
                 return Some(b.clone());
             }
-            let sp = &if at_end { sp.part(ed.t0.max(d0), te) } else { sp.part(te, ed.t1.min(d1)) }?;
+            let (from, to) = if kept { (d0, d1) } else { (ed.t0.max(d0), ed.t1.min(d1)) };
+            let sp = &if at_end { sp.part(from, te) } else { sp.part(te, to) }?;
             let at = |t: f64| -> Option<(Vec3, Vec3)> {
                 if t == te {
                     return Some((p, d));

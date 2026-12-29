@@ -1100,6 +1100,8 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
                 let out = if k == 0 { -along } else { along };
                 let mine: Vec<EdgeId> = ch.segs.iter().map(|s| s.edge).collect();
                 let others: Vec<EdgeId> = picked.iter().copied().filter(|o| !mine.contains(o)).collect();
+                // (A chain of one edge, carried on at its first end already: that stays.)
+                let kept = k == 1 && m == 1 && ext[0] > 0.0 && on_with.is_some();
                 if crate::carry::on()
                     && let Some(c) = crate::carry::corner(b, sg.edge, v, out, picked)
                 {
@@ -1122,7 +1124,7 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
                             .into_iter()
                             .find_map(|(m, more)| {
                                 let ahead = m * back * (c.turn / 2.0).dtan() + more * big + 0.05;
-                                Some((crate::carry::carried(base, sg.edge, at_end, ahead + 0.01)?, ahead))
+                                Some((crate::carry::carried(base, sg.edge, at_end, ahead + 0.01, kept)?, ahead))
                             })
                             .ok_or_else(short_of)?;
                         on_with = Some(with);
@@ -1134,10 +1136,10 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
                         let slight = (c.turn < 0.1).then_some(0.3 * big + 0.05);
                         let far = [0.5, 1.0, 2.0, 4.0, 8.0].into_iter().find_map(|x| {
                             if let Some(run) = slight {
-                                return Some((crate::carry::carried(base, sg.edge, at_end, run + 0.01)?, run));
+                                return Some((crate::carry::carried(base, sg.edge, at_end, run + 0.01, kept)?, run));
                             }
                             let reach = x * big + 0.5;
-                            let with = crate::carry::carried(base, sg.edge, at_end, reach)?;
+                            let with = crate::carry::carried(base, sg.edge, at_end, reach, kept)?;
                             crate::carry::clear(&with, sg.edge, at_end, c.wall, kind, big, reach).map(|r| (with, r))
                         });
                         let (with, run) = far.ok_or_else(short_of)?;
@@ -1145,6 +1147,26 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
                         ext[k] = run;
                     }
                     continue;
+                }
+                // An end no other picked edge comes to, at a corner that sticks out: on through
+                // the face there into the open, far enough to be clear of it.
+                if crate::carry::on()
+                    && !crate::blend_end::on()
+                    && let Some(wall) = crate::carry::leaves_by(b, sg.edge, v, out, picked)
+                {
+                    let at_end = (k == 1) == forward;
+                    let big = size.start.max(size.end);
+                    let base = on_with.as_ref().unwrap_or(b);
+                    let far = [0.5, 1.0, 2.0, 4.0].into_iter().find_map(|x| {
+                        let reach = x * big + 0.5;
+                        let with = crate::carry::carried(base, sg.edge, at_end, reach, kept)?;
+                        crate::carry::clear(&with, sg.edge, at_end, wall, kind, big, reach).map(|r| (with, r))
+                    });
+                    if let Some((with, run)) = far {
+                        on_with = Some(with);
+                        ext[k] = run;
+                        continue;
+                    }
                 }
                 if let Some((_, nb, extend)) = mitre_at(b, sg.edge, &sd, v, out, &others, |_| true) {
                     if extend {
@@ -1170,7 +1192,7 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
                 if crate::carry::on() && ext[k] > 0.0 && matches!(ed.curve, Curve::Spline(_) | Curve::Section(_)) {
                     let at_end = (k == 1) == forward;
                     let base = on_with.as_ref().unwrap_or(b);
-                    let gone_on = [1.0, 0.6, 0.35].into_iter().find_map(|m| Some((crate::carry::carried(base, sg.edge, at_end, m * ext[k] + 0.01)?, m * ext[k])));
+                    let gone_on = [1.0, 0.6, 0.35].into_iter().find_map(|m| Some((crate::carry::carried(base, sg.edge, at_end, m * ext[k] + 0.01, kept)?, m * ext[k])));
                     if let Some((with, run)) = gone_on {
                         on_with = Some(with);
                         ext[k] = run;
