@@ -491,7 +491,12 @@ impl SegCx {
     fn solve(&self, t: f64, guess: Option<&St>) -> Option<St> {
         let (law, holds) = match &self.law {
             Some((l, h)) if self.kind == BlendKind::Fillet => (*l, h),
-            _ => return self.solve_r(t, (self.size)(t), guess),
+            // (From the ball before it, which past a sharp turn of the edge can be too far off to
+            // find this one from; else from the edge itself.)
+            _ => {
+                let r = (self.size)(t);
+                return self.solve_r(t, r, guess).or_else(|| guess.and_then(|_| self.solve_r(t, r, None)));
+            }
         };
         let size_at = |c: Vec3| holds.iter().find(|h| (c - h.0).dot(h.1) > 0.0).map_or_else(|| law.at_point(c), |h| h.2);
         // The size from the ball's centre, a fixed point found by iterating from
@@ -1960,7 +1965,7 @@ fn cap_station(cx: &SegCx, t_end: f64, v: Vec3, guess: Option<&St>) -> Option<St
 /// edge short) says it is not: by the outline's own curves, or on one of its edges.
 fn just_on(b: &Body, f: FaceId, sf: &Surface, poly: &FacePoly, p: Vec3) -> bool {
     let uv = poly.unwrap_u(sf, sf.project(p));
-    if sf.eval(uv.x, uv.y).distance(p) > 1e-6 || poly.boundary_distance(uv) > 0.1 {
+    if sf.eval(uv.x, uv.y).distance(p) > 1e-6 {
         return false;
     }
     crate::uvpoly::loops_contain(&face_loops(b, f), uv) == Some(true)
@@ -1997,6 +2002,41 @@ fn on_other_piece(b: &Body, f: FaceId, other: FaceId, p: Vec3) -> bool {
         }
     }
     false
+}
+
+/// The radius of the tightest bend of an edge between two of its parameters, and where that is: of
+/// those that turn towards one of the faces beside it, as the blend's own edge there does inside
+/// them. (Round the outside of a notch a ball of any size rolls.)
+fn tightest(cx: &SegCx, ta: f64, tb: f64) -> Option<(f64, Vec3)> {
+    const N: usize = 2000;
+    let c = &cx.curve;
+    let least = |ta: f64, tb: f64, n: usize| {
+        let at = |k: usize| ta + (tb - ta) * k as f64 / n as f64;
+        // The circle through three points in a row, at each of the points between.
+        let mut bends: Vec<(f64, Vec3, Vec3, f64)> = (1..n)
+            .filter_map(|k| {
+                let (a, m, b) = (c.eval(at(k - 1)), c.eval(at(k)), c.eval(at(k + 1)));
+                let area = (m - a).cross(b - a).length();
+                (area > 1e-12 * a.distance(b)).then(|| (0.5 * m.distance(a) * b.distance(m) * a.distance(b) / area, m, (a + b) * 0.5 - m, at(k)))
+            })
+            .collect();
+        bends.sort_by(|x, y| x.0.total_cmp(&y.0));
+        bends.into_iter().find_map(|(r, m, to, t)| {
+            let (to, tn) = (to.try_normalized()?, cx.tangent(t));
+            let [n1, n2] = [&cx.s1, &cx.s2].map(|s| {
+                let g = s.seed(m);
+                s.normal(s.foot(m, g).unwrap_or(g))
+            });
+            let into = to.dot(n1.cross(tn)).max(to.dot(n2.cross(-tn)));
+            (into > 0.5).then_some((r, m, t))
+        })
+    };
+    let (_, _, t) = least(ta, tb, N)?;
+    // (Points that far apart cut the bend short: again, close to it. Not much closer together, or
+    // how well a traced edge is known shows as a bend.)
+    let near = 2.0 * (tb - ta) / N as f64;
+    let within = |t: f64| t.clamp(ta.min(tb), ta.max(tb));
+    least(within(t - near), within(t + near), 40).map(|(r, p, _)| (r, p))
 }
 
 /// Does the cross-section fit on its faces? Its contact points must lie on them (with `pieces`
@@ -2262,11 +2302,41 @@ fn build_tool(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2], cx
 fn build_tool_with(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2], cxs: &[SegCx], closed: bool, kind: BlendKind, constant: bool, feature: &str, turned: &[Option<(St, (St, St))>], seams: bool, pieces: Option<&std::cell::Cell<bool>>) -> Result<Tool, KernelError> {
     let m = segs.len();
     let name = |f: FaceId| b.faces[f.ix()].tag.to_string();
-    let nofit = |k: usize, why: String| {
+    // (Which size would fit: no ball rolls round a bend tighter than itself.)
+    let bend = |k: usize| {
         let s = &segs[k];
-        KernelError::new(format!("a {} of {} mm does not fit on the edge between {} and {}: {why}", kind_name(kind), short((cxs[k].size)(0.5 * (s.ta + s.tb))), name(s.left), name(s.right)))
+        let size = (cxs[k].size)(0.5 * (s.ta + s.tb));
+        let (r, p) = tightest(&cxs[k], s.ta, s.tb).filter(|x| x.0 < size)?;
+        let said = format!(
+            "a {} of {} mm does not fit on the edge between {} and {}: the edge bends to a radius of {} mm at {}",
+            kind_name(kind),
+            short(size),
+            name(s.left),
+            name(s.right),
+            short(r),
+            show(p)
+        );
+        let e = KernelError::new(said)
+            .at_stage(crate::FaultOp::of_blend(kind), crate::Stage::BlendTrace, crate::FaultKind::TooTight)
+            .face(b, s.left, "one")
+            .face(b, s.right, "other")
+            .num("size", size)
+            .num("largest", r)
+            .place(p)
+            .hint(format!("use a {} of just under {} mm, or widen the bend", kind_name(kind), short(r)));
+        Some(e)
+    };
+    let nofit = |k: usize, why: String| {
+        if (why.starts_with("no ball fits") || why.contains("too many cross-sections"))
+            && let Some(e) = bend(k)
+        {
+            return e;
+        }
+        let s = &segs[k];
+        let size = (cxs[k].size)(0.5 * (s.ta + s.tb));
+        KernelError::new(format!("a {} of {} mm does not fit on the edge between {} and {}: {why}", kind_name(kind), short(size), name(s.left), name(s.right)))
             .at_stage(crate::FaultOp::of_blend(kind), crate::Stage::BlendTrace, crate::FaultKind::Other)
-            .num("size", (cxs[k].size)(0.5 * (s.ta + s.tb)))
+            .num("size", size)
             .hint(format!("use a smaller {}", kind_name(kind)))
     };
     // Joint stations: shared by the segments either side. `jt[j]`: where the ball crosses
@@ -2449,7 +2519,11 @@ fn build_tool_with(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2
         };
         fits.push(f);
     }
-    check_fit(b, segs, orig, &fits, kind, pieces)?;
+    check_fit(b, segs, orig, &fits, kind, pieces).map_err(|e| {
+        let most = |e: &KernelError| e.fault.number("largest").unwrap_or(f64::INFINITY);
+        let tight = if e.is(crate::FaultKind::TooTight) { (0..m).filter_map(bend).min_by(|x, y| most(x).total_cmp(&most(y))) } else { None };
+        tight.unwrap_or(e)
+    })?;
     let surfs: Vec<Arc<SplineSurface>> = if exact.is_some() { Vec::new() } else { fits.iter().zip(cxs).map(|(f, cx)| Arc::new(surface(cx, f))).collect() };
     let bsurfs: Vec<Surface> = match &exact {
         Some(ex) => ex.iter().map(|e| e.surf.clone()).collect(),

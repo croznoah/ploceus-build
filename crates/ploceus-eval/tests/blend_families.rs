@@ -245,3 +245,46 @@ fn ledge_and_handle_rounds_end_on_the_body() {
                grip = fillet edges([handle.top, handle.bottom], [handle, window]) 3\n}\n";
     clean(src);
 }
+
+/// A leaf whose outline doubles back at a tip and comes to a bend of 0.15 mm: the round follows it
+/// from the edge itself past the bend, which is a notch and holds up no size, and finds the leaf's
+/// wall on the right side of the tip.
+#[test]
+fn a_round_follows_a_leaf_past_its_sharp_bends() {
+    let leaf = |r: &str| {
+        format!(
+            "part p material PLA {{\n  body = spline([0, 0], [-6.22, -0.27], [-13.26, -0.49], [-14.31, -6.88], [2.18, -17.15], [56.74, 17.51], [42.82, 83.82], [38.53, 26.71], [4.26, 16.39], [-6.45, 12.59], [-9.88, 7.2], [-5.36, 2.81], h: 4)\n  soft = fillet body.top.edges {r}\n}}\n"
+        )
+    };
+    let took = |r: &str| {
+        let m = evaluate(&leaf(r));
+        assert_eq!(m.errors(), 0, "{r}: {:?}", m.diags.iter().map(|d| (d.code, d.message.clone())).collect::<Vec<_>>());
+        let b = m.parts[0].body.as_ref().unwrap();
+        assert!(ploceus_kernel::check(b).problems.is_empty(), "{r}: {:?}", ploceus_kernel::check(b).problems);
+        m.parts[0].features[0].volume.unwrap() - ploceus_kernel::mass::mass_props(b).volume
+    };
+    // Every point on the wall is found where it is, not across the tip.
+    let m = evaluate(&leaf("0.1"));
+    let b = m.parts[0].body.as_ref().unwrap();
+    let f = b.faces.iter().find(|f| f.tag.to_string() == "body.side").unwrap();
+    let s = &b.surfaces[f.surface.ix()];
+    for k in 0..2000 {
+        let q = s.eval(k as f64 / 2000.0 * std::f64::consts::TAU, 2.0);
+        let uv = s.project(q);
+        assert!(s.eval(uv.x, uv.y).distance(q) < 1e-6, "{q:?} found at {uv:?}");
+    }
+    // What a round takes goes with the square of its size.
+    let (a, b, c) = (took("0.1") / 0.01, took("0.2") / 0.04, took("2") / 4.0);
+    assert!((a - b).abs() < 0.002 * a && (a - c).abs() < 0.02 * a, "{a} {b} {c}");
+}
+
+/// A round too large for a bend of its edge says how tight that is, and a size under it builds.
+#[test]
+fn a_round_too_large_for_a_bend_says_how_tight_it_is() {
+    let dish = |r: &str| format!("part p material PLA {{\n  body = box(80, 50, h: 10)\n  dish = cut spline([-30, 0], [0, -15], [25, -2], [27, 0], [25, 2], [0, 15], h: 6) at {{z: 4}}\n  cove = fillet dish.floor.edges {r}\n}}\n");
+    let m = evaluate(&dish("6"));
+    let d = m.diags.iter().find(|d| d.code == "E0520").expect("too large");
+    let r: f64 = d.message.split("bends to a radius of ").nth(1).and_then(|x| x.split(' ').next()).and_then(|x| x.parse().ok()).unwrap_or_else(|| panic!("{}", d.message));
+    let m = evaluate(&dish(&format!("{:.2}", 0.95 * r)));
+    assert_eq!(m.errors(), 0, "{r}: {:?}", m.diags.iter().map(|d| (d.code, d.message.clone())).collect::<Vec<_>>());
+}
