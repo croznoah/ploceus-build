@@ -392,7 +392,9 @@ impl Ev {
                     return Err(Fail::D(Diag::error("E0328", "`fit` is made where the other part is: leave out `on`, `at` and `along`", span)));
                 }
                 let mut g = if *clearance > 0.0 {
-                    ploceus_kernel::offset_faces(other, |_| *clearance).map_err(|e| kernel(e, span))?
+                    ploceus_kernel::offset_faces(other, |_| *clearance)
+                        .or_else(|e| if mode == Mode::Cut { near_part(other, pm.body.as_ref(), *clearance).ok_or(e) } else { Err(e) })
+                        .map_err(|e| kernel(e, span))?
                 } else {
                     other.clone()
                 };
@@ -3927,6 +3929,24 @@ pub(crate) fn tag_box(b: &Body, feature: &str, instance: u32) -> Option<(Vec3, V
         }
     }
     acc
+}
+
+/// `other` grown by `c` all round, near `body` only: for a part that cannot be grown whole for
+/// a corner far from the one it is cut out of. It is first cut to a box round `body`, wide
+/// enough that the faces the cut leaves stay clear of it. None where that does not grow either.
+fn near_part(other: &Body, body: Option<&Body>, c: f64) -> Option<Body> {
+    let (lo, hi) = body?.bounds()?;
+    // (No round number, so that no face of either part lies in the box's.)
+    let m = 2.0 * c + 1.137;
+    let (lo, hi) = (lo - v3(m, m, m), hi + v3(m, m, m));
+    let (olo, ohi) = other.bounds()?;
+    if olo.x > lo.x && olo.y > lo.y && olo.z > lo.z && ohi.x < hi.x && ohi.y < hi.y && ohi.z < hi.z {
+        return None;
+    }
+    let frame = Frame::WORLD.offset(v3(0.5 * (lo.x + hi.x), 0.5 * (lo.y + hi.y), lo.z));
+    let near = extrude(&frame, &Profile::rect(hi.x - lo.x, hi.y - lo.y), hi.z - lo.z, &ExtrudeNames::new("near")).ok()?;
+    let part = ploceus_kernel::boolean(other, &near, BoolOp::Intersect).ok()?;
+    ploceus_kernel::offset_faces(&part, |_| c).ok()
 }
 
 /// Whether flat face `f` runs across the opening that cut face `g` bounds, at their shared

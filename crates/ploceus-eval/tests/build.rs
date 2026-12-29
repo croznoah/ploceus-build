@@ -1298,3 +1298,16 @@ fn lenses_between_a_fitted_outline_and_the_section_it_lies_on_mesh_closed() {
         assert!(mesh.is_watertight(), "at x = {x}: {} sides of the mesh are open", mesh.open_edges().len());
     }
 }
+
+/// A stake with a head no offset is built for (a cone's point), fitted into a block round its
+/// foot: only the stretch near the block has to grow.
+#[test]
+fn a_fit_grows_the_other_part_only_near_this_one() {
+    let src = |head: &str| format!("part stake material PLA {{\n  body = cylinder(d: 8, h: 60)\n{head}}}\npart block material PLA {{\n  body = box(30, 30, h: 12)\n  seat = cut fit(stake, 0.2)\n}}\n");
+    let with = evaluate(&src("  leaf = add polygon([3, 40], spline([12, 44], [24, 41]), [30, 47], spline([22, 52], [12, 50]), h: 2) at {x: 0, y: 1, z: 0} along -y\n  vein = cut stroke([6, 44], [14, 47], [26, 46.5], w: 0.7, r: 20, h: 20) at {x: 0, y: -0.4, z: 0} along -y\n"));
+    assert_eq!(with.errors(), 0, "{}", rendered(&with, ""));
+    let v = |m: &ploceus_eval::Model| ploceus_kernel::mass_props(m.parts[1].body.as_ref().unwrap()).volume;
+    let want = 30.0 * 30.0 * 12.0 - std::f64::consts::PI * 4.2 * 4.2 * 12.0;
+    assert!((v(&with) - want).abs() < 1e-3 * want, "{} {want}", v(&with));
+}
+
