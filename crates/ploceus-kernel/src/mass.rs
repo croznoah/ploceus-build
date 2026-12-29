@@ -1048,16 +1048,17 @@ fn spectral_part<const M: usize>(mid: f64, h: f64, ends: (f64, f64), halvings: u
     }
     let rise: f64 = dvs.iter().zip(wts).map(|(dv, w)| dv * w).sum();
     let miss = (rise - (ends.1 - ends.0)).abs();
-    // (A whole part has to miss clearly: where a curve turns, its end is 1e-5 off by round-off.)
-    let clear = if halvings == HALVINGS { 1e-4 } else { 1e-6 };
-    if halvings == 0 || !(miss > clear * (1.0 + (ends.1 - ends.0).abs())) {
+    if halvings == 0 || !(miss > 1e-6 * (1.0 + (ends.1 - ends.0).abs())) {
         return (sum, miss);
     }
     let vm = uv(mid).y;
     let (one, m1) = spectral_part(mid - h / 4.0, h / 2.0, (ends.0, vm), halvings - 1, uv, q);
     let (two, m2) = spectral_part(mid + h / 4.0, h / 2.0, (vm, ends.1), halvings - 1, uv, q);
-    // Where halving does not help, smaller parts would only follow the round-off.
-    if m1 + m2 < 0.5 * miss { (std::array::from_fn(|c| one[c] + two[c]), m1 + m2) } else { (sum, miss) }
+    // Where a curve turns, its end is up to 1e-5 off by round-off, and smaller parts beside it
+    // only follow that: their miss falls 26 times at most, over the whole part. Where the
+    // polynomial did not follow the curve it falls more than 1000 times.
+    let helps = if halvings == HALVINGS { 0.01 } else { 0.5 };
+    if m1 + m2 < helps * miss { (std::array::from_fn(|c| one[c] + two[c]), m1 + m2) } else { (sum, miss) }
 }
 
 /// The differentiation matrix of the 20-point Gauss nodes: row i gives the derivative at
