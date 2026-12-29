@@ -55,6 +55,17 @@ pub enum Region {
     Sphere { center: Vec3, radius: f64 },
 }
 
+/// Air that comes into a box by an opening: its middle, the axis it goes along (0 x, 1 y, 2 z) and which way,
+/// how wide the opening is (as a square of its area), mm, and how fast it comes, m/s.
+#[derive(Clone, Copy, Debug)]
+pub struct Stream {
+    pub at: Vec3,
+    pub axis: usize,
+    pub up: bool,
+    pub wide: f64,
+    pub speed: f64,
+}
+
 impl Region {
     fn grown(self, by: f64) -> Region {
         let g = v3(by, by, by);
@@ -85,7 +96,7 @@ pub struct HeatSource {
 }
 
 /// What happens at outside faces in a region, instead of the room's film coefficient.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub enum Boundary {
     /// Held at a temperature (a heated bed under the part, a heatsink, a hot mug).
     Fixed { region: Region, temp_c: f64 },
@@ -101,8 +112,8 @@ pub enum Boundary {
     /// across from it ([`crate::still`]).
     Still { region: Region, air_c: f64 },
     /// The same inside a box that a fan drives its air through, past what is in there at `speed`, m/s, along
-    /// `way` (0 x, 1 y, 2 z).
-    Blown { region: Region, air_c: f64, speed: f64, way: usize },
+    /// `way` (0 x, 1 y, 2 z), and faster in the streams it comes in by.
+    Blown { region: Region, air_c: f64, speed: f64, way: usize, streams: Vec<Stream> },
 }
 
 /// A part flat and thinner than a cell.
@@ -919,9 +930,9 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
                         let g = v3(by(n.x, size[0]), by(n.y, size[1]), by(n.z, size[2]));
                         Region::Box { lo: lo - g, hi: hi + g }.contains(p)
                     };
-                    let still = |(air_c, boxed): (f64, Option<(f64, usize)>)| {
+                    let still = |(air_c, boxed): (f64, Option<(f64, usize, &[Stream])>)| {
                         let (spot, open) = air_cells.look(d, dir, lean);
-                        FaceKind::Still(air_c, if boxed.is_some() { air_cells.look_within(d, dir, lean) } else { spot }, open, boxed.map(|(v, way)| if v > 0.0 { air_cells.blown(d, dir, v, way, lean.map_or(0.0, |l| l.0.reach)) } else { 0.0 }))
+                        FaceKind::Still(air_c, if boxed.is_some() { air_cells.look_within(d, dir, lean) } else { spot }, open, boxed.map(|(v, way, streams)| if v > 0.0 { let (v, way) = air_cells.streamed(d, grid.centre(d), streams).filter(|s| s.0 > v).unwrap_or((v, way)); air_cells.blown(d, dir, v, way, lean.map_or(0.0, |l| l.0.reach)) } else { 0.0 }))
                     };
                     let mut kind = FaceKind::Room;
                     let mut rests = setup.still.then_some((setup.ambient_c, None));
@@ -937,8 +948,8 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
                             }
                             Boundary::Insulated { region } if region.contains(fc) => (kind, rests) = (FaceKind::Film(0.0, setup.ambient_c), None),
                             Boundary::Film { region, h, air_c } if region.contains(fc) => (kind, rests) = (FaceKind::Film(h, air_c), None),
-                            Boundary::Still { region, air_c } if region.contains(fc) => rests = Some((air_c, Some((0.0, 0)))),
-                            Boundary::Blown { region, air_c, speed, way } if region.contains(fc) => rests = Some((air_c, Some((speed, way)))),
+                            Boundary::Still { region, air_c } if region.contains(fc) => rests = Some((air_c, Some((0.0, 0, &[][..])))),
+                            Boundary::Blown { region, air_c, speed, way, ref streams } if region.contains(fc) => rests = Some((air_c, Some((speed, way, &streams[..])))),
                             _ => {}
                         }
                     }

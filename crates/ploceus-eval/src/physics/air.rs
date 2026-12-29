@@ -17,6 +17,7 @@ use ploceus_geom::{Vec3, v3};
 use ploceus_lang::units::{Dim, trim};
 use ploceus_sim::airflow::{self, BranchKind, Network};
 use ploceus_sim::regions::Regions;
+use ploceus_sim::thermal::Stream;
 use std::collections::{BTreeMap, HashMap};
 
 /// Openings up to twice this across (mm) count as vents.
@@ -965,12 +966,13 @@ fn solve(cx: &Cx, c: &Climate) -> Res<AirRun> {
     Ok(AirRun { enclosures: out, cell: geo.cell, n: geo.n, lo: geo.lo, ambient_c: amb, notes, unsaid, off: geo.off })
 }
 
-/// How fast the air a fan drives goes past what is in its box, m/s, and along which axis: the push it comes in with (its flow times its
-/// speed, through the fan or, where that blows out, through the other openings) spread over all of the box across
-/// its way. A jet keeps its push while it widens and slows. (Boxes with a part in them, worked out in full with
-/// k-omega SST: where the part stands in the jet it is cooled up to a third more than a plate at this speed,
-/// elsewhere about as much.)
-pub(crate) fn past(e: &Enclosure) -> (f64, usize) {
+/// How fast the air a fan drives goes past what is in its box, m/s, along which axis, and the streams it comes in by.
+///
+/// The push it comes in with (its flow times its speed, through the fan or, where that blows out, through the other
+/// openings) spread over all of the box across its way: a jet keeps its push while it widens and slows. What stands
+/// in a stream, straight behind its opening, is met by that at its own speed. (Ten boxes with a part or a sink in
+/// them, worked out in full with k-omega SST: from 6% too cool to 52% too warm, the last where fins are 1 mm apart.)
+pub(crate) fn past(e: &Enclosure) -> (f64, usize, Vec<Stream>) {
     let size = (e.hi - e.lo).to_array();
     let blows_in = |v: &&Vent| matches!(v.fan, Some((_, true, _)));
     let mut ins: Vec<&Vent> = e.vents.iter().filter(blows_in).collect();
@@ -983,7 +985,9 @@ pub(crate) fn past(e: &Enclosure) -> (f64, usize) {
     let mut push = [0.0f64; 3];
     ins.iter().for_each(|v| push[v.axis] += at * at * v.area * 1e-6 / across(v));
     let way = (0..3).max_by(|&a, &b| push[a].total_cmp(&push[b]).then(b.cmp(&a))).unwrap_or(0);
-    ((push[0] + push[1] + push[2]).sqrt(), way)
+    let mid = ((e.lo + e.hi) * 0.5).to_array();
+    let streams = ins.iter().map(|v| Stream { at: v.at, axis: v.axis, up: v.at.to_array()[v.axis] < mid[v.axis], wide: v.area.max(0.0).sqrt(), speed: at }).collect();
+    ((push[0] + push[1] + push[2]).sqrt(), way, streams)
 }
 
 /// The way out of a space `lo`..`hi` through one of its openings.

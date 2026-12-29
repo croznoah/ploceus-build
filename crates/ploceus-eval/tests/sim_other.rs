@@ -219,6 +219,27 @@ fn a_sealed_box_cools_slower_as_it_cools() {
     assert!((98.0..118.0).contains(&min), "{min}: {}", c.detail);
 }
 
+/// Finned sinks in a box a fan blows through, their fins 2 mm apart along its way, at 25 K over the room by the air's
+/// flow worked out in full (OpenFOAM, k-omega SST): in the fan's stream with 9.13 W, and under it with 3.9. With one
+/// speed for all of the box, and no regard to how little gets in between fins, they were 25 and 13.
+#[test]
+fn close_fins_take_only_what_a_fan_drives_between_them() {
+    let rise = |[l, w, h]: [f64; 3], hole: f64, fan: f64, up: f64, fins: usize, heat: f64| {
+        let wide = 3.0 * fins as f64 - 2.0;
+        let each: String = (0..fins).map(|i| format!("  f{i} = add box(60, 1, h: 21) at {{x: 0, y: {}, z: {}}}\n", 0.5 - wide / 2.0 + 3.0 * i as f64, up + 4.0)).collect();
+        let src = format!(
+            "material metal from al6061 {{ emissivity: 0.02 }}\nmaterial wool from al6061 {{ conductivity: 0.001 W/m/K, emissivity: 0.02 }}\nambient 20 degC\npart case material wool {{\n  shell = box({}, {}, h: {}) at {{x: 0, y: 0, z: 0}}\n  room = cut box({l}, {w}, h: {h}) at {{x: 0, y: 0, z: 2}}\n  inlet = cut box(10, {hole}, h: {hole}) at {{x: {}, y: 0, z: {}}}\n  outlet = cut box(10, {}, h: 6) at {{x: {}, y: 0, z: {}}}\n}}\npart sink material metal {{\n  base = box(60, {wide}, h: 3) at {{x: 0, y: 0, z: {}}}\n{each}}}\nheat {heat} W in sink\nfan {fan} mm on case.shell.side(-x) toward +x\ncheck temperature(sink) <= 500 degC\n",
+            l + 4.0, w + 4.0, h + 4.0, -l / 2.0 - 2.0, 2.0 + h / 2.0 - hole / 2.0, w - 20.0, l / 2.0 + 2.0, h - 8.0, 2.0 + up
+        );
+        let m = evaluate(&src);
+        assert_eq!(m.errors(), 0, "{}", rendered(&m, &src));
+        num_after(&check(&m, "temperature(sink)").detail, "temperature is") - 20.0
+    };
+    let within = rise([100.0, 80.0, 50.0], 34.0, 40.0, 15.0, 15, 9.13);
+    let under = rise([120.0, 80.0, 80.0], 34.0, 40.0, 4.0, 11, 3.9);
+    assert!((25.0..38.0).contains(&within) && (24.0..34.0).contains(&under), "in the stream {within} K, under it {under} K");
+}
+
 /// By the textbook (Churchill and Chu for a plate with what of its weight goes along it and for a lying rod,
 /// Churchill for a ball): 33, 25.5 and 27.7 K over the room. Cooled step by step of the grid they were 19, 18 and 18.
 #[test]

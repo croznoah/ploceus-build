@@ -15,6 +15,8 @@
 
 use crate::lean::Lean;
 use crate::planes::Planes;
+use crate::thermal::Stream;
+use ploceus_geom::Vec3;
 use ploceus_geom::math::Math;
 
 /// What is round one piece of surface, lengths in mm.
@@ -335,6 +337,29 @@ impl Cells<'_> {
         if dir == 5 { Spot::Floor { size, high: self.sides(at, [x, y]) } } else { Spot::Ceiling { size } }
     }
 
+    /// The fastest of `streams` that gets to air cell `c`, whose middle is at `p`, straight from its opening: how
+    /// fast it still is there, m/s, and the axis it goes along. (A free jet: as fast as it came for six times as far
+    /// as its opening is wide, then slower as it gets further; and a tenth of its way wider to each side.)
+    pub fn streamed(&self, c: usize, p: Vec3, streams: &[Stream]) -> Option<(f64, usize)> {
+        let at = self.planes.split(c).map(|k| k as i64);
+        let p = p.to_array();
+        let mut best: Option<(f64, usize)> = None;
+        for s in streams {
+            let from = s.at.to_array();
+            let gone = (p[s.axis] - from[s.axis]) * if s.up { 1.0 } else { -1.0 };
+            let half = 0.5 * s.wide + 0.1 * gone.max(0.0);
+            if gone < -self.cell || (0..3).any(|a| a != s.axis && (p[a] - from[a]).abs() > half) {
+                continue;
+            }
+            let speed = s.speed * (6.0 * s.wide / gone.max(1.0)).min(1.0);
+            let back: At = std::array::from_fn(|k| if k == s.axis { if s.up { -1 } else { 1 } } else { 0 });
+            if best.is_none_or(|b| speed > b.0) && !self.run(at, back, gone - self.cell, |_| true).2 {
+                best = Some((speed, s.axis));
+            }
+        }
+        best
+    }
+
     /// W/(m² K) a fan's air takes from a face it goes past at `speed`, m/s, along `way` (0 x, 1 y, 2 z). `reach`: how
     /// long the surface is that the face is a step of, 0 for one that is none.
     ///
@@ -370,14 +395,14 @@ impl Cells<'_> {
         if r[0].2 || r[1].2 {
             return 0.0;
         }
-        // (Open at a side, as fins are at their tips, it takes in and lets out air all along there: no further than
-        // it is deep from there.)
+        // (Open at a side, as fins are at their tips, it takes in and lets out air all along there: down to where it
+        // is shut and back.)
         let other = 3 - axis - way;
         let o = ends(other);
         let deep = match (o[0].2, o[1].2) {
             (true, true) => f64::INFINITY,
-            (false, false) => 0.5 * long(other, &o),
-            _ => long(other, &o),
+            (false, false) => long(other, &o),
+            _ => 2.0 * long(other, &o),
         };
         open.min(blown_between(speed, wide, long(way, &r).min(deep)))
     }
