@@ -959,3 +959,59 @@ fn curved_edges_blend_on_past_a_sharp_corner() {
         }
     }
 }
+
+/// Half a disc whose round wall leans in as it goes up (a spline), rounded along the curved edges
+/// where that wall meets the flat one: the round starts across the edge's end, a hair past it.
+/// Then the same standing on a plate, flush with its side: rounded along its foot (an inside
+/// edge) with the outside edges that start at the foot's ends, the plate's or its own.
+#[test]
+fn a_leaning_half_disc_rounds_along_its_curved_edges() {
+    let half = |r: f64| {
+        let segs = vec![Seg::Arc { c: v2(0.0, 0.0), r, a0: 0.0, sweep: PI, role: "round".into() }, Seg::Line { a: v2(-r, 0.0), b: v2(r, 0.0), role: "flush".into() }];
+        Profile { outer: ProfileLoop { segs }, holes: vec![] }
+    };
+    let at = |z: f64| Frame::WORLD.offset(v3(0.0, 0.0, z));
+    let d = loft(&[(half(10.0), at(0.0)), (half(8.5), at(4.0)), (half(8.0), at(8.0))], true, &SweepNames::new("half")).unwrap();
+    // What a square edge loses, or a square corner gains, along each mm.
+    let square = |s: f64| (1.0 - PI / 4.0) * s * s;
+    let pick = |b: &Body, f: &dyn Fn([Vec3; 3]) -> bool| -> Vec<EdgeId> {
+        (0..b.edges.len() as u32)
+            .map(EdgeId)
+            .filter(|e| {
+                let ed = &b.edges[e.ix()];
+                f([ed.t0, (ed.t0 + ed.t1) / 2.0, ed.t1].map(|t| ed.curve.eval(t)))
+            })
+            .collect()
+    };
+    let up = |p: [Vec3; 3]| p.iter().all(|p| p.y.abs() < 1e-6) && p[1].z > 1.0 && p[1].z < 7.0;
+    let foot = |p: [Vec3; 3]| p.iter().all(|p| p.z.abs() < 1e-9) && p[1].length() < 12.0 && p[1].y > 1.0;
+    let edges = pick(&d, &up);
+    assert_eq!(edges.len(), 2);
+    let ed = &d.edges[edges[0].ix()];
+    let up_length = 2.0 * ed.curve.length(ed.t0, ed.t1);
+    for size in [0.25, 0.5, 1.0] {
+        let out = blend(&d, &edges, BlendKind::Fillet, size, "soft").unwrap();
+        valid(&out);
+        let lost = (vol(&d) - vol(&out)) / (up_length * square(size));
+        // (A bit more the bigger the round, as the wall is round too.)
+        assert!((0.0..0.22 * size).contains(&(lost - 1.0)), "{lost} at {size}");
+    }
+    let plate = extrude(&Frame::WORLD.offset(v3(0.0, 15.0, -5.0)), &Profile::rect(50.0, 30.0), 5.0, &ExtrudeNames::new("plate")).unwrap();
+    let b = boolean(&plate, &d, BoolOp::Union).unwrap();
+    let wall = b.surface_of((0..b.faces.len() as u32).map(FaceId).find(|&f| b.faces[f.ix()].tag.to_string() == "half.round").unwrap());
+    let uv = wall.project(v3(0.0, 10.0, 0.0));
+    let turn = wall.normal(uv.x, uv.y).z.abs().acos();
+    let gain = |s: f64| PI * 10.0 * ((turn / 2.0).tan() - turn / 2.0) * s * s;
+    let beside = pick(&b, &|p| foot(p) || p.iter().all(|p| p.y.abs() < 1e-9 && p.z.abs() < 1e-9));
+    let above = pick(&b, &|p| foot(p) || up(p));
+    assert_eq!((beside.len(), above.len()), (3, 3));
+    for (edges, length, size) in [(&beside, 30.0, 0.25), (&beside, 30.0, 1.0), (&above, up_length, 0.25)] {
+        let out = blend(&b, edges, BlendKind::Fillet, size, "soft").unwrap();
+        valid(&out);
+        // (The foot gains more the bigger the round: it lies outside the foot, and the wall
+        // stands steeper higher up. The edges above lose a bit more than square ones, as before.)
+        let lost = length * square(size) * if length == 30.0 { 1.0 } else { 1.0 + 0.18 * size };
+        let more = (vol(&out) - vol(&b) + lost) / gain(size) - 1.0;
+        assert!((-0.03..0.2 * size.max(0.3)).contains(&more), "{more} more at {size}");
+    }
+}

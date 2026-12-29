@@ -91,7 +91,8 @@ pub(crate) fn any(b: &Body, edges: &[EdgeId]) -> bool {
         let ed = &b.edges[e.ix()];
         ed.start != ed.end
             && !matches!(ed.curve, Curve::Line { .. })
-            && ends(b, e).into_iter().any(|(v, t, s)| corner(b, e, v, ed.curve.deriv(t).normalized() * s, edges).is_some_and(|c| c.turn > 1e-4))
+            && (matches!(ed.curve, Curve::Spline(_) | Curve::Section(_))
+                || ends(b, e).into_iter().any(|(v, t, s)| corner(b, e, v, ed.curve.deriv(t).normalized() * s, edges).is_some_and(|c| c.turn > 1e-4)))
     })
 }
 

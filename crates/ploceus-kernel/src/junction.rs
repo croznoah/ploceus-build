@@ -17,7 +17,8 @@ use crate::rollball::Size;
 use crate::topo::{Body, EdgeId, VertexId};
 use ploceus_geom::Vec3;
 
-pub(crate) fn guarded(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str) -> Result<Body, KernelError> {
+/// The blend in one pass, by each way there is of making it; an error is the plain way's.
+fn one_pass(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str) -> Result<Body, KernelError> {
     let first = blend_sized_raw(b, edges, kind, size, feature);
     // A face too narrow somewhere along an edge: where a hole or a cut is in the way the blend
     // runs out into the open and is right, as if it had been made before the cut; where
@@ -53,6 +54,11 @@ pub(crate) fn guarded(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, f
             return Ok(out);
         }
     }
+    first
+}
+
+pub(crate) fn guarded(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str) -> Result<Body, KernelError> {
+    let first = one_pass(b, edges, kind, size, feature);
     let why = match &first {
         Ok(out) => match wrong(b, out) {
             None => return first,
@@ -63,7 +69,7 @@ pub(crate) fn guarded(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, f
     let corner = mixed_corner(b, edges);
     if corner.is_some() {
         for outside_first in [true, false] {
-            if let Some(out) = staged(b, edges, kind, size, feature, outside_first) {
+            if let Some(out) = staged(b, edges, kind, size, feature, outside_first, false) {
                 return Ok(out);
             }
         }
@@ -125,7 +131,7 @@ pub(crate) fn guarded(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, f
 }
 
 /// Is `out`, blended with the checks of the room beside its edges put off, a right blend of `b`:
-/// a sound solid, nothing of its tools or of the edges left in it, some of every face beside
+/// a sound solid (its mesh too), nothing of its tools or of the edges left in it, some of every face beside
 /// them, and no more taken off or filled in than such a blend can?
 fn runs_out_right(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, out: &Body, carried: bool) -> bool {
     if !(0.2..2.0).contains(&crate::blend::change(b, edges, kind, size.start.max(size.end), out)) {
@@ -145,7 +151,12 @@ fn runs_out_right(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, out: 
     if std::env::var_os("PLOCEUS_DEBUG_ROUND").is_some() {
         eprintln!("  run out: face gone {:?}, sound {}, edges left {}, {:?}", gone.map(|f| b.faces[f.ix()].tag.to_string()), check(out).is_valid(), follow(b, edges, out, "").len(), problems.first());
     }
-    gone.is_none() && follow(b, edges, out, "").is_empty() && wrong(b, out).is_none() && check(out).is_valid() && problems.is_empty()
+    gone.is_none()
+        && follow(b, edges, out, "").is_empty()
+        && wrong(b, out).is_none()
+        && check(out).is_valid()
+        && problems.is_empty()
+        && crate::validate::validate_mesh(&crate::mesh::tessellate_clean(out, &crate::MeshParams { chord_tol: 0.02, max_angle: 0.3 }), Some(out)).is_valid()
 }
 
 /// Why a result cannot be a blend of the body it was made from: in words (finishing "the
@@ -256,14 +267,16 @@ fn busiest_corner(b: &Body, edges: &[EdgeId]) -> Option<VertexId> {
     (0..b.vertices.len() as u32).map(VertexId).map(|v| (v, at_vertex(b, edges, v).len())).filter(|x| x.1 >= 4).max_by_key(|x| x.1).map(|x| x.0)
 }
 
-/// The outside edges, then the inside ones on the result (or the other way round).
-fn staged(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str, outside_first: bool) -> Option<Body> {
+/// The outside edges, then the inside ones on the result (or the other way round): each pass
+/// by every way there is of making it, or (`quick`, for a hint) only the plain one.
+fn staged(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str, outside_first: bool, quick: bool) -> Option<Body> {
+    let pass = if quick { blend_sized_raw } else { one_pass };
     let (out, inn): (Vec<EdgeId>, Vec<EdgeId>) = edges.iter().partition(|&&e| edge_is_sharp_outside(b, e));
     let (first, second) = if outside_first { (out, inn) } else { (inn, out) };
     if first.is_empty() || second.is_empty() {
         return None;
     }
-    let mid = blend_sized_raw(b, &first, kind, size, feature).ok()?;
+    let mid = pass(b, &first, kind, size, feature).ok()?;
     if wrong(b, &mid).is_some() {
         return None;
     }
@@ -271,7 +284,7 @@ fn staged(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str
     if next.is_empty() {
         return None;
     }
-    let done = blend_sized_raw(&mid, &next, kind, size, feature).ok()?;
+    let done = pass(&mid, &next, kind, size, feature).ok()?;
     wrong(b, &done).is_none().then_some(done)
 }
 
@@ -299,7 +312,7 @@ fn without_hard_corners(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size,
 fn smaller(b: &Body, edges: &[EdgeId], kind: BlendKind, r: f64, feature: &str) -> Option<String> {
     [0.75, 0.5, 0.25].iter().map(|k| r * k).find(|&s| {
         let one = blend_sized_raw(b, edges, kind, Size::constant(s), feature).is_ok_and(|o| wrong(b, &o).is_none());
-        one || (mixed_corner(b, edges).is_some() && [true, false].iter().any(|&o| staged(b, edges, kind, Size::constant(s), feature, o).is_some()))
+        one || (mixed_corner(b, edges).is_some() && [true, false].iter().any(|&o| staged(b, edges, kind, Size::constant(s), feature, o, true).is_some()))
     }).map(|s| format!("{}", (s * 1000.0).round() / 1000.0))
 }
 

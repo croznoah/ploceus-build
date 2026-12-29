@@ -925,7 +925,7 @@ impl SplineCurve {
         let p = self.degree.max(next.degree);
         let (a, z) = (self.raised(p)?, next.raised(p)?);
         let clamped = |c: &SplineCurve| c.knots[0] == c.knots[p] && c.knots[c.knots.len() - 1] == c.knots[c.knots.len() - 1 - p];
-        if a.closed || z.closed || !clamped(&a) || !clamped(&z) || a.domain().1 != z.domain().0 {
+        if a.closed || z.closed || !clamped(&a) || !clamped(&z) || (a.domain().1 - z.domain().0).abs() > 1e-12 * (1.0 + a.domain().1.abs()) {
             return None;
         }
         let mut knots = a.knots[..a.knots.len() - 1].to_vec();

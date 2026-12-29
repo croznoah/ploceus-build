@@ -1114,15 +1114,28 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
                         // (The two contacts on the face they share cross this far on.)
                         let theta = sd[0].inward.dot(sd[1].inward).clamp(-1.0, 1.0).dacos();
                         let back = if kind == BlendKind::Fillet { big / (theta / 2.0).dtan() } else { big };
-                        let ahead = 1.4 * back * (c.turn / 2.0).dtan() + 0.5 * big + 0.05;
                         if c.turn > 2.6 {
                             return Err(short_of());
                         }
-                        on_with = Some(crate::carry::carried(base, sg.edge, at_end, ahead + 0.01).ok_or_else(short_of)?);
+                        // (Less far where the walls do not go on that long.)
+                        let (with, ahead) = [(1.4, 0.5), (1.15, 0.15)]
+                            .into_iter()
+                            .find_map(|(m, more)| {
+                                let ahead = m * back * (c.turn / 2.0).dtan() + more * big + 0.05;
+                                Some((crate::carry::carried(base, sg.edge, at_end, ahead + 0.01)?, ahead))
+                            })
+                            .ok_or_else(short_of)?;
+                        on_with = Some(with);
                         ext[k] = ahead;
                         stops.push((v, c.wall, ahead));
                     } else {
-                        let far = [4.0, 8.0].into_iter().find_map(|x| {
+                        // Where the outline all but runs on, one tool's end is inside the other
+                        // however far it goes: just past where the two meet will do.
+                        let slight = (c.turn < 0.1).then_some(0.3 * big + 0.05);
+                        let far = [0.5, 1.0, 2.0, 4.0, 8.0].into_iter().find_map(|x| {
+                            if let Some(run) = slight {
+                                return Some((crate::carry::carried(base, sg.edge, at_end, run + 0.01)?, run));
+                            }
                             let reach = x * big + 0.5;
                             let with = crate::carry::carried(base, sg.edge, at_end, reach)?;
                             crate::carry::clear(&with, sg.edge, at_end, c.wall, kind, big, reach).map(|r| (with, r))
@@ -1152,6 +1165,16 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
                 } else if let Some(w) = end_on_walls(b, v, &sd, out, &others, size.start.min(size.end), ed.curve.length(sg.ta.min(sg.tb), sg.ta.max(sg.tb)), true) {
                     ext[k] = w.run_on(size.start.max(size.end));
                     walls.push(w);
+                }
+                // A curve that is not a line or a circle does not go on by itself.
+                if crate::carry::on() && ext[k] > 0.0 && matches!(ed.curve, Curve::Spline(_) | Curve::Section(_)) {
+                    let at_end = (k == 1) == forward;
+                    let base = on_with.as_ref().unwrap_or(b);
+                    let gone_on = [1.0, 0.6, 0.35].into_iter().find_map(|m| Some((crate::carry::carried(base, sg.edge, at_end, m * ext[k] + 0.01)?, m * ext[k])));
+                    if let Some((with, run)) = gone_on {
+                        on_with = Some(with);
+                        ext[k] = run;
+                    }
                 }
             }
         }
