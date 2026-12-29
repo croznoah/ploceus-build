@@ -102,8 +102,12 @@ pub(crate) fn guarded(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, f
     };
     let corner = mixed_corner(b, edges);
     if corner.is_some() {
+        // (Not where the flat end of a bevel's tool shows: a hole's bevel that stops inside what an
+        // edge beside it was filled with.)
+        let shows = |out: &Body| kind == BlendKind::Chamfer && out.faces.iter().any(|f| f.tag.feature == feature && matches!(f.tag.role.as_str(), "bottom" | "top"));
         for outside_first in [true, false] {
             if let Some(out) = staged(b, edges, kind, size, feature, outside_first, false)
+                && !shows(&out)
                 && meshes(&out)
                 && left_sharp(b, edges, &out).is_none()
             {
@@ -113,6 +117,7 @@ pub(crate) fn guarded(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, f
         // Or outline by outline: the corners of one flat face whole, then the rest.
         for (one, rest) in outline_first(b, edges) {
             if let Some(out) = passes(b, &one, &rest, kind, size, feature, guarded)
+                && !shows(&out)
                 && meshes(&out)
                 && left_sharp(b, edges, &out).is_none()
             {
