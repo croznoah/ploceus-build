@@ -124,14 +124,21 @@ pub fn blend_sized(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
             // that stood in the way of one of its tries: last, as those that need no such leave run
             // on round a corner where this may stop short of it.
             let before = CUT_OFFS.load(std::sync::atomic::Ordering::Relaxed);
-            let first = crate::junction::guarded(b, edges, kind, size, feature);
-            if first.is_ok() || CUT_OFFS.load(std::sync::atomic::Ordering::Relaxed) == before {
-                return first;
+            let mut out = crate::junction::guarded(b, edges, kind, size, feature);
+            if out.is_err() && CUT_OFFS.load(std::sync::atomic::Ordering::Relaxed) != before {
+                let was = LEAVES_CUT_OFF.with(|c| c.replace(true));
+                let again = crate::junction::guarded(b, edges, kind, size, feature);
+                LEAVES_CUT_OFF.with(|c| c.set(was));
+                out = again.or(out);
             }
-            let was = LEAVES_CUT_OFF.with(|c| c.replace(true));
-            let again = crate::junction::guarded(b, edges, kind, size, feature);
-            LEAVES_CUT_OFF.with(|c| c.set(was));
-            again.or(first)
+            // That a face there is too narrow for it says more than that a corner is not built.
+            if out.as_ref().is_err_and(|e| e.is(crate::FaultKind::SharpCurvedCorner))
+                && let Err(e) = crate::blend_end::with(|| blend_sized_once(b, edges, kind, size, feature))
+                && e.is(crate::FaultKind::FaceTooNarrow)
+            {
+                return Err(e);
+            }
+            out
         })
     })
 }
