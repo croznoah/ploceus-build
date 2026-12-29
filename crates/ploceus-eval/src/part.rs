@@ -2752,7 +2752,7 @@ impl Ev {
             match r {
                 Ok(after) => match crate::blend_walls::fin(b, &after, name) {
                     Some(f) => Err(crate::blend_walls::fin_error(s, k, &after, &f)),
-                    None => Ok(after),
+                    None => crate::blend_walls::spoils(b, &after, edges, s, k, name).map_or(Ok(after), Err),
                 },
                 e => e,
             }
