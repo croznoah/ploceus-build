@@ -1529,15 +1529,18 @@ pub(crate) fn carried_on(s: &Surface, at: Vec3, reach: f64) -> Surface {
     let (ua, ub) = sp.domain_u();
     let (va, vb) = sp.domain_v();
     let (_, su, sv) = sp.derivs1(uv.x, uv.y);
-    let near = |x: f64, e: f64, len: f64| (x - e).abs() <= 1e-7 * len;
-    let by = |speed: f64, len: f64| if speed > 1e-12 { (reach / speed).min(if crate::carry::on() { f64::INFINITY } else { len }) } else { 0.0 };
-    let (eu, ev) = (by(su.length(), ub - ua), by(sv.length(), vb - va));
-    let mut ext = [
-        if near(uv.x, ua, ub - ua) { eu } else { 0.0 },
-        if near(uv.x, ub, ub - ua) { eu } else { 0.0 },
-        if near(uv.y, va, vb - va) { ev } else { 0.0 },
-        if near(uv.y, vb, vb - va) { ev } else { 0.0 },
-    ];
+    // (The surface can go on a little past the face as it is, one that a deformation or a wrap
+    // made does: by what is missing of `reach`, then.)
+    let by = |x: f64, e: f64, speed: f64, len: f64| {
+        let past = (x - e).abs();
+        if speed <= 1e-12 || (past > 1e-7 * len && past * speed >= reach) {
+            return 0.0;
+        }
+        let past = if past <= 1e-7 * len { 0.0 } else { past };
+        (reach / speed - past).min(if crate::carry::on() { f64::INFINITY } else { len })
+    };
+    let (su, sv) = (su.length(), sv.length());
+    let mut ext = [by(uv.x, ua, su, ub - ua), by(uv.x, ub, su, ub - ua), by(uv.y, va, sv, vb - va), by(uv.y, vb, sv, vb - va)];
     if ext.iter().all(|&e| e == 0.0) {
         return s.clone();
     }
