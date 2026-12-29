@@ -151,6 +151,12 @@ fn run_mended(op: BoolOp, make: impl Fn() -> Result<Fuse, KernelError>) -> Resul
                 Err(e) if std::env::var_os("PLOCEUS_BOOL_DEBUG").is_some() => eprintln!("with whole stretches: {e}"),
                 Err(_) => {}
             }
+            // And where a sliver between two copies of one curve could be put on neither side.
+            if e.is(crate::FaultKind::Unclassified)
+                && let Ok(r) = crate::uvpoly::by_chords(|| make()?.run(op))
+            {
+                return Ok(r);
+            }
         }
         Err(e.op(crate::FaultOp::of_bool(op)))
     })

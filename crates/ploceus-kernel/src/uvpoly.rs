@@ -382,6 +382,29 @@ pub fn loops_contain(loops: &[UvLoop], p: Vec2) -> Option<bool> {
     loops_contain_cached(loops, &contain_cache(loops), p)
 }
 
+thread_local! {
+    /// Outlines taken for the chords they are walked by (`by_chords`).
+    static CHORDS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// While `f` runs, a point is inside an outline by the chords it is walked by, not by the curve
+/// they stand for: a second go for where two copies of one curve lie a hair apart, and by the
+/// exact one no point between them is clear of both.
+pub(crate) fn by_chords<R>(f: impl FnOnce() -> R) -> R {
+    let was = CHORDS.with(|c| c.replace(true));
+    let r = f();
+    CHORDS.with(|c| c.set(was));
+    r
+}
+
+pub(crate) fn chords() -> bool {
+    CHORDS.with(std::cell::Cell::get)
+}
+
+pub(crate) fn set_chords(on: bool) {
+    CHORDS.with(|c| c.set(on));
+}
+
 /// The polylines `loops_contain` walks along curves without a closed form, per loop and
 /// pcurve, each made when a test first needs it: worth keeping for a face tested many times
 /// (each point is a projection onto the surface).
@@ -510,7 +533,7 @@ pub fn loops_contain_cached(loops: &[UvLoop], cache: &UvCache, p: Vec2) -> Optio
                         // A fine polyline; crossings near its ends or at a joint are retried.
                         let walk = cache.0[li][pi].get_or_init(|| Walk::new(pc, lo, hi));
                         // Most of the trims of a perforated face are nowhere near this ray.
-                        odd ^= walk.beside(pc, lo, hi, p);
+                        odd ^= !chords() && walk.beside(pc, lo, hi, p);
                         if !Walk::near(walk.whole, p, d) {
                             continue;
                         }
