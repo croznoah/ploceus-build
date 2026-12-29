@@ -203,7 +203,7 @@ pub fn validate_with(b: &Body, lim: &Limits) -> Validation {
     // 4. Faces passing through each other, on a mesh fine enough that its chord error is
     // well under what counts.
     let mesh = tessellate(b, &MeshParams { chord_tol: lim.chord_tol, max_angle: 0.2 });
-    for x in crossings(&mesh, 2.0 * lim.chord_tol, 8) {
+    for x in confirmed(b, &mesh, crossings(&mesh, 2.0 * lim.chord_tol, 8), lim.chord_tol) {
         let (fa, fb) = (mesh.tri_face[x.a], mesh.tri_face[x.b]);
         let (ta, tb) = (&b.faces[fa.ix()].tag, &b.faces[fb.ix()].tag);
         let message = if fa == fb {
@@ -221,6 +221,30 @@ pub fn validate_with(b: &Body, lim: &Limits) -> Validation {
         out.problems.extend(nesting(b, &mesh, &integ, &tags));
     }
     out
+}
+
+/// The crossings of `mesh` that are there on a mesh ten times as fine too. Two faces a gap
+/// narrower than the chord error apart (a post 0.01 mm inside a round pocket's wall) have
+/// triangles that cross, and by more than that error where a long triangle reaches over a short
+/// one: it is the chords that cross, not the faces.
+fn confirmed(b: &Body, mesh: &Mesh, found: Vec<Crossing>, chord_tol: f64) -> Vec<Crossing> {
+    if found.is_empty() {
+        return found;
+    }
+    let pair = |m: &Mesh, x: &Crossing| {
+        let (p, q) = (m.tri_face[x.a], m.tri_face[x.b]);
+        if p.0 <= q.0 { (p, q) } else { (q, p) }
+    };
+    let mut keep = vec![false; b.faces.len()];
+    for x in &found {
+        let (p, q) = pair(mesh, x);
+        keep[p.ix()] = true;
+        keep[q.ix()] = true;
+    }
+    let tol = 0.1 * chord_tol;
+    let fine = crate::mesh::tessellate_faces(b, &MeshParams { chord_tol: tol, max_angle: 0.2 }, &keep);
+    let real: Vec<(FaceId, FaceId)> = crossings(&fine, 2.0 * tol, 4096).iter().map(|x| pair(&fine, x)).collect();
+    found.into_iter().filter(|x| real.contains(&pair(mesh, x))).collect()
 }
 
 /// The faces of `b` in connected pieces (faces joined through shared edges).
