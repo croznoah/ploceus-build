@@ -260,7 +260,8 @@ fn end_walls_any(b: &Body, edges: &[EdgeId], size: Size, counts: impl Fn(&crate:
             [(ed.start, ed.t0, -1.0), (ed.end, ed.t1, 1.0)].into_iter().any(|(v, t, sgn)| {
                 let Ok(sd) = sides(b, e, t) else { return false };
                 let p = b.vertices[v.ix()].point;
-                end_on_walls(b, v, &sd, ed.curve.deriv(t).normalized() * sgn, edges, s, ed.curve.length(ed.t0, ed.t1), true).is_some_and(|w| w.walls.iter().any(|w| counts(w, p)))
+                // (As far as a round reaches: a bevel reaches less.)
+                end_on_walls(b, v, &sd, ed.curve.deriv(t).normalized() * sgn, edges, BlendKind::Fillet, s, ed.curve.length(ed.t0, ed.t1), true).is_some_and(|w| w.walls.iter().any(|w| counts(w, p)))
             })
         })
     })
@@ -1225,7 +1226,7 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
                         ext[k] = reach;
                     }
                     trims.push((b.vertices[v.ix()].point, nb));
-                    walls.extend(end_on_walls(b, v, &sd, out, &others, size.start.min(size.end), ed.curve.length(sg.ta.min(sg.tb), sg.ta.max(sg.tb)), false));
+                    walls.extend(end_on_walls(b, v, &sd, out, &others, kind, size.start.min(size.end), ed.curve.length(sg.ta.min(sg.tb), sg.ta.max(sg.tb)), false));
                 } else if let Some(nb) = (crate::rollball::g2() && !size.varies() && matches!(ed.curve, Curve::Line { .. })).then(|| g2_outline_mitre(b, &sd, v, out, &others)).flatten() {
                     // Past the corner the plane trims the whole tool away: run on only far
                     // enough that its cap lies wholly beyond the plane.
@@ -1236,7 +1237,7 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
                     ext[k] = run;
                 } else if let Some(h) = corner_hold(b, &sd, v, out, &others, size, kind) {
                     holds.push(h);
-                } else if let Some(w) = end_on_walls(b, v, &sd, out, &others, size.start.min(size.end), ed.curve.length(sg.ta.min(sg.tb), sg.ta.max(sg.tb)), true) {
+                } else if let Some(w) = end_on_walls(b, v, &sd, out, &others, kind, size.start.min(size.end), ed.curve.length(sg.ta.min(sg.tb), sg.ta.max(sg.tb)), true) {
                     ext[k] = w.run_on(size.start.max(size.end));
                     walls.push(w);
                 }
@@ -1426,14 +1427,14 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
                     }
                     trims.push((b.vertices[v.ix()].point, nb));
                     if let Ok(sd) = sides(b, e, if k == 0 { ed.t0 } else { ed.t1 }) {
-                        walls.extend(end_on_walls(b, v, &sd, ed.curve.deriv(if k == 0 { ed.t0 } else { ed.t1 }).normalized() * if k == 0 { -1.0 } else { 1.0 }, picked, size, ed.curve.length(ed.t0, ed.t1), false));
+                        walls.extend(end_on_walls(b, v, &sd, ed.curve.deriv(if k == 0 { ed.t0 } else { ed.t1 }).normalized() * if k == 0 { -1.0 } else { 1.0 }, picked, kind, size, ed.curve.length(ed.t0, ed.t1), false));
                     }
                 } else if matches!(ed.curve, Curve::Line { .. })
                     && let Some(run) = through_crease(b, e, v, picked, size)
                 {
                     ext[k] = run;
                 } else if let Ok(sd) = sides(b, e, if k == 0 { ed.t0 } else { ed.t1 })
-                    && let Some(w) = end_on_walls(b, v, &sd, ed.curve.deriv(if k == 0 { ed.t0 } else { ed.t1 }).normalized() * if k == 0 { -1.0 } else { 1.0 }, picked, size, ed.curve.length(ed.t0, ed.t1), true)
+                    && let Some(w) = end_on_walls(b, v, &sd, ed.curve.deriv(if k == 0 { ed.t0 } else { ed.t1 }).normalized() * if k == 0 { -1.0 } else { 1.0 }, picked, kind, size, ed.curve.length(ed.t0, ed.t1), true)
                 {
                     ext[k] = w.run_on(size);
                     walls.push(w);
@@ -1699,7 +1700,7 @@ impl EndWalls {
 /// only the walls rising just short of the corner count, the corner's own faces being the
 /// other blends'.
 #[allow(clippy::too_many_arguments)]
-fn end_on_walls(b: &Body, v: VertexId, sd: &[Side; 2], out: Vec3, picked: &[EdgeId], size: f64, room: f64, open: bool) -> Option<EndWalls> {
+fn end_on_walls(b: &Body, v: VertexId, sd: &[Side; 2], out: Vec3, picked: &[EdgeId], kind: BlendKind, size: f64, room: f64, open: bool) -> Option<EndWalls> {
     if !crate::blend_end::on() {
         return None;
     }
@@ -1710,7 +1711,10 @@ fn end_on_walls(b: &Body, v: VertexId, sd: &[Side; 2], out: Vec3, picked: &[Edge
     // Other picked edges meet here (a corner the tools overlap at): as at a mitre.
     let open = open && alone <= usize::from(mine);
     let into = (sd[0].inward + sd[1].inward) * (0.05 * size);
-    let mut walls = crate::blend_end::walls(b, v, [sd[0].face, sd[1].face], out, p + out * (0.3 * size) + into, 2.0 * size + 0.1, (sd[0].inward + sd[1].inward).dot(sd[0].normal) < 0.0);
+    // (A bevel reaches its size from the edge and no further; a round's strip may be wider.)
+    let near = 2.0 * size + 0.1;
+    let across = if kind == BlendKind::Chamfer { 0.999 * size } else { 0.75 * near };
+    let mut walls = crate::blend_end::walls(b, v, [sd[0].face, sd[1].face], out, p + out * (0.3 * size) + into, [near, across], (sd[0].inward + sd[1].inward).dot(sd[0].normal) < 0.0);
     if !open {
         // At a mitre the corner's own faces are the mitre's: only walls short of it.
         walls.retain(|w| w.at.distance(p) > 1e-9 && w.carries.is_none());

@@ -90,10 +90,10 @@ fn clear_of(c: &Curve, t0: f64, t1: f64, p: Vec3, r: f64) -> bool {
 /// run on: which side of a face meeting the edge tangent (a box's rounded corner rising from
 /// a ledge) the blend heads into.
 /// Also each face rising out of one of the blend's faces (an inside edge between them) within
-/// `near` of `v` but not at it (a wall the blend's strip runs under just short of its end,
-/// across a face narrower than the blend): its material cut away from a cutting tool
+/// `near` of `v` but not at it and within `across` of the edge (a wall the blend's strip runs
+/// under just short of its end, across a face narrower than the blend): its material cut away from a cutting tool
 /// (`convex`), its open side from a filling one.
-pub(crate) fn walls(b: &Body, v: VertexId, sup: [FaceId; 2], out: Vec3, ahead: Vec3, near: f64, convex: bool) -> Vec<Wall> {
+pub(crate) fn walls(b: &Body, v: VertexId, sup: [FaceId; 2], out: Vec3, ahead: Vec3, [near, across]: [f64; 2], convex: bool) -> Vec<Wall> {
     let p = b.vertices[v.ix()].point;
     let at_v = b.edges_at(v);
     let mut faces: Vec<FaceId> = Vec::new();
@@ -201,7 +201,7 @@ pub(crate) fn walls(b: &Body, v: VertexId, sup: [FaceId; 2], out: Vec3, ahead: V
         }
         let in_strip = |x: Vec3| {
             let along = (x - p).dot(out);
-            ((x - p) - out * along).length() <= 0.75 * near && along.abs() <= near
+            ((x - p) - out * along).length() <= across && along.abs() <= near
         };
         let pts: Vec<Vec3> = (0..=32).map(|k| ed.curve.eval(lo + (hi - lo) * k as f64 / 32.0)).chain([ed.curve.eval(t.clamp(lo, hi))]).collect();
         let Some(&q) = pts.iter().filter(|&&x| in_strip(x)).min_by(|a, c| a.distance(p).total_cmp(&c.distance(p))) else { continue };

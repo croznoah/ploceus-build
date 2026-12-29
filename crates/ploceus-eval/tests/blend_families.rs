@@ -323,3 +323,17 @@ fn a_bevel_passes_a_slight_bend_of_its_outline() {
         }
     }
 }
+
+/// A bored hub, its bore eased by two small grooves, with a flat key standing in the bore from
+/// 0.6 above the bottom: the bevel of the bore's mouth passes under the key at any size up to
+/// there (a wall further from the edge than the bevel reaches is not in its way).
+#[test]
+fn a_bores_bevel_passes_under_a_key_it_does_not_reach() {
+    let hub = "part p material PLA {\n  hub = cylinder(d: 18, h: 10)\n  bore = cut cylinder(d: 10.2, h: 8) at {x: 0, y: 0, z: -1}\n  key = add box(x: 2.6, y: 5.6, z: 6.4) at {x: 4.82, y: 0, z: 0.6}\n  ease = cut cylinder(d: 1.6, h: 8) at [{x: 3.4, y: 3.67, z: -1}, {x: 3.4, y: -3.67, z: -1}]\n";
+    let bare = volume(&clean(&format!("{hub}}}\n")), "p");
+    let took = |s: f64| (bare - volume(&clean(&format!("{hub}  foot = chamfer edges(hub.bottom, bore) {s}\n}}\n")), "p")) / (s * s);
+    let (a, b, c) = (took(0.2), took(0.4), took(0.58));
+    // (Evenly more per size squared as the ring it takes widens.)
+    assert!(a < b && b < c, "{a} {b} {c}");
+    close((c - b) / 0.18, (b - a) / 0.2, 0.2);
+}
