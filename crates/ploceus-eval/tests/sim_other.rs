@@ -240,6 +240,19 @@ fn close_fins_take_only_what_a_fan_drives_between_them() {
     assert!((25.0..38.0).contains(&within) && (24.0..34.0).contains(&under), "in the stream {within} K, under it {under} K");
 }
 
+/// The air in an open tray that is warm all over hardly moves. Its flow through time, worked out in full (OpenFOAM),
+/// has three of them at 20 K over the room with 2.64, 1.81 and 7.23 W; as if their insides stood free, 13 to 16.
+#[test]
+fn the_air_in_an_open_tray_stays_in_it() {
+    for (l, w, deep, heat) in [(100, 60, 40, 2.64), (100, 60, 15, 1.81), (194, 120, 40, 7.23)] {
+        let src = format!("material metal from al6061 {{ emissivity: 0.02 }}\nambient 20 degC\npart tray material metal {{\n  body = box({}, {}, h: {}) at {{x: 0, y: 0, z: 200}}\n  room = cut box({l}, {w}, h: {}) at {{x: 0, y: 0, z: 203}}\n}}\nheat {heat} W in tray\ncheck temperature(tray) <= 500 degC\n", l + 6, w + 6, deep + 3, deep + 1);
+        let m = evaluate(&src);
+        assert_eq!(m.errors(), 0, "{}", rendered(&m, &src));
+        let k = num_after(&check(&m, "temperature(tray)").detail, "temperature is") - 20.0;
+        assert!((17.5..24.0).contains(&k), "{l} by {w}, {deep} deep: {k} K");
+    }
+}
+
 /// By the textbook (Churchill and Chu for a plate with what of its weight goes along it and for a lying rod,
 /// Churchill for a ball): 33, 25.5 and 27.7 K over the room. Cooled step by step of the grid they were 19, 18 and 18.
 #[test]

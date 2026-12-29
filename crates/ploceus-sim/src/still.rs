@@ -37,6 +37,9 @@ pub enum Spot {
     /// Level, with another level surface this far over or under it, and this far across to where the air comes in
     /// and goes again (twice as far as it is deep, where it is open at one side only).
     Level { wide: f64, path: f64 },
+    /// In a hollow shut all round and at one end, as a tray is: what goes out of its mouth, `size` its area over what is
+    /// round it and `high` as deep, is spread over all of its inside, `share` as large as that. `up`: the mouth looks up.
+    Hollow { size: f64, high: f64, share: f64, up: bool },
     /// Slanted or round, this long the way the air goes along it, and so much of it upright (1; level: 0);
     /// `size` as of a floor, and whether it looks up.
     Slant { long: f64, upright: f64, size: f64, up: bool },
@@ -66,6 +69,11 @@ impl Spot {
             Spot::Wall { high } => plate(0.68, 0.515, 0.25, high),
             Spot::Floor { size, high } => plate(0.0, 0.09 + 0.12 / (1.0 + high / size.max(5.0)), 0.25, size),
             Spot::Ceiling { size } => plate(0.0, 0.52, 0.2, size),
+            // (As warm as its inside, the air in it hardly moves: no more gets out than from a flat top, or an underside,
+            // of the mouth's size. Of trays 40 mm deep and 25 or 60 wide, and 15 deep and 60 wide, worked out in full
+            // through time, 1.5, 1.8 and 2.0 W/(m² K) of the mouth; this 1.8, 1.7 and 2.0. From one 120 by 194 mm
+            // three times this.)
+            Spot::Hollow { size, high, share, up } => share * if up { Spot::Floor { size, high } } else { Spot::Ceiling { size } }.film_by(over),
             // (A wall whose air is driven by so much of its weight as goes along it: Incropera, ch. 9, for plates up
             // to 60° off upright; for a rod lying and a ball, 2% and 10% under Churchill's formulas for those. Nearly
             // level, never less than a floor or a ceiling, driven by the rest of its weight.)
@@ -289,7 +297,9 @@ impl Cells<'_> {
             let path = if up[0].2 && up[1].2 { 2.0 * deep(up[0], -1).min(deep(up[1], 1)) } else { 0.0 };
             if high < OPEN * path { Spot::Level { wide: high, path } } else { Spot::Wall { high } }
         };
-        (slanted(spot, lean), self.open(c, mine, dir, &sides))
+        let spot = slanted(spot, lean);
+        let spot = self.hollow(at).filter(|h| h.film(20.0) < spot.film(20.0)).unwrap_or(spot);
+        (spot, self.open(c, mine, dir, &sides))
     }
 
     /// Whether `part` is round air cell `at` on nearly all sides, as a box is and what stands between fins is not:
@@ -418,6 +428,33 @@ impl Cells<'_> {
         let behind = |p: At| self.is(plus(p, back)) == Some(true);
         let long = |a: usize| self.run(at, step(a, -1), f64::INFINITY, behind).1 + self.run(at, step(a, 1), f64::INFINITY, behind).1 + here[a];
         long((axis + 1) % 3).max(long((axis + 2) % 3))
+    }
+
+    /// The hollow air cell `at` is in, if it is in one: something solid all four ways aside, and above or below it.
+    fn hollow(&self, at: At) -> Option<Spot> {
+        let way = |a: usize, s: i64| -> At { std::array::from_fn(|k| if k == a { s } else { 0 }) };
+        let here: [f64; 3] = std::array::from_fn(|a| self.planes.width(a, at[a] as usize));
+        let aside = [(0, -1), (0, 1), (1, -1), (1, 1)];
+        let mut far = [0.0; 4];
+        let mut walls = [at; 4];
+        for (k, (a, s)) in aside.into_iter().enumerate() {
+            let r = self.run(at, way(a, s), f64::INFINITY, |_| true);
+            if !r.2 {
+                return None;
+            }
+            far[k] = r.1;
+            walls[k][a] += s * r.0;
+        }
+        let (down, up) = (self.run(at, way(2, -1), f64::INFINITY, |_| true), self.run(at, way(2, 1), f64::INFINITY, |_| true));
+        if down.2 == up.2 {
+            return None;
+        }
+        // (As deep as the lowest of its walls stands.)
+        let s = if down.2 { 1 } else { -1 };
+        let rest = aside.iter().zip(walls).map(|(&(a, t), w)| self.run(w, way(2, s), f64::INFINITY, |p| self.is(plus(p, way(a, t))) == Some(true)).1).fold(f64::INFINITY, f64::min);
+        let deep = if down.2 { down.1 } else { up.1 } + here[2] + rest;
+        let (a, b) = (far[0] + here[0] + far[1], far[2] + here[1] + far[3]);
+        Some(Spot::Hollow { size: a * b / (2.0 * (a + b)), high: deep, share: a * b / (a * b + 2.0 * deep * (a + b)), up: down.2 })
     }
 
     /// How far down what holds up the floor under `at` goes at its edges, where it has one: `runs` are how
