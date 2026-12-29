@@ -13,6 +13,7 @@
 //! and Rohsenow's fit to Elenbaas's measurements, but for a wide one, which is as Churchill and Chu's
 //! wall.
 
+use crate::lean::Lean;
 use crate::planes::Planes;
 use ploceus_geom::math::Math;
 
@@ -31,6 +32,9 @@ pub enum Spot {
     /// Another wall is this far off across from it, and air goes this long a way between them.
     /// `rises`: how much of that is driven by its rising, 1 for a gap that stands upright.
     Gap { wide: f64, path: f64, rises: f64 },
+    /// Slanted or round, this long the way the air goes along it, and so much of it upright (1; level: 0);
+    /// `size` as of a floor, and whether it looks up.
+    Slant { long: f64, upright: f64, size: f64, up: bool },
 }
 
 /// Air at about 50 °C: W/(m K), and `g β / (ν α)`, 1/(m³ K).
@@ -40,7 +44,10 @@ const LIFT: f64 = 6.5e7;
 impl Spot {
     /// W/(m² K) by the air, for a surface so many degrees warmer (or cooler) than it.
     pub fn film(&self, over: f64) -> f64 {
-        let over = over.abs().max(0.5);
+        self.film_by(over.abs().max(0.5))
+    }
+
+    fn film_by(&self, over: f64) -> f64 {
         // (Of a size `mm`: `at_rest`, and `c` times its Rayleigh number to the power `p`.)
         let plate = |at_rest: f64, c: f64, p: f64, mm: f64| {
             let l = mm.max(5.0) * 1e-3;
@@ -50,6 +57,14 @@ impl Spot {
             Spot::Wall { high } => plate(0.68, 0.515, 0.25, high),
             Spot::Floor { size, high } => plate(0.0, 0.09 + 0.12 / (1.0 + high / size.max(5.0)), 0.25, size),
             Spot::Ceiling { size } => plate(0.0, 0.52, 0.2, size),
+            // (A wall whose air is driven by so much of its weight as goes along it: Incropera, ch. 9, for plates up
+            // to 60° off upright; for a rod lying and a ball, 2% and 10% under Churchill's formulas for those. Nearly
+            // level, never less than a floor or a ceiling, driven by the rest of its weight.)
+            Spot::Slant { long, upright, size, up } => {
+                let wall = Spot::Wall { high: long }.film_by(over * upright);
+                let level = (1.0 - upright * upright).max(0.0).sqrt();
+                wall.max(if up { Spot::Floor { size, high: f64::INFINITY } } else { Spot::Ceiling { size } }.film_by(over * level))
+            }
             Spot::Gap { wide, path, rises } => {
                 let (s, l) = (wide * 1e-3, path.max(wide).max(5.0) * 1e-3);
                 let el = (rises * LIFT * over * s.powi(4) / l).max(1e-9);
@@ -67,6 +82,7 @@ impl Spot {
     pub fn film_within(&self, over: f64) -> f64 {
         match *self {
             Spot::Floor { size, .. } if over < 0.0 => Spot::Ceiling { size }.film(over),
+            Spot::Slant { long, upright, size, up } if over < 0.0 => Spot::Slant { long, upright, size, up: !up }.film(over),
             Spot::Ceiling { size } if over < 0.0 => {
                 let l = size.max(5.0) * 1e-3;
                 0.54 * (LIFT * (-over).max(0.5) * l.powi(3)).dpowf(0.25) * K / l
@@ -119,6 +135,15 @@ pub(crate) struct Cells<'a> {
 
 type At = [i64; 3];
 
+/// What a step of a slanted or round surface has round it, by the whole of that: the step's own size says nothing.
+fn slanted(step: Spot, lean: Option<(Lean, bool)>) -> Spot {
+    match (step, lean) {
+        (Spot::Gap { wide, path, rises }, Some((l, _))) => Spot::Gap { wide, path: path.max(l.long), rises: rises.min(l.upright.max(0.1)) },
+        (_, Some((l, up))) => Spot::Slant { long: l.long, upright: l.upright, size: l.size, up },
+        _ => step,
+    }
+}
+
 impl Cells<'_> {
     /// `None` outside of the grid.
     fn at(&self, p: At) -> Option<Option<u16>> {
@@ -149,7 +174,8 @@ impl Cells<'_> {
 
     /// What is round the face between air cell `c` and the solid one behind it, `dir` (0 to 5: −x,
     /// x, −y, y, −z, z) being where it looks; and how much of what it radiates gets away.
-    pub fn look(&self, c: usize, dir: usize) -> (Spot, f64) {
+    /// `lean`: the slanted or round surface it is a step of, and whether that looks up there.
+    pub fn look(&self, c: usize, dir: usize, lean: Option<(Lean, bool)>) -> (Spot, f64) {
         let at = self.planes.split(c).map(|k| k as i64);
         let here = self.planes.size(c);
         let axis = dir / 2;
@@ -214,12 +240,12 @@ impl Cells<'_> {
         } else {
             Spot::Wall { high: long(2, both(2, &behind)) }
         };
-        (spot, self.open(c, mine, dir, &sides))
+        (slanted(spot, lean), self.open(c, mine, dir, &sides))
     }
 
     /// What is round a face that looks into air shut in: as [`Cells::look`], but that what lies across is as
     /// a rule not as warm as it, and holds it back only between fins.
-    pub fn look_within(&self, c: usize, dir: usize) -> Spot {
+    pub fn look_within(&self, c: usize, dir: usize, lean: Option<(Lean, bool)>) -> Spot {
         let at = self.planes.split(c).map(|k| k as i64);
         let here = self.planes.size(c);
         let axis = dir / 2;
@@ -228,7 +254,10 @@ impl Cells<'_> {
         let behind = |p: At| self.is(plus(p, out.map(|x| -x))) == Some(true);
         let (across, off, wall) = self.run(at, out, FINS, |_| true);
         if wall && off + here[axis] < FINS && self.at(plus(at, out.map(|x| x * (across + 1)))) == self.at(plus(at, out.map(|x| -x))) {
-            return self.look(c, dir).0;
+            return self.look(c, dir, lean).0;
+        }
+        if lean.is_some() {
+            return slanted(Spot::Wall { high: 0.0 }, lean);
         }
         let both = |a: usize| [self.run(at, along(a, -1), f64::INFINITY, behind), self.run(at, along(a, 1), f64::INFINITY, behind)];
         let long = |a: usize, r: &[(i64, f64, bool); 2]| r[0].1 + r[1].1 + here[a];
@@ -360,21 +389,21 @@ mod tests {
         let g = Cells { planes: &planes, cell: 1.0, whose: &whose };
         let at = |x: usize, y: usize, z: usize| (z * 34 + y) * 40 + x;
         assert!(solid(at(11, 17, 20)) && !solid(at(12, 17, 20)));
-        let (spot, open) = g.look(at(12, 17, 20), 1);
+        let (spot, open) = g.look(at(12, 17, 20), 1, None);
         let Spot::Gap { wide, path, rises } = spot else { panic!("{spot:?}") };
         // (Shut below: a quarter of its 30 in, and then 40 up.)
         assert!(wide == 6.0 && (rises * path - 40.0).abs() < 1e-9 && (path - 47.5).abs() < 0.5, "{spot:?}");
         // (Worked out in full: 0.09.)
         assert!(open < 0.15, "{open}");
         // The outermost one looks out.
-        let (spot, open) = g.look(at(1, 17, 20), 0);
+        let (spot, open) = g.look(at(1, 17, 20), 0, None);
         assert!(matches!(spot, Spot::Wall { high } if high > 40.0), "{spot:?}");
         assert!(open > 0.99);
         // Two parts as near as that: the same air between them, but one is seen by the other.
         let two = |c: usize| solid(c).then_some((c % 40 > 14) as u16);
-        let (other, open) = Cells { planes: &planes, cell: 1.0, whose: &two }.look(at(12, 17, 20), 1);
+        let (other, open) = Cells { planes: &planes, cell: 1.0, whose: &two }.look(at(12, 17, 20), 1, None);
         assert!(other == Spot::Gap { wide, path, rises } && open > 0.99, "{other:?} {open}");
         // Under the base.
-        assert!(matches!(g.look(at(17, 17, 1), 4).0, Spot::Ceiling { size } if (size - 34.0 * 30.0 / 128.0).abs() < 0.5));
+        assert!(matches!(g.look(at(17, 17, 1), 4, None).0, Spot::Ceiling { size } if (size - 34.0 * 30.0 / 128.0).abs() < 0.5));
     }
 }

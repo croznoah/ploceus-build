@@ -481,9 +481,22 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
     // half as much again to give the air heat by. It lies between the middles of a cell and of the one beside it: of
     // each side, the share it stands for adds up to the surface itself.)
     let mut faces_way = vec![[[1.0f32; 2]; 3]; owner.len()];
+    // The slanted and round surfaces of the parts, and which of them ends a part there, and whether it looks up.
+    let mut leans: Vec<crate::lean::Lean> = Vec::new();
+    let mut leans_at: Vec<[[u32; 2]; 3]> = Vec::new();
     // How far each cell of a part with infill is from its surface, along each axis.
     let mut deep = vec![[f32::INFINITY; 3]; if setup.parts.iter().any(|p| p.core.is_some()) { owner.len() } else { 0 }];
     for (pi, p) in setup.parts.iter().enumerate() {
+        let (own, which) = crate::lean::leaning(&p.mesh);
+        if !own.is_empty() && leans_at.is_empty() {
+            leans_at = vec![[[0; 2]; 3]; owner.len()];
+        }
+        let looks_up = |t: u32| {
+            let [a, b, c] = p.mesh.triangles[t as usize].map(|i| p.mesh.positions[i as usize]);
+            (b - a).cross(c - a).z > 0.0
+        };
+        // (Twice its number from one, and one more where it looks up; 0: none.)
+        let lean = |t: Option<u32>| t.and_then(|t| which[t as usize].map(|k| 2 * (leans.len() as u32 + u32::from(k) + 1) + u32::from(looks_up(t)))).unwrap_or(0);
         // Axis 2 (z) with columns over (x, y), then axis 0 (x) over (y, z), then axis 1 (y)
         // over (z, x): cyclic turns of the mesh, so it stays outward-facing.
         for axis in [2usize, 0, 1] {
@@ -497,6 +510,7 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
                 for ia in 0..na {
                     let col = &cols[jb * na + ia];
                     let squarely = |z: f64| col.iter().find(|c| c.0 == z).map_or(1.0, |c| c.1 as f32);
+                    let leans_there = |z: f64| lean(col.iter().find(|c| c.0 == z).map(|c| c.2));
                     for (za, zb) in solid_intervals(&col.iter().map(|c| c.0).collect::<Vec<_>>()) {
                         if let Some(f) = films[pi].as_mut().filter(|f| f.axis == axis) {
                             f.mid[jb * na + ia] = (za + zb) / 2.0;
@@ -526,6 +540,9 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
                                 if owner[c] == pi as u16 {
                                     ends[c][axis][to] = (end - lo_h) as f32;
                                     faces_way[c][axis][to] = squarely(end);
+                                    if let Some(l) = leans_at.get_mut(c) {
+                                        l[axis][to] = leans_there(end);
+                                    }
                                 }
                             }
                             if p.core.is_some() {
@@ -552,11 +569,15 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
                         if owner[c] == pi as u16 {
                             ends[c][axis] = [(za - lo_h) as f32, (zb - lo_h) as f32];
                             faces_way[c][axis] = [squarely(za), squarely(zb)];
+                            if let Some(l) = leans_at.get_mut(c) {
+                                l[axis] = [leans_there(za), leans_there(zb)];
+                            }
                         }
                     }
                 }
             }
         }
+        leans.extend(own);
         // A sheet that slants goes from one cell to the next through the side between them: where
         // neither's middle lines meet it there, both are its own all the same.
         if thick[pi] >= cell {
@@ -882,10 +903,12 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
                     let size = grid.size(c);
                     let area = side(c, dir);
                     let skin = f64::from(faces_way[c][dir / 2][dir % 2]);
+                    let lean = leans_at.get(c).map_or(0, |l| l[dir / 2][dir % 2]);
+                    let lean = (lean > 0).then(|| (leans[lean as usize / 2 - 1], lean % 2 == 1));
                     let eps = setup.parts[owner[c] as usize].emissivity;
                     let r_half = half(u, dir);
                     if air[d] != Regions::ROOM {
-                        faces.push(Face { u: u as u32, at: (d, dir), r_half, kind: FaceKind::Cavity(air[d], air_cells.look_within(d, dir)), eps, area, skin });
+                        faces.push(Face { u: u as u32, at: (d, dir), r_half, kind: FaceKind::Cavity(air[d], air_cells.look_within(d, dir, lean)), eps, area, skin });
                         continue;
                     }
                     // Within a cell of it the way it looks, and hardly past its rim.
@@ -896,8 +919,8 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
                         Region::Box { lo: lo - g, hi: hi + g }.contains(p)
                     };
                     let still = |(air_c, boxed): (f64, Option<f64>)| {
-                        let (spot, open) = air_cells.look(d, dir);
-                        FaceKind::Still(air_c, if boxed.is_some() { air_cells.look_within(d, dir) } else { spot }, open, boxed.map(|v| if v > 0.0 { crate::still::blown(v, air_cells.along(d, dir)) } else { 0.0 }))
+                        let (spot, open) = air_cells.look(d, dir, lean);
+                        FaceKind::Still(air_c, if boxed.is_some() { air_cells.look_within(d, dir, lean) } else { spot }, open, boxed.map(|v| if v > 0.0 { crate::still::blown(v, air_cells.along(d, dir).max(lean.map_or(0.0, |l| l.0.reach))) } else { 0.0 }))
                     };
                     let mut kind = FaceKind::Room;
                     let mut rests = setup.still.then_some((setup.ambient_c, None));

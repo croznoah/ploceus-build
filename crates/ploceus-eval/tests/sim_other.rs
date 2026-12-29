@@ -181,6 +181,24 @@ fn a_vented_enclosure_balances_its_heat_between_openings_and_walls() {
     assert!(m.notes.iter().any(|n| n.starts_with("airflow: `case` encloses")), "{:?}", m.notes);
 }
 
+/// By the textbook (Churchill and Chu for a plate with what of its weight goes along it and for a lying rod,
+/// Churchill for a ball): 33, 25.5 and 27.7 K over the room. Cooled step by step of the grid they were 19, 18 and 18.
+#[test]
+fn slanted_and_round_parts_are_cooled_as_wholes() {
+    for (shape, heat, least, most) in [
+        ("sweep(rect(100, 4), along: path([0, 0, 200], [70.7, 0, 270.7]))", 4.0, 31.0, 37.0),
+        ("cylinder(d: 50, h: 150) at {x: 0, y: 0, z: 200} along +x", 4.0, 25.0, 29.0),
+        ("sphere(d: 60) at {x: 0, y: 0, z: 200}", 2.0, 27.0, 32.0),
+    ] {
+        let src = format!("material metal from al6061 {{ emissivity: 0.02 }}\nambient 20 degC\npart p material metal {{ c = {shape} }}\nheat {heat} W in p\ncheck temperature(p) <= 500 degC\n");
+        let m = evaluate(&src);
+        assert_eq!(m.errors(), 0, "{}", rendered(&m, &src));
+        let c = check(&m, "temperature(p)");
+        let rise = num_after(&c.detail, "temperature is") - 20.0;
+        assert!((least..most).contains(&rise), "{shape}: {rise} K, {}", c.detail);
+    }
+}
+
 #[test]
 fn a_fan_moves_far_more_air_than_the_stack_effect() {
     let base = "part case material PETG {\n  body = box(80, 80, h: 50)\n  void = shell 2.5\n  grille = cut slot(30, 3) on body.side(-x) at {z: 13}, {z: 19}, {z: 25}, {z: 31}, {z: 37} through wall\n  out = cut slot(30, 6) on body.side(+x) at {z: 40} through wall\n}\npart board reference {\n  pcb = box(50, 40, h: 2) at {x: 0, y: 0, z: 10}\n}\nheat 3 W in board\ncheck airflow(case) >= 1 m3/h\ncheck air_rise(case) <= 10 K\n";

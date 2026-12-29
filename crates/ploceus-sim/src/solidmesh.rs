@@ -175,8 +175,8 @@ impl SolidMesh {
         self.crossings_faced(xs, ys).into_iter().map(|c| c.into_iter().map(|z| z.0).collect()).collect()
     }
 
-    /// [`Self::crossings_at`], each with how squarely the surface faces the line there: 1 across it, 0 along it.
-    pub fn crossings_faced(&self, xs: &[f64], ys: &[f64]) -> Vec<Vec<(f64, f64)>> {
+    /// [`Self::crossings_at`], each with how squarely the surface faces the line there (1 across it, 0 along it) and the triangle.
+    pub fn crossings_faced(&self, xs: &[f64], ys: &[f64]) -> Vec<Vec<(f64, f64, u32)>> {
         let span = |of: &[f64], lo: f64, hi: f64| {
             let (a, b) = (of.partition_point(|x| *x < lo), of.partition_point(|x| *x <= hi));
             if b <= a { 1..=0 } else { a..=b - 1 }
@@ -191,13 +191,13 @@ impl SolidMesh {
         point: impl Fn(usize, usize) -> (f64, f64),
         across: impl Fn(f64, f64) -> std::ops::RangeInclusive<usize>,
         along: impl Fn(f64, f64) -> std::ops::RangeInclusive<usize>,
-    ) -> (Vec<usize>, Vec<(f64, f64)>) {
+    ) -> (Vec<usize>, Vec<(f64, f64, u32)>) {
         let mut start = vec![0; nx * ny + 1];
         if nx == 0 || ny == 0 {
             return (start, Vec::new());
         }
-        let mut hits: Vec<(u32, (f64, f64))> = Vec::with_capacity(2 * nx * ny);
-        for t in &self.triangles {
+        let mut hits: Vec<(u32, (f64, f64, u32))> = Vec::with_capacity(2 * nx * ny);
+        for (which, t) in self.triangles.iter().enumerate() {
             let [a, b, c] = t.map(|i| self.positions[i as usize]);
             let det = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
             if det.abs() < 1e-12 {
@@ -214,13 +214,13 @@ impl SolidMesh {
                     if u < -1e-9 || v < -1e-9 || u + v > 1.0 + 1e-9 {
                         continue;
                     }
-                    hits.push(((j * nx + i) as u32, (a.z + u * (b.z - a.z) + v * (c.z - a.z), faces)));
+                    hits.push(((j * nx + i) as u32, (a.z + u * (b.z - a.z) + v * (c.z - a.z), faces, which as u32)));
                 }
             }
         }
         hits.iter().for_each(|h| start[h.0 as usize + 1] += 1);
         (0..nx * ny).for_each(|k| start[k + 1] += start[k]);
-        let (mut next, mut z) = (start.clone(), vec![(0.0, 0.0); hits.len()]);
+        let (mut next, mut z) = (start.clone(), vec![(0.0, 0.0, 0); hits.len()]);
         for (k, h) in hits {
             z[next[k as usize]] = h;
             next[k as usize] += 1;
@@ -229,7 +229,7 @@ impl SolidMesh {
         let (mut to, mut from) = (0, 0);
         for k in 0..nx * ny {
             let end = start[k + 1];
-            z[from..end].sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+            z[from..end].sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)));
             let first = to;
             for i in from..end {
                 if to == first || (z[i].0 - z[to - 1].0).abs() >= 1e-7 {

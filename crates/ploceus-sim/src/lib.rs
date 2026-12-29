@@ -31,6 +31,7 @@ pub mod fasteners;  // pull-out, bearing, inserts, thread stripping, snap/hinge 
 pub mod regions;    // connected regions of a grid of cells, for the thermal and airflow solvers
 pub(crate) mod planes; // a grid's planes, even or fitted to the sheets in it
 pub mod glow;       // what surfaces radiate at each other
+mod lean;           // slanted and round surfaces, each as a whole, for the air along them
 pub mod still;      // how well still air cools a wall, a floor or a gap between fins
 pub(crate) mod cells;  // heat between the cells of a grid
 pub mod thermal;    // steady heat conduction
