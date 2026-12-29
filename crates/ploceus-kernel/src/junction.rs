@@ -69,7 +69,9 @@ pub(crate) fn guarded(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, f
     let corner = mixed_corner(b, edges);
     if corner.is_some() {
         for outside_first in [true, false] {
-            if let Some(out) = staged(b, edges, kind, size, feature, outside_first, false) {
+            if let Some(out) = staged(b, edges, kind, size, feature, outside_first, false)
+                && meshes(&out)
+            {
                 return Ok(out);
             }
         }
@@ -156,7 +158,12 @@ fn runs_out_right(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, out: 
         && wrong(b, out).is_none()
         && check(out).is_valid()
         && problems.is_empty()
-        && crate::validate::validate_mesh(&crate::mesh::tessellate_clean(out, &crate::MeshParams { chord_tol: 0.02, max_angle: 0.3 }), Some(out)).is_valid()
+        && meshes(out)
+}
+
+/// Does `b` have a closed, sound mesh?
+fn meshes(b: &Body) -> bool {
+    crate::validate::validate_mesh(&crate::mesh::tessellate_clean(b, &crate::MeshParams { chord_tol: 0.02, max_angle: 0.3 }), Some(b)).is_valid()
 }
 
 /// Why a result cannot be a blend of the body it was made from: in words (finishing "the

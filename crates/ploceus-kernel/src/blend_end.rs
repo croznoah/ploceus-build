@@ -115,9 +115,6 @@ pub(crate) fn walls(b: &Body, v: VertexId, sup: [FaceId; 2], out: Vec3, ahead: V
         if sup.iter().any(|&g| b.surface_of(g).same_domain(s, 1e-6)) {
             continue;
         }
-        if matches!(s, Surface::Spline(_)) {
-            continue;
-        }
         let n = normal_at(b, f, p);
         // A face running on smoothly from one of the blend's faces, on the material side of
         // the other (a rounded corner's side running on below a top the blend stops along):
@@ -272,11 +269,10 @@ pub(crate) fn side_solid(b: &Body, w: &Wall, half: f64) -> Option<Body> {
             let profile = Profile { outer: crate::profile::circle_loop(v2(major, 0.0), minor, "face"), holes: vec![] };
             sector(&frame, w.at, &profile, major - minor, half, &names)
         }
-        Surface::Spline(_) if crate::carry::on() => {
+        Surface::Spline(_) => {
             let Surface::Spline(sp) = crate::rollball::carried_on(s, w.at, 1.5 * half) else { return None };
             slab(&sp, w.at, half, if w.air { sign } else { -sign })
         }
-        Surface::Spline(_) => None,
     }
 }
 

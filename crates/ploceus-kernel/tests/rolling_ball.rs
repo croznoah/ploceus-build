@@ -1015,3 +1015,45 @@ fn a_leaning_half_disc_rounds_along_its_curved_edges() {
         assert!((-0.03..0.2 * size.max(0.3)).contains(&more), "{more} more at {size}");
     }
 }
+
+/// An inside edge whose end is made by two faces: the base stops square to it, the arm beside
+/// it on a slant. The round stops at both.
+#[test]
+fn a_round_stops_at_both_the_square_face_and_the_slanted_one() {
+    // (Drawn in y and z, pulled along x.)
+    let along_x = Frame { origin: v3(-10.0, 0.0, 0.0), x: v3(0.0, 1.0, 0.0), y: v3(0.0, 0.0, 1.0), z: v3(1.0, 0.0, 0.0) };
+    let pts = [(-20.0, -20.0), (8.0, -20.0), (20.0, 0.0), (20.0, 10.0), (-20.0, 10.0)];
+    let segs = (0..5).map(|i| Seg::Line { a: v2(pts[i].0, pts[i].1), b: v2(pts[(i + 1) % 5].0, pts[(i + 1) % 5].1), role: format!("s{i}") }).collect();
+    let arm = extrude(&along_x, &Profile { outer: ProfileLoop { segs }, holes: vec![] }, 10.0, &ExtrudeNames::new("arm")).unwrap();
+    let b = boolean(&arm, &block("base", v3(10.0, 0.0, 0.0), 20.0, 40.0, 10.0), BoolOp::Union).unwrap();
+    let e = edge_at(&b, v3(0.0, 0.0, 0.0));
+    for r in [1.0, 4.0] {
+        let out = blend(&b, &[e], BlendKind::Fillet, r, "web").unwrap();
+        valid(&out);
+        // The fill's section, and how far below the base its middle is: there the slant has
+        // come in by 0.6 of that.
+        let area = (1.0 - PI / 4.0) * r * r;
+        let deep = r - r * r * r / 6.0 / area;
+        close(vol(&out) - vol(&b), area * (40.0 - 0.6 * deep), 1e-6);
+    }
+}
+
+/// A bar's top edges, running into a wall that leans and bends (a spline): their rounds stop
+/// on the wall.
+#[test]
+fn a_round_stops_at_a_free_form_wall() {
+    let half = |r: f64| {
+        let segs = vec![Seg::Arc { c: v2(0.0, 0.0), r, a0: 0.0, sweep: PI, role: "round".into() }, Seg::Line { a: v2(-r, 0.0), b: v2(r, 0.0), role: "flush".into() }];
+        Profile { outer: ProfileLoop { segs }, holes: vec![] }
+    };
+    let at = |z: f64| Frame::WORLD.offset(v3(0.0, 0.0, z));
+    let d = loft(&[(half(10.0), at(0.0)), (half(8.5), at(4.0)), (half(8.0), at(8.0))], true, &SweepNames::new("half")).unwrap();
+    let b = boolean(&d, &block("bar", v3(3.0, 12.5, 2.0), 4.0, 15.0, 4.0), BoolOp::Union).unwrap();
+    let edges = [1.0, 5.0].map(|x| edge_at(&b, v3(x, 15.0, 6.0)));
+    let length: f64 = edges.iter().map(|e| { let ed = &b.edges[e.ix()]; ed.curve.length(ed.t0, ed.t1) }).sum();
+    for r in [0.5, 1.0] {
+        let out = blend(&b, &edges, BlendKind::Fillet, r, "soft").unwrap();
+        valid(&out);
+        close(vol(&b) - vol(&out), (1.0 - PI / 4.0) * r * r * length, 0.02);
+    }
+}
