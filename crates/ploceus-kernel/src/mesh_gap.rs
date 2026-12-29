@@ -17,7 +17,7 @@ const MIN_CHORD: f64 = 1e-4;
 /// At most this many samples added to one edge.
 const MAX_ADDED: usize = 4000;
 
-fn dist_to_edge(c: &Curve, t0: f64, t1: f64, p: Vec3) -> f64 {
+pub(crate) fn dist_to_edge(c: &Curve, t0: f64, t1: f64, p: Vec3) -> f64 {
     let (lo, hi) = (t0.min(t1), t0.max(t1));
     let mut t = c.project(p);
     if c.is_periodic() {

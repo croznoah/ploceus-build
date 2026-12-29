@@ -20,25 +20,48 @@ use ploceus_geom::{Curve, Surface, Vec2, Vec3, v2};
 use std::cell::Cell;
 use std::sync::Arc;
 
+/// How blends are carried on past corners.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum How {
+    Off,
+    /// Past corners two picked edges make, and out through the face an edge leaves the part by.
+    Out,
+    /// Past corners two picked edges make only; an edge that leaves the part ends there.
+    Corners,
+}
+
 thread_local! {
-    static ON: Cell<bool> = const { Cell::new(false) };
+    static HOW: Cell<How> = const { Cell::new(How::Off) };
+}
+
+pub(crate) fn how() -> How {
+    HOW.with(Cell::get)
 }
 
 /// Are blends being carried on past such corners?
 pub(crate) fn on() -> bool {
-    ON.with(Cell::get)
+    how() != How::Off
 }
 
-pub(crate) fn set(on: bool) {
-    ON.with(|c| c.set(on));
+pub(crate) fn set(how: How) {
+    HOW.with(|c| c.set(how));
 }
 
 /// `f` with blends carried on past sharp corners along curved edges.
-pub(crate) fn with<R>(f: impl FnOnce() -> R) -> R {
-    let was = ON.with(|c| c.replace(true));
+pub(crate) fn with<R>(how: How, f: impl FnOnce() -> R) -> R {
+    let was = HOW.with(|c| c.replace(how));
     let r = f();
-    ON.with(|c| c.set(was));
+    HOW.with(|c| c.set(was));
     r
+}
+
+/// Does some edge here end where only `How::Out` carries it on?
+pub(crate) fn any_leaves(b: &Body, edges: &[EdgeId]) -> bool {
+    edges.iter().any(|&e| {
+        let ed = &b.edges[e.ix()];
+        ed.start != ed.end
+            && [(ed.start, ed.t0, -1.0), (ed.end, ed.t1, 1.0)].iter().any(|&(v, t, s)| ed.curve.deriv(t).try_normalized().is_some_and(|d| leaves_by(b, e, v, d * s, edges).is_some()))
+    })
 }
 
 /// A chain's end at a sharp corner where one other picked edge carries on round it over a face

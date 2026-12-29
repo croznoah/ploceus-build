@@ -47,14 +47,20 @@ fn one_pass(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &s
         && crate::carry::any(b, edges)
         && !crate::budget::over("carrying a blend on past a corner")
     {
-        let out = crate::blend::running_out(|| crate::carry::with(|| blend_sized_raw(b, edges, kind, size, feature)));
-        if std::env::var_os("PLOCEUS_DEBUG_ROUND").is_some() {
-            eprintln!("  carried on: {}", match &out { Ok(o) => wrong(b, o).map_or_else(|| "no fault seen".into(), |w| w.text), Err(e) => e.message.clone() });
-        }
-        if let Ok(out) = out
-            && runs_out_right(b, edges, kind, size, &out, true)
-        {
-            return Ok(out);
+        use crate::carry::How;
+        // Where an edge leaves the part with no other to meet: out through the face there, or else
+        // ending on it.
+        let ways: &[How] = if crate::carry::any_leaves(b, edges) { &[How::Out, How::Corners] } else { &[How::Out] };
+        for &how in ways {
+            let out = crate::blend::running_out(|| crate::carry::with(how, || blend_sized_raw(b, edges, kind, size, feature)));
+            if std::env::var_os("PLOCEUS_DEBUG_ROUND").is_some() {
+                eprintln!("  carried on: {}", match &out { Ok(o) => wrong(b, o).map_or_else(|| "no fault seen".into(), |w| w.text), Err(e) => e.message.clone() });
+            }
+            if let Ok(out) = out
+                && runs_out_right(b, edges, kind, size, &out, true)
+            {
+                return Ok(out);
+            }
         }
     }
     first
@@ -63,7 +69,7 @@ fn one_pass(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &s
 pub(crate) fn guarded(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str) -> Result<Body, KernelError> {
     let first = one_pass(b, edges, kind, size, feature);
     let why = match &first {
-        Ok(out) => match wrong(b, out) {
+        Ok(out) => match wrong(b, out).or_else(|| left_sharp(b, edges, out)) {
             None => return first,
             Some(w) => Some(w),
         },
@@ -74,6 +80,7 @@ pub(crate) fn guarded(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, f
         for outside_first in [true, false] {
             if let Some(out) = staged(b, edges, kind, size, feature, outside_first, false)
                 && meshes(&out)
+                && left_sharp(b, edges, &out).is_none()
             {
                 return Ok(out);
             }
@@ -220,6 +227,19 @@ pub(crate) fn wrong(before: &Body, after: &Body) -> Option<Wrong> {
         (Some(_), None) => w("not be a closed solid".into(), K::NotClosed, None),
         _ => None,
     }
+}
+
+/// A picked edge that `out` still has, sharp from end to end: its round was lost on the way
+/// (its tool cut off with a corner's, or the edge not found again after a first pass).
+fn left_sharp(b: &Body, edges: &[EdgeId], out: &Body) -> Option<Wrong> {
+    edges.iter().filter(|&&e| !crate::blend::edge_is_smooth(b, e)).find_map(|&e| {
+        let ed = &b.edges[e.ix()];
+        let ps = [0.1, 0.3, 0.5, 0.7, 0.9].map(|s| ed.curve.eval(ed.t0 + (ed.t1 - ed.t0) * s));
+        let on = |x: &crate::topo::Edge, p: Vec3| crate::mesh_gap::dist_to_edge(&x.curve, x.t0, x.t1, p) <= 1e-6;
+        let mut there = out.edges.iter().enumerate().filter(|(_, x)| on(x, ps[2]));
+        let kept = there.any(|(i, x)| ps.iter().all(|&p| on(x, p)) && !crate::blend::edge_is_smooth(out, EdgeId(i as u32)));
+        kept.then(|| Wrong { text: format!("leave a picked edge sharp (near {})", show(ps[2])), kind: crate::FaultKind::NotBuilt, at: Some(ps[2]), face: None })
+    })
 }
 
 /// Picked edges where two faces touch tangent back to back (a block on the flat where a round

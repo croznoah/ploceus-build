@@ -1150,6 +1150,7 @@ fn a_plate_in_the_plane_of_a_free_form_seam() {
         valid(&both);
         close(vol(&sum) + vol(&both), vol(&body) + vol(&plate), 1e-6);
     }
+}
 
 /// A scallop cut into a disc's side by a cylinder whose side is in two halves, parting a
 /// millimetre from one of the two upright edges the cut leaves: a round along that edge is
@@ -1188,5 +1189,79 @@ fn a_round_wider_than_a_strip_rolls_on_past_the_seam() {
     let tri = 0.5 * ((t1.x - p.x) * (t2.y - p.y) - (t1.y - p.y) * (t2.x - p.x)).abs();
     let area = tri + seg(big, p, t1) - seg(small, t2, p) - seg(r, t1, t2);
     close(vol(&b) - vol(&out), 2.0 * h * area, 1e-6);
+}
 
+/// No picked edge is left in `out`, sharp from end to end.
+fn none_left(b: &Body, es: &[EdgeId], out: &Body) {
+    for &e in es {
+        let ed = &b.edges[e.ix()];
+        let p = ed.curve.eval(0.5 * (ed.t0 + ed.t1));
+        let near = |x: &ploceus_kernel::topo::Edge| x.curve.eval(x.curve.project(p).clamp(x.t0, x.t1)).distance(p);
+        assert!(out.edges.iter().all(|x| near(x) > 1e-3), "the edge at {p:?} is still there");
+    }
+}
+
+/// A grip with a round-ended notch in each side (recorded from a design): the notch's rim is
+/// one chain that comes back beside itself. The mitre at one end is no reason to cut off its
+/// other side (six edges stayed sharp, and nothing said so).
+#[test]
+fn a_mitre_at_a_notchs_mouth_leaves_its_other_side_alone() {
+    // (0.15 to 0.6 mm; where the mitre's cut ended in the tool it left a step at the largest.)
+    recorded("notched_grip.case", &[0.6, 1.0, 1.6, 2.16, 2.4], 0.03);
+}
+
+/// An arm flush with a block's side, its end round: the arm's rims meet the block's upright
+/// edges, which end at box corners below and above. Every picked edge is rounded (the arm's
+/// were lost between two passes, and nothing said so).
+#[test]
+fn an_arms_rims_are_rounded_with_the_block_it_leaves() {
+    let at = |p| Frame::WORLD.offset(p);
+    let crown = extrude(&at(v3(0.0, 0.0, 0.0)), &Profile::rect(40.0, 12.0), 30.0, &ExtrudeNames::new("crown")).unwrap();
+    let arm = extrude(&at(v3(17.0, 15.0, 7.0)), &Profile::rect(6.0, 34.0), 16.0, &ExtrudeNames::new("arm")).unwrap();
+    let f = Frame { origin: v3(14.0, 32.0, 15.0), x: v3(0.0, 1.0, 0.0), y: v3(0.0, 0.0, 1.0), z: v3(1.0, 0.0, 0.0) };
+    let boss = extrude(&f, &Profile::circle(8.0, "side"), 6.0, &ExtrudeNames::new("boss")).unwrap();
+    let b = boolean(&boolean(&crown, &arm, BoolOp::Union).unwrap(), &boss, BoolOp::Union).unwrap();
+    let es: Vec<EdgeId> = (0..b.edges.len() as u32).map(EdgeId).filter(|&e| edge_is_sharp_outside(&b, e)).collect();
+    let mut per = vec![];
+    for r in [0.4, 1.5] {
+        let out = blend(&b, &es, BlendKind::Fillet, r, "soft").unwrap();
+        valid(&out);
+        none_left(&b, &es, &out);
+        per.push((vol(&b) - vol(&out)) / (r * r));
+    }
+    close(per[0], per[1], 0.03);
+}
+
+/// A blend recorded from a design: it builds at each share of its size, leaves no picked edge,
+/// and takes off material by the size squared, to within `rel` of what the smallest does.
+fn recorded(name: &str, shares: &[f64], rel: f64) {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data").join(name);
+    let (_, fx) = lab::load(&path).unwrap();
+    let capture::Call::Blend { edges, kind, size, .. } = &fx.call else { panic!("not a blend") };
+    let b = &fx.operands[0];
+    let mut per = vec![];
+    for k in shares {
+        let r = size.start * k;
+        let out = blend(b, edges, *kind, r, "soft").unwrap_or_else(|e| panic!("{name} at {r}: {e}"));
+        valid(&out);
+        none_left(b, edges, &out);
+        per.push((vol(b) - vol(&out)) / (r * r));
+    }
+    for v in &per {
+        close(*v, per[0], rel);
+    }
+}
+
+/// A bevel round a foot whose end leans, where its curved edge comes to a corner no other
+/// picked edge comes to: it runs on out through the face there.
+#[test]
+fn a_bevel_leaves_the_part_through_a_leaning_end() {
+    recorded("leaning_foot.case", &[0.25, 0.5, 1.0], 0.05);
+}
+
+/// A round whose flat end leaves a corner along the same curve as its side does, to the fourth
+/// order: which lies on which side is not told by a curvature that is all round-off.
+#[test]
+fn a_round_that_ends_along_a_curve_it_all_but_shares() {
+    recorded("tip_on_a_cylinder.case", &[0.25, 0.5, 1.0], 0.1);
 }

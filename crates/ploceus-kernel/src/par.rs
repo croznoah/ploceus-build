@@ -62,7 +62,7 @@ struct Settings {
     blends: crate::rollball::Flags,
     ends: bool,
     runs_out: bool,
-    carries: bool,
+    carries: crate::carry::How,
     depth: u32,
     spare: bool,
 }
@@ -76,7 +76,7 @@ impl Settings {
             blends: crate::rollball::flags(),
             ends: crate::blend_end::on(),
             runs_out: crate::blend::runs_out(),
-            carries: crate::carry::on(),
+            carries: crate::carry::how(),
             depth: crate::capture::depth(),
             spare: SPARE.with(Cell::get),
         }

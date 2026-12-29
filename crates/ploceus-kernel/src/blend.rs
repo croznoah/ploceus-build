@@ -147,7 +147,7 @@ fn kept(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str, 
         for s in &b.shells {
             s.faces.hash(&mut h);
         }
-        (feature, edges, kind == BlendKind::Chamfer, crate::rollball::g2(), crate::blend_end::on(), runs_out(), crate::carry::on()).hash(&mut h);
+        (feature, edges, kind == BlendKind::Chamfer, crate::rollball::g2(), crate::blend_end::on(), runs_out(), crate::carry::how()).hash(&mut h);
         let along = size.along.map(|(d, l, r)| [d.x, d.y, d.z, l, r].map(f64::to_bits));
         (size.start.to_bits(), size.end.to_bits(), along, crate::rollball::fit_tol().to_bits()).hash(&mut h);
         h.finish()
@@ -841,6 +841,19 @@ fn corner_split(b: &Body, edges: &[EdgeId]) -> Option<(Vec<EdgeId>, Vec<EdgeId>)
             rest.push(e);
         }
     }
+    // An edge with no such corner that meets one of the first set at its other end (an arm's
+    // rim, where the block it leaves has an upright edge above and below it) goes with it: the
+    // two rounds make their corner together, or not at all. So does what runs on from it.
+    let ends = |e: EdgeId| [b.edges[e.ix()].start.0, b.edges[e.ix()].end.0];
+    let free = |e: EdgeId| !ends(e).into_iter().any(corner);
+    loop {
+        let (go, stay): (Vec<EdgeId>, Vec<EdgeId>) = rest.iter().partition(|&&e| free(e) && first.iter().any(|&f| ends(f).into_iter().any(|v| ends(e).contains(&v))));
+        if go.is_empty() {
+            break;
+        }
+        first.extend(go);
+        rest = stay;
+    }
     Some((first, rest))
 }
 
@@ -848,15 +861,25 @@ fn corner_split(b: &Body, edges: &[EdgeId]) -> Option<(Vec<EdgeId>, Vec<EdgeId>)
 /// from `old`: what is left of those edges, and the round corners the first pass made
 /// between two of them.
 pub(crate) fn follow(old: &Body, rest: &[EdgeId], new: &Body, feature: &str) -> Vec<EdgeId> {
-    let on_old = |p: Vec3| {
-        rest.iter().any(|&e| {
-            let ed = &old.edges[e.ix()];
-            let mut t = ed.curve.project(p);
-            if ed.curve.is_periodic() {
-                t += ((((ed.t0 + ed.t1) / 2.0) - t) / TAU).round() * TAU;
-            }
-            ed.curve.eval(t).distance(p) < 1e-6 && t > ed.t0 - 1e-6 && t < ed.t1 + 1e-6
-        })
+    // Is `p` on the old edge, or (`past`) on its curve carried on past its ends?
+    let on = |e: EdgeId, p: Vec3, past: bool| {
+        let ed = &old.edges[e.ix()];
+        let mut t = ed.curve.project(p);
+        if ed.curve.is_periodic() {
+            t += ((((ed.t0 + ed.t1) / 2.0) - t) / TAU).round() * TAU;
+        }
+        ed.curve.eval(t).distance(p) < 1e-6 && (past || (t > ed.t0 - 1e-6 && t < ed.t1 + 1e-6))
+    };
+    let on_old = |p: Vec3| rest.iter().any(|&e| on(e, p, false));
+    // An edge of `rest` that now runs on past its old end: a round of the first pass took away
+    // the corner it ended at and laid more of it bare (an arm's rim where the block it leaves
+    // had its upright edge rounded). Not where it has joined up with an old edge not picked.
+    let runs_on = |ed: &crate::topo::Edge| {
+        let at = |s: f64| ed.curve.eval(ed.t0 + (ed.t1 - ed.t0) * s);
+        let ps = [0.0, 0.05, 0.25, 0.5, 0.75, 0.95, 1.0].map(at);
+        matches!(ed.curve, Curve::Line { .. })
+            && rest.iter().any(|&e| on(e, ps[3], false) && ps.iter().all(|&p| on(e, p, true)))
+            && ps.iter().all(|&p| on_old(p) || !(0..old.edges.len() as u32).map(EdgeId).any(|o| !rest.contains(&o) && on(o, p, false)))
     };
     let sharp: Vec<EdgeId> = (0..new.edges.len() as u32).map(EdgeId).filter(|&e| !edge_is_smooth(new, e)).collect();
     let mut out: Vec<EdgeId> = sharp
@@ -864,7 +887,7 @@ pub(crate) fn follow(old: &Body, rest: &[EdgeId], new: &Body, feature: &str) -> 
         .copied()
         .filter(|&e| {
             let ed = &new.edges[e.ix()];
-            [ed.t0, (ed.t0 + ed.t1) / 2.0, ed.t1].iter().all(|&t| on_old(ed.curve.eval(t)))
+            [ed.t0, (ed.t0 + ed.t1) / 2.0, ed.t1].iter().all(|&t| on_old(ed.curve.eval(t))) || runs_on(ed)
         })
         .collect();
     let touches = |v: VertexId, set: &[EdgeId]| set.iter().any(|&e| new.edges[e.ix()].start == v || new.edges[e.ix()].end == v);
@@ -1156,7 +1179,7 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
                 }
                 // An end no other picked edge comes to, at a corner that sticks out: on through
                 // the face there into the open, far enough to be clear of it.
-                if crate::carry::on()
+                if crate::carry::how() == crate::carry::How::Out
                     && !crate::blend_end::on()
                     && let Some(wall) = crate::carry::leaves_by(b, sg.edge, v, out, picked)
                 {
@@ -1254,8 +1277,36 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
                 let hf = Frame { origin: vp, x, y: nb.cross(x), z: nb };
                 let span = tool.body.bounds().map_or(1.0, |(lo, hi)| (hi - lo).length());
                 let big = 4.0 * (span + reach);
-                let half = extrude(&hf, &Profile::rect(big, big), big, &ExtrudeNames::new("trim"))?;
-                tool.body = boolean(&tool.body, &half, BoolOp::Subtract).map_err(|e| corner(e, kind))?;
+                let cut = |tool: &Body, wide: f64, deep: f64| {
+                    let half = extrude(&hf, &Profile::rect(wide, wide), deep, &ExtrudeNames::new("trim"))?;
+                    boolean(tool, &half, BoolOp::Subtract).map_err(|e| corner(e, kind))
+                };
+                // Every edge of the chain is still in what is left of the tool, all along (but
+                // for the corner itself).
+                let big_size = size.start.max(size.end);
+                let whole = |t: &Body| {
+                    ch.segs.iter().all(|s| {
+                        let ed = &b.edges[s.edge.ix()];
+                        (1..12).map(|k| ed.curve.eval(ed.t0 + (ed.t1 - ed.t0) * k as f64 / 12.0)).filter(|p| p.distance(vp) > 2.0 * big_size).all(|p| {
+                            t.edges.iter().any(|x| crate::mesh_gap::dist_to_edge(&x.curve, x.t0, x.t1, p) <= 1e-5)
+                        })
+                    })
+                };
+                let all = cut(&tool.body, big, big)?;
+                tool.body = if whole(&all) {
+                    all
+                } else {
+                    // A chain that doubles back (round a slot's end) has edges past the plane that
+                    // have nothing to do with this corner: only what is near it is cut, by a
+                    // box that leaves no mark but the plane's (its other sides miss the tool).
+                    let near = reach + big_size;
+                    let clean = |t: &Body| !t.faces.iter().any(|f| f.tag.feature == "trim" && f.tag.role != "bottom");
+                    [3.0, 2.0, 1.4, 1.0]
+                        .into_iter()
+                        .flat_map(|d| [3.0, 2.0, 1.4, 1.0].map(|w| (w, d)))
+                        .find_map(|(w, d)| cut(&tool.body, w * near, d * near).ok().filter(|t| clean(t) && whole(t)))
+                        .ok_or_else(|| corner(KernelError::new("the corner's plane cuts off another edge of the chain"), kind))?
+                };
             }
             tool.body = cut_by_walls(b, tool.body, &walls, size.start.max(size.end), kind)?;
             let mut touching = end_touching(b, &walls);
