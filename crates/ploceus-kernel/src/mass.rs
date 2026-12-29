@@ -1013,46 +1013,51 @@ fn crossing(mut l: f64, mut fl: f64, mut h: f64, mut fh: f64, f: impl Fn(f64) ->
 /// misses the curve's own ends does not follow it (a crossing that runs nearly straight up for
 /// a hundredth of its length: a face came out 3% large): it is halved until it does.
 fn integrate_spectral<const M: usize>(a: f64, b: f64, pieces: usize, uv: &mut dyn FnMut(f64) -> Vec2, q: &dyn Fn(f64, f64) -> [f64; M]) -> [f64; M] {
-    /// How often a part is halved at most.
-    const HALVINGS: u32 = 10;
-    let (x, wts) = gauss::rule20();
-    let d = spectral_matrix();
     let h = (b - a) / pieces as f64;
     let mut sum = [0.0; M];
-    let n = x.len();
-    let mut pts = vec![Vec2 { x: 0.0, y: 0.0 }; n];
-    let mut dvs = vec![0.0; n];
-    let mut ends = uv(a).y;
+    let mut start = uv(a).y;
     for k in 0..pieces {
-        let next = uv(if k + 1 == pieces { b } else { a + h * (k + 1) as f64 }).y;
-        // (Middle, width, v at either end, halvings.)
-        let mut parts = vec![(a + h * (k as f64 + 0.5), h, ends, next, 0)];
-        ends = next;
-        while let Some((mid, h, v0, v1, deep)) = parts.pop() {
-            for i in 0..n {
-                pts[i] = uv(mid + x[i] * h / 2.0);
-            }
-            for i in 0..n {
-                // dv/dx on [-1, 1]; dx/dw = 2 / h and dw = h / 2 dx cancel.
-                dvs[i] = (0..n).map(|j| d[i * n + j] * pts[j].y).sum();
-            }
-            let rise: f64 = dvs.iter().zip(wts).map(|(dv, w)| dv * w).sum();
-            // (Round-off puts the point at a turn itself up to 1e-7 off: no reason to halve.)
-            if deep < HALVINGS && (rise - (v1 - v0)).abs() > 1e-6 * (1.0 + (v1 - v0).abs()) {
-                let vm = uv(mid).y;
-                parts.push((mid + h / 4.0, h / 2.0, vm, v1, deep + 1));
-                parts.push((mid - h / 4.0, h / 2.0, v0, vm, deep + 1));
-                continue;
-            }
-            for i in 0..n {
-                let v = q(pts[i].x, pts[i].y);
-                for c in 0..M {
-                    sum[c] += wts[i] * v[c] * dvs[i];
-                }
-            }
+        let end = uv(if k + 1 == pieces { b } else { a + h * (k + 1) as f64 }).y;
+        let (part, _) = spectral_part(a + h * (k as f64 + 0.5), h, (start, end), HALVINGS, uv, q);
+        for c in 0..M {
+            sum[c] += part[c];
         }
+        start = end;
     }
     sum
+}
+
+/// How often a part of `integrate_spectral` is halved at most.
+const HALVINGS: u32 = 10;
+
+/// One part of `integrate_spectral`: `h` wide about `mid`, v at its ends in `ends`, halved
+/// at most `halvings` times. Also by how much what it is taken for misses those ends.
+fn spectral_part<const M: usize>(mid: f64, h: f64, ends: (f64, f64), halvings: u32, uv: &mut dyn FnMut(f64) -> Vec2, q: &dyn Fn(f64, f64) -> [f64; M]) -> ([f64; M], f64) {
+    let (x, wts) = gauss::rule20();
+    let d = spectral_matrix();
+    const N: usize = 20;
+    let pts: [Vec2; N] = std::array::from_fn(|i| uv(mid + x[i] * h / 2.0));
+    // dv/dx on [-1, 1]; dx/dw = 2 / h and dw = h / 2 dx cancel.
+    let dvs: [f64; N] = std::array::from_fn(|i| (0..N).map(|j| d[i * N + j] * pts[j].y).sum());
+    let mut sum = [0.0; M];
+    for i in 0..N {
+        let v = q(pts[i].x, pts[i].y);
+        for c in 0..M {
+            sum[c] += wts[i] * v[c] * dvs[i];
+        }
+    }
+    let rise: f64 = dvs.iter().zip(wts).map(|(dv, w)| dv * w).sum();
+    let miss = (rise - (ends.1 - ends.0)).abs();
+    // (A whole part has to miss clearly: where a curve turns, its end is 1e-5 off by round-off.)
+    let clear = if halvings == HALVINGS { 1e-4 } else { 1e-6 };
+    if halvings == 0 || !(miss > clear * (1.0 + (ends.1 - ends.0).abs())) {
+        return (sum, miss);
+    }
+    let vm = uv(mid).y;
+    let (one, m1) = spectral_part(mid - h / 4.0, h / 2.0, (ends.0, vm), halvings - 1, uv, q);
+    let (two, m2) = spectral_part(mid + h / 4.0, h / 2.0, (vm, ends.1), halvings - 1, uv, q);
+    // Where halving does not help, smaller parts would only follow the round-off.
+    if m1 + m2 < 0.5 * miss { (std::array::from_fn(|c| one[c] + two[c]), m1 + m2) } else { (sum, miss) }
 }
 
 /// The differentiation matrix of the 20-point Gauss nodes: row i gives the derivative at
