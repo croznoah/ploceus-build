@@ -111,7 +111,7 @@ pub(crate) fn settled<T>(ask: impl Fn(Level) -> Res<T>, of: impl Fn(&T) -> Vec<f
     for level in 1..=FINEST {
         let now = match ask(level) {
             Ok(x) => x,
-            Err(e) if e.contains(STOPPED) => return Err(e),
+            Err(e) if e.contains(STOPPED) || e.contains(OPEN) => return Err(e),
             // (No room for a finer one: the last says how good it is.)
             Err(_) => break,
         };
@@ -373,9 +373,16 @@ fn key(kind: u64, s: &Setting) -> Key {
 
 /// What a solve says that the system would have ended.
 const STOPPED: &str = "was stopped";
+/// And one that came to no end by itself.
+const OPEN: &str = "did not settle";
 
 /// What went wrong.
 fn said(what: &str, part: &str, e: FeaError) -> String {
+    if let FeaError::OutOfTime { stage, .. } = &e
+        && stage.contains(OPEN)
+    {
+        return format!("not proven: how the parts round `{part}` press on each other {OPEN}, as where one is pushed many thousand times as hard as another: ask it with the hard push in a load case of its own");
+    }
     if matches!(e, FeaError::OutOfTime { .. } | FeaError::Mesh(ploceus_sim::tetmesh::MeshError::Budget { .. })) {
         return format!("{what} of `{part}` {STOPPED}{}", crate::sim::short_of_processor());
     }
