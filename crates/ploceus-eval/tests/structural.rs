@@ -119,7 +119,7 @@ fn fea_answers_agrees_and_is_cached() {
     ploceus_eval::sim::fea::set_cache_dir(Some(dir.clone()));
     ploceus_eval::sim::fea::clear_memo();
     // 5.33 mm by beam theory.
-    let src = "printer { material: PLA }\npart arm print: -z {\n  bar = box(80, 10, h: 4)\n}\nfixed arm.bar.side(-x)\nload 5 N at arm.bar.side(+x) toward -z\ncheck deflection(arm) <= 6 mm\n";
+    let src = "printer { material: PLA, infill: 100 }\npart arm print: -z {\n  bar = box(80, 10, h: 4)\n}\nfixed arm.bar.side(-x)\nload 5 N at arm.bar.side(+x) toward -z\ncheck deflection(arm) <= 6 mm\n";
     let m = evaluate(src);
     let c = &m.checks[0];
     assert!(c.detail.contains("[FEA: "), "{}", c.detail);
@@ -147,7 +147,7 @@ fn fea_answers_agrees_and_is_cached() {
 fn a_part_that_is_not_a_clean_case_goes_to_fea() {
     let _one = no_cache();
     // An L: the load path turns a corner, so no straight beam.
-    let src = "printer { material: PETG }\npart l {\n  up = box(10, 6, h: 50)\n  out = add box(10, 6, h: 30) on up.side(+y) at {z: 47}\n}\nfixed l.up.bottom\nload 10 N at l.out.top toward -z\ncheck stress(l) <= 30 MPa\n";
+    let src = "printer { material: PETG, infill: 100 }\npart l {\n  up = box(10, 6, h: 50)\n  out = add box(10, 6, h: 30) on up.side(+y) at {z: 47}\n}\nfixed l.up.bottom\nload 10 N at l.out.top toward -z\ncheck stress(l) <= 30 MPa\n";
     let m = evaluate(src);
     let c = &m.checks[0];
     assert!(c.pass.is_some(), "{}", c.detail);
@@ -161,7 +161,7 @@ fn a_part_that_is_not_a_clean_case_goes_to_fea() {
 fn print_orientation_changes_the_strength() {
     let _one = no_cache();
     // A post bent sideways: printed upright the bend pulls the layers apart; on its side, along them.
-    let base = |side: &str| format!("printer {{ material: PLA }}\npart post print: {side} {{\n  c = box(8, 8, h: 80)\n}}\nfixed post.c.bottom\nload 10 N at post.c.top toward +x\ncheck safety_factor(post) >= 1\ncheck deflection(post) <= 50 mm\n");
+    let base = |side: &str| format!("printer {{ material: PLA, infill: 100 }}\npart post print: {side} {{\n  c = box(8, 8, h: 80)\n}}\nfixed post.c.bottom\nload 10 N at post.c.top toward +x\ncheck safety_factor(post) >= 1\ncheck deflection(post) <= 50 mm\n");
     let up = evaluate(&base("-z"));
     let side = evaluate(&base("-y"));
     let (s_up, s_side) = (value(&up.checks[0]), value(&side.checks[0]));
@@ -203,7 +203,7 @@ fn a_sharp_step_warns_with_the_fillet_that_fixes_it() {
 #[test]
 fn snap_hinge_screws_and_bolts() {
     let _one = no_cache();
-    let src = "printer { material: PLA }\npart box {\n  body = box(60, 40, h: 25)\n  hollow = shell body.top 2\n  posts = add cylinder(d: 9, h: 23) on hollow.floor at corners(48, 28)\n  pilot = cut hole(M3 tap, depth: 10) on posts.top\n}\npart lid {\n  plate = box(60, 40, h: 3) on box.body.top\n  screws = cut hole(M3 countersunk) on plate.top at corners(48, 28) through\n  clip = add snap_hook(w: 8, overlap: 0.8) on plate.bottom at {x: 0, y: 12} toward +y\n}\nhardware M3x12 countersunk x4 at lid.screws\ncheck pullout(lid.screws) >= 200 N\ncheck strip_torque(lid.screws) >= 0.3 N*m\ncheck snap_strain(lid.clip) <= 0.01\n";
+    let src = "printer { material: PLA, infill: 100 }\npart box {\n  body = box(60, 40, h: 25)\n  hollow = shell body.top 2\n  posts = add cylinder(d: 9, h: 23) on hollow.floor at corners(48, 28)\n  pilot = cut hole(M3 tap, depth: 10) on posts.top\n}\npart lid {\n  plate = box(60, 40, h: 3) on box.body.top\n  screws = cut hole(M3 countersunk) on plate.top at corners(48, 28) through\n  clip = add snap_hook(w: 8, overlap: 0.8) on plate.bottom at {x: 0, y: 12} toward +y\n}\nhardware M3x12 countersunk x4 at lid.screws\ncheck pullout(lid.screws) >= 200 N\ncheck strip_torque(lid.screws) >= 0.3 N*m\ncheck snap_strain(lid.clip) <= 0.01\n";
     let m = evaluate(src);
     assert_eq!(m.errors(), 0, "{}", rendered(&m, src));
     // Pull-out: shearing PLA on the pitch cylinder of an M3 over the thread it bites, four screws.
@@ -219,14 +219,14 @@ fn snap_hinge_screws_and_bolts() {
     let f = ploceus_eval::finding::from_check(s);
     assert!(f.fix.as_deref().is_some_and(|x| x.contains("snap_hook(") && x.contains("print:")), "{:?}", f.fix);
     // A living hinge: ε = tθ/2L.
-    let src = "printer { material: PETG }\npart case_ {\n  b = box(60, 30, h: 3)\n  hinge = cut box(1.5, 30, h: 2.5) on b.top at {x: 0, y: 0}\n}\ncheck hinge_strain(case_.hinge, angle: 180 deg) <= 0.1\n";
+    let src = "printer { material: PETG, infill: 100 }\npart case_ {\n  b = box(60, 30, h: 3)\n  hinge = cut box(1.5, 30, h: 2.5) on b.top at {x: 0, y: 0}\n}\ncheck hinge_strain(case_.hinge, angle: 180 deg) <= 0.1\n";
     let m = evaluate(src);
     let h = check(&m, "hinge_strain");
     near(value(h), 0.5 * std::f64::consts::PI / (2.0 * 1.5), 0.01, "hinge strain");
     assert_eq!(h.pass, Some(false));
     assert!(h.detail.contains("fix: ") && h.detail.contains("lengthen the bending strip"), "{}", h.detail);
     // A bolt pulling on a plate: bearing d t S, the weakest of the three ways it fails.
-    let src = "printer { material: PLA }\npart strap {\n  b = box(60, 20, h: 3)\n  holes = cut hole(M4 clearance) on b.top at {x: 22, y: 0} through\n}\nhardware M4x10 socket x1 at strap.holes\ncheck bearing(strap.holes, load: 200 N, toward: +x) >= 2\n";
+    let src = "printer { material: PLA, infill: 100 }\npart strap {\n  b = box(60, 20, h: 3)\n  holes = cut hole(M4 clearance) on b.top at {x: 22, y: 0} through\n}\nhardware M4x10 socket x1 at strap.holes\ncheck bearing(strap.holes, load: 200 N, toward: +x) >= 2\n";
     let m = evaluate(src);
     let b = check(&m, "bearing");
     near(value(b), 4.0 * 3.0 * pla().yield_xy.min(pla().tensile_xy) / 200.0, 0.02, "bearing safety factor");
@@ -236,7 +236,7 @@ fn snap_hinge_screws_and_bolts() {
 #[test]
 fn fatigue_and_creep_read_cycles_and_time() {
     let _one = no_cache();
-    let base = "printer { material: PLA }\npart arm print: -z {\n  bar = box(80, 10, h: 4)\n}\nfixed arm.bar.side(-x)\n";
+    let base = "printer { material: PLA, infill: 100 }\npart arm print: -z {\n  bar = box(80, 10, h: 4)\n}\nfixed arm.bar.side(-x)\n";
     // `cycles:` and `for:` on the load line.
     let src = format!("{base}load 5 N at arm.bar.side(+x) toward -z cycles: 100000 for: 1 year\ncheck fatigue(arm) >= 1\ncheck creep(arm) <= 20 mm\n");
     let m = evaluate(&src);
@@ -272,7 +272,7 @@ fn structural_checks_say_what_is_missing() {
     near(value(&m.checks[1]) / value(&m.checks[0]), 10.0, 0.02, "ten times the load");
     assert!(m.checks[2].detail.contains("no load case `nope`"), "{}", m.checks[2].detail);
     // A failing stress check carries a fix.
-    let src = "printer { material: PLA }\npart arm print: -z {\n  bar = box(80, 10, h: 4)\n}\nfixed arm.bar.side(-x)\nload 30 N at arm.bar.side(+x) toward -z\ncheck stress(arm) <= 20 MPa\n";
+    let src = "printer { material: PLA, infill: 100 }\npart arm print: -z {\n  bar = box(80, 10, h: 4)\n}\nfixed arm.bar.side(-x)\nload 30 N at arm.bar.side(+x) toward -z\ncheck stress(arm) <= 20 MPa\n";
     let m = evaluate(src);
     let c = &m.checks[0];
     assert_eq!(c.pass, Some(false), "{}", c.detail);

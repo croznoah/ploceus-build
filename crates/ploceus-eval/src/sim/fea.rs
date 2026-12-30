@@ -282,9 +282,9 @@ pub struct Endurance {
 }
 
 /// `None` for a material with no such data.
-pub fn endurance(model: &crate::Model, part: &str, cycles: f64, reversed: bool) -> Option<Endurance> {
+pub fn endurance(model: &crate::Model, part: &str, case: &str, cycles: f64, reversed: bool) -> Option<Endurance> {
     let pm = model.parts.iter().find(|p| p.name == part)?;
-    let m = material(model, pm).ok()?;
+    let m = material(model, pm).ok()?.in_room(model.loads.iter().find(|c| c.name == case).and_then(|c| c.room.as_ref()));
     m.m.fatigue.is_some().then(|| Endurance { swing: ploceus_sim::fatigue::allowed_amplitude(&m.m, cycles, 0.0), breaks: m.m.tensile_xy, peak: m.m.fatigue.is_some_and(|f| f.peak), reversed })
 }
 
@@ -332,7 +332,7 @@ pub fn field(model: &crate::Model, part: &str, case: &str) -> Result<ploceus_sim
     let pm = model.parts.iter().find(|p| p.name == part).ok_or("Part unavailable")?;
     let body = pm.body.as_ref().ok_or("Part did not build")?;
     let case = model.loads.iter().find(|c| c.name == case).ok_or("Load case unavailable")?;
-    let mat = material(model, pm)?;
+    let mat = material(model, pm)?.in_room(case.room.as_ref());
     let mut result = None;
     let out = run_or_coarser(pm, body, case, &mat, &[], Effort { enough: None, exactly: false, cycles: None, cache_only: false }, Some(&mut result))?;
     let mut field = result.ok_or("Missing nodal results")?;
@@ -341,6 +341,7 @@ pub fn field(model: &crate::Model, part: &str, case: &str) -> Result<ploceus_sim
         field.notes.push(format!("Taken as printed with {n}."));
     }
     field.notes.push(format!("{} {}.", mat.name, mat.lies));
+    field.notes.extend(mat.warmed.as_ref().map(|w| format!("{}.", w.1)));
     Ok(field)
 }
 

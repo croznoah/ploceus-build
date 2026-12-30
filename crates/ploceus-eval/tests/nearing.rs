@@ -44,7 +44,8 @@ check safety_factor(p) >= 1
 #[test]
 fn a_post_near_buckling_bends_and_is_stressed_more() {
     let m = built(
-        "part post material PLA print: -y { c = box(6, 6, h: 120) }
+        "printer { infill: 100 }
+part post material PLA print: -y { c = box(6, 6, h: 120) }
 fixed post.c.bottom
 load 40 N at post.c.top toward -z
 load 0.3 N at post.c.top toward +x
@@ -59,7 +60,8 @@ check creep(post, for: 1 year) <= 9 mm
     let times = value(&c[0]);
     let alone: f64 = {
         let m = built(
-            "part post material PLA print: -y { c = box(6, 6, h: 120) }
+            "printer { infill: 100 }
+part post material PLA print: -y { c = box(6, 6, h: 120) }
 fixed post.c.bottom
 load 0.3 N at post.c.top toward +x
 check deflection(post) <= 3 mm
@@ -143,7 +145,8 @@ check safety_factor(arm, case: down) >= 2
 fn what_is_far_from_buckling_now_is_not_where_it_breaks() {
     let post = |rest: &str| {
         built(&format!(
-            "part post material PLA {{ body = box(20, 20, h: 150) }}
+            "printer {{ infill: 100 }}
+part post material PLA {{ body = box(20, 20, h: 150) }}
 {rest}load 175 N on post.body.top toward -z
 load 25 N on post.body.top toward +x
 "
@@ -157,7 +160,7 @@ load 25 N on post.body.top toward +x
         s * (175.0 / 400.0 + 25.0 * 150.0 / (8000.0 / 6.0) * kl.tan() / kl)
     };
     assert!(buckles > 20.0 && (root(holds) / 30.3 - 1.0).abs() < 0.08, "{holds} {buckles} {}", alone.checks[0].detail);
-    let glued = post("part foot material al6061 { b = box(60, 60, h: 12) at {x: 0, y: 0, z: -12} }\nfixed foot.b.bottom\ncheck assembly_safety(post, glued: true) >= 2\n");
+    let glued = post("part foot material al6061 { b = box(60, 60, h: 12) at {x: 0, y: 0, z: -12} }\nfixed foot.b.bottom\nglue post to foot 25 MPa\ncheck assembly_safety(post, glued: true) >= 2\n");
     let c = &glued.checks[0];
     assert!((value(c) / holds - 1.0).abs() < 0.12 && c.detail.contains("buckle"), "{holds} {}", c.detail);
 }

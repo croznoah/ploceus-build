@@ -36,7 +36,7 @@ pub struct Printer {
     /// spring, a pin in its bore), mm.
     pub clearance: f64,
     /// What a part is inside, for its strength, its weight and how heat goes through it: infill as
-    /// a fraction (solid until the design says otherwise) and walls (lines round the sides). And
+    /// a fraction (`ASSUMED_INFILL` until the design says otherwise) and walls (lines round the sides). And
     /// the filament's diameter, mm, for how much of it a part takes.
     pub infill: f64,
     pub walls: f64,
@@ -51,9 +51,13 @@ pub struct Printer {
     pub said: Vec<Option<(String, Option<crate::material::Made>)>>,
 }
 
+/// What is printed inside a part whose design gives no infill: what slicers print unless told
+/// otherwise. (Taken as solid, a part is told stronger and heavier than the one that is printed.)
+pub const ASSUMED_INFILL: f64 = 0.15;
+
 impl Default for Printer {
     fn default() -> Printer {
-        Printer { nozzle: 0.4, layer: 0.2, bed: [220.0, 220.0, 250.0], material: None, written: false, given: Vec::new(), span: None, sides: Vec::new(), clearance: 0.3, infill: 1.0, walls: 2.0, filament: 1.75, own: Vec::new(), said: Vec::new() }
+        Printer { nozzle: 0.4, layer: 0.2, bed: [220.0, 220.0, 250.0], material: None, written: false, given: Vec::new(), span: None, sides: Vec::new(), clearance: 0.3, infill: ASSUMED_INFILL, walls: 2.0, filament: 1.75, own: Vec::new(), said: Vec::new() }
     }
 }
 

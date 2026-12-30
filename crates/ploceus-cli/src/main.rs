@@ -367,7 +367,7 @@ fn shapes_only(src: &str) -> String {
     let (file, was) = ploceus_lang::parser::parse(src);
     let mut b = src.as_bytes().to_vec();
     for i in &file.items {
-        let (Item::Check { span, .. } | Item::Require { span, .. } | Item::Loads { span, .. } | Item::Weld { span, .. } | Item::Precise { span, .. }) = i else { continue };
+        let (Item::Check { span, .. } | Item::Require { span, .. } | Item::Loads { span, .. } | Item::Weld { span, .. } | Item::Glue { span, .. } | Item::Precise { span, .. }) = i else { continue };
         b[span.start as usize..span.end as usize].iter_mut().filter(|c| **c != b'\n').for_each(|c| *c = b' ');
     }
     let out = String::from_utf8(b).unwrap_or_else(|_| src.to_string());

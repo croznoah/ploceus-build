@@ -34,6 +34,9 @@ pub enum Item {
     /// `weld arm to base fillet 4 mm`, `weld a to b butt checked`: how two parts that touch are
     /// joined (`size`: a fillet's leg), all round where they meet or only by the faces `on` names.
     Weld { a: Expr, b: Expr, kind: Ident, size: Option<Expr>, checked: bool, on: Option<Expr>, span: Span },
+    /// `glue shelf to wall 15 MPa`: two parts that touch, glued where they do, and what the glue takes
+    /// (off its data sheet; without it how strong the joint is stays open).
+    Glue { a: Expr, b: Expr, takes: Option<Expr>, span: Span },
     /// How exact a part is made: `datum A arm.base.bottom` (`word`: A), `tolerance arm.bore H7`,
     /// `tolerance arm.top flatness 0.05`, `tolerance arm.bore position 0.1 to A, B`, `finish arm.top Ra 1.6`.
     Precise { kind: Ident, of: Expr, word: Option<Ident>, value: Option<Expr>, to: Vec<Ident>, span: Span },
@@ -273,6 +276,7 @@ impl Item {
             | Item::Require { span, .. }
             | Item::Hardware { span, .. }
             | Item::Weld { span, .. }
+            | Item::Glue { span, .. }
             | Item::Precise { span, .. }
             | Item::Use { span, .. }
             | Item::Include { span, .. }

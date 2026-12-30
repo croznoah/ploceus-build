@@ -99,7 +99,7 @@ fn a_passing_bend_past_what_the_material_takes_is_told() {
 #[test]
 fn a_peak_is_said_by_the_names_of_its_faces() {
     let _turn = ploceus_eval::sim::fea::test_turn();
-    let (_, said) = built(&format!("{POST}load 100 N on p.post.side(-x) toward +x within z 45..50\ncheck stress(p) <= 100 MPa\n"));
+    let (_, said) = built(&format!("printer {{ infill: 100 }}\n{POST}load 100 N on p.post.side(-x) toward +x within z 45..50\ncheck stress(p) <= 100 MPa\n"));
     let line = said.lines().find(|l| l.contains("stress(p) is")).unwrap_or_else(|| panic!("{said}"));
     assert!(line.contains("`body.top`") || line.contains("`post.side("), "{line}");
 }

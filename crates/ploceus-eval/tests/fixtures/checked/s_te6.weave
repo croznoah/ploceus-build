@@ -6,6 +6,7 @@
 //! FAIL heating_time(p, to: 50 degC) >= 10 min
 design te6 "x"
 // loadcases: hot & cool; no case => worst
+printer { infill: 100 }
 part p material PLA { b = box(x: 100, y: 5, z: 100) at {x: 0, y: 0, z: 0} }
 ambient 23 degC
 loadcase a { heat 0.2 W on p.b.side(-y) }

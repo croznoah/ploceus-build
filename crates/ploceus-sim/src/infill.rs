@@ -9,8 +9,11 @@
 //! takes, stays that of the solid part; an element that is all wall is the solid part's exactly.
 //!
 //! Stress is told as the plastic of the walls has it: the strain there times the solid stiffness.
-//! Infill is not judged by itself: what its cells carry before they buckle, or before a thin top
-//! over a wide cell dents, is not modelled.
+//! Infill is judged by the same: it gives way where solid plastic strained as much would, which takes it
+//! to lose as much of its strength as of its stiffness. (CalculiX, with walls and infill as two materials,
+//! has the same strain in it: an arm of 14 by 8 mm on a plate, at 15%, strains the infill behind the
+//! plate's wall three times as much as its own walls. What gyroid takes was not compared with
+//! measurements.) That its cells buckle, or a thin top over a wide cell dents, is not modelled.
 
 use crate::fea::{QuadMesh, shape_values};
 use crate::tetmesh::P3;

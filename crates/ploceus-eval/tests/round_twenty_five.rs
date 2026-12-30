@@ -220,10 +220,10 @@ fn a_ball_and_a_roller_are_judged_standing_on_a_point_and_a_line() {
 #[test]
 fn layers_are_judged_by_what_the_walls_carry_and_not_by_a_corner() {
     // 420 N up a tube of about 300 mm² of wall: a few MPa, where the corner at its foot read 26.
-    let tube = built("part p material PETG {\n  foot = cylinder(d: 56, h: 6)\n  tube = add rounded_box(25, 21, h: 60, r: 4)\n  bore = cut box(16.4, 12.4, h: 50) at {x: 0, y: 0, z: 0}\n  bolts = cut hole(M3 clearance) on foot.top at corners(18, 40) through\n}\nfixed p.bolts\nload 420 N on p.tube.top toward +z\ncheck safety_factor(p) >= 2\n");
+    let tube = built("printer { infill: 100 }\npart p material PETG {\n  foot = cylinder(d: 56, h: 6)\n  tube = add rounded_box(25, 21, h: 60, r: 4)\n  bore = cut box(16.4, 12.4, h: 50) at {x: 0, y: 0, z: 0}\n  bolts = cut hole(M3 clearance) on foot.top at corners(18, 40) through\n}\nfixed p.bolts\nload 420 N on p.tube.top toward +z\ncheck safety_factor(p) >= 2\n");
     assert_ne!(check(&tube, "safety_factor").pass, Some(false), "{}", check(&tube, "safety_factor").detail);
     // 120 N across a 12 mm post, 40 mm up: 16.7 MPa over layers that hold 32.
-    let post = |n: u32| built(&format!("part p material PETG {{\n  foot = box(60, 60, 6) at {{x: 0, y: 0, z: 0}}\n  post = add box(12, 12, h: 40) at {{x: 0, y: 0, z: 6}}\n  bolts = cut hole(M4 clearance) on foot.top at corners(44, 44) through\n}}\nfixed p.bolts\nload {n} N on p.post.top toward +x\ncheck safety_factor(p) >= 2\n"));
+    let post = |n: u32| built(&format!("printer {{ infill: 100 }}\npart p material PETG {{\n  foot = box(60, 60, 6) at {{x: 0, y: 0, z: 0}}\n  post = add box(12, 12, h: 40) at {{x: 0, y: 0, z: 6}}\n  bolts = cut hole(M4 clearance) on foot.top at corners(44, 44) through\n}}\nfixed p.bolts\nload {n} N on p.post.top toward +x\ncheck safety_factor(p) >= 2\n"));
     // (Beside the sharp corner at its foot the bond is judged by nearly twice that.)
     let (light, heavy) = (post(50), post(120));
     assert_eq!(check(&light, "safety_factor").pass, Some(true), "{}", check(&light, "safety_factor").detail);

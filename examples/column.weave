@@ -4,7 +4,7 @@ design column "A 6 x 6 mm post 120 mm tall, held at its foot, 50 N pressing down
 // buckling load π² E I / (2 L)² = 55.5 N for PLA along the layers (E 3000 MPa), a factor of 1.11
 // over the 50 N on it.
 
-printer { nozzle: 0.4 mm, layer: 0.2 mm, material: PLA }
+printer { nozzle: 0.4 mm, layer: 0.2 mm, material: PLA, infill: 100 }
 
 part post print: -y {
   c = box(6, 6, h: 120)

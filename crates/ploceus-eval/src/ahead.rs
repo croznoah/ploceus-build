@@ -254,7 +254,7 @@ pub(crate) fn physics(ev: &Ev, model: &Model, file: &File, climates: &[(String, 
 pub(crate) fn asks_only_from<'a>(items: &[Item], written: impl Fn(ploceus_lang::Span) -> &'a str) -> Option<usize> {
     let last = items.iter().rposition(|it| match it {
         Item::Check { expr, .. } | Item::Require { expr, .. } => is_timed(written(expr.span)),
-        Item::Settings { .. } | Item::Loads { .. } | Item::Accept { .. } | Item::Hardware { .. } | Item::Weld { .. } | Item::Precise { .. } | Item::Design { .. } | Item::Component(_) => false,
+        Item::Settings { .. } | Item::Loads { .. } | Item::Accept { .. } | Item::Hardware { .. } | Item::Weld { .. } | Item::Glue { .. } | Item::Precise { .. } | Item::Design { .. } | Item::Component(_) => false,
         Item::Param(_) | Item::Let { .. } | Item::Part(_) | Item::Assembly { .. } | Item::Use { .. } | Item::Include { .. } | Item::Sketch { .. } => true,
     })?;
     let from = last + 1;

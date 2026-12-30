@@ -125,8 +125,9 @@ pub struct JointResult {
     pub shear: f64,
     /// Where it presses hardest, and with what, MPa.
     pub hardest: (f64, P3),
-    /// Of glue: the most it is pulled apart or sheared with, MPa.
+    /// Of glue: the most a patch of it is pulled apart and sheared with, MPa, and where.
     pub glue: f64,
+    pub glue_at: P3,
     /// How much of what presses is about to slide or does.
     pub slides: f64,
     pub spots: Vec<Spot>,
@@ -2409,7 +2410,7 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head],
         .iter()
         .enumerate()
         .map(|(j, joint)| {
-            let mut r = JointResult { parts: joint.parts, glued: joint.glued, area: (0.0, 0.0), opened: 0.0, opened_at: [0.0; 3], opened_otherwise: None, press: 0.0, shear: 0.0, hardest: (0.0, [0.0; 3]), glue: 0.0, slides: 0.0, spots: Vec::new() };
+            let mut r = JointResult { parts: joint.parts, glued: joint.glued, area: (0.0, 0.0), opened: 0.0, opened_at: [0.0; 3], opened_otherwise: None, press: 0.0, shear: 0.0, hardest: (0.0, [0.0; 3]), glue: 0.0, glue_at: [0.0; 3], slides: 0.0, spots: Vec::new() };
             let (mut push, mut sideways, mut sliding) = ([0.0; 3], [0.0; 3], 0.0);
             let mut held: Vec<(P3, f64, f64, P3)> = Vec::new();
             for p in points.iter().filter(|p| p.joint == j) {
@@ -2449,13 +2450,13 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head],
                     press += h.1 * h.2;
                     (0..3).for_each(|k| side[k] += h.1 * h.3[k]);
                 }
-                (held[i].0, press / area, ((-press / area).max(0.0).powi(2) + 3.0 * dot(side, side) / (area * area)).sqrt())
+                (held[i].0, press / area, ((-press / area).max(0.0).powi(2) + dot(side, side) / (area * area)).sqrt())
             }) {
                 if press > r.hardest.0 {
                     r.hardest = (press, at);
                 }
-                if joint.glued {
-                    r.glue = r.glue.max(glue);
+                if joint.glued && glue > r.glue {
+                    (r.glue, r.glue_at) = (glue, at);
                 }
             }
             r.slides = if r.press > 0.0 { sliding / r.press } else { 0.0 };

@@ -1853,6 +1853,12 @@ impl Mechanism {
                     JointKind::Gear { driven, .. } | JointKind::Belt { driven, .. } | JointKind::Coupled { driven, .. } => s.unit(*driven),
                     _ => 1.0,
                 };
+                // (A nut on a thread: what it is pushed with rubs all round the screw as that turns.)
+                if let (Some((mu, r)), JointKind::Coupled { driver, .. } | JointKind::Cam { cam: driver, .. }) = (js.friction, &js.kind)
+                    && let Some(rate) = sample.rates[*driver]
+                {
+                    friction_effort += mu * r * (m * unit).abs() * rate.abs();
+                }
                 reactions.push(Reaction { joint: j, force: Vec3::ZERO, moment: (m * unit).abs() });
                 continue;
             }

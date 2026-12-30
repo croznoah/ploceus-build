@@ -69,6 +69,8 @@ by their heat-deflection temperatures; held faces do not grow):
 Shaking (needs `fixed`; a weight `load 300 g on arm.top` rides along and slows it, more so when it
 stands off the face: `load 1.2 kg on arm.top height 35 mm`, its middle 35 mm above):
   check natural_frequency(arm) >= 80 Hz        the slowest way it rings
+                                               (what is screwed, glued or welded to it weighs on
+                                               it by itself; a bought part wants `weighs 340 g`)
   check resonance_gap(arm, at: 3000 rpm) >= 0.2    nearest way it rings is 20% off a motor's or
                                                fan's speed (or `at: 50 Hz`)
   check shake_safety(arm, at: 3000 rpm, by: 0.2 mm) >= 2    what it takes, once and over and over,
@@ -94,10 +96,13 @@ friction and come apart; screws through one part into another are found and tigh
   check assembly_safety(arm) >= 2              only one of them needs `fixed`
   check assembly_stress(base) <= 20 MPa
   check joint_gap(lid, box) <= 0.1 mm          how far the joint opens under the loads
-  `glued: true` or `glued: [lid, box]` glues them (the answer says how hard the glue is pulled),
+  Glue is a line of the design, with its strength off the data sheet: `glue lid to box 15 MPa`
+  (epoxy on metal 10 to 20, wood glue 5 to 10). `assembly_safety` judges it, and without a strength
+  does not pass; peeling, ageing and how thick it lies are not in it.
   `tight: 300 N` is each screw's tension: say it, as whether a joint holds hangs on it (else a
   careful guess for its size and material, said on the check's line). It needs screws that hold:
-  a bolt right through wants its nut on its line (`nut: lock`). Each screw (class 8.8) and the
+  a bolt right through wants its nut on its line (`nut: lock`). Each screw (class 8.8, or what its
+  line says: `hardware M4x20 brass socket`, `A2-70`, `12.9`) and the
   thread it is in must hold too, or both checks fail. A load on a part nothing holds is
   not answered. A `bought` or `reference` part counts once it has a `material`, `fixed` or a load; leave these
   out and it is not solved.
@@ -162,8 +167,11 @@ Mechanisms (from the `assembly` joints):
   check cycle(crank)                           drive one joint through its range: the others'
                                                ranges, dead points, collisions, rubbing
                                                (joints nothing couples are held where built)
-  check drive_torque(crank, case: lift) <= 200 N*mm    input effort for a load case + weight, nothing
-                                               rubbing: a plain screw thread takes 4 to 8 times it
+  check drive_torque(crank, case: lift) <= 200 N*mm    input effort for a load case + weight, with
+                                               dry pins, slides and threads rubbing (a ball
+                                               bearing on its `hardware` line hardly does)
+  check gear_safety(pinion.g, torque: 0.5 N*m, cycles: 1000000) >= 1.5    the foot of a gear's
+                                               tooth; no other strength check judges teeth
   check holds_at(lid, 60, friction: 30 N*mm)   `spring: 2 N*mm/deg`, `rest: 0`
   check sequence("top=5", "leg1=90, leg2=90", "top=90")   folding or unlocking, step by step: each
                                                step moves the joints it names from where they are,

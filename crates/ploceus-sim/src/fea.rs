@@ -3617,6 +3617,21 @@ pub(crate) fn read(mesh: &QuadMesh, stress: &Within, problem: &FeaProblem, lines
     let boxes: Vec<Option<(P3, P3)>> = (0..lines.len()).map(|k| spans[k].map(|_| bbox(&[at(k, 0), at(k, N - 1), at(k, many(k) - N)]))).collect();
     let within = |lo: &P3, hi: &P3, b: &(P3, P3)| (0..3).all(|x| lo[x] <= b.1[x] + 1e-9 && hi[x] >= b.0[x] - 1e-9);
     let Some(whole) = boxes.iter().flatten().copied().reduce(|a, b| (std::array::from_fn(|x| a.0[x].min(b.0[x])), std::array::from_fn(|x| a.1[x].max(b.1[x])))) else { return lines.iter().map(|_| None).collect() };
+    // The points, by which cell of a grid over all of them each is in: an element has few of them near it, and
+    // hundreds of lines are asked for at once.
+    const CELLS: usize = 16;
+    let points: Vec<(u32, u32, P3)> = (0..lines.len()).filter(|&k| spans[k].is_some()).flat_map(|k| (0..many(k)).map(move |i| (k as u32, i as u32))).map(|(k, i)| (k, i, at(k as usize, i as usize))).collect();
+    let cell = |x: usize, v: f64| (((v - whole.0[x]) / (whole.1[x] - whole.0[x]).max(1e-9) * CELLS as f64) as usize).min(CELLS - 1);
+    let place = |p: &P3| cell(0, p[0]) + CELLS * (cell(1, p[1]) + CELLS * cell(2, p[2]));
+    let mut first = vec![0u32; CELLS.pow(3) + 1];
+    points.iter().for_each(|p| first[place(&p.2) + 1] += 1);
+    (0..CELLS.pow(3)).for_each(|c| first[c + 1] += first[c]);
+    let (mut next, mut order) = (first.clone(), vec![0u32; points.len()]);
+    for (n, p) in points.iter().enumerate() {
+        let c = place(&p.2);
+        order[next[c] as usize] = n as u32;
+        next[c] += 1;
+    }
     // (Each element's finds, taken in the elements' order: the same whoever found them.)
     let found: Vec<Vec<(u32, u32, [f64; 6])>> = crate::pool::runs(mesh.tets.len().div_ceil(4096), 1, |c| {
         let mut out = Vec::new();
@@ -3631,18 +3646,26 @@ pub(crate) fn read(mesh: &QuadMesh, stress: &Within, problem: &FeaProblem, lines
             if det.abs() < 1e-300 {
                 continue;
             }
-            for k in 0..lines.len() {
-                if !boxes[k].is_some_and(|b| within(&lo, &hi, &b)) {
-                    continue;
-                }
-                for i in 0..many(k) {
-                    let w = sub(at(k, i), p[0]);
-                    let l1 = dot3(w, cross(e2, e3)) / det;
-                    let l2 = dot3(e1, cross(w, e3)) / det;
-                    let l3 = dot3(e1, cross(e2, w)) / det;
-                    let l = [1.0 - l1 - l2 - l3, l1, l2, l3];
-                    if l.iter().all(|&x| x >= -1e-6) {
-                        out.push((k as u32, i as u32, stress(e, l)));
+            // (A point so little outside an element as counts as in it is this near its box.)
+            let room = [1e-5 * (0..3).map(|y| hi[y] - lo[y]).sum::<f64>() + 1e-9; 3];
+            let (lo_c, hi_c): ([usize; 3], [usize; 3]) = (std::array::from_fn(|x| cell(x, lo[x] - room[x])), std::array::from_fn(|x| cell(x, hi[x] + room[x])));
+            let whole_turn = cross(e2, e3);
+            for z in lo_c[2]..=hi_c[2] {
+                for y in lo_c[1]..=hi_c[1] {
+                    let row = CELLS * (y + CELLS * z);
+                    for &n in &order[first[row + lo_c[0]] as usize..first[row + hi_c[0] + 1] as usize] {
+                        let (k, i, q) = points[n as usize];
+                        if (0..3).any(|x| q[x] < lo[x] - room[x] || q[x] > hi[x] + room[x]) || !boxes[k as usize].is_some_and(|b| within(&lo, &hi, &b)) {
+                            continue;
+                        }
+                        let w = sub(q, p[0]);
+                        let l1 = dot3(w, whole_turn) / det;
+                        let l2 = dot3(e1, cross(w, e3)) / det;
+                        let l3 = dot3(e1, cross(e2, w)) / det;
+                        let l = [1.0 - l1 - l2 - l3, l1, l2, l3];
+                        if l.iter().all(|&x| x >= -1e-6) {
+                            out.push((k, i, stress(e, l)));
+                        }
                     }
                 }
             }

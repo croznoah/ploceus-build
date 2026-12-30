@@ -343,7 +343,7 @@ fn plan(src: &str, file: &File) -> Result<Vec<(String, String)>, String> {
     }
     for (i, it) in items.iter().enumerate() {
         match it {
-            Item::Design { .. } | Item::Assembly { .. } | Item::Hardware { .. } | Item::Weld { .. } | Item::Use { .. } => dest[i] = Some(Dest::Design),
+            Item::Design { .. } | Item::Assembly { .. } | Item::Hardware { .. } | Item::Weld { .. } | Item::Glue { .. } | Item::Use { .. } => dest[i] = Some(Dest::Design),
             // The loads, the printer, how it is mounted and what is accepted are the whole
             // design's, and so are the checks that read the loads.
             Item::Loads { .. } | Item::Settings { .. } | Item::Accept { .. } => dest[i] = Some(Dest::Design),

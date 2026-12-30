@@ -25,6 +25,7 @@ use ploceus_kernel::par::each;
 pub use ploceus_sim::assembly::JointResult;
 pub use ploceus_sim::fea::QuadMesh;
 use ploceus_sim::assembly::{self, AssemblyOptions, AssemblyResult, Bolt, Joint};
+use ploceus_sim::fasteners::Grade;
 use ploceus_sim::fea::{FeaError, FeaResult, Load, Pull, Support, Warmth};
 pub use ploceus_sim::lighten::Hole;
 use ploceus_sim::material::Grain;
@@ -130,12 +131,35 @@ pub(crate) struct Shop<'a> {
     pub loads: &'a [LoadCase],
     pub hardware: &'a [crate::hardware::Line],
     pub welds: &'a [crate::welds::Weld],
+    pub glues: &'a [crate::glues::Glue],
+    /// What rides on its one part, where that is known already (of parts welded to it as one).
+    rides: Option<Riders>,
     pub mat: Box<dyn Fn(&PartModel) -> Res<SimMat> + 'a>,
+}
+
+/// A screw's way: from the face its head is on, into the part that holds it.
+struct Axis {
+    from: usize,
+    into: usize,
+    feat: String,
+    size: String,
+    d: f64,
+    frame: Frame,
+    /// How far under that face its head sits, and how long it is, where that is said.
+    sunk: f64,
+    reach: Option<f64>,
+    /// From the face to what holds it, and how far it could go in there.
+    free: f64,
+    deep: f64,
+    /// The insert it goes into: as wide as its hole; or a nut holds it.
+    bore: f64,
+    nut: bool,
+    of: Grade,
 }
 
 impl<'a> Shop<'a> {
     pub fn of(model: &'a Model) -> Shop<'a> {
-        Shop { parts: &model.parts, loads: &model.loads, hardware: &model.hardware, welds: &model.welds, mat: Box::new(move |pm| fea::material(model, pm)) }
+        Shop { parts: &model.parts, loads: &model.loads, hardware: &model.hardware, welds: &model.welds, glues: &model.glues, rides: None, mat: Box::new(move |pm| fea::material(model, pm)) }
     }
     /// While the design is still being built.
     pub fn building(ev: &'a crate::Ev, model: &'a Model) -> Shop<'a> {
@@ -144,6 +168,8 @@ impl<'a> Shop<'a> {
             loads: &model.loads,
             hardware: &model.hardware,
             welds: &model.welds,
+            glues: &model.glues,
+            rides: None,
             mat: Box::new(|pm| {
                 let (side, how) = crate::printing::side_for(pm, &crate::printing::loads(), None);
                 crate::sim::mat::of(pm, &crate::printer::current(), &side, how)
@@ -207,6 +233,150 @@ impl<'a> Shop<'a> {
                 }
             }
             i += 1;
+        }
+        out
+    }
+    /// Two parts are one where they touch: welded or glued.
+    fn one(&self, a: &str, b: &str) -> bool {
+        crate::welds::joined(self.welds, a, b) || crate::glues::joined(self.glues, a, b).is_some()
+    }
+    /// What is screwed or glued to a part (to those welded to it as one), straight or through others, and
+    /// held by nothing else in this case: it goes where they go. Of what several held parts carry, each
+    /// has its share. One that a weight on the part stands for already is not counted twice.
+    fn riders(&self, of: &[&str], case: &LoadCase) -> Riders {
+        let mut out = Riders::default();
+        let held = |p: &PartModel| p.fixed || case.supports.iter().any(|s| s.part == p.name);
+        let axes = self.axes(&|p| p.body.is_some());
+        let bounds = |i: usize| self.parts[i].body.as_ref().and_then(|b| b.bounds());
+        let glued: Vec<(usize, usize)> = self.glues.iter().map(|g| g.parts).collect();
+        // (Fastened how: by screws, where, or else by all that touches.)
+        let ways = |i: usize| -> Vec<(usize, Option<Vec3>)> {
+            let screwed = axes.iter().filter(|x| x.from == i || x.into == i).map(|x| (if x.from == i { x.into } else { x.from }, Some(x.frame.origin - x.frame.z * x.free)));
+            screwed.chain(glued.iter().filter(|g| g.0 == i || g.1 == i).map(|g| (if g.0 == i { g.1 } else { g.0 }, None))).collect()
+        };
+        let own: Vec<usize> = (0..self.parts.len()).filter(|&i| of.contains(&self.parts[i].name.as_str())).collect();
+        let whole = |i: usize| -> Vec<usize> { self.piece(&self.parts[i].name).iter().filter_map(|n| self.parts.iter().position(|p| p.name == **n)).collect() };
+        let mut seen: Vec<usize> = own.clone();
+        for &i in &own {
+            for (first, _) in ways(i) {
+                if seen.contains(&first) || self.parts[first].body.is_none() || whole(first).iter().any(|&k| held(&self.parts[k])) {
+                    continue;
+                }
+                // All that hangs on that one, and how many held parts carry it.
+                let (mut all, mut by, mut k) = (whole(first), Vec::<usize>::new(), 0);
+                while k < all.len() {
+                    for (n, _) in ways(all[k]) {
+                        if own.contains(&n) || whole(n).iter().any(|&m| held(&self.parts[m])) {
+                            let to = whole(n).into_iter().min().unwrap_or(n);
+                            if !own.contains(&n) && !by.contains(&to) {
+                                by.push(to);
+                            }
+                        } else {
+                            whole(n).into_iter().for_each(|m| if !all.contains(&m) { all.push(m) });
+                        }
+                    }
+                    k += 1;
+                }
+                seen.extend(all.iter().copied());
+                let share = 1.0 / (1 + by.len()) as f64;
+                // Where it is held.
+                let at: Vec<Vec3> = own.iter().flat_map(|&i| ways(i)).filter(|w| all.contains(&w.0)).filter_map(|w| w.1).collect();
+                let on = if at.is_empty() {
+                    let (Some(a), Some(b)) = (bounds(i), bounds(first)) else { continue };
+                    let (lo, hi) = (a.0.max(b.0) - v3(0.3, 0.3, 0.3), a.1.min(b.1) + v3(0.3, 0.3, 0.3));
+                    CarriedOn::Within(p3(lo), p3(hi))
+                } else {
+                    CarriedOn::Points(at.iter().map(|p| p3(*p)).collect(), 3.0)
+                };
+                let mid = match &on {
+                    CarriedOn::Within(lo, hi) => (vec(*lo) + vec(*hi)) * 0.5,
+                    _ => at.iter().fold(Vec3::ZERO, |s, p| s + *p) / at.len() as f64,
+                };
+                let how = |m: usize| format!("of `{}`, {} it{}", self.parts[m].name, if m != first { "fastened to what is on" } else if at.is_empty() { "glued to" } else { "screwed to" }, if by.is_empty() { String::new() } else { format!(" (its share: {} held parts carry it)", by.len() + 1) });
+                for &m in &all {
+                    let p = &self.parts[m];
+                    let stands = |l: &crate::loads::Load| rides(l) && own.iter().any(|&o| self.parts[o].name == l.part) && bounds(m).is_some_and(|(a, b)| (0..3).all(|k| l.point[k] >= a[k] - 1.0 && l.point[k] <= b[k] + 1.0));
+                    if case.loads.iter().any(stands) {
+                        continue;
+                    }
+                    let mut ride = |kg: f64, c: Vec3, said: String| out.known.push((Carried { on: on.clone(), kg: kg * share, high: p3(c - mid) }, (said, kg * share, (c - mid).length())));
+                    // (A bought thing with no material is not plastic all through.)
+                    match crate::material::weight_of(p).filter(|_| p.weighs.is_some() || crate::material::of(p).is_some_and(|o| !o.assumed)) {
+                        Some(w) => ride(w.grams / 1000.0, w.at, how(m)),
+                        None => out.unknown.push(p.name.clone()),
+                    }
+                    for l in case.loads.iter().filter(|l| l.part == p.name && rides(l)) {
+                        ride(l.magnitude / (ploceus_lang::units::G_MM / 1000.0), l.point + l.high, format!("on `{}`", l.what));
+                    }
+                }
+            }
+        }
+        out
+    }
+    /// Where the design's screws go: from each hole's face, through it, into the next part along (of those
+    /// that count).
+    fn axes(&self, counts: &dyn Fn(&PartModel) -> bool) -> Vec<Axis> {
+        let shop = self;
+        let mut out: Vec<Axis> = Vec::new();
+        // (A `hole(d: 9)` does not say what goes in it, but the line that puts a screw there does, and
+        // how long that is.)
+        type Hole = (String, String, f64, Vec<Frame>, Option<f64>);
+        let lines: Vec<(usize, Hole)> = shop
+            .hardware
+            .iter()
+            .filter(|l| l.kind == "screw")
+            .filter_map(|l| {
+                let of = |n: &str| l.dims.iter().find(|d| d.0 == n).map(|d| d.1);
+                Some((l, of("diameter")?, of("length")?))
+            })
+            .flat_map(|(l, d, long)| {
+                l.at.iter().filter_map(move |(part, feat)| {
+                    let i = shop.parts.iter().position(|p| p.name == *part && !p.screws.iter().any(|s| s.0 == *feat))?;
+                    let b = shop.parts[i].body.as_ref()?;
+                    // (Clear of the screw: in a thread it holds this part and its head is on another.)
+                    let clear = |fr: &Frame| ploceus_kernel::ray_hits(b, fr.origin + (fr.x * 0.95 + fr.y * 0.31) * (0.5 * d + 0.03) + fr.z * 0.01, -fr.z).into_iter().all(|h| h.0 <= 0.0 || h.0 > long);
+                    let of = shop.parts[i].feats.iter().find(|f| f.name == *feat)?;
+                    let own = |fr: &Frame| of.copies(None).any(|c| (c.frame.origin - fr.origin).cross(fr.z).length() < 0.1);
+                    let frames: Vec<Frame> = l.placed.iter().filter(|p| p.0 == *part && own(&p.1) && clear(&p.1)).map(|p| p.1).collect();
+                    (!frames.is_empty()).then(|| (i, (feat.clone(), format!("M{}x{}", g(d), g(long)), d, frames, Some(long))))
+                })
+            })
+            .collect();
+        for (i, p) in shop.parts.iter().enumerate().filter(|(_, p)| counts(p)) {
+            // (How long the screws in a screw's own hole are, the line that puts them there says.)
+            let long = |feat: &str| shop.hardware.iter().filter(|l| l.kind == "screw" && l.at.iter().any(|a| a.0 == p.name && crate::value::split_copy(&a.1).0 == feat)).filter_map(|l| l.dims.iter().find(|d| d.0 == "length").map(|d| d.1)).min_by(f64::total_cmp);
+            let named = p.screws.iter().map(|(feat, size, d, frames)| (feat.clone(), size.clone(), *d, frames.clone(), long(feat)));
+            for (feat, size, d, frames, reach) in named.chain(lines.iter().filter(|l| l.0 == i).map(|l| l.1.clone())).collect::<Vec<Hole>>().iter() {
+                // (What it is made of: as its line says, a word of it or of its `specs`.)
+                let of = shop.hardware.iter().filter(|l| l.kind == "screw" && l.at.iter().any(|a| a.0 == p.name && (a.1 == *feat || crate::value::split_copy(&a.1).0 == feat))).find_map(|l| crate::hardware::grade(std::iter::once(l.words.as_str()).chain(l.specs.iter().map(|s| s.1.as_str())), *d)).unwrap_or_else(Grade::usual);
+                for fr in frames {
+                    let way = -fr.z;
+                    let sunk = p.body.as_ref().map_or(0.0, |b| seat(b, fr, *d));
+                    let axis = Axis { from: i, into: i, feat: feat.clone(), size: size.clone(), d: *d, frame: *fr, sunk, reach: *reach, free: 0.0, deep: 0.0, bore: 0.0, nut: false, of: of.clone() };
+                    // A nut on its axis, in another part's pocket or on its far face.
+                    if let Some((free, j)) = shop.nut_on(fr.origin, way, *d).filter(|n| n.1 != i && counts(&shop.parts[n.1])) {
+                        out.push(Axis { into: j, free, nut: true, ..axis });
+                        continue;
+                    }
+                    let start = fr.origin + (fr.x * 0.95 + fr.y * 0.31) * (0.5 * d + 0.03) - way * 0.01;
+                    let hit = shop.parts.iter().enumerate().filter(|(j, q)| *j != i && counts(q)).filter_map(|(j, q)| {
+                        let b = q.body.as_ref()?;
+                        let mut t: Vec<f64> = ploceus_kernel::ray_hits(b, start, way).into_iter().map(|h| h.0).filter(|t| *t > 1e-3).collect();
+                        t.sort_by(f64::total_cmp);
+                        let (a, z) = (*t.first()?, t.get(1).copied()?);
+                        (a < 40.0).then_some((a, z - a, j))
+                    }).min_by(|a, b| a.0.total_cmp(&b.0));
+                    // An insert holds it before anything it would only pass or not touch.
+                    let insert = shop.insert_on(fr.origin, way, *d).filter(|n| n.3 != i && counts(&shop.parts[n.3]) && reach.is_none_or(|l| l > n.0 - sunk));
+                    let hit = match insert {
+                        Some((free, long, _, j)) if hit.is_none_or(|h| h.2 == j || h.0 > free) => Some((free, long, j)),
+                        _ => hit,
+                    };
+                    let Some((free, deep, j)) = hit else { continue };
+                    let bore = insert.filter(|n| n.3 == j).map_or(0.0, |n| n.2);
+                    out.push(Axis { into: j, free, deep, bore, ..axis });
+                }
+            }
         }
         out
     }
@@ -289,7 +459,7 @@ impl<'a> Shop<'a> {
             return Err(why.clone());
         }
         let pm = self.part(part)?;
-        let mat = (self.mat)(pm)?;
+        let mat = (self.mat)(pm)?.in_room(case.room.as_ref());
         let s = fea::setting(pm, case, &mat, tets, plain, meets)?;
         Ok((mat, s))
     }
@@ -301,6 +471,7 @@ struct Piece {
     part: PartModel,
     case: LoadCase,
     mat: SimMat,
+    rides: Riders,
     }
 
 impl Piece {
@@ -339,6 +510,7 @@ impl Piece {
         };
         let member = |n: &str| names.iter().position(|m| *m == n);
         let mut case = shop.case(case)?.clone();
+        let rides = shop.riders(&names, &case);
         case.supports = case.supports.iter().filter_map(|s| member(&s.part).map(|k| crate::loads::Support { part: part.into(), faces: patch(k, &s.faces), ..s.clone() })).collect();
         case.loads = case.loads.iter().filter_map(|l| member(&l.part).map(|k| crate::loads::Load { part: part.into(), faces: l.faces.as_ref().map(|f| patch(k, f)), ..l.clone() })).collect();
         if let Some(g) = &mut case.gravity {
@@ -349,18 +521,18 @@ impl Piece {
             }
         }
         // (Metals that weld to each other are as stiff and heavy as each other; the weakest is judged.)
-        let mut mat = (shop.mat)(shop.part(part)?)?;
+        let mut mat = (shop.mat)(shop.part(part)?)?.in_room(case.room.as_ref());
         for n in &names[1..] {
-            let m = (shop.mat)(shop.part(n)?)?;
+            let m = (shop.mat)(shop.part(n)?)?.in_room(case.room.as_ref());
             if m.m.yield_xy < mat.m.yield_xy {
                 mat = m;
             }
         }
         let part = PartModel { body: Some(whole), measured: Default::default(), ..shop.part(part)?.clone() };
-        Ok(Some(Piece { part, case, mat }))
+        Ok(Some(Piece { part, case, mat, rides }))
     }
     fn shop(&self) -> Shop<'_> {
-        Shop { parts: std::slice::from_ref(&self.part), loads: std::slice::from_ref(&self.case), hardware: &[], welds: &[], mat: Box::new(|_| Ok(self.mat.clone())) }
+        Shop { parts: std::slice::from_ref(&self.part), loads: std::slice::from_ref(&self.case), hardware: &[], welds: &[], glues: &[], rides: Some(self.rides.clone()), mat: Box::new(|_| Ok(self.mat.clone())) }
     }
 }
 
@@ -418,6 +590,8 @@ pub struct Vibration {
     pub result: Arc<ModalResult>,
     /// The weights that sit on it and move with it: where, and kg.
     pub carried: Vec<(String, f64, f64)>,
+    /// Parts fastened to it whose weight is not known.
+    pub unknown: Vec<String>,
     /// What its material swallows ([`damping`]).
     pub damping: f64,
 }
@@ -434,13 +608,14 @@ pub(crate) fn ring(shop: &Shop, part: &str, case: &str, at: Option<f64>, level: 
         return ring(&p.shop(), part, case, at, level);
     }
     let r = rung(shop, part, case, at.unwrap_or(0.0), level, For::Itself)?;
-    Ok(Vibration { result: r.modes, carried: r.carried, damping: damping(&r.mat.m) })
+    Ok(Vibration { result: r.modes, carried: r.carried, unknown: r.unknown, damping: damping(&r.mat.m) })
 }
 
 /// How a part rings, kept for all that asks: on a plain mesh, that being a matter of all of it.
 struct Rung {
     mat: SimMat,
     carried: Vec<(String, f64, f64)>,
+    unknown: Vec<String>,
     plain: Setting,
     rung: Arc<shaking::Rung>,
     modes: Arc<ModalResult>,
@@ -471,7 +646,7 @@ fn rung(shop: &Shop, part: &str, case: &str, top: f64, level: Level, what: For) 
     let time = crate::sim::within();
     let (mat, s) = shop.alone(part, case, finer(14_000, level), true)?;
     let mut k = key(20, &s);
-    let (on, carried) = riding(case, part, &s, &mut k);
+    let (on, carried, unknown) = riding(shop, case, part, &s, &mut k);
     if what == For::Itself {
         crate::kept::told(&k)?;
     }
@@ -499,13 +674,20 @@ fn rung(shop: &Shop, part: &str, case: &str, top: f64, level: Level, what: For) 
             return Err(said("How it rings", part, e));
         }
     }
-    Ok(Rung { mat, carried, plain: s, rung: r.0, modes: r.1 })
+    Ok(Rung { mat, carried, unknown, plain: s, rung: r.0, modes: r.1 })
 }
 
 /// The weights that sit on a part and go with it: as the solver has them, and as said (where, kg,
 /// and how far off it its middle is, mm).
-fn riding(case: &LoadCase, part: &str, s: &Setting, k: &mut Key) -> (Vec<Carried>, Vec<(String, f64, f64)>) {
-    let mut out = (Vec::new(), Vec::new());
+fn riding(shop: &Shop, case: &LoadCase, part: &str, s: &Setting, k: &mut Key) -> (Vec<Carried>, Vec<(String, f64, f64)>, Vec<String>) {
+    let riders = shop.rides.clone().unwrap_or_else(|| shop.riders(&[part], case));
+    let mut out = (Vec::new(), Vec::new(), riders.unknown);
+    for r in riders.known {
+        k.num(r.0.kg);
+        k.text(&format!("{:?} {:?}", r.0.on, r.0.high));
+        out.0.push(r.0);
+        out.1.push(r.1);
+    }
     for l in case.loads.iter().filter(|l| l.part == part && rides(l)) {
         let kg = l.magnitude / (ploceus_lang::units::G_MM / 1000.0);
         k.num(kg);
@@ -520,9 +702,17 @@ fn riding(case: &LoadCase, part: &str, s: &Setting, k: &mut Key) -> (Vec<Carried
 /// `200 g at `strip.s.top``, for each weight a part carries.
 pub(crate) fn on_it(carried: &[(String, f64, f64)]) -> String {
     let g = |x: f64| ploceus_lang::units::trim(format!("{x:.3e}").parse().unwrap_or(x));
-    let each: Vec<String> = carried.iter().map(|(what, kg, high)| format!("{} g at `{what}`{}", g(1000.0 * kg), if *high > 0.0 { format!(", its middle {} mm off it", g(*high)) } else { String::new() })).collect();
+    let each: Vec<String> = carried.iter().map(|(what, kg, high)| format!("{} g {}{}", g(1000.0 * kg), if what.contains('`') { what.clone() } else { format!("at `{what}`") }, if *high > 0.0 { format!(", its middle {} mm off it", g(*high)) } else { String::new() })).collect();
     let flat = carried.iter().any(|c| c.2 == 0.0);
     format!("{} on it{}", each.join(" and "), if flat { " (lying flat: one whose middle stands off swings slower, `… height 35 mm` after the face)" } else { "" })
+}
+
+/// What is fastened to a part and goes with it: each on which stretch of it, what to say of it, and those
+/// whose weight is not known.
+#[derive(Clone, Default)]
+struct Riders {
+    known: Vec<(Carried, (String, f64, f64))>,
+    unknown: Vec<String>,
 }
 
 fn rides(l: &crate::loads::Load) -> bool {
@@ -622,6 +812,8 @@ pub struct Shaken {
     /// What moves, kg, and the weights in that.
     pub mass: f64,
     pub carried: Vec<(String, f64, f64)>,
+    /// Parts fastened to it whose weight is not known.
+    pub unknown: Vec<String>,
     pub material: String,
     /// Time ran out before all the ways it rings that were looked for were found.
     pub cut: bool,
@@ -659,7 +851,7 @@ pub(crate) fn shake(shop: &Shop, part: &str, case: &str, by: &Shaking, level: Le
     let mut k = key(26, &s);
     k.text("finer where judged");
     k.text(&format!("{:?} {:?} {swallows} {:?}", by.by, by.along, by.lasts));
-    let (on, carried) = riding(case, part, &s, &mut k);
+    let (on, carried, unknown) = riding(shop, case, part, &s, &mut k);
     // What pushes and pulls, and what only lies on it.
     let pushes = matches!(by.by, ShakenBy::Loads(_));
     let each = || case.loads.iter().filter(|l| l.part == part && (l.kind == LoadKind::Force || l.kind == LoadKind::Pressure && l.faces.is_some()));
@@ -764,6 +956,7 @@ pub(crate) fn shake(shop: &Shop, part: &str, case: &str, by: &Shaking, level: Le
             damping: swallows,
             mass: r.mass,
             carried: carried.clone(),
+            unknown: unknown.clone(),
             material: mat.name.clone(),
             cut: how.modes.cut,
             off: (swing.peak_change.is_some() && !swing.converged).then(|| fea::may_be_off(false, (swing.peak_change, None)).0),
@@ -906,8 +1099,9 @@ const AT_A_STRETCH: f64 = 0.2;
 
 pub(crate) fn warm_stress(shop: &Shop, part: &str, case: &str, warm: &Warm, level: Level) -> Res<Arc<HeatStress>> {
     static KEPT: Kept<Res<Arc<HeatStress>>> = Kept::large(16, |r| r.as_ref().map_or(0, |r| r.result.bytes()));
-    let case = shop.case(case)?;
-    let (mat, mut s) = shop.setting(part, case, finer(14_000, level))?;
+    // (How soft it gets is by each place of it here, not by the room.)
+    let case = LoadCase { room: None, ..shop.case(case)?.clone() };
+    let (mat, mut s) = shop.setting(part, &case, finer(14_000, level))?;
     let tm: ThermalMaterial = crate::physics::thermal_of(shop.part(part)?)?.0;
     // Finer where it is judged until that settles, as for its strength: two meshes alike all over can agree
     // on a stress that climbs steeply to a clamp's rim, and both be an eighth low.
@@ -1101,19 +1295,23 @@ pub struct Together {
     pub open: Vec<Option<String>>,
     /// Screws: from, into, size, tightened to, N.
     pub screws: Vec<(usize, usize, String, f64)>,
+    /// What each of those is made of: `steel of class 8.8`.
+    pub grades: Vec<String>,
     /// Bought parts with no material, so not in the solve, that lie against each part solved.
     pub without: Vec<Vec<String>>,
     pub notes: Vec<String>,
     /// The friction taken between each two of them that touch and are not glued.
     pub rubs: Vec<((usize, usize), f64)>,
+    /// What is left of each one's strength where the room is warm (1: all), and that in words.
+    pub warmed: Vec<Option<(f64, String)>>,
 }
 
 impl Together {
     /// How much of its strength each place of the `k`th part uses, per mesh node (1: all of it).
     pub fn used(&self, model: &Model, k: usize) -> Res<Vec<f32>> {
         let mat = fea::material(model, &model.parts[self.parts[k]])?;
-        let r = &self.result.bodies[k];
-        Ok(each(64, r.stress.len(), |i| (r.von_mises[i] / mat.takes(&r.stress[i], r.von_mises[i])) as f32))
+        let (r, left) = (&self.result.bodies[k], self.warmed[k].as_ref().map_or(1.0, |w| w.0));
+        Ok(each(64, r.stress.len(), |i| (r.von_mises[i] / mat.takes(&r.stress[i], r.von_mises[i]) / left) as f32))
     }
 }
 
@@ -1239,8 +1437,8 @@ impl From<String> for No {
 /// What a screw between metal parts is taken to be tightened to when the design does not say:
 /// 200 MPa in it, under half of what a stainless or a 5.8 screw takes, and no more than half of
 /// what marks the metal under its head.
-fn in_metal(yields: f64, d: f64, head: f64) -> f64 {
-    (200.0 * std::f64::consts::FRAC_PI_4 * (0.88 * d).powi(2)).min(0.5 * yields * head)
+fn in_metal(yields: f64, d: f64, head: f64, of: &Grade) -> f64 {
+    (200.0f64.min(0.45 * of.yields) * std::f64::consts::FRAC_PI_4 * (0.88 * d).powi(2)).min(0.5 * yields * head)
 }
 
 /// The friction in a thread of metal in metal, dry and as bought. (Tables have 0.13 to 0.18 for zinc plated steel, a little
@@ -1271,99 +1469,51 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
     };
     let first = shop.parts.iter().position(|p| p.name == part).expect("found above");
     // Its screws: from each hole's face, through it, into the next part along.
-    struct Screw { from: usize, into: usize, size: String, bolt: Bolt }
+    struct Screw { from: usize, into: usize, size: String, bolt: Bolt, of: Grade }
     let mut screws: Vec<Screw> = Vec::new();
-    // (A `hole(d: 9)` does not say what goes in it, but the line that puts a screw there does, and
-    // how long that is.)
-    type Hole = (String, String, f64, Vec<Frame>, Option<f64>);
-    let lines: Vec<(usize, Hole)> = shop
-        .hardware
-        .iter()
-        .filter(|l| l.kind == "screw")
-        .filter_map(|l| {
-            let of = |n: &str| l.dims.iter().find(|d| d.0 == n).map(|d| d.1);
-            Some((l, of("diameter")?, of("length")?))
-        })
-        .flat_map(|(l, d, long)| {
-            l.at.iter().filter_map(move |(part, feat)| {
-                let i = shop.parts.iter().position(|p| p.name == *part && !p.screws.iter().any(|s| s.0 == *feat))?;
-                let b = shop.parts[i].body.as_ref()?;
-                // (Clear of the screw: in a thread it holds this part and its head is on another.)
-                let clear = |fr: &Frame| ploceus_kernel::ray_hits(b, fr.origin + (fr.x * 0.95 + fr.y * 0.31) * (0.5 * d + 0.03) + fr.z * 0.01, -fr.z).into_iter().all(|h| h.0 <= 0.0 || h.0 > long);
-                let of = shop.parts[i].feats.iter().find(|f| f.name == *feat)?;
-                let own = |fr: &Frame| of.copies(None).any(|c| (c.frame.origin - fr.origin).cross(fr.z).length() < 0.1);
-                let frames: Vec<Frame> = l.placed.iter().filter(|p| p.0 == *part && own(&p.1) && clear(&p.1)).map(|p| p.1).collect();
-                (!frames.is_empty()).then(|| (i, (feat.clone(), format!("M{}x{}", g(d), g(long)), d, frames, Some(long))))
-            })
-        })
-        .collect();
-    for (i, p) in shop.parts.iter().enumerate().filter(|(_, p)| counts(p)) {
-        // (How long the screws in a screw's own hole are, the line that puts them there says.)
-        let long = |feat: &str| shop.hardware.iter().filter(|l| l.kind == "screw" && l.at.iter().any(|a| a.0 == p.name && crate::value::split_copy(&a.1).0 == feat)).filter_map(|l| l.dims.iter().find(|d| d.0 == "length").map(|d| d.1)).min_by(f64::total_cmp);
-        let named = p.screws.iter().map(|(feat, size, d, frames)| (feat.clone(), size.clone(), *d, frames.clone(), long(feat)));
-        for (feat, size, d, frames, reach) in named.chain(lines.iter().filter(|l| l.0 == i).map(|l| l.1.clone())).collect::<Vec<Hole>>().iter() {
-            for fr in frames {
-                let way = -fr.z;
-                let sunk = p.body.as_ref().map_or(0.0, |b| seat(b, fr, *d));
-                // A nut on its axis, in another part's pocket or on its far face.
-                if let Some((free, j)) = shop.nut_on(fr.origin, way, *d).filter(|n| n.1 != i && counts(&shop.parts[n.1])) {
-                    let (Ok(own), Ok(m)) = ((shop.mat)(p), (shop.mat)(&shop.parts[j])) else { continue };
-                    let head = std::f64::consts::FRAC_PI_4 * ((1.8 * d).powi(2) - (1.1 * d).powi(2));
-                    let preload = tight.unwrap_or(if own.m.class.is_metal() && m.m.class.is_metal() { in_metal(own.m.yield_xy.min(m.m.yield_xy), *d, head) } else { 0.2 * own.m.yield_xy.min(m.m.yield_xy).min(60.0) * head });
-                    let bolt = Bolt { name: format!("{}.{feat}", p.name), parts: (i, j), head: p3(fr.origin + way * sunk), way: p3(way), d: *d, seats: shop.seats(&p.name, crate::value::split_copy(feat).0, fr.origin + way * sunk, way, *d, free - sunk), free: (free - sunk).max(0.5), thread: 0.0, bore: 0.0, nut: true, preload, e: 200_000.0, rubs: IN_THREAD, by_hold: false };
-                    screws.push(Screw { from: i, into: j, size: size.clone(), bolt });
-                    continue;
-                }
-                let start = fr.origin + (fr.x * 0.95 + fr.y * 0.31) * (0.5 * d + 0.03) - way * 0.01;
-                let hit = shop.parts.iter().enumerate().filter(|(j, q)| *j != i && counts(q)).filter_map(|(j, q)| {
-                    let b = q.body.as_ref()?;
-                    let mut t: Vec<f64> = ploceus_kernel::ray_hits(b, start, way).into_iter().map(|h| h.0).filter(|t| *t > 1e-3).collect();
-                    t.sort_by(f64::total_cmp);
-                    let (a, z) = (*t.first()?, t.get(1).copied()?);
-                    (a < 40.0).then_some((a, z - a, j))
-                }).min_by(|a, b| a.0.total_cmp(&b.0));
-                // An insert holds it before anything it would only pass or not touch.
-                let insert = shop.insert_on(fr.origin, way, *d).filter(|n| n.3 != i && counts(&shop.parts[n.3]) && reach.is_none_or(|l| l > n.0 - sunk));
-                let hit = match insert {
-                    Some((free, long, _, j)) if hit.is_none_or(|h| h.2 == j || h.0 > free) => Some((free, long, j)),
-                    _ => hit,
-                };
-                let Some((free, deep, j)) = hit else { continue };
-                let bore = insert.filter(|n| n.3 == j).map_or(0.0, |n| n.2);
-                let (Ok(own), Ok(m)) = ((shop.mat)(p), (shop.mat)(&shop.parts[j])) else { continue };
-                // (A wood screw is as long as its line says, all of it in the wood it reaches; any screw's
-                // length counts from under its head.)
-                let long = wood_screw(size);
-                if long.or(*reach).is_none() {
-                    let said = format!("no `hardware` line says how long the screws at `{}.{feat}` are: taken as long enough", p.name);
-                    if !notes.contains(&said) {
-                        notes.push(said);
-                    }
-                }
-                let thread = long.or(*reach).map_or(deep, |l| deep.min(l - (free - sunk))).min(if long.is_some() { f64::INFINITY } else { 3.0 * d });
-                if thread <= 0.0 {
-                    continue;
-                }
-                let preload = tight.unwrap_or_else(|| {
-                    // Snug: a fifth of what crushes the plastic under its head, and no more than a
-                    // third of what pulls it out.
-                    let head = std::f64::consts::FRAC_PI_4 * ((1.8 * d).powi(2) - (1.1 * d).powi(2));
-                    if own.m.class.is_metal() && m.m.class.is_metal() {
-                        // (And no more than a third of what strips the thread tapped in it.)
-                        let strips = std::f64::consts::PI * d * thread * 0.5 * 0.577 * m.m.yield_xy;
-                        return in_metal(own.m.yield_xy, *d, head).min(strips / 3.0);
-                    }
-                    // (A wood screw is drawn up tight, and lets go of most of it as the wood dries.)
-                    if long.is_some() && m.m.class == ploceus_sim::material::Class::Wood && own.m.class == ploceus_sim::material::Class::Wood {
-                        return holds_in_wood(*d, thread, own.m.density, m.m.density).0 / 6.0;
-                    }
-                    let pull = ploceus_sim::fasteners::self_tapping(&m.m, d.max(bore), 0.15 * d, thread).pullout;
-                    (0.2 * own.m.yield_xy.min(60.0) * head).min(pull / 3.0)
-                });
-                let bolt = Bolt { name: format!("{}.{feat}", p.name), parts: (i, j), head: p3(fr.origin + way * sunk), way: p3(way), d: *d, seats: shop.seats(&p.name, crate::value::split_copy(feat).0, fr.origin + way * sunk, way, *d, free - sunk), free: (free - sunk).max(0.0), thread, bore, nut: false, preload, e: 200_000.0, rubs: rubs * if bore > 0.0 || m.m.class.is_metal() { IN_THREAD } else { m.m.friction.clamp(0.05, 0.6) }, by_hold: long.is_some() && m.m.class == ploceus_sim::material::Class::Wood && own.m.class == ploceus_sim::material::Class::Wood };
-                screws.push(Screw { from: i, into: j, size: size.clone(), bolt });
+    for x in shop.axes(&counts) {
+        let (i, j, d, size, feat, reach, free, deep, bore, of) = (x.from, x.into, &x.d, &x.size, &x.feat, &x.reach, x.free, x.deep, x.bore, &x.of);
+        let (p, fr, way, sunk) = (&shop.parts[i], &x.frame, -x.frame.z, x.sunk);
+        if x.nut {
+            let (Ok(own), Ok(m)) = ((shop.mat)(p), (shop.mat)(&shop.parts[j])) else { continue };
+            let head = std::f64::consts::FRAC_PI_4 * ((1.8 * d).powi(2) - (1.1 * d).powi(2));
+            let preload = tight.unwrap_or(if own.m.class.is_metal() && m.m.class.is_metal() { in_metal(own.m.yield_xy.min(m.m.yield_xy), *d, head, of) } else { 0.2 * own.m.yield_xy.min(m.m.yield_xy).min(60.0) * head });
+            let bolt = Bolt { name: format!("{}.{feat}", p.name), parts: (i, j), head: p3(fr.origin + way * sunk), way: p3(way), d: *d, seats: shop.seats(&p.name, crate::value::split_copy(feat).0, fr.origin + way * sunk, way, *d, free - sunk), free: (free - sunk).max(0.5), thread: 0.0, bore: 0.0, nut: true, preload, e: of.e, rubs: IN_THREAD, by_hold: false };
+            screws.push(Screw { from: i, into: j, size: size.clone(), bolt, of: of.clone() });
+            continue;
+        }
+        let (Ok(own), Ok(m)) = ((shop.mat)(p), (shop.mat)(&shop.parts[j])) else { continue };
+        // (A wood screw is as long as its line says, all of it in the wood it reaches; any screw's
+        // length counts from under its head.)
+        let long = wood_screw(size);
+        if long.or(*reach).is_none() {
+            let said = format!("no `hardware` line says how long the screws at `{}.{feat}` are: taken as long enough", p.name);
+            if !notes.contains(&said) {
+                notes.push(said);
             }
         }
+        let thread = long.or(*reach).map_or(deep, |l| deep.min(l - (free - sunk))).min(if long.is_some() { f64::INFINITY } else { 3.0 * d });
+        if thread <= 0.0 {
+            continue;
+        }
+        let preload = tight.unwrap_or_else(|| {
+            // Snug: a fifth of what crushes the plastic under its head, and no more than a
+            // third of what pulls it out.
+            let head = std::f64::consts::FRAC_PI_4 * ((1.8 * d).powi(2) - (1.1 * d).powi(2));
+            if own.m.class.is_metal() && m.m.class.is_metal() {
+                // (And no more than a third of what strips the thread tapped in it.)
+                let strips = std::f64::consts::PI * d * thread * 0.5 * 0.577 * m.m.yield_xy;
+                return in_metal(own.m.yield_xy, *d, head, of).min(strips / 3.0);
+            }
+            // (A wood screw is drawn up tight, and lets go of most of it as the wood dries.)
+            if long.is_some() && m.m.class == ploceus_sim::material::Class::Wood && own.m.class == ploceus_sim::material::Class::Wood {
+                return holds_in_wood(*d, thread, own.m.density, m.m.density).0 / 6.0;
+            }
+            let pull = ploceus_sim::fasteners::self_tapping(&m.m, d.max(bore), 0.15 * d, thread).pullout;
+            (0.2 * own.m.yield_xy.min(60.0) * head).min(pull / 3.0)
+        });
+        let bolt = Bolt { name: format!("{}.{feat}", p.name), parts: (i, j), head: p3(fr.origin + way * sunk), way: p3(way), d: *d, seats: shop.seats(&p.name, crate::value::split_copy(feat).0, fr.origin + way * sunk, way, *d, free - sunk), free: (free - sunk).max(0.0), thread, bore, nut: false, preload, e: of.e, rubs: rubs * if bore > 0.0 || m.m.class.is_metal() { IN_THREAD } else { m.m.friction.clamp(0.05, 0.6) }, by_hold: long.is_some() && m.m.class == ploceus_sim::material::Class::Wood && own.m.class == ploceus_sim::material::Class::Wood };
+        screws.push(Screw { from: i, into: j, size: size.clone(), bolt, of: of.clone() });
     }
     let mut members = vec![first];
     let mut k = 0;
@@ -1391,7 +1541,7 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
         let p = &shop.parts[i];
         let mut meets = vec![false; p.body.as_ref().map_or(0, |b| b.faces.len())];
         // (What is glued or welded goes nowhere on the other's facets.)
-        let loose = |j: usize| { let (x, y) = (&p.name, &shop.parts[j].name); !(glued.is(x, y) || crate::welds::joined(shop.welds, x, y)) };
+        let loose = |j: usize| { let (x, y) = (&p.name, &shop.parts[j].name); !(glued.is(x, y) || shop.one(x, y)) };
         for &j in members.iter().filter(|&&j| j != i && touch(i, j) && loose(j)) {
             if let (Some(a), Some(b)) = (&p.body, &shop.parts[j].body) {
                 meets.iter_mut().zip(ploceus_kernel::near::round_meets(a, b, NEAR)).for_each(|(m, x)| *m |= x);
@@ -1425,7 +1575,7 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
         for (b, &j) in members.iter().enumerate().skip(a + 1) {
             if touch(i, j) {
                 let (x, y) = (&shop.parts[i].name, &shop.parts[j].name);
-                let glue = glued.is(x, y) || crate::welds::joined(shop.welds, x, y);
+                let glue = glued.is(x, y) || shop.one(x, y);
                 joints.push(Joint { parts: (a, b), glued: glue, friction: rubs * mats[a].m.friction.min(mats[b].m.friction).clamp(0.05, 0.6) });
             }
         }
@@ -1536,7 +1686,7 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
             // A steel screw, and the thread it is in: what they have left over what it is drawn up
             // with, against what the load adds.
             let pitch = crate::catalog::thread(&format!("M{}", g(b.d))).map_or(0.15 * b.d, |t| t.pitch);
-            let (tears, shears) = ploceus_sim::fasteners::steel_screw(b.d, pitch);
+            let (tears, shears) = s.of.takes(b.d, pitch);
             let m = &mats[b.parts.1].m;
             let strips = if b.nut || b.thread <= 0.0 || wood_screw(&s.size).is_some() {
                 f64::INFINITY
@@ -1550,7 +1700,7 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
             let more = (pull.tension - b.preload).max(0.0);
             let left = |takes: f64| if takes > b.preload { more / (takes - b.preload) } else { pull.tension / takes };
             let screw = (left(tears).powi(2) + (pull.shear / shears).powi(2)).sqrt();
-            let (used, what) = if left(strips) > screw { (left(strips), format!("its thread pulls out at {} N", g(strips))) } else { (screw, format!("steel of class 8.8 takes {} N and {} N", g(tears), g(shears))) };
+            let (used, what) = if left(strips) > screw { (left(strips), format!("its thread pulls out at {} N", g(strips))) } else { (screw, format!("{} takes {} N and {} N", s.of.said, g(tears), g(shears))) };
             for k in [b.parts.0, b.parts.1] {
                 if 1.0 / used.max(1e-9) < strength[k].0 {
                     screwed[k].get_or_insert(strength[k].0);
@@ -1588,7 +1738,9 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
         Some(Err(why)) => open.iter_mut().for_each(|o| *o = Some(why.clone())),
         _ => {}
     }
-    Ok(Together { rubs, parts: members, result, strength, leaning, screwed, open, screws: screws.into_iter().map(|s| (s.from, s.into, s.size, s.bolt.preload)).collect(), without, notes })
+    let warmed = mats.iter().map(|m| m.warmed.clone()).collect();
+    let grades = screws.iter().map(|s| s.of.said.clone()).collect();
+    Ok(Together { grades, warmed, rubs, parts: members, result, strength, leaning, screwed, open, screws: screws.into_iter().map(|s| (s.from, s.into, s.size, s.bolt.preload)).collect(), without, notes })
 }
 
 /// The length of a wood screw by its size (`4x30 wood`), as the hardware line gives it.
@@ -1886,7 +2038,7 @@ fn shrunk_until_strong(shop: &Shop, part: &str, cases: &[&LoadCase], s: &mut Spa
     let most = s.bends.clone();
     let mut far = Vec::new();
     for c in cases {
-        far.push(as_is(was, c, &(shop.mat)(was)?)?.1);
+        far.push(as_is(was, c, &(shop.mat)(was)?.in_room(c.room.as_ref()))?.1);
     }
     let mut last = String::new();
     for _ in 0..4 {
@@ -1901,7 +2053,7 @@ fn shrunk_until_strong(shop: &Shop, part: &str, cases: &[&LoadCase], s: &mut Spa
             for (l, w) in c.loads.iter_mut().zip(&was.loads) {
                 l.magnitude = w.magnitude;
             }
-            let m = (shop.mat)(&pm)?;
+            let m = (shop.mat)(&pm)?.in_room(c.room.as_ref());
             let (a, b) = as_is(&pm, c, &m)?;
             safety = safety.min(a);
             bends = bends.max(b / far.max(1e-12));

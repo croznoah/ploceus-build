@@ -1,9 +1,9 @@
 design loaded_bracket "Wall bracket for a 2 kg planter, in three widths, with its loads for the simulations"
 
 // Needs: screws to a wall through its back plate; a 2 kg planter hangs at the arm's tip;
-// printed in PETG on a 0.4 mm nozzle; stays well below PETG's softening point on a sunny wall.
+// printed solid in PETG on a 0.4 mm nozzle; stays well below PETG's softening point on a sunny wall.
 
-printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG, infill: 100 }
 
 param width = 30 in 20..60 "Arm width"
 param reach = 60 in 40..120 "How far the arm sticks out"

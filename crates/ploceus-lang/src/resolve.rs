@@ -145,6 +145,11 @@ pub fn resolve_with(file: &File, outside: &Outside) -> Vec<Diag> {
                     check_expr(v, &values, &globals, &mut diags, None);
                 }
             }
+            Item::Glue { a, b, takes, .. } => {
+                for v in [Some(a), Some(b), takes.as_ref()].into_iter().flatten() {
+                    check_expr(v, &values, &globals, &mut diags, None);
+                }
+            }
             Item::Precise { of, word, value, .. } => {
                 // (The faces a length is between are the arguments of a call, `distance(a, b)`.)
                 // (`arm.base.side(toe)` names a side, which the faces know.)

@@ -43,7 +43,7 @@ fn clamped(got: f64, want: f64, what: &str) {
 #[test]
 fn a_bar_held_at_both_ends_matches_the_fixed_fixed_formulas() {
     let _g = one();
-    let src = "printer { material: PLA }\npart bar print: -z {\n  b = box(120, 10, h: 4)\n}\nfixed bar.b.side(-x)\nfixed bar.b.side(+x)\nload 20 N at {x: 0, y: 0, z: 4} toward -z\ncheck deflection(bar) <= 3 mm\ncheck stress(bar) <= 30 MPa\n";
+    let src = "printer { material: PLA, infill: 100 }\npart bar print: -z {\n  b = box(120, 10, h: 4)\n}\nfixed bar.b.side(-x)\nfixed bar.b.side(+x)\nload 20 N at {x: 0, y: 0, z: 4} toward -z\ncheck deflection(bar) <= 3 mm\ncheck stress(bar) <= 30 MPa\n";
     let m = evaluate(src);
     assert_eq!(m.errors(), 0, "{}", rendered(&m, src));
     let (p, l, e, i) = (20.0f64, 120.0f64, mat("PLA").e_xy, 10.0 * 64.0 / 12.0);
@@ -58,7 +58,7 @@ fn a_bar_held_at_both_ends_matches_the_fixed_fixed_formulas() {
 #[test]
 fn a_round_lid_clamped_at_its_rim_matches_the_plate_formulas() {
     let _g = one();
-    let src = "printer { material: PETG }\npart lid {\n  d = cylinder(d: 80, h: 2)\n}\nfixed lid.d.side\npressure 0.02 MPa on lid.d.top\ncheck deflection(lid) <= 2 mm\ncheck stress(lid) <= 20 MPa\n";
+    let src = "printer { material: PETG, infill: 100 }\npart lid {\n  d = cylinder(d: 80, h: 2)\n}\nfixed lid.d.side\npressure 0.02 MPa on lid.d.top\ncheck deflection(lid) <= 2 mm\ncheck stress(lid) <= 20 MPa\n";
     let m = evaluate(src);
     assert_eq!(m.errors(), 0, "{}", rendered(&m, src));
     let (q, a, t, e, nu) = (0.02f64, 40.0f64, 2.0f64, mat("PETG").e_xy, mat("PETG").poisson);
@@ -71,7 +71,7 @@ fn a_round_lid_clamped_at_its_rim_matches_the_plate_formulas() {
 #[test]
 fn a_rod_under_its_own_weight_matches_the_uniform_load_formulas() {
     let _g = one();
-    let src = "printer { material: PLA }\npart rod print: -z {\n  r = box(200, 6, h: 3)\n}\nfixed rod.r.side(-x)\ngravity\ncheck deflection(rod) <= 10 mm\ncheck stress(rod) <= 10 MPa\n";
+    let src = "printer { material: PLA, infill: 100 }\npart rod print: -z {\n  r = box(200, 6, h: 3)\n}\nfixed rod.r.side(-x)\ngravity\ncheck deflection(rod) <= 10 mm\ncheck stress(rod) <= 10 MPa\n";
     let m = evaluate(src);
     assert_eq!(m.errors(), 0, "{}", rendered(&m, src));
     // w = ρ A g (N/mm), δ = w L⁴ / 8 E I, σ = w L² / 2 · c / I.
@@ -106,12 +106,12 @@ fn the_default_print_orientation_is_as_modelled() {
     let _g = one();
     // With no `print:`, a part is read lying as modelled, as the printing notes, supports and
     // exports take it, whichever of its faces is largest.
-    let src = "printer { material: PLA }\npart beam {\n  base = box(10, 40, h: 10)\n  arm = add box(6, 12, h: 60) on base.side(+x)\n}\nfixed beam.base.side(-x)\nload 10 N at beam.arm.top toward +y\ncheck stress(beam) <= 20 MPa\n";
+    let src = "printer { material: PLA, infill: 100 }\npart beam {\n  base = box(10, 40, h: 10)\n  arm = add box(6, 12, h: 60) on base.side(+x)\n}\nfixed beam.base.side(-x)\nload 10 N at beam.arm.top toward +y\ncheck stress(beam) <= 20 MPa\n";
     let m = evaluate(src);
     let n = m.notes.iter().find(|n| n.starts_with("structural: `beam`")).unwrap();
     assert!(n.contains("as modelled, its -z side down"), "{n}");
     // A plain plate lies on its bottom.
-    let m = evaluate("printer { material: PLA }\npart p {\n  b = box(80, 10, h: 4)\n}\nfixed p.b.side(-x)\nload 1 N at p.b.side(+x) toward -z\n");
+    let m = evaluate("printer { material: PLA, infill: 100 }\npart p {\n  b = box(80, 10, h: 4)\n}\nfixed p.b.side(-x)\nload 1 N at p.b.side(+x) toward -z\n");
     let n = m.notes.iter().find(|n| n.starts_with("structural: `p`")).unwrap();
     assert!(n.contains("its -z side down"), "{n}");
 }
@@ -119,7 +119,7 @@ fn the_default_print_orientation_is_as_modelled() {
 #[test]
 fn creep_follows_the_creep_law_and_says_why_it_fails() {
     let _g = one();
-    let base = "printer { material: PLA }\npart lever print: -z {\n  bar = box(60, 8, h: 3)\n}\nfixed lever.bar.side(-x)\nload 2 N at lever.bar.side(+x) toward -z\n";
+    let base = "printer { material: PLA, infill: 100 }\npart lever print: -z {\n  bar = box(60, 8, h: 3)\n}\nfixed lever.bar.side(-x)\nload 2 N at lever.bar.side(+x) toward -z\n";
     let m = evaluate(&format!("{base}check stress(lever) <= 100 MPa\ncheck deflection(lever) <= 100 mm\ncheck creep(lever, for: 30 days) <= 10 mm\ncheck creep(lever, for: 1 year, temp: 50 degC) <= 30 mm\ncheck creep(lever, for: 1 year, temp: 70 degC) <= 30 mm\n"));
     let (s, d0) = (value(&m.checks[0]), value(&m.checks[1]));
     // Thirty days at room temperature: the elastic deflection times the law's growth.
@@ -142,7 +142,7 @@ fn creep_follows_the_creep_law_and_says_why_it_fails() {
 #[test]
 fn fatigue_of_a_printed_part_is_by_its_highest_stress() {
     let _g = one();
-    let src = "printer { material: PLA }\npart lever print: -z {\n  bar = box(60, 8, h: 3)\n}\nfixed lever.bar.side(-x)\nload 2 N at lever.bar.side(+x) toward -z cycles: 1000000\ncheck stress(lever) <= 100 MPa\ncheck fatigue(lever) >= 2\ncheck fatigue(lever, reversed: true) >= 2\n";
+    let src = "printer { material: PLA, infill: 100 }\npart lever print: -z {\n  bar = box(60, 8, h: 3)\n}\nfixed lever.bar.side(-x)\nload 2 N at lever.bar.side(+x) toward -z cycles: 1000000\ncheck stress(lever) <= 100 MPa\ncheck fatigue(lever) >= 2\ncheck fatigue(lever, reversed: true) >= 2\n";
     let m = evaluate(src);
     assert_eq!(m.errors(), 0, "{}", rendered(&m, src));
     let s = value(&m.checks[0]);
@@ -168,7 +168,7 @@ fn an_insert_named_by_its_thread_has_its_common_length() {
 #[test]
 fn a_screw_fix_offers_an_insert_line_that_builds() {
     let _g = one();
-    let src = "printer { material: PLA }\npart box {\n  body = box(60, 40, h: 25)\n  hollow = shell body.top 2\n  posts = add cylinder(d: 7, h: 23) on hollow.floor at corners(48, 28)\n  pilot = cut hole(M3 tap, depth: 4) on posts.top\n}\ncheck pullout(box.pilot) >= 5000 N\nhardware M3x4 socket x4 at box.pilot\n";
+    let src = "printer { material: PLA, infill: 100 }\npart box {\n  body = box(60, 40, h: 25)\n  hollow = shell body.top 2\n  posts = add cylinder(d: 7, h: 23) on hollow.floor at corners(48, 28)\n  pilot = cut hole(M3 tap, depth: 4) on posts.top\n}\ncheck pullout(box.pilot) >= 5000 N\nhardware M3x4 socket x4 at box.pilot\n";
     let m = evaluate(src);
     let c = check(&m, "pullout(box.pilot");
     assert_eq!(c.pass, Some(false), "{}", c.detail);
@@ -217,7 +217,7 @@ fn buckling_near_the_limit_never_reports_a_cut_short_eigen_solve() {
     let _g = one();
     ploceus_eval::sim::fea::clear_memo();
     // Euler gives 1.11 against a limit of 1; an unfinished Lanczos run says more.
-    let src = "printer { material: PLA }\npart post print: -y {\n  c = box(6, 6, h: 120)\n}\nfixed post.c.bottom\nload 50 N at post.c.top toward -z\ncheck buckling(post) >= 1\n";
+    let src = "printer { material: PLA, infill: 100 }\npart post print: -y {\n  c = box(6, 6, h: 120)\n}\nfixed post.c.bottom\nload 50 N at post.c.top toward -z\ncheck buckling(post) >= 1\n";
     let m = evaluate(src);
     let e = mat("PLA").e_xy;
     let pcr = std::f64::consts::PI.powi(2) * e * (6f64.powi(4) / 12.0) / (240.0f64).powi(2);
@@ -229,7 +229,7 @@ fn a_wide_thin_part_with_ribs_is_answered() {
     let _g = one();
     ploceus_eval::sim::fea::clear_memo();
     // A 1 mm plate 160 mm across with ribs on it, held all under: hardly anything moves.
-    let src = "printer { material: PLA }\npart lid {\n  p = box(160, 160, h: 1)\n  ribs = add box(160, 1, h: 5) on p.top at [for i in 0..11: {x: 0, y: -77 + i*14}]\n}\nfixed lid.p.bottom\npressure 0.01 MPa on lid.ribs.top\ncheck deflection(lid) <= 1 mm\n";
+    let src = "printer { material: PLA, infill: 100 }\npart lid {\n  p = box(160, 160, h: 1)\n  ribs = add box(160, 1, h: 5) on p.top at [for i in 0..11: {x: 0, y: -77 + i*14}]\n}\nfixed lid.p.bottom\npressure 0.01 MPa on lid.ribs.top\ncheck deflection(lid) <= 1 mm\n";
     let m = evaluate(src);
     assert_eq!(m.checks[0].pass, Some(true), "{}", m.checks[0].detail);
 }
@@ -238,7 +238,7 @@ fn a_wide_thin_part_with_ribs_is_answered() {
 fn a_thin_plate_held_all_under_is_answered_one_element_through() {
     let _g = one();
     ploceus_eval::sim::fea::clear_memo();
-    let m = evaluate("printer { material: PLA }\npart lid {\n  p = box(100, 100, h: 2)\n}\nfixed lid.p.bottom\npressure 0.01 MPa on lid.p.top\ncheck deflection(lid) <= 1 mm\ncheck stress(lid) <= 1 MPa\n");
+    let m = evaluate("printer { material: PLA, infill: 100 }\npart lid {\n  p = box(100, 100, h: 2)\n}\nfixed lid.p.bottom\npressure 0.01 MPa on lid.p.top\ncheck deflection(lid) <= 1 mm\ncheck stress(lid) <= 1 MPa\n");
     assert_eq!(m.checks[0].pass, Some(true), "{}", m.checks[0].detail);
     // It is only pressed: no more than the pressure itself.
     assert!((0.004..0.013).contains(&value(&m.checks[1])), "{}", m.checks[1].detail);

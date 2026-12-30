@@ -6,7 +6,7 @@ use ploceus_eval::evaluate;
 
 /// The stress of an arm of 14 by 8 mm and `long` on a plate of `wide` by 6 by 50 held by its back, 40 N at the tip, MPa.
 fn stress(wide: f64, x: f64, long: f64, material: &str) -> f64 {
-    let m = evaluate(&format!("part rail material {material} {{\n  plate = box({wide}, 6, h: 50) at {{x: 0, y: 0, z: 0}}\n  arm = add box(14, 8, h: {long}) on plate.side(+y) at {{x: {x}, z: 30}}\n}}\nfixed rail.plate.side(-y)\nload 40 N on rail.arm.top toward -z\ncheck stress(rail) <= 5 MPa\n"));
+    let m = evaluate(&format!("printer {{ infill: 100 }}\npart rail material {material} {{\n  plate = box({wide}, 6, h: 50) at {{x: 0, y: 0, z: 0}}\n  arm = add box(14, 8, h: {long}) on plate.side(+y) at {{x: {x}, z: 30}}\n}}\nfixed rail.plate.side(-y)\nload 40 N on rail.arm.top toward -z\ncheck stress(rail) <= 5 MPa\n"));
     assert_eq!(m.errors(), 0, "{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
     let d = &m.checks[0].detail;
     d.split("is ").nth(1).unwrap_or_else(|| panic!("{d}")).chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect::<String>().parse().unwrap_or_else(|_| panic!("{d}"))

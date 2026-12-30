@@ -2,7 +2,12 @@
 //! 7.M1–M5, 7.P1–P3): the lines parse, the checks are answered after the build by the right
 //! tier, and the answers agree with closed forms where there is one.
 
-use ploceus_eval::{Model, digest, evaluate};
+use ploceus_eval::{Model, digest};
+
+/// The hand sums here are of solid parts: so is a design that says nothing of its printer.
+fn evaluate(src: &str) -> Model {
+    if src.contains("printer {") { ploceus_eval::evaluate(src) } else { ploceus_eval::evaluate(&format!("{}\nprinter {{ infill: 100 }}\n", src.trim_end())) }
+}
 
 fn rendered(m: &Model, src: &str) -> String {
     m.diags.iter().map(|d| d.render(src, "t.weave")).collect()

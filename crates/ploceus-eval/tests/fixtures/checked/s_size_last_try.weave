@@ -7,6 +7,7 @@
 //! pass fits_bed(base, hub, ring, cross, tray, clamp, bed: size(220, 220, 250))
 design scope_phone_adapter "Phone adapter for a spotting scope: three-jaw ring chuck, cross slide, sliding phone clamp"
 // z is the optical axis (x 0, y 0). The scope is below, the phone lies on top, its camera looking down.
+printer { infill: 100 }
 param eyepiece_d = 50 in 42..56 "outside of the eyepiece it is drawn on"
 param phone_w    = 80 in 58..80 "phone (with case) across its sides"
 param phone_t    = 9 in 7..13 "phone (with case) thickness"

@@ -37,6 +37,7 @@ mod mech;
 mod oneway;
 mod poses;
 mod sequence;
+mod tooth;
 pub(crate) use sequence::WHOLE_RANGE;
 mod studies;
 mod water;
@@ -98,6 +99,7 @@ const CHECKS: &[(&str, &str)] = &[
     ("shake_safety", "C0444"),
     ("weld_safety", "C0445"),
     ("weld_fatigue", "C0446"),
+    ("gear_safety", "C0447"),
 ];
 
 /// The code of a simulated check (`finding::check_code` falls back to this).
@@ -650,12 +652,14 @@ pub(crate) fn run(ev: &mut Ev, file: &File, units: &[usize], model: &mut Model) 
         };
         let asked = of(&|u| u == 0);
         let tell = |(expr, text): &(&Expr, String)| {
+            let told = |r| crate::stated::told(ev, file, &snapshot.loads, expr, r);
             if let Some(r) = around.known(ev, text) {
-                return r;
+                return told(r);
             }
             let before = cx.diags.borrow().len();
             let r = answer(&cx, expr, text.clone());
             around.keep(ev, &r, &cx.diags.borrow()[before..], Vec::new());
+            let r = told(r);
             crate::progress::answered(text, &r);
             r
         };
@@ -692,7 +696,7 @@ pub(crate) fn run(ev: &mut Ev, file: &File, units: &[usize], model: &mut Model) 
                     around.keep(&own, &r, &there.diags.borrow()[before..], ev.reads.so_far());
                     r
                 });
-                (text.clone(), r)
+                (text.clone(), crate::stated::told(ev, file, &snapshot.loads, expr, r))
             }));
             crate::printer::speaking_of(was);
             cx.diags.borrow_mut().extend(there.diags.into_inner());
@@ -793,6 +797,7 @@ fn measured(cx: &Cx, name: &str, args: &[Arg], cmp: Option<(BinOp, &Expr)>, text
         "sequence" => sequence::check(cx, args),
         "drive_time" => mech::drive_time(cx, args),
         "wear" => wear::check(cx, args),
+        "gear_safety" => tooth::check(cx, args),
         "heating_time" | "cooling_time" => heat::how_long(cx, name, args),
         _ if studies::NAMES.contains(&name) => studies::check(cx, text, name, args, cmp.and_then(|c| cx.ev.eval(c.1, None, false).ok()), cmp.is_some_and(|c| matches!(c.0, BinOp::Lt | BinOp::Le))),
         "tip_angle" => poses::tip_angle(cx, args),

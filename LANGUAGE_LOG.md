@@ -39,6 +39,8 @@ Status: **done** = built, tried and working · **planned** = not written yet
 | A face by its number (import) | `fixed arm.body.face(7)`, `load 20 N on arm.body.face(7) toward -z`: the number that messages and `ploceus import` give | An imported hole has no name and faces no way, so nothing could be held or loaded there | done |
 | Welds (materials) | `weld arm to base fillet 5 mm`, `weld a to b butt checked`, `check weld_safety(arm) >= 1.5` | Welded parts could only be glued together in a check | done |
 | Shaking welded parts (before round 9) | `weld rib to base fillet 5 mm` then `check shake_safety(rib, by: truck) >= 2`, with only `base` held | "Nothing holds `rib`": a weld did not count | done |
+| Glue (checks that count what is stated) | `glue shelf to wall 15 MPa` | Glue was an option repeated on every check (`glued: true`), and its strength was never judged: a joint pulled eight times over what glue takes passed | done |
+| Gear teeth (the same) | `check gear_safety(pinion.g, torque: 0.5 N*m, cycles: 1000000) >= 1.5` | No check judged a gear's teeth, and none said so | done |
 | How exact a part has to be (materials) | `datum A arm.base.bottom`, `tolerance arm.bore H7`, `tolerance arm.holes position 0.2 to A`, `finish arm.base.top Ra 1.6` | A shop could not be told | done |
 | A range of speeds (materials) | `check shake_distance(arm, at: 2000 rpm..4000 rpm, by: 0.2 mm) <= 0.5 mm` | Shaking could not be checked | done |
 | A box folded from sheet (rounds 9 to 11) | `folded_tray(300, 200, h: 45, t: 1.5, r: 1.5)`: outside sizes, its walls `body.front`, `body.back`, `body.left`, `body.right`. A lid is the same with `along -z` | Trays and enclosures took a page of sums: two crossed channels, their corners cut back by hand | done |

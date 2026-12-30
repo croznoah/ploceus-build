@@ -1856,7 +1856,7 @@ check min_wall(thick) >= 1 mm
 
     #[test]
     fn a_hot_check_is_a_card_of_how_hot_it_is() {
-        const ARM: &str = "design d \"d\"\nprinter { nozzle: 0.4 mm, layer: 0.2 mm, material: PETG }\npart arm {\n  plate = box(32, 6, h: 60)\n  bar = add box(14, 8, h: 80) on plate.side(+y) at {x: 0, z: 40}\n}\nfixed arm.plate.side(-y)\nload 10 N on arm.bar.top toward -z\n";
+        const ARM: &str = "design d \"d\"\nprinter { nozzle: 0.4 mm, layer: 0.2 mm, material: PETG, infill: 100 }\npart arm {\n  plate = box(32, 6, h: 60)\n  bar = add box(14, 8, h: 80) on plate.side(+y) at {x: 0, z: 40}\n}\nfixed arm.plate.side(-y)\nload 10 N on arm.bar.top toward -z\n";
         let checks = "check heat_safety(arm, at: 55 degC) >= 2\ncheck heat_deflection(arm, at: 55 degC) <= 0.5 mm\ncheck heat_deflection(arm, at: 40 degC) <= 90 mm\ncheck heat_safety(arm, at: -20 degC) >= 2\ncheck heat_safety(arm) >= 2\n";
         let (b, all) = found(&format!("{ARM}{checks}"));
         assert_eq!(b.errors, 0, "{:?}", b.diags.iter().map(|d| &d.message).collect::<Vec<_>>());

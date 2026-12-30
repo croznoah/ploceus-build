@@ -176,6 +176,7 @@ fn the_shelf_point_load_gives_a_sensible_stable_safety_factor() {
 /// A wall hook pulled sideways near its tip by a point load: refinement chased the stress
 /// spike under the load (51 MPa against the arm's 4 MPa bending) and the sound hook failed.
 const HOOK: &str = r#"design hook_side "wall hook: an arm out of a plate, a strap pulls sideways near the tip"
+printer { infill: 100 }
 part hook material PETG {
   plate = box(40, 4, h: 50) at {x: 0, y: 2, z: 0}
   arm   = add box(10, 40, h: 8) at {x: 0, y: 24, z: 0}
@@ -199,6 +200,7 @@ fn a_point_load_spike_does_not_fail_a_sound_hook() {
 /// A block pressed on a small raised pad: the spread line keeps the load's direction and
 /// builds, and its answer is close to the point load's (the patch is about the pad's size).
 const PAD: &str = r#"design pad "a block with a small raised pad, pressed on the pad"
+printer { infill: 100 }
 part blk material PLA {
   base = box(40, 40, h: 10) at {x: 0, y: 0, z: 0}
   pad  = add cylinder(d: 6, h: 2) at {x: 0, y: 0, z: 10}

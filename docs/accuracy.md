@@ -37,7 +37,9 @@ These say "only an estimate" and are never a pass: airflow, fatigue (welds too),
 
 - **The model is right.** The loads, what is held and the material are what the design says. Something held by `fixed` does not give at all; a real clamp does.
 - **Published material data.** The answer names the material, its grade and what it takes. Your batch or your printer may differ.
-- **Friction and screws.** Parts that touch rub with the friction the answer gives, dry. Screws are steel of class 8.8, tightened as `tight:` says; without it the answer names the guess it used.
+- **Friction and screws.** Parts that touch rub with the friction the answer gives, dry. Screws are steel of class 8.8 unless their line says otherwise (`brass`, `A2-70`, `12.9`), tightened as `tight:` says; without it the answer names the guess it used.
+- **What the design states counts.** A warm room, welds and glue are in the safety figure. A load that repeats or stays on for long needs `fatigue` or `creep` as well, and until the design has it the answer is "not proven". A print that gives no infill counts as 15% filled.
+- **Left out, and said so.** How glue peels and ages; knocks and wear of gear teeth.
 - **No real parts yet.** All of this compares one calculation with another. Tests on real parts have not been made.
 
 Test anything that could hurt someone or break something.

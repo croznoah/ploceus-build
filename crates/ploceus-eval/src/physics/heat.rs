@@ -327,6 +327,11 @@ const CELLS: [usize; 4] = [60_000, 150_000, 400_000, 1_000_000];
 /// The temperatures have settled when a finer grid moves none by more than this, of how much warmer
 /// or colder than the room the parts get, nor by a third of a degree.
 const SETTLED: f64 = 0.03;
+/// Where even the finest grid moves them by more, but by no more than this, the answer stands with three
+/// times that move as what it may be off by: what is off falls at least as fast as the cells get
+/// smaller, 1.4 times each, so at most two and a half times the last move is left. (The thin skins of
+/// a sparse print take more cells than there is room for.)
+const NEARLY: f64 = 0.10;
 /// And no sooner than there are this many cells to the thinnest wall. (A round wall is steps of cells, that carry less
 /// along it than it does: a ring of 6 mm was 1.7 °C too cool at its far end with three and with five cells to it, that
 /// agreed by luck, 0.6 with nine and 0.3 with thirteen.)
@@ -353,6 +358,8 @@ pub(crate) fn settled(setup: &ThermalSetup) -> Res<Settled> {
         let mut before: Option<Settled> = None;
         // (Two grids have agreed.)
         let mut agreed = false;
+        // How far the last grid moved them, and how much warmer or colder than the room they get.
+        let mut moved = (f64::INFINITY, 0.0);
         let thinnest = thermal::thinnest(setup);
         let walls = thermal::thinnest_round(setup);
         let joined = thermal::joined(setup);
@@ -374,6 +381,7 @@ pub(crate) fn settled(setup: &ThermalSetup) -> Res<Settled> {
                     // (Not known from one grid alone: all of it.)
                     let off = b.map_or(most, |b| r.parts.iter().zip(&b.r.parts).flat_map(|(n, o)| [n.max_c - o.max_c, n.min_c - o.min_c]).map(f64::abs).fold(0.0, f64::max));
                     let done = off <= (SETTLED * most).max(0.33);
+                    moved = (off, most);
                     // (Two grids may agree by luck, and both be out by what cells of any size are: a thin round wall
                     // made of their steps carries a little more or less than it does. Up to 1.6%, against CalculiX.)
                     // (With fewer cells to a round wall than that is known of, what is off falls no faster than the cells
@@ -406,7 +414,12 @@ pub(crate) fn settled(setup: &ThermalSetup) -> Res<Settled> {
                 break;
             }
         }
-        Ok(before.expect("solved at least once"))
+        let mut last = before.expect("solved at least once");
+        if !last.sure && moved.0 <= NEARLY * moved.1 {
+            last.off = last.off.max(3.0 * moved.0);
+            last.sure = true;
+        }
+        Ok(last)
     };
     (*HEAT.get(k, make, |r| r.is_ok())).clone()
 }

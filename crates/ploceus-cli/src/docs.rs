@@ -276,6 +276,7 @@ mod tests {
             ("fixed", "sims"),
             ("loadcase", "sims"),
             ("weld", "sims"),
+            ("glue", "sims"),
             ("temperature", "sims"),
             ("printer", "printing"),
             ("print:", "printing"),

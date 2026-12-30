@@ -3,7 +3,7 @@ design pressure_tube "A PETG tube 40 across with 2 mm walls, 0.5 MPa (5 bar) ins
 // Closed form (Lamé, thick-walled cylinder, the test checks it): hoop stress at the bore
 // p (ro² + ri²) / (ro² - ri²) = 4.76 MPa.
 
-printer { nozzle: 0.4 mm, layer: 0.2 mm, material: PETG }
+printer { nozzle: 0.4 mm, layer: 0.2 mm, material: PETG, infill: 100 }
 
 part tank {
   wall = tube(od: 40, id: 36, h: 100)

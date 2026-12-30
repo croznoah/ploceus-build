@@ -132,7 +132,7 @@ fn a_point_is_put_on_the_nearest_surface() {
 
 #[test]
 fn self_weight_counts_every_made_part() {
-    let src = format!("{BRACKET}fixed br.base.bottom\ngravity\n");
+    let src = format!("printer {{ infill: 100 }}\n{BRACKET}fixed br.base.bottom\ngravity\n");
     let m = evaluate(&src);
     assert_eq!(m.errors(), 0, "{}", rendered(&m, &src));
     let g = m.loads[0].gravity.as_ref().expect("gravity");

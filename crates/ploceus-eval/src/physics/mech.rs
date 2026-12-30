@@ -140,6 +140,94 @@ fn mechanism_without(cx: &Cx, drive: Option<usize>, out: &[&str]) -> Res<(Mechan
     Ok((mech, index, held))
 }
 
+/// The rubbing in a mechanism's joints, as it is dry: a pin in its hole, a slide, a thread. What was
+/// taken for each, and the joints with nothing drawn that they turn on.
+fn rubbing(cx: &Cx, mech: &mut Mechanism) -> (Vec<String>, Vec<String>) {
+    use ploceus_sim::kinematics::JointKind as K;
+    /// A ball or roller bearing, by its bore.
+    const ROLLS: f64 = 0.005;
+    /// A thread's flanks lean 30 degrees: they press that much harder.
+    const FLANKS: f64 = 1.155;
+    let joints = &cx.model.joints;
+    let group = |part: &str| -> Vec<usize> {
+        let of = joints.iter().find(|j| j.part == part);
+        std::iter::once(part).chain(of.into_iter().flat_map(|j| j.carries.iter().map(String::as_str))).filter_map(|n| cx.ev.part_index.get(n).copied()).collect()
+    };
+    let grips = |of: &[usize]| of.iter().filter_map(|&i| crate::material::of(&cx.ev.parts[i])).map(|o| o.row.friction).reduce(f64::max);
+    // The round faces about a line: how far off it, and whether they look away from it (a pin).
+    let round = |of: &[usize], at: ploceus_geom::Vec3, way: ploceus_geom::Vec3| -> Vec<(f64, bool)> {
+        let mut out = Vec::new();
+        for b in of.iter().filter_map(|&i| cx.ev.parts[i].body.as_ref()) {
+            for (k, f) in b.faces.iter().enumerate() {
+                let ploceus_geom::Surface::Cylinder { frame, radius } = &b.surfaces[f.surface.ix()] else { continue };
+                if frame.z.dot(way).abs() < 0.999 || (at - frame.origin).cross(frame.z).length() > 0.2 + 0.05 * radius {
+                    continue;
+                }
+                let n = b.face_normal(ploceus_kernel::FaceId(k as u32), 0.0, 0.0);
+                out.push((*radius, n.dot(frame.x) > 0.0));
+            }
+        }
+        out
+    };
+    let (mut said, mut none) = (Vec::new(), Vec::new());
+    let n = mech.joints.len();
+    let mut takes: Vec<Option<(f64, f64)>> = vec![None; n];
+    for (k, js) in mech.joints.iter().enumerate() {
+        match &js.kind {
+            K::Coupled { ratio: 0.0, .. } => {}
+            K::Coupled { driver, driven, .. } | K::Cam { cam: driver, follower: driven, .. } => {
+                // (A nut goes along the screw that drives it; a rack goes across its gear's shaft.)
+                let (Some(l), Some(f)) = (joints.get(*driver), joints.get(*driven)) else { continue };
+                if !l.turns() || f.turns() || l.axis.dot(f.axis).abs() < 0.999 {
+                    if matches!(js.kind, K::Cam { .. }) {
+                        none.push(format!("how `{}` rubs on its cam", f.part));
+                    }
+                    continue;
+                }
+                let own = group(&l.part);
+                let Some(r) = round(&own, l.point, l.axis).into_iter().filter(|c| c.1).map(|c| c.0).reduce(f64::min) else { none.push(format!("the thread `{}` turns", l.part)); continue };
+                let mu = grips(&own).into_iter().chain(grips(&group(&f.part))).reduce(f64::max).unwrap_or(0.3);
+                takes[k] = Some((mu * FLANKS, r));
+                said.push(format!("the thread of `{}` d{} at {}", l.part, trim((20.0 * r).round() / 10.0), trim(mu)));
+            }
+            K::Revolute { axis } | K::Screw { axis, .. } => {
+                let name = js.name.split(" on ").next().unwrap_or(&js.name).to_string();
+                let own = group(&name);
+                let rest: Vec<usize> = (0..cx.ev.parts.len()).filter(|i| !own.contains(i)).collect();
+                let bearing = cx.model.hardware.iter().filter(|h| h.kind.contains("bearing")).flat_map(|h| h.placed.iter().map(move |p| (h, p))).filter(|(_, p)| p.1.z.dot(*axis).abs() > 0.99 && (js.point - p.1.origin).cross(*axis).length() < 1.0).filter_map(|(h, _)| h.dims.iter().find(|d| matches!(d.0.as_str(), "bore" | "inside diameter" | "inner diameter" | "id")).map(|d| d.1)).reduce(f64::min);
+                if let Some(d) = bearing {
+                    takes[k] = Some((ROLLS, 0.5 * d));
+                    said.push(format!("`{name}` on a bearing"));
+                    continue;
+                }
+                let (a, b) = (round(&own, js.point, *axis), round(&rest, js.point, *axis));
+                // A pin of one in a hole of the other, the closest fit; or a hole that a screw or pin not drawn goes in.
+                let fit = a.iter().flat_map(|x| b.iter().map(move |y| (x, y))).filter(|(x, y)| x.1 != y.1 && (x.0 - y.0).abs() <= 1.0).min_by(|p, q| (p.0.0 - p.1.0).abs().total_cmp(&(q.0.0 - q.1.0).abs())).map(|(x, y)| x.0.max(y.0));
+                let r = fit.or_else(|| a.iter().chain(&b).filter(|c| !c.1).map(|c| c.0).reduce(f64::min));
+                let Some(r) = r else { none.push(format!("what `{name}` turns on")); continue };
+                let mu = grips(&own).into_iter().chain(grips(&rest.iter().copied().filter(|&i| !round(&[i], js.point, *axis).is_empty()).collect::<Vec<_>>())).reduce(f64::max).unwrap_or(0.3);
+                takes[k] = Some((if matches!(js.kind, K::Screw { .. }) { FLANKS * mu } else { mu }, r));
+                said.push(format!("`{name}` on a pin of {} mm at {}", trim((20.0 * r).round() / 10.0), trim(mu)));
+            }
+            K::Prismatic { .. } => {
+                let name = js.name.split(" on ").next().unwrap_or(&js.name).to_string();
+                let mu = grips(&group(&name)).unwrap_or(0.3);
+                takes[k] = Some((mu, 0.0));
+                said.push(format!("`{name}` sliding at {}", trim(mu)));
+            }
+            _ => {}
+        }
+    }
+    for (js, t) in mech.joints.iter_mut().zip(takes) {
+        js.friction = t;
+    }
+    (said, none)
+}
+
+fn round3(x: f64) -> f64 {
+    format!("{x:.2e}").parse().unwrap_or(x)
+}
+
 /// What the held joints mean, for the digest.
 fn held_text(held: &[String]) -> String {
     if held.is_empty() { String::new() } else { format!("; {} held where built (drive one joint at a time)", held.join(", ")) }
@@ -302,7 +390,8 @@ pub(super) fn runs_into<'a>(cx: &'a Cx, part: &'a str) -> impl Iterator<Item = &
 /// `drive_torque(crank, case: lift)`: the most effort the driving joint needs over its range.
 pub(crate) fn drive_torque(cx: &Cx, args: &[Arg]) -> Res<Answer> {
     let (k, j, (a, b)) = driven(cx, args, "drive_torque")?;
-    let (mech, index, held) = mechanism(cx, Some(k))?;
+    let (mut mech, index, held) = mechanism(cx, Some(k))?;
+    let (rubs, unknown) = rubbing(cx, &mut mech);
     let (loads, text) = loads_for(cx, args, &mech)?;
     let sw = crate::kin::sweep(&mech, index[k], a, b, &SweepSettings { steps: steps_for(90, turns_of(j, a, b)), mesh_every: 1000, ..SweepSettings::default() });
     if sw.samples.is_empty() {
@@ -314,7 +403,7 @@ pub(crate) fn drive_torque(cx: &Cx, args: &[Arg]) -> Res<Answer> {
     for smp in &sw.samples {
         let st = mech.statics(smp, index[k], &loads);
         loose = loose.max(st.unbalanced);
-        if st.drive_effort.abs() >= best.0.abs() {
+        if st.drive_effort.abs() + st.friction_effort >= best.0.abs() + best.2 {
             best = (st.drive_effort, smp.drive, st.friction_effort);
         }
         for r in &st.reactions {
@@ -332,11 +421,15 @@ pub(crate) fn drive_torque(cx: &Cx, args: &[Arg]) -> Res<Answer> {
     let (dim, at) = if hinge { (Dim::TORQUE, format!("{}°", trim(best.1.to_degrees().round()))) } else { (Dim::FORCE, format!("{} mm", trim((best.1 * 10.0).round() / 10.0))) };
     let lock = sw.lock.as_ref().map(|l| format!("; it only reaches {} of its range (a dead point)", trim(if hinge { l.at.to_degrees().round() } else { l.at }))).unwrap_or_default();
     Ok(Answer::Measure(
-        best.0.abs(),
+        best.0.abs() + best.2,
         dim,
         format!(
-            " at `{}` = {at} against {text}, with nothing rubbing: friction in pins, slides and threads comes on top (a plain screw thread takes 4 to 8 times this); the most a joint carries is {} at `{}`{lock}{} [tier: quasi-static through the mechanism (virtual work), {} positions]",
+            " at `{}` = {at} against {text}: {} with nothing rubbing and {} for what rubs{}{}; the most a joint carries is {} at `{}`{lock}{} [tier: quasi-static through the mechanism (virtual work), {} positions]",
             j.part,
+            show(round3(best.0.abs()), dim),
+            show(round3(best.2), dim),
+            if rubs.is_empty() { String::new() } else { format!(" (dry: {}; grease halves it)", rubs.join(", ")) },
+            if unknown.is_empty() { String::new() } else { format!("; not in it, as the design does not show it: {}", unknown.join(" and ")) },
             show((worst_reaction.0 * 100.0).round() / 100.0, Dim::FORCE),
             worst_reaction.1,
             held_text(&held),

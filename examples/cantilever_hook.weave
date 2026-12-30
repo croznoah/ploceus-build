@@ -4,7 +4,7 @@ design cantilever_hook "A coat hook: an 80 mm arm out of a wall plate with a lip
 // flat so the arm runs along the layers (PLA, E 3000 MPa): tip deflection F L³ / 3 E I = 5.33 mm
 // (plus 0.01 mm shear), root stress M c / I = 15 MPa.
 
-printer { nozzle: 0.4 mm, layer: 0.2 mm, material: PLA }
+printer { nozzle: 0.4 mm, layer: 0.2 mm, material: PLA, infill: 100 }
 
 part hook print: -z {
   plate = box(4, 30, h: 30)

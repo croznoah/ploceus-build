@@ -303,13 +303,13 @@ fn an_included_file_welds_and_measures_with_its_own_values() {
 fn included_parts_are_simulated_where_they_stand() {
     let part = "part arm material PETG {\n  body = box(80, w, h: 8)\n  dimple = cut cylinder(d: 1, h: 1) at {x: 0, y: 0, z: 7.5}\n}\n";
     let lines = "fixed arm.body.side(-x)\nload 20 N at {x: X, y: Y, z: 38} on arm toward -z\ncheck deflection(arm, ignore: dimple) <= 5 mm\ncheck flex(arm) <= 9 mm\n";
-    let whole = format!("design one\nparam w = 10\n{part}{}", lines.replace("X", "38").replace("Y", "0").replace("z: 38", "z: 8"));
+    let whole = format!("design one\nprinter {{ material: PETG, infill: 100 }}\nparam w = 10\n{part}{}", lines.replace("X", "38").replace("Y", "0").replace("z: 38", "z: 8"));
     let d = Dir::new(
         "simulated",
         &[
             ("whole.weave", &whole),
             ("parts/arm.weave", &format!("design arm\nparam w = 10\n{part}")),
-            ("main.weave", &format!("design one\ninclude \"parts/arm.weave\" at {{x: 100, y: 0, z: 30}}\n{}", lines.replace("X", "138").replace("Y", "0"))),
+            ("main.weave", &format!("design one\nprinter {{ material: PETG, infill: 100 }}\ninclude \"parts/arm.weave\" at {{x: 100, y: 0, z: 30}}\n{}", lines.replace("X", "138").replace("Y", "0"))),
         ],
     );
     let (a, b) = (d.build("whole.weave"), d.build("main.weave"));

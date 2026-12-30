@@ -400,18 +400,56 @@ pub fn thread_torque(f: f64, d_pitch: f64, pitch: f64, mu: f64, r_head: f64) -> 
     f * (d_pitch / 2.0 * (pitch + pi * mu * d_pitch * sec) / (pi * d_pitch - mu * pitch * sec) + mu * r_head)
 }
 
-/// What a steel screw of the usual class (8.8) takes itself, N: pulled, until it starts to give
-/// (640 MPa over the area its thread leaves), and pushed sideways through the thread (0.6 of that).
-/// A stainless A2-70 one takes about 0.7 of it.
-pub fn steel_screw(d: f64, pitch: f64) -> (f64, f64) {
-    let area = std::f64::consts::FRAC_PI_4 * (d - 0.9382 * pitch).max(0.5 * d).powi(2);
-    (640.0 * area, 0.6 * 640.0 * area)
+/// What a screw is made of: where it starts to give and where it breaks, MPa.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Grade {
+    pub yields: f64,
+    pub breaks: f64,
+    /// How stiff, MPa.
+    pub e: f64,
+    /// `steel of class 8.8`.
+    pub said: String,
 }
 
-/// The torque that draws an 8.8 screw as tight as it should be (70% of where it gives), N·mm, with
-/// the usual nut factor of 0.2.
-pub fn steel_screw_torque(d: f64, pitch: f64) -> f64 {
-    0.2 * d * 0.7 * steel_screw(d, pitch).0
+impl Grade {
+    /// Steel of class 8.8: what a screw is taken to be when nothing says.
+    pub fn usual() -> Grade {
+        Grade { yields: 640.0, breaks: 800.0, e: 200_000.0, said: "steel of class 8.8".into() }
+    }
+    /// By a word for what it is made of or for its class (`brass`, `stainless`, `A4-80`, `10.9`), of a
+    /// screw `d` thick: ISO 898-1 for steel, ISO 3506-1 for stainless (class 70 unless said),
+    /// ISO 8839 for brass (CU2, and CU3 over 6 mm) and aluminium (AL1, the weakest sold).
+    pub fn named(word: &str, d: f64) -> Option<Grade> {
+        let w = word.to_ascii_lowercase();
+        let e = match w.as_str() { "brass" => 100_000.0, "aluminium" | "aluminum" => 70_000.0, _ => 200_000.0 };
+        let of = |yields: f64, breaks: f64, said: String| Some(Grade { yields, breaks, e, said });
+        match w.as_str() {
+            "brass" => return if d <= 6.0 { of(340.0, 440.0, "brass".into()) } else { of(250.0, 370.0, "brass".into()) },
+            "aluminium" | "aluminum" => return of(if d <= 10.0 { 230.0 } else { 180.0 }, 270.0, "aluminium".into()),
+            "stainless" | "a2" | "a4" => return of(450.0, 700.0, format!("stainless steel {}-70", if w == "a4" { "A4" } else { "A2" })),
+            _ => {}
+        }
+        if let Some((kind @ ("a2" | "a4"), class)) = w.split_once('-') {
+            let (y, b) = match class { "50" => (210.0, 500.0), "70" => (450.0, 700.0), "80" => (600.0, 800.0), _ => return None };
+            return of(y, b, format!("stainless steel {}-{class}", kind.to_uppercase()));
+        }
+        // (`10.9`: a tenth of a hundredth of what breaks it, and the share of that where it gives.)
+        let known = ["4.6", "4.8", "5.6", "5.8", "6.8", "8.8", "9.8", "10.9", "12.9"];
+        let (a, b) = known.contains(&w.as_str()).then(|| w.split_once('.'))??;
+        let breaks = 100.0 * a.parse::<f64>().ok()?;
+        of(breaks * b.parse::<f64>().ok()? / 10.0, breaks, format!("steel of class {w}"))
+    }
+    /// What such a screw takes itself, N: pulled, until it starts to give over the area its thread
+    /// leaves, and pushed sideways through the thread (0.6 of that).
+    pub fn takes(&self, d: f64, pitch: f64) -> (f64, f64) {
+        let area = std::f64::consts::FRAC_PI_4 * (d - 0.9382 * pitch).max(0.5 * d).powi(2);
+        (self.yields * area, 0.6 * self.yields * area)
+    }
+    /// The torque that draws it as tight as it should be (70% of where it gives), N·mm, with the
+    /// usual nut factor of 0.2.
+    pub fn torque(&self, d: f64, pitch: f64) -> f64 {
+        0.2 * d * 0.7 * self.takes(d, pitch).0
+    }
 }
 
 /// Self-tapping (thread-forming) screw of major diameter `d` and `pitch` engaged `length` mm

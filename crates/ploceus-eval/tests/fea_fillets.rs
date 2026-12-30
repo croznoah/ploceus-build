@@ -17,6 +17,11 @@ use std::time::Duration;
 
 static ONE: Mutex<()> = Mutex::new(());
 
+/// These are held against sums of solid parts.
+fn solid(src: &str) -> ploceus_eval::Model {
+    evaluate(&format!("{src}\nprinter {{ infill: 100 }}\n"))
+}
+
 fn one() -> std::sync::MutexGuard<'static, ()> {
     let g = ONE.lock().unwrap_or_else(|e| e.into_inner());
     ploceus_eval::sim::fea::set_cache_dir(None);
@@ -43,7 +48,7 @@ impl SurfaceSnap for Faces {
 }
 
 fn body(src: &str) -> Body {
-    let m = evaluate(src);
+    let m = solid(src);
     assert_eq!(m.errors(), 0, "{src}");
     m.parts[0].body.clone().expect("a body")
 }
@@ -175,7 +180,7 @@ fn check<'a>(m: &'a ploceus_eval::Model, start: &str) -> &'a ploceus_eval::Check
 #[test]
 fn fine_fea_answers_on_a_bar_with_every_edge_rounded() {
     let _g = one();
-    let m = evaluate(ALL_ROUND);
+    let m = solid(ALL_ROUND);
     assert_eq!(m.errors(), 0);
     // 20 s of FEA and what cannot be stopped mid-step
     for start in ["deflection(bar", "safety_factor(bar"] {
@@ -216,7 +221,7 @@ check deflection(br, at: {x: 30, y: 0, z: 2}) <= 3 mm
 #[test]
 fn an_l_bracket_rounded_all_round_answers_from_a_converged_solve() {
     let _g = one();
-    let m = evaluate(BRACKET);
+    let m = solid(BRACKET);
     assert_eq!(m.errors(), 0);
     for start in ["deflection(br", "safety_factor(br"] {
         let c = check(&m, start);

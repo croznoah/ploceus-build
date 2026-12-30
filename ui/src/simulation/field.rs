@@ -507,7 +507,7 @@ impl Field {
         if self.wear.as_ref().is_some_and(|w| w.of == *of) || self.holds.len() != self.nodes.len() {
             return false;
         }
-        let Some(e) = ploceus_eval::sim::fea::endurance(model, of.part, of.cycles, of.reversed) else { return false };
+        let Some(e) = ploceus_eval::sim::fea::endurance(model, of.part, &of.case, of.cycles, of.reversed) else { return false };
         let says = (of.says as f32).min(MOST);
         let used: Vec<f32> = self.nodes.iter().zip(&self.holds).map(|(n, h)| ((100. * e.used(n.values[0] as f64, *h as f64)) as f32).min(says)).collect();
         let near = self.near_sharp(part);
@@ -1005,6 +1005,7 @@ mod tests {
     fn stress_is_told_as_the_safety_factor_is() {
         // Two arms on one plate, each with a sharp corner where a solve has no end.
         let src = "design d \"d\"
+printer { infill: 100 }
 part rail material PETG {
   plate = box(120, 6, h: 50) at {x: 0, y: 0, z: 0}
   long  = add box(14, 8, h: 45) on plate.side(+y) at {x: -40, z: 30}

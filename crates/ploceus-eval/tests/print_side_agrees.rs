@@ -63,7 +63,7 @@ fn strength_comes_as_numbers_too() {
     assert!((a.yields / a.stress / a.safety - 1.0).abs() < 1e-6, "{a:?}");
     assert!(s.solid.is_none());
     let i = s.inside.expect("it is printed");
-    assert!(i.assumed && i.infill == 1.0 && i.walls == 2.0 && (i.sides - 0.9).abs() < 1e-9 && (i.flats - 0.8).abs() < 1e-9, "{i:?}");
+    assert!(i.assumed && i.infill == 0.15 && i.walls == 2.0 && (i.sides - 0.9).abs() < 1e-9 && (i.flats - 0.8).abs() < 1e-9, "{i:?}");
 }
 
 /// A print is judged where it is nearest what it holds, not where its stress is highest: here a pull along the

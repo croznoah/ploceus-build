@@ -9,6 +9,11 @@ use ploceus_eval::{Model, digest, evaluate};
 use std::time::Duration;
 
 /// The agent's final design (without the printer it added by hand).
+/// Printed solid, as the hand sums have it.
+fn solid(src: &str) -> String {
+    format!("{}\nprinter {{ infill: 100 }}\n", src.trim_end())
+}
+
 const TRELLIS: &str = r#"design fan_trellis "Five-rib fan trellis with spike for a 15 cm pot, prints flat"
 param thick = 6 in 4..10
 part trellis material PETG print: -y {
@@ -48,7 +53,7 @@ fn value(detail: &str) -> f64 {
 
 #[test]
 fn a_flat_fan_of_ribs_answers_its_strength_checks() {
-    let m = evaluate(TRELLIS);
+    let m = evaluate(&solid(TRELLIS));
     assert_eq!(m.errors(), 0);
     for start in ["stress(trellis", "safety_factor(trellis"] {
         let c = check(&m, start);
@@ -80,7 +85,7 @@ check deflection(s, at: {x: 0, y: -3, z: 300}) <= 500 mm
 
 #[test]
 fn the_plate_model_matches_beam_theory_where_beam_theory_holds() {
-    let m = evaluate(SPIKE);
+    let m = evaluate(&solid(SPIKE));
     assert_eq!(m.errors(), 0);
     let c = check(&m, "stress(s");
     assert_eq!(c.pass, Some(true), "{}", c.detail);
@@ -112,7 +117,7 @@ load 5 N at {x: 0, y: 0, z: 300} toward +y
 #[test]
 fn a_branching_part_no_model_takes_still_gets_a_bound_at_the_section_carrying_the_load() {
     // No check: no FEA runs, and the fact says what the stem carries.
-    let m = evaluate(BRANCH);
+    let m = evaluate(&solid(BRANCH));
     assert_eq!(m.errors(), 0);
     let note = m.notes.iter().find(|n| n.text.starts_with("structural: `s`")).expect("structural note");
     assert!(note.text.contains("not a clean beam, plate or pressure vessel"), "{}", note.text);
@@ -122,7 +127,7 @@ fn a_branching_part_no_model_takes_still_gets_a_bound_at_the_section_carrying_th
     assert!((9.0..=11.5).contains(&mpa), "{mpa}: {}", note.text);
     assert!(note.text.contains("6 x 24 mm") && note.text.contains("at least that"), "{}", note.text);
     // A limit under that bound fails for certain, whatever FEA manages in the time.
-    let src = format!("{BRANCH}check stress(s) <= 8 MPa\n");
+    let src = solid(&format!("{BRANCH}check stress(s) <= 8 MPa\n"));
     let m = evaluate(&src);
     let c = check(&m, "stress(s)");
     assert_eq!(c.pass, Some(false), "{}", c.detail);
@@ -180,7 +185,7 @@ check stress(p) <= 30 MPa
 #[test]
 fn a_flat_part_loaded_in_its_own_plane_agrees_with_the_plates_formula() {
     let src = TRELLIS.replace("toward +y", "toward +x");
-    let m = evaluate(&src);
+    let m = evaluate(&solid(&src));
     assert_eq!(m.errors(), 0);
     let c = check(&m, "stress(trellis");
     assert_eq!(c.pass, Some(true), "{}", c.detail);
@@ -194,7 +199,7 @@ fn a_flat_part_loaded_in_its_own_plane_agrees_with_the_plates_formula() {
 #[test]
 fn in_its_plane_the_plate_model_matches_beam_theory() {
     let src = SPIKE.replace("toward +y", "toward +x");
-    let m = evaluate(&src);
+    let m = evaluate(&solid(&src));
     let c = check(&m, "stress(s");
     assert!(c.detail.contains("flat plate"), "{}", c.detail);
     let s = value(&c.detail);

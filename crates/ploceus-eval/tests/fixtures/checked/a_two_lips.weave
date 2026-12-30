@@ -1,5 +1,6 @@
 //! pass safety_factor(f) >= 1
 //! pass flex_force(f) >= 0.1 N
+printer { infill: 100 }
 part f material PETG {
   foot = box(20, 10, h: 6)
   arm = add box(16, 2, h: 40) at {x: 0, y: 0, z: 6}

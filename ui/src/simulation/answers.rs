@@ -197,7 +197,7 @@ pub const MEASURES: &[(Group, &[&str])] = &[
     (
         Group::Strength,
         &[
-            "deflection", "stress", "safety_factor", "buckling", "creep", "snap_strain", "hinge_strain", "pullout", "strip_torque", "bearing",
+            "deflection", "stress", "safety_factor", "buckling", "creep", "snap_strain", "hinge_strain", "pullout", "strip_torque", "bearing", "gear_safety",
             "survives_drop",
         ],
     ),
@@ -925,6 +925,7 @@ pub fn label(name: &str) -> String {
         "assembly_safety" => "Strength",
         "joint_gap" => "Gap",
         "weld_safety" => "Safety factor, welds",
+        "gear_safety" => "Safety factor, gear teeth",
         "weld_fatigue" => "Fatigue factor, welds",
         "spare_material" => "Not needed",
         "mass" => "Weight, solid",
@@ -1715,6 +1716,7 @@ fn words(name: &str) -> Option<[&'static str; 4]> {
         "assembly_stress" => ["Stress of", "with the parts together", "Too much stress with the parts together", "Too little stress with the parts together"],
         "assembly_safety" => ["Margin of", "with the parts together", "Margin too big with the parts together", "Too weak with the parts together"],
         "weld_safety" => ["Weld margin of", "", "Weld margin too big", "Weld too weak"],
+        "gear_safety" => ["Tooth margin of", "", "Tooth margin too big", "Teeth too weak"],
         "weld_fatigue" => ["Weld fatigue margin of", "", "Weld fatigue margin too big", "Weld cracks too soon"],
         "joint_gap" => ["Lifts", "off the part it sits on", "Gap between them too wide", "Gap between them too small"],
         "spare_material" => ["", "of it is not needed", "Uses more material than it needs", "Too little material to spare"],

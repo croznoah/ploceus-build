@@ -28,6 +28,9 @@ pub(crate) struct SimMat {
     pub core: Option<Core>,
     /// How it is printed inside; `None` for a material not printed.
     pub inside: Option<Inside>,
+    /// Softer and weaker than the row says, as the room it is in is warm: what is left of it (0.8), and
+    /// that in words.
+    pub warmed: Option<(f64, String)>,
 }
 
 /// What a printed part is made of inside, as its strength is worked out.
@@ -52,7 +55,32 @@ impl Inside {
     }
 }
 
+/// How much of its strength may go in the warmth before that is counted.
+const COUNTED: f64 = 0.995;
+
 impl SimMat {
+    /// As stiff and strong as it is in this room, °C.
+    pub fn in_room(mut self, room: Option<&(f64, String)>) -> SimMat {
+        let Some((t, said)) = room.filter(|_| self.warmed.is_none()) else { return self };
+        let k = ploceus_sim::softening::keeps(&ploceus_sim::softening::thermal(&self.m), *t);
+        if k > COUNTED {
+            return self;
+        }
+        let m = &mut self.m;
+        for x in [&mut m.e_xy, &mut m.e_z, &mut m.tensile_xy, &mut m.tensile_z, &mut m.yield_xy] {
+            *x *= k;
+        }
+        for x in [&mut m.g_z, &mut m.shear_z] {
+            *x = x.map(|x| x * k);
+        }
+        m.fatigue = m.fatigue.map(|f| ploceus_sim::material::SnCurve { sf: f.sf * k, ..f });
+        self.warmed = Some((k, format!("{} keeps {}% of its strength and stiffness {said}, and is counted so", m.name, super::g((1000.0 * k).round() / 10.0))));
+        self
+    }
+    /// The same said after an answer, or nothing.
+    pub fn warm_note(&self) -> String {
+        self.warmed.as_ref().map_or(String::new(), |w| format!("; {}", w.1))
+    }
     pub fn frame(&self) -> PrintFrame<'_> {
         self.m.printed(self.up)
     }
@@ -176,7 +204,7 @@ pub(crate) fn of(pm: &PartModel, pr: &crate::printer::Printer, side: &str, how: 
     // (A gyroid or lattice core is the part's own inside.)
     let i = Inside::of(pr);
     let core = if printed && !crate::infill::has_core(pm) { Core::new(i.infill, [up.x, up.y, up.z], i.sides, i.flats) } else { None };
-    Ok(SimMat { m, name: shown, printed, up, lies, core, inside: printed.then_some(i) })
+    Ok(SimMat { m, name: shown, printed, up, lies, core, inside: printed.then_some(i), warmed: None })
 }
 
 /// Which way a part's grain runs, or its sheet is thin, as the digest calls that, and whether the
@@ -248,16 +276,17 @@ pub(crate) fn inside_note(pm: &PartModel, m: &SimMat) -> Option<String> {
     }
     let i = m.inside?;
     if m.core.is_none() {
-        return Some(if i.assumed { "solid, as the design gives no infill (a sparse print is much weaker)" } else { "solid (100% infill)" }.into());
+        return Some("solid (100% infill)".into());
     }
     let mm = |x: f64| trim((x * 100.0).round() / 100.0);
     Some(format!(
-        "{} walls ({} mm) and {} top and bottom layers ({} mm) round {}% infill",
+        "{} walls ({} mm) and {} top and bottom layers ({} mm) round {}% infill{}",
         trim(i.walls),
         mm(i.sides),
         trim(i.skins),
         mm(i.flats),
-        trim((i.infill * 1000.0).round() / 10.0)
+        trim((i.infill * 1000.0).round() / 10.0),
+        if i.assumed { ", as slicers print when the design gives none (`printer { infill: 100 }` for solid)" } else { "" }
     ))
 }
 

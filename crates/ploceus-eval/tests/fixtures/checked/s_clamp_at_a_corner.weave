@@ -1,6 +1,7 @@
 //! pass safety_factor(r) >= 1.8
 //! pass safety_factor(r) <= 5
 design pr "ply runner"
+printer { infill: 100 }
 param b = 40 in 20..80
 part r material PETG {
   body = box(30, 160, h: 9)

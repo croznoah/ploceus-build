@@ -52,6 +52,10 @@ pub(crate) struct Riding {
 pub enum CarriedOn {
     Triangles(Vec<u32>),
     Point(P3, f64),
+    /// Round several points together, each as wide as this: what screws hold it by.
+    Points(Vec<P3>, f64),
+    /// All of the surface in this box: where something is glued on.
+    Within(P3, P3),
 }
 
 impl Default for ModalOptions {
@@ -159,6 +163,14 @@ impl<'a> Mass<'a> {
     }
 }
 
+/// The faces no further than `r` from a point, or the nearest one.
+fn round(areas: &[(f64, P3)], at: P3, r: f64) -> Vec<usize> {
+    let far = |i: usize| norm(std::array::from_fn(|k| areas[i].1[k] - at[k]));
+    let near = (0..areas.len()).min_by(|&a, &b| far(a).total_cmp(&far(b)));
+    let r = near.map_or(r, |i| r.max(far(i) + 1e-9));
+    (0..areas.len()).filter(|&i| far(i) <= r).collect()
+}
+
 /// How each carried weight falls on the nodes: by the area of the faces around them.
 pub(crate) fn on_nodes(mesh: &fea::QuadMesh, carried: &[Carried]) -> Riding {
     let mut out: std::collections::BTreeMap<u32, f64> = Default::default();
@@ -167,11 +179,16 @@ pub(crate) fn on_nodes(mesh: &fea::QuadMesh, carried: &[Carried]) -> Riding {
         let areas: Vec<(f64, P3)> = mesh.boundary.iter().map(|f| { let (a, _, m) = fea::face_area_normal(f, &mesh.nodes); (a, m) }).collect();
         let faces: Vec<usize> = match &c.on {
             CarriedOn::Triangles(tris) => (0..areas.len()).filter(|&i| tris.contains(&mesh.boundary[i].source_tri)).collect(),
-            CarriedOn::Point(at, r) => {
-                let far = |i: usize| norm(std::array::from_fn(|k| areas[i].1[k] - at[k]));
-                let near = (0..areas.len()).min_by(|&a, &b| far(a).total_cmp(&far(b)));
-                let r = near.map_or(*r, |i| r.max(far(i) + 1e-9));
-                (0..areas.len()).filter(|&i| far(i) <= r).collect()
+            CarriedOn::Point(at, r) => round(&areas, *at, *r),
+            CarriedOn::Points(at, r) => {
+                let mut all: Vec<usize> = at.iter().flat_map(|p| round(&areas, *p, *r)).collect();
+                all.sort_unstable();
+                all.dedup();
+                all
+            }
+            CarriedOn::Within(lo, hi) => {
+                let all: Vec<usize> = (0..areas.len()).filter(|&i| (0..3).all(|k| areas[i].1[k] >= lo[k] && areas[i].1[k] <= hi[k])).collect();
+                if all.is_empty() { round(&areas, std::array::from_fn(|k| 0.5 * (lo[k] + hi[k])), 0.0) } else { all }
             }
         };
         let all: f64 = faces.iter().map(|&i| areas[i].0).sum();

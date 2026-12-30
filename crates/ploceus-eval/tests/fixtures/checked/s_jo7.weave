@@ -4,6 +4,7 @@
 //! FAIL pullout(lid.h) >= 8800 N
 design jo7 "x"
 // M3 in PETG: 12 mm engaged pulls out at 1863 N; each loaded 2200 -> must fail
+printer { infill: 100 }
 part base material PETG { b = box(x: 60, y: 60, z: 20) at {x: 0, y: 0, z: 0}
  h = cut hole(M3 tap, depth: 15) on b.top at corners(40, 40) }
 part lid material al6061 { p = box(x: 60, y: 60, z: 8) at {x: 0, y: 0, z: 20}

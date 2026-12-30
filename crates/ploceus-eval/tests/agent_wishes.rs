@@ -349,7 +349,7 @@ fn inch_holes_and_two_loops_in_a_list() {
 /// A strength check without the small details: solved as if their lines were not written.
 #[test]
 fn a_strength_check_leaves_details_out() {
-    let src = |x: &str| format!("part arm material PLA {{\n  b = box(100, 20, h: 8)\n  t = cut text(\"LOAD\", size: 8, depth: 0.6, bold: true) on b.top\n  k = fillet t.floor.edges 0.1\n}}\nfixed arm.b.side(-x)\nload 20 N on arm.b.side(+x) toward -z\ncheck safety_factor(arm{x}) >= 2\n");
+    let src = |x: &str| format!("printer {{ infill: 100 }}\npart arm material PLA {{\n  b = box(100, 20, h: 8)\n  t = cut text(\"LOAD\", size: 8, depth: 0.6, bold: true) on b.top\n  k = fillet t.floor.edges 0.1\n}}\nfixed arm.b.side(-x)\nload 20 N on arm.b.side(+x) toward -z\ncheck safety_factor(arm{x}) >= 2\n");
     let c = evaluate(&src(", ignore: t")).checks.remove(0);
     // 6 F L / (b h^2) = 9.375 MPa at the root, and a little more at the held edge itself.
     let peak: f64 = c.detail.split("peak ").nth(1).and_then(|t| t.split(' ').next()).and_then(|t| t.parse().ok()).unwrap_or(0.0);

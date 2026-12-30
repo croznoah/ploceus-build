@@ -2,6 +2,7 @@
 //! pass safety_factor(b) >= 2.5
 design two_spikes "an arm held at a pin's hole, with a sharp-cornered letter at its end"
 // The letter's inside corners spike highest; the hole's rim, held, spikes too, and is no better to judge by.
+printer { infill: 100 }
 part a material ASA {
   bar = box(6, 55, h: 14) at {x: 0, y: 55, z: 0}
   letter = add text("N", size: 32, h: 6) at {x: -3, y: 92, z: 7} along +x

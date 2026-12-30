@@ -176,10 +176,10 @@ fn hinge(ev: &Ev, sim: &mut Sim, args: &[Arg]) -> Result<Measured, String> {
 }
 
 /// The `hardware` line that goes in `part.feature`: its words, count and the frames of the
-/// places it goes.
-fn hardware_at(ev: &Ev, sim: &Sim, i: usize, f: &str) -> Option<(Vec<String>, bool, Vec<Frame>)> {
+/// places it goes, and its `specs`.
+fn hardware_at(ev: &Ev, sim: &Sim, i: usize, f: &str) -> Option<(Vec<String>, bool, Vec<Frame>, Vec<String>)> {
     for it in &sim.hardware {
-        let Item::Hardware { words, custom, clauses, .. } = it else { continue };
+        let Item::Hardware { words, custom, clauses, specs, .. } = it else { continue };
         let Some(at) = clauses.iter().find(|c| c.kw.name == "at").and_then(|c| c.value.as_ref()) else { continue };
         let hits = |v: &Value| matches!(v, Value::Feature(PartRef::Other(k), x) | Value::Faces(PartRef::Other(k), x, _) if *k == i && crate::value::split_copy(x).0 == f);
         let ok = match ev.eval(at, None, false) {
@@ -193,7 +193,7 @@ fn hardware_at(ev: &Ev, sim: &Sim, i: usize, f: &str) -> Option<(Vec<String>, bo
                 Some(s) => s.3.clone(),
                 None => pm.feats.iter().find(|x| x.name == f).map(|x| x.instances.iter().map(|k| k.frame).collect()).unwrap_or_default(),
             };
-            return Some((words.clone(), *custom, frames));
+            return Some((words.clone(), *custom, frames, specs.iter().map(|s| s.value.clone()).collect()));
         }
     }
     None
@@ -237,7 +237,7 @@ fn post(b: &Body, p: Vec3, dir: Vec3, r: f64) -> Option<(f64, f64)> {
 fn screws(ev: &Ev, sim: &mut Sim, n: &str, args: &[Arg]) -> Result<Measured, String> {
     let (i, f) = target(ev, args, n)?;
     let pm = &ev.parts[i];
-    let (words, custom, frames) = hardware_at(ev, sim, i, &f).ok_or_else(|| format!("no `hardware` line goes in `{}.{f}`: write what goes there, `hardware M3x12 x{} at {}.{f}`", pm.name, pm.feats.iter().find(|x| x.name == f).map_or(1, |x| x.instances.len()), pm.name))?;
+    let (words, custom, frames, specs) = hardware_at(ev, sim, i, &f).ok_or_else(|| format!("no `hardware` line goes in `{}.{f}`: write what goes there, `hardware M3x12 x{} at {}.{f}`", pm.name, pm.feats.iter().find(|x| x.name == f).map_or(1, |x| x.instances.len()), pm.name))?;
     let what = words.join(" ");
     let own = ev.components.own_entries();
     let th = crate::hardware::thing(&words, custom, &own);
@@ -309,17 +309,19 @@ fn screws(ev: &Ev, sim: &mut Sim, n: &str, args: &[Arg]) -> Result<Measured, Str
     };
     // The screw itself, and the post it sits in, give too.
     let mut hold = hold;
-    let (steel, _) = ploceus_sim::fasteners::steel_screw(d, pitch);
+    // (What an insert is made of says nothing of the screw in it.)
+    let grade = if insert { None } else { crate::hardware::grade(words.iter().map(String::as_str).chain(specs.iter().map(String::as_str)), d) }.unwrap_or_else(ploceus_sim::fasteners::Grade::usual);
+    let (steel, _) = grade.takes(d, pitch);
     let mut gives = String::new();
     if steel < hold.pullout {
-        gives = format!("; the screw itself gives first, at {} N (steel, class 8.8)", g(steel));
+        gives = format!("; the screw itself gives first, at {} N ({})", g(steel), grade.said);
         hold.pullout = steel;
     }
-    // Twisted that hard the screw breaks (8.8: 800 MPa where it starts to give at 640).
-    let twists = ploceus_sim::fasteners::steel_screw_torque(d, pitch) / 0.7 * 1.25;
+    // Twisted that hard the screw breaks (class 8.8: 800 MPa where it starts to give at 640).
+    let twists = grade.torque(d, pitch) / 0.7 * grade.breaks / grade.yields;
     let strips = if twists < hold.strip_torque { format!("the screw twists off at {} N·m, before its thread strips", g(twists / 1000.0)) } else { format!("strips at {} N·m", g(hold.strip_torque / 1000.0)) };
     hold.strip_torque = hold.strip_torque.min(twists);
-    hold.tighten_torque = hold.tighten_torque.min(ploceus_sim::fasteners::steel_screw_torque(d, pitch));
+    hold.tighten_torque = hold.tighten_torque.min(grade.torque(d, pitch));
     if let Some((area, wide)) = bp.body.as_ref().and_then(|b| post(b, fr.origin + dir * (free_to(b, start + side, dir) + 0.5 * bite.min(len)), dir, 0.5 * if insert { knurl } else { d })) {
         let tears = area * m.frame().strength_along(dir);
         if tears < hold.pullout {
@@ -370,7 +372,7 @@ fn bearing(ev: &Ev, sim: &mut Sim, args: &[Arg]) -> Result<Measured, String> {
             (d, pm.feats.iter().find(|x| x.name == f).map(|x| x.instances.iter().map(|k| k.frame).collect()).unwrap_or_default())
         }
     };
-    let bolt = hardware_at(ev, sim, i, &f).and_then(|(w, custom, _)| crate::hardware::thing(&w, custom, &ev.components.own_entries()).screw).map_or(d_hole, |x| x.0);
+    let bolt = hardware_at(ev, sim, i, &f).and_then(|(w, custom, ..)| crate::hardware::thing(&w, custom, &ev.components.own_entries()).screw).map_or(d_hole, |x| x.0);
     let b = pm.body.as_ref().ok_or("did not build")?;
     if frames.is_empty() {
         return Err("no holes".into());

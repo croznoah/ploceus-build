@@ -115,12 +115,12 @@ fn a_drill_point_is_no_sharp_inside_corner() {
 
 /// The effort at a crank was taken for the whole of it: a plain screw takes several times more.
 #[test]
-fn the_effort_of_a_drive_says_that_nothing_rubs() {
+fn the_effort_of_a_drive_says_what_rubs() {
     let m = evaluate(
         "design t\nprinter { material: PETG }\npart nut { body = box(30, 30, 10) at {x: 0, y: 0, z: 40} }\npart crank { body = cylinder(d: 10, h: 100) at {x: 60, y: 0, z: 0} }\nassembly {\n  crank hinge +z at {x: 60, y: 0} continuous\n  nut slide +z follows crank steps [[0, 0], [360, 2]]\n}\nloadcase lift { load 100 N on nut.body.top toward -z }\ncheck drive_torque(crank, case: lift) <= 200 N*mm\n",
     );
     let (pass, detail) = check(&m, 0);
-    assert!(pass == Some(true) && detail.contains("with nothing rubbing"), "{detail}");
+    assert!(pass == Some(false) && detail.contains("with nothing rubbing and") && detail.contains("the thread of `crank` d10") && detail.contains("not in it, as the design does not show it: what `crank` turns on"), "{detail}");
 }
 
 /// `load (f) N` was read and `torque (t) N*mm` was not.

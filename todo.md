@@ -240,6 +240,11 @@ Printed parts after many loads (fatigue) are still judged at the highest stress.
 ### 6. Release
 - [x] Publish a list of the supported types. Anything else is labelled "estimate" and never counts towards "every check passes". (`docs/accuracy.md`.)
 - [ ] Every answer states the material grade, bolt class, tightness and friction it assumed. (Parts together: done. Single parts name the grade and its yield strength.)
+- [x] A check does not pass while it leaves out something the design states: warm rooms, welds, glue, repeated and long loads, what a screw is made of, what is screwed on, friction in a drive, gear teeth, and that a print is hollow (15% infill when none is given).
+- [ ] Plies sliding over each other beside a held edge: a plywood arm went from 1.17 to 0.955 when the rule for held edges changed, and neither figure has been compared with anything outside.
+- [ ] A repeated-load answer takes its doubt from the ordinary strength reading, which goes on moving at a sharp corner: a grooved shaft has its 0.79 to 0.3% and says it may be off by 92%.
+- [ ] Hollow prints solve slower than solid ones, some several times: the stress just under a loaded skin creeps up as the mesh gets finer, and joints take more rounds. Their walls want elements of their own.
+- [ ] How much infill takes before it tears. It is taken to lose strength as it loses stiffness, which no measurement backs yet (Bean, Lopez-Anido and Vel, 2025, doi 10.1007/s40964-025-01200-7, has them for gyroid).
 - [ ] Fresh audits of the checks and docs.
 - [ ] Compare with real measurements that others have published, since no one here can test parts: bolted plates first (ETH Zurich, 72 specimens, https://www.research-collection.ethz.ch/handle/20.500.11850/666865), then notched and shouldered metal parts, cooling in still air, and printed parts, where the most is unknown. What each test measured, and what it does not cover, is written down with the result.
 - [ ] Rounds of complex designs through the real agent, with no wrong answers from the build two rounds in a row.
@@ -262,7 +267,6 @@ Printed parts after many loads (fatigue) are still judged at the highest stress.
 ## Your decisions
 
 - [ ] **Airflow, fatigue, creep and wear as "estimate" for now.** Both audits and I recommend it.
-- [ ] **Real-world tests.** Both audits and I recommend starting now, alongside the rest: a pinned part and a bolted bracket, a few copies of each, measuring how far they move and when they stay bent, not just when they break.
 
 ## Not now
 

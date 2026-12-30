@@ -1574,9 +1574,9 @@ PRINTING (the design side; slicing and print time are the slicer's)
   // Nothing said: judged as modelled (-z), but laid on the bed and in a 3MF on a side it prints
   // clearly better on, unless it carries a load or has holes sized for the way it is modelled.
   printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG,
-            infill: 15, walls: 2, filament: 1.75 mm }   // infill and walls: for strength, weight and heat; solid without
-  Without `infill` a part is taken as solid. Slicers often print 15%: a loaded part is then much
-  weaker, as its walls carry nearly all of the load. Give the figures it is really printed with.
+            infill: 15, walls: 2, filament: 1.75 mm }   // infill and walls: for strength, weight and heat; 15 and 2 without
+  Without `infill` a print counts as 15% filled, as slicers print it: its walls carry nearly all
+  of the load. `infill: 100` for a solid one. Give the figures it is really printed with.
   Every build: a `print:` note per made part (side, size, bed contact, each face that needs support
   with where it is, bridges, islands, a side that needs less) and a `material:` note (mass solid and
   as printed, filament). With a `printer` block, or `print:` on the part, they are warnings:

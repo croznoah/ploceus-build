@@ -37,6 +37,11 @@ pub struct LoadCase {
     pub gravity: Option<Gravity>,
     /// Why the force behind a `load 1.2 mm …` could not be found: nothing is solved then.
     pub refused: Option<String>,
+    /// How warm the room is, °C, and in words (`in a 70 °C room`): `ambient`, the warmest of what may
+    /// go with these loads.
+    pub room: Option<(f64, String)>,
+    /// Something in it gives off heat or is held warm (`heat`), so that each place is as warm as it gets.
+    pub heated: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,6 +76,9 @@ pub struct Load {
     /// `load 1.2 mm on clip.lip toward +x`: pushed until it has moved this far (mm). The force
     /// that takes, `magnitude`, is worked out before the case is solved (`sim::settle`).
     pub moved: Option<f64>,
+    /// How many times it comes and goes (`cycles: 10000`), and how long it stays, hours (`for: 1 year`).
+    pub cycles: Option<f64>,
+    pub hours: Option<f64>,
     /// Given as a weight (`load 2 kg on …`): something that sits on it, and moves with it.
     pub weight: bool,
     /// From where it sits to the middle of that weight, mm (`height 35 mm`); of anything else zero.
@@ -748,7 +756,8 @@ pub(crate) fn read(ev: &Ev, file: &File) -> (Vec<LoadCase>, Vec<Diag>) {
     cases.extend(named.iter().map(|(n, _, ls)| (n.clone(), common.iter().copied().chain(ls.iter().copied()).collect())));
     let mut out = Vec::new();
     for (name, lines) in cases {
-        let mut case = LoadCase { name: name.clone(), loads: Vec::new(), supports: Vec::new(), gravity: None, refused: None };
+        let mut case = LoadCase { name: name.clone(), loads: Vec::new(), supports: Vec::new(), gravity: None, refused: None, room: None, heated: false };
+        (case.room, case.heated) = crate::stated::room(ev, file, &name, &named.iter().map(|n| n.0.as_str()).collect::<Vec<_>>());
         // (A `fixed` line that could not be read says so itself.)
         let lost = lines.iter().any(|l| matches!(l.kind.name.as_str(), "fixed" | "rests") && resolved.get(&(*l as *const LoadLine)).is_none_or(|r| r.is_none()));
         for l in lines {
@@ -1218,7 +1227,8 @@ fn resolve_line(r: &mut Resolver, l: &LoadLine) -> Result<Resolved, Vec<Diag>> {
                     v => return Err(vec![Diag::error("E0640", format!("`height` takes how far off the face it acts, got {}", v.describe()), e.span).fix("e.g. `load 1.2 kg on deck.top height 35 mm`")]),
                 },
             };
-            let load = Load { kind, part: r.ev.parts[part].name.clone(), what: match &target.kind { ExprKind::List(v) if spread => v.iter().map(crate::expr::render).collect::<Vec<_>>().join(" and "), _ => crate::expr::render(target) }, point, faces, spread, direction, magnitude: mag, moved, weight: is_mass, high, of_height: false, text, span: l.span };
+            let said = |k: &str, dim: Dim| clause(k).and_then(|e| match r.ev.eval(e, None, false) { Ok(Value::Num(x, d)) if d.unwrap_or(Dim::NONE) == dim && x > 0.0 => Some(x), _ => None });
+            let load = Load { kind, part: r.ev.parts[part].name.clone(), what: match &target.kind { ExprKind::List(v) if spread => v.iter().map(crate::expr::render).collect::<Vec<_>>().join(" and "), _ => crate::expr::render(target) }, point, faces, spread, direction, magnitude: mag, moved, cycles: said("cycles", Dim::NONE), hours: said("for", Dim::TIME).map(|s| s / 3600.0), weight: is_mass, high, of_height: false, text, span: l.span };
             // Off to one side of where it sits (on a wall) it twists that too.
             let twist = high.cross(direction * mag);
             let more = (twist.length() > 1e-6 * mag.abs() && twist.length() > 0.0).then(|| Load { kind: LoadKind::Torque, direction: twist.normalized(), magnitude: twist.length(), weight: false, high: Vec3::ZERO, of_height: true, ..load.clone() });

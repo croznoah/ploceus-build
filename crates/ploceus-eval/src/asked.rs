@@ -177,7 +177,7 @@ impl Around {
             c.refused = None;
             c.loads.iter_mut().filter(|l| l.moved.is_some()).for_each(|l| l.magnitude = 0.0);
         }
-        h.str(&placeless(&(&loads, &model.joints, &model.loop_joints, &model.welds, &model.printer)));
+        h.str(&placeless(&(&loads, &model.joints, &model.loop_joints, &(&model.welds, &model.glues), &model.printer)));
         h.str(&placeless(&(&model.hardware, &model.precise)));
         let mut endless: Vec<_> = ev.endless.iter().collect();
         endless.sort();

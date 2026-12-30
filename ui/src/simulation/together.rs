@@ -505,7 +505,7 @@ fn rest(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, of: &Asked, h:
 mod tests {
     use super::*;
 
-    const LID: &str = "design d \"d\"\nprinter { nozzle: 0.4 mm, layer: 0.2 mm, material: PETG }\npart base {\n  block = box(60, 40, h: 12)\n  pilots = cut hole(d: 3.3, depth: 10) on block.top at {x: -20, y: -10}, {x: -20, y: 10}\n}\npart arm {\n  bar = box(100, 40, h: 6) at {x: 20, y: 0, z: 12}\n  screws = cut hole(M4 clearance) on bar.top at {x: -20, y: -10}, {x: -20, y: 10} through\n}\nfixed base.block.bottom\nload 25 N on arm.bar.side(+x) toward +z\n";
+    const LID: &str = "design d \"d\"\nprinter { nozzle: 0.4 mm, layer: 0.2 mm, material: PETG, infill: 100 }\npart base {\n  block = box(60, 40, h: 12)\n  pilots = cut hole(d: 3.3, depth: 10) on block.top at {x: -20, y: -10}, {x: -20, y: 10}\n}\npart arm {\n  bar = box(100, 40, h: 6) at {x: 20, y: 0, z: 12}\n  screws = cut hole(M4 clearance) on bar.top at {x: -20, y: -10}, {x: -20, y: 10} through\n}\nfixed base.block.bottom\nload 25 N on arm.bar.side(+x) toward +z\n";
 
     fn told(src: &str) -> (Build, Arc<Told>) {
         let b = crate::real::test(src, std::path::Path::new("design.weave"), &[]);

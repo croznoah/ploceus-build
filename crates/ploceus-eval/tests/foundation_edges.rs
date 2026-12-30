@@ -109,7 +109,7 @@ fn a_failing_variant_is_said_under_the_first_line() {
 fn loads_add_up_in_closed_form() {
     // A 2 kg weight on a 40 x 20 top: 19.6133 N straight down, spread over 800 mm².
     // Self-weight: 40 x 20 x 10 of PLA (1.24 g/cm³) is 9.92 g.
-    let src = "part s material PLA {\n  b = box(40, 20, h: 10)\n}\nfixed s.b.bottom\ngravity\nload 2 kg on s.b.top\ntorque 3 N*m on s.b.side(+x) around +x\n";
+    let src = "printer { infill: 100 }\npart s material PLA {\n  b = box(40, 20, h: 10)\n}\nfixed s.b.bottom\ngravity\nload 2 kg on s.b.top\ntorque 3 N*m on s.b.side(+x) around +x\n";
     let m = evaluate(src);
     assert_eq!(m.errors(), 0, "{}", rendered(&m, src));
     let c = &m.loads[0];

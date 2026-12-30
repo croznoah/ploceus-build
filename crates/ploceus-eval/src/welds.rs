@@ -551,13 +551,18 @@ pub fn welded(model: &crate::Model, part: &str, case: &str, cycles: Option<f64>)
 }
 
 pub(crate) fn work(shop: &Shop, part: &str, case: &str, cycles: Option<f64>, all: bool) -> Res<Welded> {
-    let mut mine: Vec<usize> = (0..shop.welds.len()).filter(|&i| shop.welds[i].names.0 == part || shop.welds[i].names.1 == part).collect();
-    if mine.is_empty() {
+    if !shop.welds.iter().any(|w| w.names.0 == part || w.names.1 == part) {
         return Err(format!("`{part}` is not welded to anything: `weld {part} to <part> fillet 4 mm`"));
     }
     // (What the metal beside a weld takes is looked at only where the heat softens it or it tires.)
     let forces = cycles.is_none() && shop.welds.iter().all(|w| w.rule.soft.is_none());
     let t = studies::hold(shop, part, case, &Glued::None, None, if forces { Asked::Forces } else { Asked::Stress })?;
+    judged(shop, part, case, t, cycles, all)
+}
+
+/// The same of parts solved together already.
+pub(crate) fn judged(shop: &Shop, part: &str, case: &str, t: Together, cycles: Option<f64>, all: bool) -> Res<Welded> {
+    let mut mine: Vec<usize> = (0..shop.welds.len()).filter(|&i| shop.welds[i].names.0 == part || shop.welds[i].names.1 == part).collect();
     // (What comes off passes nothing on: the weld would be strong under what never reaches it.)
     let on = |p: &str| shop.case(case).is_ok_and(|c| c.loads.iter().any(|l| l.part == p) || c.gravity.as_ref().is_some_and(|g| g.parts.iter().any(|x| x.0 == p)));
     if let Some(&k) = t.result.loose.iter().find(|&&k| on(&shop.parts[t.parts[k]].name)) {

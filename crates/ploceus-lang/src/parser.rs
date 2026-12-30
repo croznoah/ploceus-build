@@ -7,7 +7,7 @@ use crate::lexer::{SAME_LINE, Tok, Token, lex};
 
 /// Words that start a clause after a feature's shape.
 pub const CLAUSE_WORDS: &[&str] = &["on", "in", "at", "through", "up_to", "tilt", "spin", "toward", "along", "repeat", "mirror", "draft", "align", "to", "joint", "nut", "hinge", "slide", "range", "with", "follows", "ratio", "continuity", "wrap", "between"];
-const ITEM_WORDS: &[&str] = &["design", "use", "include", "param", "let", "part", "component", "catalog", "sketch", "assembly", "check", "require", "hardware", "weld", "datum", "tolerance", "finish", "accept", "printer", "variant", "load", "pressure", "torque", "fixed", "rests", "gravity", "loadcase", "heat", "ambient", "fan", "mounted", "drawing", "material"];
+const ITEM_WORDS: &[&str] = &["design", "use", "include", "param", "let", "part", "component", "catalog", "sketch", "assembly", "check", "require", "hardware", "weld", "glue", "datum", "tolerance", "finish", "accept", "printer", "variant", "load", "pressure", "torque", "fixed", "rests", "gravity", "loadcase", "heat", "ambient", "fan", "mounted", "drawing", "material"];
 /// The fields of a `catalog` besides its table.
 pub const CATALOG_FIELDS: &[&str] = &["kind", "words", "group", "hole", "depth", "fit", "hex", "cutout", "corner", "sits", "look", "usual", "example", "note"];
 /// Words after a load line's value: where it acts and which way.
@@ -526,6 +526,7 @@ impl Parser {
             }
             "hardware" => self.hardware()?,
             "weld" => self.weld()?,
+            "glue" => self.glue()?,
             "datum" | "tolerance" | "finish" => self.precise()?,
             "accept" => self.accept()?,
             "printer" | "variant" => self.settings()?,
@@ -1908,6 +1909,25 @@ impl Parser {
             None
         };
         Ok(Item::Weld { a, b, kind, size, checked, on, span: start.to(self.prev_span()) })
+    }
+
+    fn glue(&mut self) -> PResult<Item> {
+        const HOW: &str = "`glue shelf to wall 15 MPa` (what the glue takes, off its data sheet)";
+        let start = self.bump().span;
+        if self.at_line_end() {
+            return Err(self.unexpected("the two parts to glue").fix(HOW));
+        }
+        let a = self.additive()?;
+        if !self.is_word("to") {
+            return Err(self.unexpected("`to`").fix(HOW));
+        }
+        self.bump();
+        let b = self.additive()?;
+        let takes = if self.at_line_end() { None } else { Some(self.additive()?) };
+        if !self.at_line_end() {
+            return Err(self.unexpected("the end of the line").fix(HOW));
+        }
+        Ok(Item::Glue { a, b, takes, span: start.to(self.prev_span()) })
     }
 
     fn hardware(&mut self) -> PResult<Item> {

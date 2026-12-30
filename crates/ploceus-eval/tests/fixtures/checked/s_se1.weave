@@ -2,6 +2,7 @@
 //! estimate air_rise(box1) <= 100 K
 design se1 "x"
 // board 5 W in box; board should be ~air + 35..50
+printer { infill: 100 }
 part box1 material PLA { b = box(x: 100, y: 100, z: 50) at {x: 0, y: 0, z: 0}
  c = cut box(x: 95, y: 95, z: 45) at {x: 0, y: 0, z: 2.5}
  }

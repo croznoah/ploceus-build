@@ -351,7 +351,7 @@ impl<'a> Sim<'a> {
             return r.clone();
         }
         let r = (|| {
-            let m = self.mat(ev, i)?;
+            let m = self.mat(ev, i)?.in_room(case.room.as_ref());
             let pm = &ev.parts[i];
             let body = pm.body.clone().ok_or_else(|| format!("`{}` did not build", pm.name))?;
             let mesh = self.mesh(ev, i).ok_or("no mesh")?.clone();
@@ -387,7 +387,7 @@ impl<'a> Sim<'a> {
         if let Some(r) = self.roots.get(&key) {
             return r.clone();
         }
-        let m = self.mat(ev, i).ok();
+        let m = self.mat(ev, i).ok().map(|m| m.in_room(case.room.as_ref()));
         let name = ev.parts[i].name.clone();
         let r = match (m, self.mesh(ev, i).cloned()) {
             _ if case.refused.is_some() => None,
@@ -439,7 +439,7 @@ impl<'a> Sim<'a> {
         if let Some(why) = &case.refused {
             return Err(why.clone());
         }
-        let m = self.mat(ev, i)?;
+        let m = self.mat(ev, i)?.in_room(case.room.as_ref());
         let pm = &ev.parts[i];
         let body = pm.body.clone().ok_or_else(|| format!("`{}` did not build", pm.name))?;
         let r = match fea::run(pm, &body, case, &m, &all, fea::Effort { enough, exactly, cycles, cache_only: self.recall || reduced_only() }) {
@@ -686,7 +686,7 @@ pub(crate) fn run(ev: &mut Ev, file: &File, model: &mut Model) {
                 known.push(d.clone());
             }
             if let Some(slot) = model.checks.get_mut(d.index) {
-                *slot = r;
+                *slot = crate::stated::told(ev, file, &cases, &d.expr, r);
             }
             continue;
         }
@@ -694,7 +694,7 @@ pub(crate) fn run(ev: &mut Ev, file: &File, model: &mut Model) {
         let r = ploceus_kernel::times::timed(|| format!("check: {}", model.checks.get(d.index).map_or("a simulation", |c| c.text.as_str())), || check(ev, &mut sim, &cases, &d.expr));
         asked.keep(ev, &r, &ev.diags[before..], Vec::new());
         if let Some(slot) = model.checks.get_mut(d.index) {
-            *slot = r;
+            *slot = crate::stated::told(ev, file, &cases, &d.expr, r);
         }
     }
     asked.done(ev);
@@ -771,7 +771,7 @@ pub(crate) fn run(ev: &mut Ev, file: &File, model: &mut Model) {
             let mut runs: Vec<(&String, &Answer)> = sim.fea.iter().filter(|(k, _)| k.starts_with(&key)).filter_map(|(k, a)| Some((k, a.as_ref().ok()?))).collect();
             runs.sort_by_key(|r| r.0);
             let ran: Option<Answer> = runs.first().map(|r| r.1.clone());
-            let m = sim.mat(ev, i);
+            let m = sim.mat(ev, i).map(|m| m.in_room(c.room.as_ref()));
             let lies = m.as_ref().map(|m| format!("; {} {}{}", m.name, m.lies, mat::inside_note(&ev.parts[i], m).map(|n| format!("; {n}")).unwrap_or_default())).unwrap_or_default();
             let text = match (&red, &ran) {
                 (_, Some(f)) => format!("structural: `{p}` case {}, {}: {}{lies}{}", c.name, f.tier, facts(f), match &red {
@@ -1258,12 +1258,14 @@ fn structural(ev: &Ev, sim: &mut Sim, cases: &[LoadCase], n: &str, args: &[Arg],
         }
     }
     let probes: Vec<Vec3> = at.into_iter().collect();
-    let m = sim.mat(ev, i)?;
+    let cold = sim.mat(ev, i)?;
     // The value each case gives, by the tier the rule picks.
     let mut worst: Option<(f64, String, Answer, String, Option<String>)> = None;
     // The first case nothing could answer, and why: the others are still worked out.
     let mut open: Option<(String, String)> = None;
+    let mut warmest = String::new();
     for c in cs {
+        let m = cold.clone().in_room(c.room.as_ref());
         let (cyc, hours) = sim.case_extra.get(&c.name).cloned().unwrap_or((None, None));
         let metric: Box<dyn Fn(&Answer) -> Option<f64>> = match n {
             "deflection" => Box::new(move |a: &Answer| Some(match at {
@@ -1387,14 +1389,16 @@ fn structural(ev: &Ev, sim: &mut Sim, cases: &[LoadCase], n: &str, args: &[Arg],
             }
             "stress" => {
                 let v = a.stress * strains;
-                let fix = limit.filter(|l| *l > 0.0 && v > *l).map(|l| stiffen_fix(ev, i, &a, &m, v / l, 2.0, "stress"));
-                (v, format!(" at {}{}{}", fmt_pt(a.stress_at), whereabouts(&ev.parts[i], c, a.stress_at), near(strains)), fix)
+                let soft = in_infill(&ev.parts[i], &m, a.stress_at);
+                let fix = limit.filter(|l| *l > 0.0 && v > *l).map(|l| format!("{}{}", if soft { FILL } else { "" }, stiffen_fix(ev, i, &a, &m, v / l, 2.0, "stress")));
+                (v, format!(" at {}{}{}{}", fmt_pt(a.stress_at), whereabouts(&ev.parts[i], c, a.stress_at), if soft { IN_INFILL } else { "" }, near(strains)), fix)
             }
             "safety_factor" => {
-                let fix = limit.filter(|l| a.safety < *l).map(|l| if a.safety > 0.9 * factor { BRACE.into() } else { stiffen_fix(ev, i, &a, &m, l / a.safety.max(1e-9), 2.0, "stress") });
+                let soft = in_infill(&ev.parts[i], &m, a.stress_at);
+                let fix = limit.filter(|l| a.safety < *l).map(|l| if a.safety > 0.9 * factor { BRACE.into() } else { format!("{}{}", if soft { FILL } else { "" }, stiffen_fix(ev, i, &a, &m, l / a.safety.max(1e-9), 2.0, "stress")) });
                 // No two panes are as strong: a factor of 1 breaks half of them.
                 let sure = m.m.creep.and_then(|c| c.cracks).map(|(_, s)| format!("; that is the mean, and a few in a thousand break at {} MPa: ask for {} or more, and `creep({pname}, for: 10 years)` for a load that stays on", g(m.m.tensile_xy * s), g((10.0 / s).ceil() / 10.0)));
-                (a.safety, format!(" ({}; peak {} MPa at {}{}{})", a.safety_why, g(a.stress), fmt_pt(a.stress_at), whereabouts(&ev.parts[i], c, a.stress_at), sure.unwrap_or_default()), fix)
+                (a.safety, format!(" ({}; peak {} MPa at {}{}{}{})", a.safety_why, g(a.stress), fmt_pt(a.stress_at), whereabouts(&ev.parts[i], c, a.stress_at), if soft { IN_INFILL } else { "" }, sure.unwrap_or_default()), fix)
             }
             "buckling" => match &a.buckling {
                 Some((b, how)) => {
@@ -1438,7 +1442,7 @@ fn structural(ev: &Ev, sim: &mut Sim, cases: &[LoadCase], n: &str, args: &[Arg],
                         Ok(Value::Num(x, Some(d))) if d == Dim::TEMPERATURE => x - ploceus_lang::units::ZERO_C,
                         _ => return Err("`temp` is a temperature: `temp: 40 degC`".into()),
                     },
-                    None => 23.0,
+                    None => c.room.as_ref().map_or(23.0, |r| r.0.max(23.0)),
                 };
                 // (A metal used no hotter than it is meant to be does not creep that is worth counting.)
                 if m.m.creep.is_none() && !(m.m.class.is_metal() && !m.m.creeps_cold && temp <= m.m.warm.1) {
@@ -1454,7 +1458,8 @@ fn structural(ev: &Ev, sim: &mut Sim, cases: &[LoadCase], n: &str, args: &[Arg],
                 };
                 // The creep law along the peak stress's direction in the print (across the
                 // layers the bond creeps and breaks first).
-                let frame = m.frame();
+                // (The law has the warmth in it.)
+                let frame = cold.frame();
                 let r = ploceus_sim::creep::creep_along(&frame, a.stress_dir, a.stress * strains, hours, temp);
                 // (As it creeps it is as much less stiff, and that much nearer to where it buckles.)
                 let buckles = factor <= r.growth;
@@ -1462,7 +1467,7 @@ fn structural(ev: &Ev, sim: &mut Sim, cases: &[LoadCase], n: &str, args: &[Arg],
                 let v = if r.fails || buckles { f64::INFINITY } else { d };
                 let cracks = m.m.creep.is_some_and(|c| c.cracks.is_some());
                 let mut ex = if cracks {
-                    let holds = ploceus_sim::creep::stress_for_rupture(&m.m, frame.strength_along(a.stress_dir), hours, temp);
+                    let holds = ploceus_sim::creep::stress_for_rupture(&cold.m, frame.strength_along(a.stress_dir), hours, temp);
                     format!(" after {} (it does not sag, but cracks slowly: it bears {} MPa that long; {} MPa peak)", ploceus_sim::creep::hours_fmt(hours), g(holds), g(a.stress))
                 } else if r.above_hdt {
                     format!(" after {} at {} °C (from {} mm at first; {} MPa peak)", ploceus_sim::creep::hours_fmt(hours), g(temp), g(initial), g(a.stress))
@@ -1512,6 +1517,7 @@ fn structural(ev: &Ev, sim: &mut Sim, cases: &[LoadCase], n: &str, args: &[Arg],
         let body = format!("{extra} in case {} [{}{}{why}]", c.name, a.tier, if why.is_empty() { "" } else { "; " });
         if worse {
             worst = Some((v, body, a, c.name.clone(), fix));
+            warmest = m.warm_note();
         }
     }
     // One case without an answer leaves the check open, unless another fails it anyway.
@@ -1553,7 +1559,8 @@ fn structural(ev: &Ev, sim: &mut Sim, cases: &[LoadCase], n: &str, args: &[Arg],
     if a.fea && let Some(n0) = a.notes.iter().find(|x| x.starts_with("at a sharp inside edge") || x.starts_with("the peak is under the point load at")) {
         detail += &format!("; {n0}");
     }
-    if let Some(n0) = mat::inside_note(&ev.parts[i], &m) {
+    detail += &warmest;
+    if let Some(n0) = mat::inside_note(&ev.parts[i], &cold) {
         detail += &format!("; assumes {n0}");
     }
     Ok(Measured { value: v, dim, detail, fix })
@@ -1646,6 +1653,17 @@ pub(crate) fn whereabouts(pm: &crate::PartModel, case: &LoadCase, p: Vec3) -> St
         [a, b, ..] => format!(", where `{a}` meets `{b}`{held}"),
     }
 }
+
+/// Whether a spot is in the infill of a print, deeper than its walls: strained as much as solid plastic would
+/// be at the stress told, where the walls of an arm end on the soft inside of what it stands on.
+pub(crate) fn in_infill(pm: &crate::PartModel, m: &mat::SimMat, p: Vec3) -> bool {
+    let (Some(body), Some(core)) = (&pm.body, &m.core) else { return false };
+    faces_at(body, p, core.sides.max(core.flats) + 0.1).is_empty()
+}
+
+/// That in words, and what helps most.
+pub(crate) const IN_INFILL: &str = ", in its infill, behind the walls";
+const FILL: &str = "print it more solid (`printer { infill: 50 }`, or `walls: 4`): it gives way in its infill, not in its walls; or ";
 
 /// The hole or cut whose edge `p` is on, or within `reach` of: a depth of the material counts there,
 /// and where in it that is highest says little.

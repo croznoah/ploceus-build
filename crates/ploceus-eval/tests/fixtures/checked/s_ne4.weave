@@ -7,6 +7,7 @@
 //! skip flex_strain(p) <= 0.02
 design ne4 "x"
 // two cases, one broken (E0641) : plain check, no case: must not pass unnoticed
+printer { infill: 100 }
 part p material PLA { b = box(x: 100, y: 10, z: 5) at {x: 50, y: 0, z: 0} }
 fixed p.b.side(-x)
 loadcase light { load 2 N on p.b.side(+x) toward -z }

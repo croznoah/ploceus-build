@@ -88,6 +88,11 @@ pub(crate) struct Thing<'a> {
     pub insert: Option<Option<f64>>,
 }
 
+/// What the words of a screw's line and its `specs` say it is made of.
+pub(crate) fn grade<'a>(mut said: impl Iterator<Item = &'a str>, d: f64) -> Option<ploceus_sim::fasteners::Grade> {
+    said.find_map(|w| w.split_whitespace().find_map(|w| ploceus_sim::fasteners::Grade::named(w.trim_matches(','), d)))
+}
+
 /// Read a hardware line's words. A metric screw, nut or insert the catalogue does not have is
 /// still checked by the size it says.
 pub(crate) fn thing<'a>(words: &[String], custom: bool, own: &'a [Entry]) -> Thing<'a> {

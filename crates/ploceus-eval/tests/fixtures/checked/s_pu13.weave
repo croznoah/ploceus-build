@@ -2,6 +2,7 @@
 //! FAIL safety_factor(box1) >= 1
 design pu13 "x"
 // post 6 mm OD, M3: net pi/4(36-6.25)=23.4 mm2 -> own tension solve
+printer { infill: 100 }
 part box1 material PETG { b = box(x: 30, y: 30, z: 4) at {x: 0, y: 0, z: 0}
  p = add cylinder(d: 5, h: 16) on b.top at {x: 0, y: 0}
  h = cut hole(M3 tap, depth: 12) on p.top at {x: 0, y: 0} }

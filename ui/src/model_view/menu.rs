@@ -255,7 +255,7 @@ pub(crate) fn made_of(b: &Build, part: &Part, t: &Theme) -> Vec<Cell> {
     if print.is_some() && !lattice {
         let c = Cell::new(format!("{}", (b.machine.infill * 1000.0).round() / 10.0)).unit("%").icon(icons::INFILL);
         let given = b.machine.given.contains(&"infill");
-        out.push(if given { c.sub("Infill") } else { c.sub("Infill, assumed").tip("The design doesn't say its infill, so it is taken as solid") });
+        out.push(if given { c.sub("Infill") } else { c.sub("Infill, assumed").tip("The design doesn't say its infill, so it is taken as 15%, as slicers print") });
     }
     out
 }

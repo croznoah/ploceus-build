@@ -71,6 +71,8 @@ mod kin;
 mod plan;
 mod order;
 mod stackup;
+mod stated;
+pub mod glues;
 // Assemblies: seats, screw pins, snap hooks, plugs turning corners.
 mod seat;
 mod gear_chamfer;
@@ -158,6 +160,8 @@ pub struct Model {
     pub loads: Vec<loads::LoadCase>,
     /// How parts are welded to each other (`weld arm to base fillet 4 mm`).
     pub welds: Vec<welds::Weld>,
+    /// The parts it glues together (`glue shelf to wall 15 MPa`).
+    pub glues: Vec<glues::Glue>,
     /// How exact its parts are to be made: datums, tolerances, surface finish.
     pub precise: Vec<precision::Precise>,
     /// Each `variant name { param: value }`, built and checked like the design.
@@ -673,6 +677,7 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
         inches: drawn_in(&mut ev, &file),
         loads: Vec::new(),
         welds: Vec::new(),
+        glues: Vec::new(),
         precise: Vec::new(),
         variants: Vec::new(),
         prints: Vec::new(),
@@ -924,6 +929,8 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
     model.loads = cases;
     let (seams, weld_diags) = if go(Phase::Loads) { by_file(ev, file, units, welds::read) } else { Default::default() };
     model.welds = seams;
+    let (glues, glue_diags) = if go(Phase::Loads) { by_file(ev, file, units, glues::read) } else { Default::default() };
+    model.glues = glues;
     let (precise, precise_diags) = if go(Phase::Loads) { by_file(ev, file, units, precision::read) } else { Default::default() };
     model.precise = precise.clone();
     ev.precise = std::sync::Arc::new(precise);
@@ -939,7 +946,7 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
     }
     let (uses, meshes) = if go(Phase::Uses) { checks::use_notes(ev) } else { (Vec::new(), ev.parts.iter().map(|_| None).collect()) };
     // (Welded to another, or held by a `fixed` line, it stands on more than its own footprint.)
-    let stood = |n: &str| model.welds.iter().any(|w| w.names.0 == n || w.names.1 == n) || model.loads.iter().any(|c| c.supports.iter().any(|s| s.part == n));
+    let stood = |n: &str| model.welds.iter().map(|w| &w.names).chain(model.glues.iter().map(|g| &g.names)).any(|w| w.0 == n || w.1 == n) || model.loads.iter().any(|c| c.supports.iter().any(|s| s.part == n));
     let uses: Vec<Note> = uses.into_iter().filter(|n| n.code != "N0305" || !n.text.split('`').nth(1).is_some_and(stood)).collect();
     model.notes.extend(uses);
     lap("phase: use notes");
@@ -947,8 +954,8 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
     given::unsaid(ev, file, &joints);
     model.joints = joints;
     let mut screwed = screw_paths(ev, file, model);
-    // (Welded parts stay together too.)
-    screwed.extend(model.welds.iter().map(|w| w.names.clone()));
+    // (Welded and glued parts stay together too.)
+    screwed.extend(model.welds.iter().map(|w| w.names.clone()).chain(model.glues.iter().map(|g| g.names.clone())));
     // (And what a set screw holds on its shaft.)
     screwed.extend(scoped(ev, file, units, hardware::grips));
     lap("phase: screw paths");
@@ -1147,6 +1154,7 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
     ev.diags.extend(bed);
     ev.diags.extend(load_diags);
     ev.diags.extend(weld_diags);
+    ev.diags.extend(glue_diags);
     ev.diags.extend(precise_diags);
     // Printing: how each part lies, what it needs, its mass; checks that read it, again with
     // the loads (before the simulations fill in the checks that waited for them).
@@ -3397,7 +3405,7 @@ fn run_unit(ev: &mut Ev, src: &str, plan: &files::Plan, u: usize, mut over: file
             // Joints are read once every part is built (see `run`); mates place parts here.
             Item::Assembly { .. } => mate::place(ev, &File { items: vec![item.clone()] }, (text, base), model, &mut mates_later),
             // Checked once every part is built (see `run`).
-            Item::Hardware { .. } | Item::Weld { .. } | Item::Precise { .. } => {}
+            Item::Hardware { .. } | Item::Weld { .. } | Item::Glue { .. } | Item::Precise { .. } => {}
             // The printer is read before anything is built; variants after the design; loads
             // once every part is built; `accept` lines last (see `build`, `run`, `accept`).
             Item::Settings { .. } | Item::Loads { .. } | Item::Accept { .. } => {}

@@ -107,7 +107,7 @@ fn a_brace_too_many_names_the_part() {
 #[test]
 fn loose_fingers_take_their_own_force() {
     let of = |t: f64| {
-        let m = built(&format!("part f material PETG {{\n  foot = box(40, 10, h: 6)\n  a = add box(8, 2, h: 40) at {{x: -12, y: 0, z: 6}}\n  b = add box(8, {t}, h: 40) at {{x: 12, y: 0, z: 6}}\n}}\nfixed f.foot.bottom\nload 1 mm on f.a.top, f.b.top toward -y\ncheck flex_force(f) <= 100 N\n"));
+        let m = built(&format!("printer {{ infill: 100 }}\npart f material PETG {{\n  foot = box(40, 10, h: 6)\n  a = add box(8, 2, h: 40) at {{x: -12, y: 0, z: 6}}\n  b = add box(8, {t}, h: 40) at {{x: 12, y: 0, z: 6}}\n}}\nfixed f.foot.bottom\nload 1 mm on f.a.top, f.b.top toward -y\ncheck flex_force(f) <= 100 N\n"));
         value(check(&m, "flex_force"))
     };
     let one = 0.5 * of(2.0);

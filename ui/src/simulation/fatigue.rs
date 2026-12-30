@@ -194,6 +194,7 @@ fn down(x: f64) -> f64 {
 struct Takes {
     model: Arc<ploceus_eval::Model>,
     part: &'static str,
+    case: String,
     reversed: bool,
     need: f64,
     /// How strong it is the way it is stressed there, of its strength along the layers.
@@ -208,7 +209,7 @@ impl Takes {
     fn of(b: &Build, i: usize, l: &Lasting, need: f64, solved: Option<&field::Field>) -> Option<Takes> {
         let model = b.analysis.clone()?;
         let detail = &b.checks[i].detail;
-        let e = ploceus_eval::sim::fea::endurance(&model, l.part, l.cycles, l.reversed)?;
+        let e = ploceus_eval::sim::fea::endurance(&model, l.part, &l.case, l.cycles, l.reversed)?;
         // "… allows over the 45 MPa it gets …": as it would be were it fully reversed, or the highest
         // of each load, where the material counts by that.
         let (stress, holds) = match detail.split_once(" it gets;")?.0.rsplit_once(" allows over the ")?.1.strip_suffix(" MPa") {
@@ -233,11 +234,11 @@ impl Takes {
             [one] if case.gravity.is_none() => answers::quantity(&answers::amount(one)).and_then(|(n, unit)| Some((n, *["N", "kN", "kg", "g", "MPa", "kPa", "bar", "N·m", "N·mm"].iter().find(|u| **u == unit)?))),
             _ => None,
         };
-        Some(Takes { part: l.part, reversed: l.reversed, need, holds, stress, now: now.filter(|n| n.0 > 0.).unwrap_or((100., "%")), model })
+        Some(Takes { part: l.part, case: l.case.clone(), reversed: l.reversed, need, holds, stress, now: now.filter(|n| n.0 > 0.).unwrap_or((100., "%")), model })
     }
     /// The highest stress it takes that many times, MPa.
     fn stress(&self, times: f64, need: f64) -> f64 {
-        let Some(e) = ploceus_eval::sim::fea::endurance(&self.model, self.part, times, self.reversed) else { return 0. };
+        let Some(e) = ploceus_eval::sim::fea::endurance(&self.model, self.part, &self.case, times, self.reversed) else { return 0. };
         let (swing, breaks) = (e.swing * self.holds / need, e.breaks * self.holds);
         (if self.reversed || e.peak { swing } else { 2. * swing / (1. + swing / breaks) }).min(breaks)
     }

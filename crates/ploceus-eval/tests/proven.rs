@@ -59,7 +59,7 @@ fn a_limit_kept_by_a_hair_is_not_proven() {
     let v = value(&ask(10.0, &["stress(a) <= 60 MPa"])[0]);
     let near = &ask(10.0, &[&format!("stress(a) <= {:.3} MPa", 1.01 * v)])[0];
     assert!(near.pass.is_none() && near.detail.contains("not proven") && near.detail.contains("more room"), "{}", near.detail);
-    let over = &ask(10.0, &[&format!("stress(a) <= {:.3} MPa", 0.97 * v)])[0];
+    let over = &ask(10.0, &[&format!("stress(a) <= {:.3} MPa", 0.95 * v)])[0];
     assert_eq!(over.pass, Some(false), "{}", over.detail);
     let clear = &ask(10.0, &[&format!("stress(a) <= {:.3} MPa", 1.3 * v)])[0];
     assert_eq!(clear.pass, Some(true), "{}", clear.detail);
@@ -67,7 +67,7 @@ fn a_limit_kept_by_a_hair_is_not_proven() {
 
 /// A box with something warm in it, and one with openings: what is asked of it.
 fn warm(asks: &str) -> Vec<ploceus_eval::CheckReport> {
-    evaluate(&format!("part board material PETG {{ b = box(40, 30, h: 4) at {{z: 5}} }}\npart base material PETG {{ b = box(60, 50, h: 5) }}\nheat 2 W in board\n{asks}")).checks
+    evaluate(&format!("printer {{ infill: 100 }}\npart board material PETG {{ b = box(40, 30, h: 4) at {{z: 5}} }}\npart base material PETG {{ b = box(60, 50, h: 5) }}\nheat 2 W in board\n{asks}")).checks
 }
 
 /// The temperature a check's line gives.

@@ -2,6 +2,7 @@
 //! skip deflection(p) <= 5 mm
 design ne5 "x"
 // heavy case acts on p but nothing holds in that case (fixed inside other case)
+printer { infill: 100 }
 part p material PLA { b = box(x: 100, y: 10, z: 5) at {x: 50, y: 0, z: 0} }
 loadcase light { fixed p.b.side(-x)
  load 2 N on p.b.side(+x) toward -z }

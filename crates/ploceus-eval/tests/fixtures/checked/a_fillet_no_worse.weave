@@ -1,4 +1,5 @@
 //! pass stress(hook) <= hook.material.yield / 2
+printer { infill: 100 }
 part hook material PLA print: -z {
   plate = box(4, 30, h: 30)
   arm = add box(10, 4, h: 80) on plate.side(+x) at {z: 15}
