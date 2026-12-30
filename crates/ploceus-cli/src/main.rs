@@ -569,7 +569,8 @@ fn command(mut args: Vec<String>, o: &mut String, ew: &mut String) -> ExitCode {
             let _ = write!(o, "{}", ploceus_eval::digest::tested(&model, &before, &words, &src, &name));
             let named = |c: &&ploceus_eval::CheckReport| words.is_empty() || words.iter().any(|w| ploceus_eval::asked::names(w, &c.text));
             let missed = words.iter().any(|w| !model.checks.iter().any(|c| ploceus_eval::asked::names(w, &c.text)));
-            if !missed && model.checks.iter().filter(|c| c.look.is_none()).filter(named).all(|c| c.pass == Some(true) || ploceus_eval::estimates::kept(c)) { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+            let checks = model.checks.iter().chain(model.variants.iter().flat_map(|v| &v.checks));
+            if !missed && model.variants.iter().all(|v| v.own_errors(&model) == 0) && checks.filter(|c| c.look.is_none()).filter(named).all(|c| c.pass == Some(true) || ploceus_eval::estimates::kept(c)) { ExitCode::SUCCESS } else { ExitCode::FAILURE }
         }
         "check" => {
             let (diags, sources) = ploceus_eval::check_in(&src, Path::new(path.as_str()).parent());
@@ -614,7 +615,7 @@ fn command(mut args: Vec<String>, o: &mut String, ew: &mut String) -> ExitCode {
             if refused {
                 return ExitCode::FAILURE;
             }
-            if model.errors() > 0 || model.checks.iter().any(|c| c.pass == Some(false)) { ExitCode::FAILURE } else { ExitCode::SUCCESS }
+            if model.errors() > 0 || model.checks.iter().any(|c| c.pass == Some(false)) || model.variants.iter().any(|v| v.failed().next().is_some()) { ExitCode::FAILURE } else { ExitCode::SUCCESS }
         }
         "render" => {
             if args.get(2).is_none_or(|a| a.starts_with("--")) {
@@ -888,7 +889,7 @@ fn command(mut args: Vec<String>, o: &mut String, ew: &mut String) -> ExitCode {
                 let took = view::last_render().map(|(b, ms)| format!(", drawn on the {} in {ms:.0} ms", b.to_uppercase())).unwrap_or_default();
                 let _ = writeln!(o, "wrote {out} ({what}{took})");
             }
-            if refused || model.errors() > 0 || model.checks.iter().any(|c| c.pass == Some(false)) { ExitCode::FAILURE } else { ExitCode::SUCCESS }
+            if refused || model.errors() > 0 || model.checks.iter().any(|c| c.pass == Some(false)) || model.variants.iter().any(|v| v.failed().next().is_some()) { ExitCode::FAILURE } else { ExitCode::SUCCESS }
         }
         "drawing" => drawing::run(&args, &src, path, &name, o, ew),
         "probe" => {

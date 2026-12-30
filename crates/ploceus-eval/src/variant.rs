@@ -32,6 +32,10 @@ impl VariantReport {
     pub fn errors(&self) -> usize {
         self.diags.iter().filter(|d| d.severity == Severity::Error).count()
     }
+    /// Errors of its build that the design's own does not have.
+    pub fn own_errors(&self, design: &Model) -> usize {
+        self.diags.iter().filter(|d| d.severity == Severity::Error && !design.diags.iter().any(|x| x.code == d.code && x.message == d.message)).count()
+    }
     /// Checks that ran and failed.
     pub fn failed(&self) -> impl Iterator<Item = &CheckReport> {
         self.checks.iter().filter(|c| c.pass == Some(false))
@@ -175,7 +179,7 @@ pub(crate) fn headline(m: &Model) -> String {
         .iter()
         .filter_map(|v| {
             let failed = v.failed().count();
-            let errs = v.diags.iter().filter(|d| d.severity == Severity::Error && !m.diags.iter().any(|x| x.code == d.code && x.message == d.message)).count();
+            let errs = v.own_errors(m);
             let mut why = Vec::new();
             if failed > 0 {
                 why.push(format!("{failed} check{} FAILED", if failed == 1 { "" } else { "s" }));

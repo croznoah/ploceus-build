@@ -249,13 +249,14 @@ pub fn digest(m: &Model, src: &str, file: &str) -> String {
 /// What `ploceus test` says: the checks asked for (`words`; all, where there are none), and what of the
 /// design's problems came with solving them. `before`: the same design with nothing solved.
 pub fn tested(m: &Model, before: &Model, words: &[String], src: &str, file: &str) -> String {
-    let asked: Vec<&crate::CheckReport> = m.checks.iter().filter(|c| c.look.is_none() && (words.is_empty() || words.iter().any(|w| crate::asked::names(w, &c.text)))).collect();
+    let named = |c: &&crate::CheckReport| c.look.is_none() && (words.is_empty() || words.iter().any(|w| crate::asked::names(w, &c.text)));
+    let asked: Vec<&crate::CheckReport> = m.checks.iter().filter(named).collect();
     let mut o = String::new();
     for w in words.iter().filter(|w| !m.checks.iter().any(|c| crate::asked::names(w, &c.text))) {
         let all: Vec<String> = m.checks.iter().map(|c| format!("`{}`", c.text)).collect();
         o += &format!("no check is named by `{w}`: name a check or the start of it (`safety_factor`, `safety_factor(arm)`) or a part; the design's are {}\n", if all.is_empty() { "none".into() } else { all.join(", ") });
     }
-    for c in &asked {
+    let line = |c: &crate::CheckReport, of: &str| {
         let mark = match c.pass {
             Some(true) => "pass",
             Some(false) => "FAIL",
@@ -264,7 +265,31 @@ pub fn tested(m: &Model, before: &Model, words: &[String], src: &str, file: &str
             None => "skip",
         };
         let detail = if c.detail.is_empty() { String::new() } else { format!("  ({})", c.detail) };
-        o += &format!("{mark}  {}{detail}  [{}]\n", c.text, crate::finding::check_code(&c.text));
+        format!("{mark}  {}{of}{detail}  [{}]\n", c.text, crate::finding::check_code(&c.text))
+    };
+    for c in &asked {
+        o += &line(c, "");
+    }
+    // The same checks of its variants: solved with the design's, and as much a part of what is asked. Those that hold
+    // are only counted.
+    let (mut fails, mut opens, mut holds) = (0, 0, 0);
+    for v in &m.variants {
+        for c in v.checks.iter().filter(named) {
+            match c.pass {
+                Some(true) => holds += 1,
+                Some(false) => fails += 1,
+                None if crate::estimates::kept(c) => continue,
+                None => opens += 1,
+            }
+            if c.pass != Some(true) {
+                o += &line(c, &format!(" of variant `{}`", v.name));
+            }
+        }
+        let own = v.own_errors(m);
+        if own > 0 {
+            opens += 1;
+            o += &format!("skip  variant `{}` has {own} error{} the design has not (`ploceus build {file}` tells them)\n", v.name, plural(own));
+        }
     }
     // (One check by itself is being looked into: with what it was solved.)
     if !words.is_empty() && asked.iter().any(|c| c.detail.contains(" tet")) {
@@ -277,15 +302,18 @@ pub fn tested(m: &Model, before: &Model, words: &[String], src: &str, file: &str
     let count = |p: Option<bool>| asked.iter().filter(|c| c.pass == p && !c.waits()).count();
     let waits = m.checks.iter().filter(|c| c.waits()).count();
     let guessed = asked.iter().filter(|c| crate::estimates::kept(c)).count();
-    let (fail, open) = (count(Some(false)), count(None) - guessed);
-    o += &format!("end: {} pass, {fail} FAIL, {open} without an answer", count(Some(true)));
+    let (fail, open) = (count(Some(false)) + fails, count(None) - guessed + opens);
+    o += &format!("end: {} pass, {fail} FAIL, {open} without an answer", count(Some(true)) + holds);
+    if !m.variants.is_empty() {
+        o += &format!(", with its {} variant{}", m.variants.len(), plural(m.variants.len()));
+    }
     if guessed > 0 {
         o += &format!(", {guessed} only estimated");
     }
     if waits > 0 {
         o += &format!("; {waits} other simulated check{} not run (`ploceus test {file}` runs all)", plural(waits));
     } else if fail + open == 0 && m.checks.iter().all(|c| c.pass == Some(true) || c.look.is_some()) {
-        o += "; every check of the design passes as it is now";
+        o += if m.variants.is_empty() { "; every check of the design passes as it is now" } else { "; every check of the design and its variants passes as it is now" };
     }
     o.push('\n');
     o

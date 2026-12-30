@@ -22,7 +22,8 @@ use std::{fmt::Write, path::Path};
 pub fn valid(m: &ploceus_eval::Model) -> bool {
     m.diags.is_empty()
         && m.parts.iter().any(|p| !p.given && p.body.is_some())
-        && m.checks.iter().all(|c| c.look.is_some() || c.pass == Some(true))
+        && m.checks.iter().chain(m.variants.iter().flat_map(|v| &v.checks)).all(|c| c.look.is_some() || c.pass == Some(true))
+        && m.variants.iter().all(|v| v.own_errors(m) == 0)
 }
 
 fn parameter(src: &str, name: &str) -> Result<Param, String> {

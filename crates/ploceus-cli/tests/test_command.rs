@@ -120,3 +120,18 @@ fn what_is_not_proven_is_no_pass() {
     let (code, est) = d.run(&["test", &with("check fatigue(arm, cycles: 1000) >= 1")]);
     assert!(code == 0 && told(&est, "fatigue(arm").starts_with("est.") && est.contains("only an estimate"), "{est}");
 }
+
+/// A variant is solved with the design, and one that fails fails the command: a test that said nothing of it
+/// ended in "every check of the design passes" with a hook of 1 mm that breaks at a third of its load.
+#[test]
+fn a_variant_that_fails_fails_the_test() {
+    let d = Desk::new("variant");
+    let hook = |thin: f64| d.file(&format!("param t = 6 in 1..8\npart hook material al6061 {{ body = box(30, 10, h: t) }}\nfixed hook.body.side(-x)\nload 40 N on hook.body.side(+x) toward -z\nvariant thin {{ t: {thin} }}\ncheck safety_factor(hook) >= 2\n"));
+    let (code, text) = d.run(&["test", &hook(1.0)]);
+    assert_eq!(code, 1, "{text}");
+    assert!(told(&text, "safety_factor(hook)").starts_with("pass") && told(&text, "safety_factor(hook) >= 2 of variant `thin`").starts_with("FAIL"), "{text}");
+    assert!(text.contains("end: 1 pass, 1 FAIL, 0 without an answer") && !text.contains("passes as it is now"), "{text}");
+    let (code, text) = d.run(&["test", &hook(5.0)]);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("end: 2 pass, 0 FAIL") && text.contains("every check of the design and its variants passes"), "{text}");
+}
