@@ -2772,6 +2772,8 @@ impl std::fmt::Debug for WeakRef {
 
 /// A spot stressed this much of the peak may be the next mesh's.
 pub(crate) const HOT: f64 = 0.8;
+/// What moves by less than this share of itself on a finer mesh does not move.
+const STILL: f64 = 0.001;
 
 /// What a solve is judged by, all of it read the same way ([`Judge`]).
 #[derive(Clone)]
@@ -2886,6 +2888,18 @@ impl Figures {
             }
         }
         out
+    }
+
+    /// The highest stress that counts beside a line that sets how fine a mesh has to be there, where that is nearly the
+    /// highest of the part, and such places. (0 and none where all of those lie elsewhere.)
+    fn beside_spikes(&self, judge: &Judge, mesh: &QuadMesh, stress: &[[f64; 6]]) -> (f64, Vec<P3>) {
+        let vm: Vec<f64> = stress.iter().map(von_mises).collect();
+        let counts = judge.counts(mesh, &vm);
+        let near = (0..vm.len()).filter(|&i| counts[i] && vm[i] >= HOT * self.vm.peak.value && judge.fine_enough(mesh.nodes[i]).is_some());
+        near.fold((0.0, Vec::new()), |(most, mut at), i| {
+            at.push(mesh.nodes[i]);
+            (vm[i].max(most), at)
+        })
     }
 
     /// Those a part's strength is judged by.
@@ -4432,6 +4446,9 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
     let mut settled = false;
     let mut change = None;
     let mut bent = None;
+    // How many meshes in a row, each finer beside the spikes, changed nothing at all, there neither; and the sizes of the
+    // last one with the highest stress there.
+    let (mut still, mut beside) = (0, None::<(SizeGrid, f64)>);
     // How small elements may get where the shape says when they are small enough: smaller once that
     // was not.
     let mut floor = 1.0;
@@ -4481,6 +4498,7 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
         }
         let figures = Figures::read(&judge, problem, mesh, &rec.stress, &es);
         let read = Read { hot: figures.hot(&judge, problem, mesh, &rec.stress), pressed: Vec::new(), nearly: Vec::new(), hard: Vec::new(), figures, errs: rec.elem_err.clone(), total: rec.total_err };
+        let spiked = (problem.material.axis().is_none() && problem.options.layer.is_none()).then(|| read.figures.beside_spikes(&judge, mesh, &rec.stress));
         let mut now = result(&s.model, problem, &std::sync::Arc::new(size.clone()), &judge, &read.figures, up, es, rec, &s.cg, &s.u);
         let stats = &mut now.stats;
         stats.min_dihedral_deg = s.mesh_stats.min_dihedral_deg;
@@ -4520,7 +4538,18 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
             );
         }
         best = Some((now, read.figures.clone()));
-        settled = change.is_some_and(|c| c <= opts.peak_tolerance) && bent.is_some_and(|b| b <= 0.6 * opts.peak_tolerance) && !coarse(&judge, &curved, &size, &read);
+        // (A tube twisted is stressed alike from end to end, where it is held too, and no spike stands there. How fine a
+        // mesh one would need is no matter then: it said it may be off by half of itself, and moved by a ten-thousandth.)
+        if let Some((most, at)) = spiked {
+            let calm = !at.is_empty()
+                && change.is_some_and(|c| c <= STILL)
+                && beside.as_ref().is_some_and(|(was, m)| (m - most).abs() <= STILL * most && at.iter().all(|&p| size.at(p) <= 0.75 * was.at(p)));
+            still = if calm { still + 1 } else { 0 };
+            beside = Some((size.clone(), most));
+        }
+        settled = change.is_some_and(|c| c <= opts.peak_tolerance)
+            && bent.is_some_and(|b| b <= 0.6 * opts.peak_tolerance)
+            && (still >= 2 || !coarse(&judge, &curved, &size, &read));
         if !opts.adaptive || settled || iteration >= opts.max_refinements {
             break;
         }
