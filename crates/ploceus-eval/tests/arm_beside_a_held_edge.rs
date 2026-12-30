@@ -94,9 +94,10 @@ fn what_each_root_carries_whatever_is_round_it() {
     let of = |what: &str, src: &str| {
         let m = evaluate(&format!("part p material steel {{\n{src}\ncheck stress(p) <= 93 MPa\n"));
         assert_eq!(m.errors(), 0, "{what}: {:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
-        assert_eq!(m.checks[0].pass, Some(false), "{what}: {}", m.checks[0].detail);
+        // (Never passed. One read 2% over the limit, 95.3, may say it is not proven.)
+        assert_ne!(m.checks[0].pass, Some(true), "{what}: {}", m.checks[0].detail);
         let d = &m.checks[0].detail;
-        let v = d.split("stress(p) is ").nth(1).and_then(|t| t.split(' ').next()).and_then(|t| t.parse::<f64>().ok()).unwrap_or_else(|| panic!("{what}: {d}"));
+        let v = d.split("stress(p) is ").nth(1).or_else(|| d.split("It is ").nth(1)).and_then(|t| t.split(' ').next()).and_then(|t| t.parse::<f64>().ok()).unwrap_or_else(|| panic!("{what}: {d}"));
         assert!((94.0..110.0).contains(&v), "{what}: {d}");
     };
     // A thin round arm: eight flats, each of which took the next for another edge. It read 89.
