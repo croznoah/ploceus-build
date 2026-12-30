@@ -111,6 +111,30 @@ pub fn round_meets(a: &Body, b: &Body, reach: f64) -> Vec<bool> {
     out
 }
 
+/// How far the round pins of either part are from the far side of the other's holes they lie in, at most `most`:
+/// as far as one goes before it lies against its hole, whichever way it is pushed. 0 with none.
+pub fn play(a: &Body, b: &Body, most: f64) -> f64 {
+    let round = |x: &Body, solid: bool| {
+        let faces = (0..x.faces.len() as u32).map(FaceId).filter(|f| x.faces[f.ix()].sense == solid);
+        faces.filter_map(|f| if let Surface::Cylinder { frame, radius } = x.surface_of(f) { Some((*frame, *radius, face_box(x, f))) } else { None }).collect::<Vec<_>>()
+    };
+    let mut out: f64 = 0.0;
+    for (pins, holes) in [(round(a, true), round(b, false)), (round(b, true), round(a, false))] {
+        for (s, r, p) in &pins {
+            for (t, q, h) in &holes {
+                let across = t.origin - s.origin;
+                let apart = (across - s.z * across.dot(s.z)).length();
+                let meet = p.0.x <= h.1.x && h.0.x <= p.1.x && p.0.y <= h.1.y && h.0.y <= p.1.y && p.0.z <= h.1.z && h.0.z <= p.1.z;
+                let far = q - r + apart;
+                if meet && q > r && apart <= q - r + 1e-6 && far <= most && s.z.cross(t.z).length() < 0.05 {
+                    out = out.max(far);
+                }
+            }
+        }
+    }
+    out
+}
+
 /// The closest nearly-touching pair of faces, one from each body, whose boxes meet:
 /// (face of a, face of b, gap).
 pub fn nearly_touching(a: &Body, b: &Body) -> Option<(FaceId, FaceId, f64)> {
@@ -325,5 +349,17 @@ mod tests {
         assert!((line_gap(v3(2.99999, 0.0, 0.0), Vec3::Z, &side).unwrap() - 1e-5).abs() < 1e-12);
         assert!(line_gap(v3(2.0, 0.0, 0.0), Vec3::Z, &side).is_none());
         assert!(line_gap(v3(2.99999, 0.0, 0.0), Vec3::X, &side).is_none());
+    }
+
+    #[test]
+    fn a_loose_pin_reaches_the_far_side_of_its_hole() {
+        let rod = |r: f64, x: f64, h: f64| crate::extrude(&Frame::WORLD.offset(v3(x, 0.0, 0.0)), &crate::Profile::circle(r, "side"), h, &crate::ExtrudeNames::new("rod")).unwrap();
+        let plate = |r: f64| crate::boolean::boolean(&rod(20.0, 0.0, 10.0), &rod(r, 0.0, 10.0), crate::boolean::BoolOp::Subtract).unwrap();
+        // In the middle of a hole 1.5 mm wider all round, and off to one side in it.
+        assert!((play(&rod(15.0, 0.0, 10.0), &plate(16.5), 3.0) - 1.5).abs() < 1e-9);
+        assert!((play(&plate(16.5), &rod(15.0, 1.0, 10.0), 3.0) - 2.5).abs() < 1e-9);
+        // Too far from it to be its pin, and outside it.
+        assert_eq!(play(&rod(5.0, 0.0, 10.0), &plate(16.5), 3.0), 0.0);
+        assert_eq!(play(&rod(5.0, 30.0, 10.0), &plate(6.0), 3.0), 0.0);
     }
 }

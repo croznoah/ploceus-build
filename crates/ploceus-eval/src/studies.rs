@@ -1534,9 +1534,24 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
         return Err(No::from(format!("{} parts touch each other here, more than are solved at once ({MOST})", members.len())));
     }
     let tets = (24_000 / members.len()).clamp(700, 6_000);
+    // (A 30 mm bolt has 1.5 mm all round in its hole: what is hung on it goes that far, and then it holds. With the
+    // two as near as `NEAR` it fell off.)
+    const LOOSE: f64 = 3.0;
+    let mut reach = NEAR;
+    for (n, &i) in members.iter().enumerate() {
+        for &j in members[n + 1..].iter().filter(|&&j| touch(i, j)) {
+            if let (Some(a), Some(b)) = (&shop.parts[i].body, &shop.parts[j].body) {
+                let far = ploceus_kernel::near::play(a, b, LOOSE);
+                reach = reach.max(if far > 0.9 * NEAR { 1.1 * far } else { 0.0 });
+            }
+        }
+    }
     let mut problems = Vec::new();
     let mut mats = Vec::new();
     let mut key = Key::new(25);
+    if reach > NEAR {
+        key.num(reach);
+    }
     for &i in &members {
         let p = &shop.parts[i];
         let mut meets = vec![false; p.body.as_ref().map_or(0, |b| b.faces.len())];
@@ -1544,7 +1559,7 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
         let loose = |j: usize| { let (x, y) = (&p.name, &shop.parts[j].name); !(glued.is(x, y) || shop.one(x, y)) };
         for &j in members.iter().filter(|&&j| j != i && touch(i, j) && loose(j)) {
             if let (Some(a), Some(b)) = (&p.body, &shop.parts[j].body) {
-                meets.iter_mut().zip(ploceus_kernel::near::round_meets(a, b, NEAR)).for_each(|(m, x)| *m |= x);
+                meets.iter_mut().zip(ploceus_kernel::near::round_meets(a, b, reach)).for_each(|(m, x)| *m |= x);
             }
         }
         let (mat, mut s) = shop.set(&p.name, case, tets, coarse, &meets)?;
@@ -1634,7 +1649,7 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
     crate::kept::told(&key)?;
     let r = whole.unwrap_or_else(|| KEPT.get_or_failed(
         key,
-        || assembly::solve(&problems, &joints, &bolts, &AssemblyOptions { budget: crate::sim::within(), forces, enough: (asked == Asked::All).then_some(fea::ENOUGH), aside, max_refinements: if over.is_some() { 0 } else { AssemblyOptions::default().max_refinements }, ..Default::default() }).map(|mut r| {
+        || assembly::solve(&problems, &joints, &bolts, &AssemblyOptions { budget: crate::sim::within(), reach, forces, enough: (asked == Asked::All).then_some(fea::ENOUGH), aside, max_refinements: if over.is_some() { 0 } else { AssemblyOptions::default().max_refinements }, ..Default::default() }).map(|mut r| {
             // (Without what only the solve needed, half of it: two load cases of a million elements are to
             // fit side by side, or each check solves them all again.)
             r.bodies = r.bodies.into_iter().map(|b| b.lean()).collect();
