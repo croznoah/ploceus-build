@@ -105,7 +105,7 @@ fn materials_have_properties_with_units() {
          part a material PETG {\n  b = box(10, 10, h: 10)\n}\n\
          part c {\n  b = box(10, 10, h: 10) at {x: 30, y: 0, z: 0}\n}\n\
          check a.material.yield == 45 MPa\n\
-         check c.material.yield == 40 MPa\n\
+         check c.material.yield == 30 MPa\n\
          check material.yield == 40 MPa\n",
     );
     let src = "let a = material(PETG).yeild\nlet b = material(unobtanium)\n";

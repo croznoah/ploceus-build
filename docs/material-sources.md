@@ -1478,3 +1478,19 @@ What a notch in printed plastic breaks at once by: bars with notches of 0.05 to 
 - YAN: Yankin et al., Micromachines 2023, 14(2), 304, https://pmc.ncbi.nlm.nih.gov/articles/PMC9960376/
 - AHM: Ahmed and Susmel 2018, https://eprints.whiterose.ac.uk/id/eprint/123322/
 - NGS: Ng and Susmel 2020, https://eprints.whiterose.ac.uk/id/eprint/160440/
+
+## Printed plastics, how strong they are
+
+Printed solid and pulled along the layers, MPa, the mean of each set. Ploceus takes the average of them, not the weakest.
+
+| Material | Measured | Taken |
+|---|---|---|
+| PLA | 43 lying flat and 52 on edge, both the mean of eight brands (https://pmc.ncbi.nlm.nih.gov/articles/PMC10386515/); 52 to 65 (https://pmc.ncbi.nlm.nih.gov/articles/PMC8125355/); 55 (MAR) | 50 |
+| PETG | 54 (https://pmc.ncbi.nlm.nih.gov/articles/PMC13030066/); 46 to 52 (KIM); 33 lying flat, 41 on edge (MAR); 38 to 47 (https://pmc.ncbi.nlm.nih.gov/articles/PMC11548261/) | 45 |
+| ABS | 25 (https://pmc.ncbi.nlm.nih.gov/articles/PMC11511427/); 25 (https://pmc.ncbi.nlm.nih.gov/articles/PMC10384234/); 25 to 30 (https://pmc.ncbi.nlm.nih.gov/articles/PMC6514744/); 27 to 30 (https://pmc.ncbi.nlm.nih.gov/articles/PMC13709048/); 28 (YAN); 28.5, over many printers (told in https://pmc.ncbi.nlm.nih.gov/articles/PMC9145829/); 29 (https://pmc.ncbi.nlm.nih.gov/articles/PMC8152243/); 30 (https://pmc.ncbi.nlm.nih.gov/articles/PMC11548261/); 44 to 46 (https://pmc.ncbi.nlm.nih.gov/articles/PMC11509694/) | 30 |
+| ASA | 19 (https://pmc.ncbi.nlm.nih.gov/articles/PMC12609661/); 32 (ROD); 44 to 49 solid (https://pmc.ncbi.nlm.nih.gov/articles/PMC9416275/) | 32 |
+| PA12 | 37, and 32 and 33 in two sets it lists (ROD) | 34 |
+| PA6 | 58 to 72 dry (https://pmc.ncbi.nlm.nih.gov/articles/PMC9919798/) | 50, damp |
+| PC | 57, and 62 in a set it lists (ROD) | 0.85 of the moulded one's |
+
+Across the layers: PLA 31, the mean of the eight brands, 0.6 to 0.7 of what they hold along them. ABS and ASA are taken at about the same share, 19 and 21, and PA12 at the share of its data sheet, 26. ABS standing up held 40 to 42 in the set where it held 44 to 46 lying down.

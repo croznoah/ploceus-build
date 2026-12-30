@@ -395,15 +395,16 @@ pub const MATERIALS: &[Material] = &[
         ..PRINTED
     },
     Material {
+        // (Strength: the mean of nine sets of prints pulled, 25 to 44 MPa; `docs/material-sources.md`.)
         name: "ABS",
         aliases: &["abs"],
         density: 1.04,
         e_xy: 2100.0,
         e_z: 1800.0,
         poisson: 0.35,
-        tensile_xy: 40.0,
-        tensile_z: 25.0,
-        yield_xy: 40.0,
+        tensile_xy: 30.0,
+        tensile_z: 19.0,
+        yield_xy: 30.0,
         elongation_xy: 0.06,
         elongation_z: 0.02,
         glass_transition: 105.0,
@@ -424,15 +425,16 @@ pub const MATERIALS: &[Material] = &[
         ..PRINTED
     },
     Material {
+        // (Strength: the mean of three sets, 19 to 45 MPa.)
         name: "ASA",
         aliases: &["asa"],
         density: 1.07,
         e_xy: 2000.0,
         e_z: 1800.0,
         poisson: 0.35,
-        tensile_xy: 42.0,
-        tensile_z: 27.0,
-        yield_xy: 40.0,
+        tensile_xy: 32.0,
+        tensile_z: 21.0,
+        yield_xy: 30.0,
         elongation_xy: 0.08,
         elongation_z: 0.025,
         glass_transition: 100.0,
@@ -483,15 +485,16 @@ pub const MATERIALS: &[Material] = &[
         ..PRINTED
     },
     Material {
+        // (Strength: the mean of three sets, 32 to 37 MPa.)
         name: "Nylon PA12",
         aliases: &["pa12", "nylon12", "nylon"],
         density: 1.01,
         e_xy: 1600.0,
         e_z: 1400.0,
         poisson: 0.40,
-        tensile_xy: 45.0,
-        tensile_z: 35.0,
-        yield_xy: 40.0,
+        tensile_xy: 34.0,
+        tensile_z: 26.0,
+        yield_xy: 30.0,
         elongation_xy: 0.15,
         elongation_z: 0.05,
         glass_transition: 45.0,

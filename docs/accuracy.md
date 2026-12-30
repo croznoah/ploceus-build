@@ -23,8 +23,7 @@ Known weak spots:
 - **A pin a degree crooked in its hole** often gets "not proven", as how it presses does not settle. None passed that should fail.
 - **Hollow struts** can read 8 to 12% high, which is the safe side.
 - **Printed parts** count as weaker across their layers. That rule comes from published test data, and has not been compared with CalculiX.
-- **Strengths are averages**, or the least a standard guarantees for some steels and alloys. A weak batch or a poor print holds less: ask for a safety factor that leaves room for it.
-- **Printed ABS** is counted on for 40 MPa, a data sheet's figure. Prints that others pulled held 25 to 30, so ABS parts can pass too easily until that is put right.
+- **Strengths are averages** of what others measured ([printed plastics](material-sources.md#printed-plastics-how-strong-they-are)), or the least a standard guarantees for some steels and alloys. A weak batch or a poor print holds less: ask for a safety factor that leaves room for it.
 - **Hollow prints** were held against [256 beams that others bent until they broke](https://arxiv.org/pdf/2612.14877), nine kinds in three plastics. Walls and infill came out on the safe side. PETG and ABS broke at about the load given here or later (4% under it at worst, 35% over at most). PLA broke 4 to 24% under it: those prints were weaker than the 50 MPa counted on here, which is about the average of printed PLA.
 
 ## Being fixed
