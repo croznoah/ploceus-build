@@ -2984,7 +2984,9 @@ pub(crate) fn finer_by(problem: &FeaProblem, judge: &Judge, curved: &CurvedFacet
     };
     let mut order: Vec<usize> = (0..mesh.tets.len()).collect();
     order.sort_by(|&a, &b| read.errs[b].total_cmp(&read.errs[a]));
-    let mut new = size.clone();
+    // (A size is asked for within a cell all round, at the least. With cells of 6 mm, half the first elements of a block
+    // of 80, one spot of 0.4 filled all within 6 mm of it, and asked for 64 times the elements.)
+    let mut new = size.split(0.25 * size.min_value());
     loop {
         let mut refined = 0usize;
         let mut acc = 0.0;

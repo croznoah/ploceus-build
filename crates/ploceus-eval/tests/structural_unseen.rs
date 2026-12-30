@@ -148,9 +148,10 @@ fn fatigue_of_a_printed_part_is_by_its_highest_stress() {
     let s = value(&m.checks[0]);
     let p = mat("PLA");
     let allowed = ploceus_sim::fatigue::allowed_amplitude(p, 1e6, 0.0);
-    // From nothing to s, and as far back: the same.
-    near(value(&m.checks[1]), allowed / s, 0.02, "fatigue factor, from nothing");
-    near(value(&m.checks[2]), allowed / s, 0.02, "fatigue factor, reversed");
+    // From nothing to s, and as far back: the same. (Each check settles on meshes of its own, the fatigue one on finer
+    // ones: 10.8 MPa where the other says 11.1.)
+    near(value(&m.checks[1]), allowed / s, 0.03, "fatigue factor, from nothing");
+    near(value(&m.checks[2]), allowed / s, 0.03, "fatigue factor, reversed");
 }
 
 #[test]

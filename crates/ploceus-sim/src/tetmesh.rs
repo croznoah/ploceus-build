@@ -433,6 +433,33 @@ impl SizeGrid {
         )
     }
 
+    /// The same sizes on a grid of half the cell, and that again, until its cells are no wider than `cell` or there would
+    /// be more nodes than [`SizeGrid::MOST`].
+    pub fn split(&self, cell: f64) -> SizeGrid {
+        let mut out = self.clone();
+        while out.vals.len() > 1 && out.cell > cell {
+            let dims = out.dims.map(|n| 2 * n - 1);
+            if dims.iter().product::<usize>() > SizeGrid::MOST {
+                break;
+            }
+            let half = |i: usize| (i / 2, 0.5 * (i % 2) as f64);
+            let mut vals = Vec::with_capacity(dims.iter().product());
+            for k in 0..dims[2] {
+                for j in 0..dims[1] {
+                    for i in 0..dims[0] {
+                        let (x, y, z) = (half(i), half(j), half(k));
+                        vals.push(out.between([x.0, y.0, z.0], [x.1, y.1, z.1]));
+                    }
+                }
+            }
+            out = SizeGrid { origin: out.origin, cell: 0.5 * out.cell, dims, vals };
+        }
+        out
+    }
+
+    /// The most nodes a grid of sizes is split to.
+    const MOST: usize = 2_000_000;
+
     /// Lower the size to at most `h` at grid nodes within `radius` of `c`.
     pub fn refine_ball(&mut self, c: P3, radius: f64, h: f64) {
         if self.vals.len() == 1 {

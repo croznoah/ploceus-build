@@ -1,6 +1,6 @@
 //! The strength results read a part lying the way the printing notes say it lies: one side down
-//! for both, whether `print:` is left out, written or `auto`. And they say they are for solid
-//! plastic, since neither infill nor a core is in the strength model.
+//! for both, whether `print:` is left out, written or `auto`. And they say which walls and
+//! infill they take, and that a core is not in the strength model.
 
 use ploceus_eval::{Model, evaluate, sim::fea::field};
 
@@ -40,14 +40,14 @@ fn strength_takes_the_walls_and_infill_it_prints_with() {
     let sparse = evaluate(&bracket("", ", infill: 5", ""));
     let full = evaluate(&bracket("", ", infill: 100", ""));
     let cored = evaluate(&bracket("", "", "  core = cut gyroid(cell: 8, wall: 0.8, skin: 1.2)\n"));
-    for (m, what) in [(&plain, "solid, as the design gives no infill"), (&sparse, "round 5% infill"), (&full, "solid (100% infill)")] {
+    for (m, what) in [(&plain, "round 15% infill, as slicers print when the design gives none"), (&sparse, "round 5% infill"), (&full, "solid (100% infill)")] {
         assert!(note(m, "N0600").contains(what), "{}", note(m, "N0600"));
         assert!(m.checks[0].detail.contains(what), "{}", m.checks[0].detail);
     }
     // The less there is inside, the more its walls carry; more walls help.
     let stress = |m: &ploceus_eval::Model| m.strength[0].answer.as_ref().unwrap().stress;
     let walled = evaluate(&bracket("", ", infill: 15, walls: 5", ""));
-    assert!(stress(&sparse) > stress(&walled) && stress(&walled) > stress(&full) && stress(&full) == stress(&plain));
+    assert!(stress(&sparse) > stress(&plain) && stress(&plain) > stress(&walled) && stress(&walled) > stress(&full));
     assert!(cored.checks[0].detail.contains("core is not in the strength model"), "{}", cored.checks[0].detail);
     // A metal part is solid: nothing to say.
     let metal = evaluate(&bracket("material aluminium", "", ""));

@@ -790,7 +790,7 @@ impl Asked<'_, '_> {
                         return Ok(Found { off: Some(t.off()), ..more(v, Dim::NONE, format!(" at {}: the glue between `{a}` and `{b}` gives first: a patch of it is pulled and sheared with {} MPa, and it takes {} (the part itself {}×; {}){loose}{fix}{tier}", pt(Vec3 { x: j.glue_at[0], y: j.glue_at[1], z: j.glue_at[2] }), g(j.glue), g(takes), g(*safety), crate::glues::LEAVES)) });
                     }
                     if let Some((j, a, b, _)) = glues.iter().find(|x| x.3.is_none()).filter(|_| self.limit.is_some_and(|l| *safety >= l)) {
-                        return Err(format!("not proven: what the glue between `{a}` and `{b}` takes is not said, and it is pulled and sheared with up to {} MPa: `glue {a} to {b} 15 MPa`, with the strength off its data sheet. Leaving the glue out, {} holds {} times these loads{tier}", g(j.glue), name(me), g(*safety)));
+                        return Err(format!("not proven: what the glue between `{a}` and `{b}` takes is not said, and it is pulled and sheared with up to {} MPa: `glue {a} to {b} 15 MPa`, with the strength off its data sheet. Leaving the glue out, {} holds {} times {}{tier}", g(j.glue), name(me), g(*safety), if c.name == "main" { "these loads".to_string() } else { format!("the loads of case {}", c.name) }));
                     }
                     if n == "assembly_stress" {
                         let v = *stress;
