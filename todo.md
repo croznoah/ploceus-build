@@ -237,6 +237,12 @@ Printed parts after many loads (fatigue) are still judged at the highest stress.
 
 **Which answers get a second solve on a turned mesh:** all of them in the tester. For users, only answers close to the limit or slow to settle, plus every contact answer until contact is checked off. Where meshes are refined evenly, use the standard Grid Convergence Index for the error. Where they aren't, it doesn't apply.
 
+### After the exam
+
+Since 2026-12-30 the kernel is frozen at the version with the finer grid of element sizes, until the exam is marked. Only a check that passes what should fail is fixed before that. Everything else waits here:
+- [ ] Copper C110's repeated loads. At 1e7 to 1e8 it is as published (100 MPa at 2e7 for tensile 280, ours 104). Near 1e5 to 1e6 ours may be 10 to 20% too high: it bears 0.48 of its tensile strength at 1e6, where a brass and a bronze measured bear 0.40 and 0.44 (France et al. 1969), and annealed copper fell faster too (Nachtigall 1974). Measurements on cold-worked copper: https://opara.zih.tu-dresden.de/handle/123456789/2863, closed until 2027-01-04.
+- [ ] Every open item below that changes an answer without having let a wrong one pass.
+
 ### 6. Release
 - [x] Publish a list of the supported types. Anything else is labelled "estimate" and never counts towards "every check passes". (`docs/accuracy.md`.)
 - [ ] Every answer states the material grade, bolt class, tightness and friction it assumed. (Parts together: done. Single parts name the grade and its yield strength.)
@@ -258,7 +264,7 @@ Printed parts after many loads (fatigue) are still judged at the highest stress.
 - [ ] A pin held at one end leans and presses hardest on the edge of its hole, and that edge decides: how hard it presses there is no proper limit for the plate. Safe, and strict. The lab held its bolts at both ends; that is being solved to compare like with like.
 - [x] A pin a degree askew in its hole went round the same six answers for 300 rounds. What friction gives was renewed every round, and each renewal undid what the round had gained. It is kept now where it would, and every step ends. Judged on meshes made on the finer grid it fails, at 0.49 (loads of 10 kN; the straight pin 1.11).
 - [ ] A small test of that pin: on a coarse mesh it settled before too, so it takes minutes to show.
-- [ ] A step of the loads that runs out of its 300 rounds still counts when the last round happened to be under 1% off, and one that gets no better for six rounds counts under 0.8%. Say so in the doubt, or do not count it.
+- [x] A step of the loads that runs out of its 300 rounds still counts when the last round happened to be under 1% off, and one that gets no better for six rounds counts under 0.8%. Looked at in 3,700 steps of pins, bolts and loose parts: none ran out, 4% ended between 0.1 and 0.8%, far under the 5% that a finer mesh may move an answer. Left as it is.
 - [ ] Where a loose part comes to rest along its pin in the first step hangs on a faint hold that is no friction, and differs from mesh to mesh (0.07 and 0.27 mm).
 - [x] The sizes asked of the elements were kept on a grid as coarse as half the first elements (6 mm in a block of 80), and each is asked for within a cell all round: 0.4 mm at one spot filled 6 mm with it. The grid is split where smaller ones are asked for. Single parts: the same answers within 2%, arms with about half the elements.
 - [ ] Fatigue at notches is too strict: bars loaded to where half of them broke (Braun et al. 2022, https://zenodo.org/records/6020696; steels of 235 to 380 MPa, notches 3 and 5 mm deep, radius 0.05 to 0.5 mm) read 0.36 to 0.61 at a million loads and 0.27 to 0.48 at a hundred thousand, where 1 would be right; a bar with no notch reads 0.91 and 0.72. The paper's text and data say the 8 mm bars were loaded to and fro, its table from nothing; to and fro is taken. We take the weakest steel of a grade, and the 0.2 mm a crack starts in, the shortest of what is measured. Safe as it is. Compare other metals before changing it.
