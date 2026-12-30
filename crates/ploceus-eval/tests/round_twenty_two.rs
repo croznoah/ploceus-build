@@ -54,14 +54,23 @@ fn a_bolt_right_through_wants_its_nut() {
     assert_eq!(warned(&wall, "W0730"), 0);
 }
 
-/// `tight:` with no screw to pull on, and a load on a part that comes off, are not answers.
+/// `tight:` with no screw to pull on is no answer.
 #[test]
-fn held_by_nothing_is_no_pass() {
+fn tightened_with_no_screw_is_no_pass() {
     let m = plates("", "check assembly_safety(low, tight: 500 N) >= 2\n");
     let c = check(&m, "assembly_safety");
     assert!(c.pass.is_none() && c.detail.contains("has no screw to pull on"), "{c:?}");
+}
+
+#[test]
+fn tightened_with_a_screw_and_a_nut_is_solved() {
     let m = plates("nut: lock", "check assembly_safety(low, tight: 500 N) >= 2\n");
     assert_eq!(check(&m, "assembly_safety").pass, Some(true), "{:?}", check(&m, "assembly_safety"));
+}
+
+/// Nor is a load on a part that comes off.
+#[test]
+fn held_by_nothing_is_no_pass() {
     let m = built("part low material \"Steel S235\" { b = box(60, 60, h: 5) }\npart top_ material \"Steel S235\" { b = box(60, 60, h: 5) on low.b.top }\nfixed low.b.bottom\nload 50 N on top_.b.top toward +z\ncheck assembly_safety(low) >= 2\n");
     let c = check(&m, "assembly_safety");
     assert!(c.pass.is_none() && c.detail.contains("`top_` comes off"), "{c:?}");

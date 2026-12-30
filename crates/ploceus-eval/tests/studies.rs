@@ -566,6 +566,10 @@ fn a_part_pulled_straight_off_comes_loose_and_glue_joins_what_touches() {
     assert!(c[1].pass.is_none() && c[1].detail.contains("which touches none of the others"), "{}", c[1].detail);
     // Joined, and by how strong a glue is not said.
     assert!(c[2].pass.is_none() && c[2].detail.contains("`glue a to b 15 MPa`"), "{}", c[2].detail);
+}
+
+#[test]
+fn glue_as_strong_as_it_says_holds_a_part_pulled_straight_off() {
     let m = built(&format!("{STACKED}glue a to b 15 MPa\ncheck assembly_safety(b) >= 1\n"));
     assert_eq!(m.checks[0].pass, Some(true), "{}", m.checks[0].detail);
 }
@@ -736,7 +740,7 @@ fn a_bead_on_one_side_only_is_pointed_out() {
 }
 
 #[test]
-fn a_butt_weld_a_tube_and_soft_aluminium() {
+fn a_butt_weld_is_as_strong_as_its_plate() {
     let m = built("part a material S355 { p = box(100, 50, h: 8) at {x: -50, y: 0, z: 0} }
 part b material S355 { p = box(100, 50, h: 8) at {x: 50, y: 0, z: 0} }
 weld a to b butt checked
@@ -747,6 +751,10 @@ check weld_fatigue(b, cycles: 2000000) >= 1
 ");
     near(value(check(&m, "weld_safety")), 355.0 / 150.0, 0.02, "as strong as the plate");
     near(value(check(&m, "weld_fatigue")), 71.0 / 1.15 / 150.0, 0.02, "class 71");
+}
+
+#[test]
+fn a_tube_welded_all_round_breaks_beside_the_weld_in_soft_aluminium() {
     let m = built("part flange material al6061 {
   f = box(80, 80, h: 10)
   bore = cut hole(d: 40) on f.top through

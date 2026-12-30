@@ -73,17 +73,22 @@ fn a_tight_pin_with_a_cross_hole_is_not_locked() {
     assert_eq!(of(0.02, "  a = add cylinder(d: 9, h: 2) at {x: 7.6, y: 0, z: 6} along +x\n  b = add cylinder(d: 9, h: 2) at {x: -7.6, y: 0, z: 6} along -x\n"), 1);
 }
 
+fn pressed_and_dragged(n: f64) -> (Option<bool>, String) {
+    let m = built(&format!("part foot material PETG {{\n  body = box(60, 20, 12)\n  slot = cut box(40, 30, h: 6) at {{x: 0, y: 0, z: -0.01}}\n}}\nrests foot.body.bottom\nload {n} N on foot.body.top within x -10..10 toward -z\nloadcase drag {{ load 20 N on foot.body.top toward +x }}\ncheck safety_factor(foot) >= 2\n"));
+    let c = check(&m, "safety_factor");
+    (c.pass, c.detail.clone())
+}
+
 /// Of two load cases one has no answer: the other still fails the check, or is told.
 #[test]
 fn a_case_without_an_answer_does_not_hide_one_that_fails() {
-    let of = |n: f64| {
-        let m = built(&format!("part foot material PETG {{\n  body = box(60, 20, 12)\n  slot = cut box(40, 30, h: 6) at {{x: 0, y: 0, z: -0.01}}\n}}\nrests foot.body.bottom\nload {n} N on foot.body.top within x -10..10 toward -z\nloadcase drag {{ load 20 N on foot.body.top toward +x }}\ncheck safety_factor(foot) >= 2\n"));
-        let c = check(&m, "safety_factor");
-        (c.pass, c.detail.clone())
-    };
-    let (pass, said) = of(20000.0);
+    let (pass, said) = pressed_and_dragged(20000.0);
     assert!(pass == Some(false), "{said}");
-    let (pass, said) = of(20.0);
+}
+
+#[test]
+fn a_case_without_an_answer_is_told_beside_one_that_holds() {
+    let (pass, said) = pressed_and_dragged(20.0);
     assert!(pass.is_none() && said.contains("case drag has no answer") && said.contains("the worst is main"), "{said}");
 }
 
