@@ -245,3 +245,16 @@ fn a_mitred_end_has_no_beam_formula() {
     let d = &m.checks[0].detail;
     assert!(d.contains("degrees from square to the face it is held by") && !d.contains("the reduced model"), "{d}");
 }
+
+/// Nor is a wide shelf pushed at one spot close by: a beam has 33.7 MPa where thin plate theory has 42 to 44. Pushed as far out
+/// as it is wide it is one.
+#[test]
+fn a_wide_shelf_pushed_at_one_spot_has_no_beam_formula() {
+    let _one = ploceus_eval::sim::fea::test_turn();
+    for (long, beam) in [(40, false), (80, true)] {
+        let m = evaluate(&format!("part p material steel {{\n  rod = box(80, 4, h: {long})\n}}\nfixed p.rod.bottom\nload 200 N at {{x: 0, y: -2, z: {}}} toward +y\ncheck stress(p) <= 100 MPa\n", long - 4));
+        assert_eq!(m.errors(), 0);
+        let d = &m.checks[0].detail;
+        assert_eq!((d.contains("cantilever beam"), d.contains("flat plate")), (beam, !beam), "{long}: {d}");
+    }
+}

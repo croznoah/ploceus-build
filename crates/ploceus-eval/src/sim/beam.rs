@@ -244,6 +244,13 @@ pub(crate) fn solve(pm: &crate::PartModel, body: &Body, mesh: &Mesh, case: &Load
     if bend > 0.5 * depth {
         return Err(format!("its centreline strays {} mm from a straight line (it bends or curves, like a hook): a straight beam is rough", g(bend)));
     }
+    // Wide, and pushed at one spot: what that takes spreads by about as much as it runs, so by where it is held not all of the width
+    // carries it yet. (A shelf 80 mm wide pushed 36 mm out has a quarter to a third more in its middle than a beam, one pushed 76 mm out has no more.)
+    let (left, right) = slices[k0].pts.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |a, p| (a.0.min(p.1), a.1.max(p.1)));
+    let (from, to) = pf.iter().map(|p| (proj(p.at), (p.at - c0).dot(v))).fold((f64::INFINITY, f64::NEG_INFINITY), |a, (out, w)| (a.0.min(w - out), a.1.max(w + out)));
+    if !pf.is_empty() && (from > left + 1e-6 * reach || to < right - 1e-6 * reach) {
+        return Err(format!("it is {} mm wide and pushed at one spot {} mm out, which not all of that width carries by where it is held", g(right - left), g(reach)));
+    }
     // Weight, section by section, as forces.
     let mut all = pf.clone();
     if let Some(a) = weight {

@@ -371,8 +371,8 @@ fn rows() -> Vec<Material> {
             name: "Copper C110",
             aliases: &["copper", "cu", "c110", "c11000", "etpcopper"],
             density: 8.91, e_xy: 117000.0, poisson: 0.34, yield_xy: 248.0, tensile_xy: 290.0, elongation_xy: 0.14,
-            thermal_conductivity: 391.0, specific_heat: 385.0, cte: 17e-6, fatigue: cut(290.0, 90.0, 1e8, false), warm: (105.0, 105.0), bend: Some(0.5),
-            sources: "National Bronze and Aurubis (half hard); bend Aurubis, across the worse way; 105 °C for 20 years, Copper for Busbars",
+            thermal_conductivity: 391.0, specific_heat: 385.0, cte: 17e-6, fatigue: cut(290.0, 97.0, 1e7, false), warm: (105.0, 105.0), bend: Some(0.5),
+            sources: "National Bronze and Aurubis (half hard); fatigue Metals 14 (2024) 464, a third of its strength; bend Aurubis, across the worse way; 105 °C for 20 years, Copper for Busbars",
             ..blank(Class::Metal)
         },
         Material {
