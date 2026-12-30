@@ -47,6 +47,8 @@ pub(crate) struct FeaOut {
     /// How much the last finer mesh changed what it is judged by, and how far it moves (`None`: no
     /// finer mesh was solved).
     pub changed: (Option<f64>, Option<f64>),
+    /// The same of what repeated loads are judged by, and whether that settled.
+    pub lasts_changed: Option<(f64, bool)>,
     pub notes: Vec<String>,
     /// Displacement at each point asked about.
     pub probes: Vec<(Vec3, Vec3)>,
@@ -1253,6 +1255,7 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
             ms: 0.0,
             converged: r.converged,
             changed: (r.peak_change, r.movement_change),
+            lasts_changed: r.lasts_change,
             notes,
             probes: probes_out,
             buckling: None,
@@ -1389,6 +1392,9 @@ fn encode(o: &FeaOut) -> String {
     if let Some((x, p, way)) = o.lasts {
         s += &format!("lasts {x} {} {}\n", v(p), v(way));
     }
+    if let Some((by, sure)) = o.lasts_changed {
+        s += &format!("lasted {by} {sure}\n");
+    }
     if let Some((x, p)) = o.layer_tension {
         s += &format!("layer {x} {}\n", v(p));
     }
@@ -1451,6 +1457,7 @@ fn decode(t: &str) -> Option<FeaOut> {
             }
             "sharp" | "spot" => (o.sharp_peak, o.spot) = (Some((f(0)?, p(1)?)), k == "spot"),
             "lasts" => o.lasts = Some((f(0)?, p(1)?, p(4)?)),
+            "lasted" => o.lasts_changed = Some((f(0)?, *w.get(1)? == "true")),
             "weakest" => o.weakest = Some((f(0)?, p(1)?, p(4)?)),
             "layer" => o.layer_tension = Some((f(0)?, p(1)?)),
             "ways" => o.ways = Some([(f(0)?, p(1)?), (f(4)?, p(5)?), (f(8)?, p(9)?)]),
@@ -1520,6 +1527,7 @@ pub(crate) fn answer(o: &FeaOut, mat: &SimMat) -> Answer {
     }
     // It holds no more than what buckles it.
     // (How far it moves settles long before its stress does.)
+    let alone = safety;
     let mut off = may_be_off(o.converged, o.changed);
     off.0 = off.0.map(|a| if a.is_finite() { a } else { at_worst(mat, o, safety) });
     let leans = o.leans;
@@ -1539,6 +1547,9 @@ pub(crate) fn answer(o: &FeaOut, mat: &SimMat) -> Answer {
             off.0 = off.0.map(|a| a + unclear(safety, b));
         }
     }
+    // (What repeated loads are judged by may have settled where a sharp corner beside it never does: its own doubt, unless
+    // how near it is to buckling has a say.)
+    let lasts_off = o.lasts_changed.filter(|_| safety == alone && !o.buckling_least).map(|(by, sure)| if sure { by } else { unsure(by) }).filter(|x| x.is_finite());
     let mut notes = o.notes.clone();
     if let Some((x, p)) = o.sharp_peak {
         notes.push(if o.spot {
@@ -1559,6 +1570,7 @@ pub(crate) fn answer(o: &FeaOut, mat: &SimMat) -> Answer {
         defl_dir: o.disp_dir,
         stress: o.vm,
         lasts: o.lasts,
+        lasts_off,
         stress_at: o.vm_at,
         stress_dir: o.vm_dir,
         layer_tension: o.layer_tension,
@@ -1668,6 +1680,7 @@ mod tests {
             ms: 300.0,
             converged: true,
             changed: (Some(0.01), None),
+            lasts_changed: Some((0.003, true)),
             notes: vec!["a note".into()],
             probes: vec![(v3(5.0, 0.0, 0.0), v3(0.0, 0.0, -0.1))],
             buckling: Some(3.5),
@@ -1680,7 +1693,7 @@ mod tests {
         assert_eq!(d.tets, 4000);
         assert_eq!(d.vm, 12.5);
         assert_eq!((d.ways, d.weakest), (o.ways, o.weakest));
-        assert_eq!((d.changed, d.buckling_changed), (o.changed, o.buckling_changed));
+        assert_eq!((d.changed, d.lasts_changed, d.buckling_changed), (o.changed, o.lasts_changed, o.buckling_changed));
         assert_eq!(d.probes, o.probes);
         assert_eq!((d.sharp_peak, d.spot, d.lasts), (o.sharp_peak, o.spot, o.lasts));
         assert_eq!((d.buckling, d.leans), (Some(3.5), o.leans));

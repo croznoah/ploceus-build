@@ -437,6 +437,7 @@ pub(crate) fn solve(pm: &crate::PartModel, body: &Body, mesh: &Mesh, case: &Load
         tier,
         off: (Some(0.0), Some(0.0)),
         lasts: None,
+        lasts_off: None,
         buckling_off: Some(0.0),
         leans: Default::default(),
         fea: false,

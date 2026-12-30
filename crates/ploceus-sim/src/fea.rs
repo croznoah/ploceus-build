@@ -2445,6 +2445,9 @@ pub struct FeaResult {
     pub error_estimate: f64,
     /// Relative change of the peak von Mises stress in the last refinement, if any.
     pub peak_change: Option<f64>,
+    /// The same of what repeated loads are judged by alone ([`FeaResult::lasts`]), and whether it settled: it may have
+    /// where what one load is judged by goes on moving.
+    pub lasts_change: Option<(f64, bool)>,
     /// The same of how far it moves.
     pub movement_change: Option<f64>,
     /// The solve converged and (if adaptive) the peak settled within tolerance.
@@ -3072,14 +3075,20 @@ pub(crate) fn finer_by(problem: &FeaProblem, judge: &Judge, curved: &CurvedFacet
 /// Whether the mesh is still coarser than what counts beside a spike needs, at a place the part is
 /// judged by: two such meshes may agree and both be wrong.
 pub(crate) fn coarse(judge: &Judge, curved: &CurvedFacets, size: &SizeGrid, read: &Read) -> bool {
+    (0..read.hot.len().max(read.figures.judged().len())).any(|i| coarse_at(judge, curved, size, read, i))
+        || read.pressed.iter().any(|&(p, fine)| {
+            let h = size.at(p);
+            h > 1.6 * fine.max(curved.facet_size_near(p, 1.5 * h).unwrap_or(0.0))
+        })
+}
+
+/// The same for the one of [`Figures::judged`] at `i`.
+fn coarse_at(judge: &Judge, curved: &CurvedFacets, size: &SizeGrid, read: &Read, i: usize) -> bool {
     let facets = |p: P3, h: f64| curved.facet_size_near(p, 1.5 * h).unwrap_or(0.0);
-    read.hot.iter().flatten().any(|&p| {
+    read.hot.get(i).into_iter().flatten().any(|&p| {
         let h = size.at(p);
         h > 1.6 * judge.fine_enough(p).unwrap_or(0.0).max(facets(p, h))
-    }) || read.pressed.iter().any(|&(p, fine)| {
-        let h = size.at(p);
-        h > 1.6 * fine.max(facets(p, h))
-    }) || read.figures.judged().iter().any(|f| {
+    }) || read.figures.judged().get(i).is_some_and(|f| {
         let h = size.at(f.peak.at);
         // (What is enough beside a spike is so only for what is read beside one.)
         let enough = f.at.and_then(|_| judge.fine_enough(f.peak.at)).unwrap_or(0.0);
@@ -4391,6 +4400,7 @@ fn result(model: &Model, problem: &FeaProblem, size: &std::sync::Arc<SizeGrid>, 
         applied_size: model.applied_size,
         error_estimate: (rec.total_err / rec.norm2.max(1e-300)).sqrt(),
         peak_change: None,
+        lasts_change: None,
         movement_change: None,
         converged: cg.converged,
         sizes: size.clone(),
@@ -4445,6 +4455,7 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
     let mut touched: Option<Vec<(P3, bool)>> = None;
     let mut settled = false;
     let mut change = None;
+    let mut lasting = None;
     let mut bent = None;
     // How many meshes in a row, each finer beside the spikes, changed nothing at all, there neither; and the sizes of the
     // last one with the highest stress there.
@@ -4547,6 +4558,7 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
             still = if calm { still + 1 } else { 0 };
             beside = Some((size.clone(), most));
         }
+        lasting = read.figures.last.and(moved.as_ref()).and_then(|m| m.last()).map(|&c| (c, c <= opts.peak_tolerance && !coarse_at(&judge, &curved, &size, &read, read.figures.judged().len() - 1)));
         settled = change.is_some_and(|c| c <= opts.peak_tolerance)
             && bent.is_some_and(|b| b <= 0.6 * opts.peak_tolerance)
             && (still >= 2 || !coarse(&judge, &curved, &size, &read));
@@ -4566,6 +4578,7 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
     crate::calculix::judge_theirs(problem, &judge, result.applied_total, (figures.vm.peak, result.max_displacement.value));
     // convergence and singularity judgement
     result.peak_change = change;
+    result.lasts_change = lasting.map(|(c, sure)| (c, sure && result.stats.cg_residual <= opts.solver_tolerance * 1.0001));
     result.movement_change = bent;
     result.converged = result.stats.cg_residual <= opts.solver_tolerance * 1.0001 && (!opts.adaptive || settled);
     if let Some(name) = &result.peak_under_point_load {

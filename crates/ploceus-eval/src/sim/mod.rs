@@ -165,6 +165,8 @@ pub(crate) struct Answer {
     pub off: (Option<f64>, Option<f64>),
     /// What counts of the stress after many loads, and where, when that was asked.
     pub lasts: Option<(f64, Vec3, Vec3)>,
+    /// By how much of itself that may still be off, where it is known apart from the rest.
+    pub lasts_off: Option<f64>,
     pub buckling_off: Option<f64>,
     /// How much further it bends and how much more it is stressed at half of what buckles it, of itself.
     pub leans: ploceus_sim::buckling::Leans,
@@ -1505,7 +1507,7 @@ fn structural(ev: &Ev, sim: &mut Sim, cases: &[LoadCase], n: &str, args: &[Arg],
         let off = match n {
             "deflection" => with(a.off.1, more(&bent)),
             "buckling" => a.buckling_off,
-            "fatigue" => with(a.off.0, more(&stressed)).map(|o| 1.5 * o),
+            "fatigue" => with(a.lasts_off.filter(|_| a.lasts.is_some_and(|l| l.0 > a.stress)).or(a.off.0), more(&stressed)).map(|o| 1.5 * o),
             "creep" => with(a.off.0.zip(a.off.1).map(|(s, d)| 2.0 * s + d), more(&bent)),
             "stress" => with(a.off.0, more(&stressed)),
             _ => a.off.0,
