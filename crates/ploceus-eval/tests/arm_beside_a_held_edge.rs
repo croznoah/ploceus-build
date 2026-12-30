@@ -218,3 +218,30 @@ fn the_tips_of_a_held_flange_are_judged() {
     let v = d.split("stress(p) is ").nth(1).and_then(|t| t.split(' ').next()).and_then(|t| t.parse::<f64>().ok()).unwrap_or_else(|| panic!("{d}"));
     assert!((97.0..105.0).contains(&v), "{v}: {d}");
 }
+
+/// A held end carries at least what the force and the moment through its section give, by M c / I: a round bar 100 MPa (it
+/// read 97.5), and a cone held at its small end 25.5 (it read 22.9).
+#[test]
+fn a_held_end_carries_no_less_than_its_whole_section_does() {
+    let _one = ploceus_eval::sim::fea::test_turn();
+    for (what, src, hand, off) in [
+        ("round", "  c = cylinder(d: 20, h: 160)\n}\nfixed p.c.bottom\nload 490.87 N on p.c.top toward +x", 100.0, 0.98),
+        ("cone", "  c = cone(d1: 20, d2: 40, h: 30)\n  cap = add cylinder(d: 40, h: 10) at {z: 30}\n}\nfixed p.c.bottom\nload 500 N on p.cap.top toward +x", 25.5, 0.94),
+    ] {
+        let m = evaluate(&format!("part p material steel {{\n{src}\ncheck stress(p) <= 60 MPa\n"));
+        assert_eq!(m.errors(), 0, "{what}");
+        let d = &m.checks[0].detail;
+        let v = d.split("stress(p) is ").nth(1).and_then(|t| t.split(' ').next()).and_then(|t| t.parse::<f64>().ok()).unwrap_or_else(|| panic!("{what}: {d}"));
+        assert!((off * hand..1.05 * hand).contains(&v), "{what}: {v} for {hand}: {d}");
+    }
+}
+
+/// A bar held by a mitred end is given no hand formula: cut level with that end it had 9.67 MPa, where it has 18.
+#[test]
+fn a_mitred_end_has_no_beam_formula() {
+    let _one = ploceus_eval::sim::fea::test_turn();
+    let m = evaluate("part p material steel {\n  bar = polygon([0,0],[100,0],[100,10],[10,10], h: 30)\n}\nfixed p.bar.side(4)\nload 100 N on p.bar.side(+x) toward -y\ncheck stress(p) <= 60 MPa\n");
+    assert_eq!(m.errors(), 0);
+    let d = &m.checks[0].detail;
+    assert!(d.contains("degrees from square to the face it is held by") && !d.contains("the reduced model"), "{d}");
+}

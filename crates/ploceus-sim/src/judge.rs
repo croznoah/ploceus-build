@@ -1202,7 +1202,11 @@ impl<'a> Judge<'a> {
                             let load = ((pull.abs() / c.abs().max(1e-300) / clamp - 1.0) / 0.1).clamp(0.0, 1.0);
                             least + load * (pull.abs() - least).max(0.0)
                         });
-                        with_pull(&only_over(s, n), n, pull.clamp(-most, most))
+                        // (Nor less than they do: an arm that flares from where it is held, or a round one, carries more
+                        // beside the way looked through than along it. A cone of 25.5 MPa by M c / I had 22.9.)
+                        let least = there.map_or(0.0, |c: (f64, f64)| c.0).clamp(-most, most);
+                        let pull = pull.clamp(-most, most);
+                        with_pull(&only_over(s, n), n, if least.abs() > pull.abs() && least * pull > 0.0 { least } else { pull })
                     };
                     match line.over {
                         Some(n) if layers && self.ends_held(t.0) => {

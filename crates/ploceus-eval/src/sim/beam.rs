@@ -230,6 +230,12 @@ pub(crate) fn solve(pm: &crate::PartModel, body: &Body, mesh: &Mesh, case: &Load
     let k1 = *in_reach.last().unwrap();
     let (c0, c1) = (slices[k0].centroid, slices[k1].centroid);
     let dir = (c1 - c0).try_normalized().unwrap_or(e);
+    // (Sections are cut level with the held face. Of a bar that leaves it at a slant they are longer than it is thick, and a
+    // mitred end of 45 degrees had half the stress.)
+    let slant = dir.dot(e).clamp(-1.0, 1.0).dacos().to_degrees();
+    if slant > 10.0 {
+        return Err(format!("it runs off {} degrees from square to the face it is held by", g(slant)));
+    }
     let mut bend = 0.0f64;
     for &k in &in_reach[in_reach.len() / 4..] {
         let d = slices[k].centroid - c0;
