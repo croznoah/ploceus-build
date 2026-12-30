@@ -14,6 +14,8 @@ Conventions
 - "nf" means not found.
 - Fatigue is fully reversed (R=-1) unless stated.
 - Aluminium 6061, 2024, 7075 and magnesium AZ31B follow what smooth bars bore pulled to and fro, not the figure in this table: MIL-HDBK-5J, figures 3.6.2.2.8, 3.2.3.1.8(e), 3.7.6.1.8(a) and 4.2.1.4.8(a). A line from the table's figure at 5e8 loads (a bar bent as it turns) up to the strength gave them up to 43% too much at 1e5 to 1e7. The other aluminium alloys have three quarters of their figure, as 6061 bore. Checked against NACA TN 2389 (https://ntrs.nasa.gov/citations/19930083340).
+- Stainless 304 and 316 and cast A356 follow bars pulled to and fro as well. 304: NASA TN D-7532 (A. J. Nachtigall 1974), a bar of 572 MPa brought down to this row's strength; its 241 MPa in the table belongs to a stronger bar. Checked against Colin, Fatemi and Taheri, J. Mater. Sci. 46 (2011) 145. 316: 184 MPa at 1e7, and Jacquelin, Hourlier and Pineau at fewer loads. A356: the weakest castings of Schaefer, of Odegard and Pedersen, and of Bai et al. (2022). The points are collected at https://fde.uwaterloo.ca/Fde/Materials/dindex.html.
+- Looked at there and left as they are: phosphor bronze C510 and ductile iron, which bore as much as this table gives or more (a few iron bars 12% less at 7000 loads).
 - T is the temperature up to which strength is about as at room temperature. The basis is given in the source line. Most sources give no such number directly.
 - Bend is the minimum inside radius ÷ thickness, 90° cold, about 1–3 mm.
 
