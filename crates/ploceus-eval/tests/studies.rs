@@ -540,6 +540,25 @@ fn a_bolt_into_a_captive_nut_holds_what_it_goes_through() {
 
 /// The head of a sunk bolt presses on the floor of its counterbore, not on the rim round it.
 #[test]
+fn a_snug_pin_pushed_down_its_hole_is_only_squeezed() {
+    // (What lay between the facets of its side and the round they stand for was cut off as an arm of its own, with 300
+    // times the stress: a sound pin failed.)
+    let m = built("part block material steel {
+  b = box(20, 20, h: 15) at {x: 0, y: 0, z: 0}
+  seat = cut cylinder(d: 5, h: 9) at {x: 0, y: 0, z: 6}
+}
+part pin material steel { p = cylinder(d: 5, h: 15) at {x: 0, y: 0, z: 6} }
+fixed block.b.bottom
+load 1500 N on pin.p.top toward -z
+check assembly_safety(pin) >= 2
+");
+    let c = check(&m, "assembly_safety");
+    assert_eq!(c.pass, Some(true), "{}", c.detail);
+    let by_hand = 235.0 / (1500.0 * 4.0 / (std::f64::consts::PI * 25.0));
+    assert!((0.9..1.05).contains(&(value(c) / by_hand)), "by hand {by_hand:.2}: {}", c.detail);
+}
+
+#[test]
 fn a_sunk_bolt_presses_on_the_floor_of_its_counterbore() {
     let thick = BOLTED.replace("z: 8) at {x: 25, y: 0, z: 10}", "z: 12) at {x: 25, y: 0, z: 10}").replace("M5x20", "M5x25");
     // (The same bolt with its head on top: 1.57, half an hour to solve again.)

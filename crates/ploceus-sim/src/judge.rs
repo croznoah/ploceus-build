@@ -46,6 +46,8 @@ const ACROSS_AT_JOINT: f64 = 6.0;
 /// `REACH_AT_JOINT` to there.
 const SECTIONS_TO: f64 = 2.0;
 const SECTIONS: usize = 9;
+/// How far a part goes on past a root for that to be one, of the wall there.
+const LEAST_ARM: f64 = 0.1;
 /// How many flat cuts through the roots of a part are looked at, the hottest first.
 const MOST_SECTIONS: usize = 200;
 /// The most what is read at those places may count for at the edge, the squares of each one's share added
@@ -826,6 +828,11 @@ impl<'a> Judge<'a> {
             let p = scale(add(line.a, line.b), 0.5);
             let from = add(p, scale(away, PAST * wall));
             let start = add(from, scale(into, 0.1 * wall));
+            // (An arm goes on from its root. A pin pushed down into its hole does not go on past its own side: what lay there,
+            // between its facets and the round they stand for, was cut off as one and read as 1520 MPa in place of 450.)
+            if fea::through(self.problem, start, away, 0.01).is_none_or(|t| t.1 < LEAST_ARM * wall) {
+                continue;
+            }
             // (All round a pin it is one and the same.)
             if done.iter().any(|(q, n, s)| dot3(*n, away) > 0.99999 && dot3(sub(from, *q), away).abs() < 1e-3 * wall && s.holds(start)) {
                 continue;

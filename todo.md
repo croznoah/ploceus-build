@@ -101,6 +101,8 @@ The random tester shows that answers are consistent, not that they're right. It 
 
 **Single parts are checked off (2026-12-28).** 60 new random designs, each also turned, doubled in size and at twice the load: 240 solves, no wrong answers, 13 of 528 "not proven", all close to a limit. Where CalculiX on its own mesh read more than about 5% apart, a finer mesh of its own brought it to within about 4%.
 
+**Single metal parts are checked off again (2026-12-30).** A sealed exam: 36 parts nobody had run, their shapes picked and their right answers written down by hand by someone who had no part in the kernel, with limits close to them, half of them over. Not one that should fail passes. 33 are right, 2 say "not proven" and 1 is failed too strictly. Before it, 132 known single and glued parts gave the same 274 answers on that version as on the one before. (Single prints were not in this exam: they are still open.)
+
 **Glued parts are checked off (2026-12-28).** 24 new random designs the same four ways: 96 solves, no wrong answers, 3 of 144 "not proven" (one strut within 1% of its limit). All 24 agree with CalculiX on its own mesh: rods and arms within 1.6%, the lightly loaded end blocks within 5%.
 
 How it began for single parts: five parts already match the separate solver to within 0.30% on movement and 1.80% on stress. The two single parts that looked faulty are settled. Upright 1012 now gives 4.77 or 4.85 when turned (it was 4.24 or 4.85). Lever 1010 is right to change with its size: plastic is judged over a depth of 2 mm, which is less of a larger part.
@@ -246,6 +248,7 @@ Since 2026-12-30 the kernel is frozen at the version with the finer grid of elem
 - [ ] A plate on a bolt fails too early. The plate with a bolt of 30 mm that first moved for good at 87 kN in the lab fails at 10 kN (0.73): on the finest mesh the hardest place is on its flat side, 0.7 mm from the hole, where the rule for pins does not count. Up to then it read 1.3.
 - [ ] A lug on a crooked pin reads 0.49 with the finer grid and 0.37 without. It breaks either way. Up to 5 kN how hard they press on each other does not settle, and the check says "not proven"; at 6 kN it fails. By its stress at 5 kN it fails there too, so none of these passes.
 - [ ] Suspicions of an audit about pins that nothing shows yet: a flat face a pin lies along taken for a round one; how hard a strip is pressed read as the mean of a patch (3 to 8% too little, up to 21% on long strips); a pin that rocks, pressed one way at one end and the other way at the other, whose pushes cancel in the sum; and a finer mesh that is not finer at the place that is judged.
+- [ ] What the exam showed to be too strict, never too lenient: a hollow beam of 60 x 40 x 4 reads 70 MPa at its held end where the beam formula gives 52 (some of it is the rim of a rigid hold); a thin plate at its hold 191 against 167; and a plain tube in twist reads 84.9 against 84.3, but says it may be off by 50%. That doubt is from how it buckles, which it does at 45 times the load: bending more on the way there adds 2% at most.
 - [ ] Every open item below that changes an answer without having let a wrong one pass.
 
 ### 6. Release
