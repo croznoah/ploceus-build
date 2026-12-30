@@ -74,8 +74,13 @@ fn materials() -> String {
             of.iter().for_each(|m| o += &row(m));
         }
     }
-    o += "Printed, along the layers (across them weaker)\n";
-    all().filter(|m| m.made == Made::Printed).for_each(|m| o += &row(m));
+    o += "Printed, along the layers; pulled apart across them it breaks at\n";
+    all().filter(|m| m.made == Made::Printed).for_each(|m| o += &format!("{}  {:.0} MPa\n", row(m).trim_end(), m.tensile_z));
+    // (Any other plastic of the table, printed: `Material::layered`.)
+    if let Some(m) = all().find(|m| m.name == "Polycarbonate") {
+        let p = m.layered();
+        o += &format!("  Another plastic, printed, holds {:.0}% of its figure above along the layers and {:.0}% across: polycarbonate {:.0} and {:.0} MPa.\n", 100.0 * p.yield_xy / m.yield_xy, 100.0 * p.tensile_z / m.tensile_xy, p.yield_xy, p.tensile_z);
+    }
     o
 }
 
