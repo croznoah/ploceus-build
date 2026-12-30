@@ -89,8 +89,19 @@ pub(crate) struct Thing<'a> {
 }
 
 /// What the words of a screw's line and its `specs` say it is made of.
-pub(crate) fn grade<'a>(mut said: impl Iterator<Item = &'a str>, d: f64) -> Option<ploceus_sim::fasteners::Grade> {
-    said.find_map(|w| w.split_whitespace().find_map(|w| ploceus_sim::fasteners::Grade::named(w.trim_matches(','), d)))
+pub(crate) fn grade<'a>(said: impl Iterator<Item = &'a str>, d: f64) -> Option<ploceus_sim::fasteners::Grade> {
+    use ploceus_sim::fasteners::Grade;
+    let words: Vec<&str> = said.flat_map(|w| w.split_whitespace()).map(|w| w.trim_matches(',')).collect();
+    words.iter().find_map(|w| Grade::named(w, d)).or_else(|| {
+        // (Zinc is what steel ones are coated with.)
+        let coats = |w: &str| ["steel", "zinc", "galvanised", "galvanized"].contains(&w.to_ascii_lowercase().as_str());
+        words.iter().find(|w| w.len() > 1 && !coats(w) && ploceus_sim::softening::material(w).is_some()).map(|w| Grade { unknown: Some(w.to_string()), ..Grade::usual() })
+    })
+}
+
+/// Why nothing passes on a screw of such stuff.
+pub(crate) fn unknown_stuff(w: &str) -> String {
+    format!("not proven: how strong a screw of {w} is, is not known here: say one that is, like `stainless`, `brass`, `titanium`, `nylon` or `10.9`")
 }
 
 /// Read a hardware line's words. A metric screw, nut or insert the catalogue does not have is

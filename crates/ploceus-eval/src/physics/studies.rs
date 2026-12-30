@@ -752,7 +752,7 @@ impl Asked<'_, '_> {
                         let sure = t.off_of(k).is_some_and(|o| o <= 0.1);
                         if sure { format!("; {} is nearer its limit, at {}: check it too", name(k), g(x.0)) } else { format!("; {} may be nearer its limit ({} so far, not worked out to the end, as nothing asks of it): `check assembly_safety({}) >= 1` says", name(k), g(x.0), self.cx.ev.parts[t.parts[k]].name) }
                     });
-                    let welded = self.shop.welds.iter().any(|w| w.parts.0 == t.parts[me] || w.parts.1 == t.parts[me]);
+                    let welded = self.shop.welds.iter().any(|w| t.parts.contains(&w.parts.0) && t.parts.contains(&w.parts.1));
                     let how = || if why.starts_with("the parts together buckle") { "make what is slim and pressed in it thicker across its thinnest direction (what buckles it goes with the cube of that) or shorter, or brace it from the side" } else if why.contains(" wood screw `") { "more screws, thicker ones, or longer ones that go deeper into the wood behind; or tighten them less, if `tight:` is most of the pull" } else if welded { "thicken it there, a gusset or a plate at the joint, or a shorter reach" } else { "spread the load over more screws or a larger washer, thicken it round them, or add a rib" }.to_string();
                     if off {
                         let who = gone.iter().map(|&k| name(k)).collect::<Vec<_>>().join(" and ");
@@ -769,7 +769,7 @@ impl Asked<'_, '_> {
                         for w in self.shop.welds {
                             crate::kept::about(&format!("{:?} {:?} {:?} {:?} {:?} {:?}", w.names, w.kind, w.beads, w.length, w.thick, w.rule));
                         }
-                        let r = crate::welds::judged(self.shop, self.part, &c.name, t.clone(), None, false)?;
+                        let r = crate::welds::judged(self.shop, self.part, &c.name, t.clone(), None, true)?;
                         if let Some((u, (s, at, beside))) = r.welds.iter().map(|u| (u, u.least())).min_by(|a, b| a.1.0.total_cmp(&b.1.0)).filter(|x| x.1.0 < *safety) {
                             let w = &self.shop.welds[u.weld];
                             let what = if beside { "the metal beside it, soft from the heat, gives first".to_string() } else { format!("{} MPa across its throat, where the code allows {}", g(u.stress.0), g(u.stress.1)) };
@@ -777,8 +777,9 @@ impl Asked<'_, '_> {
                             return Ok(Found { off: Some(t.off()), ..more(s, Dim::NONE, format!(" at {}: the weld {}, {}, gives first: it passes on {} N, {what} (the part itself {}×){loose}{fix}{tier}", pt(at), w.title(), w.said(), g(u.force), g(*safety))) });
                         }
                     }
-                    // And what glues it: the one that gives first, where that is before the part does.
-                    let glue = |k: usize| if n == "assembly_stress" { None } else { Some(&r.joints[k]) }.filter(|j| j.glued && j.glue > 0.0 && (j.parts.0 == me || j.parts.1 == me)).and_then(|j| {
+                    // And what glues it, and what it is held by further on: the one that gives first, where that is before
+                    // the part does. (Three blocks in a row passed on the glue of the top one.)
+                    let glue = |k: usize| if n == "assembly_stress" { None } else { Some(&r.joints[k]) }.filter(|j| j.glued && j.glue > 0.0).and_then(|j| {
                         let (a, b) = (&self.cx.ev.parts[t.parts[j.parts.0]].name, &self.cx.ev.parts[t.parts[j.parts.1]].name);
                         (!crate::welds::joined(self.shop.welds, a, b)).then(|| (j, a, b, crate::glues::joined(self.shop.glues, a, b).and_then(|x| x.takes)))
                     });

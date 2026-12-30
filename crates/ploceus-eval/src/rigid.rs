@@ -108,6 +108,20 @@ fn mesh_inertia(m: &Mesh) -> (f64, M3) {
     (vol, inertia)
 }
 
+/// How far out the weight of a solid lies from its middle: six equal weights this far either way along each
+/// have its inertia.
+pub(crate) fn spread(m: &Mesh) -> [Vec3; 3] {
+    let (vol, i) = mesh_inertia(m);
+    if vol <= 0.0 {
+        return [Vec3::ZERO; 3];
+    }
+    let mid = m.triangles.iter().fold(Vec3::ZERO, |s, t| { let [a, b, d] = t.map(|i| m.positions[i as usize]); s + (a + b + d) * (a.dot(b.cross(d)) / 24.0) }) / vol;
+    let (c, half) = (mid.to_array(), 0.5 * (i[0][0] + i[1][1] + i[2][2]));
+    let about: M3 = std::array::from_fn(|r| std::array::from_fn(|s| 3.0 * ((if r == s { half } else { 0.0 } - i[r][s]) / vol - c[r] * c[s])));
+    let l = chol3(&about);
+    std::array::from_fn(|k| v3(l[0][k], l[1][k], l[2][k]))
+}
+
 /// Lower Cholesky factor of a symmetric positive 3x3 matrix.
 fn chol3(a: &M3) -> M3 {
     let l00 = a[0][0].max(1e-30).sqrt();

@@ -108,7 +108,7 @@ pub fn softening_limit(m: &ThermalMaterial, load: Load) -> Option<(f64, &'static
 /// loads a bar to 1.8 or 0.45 MPa and warms it until its outside is strained 0.2%, so it has 900
 /// and 225 MPa left at those two. Between room and the first it is taken to give way slowly at
 /// first, and past the second as fast as between the two. A flexible one loses all of it evenly up
-/// to its service temperature. Metals at these temperatures keep theirs.
+/// to its service temperature. (Metals: [`metal_keeps`].)
 pub fn keeps(m: &ThermalMaterial, temp_c: f64) -> f64 {
     const ROOM: f64 = 23.0;
     const LEAST: f64 = 1e-3;
@@ -126,6 +126,45 @@ pub fn keeps(m: &ThermalMaterial, temp_c: f64) -> f64 {
     }
     let x = (temp_c - h18) / (h045 - h18).max(1.0);
     (at18 * (at045 / at18).dpowf(x)).max(LEAST)
+}
+
+/// What metals keep of the stress they give at (0.2% proof) and of their stiffness, by °C: carbon steel and
+/// stainless by EN 1993-1-2 (its 0.2% proof factors), wrought aluminium no higher than tests on 6061-T6,
+/// 6063-T6 and 6082-T6 held warm for up to two hours (Maljaars, Literature study on aluminium structures
+/// exposed to fire, figures 4.21 to 4.23). Past 150 °C it goes on losing for as long as it is warm: not known.
+type Keeps = &'static [(f64, f64, f64)];
+const MILD: Keeps = &[(20.0, 1.0, 1.0), (100.0, 1.0, 1.0), (200.0, 0.89, 0.9), (300.0, 0.78, 0.8), (400.0, 0.65, 0.7), (500.0, 0.53, 0.6), (600.0, 0.3, 0.31), (700.0, 0.13, 0.13)];
+const STAINLESS: Keeps = &[(20.0, 1.0, 1.0), (100.0, 0.82, 0.96), (200.0, 0.68, 0.92), (300.0, 0.64, 0.88), (400.0, 0.6, 0.84), (500.0, 0.54, 0.8), (600.0, 0.49, 0.76), (700.0, 0.4, 0.71)];
+const ALUMINIUM: Keeps = &[(20.0, 1.0, 1.0), (100.0, 0.87, 0.95), (150.0, 0.75, 0.91)];
+
+fn metal_table(m: &Material) -> Option<Keeps> {
+    let is = |of: &[&str]| of.iter().any(|w| m.name.contains(w));
+    if is(&["S235", "S355", "DX51D"]) {
+        Some(MILD)
+    } else if is(&["Stainless 304", "Stainless 316"]) {
+        Some(STAINLESS)
+    } else if is(&["6061", "6063", "6082", "3003", "5052"]) {
+        Some(ALUMINIUM)
+    } else {
+        None
+    }
+}
+
+/// How warm a metal may be and it is still known what it takes, °C.
+pub fn metal_known_to(m: &Material) -> f64 {
+    metal_table(m).map_or(m.warm.1, |t| t[t.len() - 1].0)
+}
+
+/// How strong and how stiff a metal still is at `temp_c`, of what it is in a 20 °C room, or `None` where that
+/// is not known: over what it is used at, with no table of its own.
+pub fn metal_keeps(m: &Material, temp_c: f64) -> Option<(f64, f64)> {
+    if temp_c > metal_known_to(m) {
+        return None;
+    }
+    let Some(t) = metal_table(m) else { return Some((1.0, 1.0)) };
+    let Some(k) = t.windows(2).find(|w| temp_c <= w[1].0) else { return Some((1.0, 1.0)) };
+    let x = ((temp_c - k[0].0) / (k[1].0 - k[0].0)).max(0.0);
+    Some((k[0].1 + x * (k[1].1 - k[0].1), k[0].2 + x * (k[1].2 - k[0].2)))
 }
 
 /// Where prints end up getting hot, with a representative temperature for the part.

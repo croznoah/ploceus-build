@@ -299,14 +299,14 @@ impl<'a> Shop<'a> {
                     if case.loads.iter().any(stands) {
                         continue;
                     }
-                    let mut ride = |kg: f64, c: Vec3, said: String| out.known.push((Carried { on: on.clone(), kg: kg * share, high: p3(c - mid) }, (said, kg * share, (c - mid).length())));
+                    let mut ride = |kg: f64, c: Vec3, wide: [Vec3; 3], said: String| out.known.push((Carried { on: on.clone(), kg: kg * share, high: p3(c - mid), wide: wide.map(p3) }, (said, kg * share, (c - mid).length())));
                     // (A bought thing with no material is not plastic all through.)
                     match crate::material::weight_of(p).filter(|_| p.weighs.is_some() || crate::material::of(p).is_some_and(|o| !o.assumed)) {
-                        Some(w) => ride(w.grams / 1000.0, w.at, how(m)),
+                        Some(w) => ride(w.grams / 1000.0, w.at, p.body.as_ref().map_or([Vec3::ZERO; 3], |b| crate::rigid::spread(&crate::rigid::mesh_of(b))), how(m)),
                         None => out.unknown.push(p.name.clone()),
                     }
                     for l in case.loads.iter().filter(|l| l.part == p.name && rides(l)) {
-                        ride(l.magnitude / (ploceus_lang::units::G_MM / 1000.0), l.point + l.high, format!("on `{}`", l.what));
+                        ride(l.magnitude / (ploceus_lang::units::G_MM / 1000.0), l.point + l.high, [Vec3::ZERO; 3], format!("on `{}`", l.what));
                     }
                 }
             }
@@ -684,7 +684,7 @@ fn riding(shop: &Shop, case: &LoadCase, part: &str, s: &Setting, k: &mut Key) ->
     let mut out = (Vec::new(), Vec::new(), riders.unknown);
     for r in riders.known {
         k.num(r.0.kg);
-        k.text(&format!("{:?} {:?}", r.0.on, r.0.high));
+        k.text(&format!("{:?} {:?} {:?}", r.0.on, r.0.high, r.0.wide));
         out.0.push(r.0);
         out.1.push(r.1);
     }
@@ -693,7 +693,7 @@ fn riding(shop: &Shop, case: &LoadCase, part: &str, s: &Setting, k: &mut Key) ->
         k.num(kg);
         k.point(l.point);
         k.point(l.high);
-        out.0.push(Carried { high: p3(l.high), on: match &l.faces { Some(f) if l.spread => CarriedOn::Triangles(s.tris_of(f)), _ => CarriedOn::Point(p3(l.point), 3.0) }, kg });
+        out.0.push(Carried { high: p3(l.high), wide: [[0.0; 3]; 3], on: match &l.faces { Some(f) if l.spread => CarriedOn::Triangles(s.tris_of(f)), _ => CarriedOn::Point(p3(l.point), 3.0) }, kg });
         out.1.push((l.what.clone(), kg, l.high.length()));
     }
     out
@@ -1603,6 +1603,9 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
     }
     key.text(&format!("{joints:?}"));
     screws.retain(|s| members.contains(&s.from) && members.contains(&s.into));
+    if let Some(w) = screws.iter().find_map(|s| s.of.unknown.as_ref()) {
+        return Err(No::from(crate::hardware::unknown_stuff(w)));
+    }
     if let Some(t) = tight.filter(|_| screws.is_empty()) {
         return Err(No::from(format!("`tight: {} N` has no screw to pull on: none has its head on one of {} and its thread or a nut in another, so nothing presses these parts together in the solve. Say what each screw goes into (`hardware M4x20 socket_head at lid.hole nut: lock`, or a tapped hole in the part behind; its N0201 or W0541 line says what is missing), or leave `tight:` out where none holds them", g(t), members.iter().map(|&i| format!("`{}`", shop.parts[i].name)).collect::<Vec<_>>().join(", "))));
     }

@@ -190,7 +190,8 @@ pub struct JointSpec {
     pub point: Vec3,
     pub kind: JointKind,
     /// Friction: coefficient and pin (or bearing) radius in mm. Adds μ·r·|reaction| against
-    /// the joint's motion.
+    /// the joint's motion. Of a slide the length it is guided on (0: not known), of gears how much of what
+    /// goes through them is lost, and 0.
     pub friction: Option<(f64, f64)>,
 }
 
@@ -1845,6 +1846,19 @@ impl Mechanism {
         }
         let mut reactions = Vec::new();
         let mut friction_effort = 0.0;
+        // What a nut is pushed with pushes its screw back, along the screw: what that turns on takes it.
+        let mut thrust = vec![Vec3::ZERO; self.joints.len()];
+        for (j, rows) in per_joint.iter().enumerate() {
+            if let JointKind::Coupled { driver, driven, .. } | JointKind::Cam { cam: driver, follower: driven, .. } = &self.joints[j].kind
+                && self.joints[j].friction.is_some_and(|f| f.1 > 0.0)
+                && self.joints[*driver].value_kind() == Some(true)
+                && self.joints[*driven].value_kind() == Some(false)
+                && let Some(ax) = self.joints[*driver].axis()
+            {
+                let m: f64 = rows.iter().map(|&r| lam[r]).sum();
+                thrust[*driver] = thrust[*driver] + Solver::pose(poses, self.joints[*driver].a).dir_to_world(ax) * (m * s.unit(*driven));
+            }
+        }
         for (j, rows) in per_joint.iter().enumerate() {
             let js = &self.joints[j];
             if js.is_coupling() {
@@ -1859,6 +1873,11 @@ impl Mechanism {
                 {
                     friction_effort += mu * r * (m * unit).abs() * rate.abs();
                 }
+                if let (Some((lost, 0.0)), JointKind::Gear { driven, .. } | JointKind::Coupled { driven, .. }) = (js.friction, &js.kind)
+                    && let Some(rate) = sample.rates[*driven]
+                {
+                    friction_effort += lost * (m * unit).abs() * rate.abs();
+                }
                 reactions.push(Reaction { joint: j, force: Vec3::ZERO, moment: (m * unit).abs() });
                 continue;
             }
@@ -1870,7 +1889,7 @@ impl Mechanism {
                     *gk += jm.at(r, 6 * b + k) * lam[r];
                 }
             }
-            let f = Vec3 { x: g[0], y: g[1], z: g[2] };
+            let f = Vec3 { x: g[0], y: g[1], z: g[2] } + thrust[j];
             let m_ref = Vec3 { x: g[3], y: g[4], z: g[5] } * s.scale;
             let p = poses[b].to_world(js.point);
             let m_p = m_ref - (p - s.center(poses, b)).cross(f);
@@ -1886,7 +1905,9 @@ impl Mechanism {
                 // A pin: friction torque μ·r·|F| times its turn per unit input. A slide: μ·|F|
                 // times its travel per unit input.
                 let arm = if js.value_kind() == Some(true) { r } else { 1.0 };
-                friction_effort += mu * arm * f.length() * rate.abs();
+                // (Pushed off the middle of its guide a slide bears on both ends of that, on opposite sides.)
+                let bears = if js.value_kind() == Some(true) || r <= 0.0 { f.length() } else { f.length().max(2.0 * m_p.length() / r) };
+                friction_effort += mu * arm * bears * rate.abs();
             }
             reactions.push(Reaction { joint: j, force: f, moment: m_p.length() });
         }

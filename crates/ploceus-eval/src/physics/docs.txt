@@ -160,8 +160,10 @@ Mechanisms (from the `assembly` joints):
                                                ranges, dead points, collisions, rubbing
                                                (joints nothing couples are held where built)
   check drive_torque(crank, case: lift) <= 200 N*mm    input effort for a load case + weight, with
-                                               dry pins, slides and threads rubbing (a ball
-                                               bearing on its `hardware` line hardly does)
+                                               dry pins, slides, threads, gears and worms rubbing
+                                               (a ball bearing on its `hardware` line hardly does).
+                                               A slide pushed off its middle rubs far more: guide
+                                               it over a long way
   check gear_safety(pinion.g, torque: 0.5 N*m, cycles: 1000000) >= 1.5    the foot of a gear's
                                                tooth; no other strength check judges teeth
   check holds_at(lid, 60, friction: 30 N*mm)   `spring: 2 N*mm/deg`, `rest: 0`

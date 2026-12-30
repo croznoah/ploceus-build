@@ -62,19 +62,23 @@ impl SimMat {
     /// As stiff and strong as it is in this room, °C.
     pub fn in_room(mut self, room: Option<&(f64, String)>) -> SimMat {
         let Some((t, said)) = room.filter(|_| self.warmed.is_none()) else { return self };
-        let k = ploceus_sim::softening::keeps(&ploceus_sim::softening::thermal(&self.m), *t);
+        // (What is not known of a metal that warm keeps the answer from being a pass: `stated`.)
+        let (k, stiff) = if self.m.class.is_metal() { ploceus_sim::softening::metal_keeps(&self.m, *t).unwrap_or((1.0, 1.0)) } else { let k = ploceus_sim::softening::keeps(&ploceus_sim::softening::thermal(&self.m), *t); (k, k) };
         if k > COUNTED {
             return self;
         }
         let m = &mut self.m;
-        for x in [&mut m.e_xy, &mut m.e_z, &mut m.tensile_xy, &mut m.tensile_z, &mut m.yield_xy] {
+        for (x, k) in [(&mut m.e_xy, stiff), (&mut m.e_z, stiff), (&mut m.tensile_xy, k), (&mut m.tensile_z, k), (&mut m.yield_xy, k)] {
             *x *= k;
         }
-        for x in [&mut m.g_z, &mut m.shear_z] {
+        for (x, k) in [(&mut m.g_z, stiff), (&mut m.shear_z, k)] {
             *x = x.map(|x| x * k);
         }
         m.fatigue = m.fatigue.map(|f| ploceus_sim::material::SnCurve { sf: f.sf * k, ..f });
-        self.warmed = Some((k, format!("{} keeps {}% of its strength and stiffness {said}, and is counted so", m.name, super::g((1000.0 * k).round() / 10.0))));
+        self.warmed = Some((k, {
+            let share = |k: f64| super::g((1000.0 * k).round() / 10.0);
+            format!("{} keeps {}% of its strength and {} {said}, and is counted so", m.name, share(k), if stiff == k { "stiffness".to_string() } else { format!("{}% of its stiffness", share(stiff)) })
+        }));
         self
     }
     /// The same said after an answer, or nothing.

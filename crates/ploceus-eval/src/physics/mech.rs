@@ -6,6 +6,7 @@
 //! run with momentum says where it ends up and how hard it hits its stop when it does not);
 //! `drive_time(lid, motor: 0.2 N*m, speed: 30 rpm)` how long a motor takes over the range.
 
+use ploceus_geom::math::Math;
 use super::{Answer, Cx, Res, named, positional, r1};
 use crate::motion::{Joint, JointKind};
 use ploceus_geom::v3;
@@ -172,6 +173,7 @@ fn rubbing(cx: &Cx, mech: &mut Mechanism) -> (Vec<String>, Vec<String>) {
     let (mut said, mut none) = (Vec::new(), Vec::new());
     let n = mech.joints.len();
     let mut takes: Vec<Option<(f64, f64)>> = vec![None; n];
+    let mut shift = Vec::new();
     for (k, js) in mech.joints.iter().enumerate() {
         match &js.kind {
             K::Coupled { ratio: 0.0, .. } => {}
@@ -181,13 +183,40 @@ fn rubbing(cx: &Cx, mech: &mut Mechanism) -> (Vec<String>, Vec<String>) {
                 if !l.turns() || f.turns() || l.axis.dot(f.axis).abs() < 0.999 {
                     if matches!(js.kind, K::Cam { .. }) {
                         none.push(format!("how `{}` rubs on its cam", f.part));
+                    } else if f.coupling.as_ref().is_some_and(|c| c.0 == "belt") {
+                        none.push(format!("what the belt from `{}` to `{}` loses", l.part, f.part));
+                    } else if l.turns() && f.turns() && f.coupling.as_ref().is_some_and(|c| c.0 == "gear") {
+                        let geared = |part: &str| cx.ev.part_index.get(part).and_then(|&i| crate::mech::gears_of(cx.ev, i).into_iter().next()).map(|g| g.1);
+                        let (Some(a), Some(b)) = (geared(&l.part), geared(&f.part)) else { none.push(format!("how the teeth of `{}` and `{}` rub", l.part, f.part)); continue };
+                        let mu = grips(&group(&l.part)).into_iter().chain(grips(&group(&f.part))).reduce(f64::max).unwrap_or(0.3);
+                        let worm = |g: &crate::mech::GearSpec| matches!(g.kind, crate::mech::GearKind::Worm);
+                        if worm(&a) || worm(&b) {
+                            // The worm's thread slides all along the wheel's teeth, as a nut's does on a screw.
+                            let (w, wheel_leads) = if worm(&a) { (&a, false) } else { (&b, true) };
+                            let t = w.starts.max(1) as f64 * w.m / w.d.max(1e-9);
+                            let extra = steep(mu / w.alpha.dsin_cos().1, t) / t;
+                            takes[k] = Some((extra, 0.0));
+                            said.push(format!("the worm's thread at {}{}", trim(mu), if wheel_leads { " (a wheel that drives its worm may lock)" } else { "" }));
+                        } else {
+                            // Teeth slide a little as they come and go: Niemann's loss, with one and a half pairs in mesh.
+                            let ring = matches!(a.kind, crate::mech::GearKind::Ring) || matches!(b.kind, crate::mech::GearKind::Ring);
+                            let (p, q) = (1.0 / a.teeth.max(1) as f64, 1.0 / b.teeth.max(1) as f64);
+                            takes[k] = Some((0.62 * std::f64::consts::PI * mu * if ring { (p - q).abs() } else { p + q }, 0.0));
+                            said.push(format!("the teeth of `{}` and `{}` at {}", l.part, f.part, trim(mu)));
+                        }
                     }
                     continue;
                 }
                 let own = group(&l.part);
                 let Some(r) = round(&own, l.point, l.axis).into_iter().filter(|c| c.1).map(|c| c.0).reduce(f64::min) else { none.push(format!("the thread `{}` turns", l.part)); continue };
                 let mu = grips(&own).into_iter().chain(grips(&group(&f.part))).reduce(f64::max).unwrap_or(0.3);
-                takes[k] = Some((mu * FLANKS, r));
+                // (Up a slope of `t` the rubbing presses the flanks harder still: the power-screw formula.)
+                let t = match &js.kind {
+                    K::Coupled { ratio, .. } => (ratio / r).abs(),
+                    K::Cam { profile: ploceus_sim::kinematics::CamProfile::Table(at), .. } => at.windows(2).map(|w| ((w[1].1 - w[0].1) / (w[1].0 - w[0].0).max(1e-9) / r).abs()).fold(0.0, f64::max),
+                    _ => 0.0,
+                };
+                takes[k] = Some((steep(mu * FLANKS, t), r));
                 said.push(format!("the thread of `{}` d{} at {}", l.part, trim((20.0 * r).round() / 10.0), trim(mu)));
             }
             K::Revolute { axis } | K::Screw { axis, .. } => {
@@ -209,9 +238,19 @@ fn rubbing(cx: &Cx, mech: &mut Mechanism) -> (Vec<String>, Vec<String>) {
                 takes[k] = Some((if matches!(js.kind, K::Screw { .. }) { FLANKS * mu } else { mu }, r));
                 said.push(format!("`{name}` on a pin of {} mm at {}", trim((20.0 * r).round() / 10.0), trim(mu)));
             }
-            K::Prismatic { .. } => {
+            K::Prismatic { axis } => {
                 let name = js.name.split(" on ").next().unwrap_or(&js.name).to_string();
-                let mu = grips(&group(&name)).unwrap_or(0.3);
+                let own = group(&name);
+                let mu = grips(&own).unwrap_or(0.3);
+                // How long it is guided, and where the middle of that is: pushed off that, it jams the more the shorter it is.
+                let rest: Vec<usize> = (0..cx.ev.parts.len()).filter(|i| !own.contains(i)).collect();
+                let long = guided(cx, &own, &rest, *axis);
+                if let Some((l, mid)) = long {
+                    shift.push((k, js.point + *axis * (mid - js.point.dot(*axis))));
+                    takes[k] = Some((mu, l));
+                    said.push(format!("`{name}` sliding at {} on {} mm of guide", trim(mu), trim((10.0 * l).round() / 10.0)));
+                    continue;
+                }
                 takes[k] = Some((mu, 0.0));
                 said.push(format!("`{name}` sliding at {}", trim(mu)));
             }
@@ -221,7 +260,35 @@ fn rubbing(cx: &Cx, mech: &mut Mechanism) -> (Vec<String>, Vec<String>) {
     for (js, t) in mech.joints.iter_mut().zip(takes) {
         js.friction = t;
     }
+    for (k, at) in shift {
+        mech.joints[k].point = at;
+    }
     (said, none)
+}
+
+/// What rubs on a thread of slope `t` as it is driven, of what pushes along it: `tan(slope + friction) - tan(slope)`.
+fn steep(mu: f64, t: f64) -> f64 {
+    mu * (1.0 + t * t) / (1.0 - mu * t).max(0.05)
+}
+
+/// How long a slide is guided along `axis`, mm, and where along it the middle of that is: where the boxes of what
+/// slides and of what it touches lie beside each other.
+fn guided(cx: &Cx, own: &[usize], rest: &[usize], axis: ploceus_geom::Vec3) -> Option<(f64, f64)> {
+    let k = (0..3).find(|&k| axis.to_array()[k].abs() > 0.999)?;
+    let boxed = |i: usize| cx.ev.parts[i].body.as_ref().and_then(|b| b.bounds()).map(|(a, b)| (a.to_array(), b.to_array()));
+    let mut on: Option<(f64, f64)> = None;
+    for (a, b) in own.iter().filter_map(|&i| boxed(i)) {
+        for (c, d) in rest.iter().filter_map(|&i| boxed(i)) {
+            if (0..3).all(|k| a[k] <= d[k] + 0.6 && c[k] <= b[k] + 0.6) {
+                let (lo, hi) = (a[k].max(c[k]), b[k].min(d[k]));
+                if hi > lo {
+                    on = Some(on.map_or((lo, hi), |o| (o.0.min(lo), o.1.max(hi))));
+                }
+            }
+        }
+    }
+    let s = axis.to_array()[k].signum();
+    on.map(|(lo, hi)| (hi - lo, 0.5 * s * (lo + hi)))
 }
 
 fn round3(x: f64) -> f64 {

@@ -31,7 +31,7 @@ fn built(src: &str) -> Model {
     m
 }
 
-const STRIP: &str = "printer { nozzle: 0.4 mm, layer: 0.2 mm, material: PLA }
+const STRIP: &str = "printer { nozzle: 0.4 mm, layer: 0.2 mm, material: PLA, infill: 100 }
 part strip { s = box(100, 12, h: 4) at {x: 50, y: 0, z: 0} }
 fixed strip.s.side(-x)
 ";
@@ -123,7 +123,7 @@ fn a_strip_shaken_at_its_own_speed_swings_by_what_it_swallows() {
 /// A thin tube with a lid is nearly of one thickness, and not quite: how it rings was "could not be worked out".
 #[test]
 fn a_thin_tube_with_a_lid_rings_as_a_cantilever_with_a_weight() {
-    let m = built("printer { nozzle: 0.4 mm, layer: 0.2 mm, material: PLA }\npart post material PLA {\n  wall = cylinder(d: 20, h: 300)\n  lid = add cylinder(d: 28, h: 4) at {x: 0, y: 0, z: 300}\n  bore = cut cylinder(d: 17, h: 300)\n}\nfixed post.wall.bottom\ncheck natural_frequency(post) >= 1 Hz\n");
+    let m = built("printer { nozzle: 0.4 mm, layer: 0.2 mm, material: PLA, infill: 100 }\npart post material PLA {\n  wall = cylinder(d: 20, h: 300)\n  lid = add cylinder(d: 28, h: 4) at {x: 0, y: 0, z: 300}\n  bore = cut cylinder(d: 17, h: 300)\n}\nfixed post.wall.bottom\ncheck natural_frequency(post) >= 1 Hz\n");
     let (e, rho) = (pla().e_z * 1e6, pla().density * 1000.0);
     let pi = std::f64::consts::PI;
     let (i, a) = (pi / 64.0 * (0.02f64.powi(4) - 0.017f64.powi(4)), pi / 4.0 * (0.02f64.powi(2) - 0.017f64.powi(2)));
@@ -222,9 +222,9 @@ check heat_stress(strap, at: 60 degC) <= 200 MPa
     near(value(clear), 169.0, 0.08, "its stress");
 }
 
-/// The same strap longer and thinner reads 129 to 134 MPa from mesh to mesh and 139 in CalculiX: 134.9 is no proof.
+/// The same strap longer and thinner takes 139 MPa in CalculiX, and reads up to 154 here where its hold ends beside the hole: 134.9 is no pass.
 #[test]
-fn a_warmed_strap_close_to_its_limit_is_not_proven() {
+fn a_warmed_strap_over_its_limit_does_not_pass() {
     let m = built(
         "part strap material al6061 {
   bar = box(163.27333, 19.48686, h: 5.48068) at {x: 81.63666, y: 0, z: 0}
@@ -233,11 +233,11 @@ fn a_warmed_strap_close_to_its_limit_is_not_proven() {
 }
 fixed strap.bar.bottom within x 0..34.9682
 check heat_stress(strap, at: 60 degC) <= 134.9 MPa
-check heat_stress(strap, at: 60 degC) <= 160 MPa
+check heat_stress(strap, at: 60 degC) <= 175 MPa
 ",
     );
-    let (close, clear) = (check(&m, "heat_stress(strap, at: 60 degC) <= 134.9"), check(&m, "heat_stress(strap, at: 60 degC) <= 160"));
-    assert!(close.pass.is_none(), "{}", close.detail);
+    let (close, clear) = (check(&m, "heat_stress(strap, at: 60 degC) <= 134.9"), check(&m, "heat_stress(strap, at: 60 degC) <= 175"));
+    assert_ne!(close.pass, Some(true), "{}", close.detail);
     assert_eq!(clear.pass, Some(true), "{}", clear.detail);
 }
 
@@ -295,7 +295,7 @@ check flex(arch) <= 1000 mm
 
 #[test]
 fn a_snap_arm_pushed_a_set_way_says_the_force_it_takes() {
-    let m = built("printer { nozzle: 0.4 mm, layer: 0.2 mm, material: PETG }
+    let m = built("printer { nozzle: 0.4 mm, layer: 0.2 mm, material: PETG, infill: 100 }
 part clip print: -y {
   base = box(12, 10, h: 6)
   arm = add box(2, 10, h: 40) on base.top at {x: -4}

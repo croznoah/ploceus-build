@@ -61,7 +61,7 @@ fn a_weight_on_the_end_slows_it() {
     let p = beam(150.0, 10.0, 5.0, false, 4.0);
     let end = tris_where(&p.vertices, &p.triangles, |q| q[0] == 150.0);
     let kg = 0.2;
-    let r = modes(&p, &ModalOptions { modes: 1, carried: vec![Carried { on: CarriedOn::Triangles(end), kg, high: [0.0; 3] }], ..Default::default() }).unwrap();
+    let r = modes(&p, &ModalOptions { modes: 1, carried: vec![Carried { on: CarriedOn::Triangles(end), kg, high: [0.0; 3], wide: [[0.0; 3]; 3] }], ..Default::default() }).unwrap();
     // k = 3 E I / L^3 with the weight and 0.243 of the beam's own on it.
     let k = 3.0 * 2300e6 * (0.01 * 0.005f64.powi(3) / 12.0) / 0.15f64.powi(3);
     let e = (k / (kg + 0.2427 * 9.3e-3)).sqrt() / std::f64::consts::TAU;
@@ -74,7 +74,7 @@ fn a_weight_that_stands_off_the_end_swings_on_its_arm() {
     let p = beam(150.0, 10.0, 5.0, false, 4.0);
     let end = tris_where(&p.vertices, &p.triangles, |q| q[0] == 150.0);
     let (kg, off) = (0.2, 40.0);
-    let r = modes(&p, &ModalOptions { modes: 2, carried: vec![Carried { on: CarriedOn::Triangles(end), kg, high: [off, 0.0, 0.0] }], ..Default::default() }).unwrap();
+    let r = modes(&p, &ModalOptions { modes: 2, carried: vec![Carried { on: CarriedOn::Triangles(end), kg, high: [off, 0.0, 0.0], wide: [[0.0; 3]; 3] }], ..Default::default() }).unwrap();
     // How far its middle goes for each newton on it: the end goes and turns, and it with that.
     let hz = |h: f64, w: f64| {
         let (l, a, ei) = (0.15, 0.001 * off, 2300e6 * w * h.powi(3) / 12.0);

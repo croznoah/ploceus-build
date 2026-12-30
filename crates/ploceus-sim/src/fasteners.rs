@@ -409,20 +409,35 @@ pub struct Grade {
     pub e: f64,
     /// `steel of class 8.8`.
     pub said: String,
+    /// What its line says it is made of, where that is not known here: it is taken as steel, and no pass.
+    pub unknown: Option<String>,
 }
 
 impl Grade {
     /// Steel of class 8.8: what a screw is taken to be when nothing says.
     pub fn usual() -> Grade {
-        Grade { yields: 640.0, breaks: 800.0, e: 200_000.0, said: "steel of class 8.8".into() }
+        Grade { yields: 640.0, breaks: 800.0, e: 200_000.0, said: "steel of class 8.8".into(), unknown: None }
     }
     /// By a word for what it is made of or for its class (`brass`, `stainless`, `A4-80`, `10.9`), of a
     /// screw `d` thick: ISO 898-1 for steel, ISO 3506-1 for stainless (class 70 unless said),
-    /// ISO 8839 for brass (CU2, and CU3 over 6 mm) and aluminium (AL1, the weakest sold).
+    /// ISO 8839 for brass (CU2, and CU3 over 6 mm) and aluminium (AL1, the weakest sold). Plastic ones by
+    /// what their makers give, nylon as it is once it has drawn water; titanium is grade 2 unless it says 5.
     pub fn named(word: &str, d: f64) -> Option<Grade> {
         let w = word.to_ascii_lowercase();
+        let plain = match w.as_str() {
+            "nylon" | "polyamide" | "plastic" | "pa" | "pa6" | "pa66" | "pa6.6" => Some((45.0, 60.0, 1_700.0, "nylon")),
+            "peek" => Some((90.0, 95.0, 3_600.0, "PEEK")),
+            "polycarbonate" | "pc" => Some((55.0, 60.0, 2_300.0, "polycarbonate")),
+            "acetal" | "pom" | "delrin" => Some((55.0, 60.0, 2_700.0, "acetal")),
+            "titanium" => Some((275.0, 345.0, 105_000.0, "titanium grade 2")),
+            "ti-6al-4v" | "ti6al4v" => Some((828.0, 895.0, 114_000.0, "titanium grade 5")),
+            _ => None,
+        };
+        if let Some((yields, breaks, e, said)) = plain {
+            return Some(Grade { yields, breaks, e, said: said.into(), unknown: None });
+        }
         let e = match w.as_str() { "brass" => 100_000.0, "aluminium" | "aluminum" => 70_000.0, _ => 200_000.0 };
-        let of = |yields: f64, breaks: f64, said: String| Some(Grade { yields, breaks, e, said });
+        let of = |yields: f64, breaks: f64, said: String| Some(Grade { yields, breaks, e, said, unknown: None });
         match w.as_str() {
             "brass" => return if d <= 6.0 { of(340.0, 440.0, "brass".into()) } else { of(250.0, 370.0, "brass".into()) },
             "aluminium" | "aluminum" => return of(if d <= 10.0 { 230.0 } else { 180.0 }, 270.0, "aluminium".into()),

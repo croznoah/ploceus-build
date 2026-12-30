@@ -37,6 +37,9 @@ pub struct Carried {
     /// From the middle of what it sits on to its own, mm: it goes as that stretch of surface does,
     /// and swings as that turns.
     pub high: P3,
+    /// How far out its weight lies: it is as six sixths of it, this far either way from its middle along
+    /// each (a long bar across the end of a strip is slow to turn). All 0: a point.
+    pub wide: [P3; 3],
 }
 
 /// Carried weights by the nodes they sit on.
@@ -175,7 +178,14 @@ fn round(areas: &[(f64, P3)], at: P3, r: f64) -> Vec<usize> {
 pub(crate) fn on_nodes(mesh: &fea::QuadMesh, carried: &[Carried]) -> Riding {
     let mut out: std::collections::BTreeMap<u32, f64> = Default::default();
     let mut off = Vec::new();
-    for c in carried {
+    let sixths = |c: &Carried| -> Vec<Carried> {
+        if c.wide.iter().all(|w| norm(*w) == 0.0) {
+            return vec![c.clone()];
+        }
+        let each = |w: &P3| [1.0, -1.0].map(|s| Carried { kg: c.kg / 6.0, high: std::array::from_fn(|k| c.high[k] + s * w[k]), wide: [[0.0; 3]; 3], ..c.clone() });
+        c.wide.iter().flat_map(each).collect()
+    };
+    for c in &carried.iter().flat_map(sixths).collect::<Vec<_>>() {
         let areas: Vec<(f64, P3)> = mesh.boundary.iter().map(|f| { let (a, _, m) = fea::face_area_normal(f, &mesh.nodes); (a, m) }).collect();
         let faces: Vec<usize> = match &c.on {
             CarriedOn::Triangles(tris) => (0..areas.len()).filter(|&i| tris.contains(&mesh.boundary[i].source_tri)).collect(),

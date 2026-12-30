@@ -311,6 +311,9 @@ fn screws(ev: &Ev, sim: &mut Sim, n: &str, args: &[Arg]) -> Result<Measured, Str
     let mut hold = hold;
     // (What an insert is made of says nothing of the screw in it.)
     let grade = if insert { None } else { crate::hardware::grade(words.iter().map(String::as_str).chain(specs.iter().map(String::as_str)), d) }.unwrap_or_else(ploceus_sim::fasteners::Grade::usual);
+    if let Some(w) = &grade.unknown {
+        return Err(crate::hardware::unknown_stuff(w));
+    }
     let (steel, _) = grade.takes(d, pitch);
     let mut gives = String::new();
     if steel < hold.pullout {
