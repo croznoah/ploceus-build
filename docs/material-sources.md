@@ -3,7 +3,7 @@
 The numbers in `crates/ploceus-sim/src/stock.rs` and the limits in `crates/ploceus-eval/src/making/rules.rs`, with the pages they were read from and where those pages disagree. Collected in December 2026. Marks: `[s]` or `(S)` was seen only in a search result, `[c]` or `[chart]` was read off a printed graph, `[d]` or `(D)` was worked out from the source's figures, `nf` was not found.
 
 The last four sections were read later than the rest, and count where they disagree with it: they replaced
-most of what is marked `[s]` or `(S)` above. The table is not a copy of this: where sources differ it takes the lower strength, and each row's `sources` says which one it follows. Photopolymer resin is Formlabs' Clear Resin V5 data sheet, cured for 15 minutes at 60 °C.
+most of what is marked `[s]` or `(S)` above. The table is not a copy of this: strengths are averages of what was measured or what is typical, not the least a standard guarantees (S235 and S355 keep the yield in their names), and each row's `sources` says which one it follows. Photopolymer resin is Formlabs' Clear Resin V5 data sheet, cured for 15 minutes at 60 °C.
 
 ## Aluminium, steel and stainless steel
 
@@ -187,6 +187,10 @@ Per material:
   - Fatigue 240 (test) vs 200 (Granta).
   - Bend 1.7 vs 1.5 (AISI, A572-50 plate).
 - 1018: YS 370 (MatWeb) vs 310–379 (Castle); A 15 vs 16–36.
+- 6082-T6: the row takes what was measured and not the standard's least. Some 6,000 extrusions average 303 to 309 MPa of yield and 330 to 335 of strength, scattering by 5 to 7% (Appl. Sci. 11 (2021) 4485, tables 2 and 4, https://www.mdpi.com/2076-3417/11/10/4485). Plates hold less: 288 / 317 (the same paper, four tests), 265 / 306 (Thin-Walled Struct. 224 (2026) 114686), 243 / 306 (J. Phys. Conf. Ser. 2390 (2022) 012101).
+- 4140, hardened and tempered to 269–331 HB: tensile 1000, the middle of voestalpine's range. Yield 850: measured, 801 to 831 at 963 to 973 MPa (cast 42CrMo4, OTEH 2024), 834 at 940 (Springer, only in a search result [s]), a supplier's 903 at 1055 [s]. This row rests on less than the others.
+- Ti-6Al-4V, annealed: 910 / 990, the mean of six published figures for bar and plate: 885 / 985 (TIMET, typical rod), 930 / 995, 966 / 1063 and 860 / 935 (gathered in J. Manuf. Mater. Process. 10 (2026) 531, table 2), 953 / 979 [s] and 913 / 1035 [s].
+- 430 stays at 310 / 483. Three tests on cold rolled sheet of the weaker of the producers gave 311 / 458 (Cashell and Baddoo, table 3, https://bura.brunel.ac.uk/bitstream/2438/9834/1/Fulltext.pdf), and producers' own averages for ferritic sheet are 331 to 358 / 493 to 512 (Afshan and others, tables 1 and 2, https://spiral.imperial.ac.uk/entities/publication/6fa4aabc-bf44-4e9d-80ec-a6b04b8613a4). Two Brazilian sheets held 259 and 275.
 - 1045:
   - YS 510 (min) vs 585 [s, WinSteel, <20 mm]; A 8 vs 12 [s] vs 16 (Alro).
   - AZoM's 310/565 matches a hot-rolled condition, not cold drawn.

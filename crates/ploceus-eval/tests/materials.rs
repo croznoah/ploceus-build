@@ -43,7 +43,7 @@ fn a_design_gives_its_own_material() {
 fn every_kind_of_material_answers_for_its_strength() {
     // The same arm, stronger and stiffer in better stuff.
     let mut was = 0.0;
-    for (mat, yields) in [("silicone", 0.86), ("hdpe", 23.0), ("plywood", 35.0), ("oak", 105.0), ("al6061", 276.0), ("4140", 740.0), ("17-4", 1275.0)] {
+    for (mat, yields) in [("silicone", 0.86), ("hdpe", 23.0), ("plywood", 35.0), ("oak", 105.0), ("al6061", 276.0), ("4140", 850.0), ("17-4", 1275.0)] {
         let m = arm(&format!("part arm material \"{mat}\""), "check safety_factor(arm) >= 0.001\n");
         // Bending: 100 N 100 mm out on 20 x 10 mm.
         let want = yields / (6.0 * 100.0 * 100.0 / (20.0 * 100.0));

@@ -172,9 +172,9 @@ fn rows() -> Vec<Material> {
         Material {
             name: "Aluminium 6082-T6",
             aliases: &["al6082", "6082", "6082t6", "aluminium6082", "aluminum6082"],
-            density: 2.71, e_xy: 70000.0, poisson: 0.33, yield_xy: 250.0, tensile_xy: 290.0, elongation_xy: 0.08,
-            thermal_conductivity: 172.0, specific_heat: 897.0, cte: 23.1e-6, fatigue: cut(290.0, PULLED * 103.0, 1e9, false), warm: (80.0, 80.0), bend: Some(3.5),
-            sources: "Hydro (EN 755-2 minimum strength); fatigue Metals 2025, 15(2), 127; bend EN 485-2; 80 °C: Eurocode 9 takes a tenth off aluminium by 100 °C (Metals 2017, 7, 126)",
+            density: 2.71, e_xy: 70000.0, poisson: 0.33, yield_xy: 305.0, tensile_xy: 331.0, elongation_xy: 0.08,
+            thermal_conductivity: 172.0, specific_heat: 897.0, cte: 23.1e-6, fatigue: cut(331.0, PULLED * 103.0, 1e9, false), warm: (80.0, 80.0), bend: Some(3.5),
+            sources: "strength the mean of some 6,000 extrusions (Appl. Sci. 2021, 11, 4485; the standard asks for 250 and 290, and plates hold about 265); the rest Hydro; fatigue Metals 2025, 15(2), 127; bend EN 485-2; 80 °C: Eurocode 9 takes a tenth off aluminium by 100 °C (Metals 2017, 7, 126)",
             ..blank(Class::Aluminium)
         },
         Material {
@@ -263,9 +263,9 @@ fn rows() -> Vec<Material> {
         Material {
             name: "Steel 4140 (pre-hardened)",
             aliases: &["4140", "aisi4140", "42crmo4", "chromoly", "alloysteel"],
-            density: 7.85, e_xy: 210000.0, poisson: 0.29, yield_xy: 740.0, tensile_xy: 930.0, elongation_xy: 0.12,
-            thermal_conductivity: 42.6, specific_heat: 470.0, cte: 11.6e-6, fatigue: cut(930.0, 428.0, 1e7, true), warm: (150.0, 150.0),
-            sources: "voestalpine (hardened and tempered, 269 to 331 HB); thermal and fatigue Swiss Steel 42CrMoS4, by its share of the strength; 150 °C MIL-HDBK-5J Fig 2.3.1.1.1",
+            density: 7.85, e_xy: 210000.0, poisson: 0.29, yield_xy: 850.0, tensile_xy: 1000.0, elongation_xy: 0.12,
+            thermal_conductivity: 42.6, specific_heat: 470.0, cte: 11.6e-6, fatigue: cut(1000.0, 460.0, 1e7, true), warm: (150.0, 150.0),
+            sources: "hardened and tempered, 269 to 331 HB: the middle of voestalpine's 930 to 1080 MPa, yield by what was measured at that strength (0.83 to 0.89 of it; voestalpine promises 740); thermal and fatigue Swiss Steel 42CrMoS4, by its share of the strength; 150 °C MIL-HDBK-5J Fig 2.3.1.1.1",
             ..blank(Class::Steel)
         },
         Material {
@@ -386,9 +386,9 @@ fn rows() -> Vec<Material> {
         Material {
             name: "Titanium Ti-6Al-4V",
             aliases: &["titanium", "ti", "ti64", "ti6al4v", "titaniumgrade5", "tigrade5", "grade5titanium"],
-            density: 4.42, e_xy: 107000.0, poisson: 0.31, yield_xy: 828.0, tensile_xy: 895.0, elongation_xy: 0.12,
-            thermal_conductivity: 6.6, specific_heat: 580.0, cte: 9e-6, fatigue: cut(895.0, 500.0, 1e7, false), warm: (350.0, 350.0), bend: Some(4.5),
-            sources: "TIMET Timetal 6-4 (annealed, least strength); fatigue TIMET Fig. 29; 350 °C and bend TIMET",
+            density: 4.42, e_xy: 107000.0, poisson: 0.31, yield_xy: 910.0, tensile_xy: 990.0, elongation_xy: 0.12,
+            thermal_conductivity: 6.6, specific_heat: 580.0, cte: 9e-6, fatigue: cut(990.0, 500.0, 1e7, false), warm: (350.0, 350.0), bend: Some(4.5),
+            sources: "annealed: the mean of six published figures for bar and plate, 860 to 966 MPa (the standard asks for 828 and 895); the rest TIMET Timetal 6-4; fatigue TIMET Fig. 29; 350 °C and bend TIMET",
             ..blank(Class::Metal)
         },
         Material {
