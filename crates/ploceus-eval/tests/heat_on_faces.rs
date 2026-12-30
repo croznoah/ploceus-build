@@ -70,3 +70,11 @@ fn a_case_that_fails_for_sure_is_not_hidden_by_one_that_is_open() {
     let c = checks(&src([("near", 275.0), ("slides", 300.0)])).remove(0);
     assert!(c.pass == Some(false) && c.detail.contains("in case slides"), "{}", c.detail);
 }
+
+#[test]
+fn a_thin_box_with_round_edges_is_still_answered() {
+    // (Eight cells to its round walls are more than there is room for: it was "not proven" at 14 °C to spare.)
+    let c = checks(include_str!("../../../examples/vented_enclosure.weave"));
+    let of = |what: &str| c.iter().find(|c| c.text.starts_with(what)).unwrap_or_else(|| panic!("no {what}")).pass;
+    assert_eq!((of("temperature(board"), of("keeps_shape(case")), (Some(true), Some(false)));
+}

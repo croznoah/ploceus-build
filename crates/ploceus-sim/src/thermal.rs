@@ -447,10 +447,10 @@ pub fn thinnest(setup: &ThermalSetup) -> f64 {
     setup.parts.iter().map(|p| 2.0 * p.mesh.volume() / p.mesh.area()).fold(f64::INFINITY, f64::min)
 }
 
-/// How thick the thinnest round or slanted wall is, mm: of each such surface, straight in from it to the other side, the middling
+/// How thick the thinnest round or slanted wall of each part is, mm: of each such surface, straight in from it to the other side, the middling
 /// of up to 65 places on it. Of one that heat is put on or that is held at a temperature, no more than half as wide as it
 /// is: a bore's own radius. None without such a surface.
-pub fn thinnest_round(setup: &ThermalSetup) -> Option<f64> {
+pub fn thinnest_round(setup: &ThermalSetup) -> Vec<Option<f64>> {
     let of = |(pi, p): (usize, &ThermalPart)| {
         let held = setup.boundaries.iter().filter_map(|b| if let Boundary::Held { part, on, .. } = b { (*part == Some(pi)).then_some(on) } else { None });
         let warmed: Vec<&Vec<bool>> = setup.face_sources.iter().filter(|s| s.part == pi).map(|s| &s.on).chain(held).filter_map(|n| n.own.as_ref()).collect();
@@ -486,7 +486,32 @@ pub fn thinnest_round(setup: &ThermalSetup) -> Option<f64> {
             wall.into_iter().chain(wide).reduce(f64::min)
         }).reduce(f64::min)
     };
-    setup.parts.iter().enumerate().filter_map(of).reduce(f64::min)
+    setup.parts.iter().enumerate().map(of).collect()
+}
+
+/// For each part, which parts heat gets to it from without crossing air: those it lies against, by the boxes round them,
+/// or is joined to, and those they are, itself too.
+pub fn joined(setup: &ThermalSetup) -> Vec<Vec<usize>> {
+    let boxes: Vec<_> = setup.parts.iter().map(|p| p.mesh.bounds()).collect();
+    let touch = |i: usize, j: usize| {
+        let near = matches!((&boxes[i], &boxes[j]), (Some((a, b)), Some((c, d))) if a.x <= d.x + 0.05 && c.x <= b.x + 0.05 && a.y <= d.y + 0.05 && c.y <= b.y + 0.05 && a.z <= d.z + 0.05 && c.z <= b.z + 0.05);
+        near || setup.joints.iter().any(|q| (q.0, q.1) == (i, j) || (q.0, q.1) == (j, i))
+    };
+    (0..boxes.len())
+        .map(|i| {
+            let mut all = vec![i];
+            let mut k = 0;
+            while k < all.len() {
+                for j in 0..boxes.len() {
+                    if !all.contains(&j) && touch(all[k], j) {
+                        all.push(j);
+                    }
+                }
+                k += 1;
+            }
+            all
+        })
+        .collect()
 }
 
 fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> Result<(ThermalResult, Option<Warming>), ThermalError> {

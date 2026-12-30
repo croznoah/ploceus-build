@@ -214,7 +214,9 @@ pub(crate) fn maps(cx: &Cx) -> Vec<HeatMap> {
 pub(crate) struct HeatRun {
     pub r: std::sync::Arc<ThermalResult>,
     /// By how much its temperatures may be off, °C, for the size of its cells.
-    pub off: f64,
+    off: f64,
+    /// The same of each solved part, where thin round walls add to it.
+    round: Vec<f64>,
     /// Whether that is known: smaller cells move them no more.
     pub sure: bool,
     pub setup: std::sync::Arc<ThermalSetup>,
@@ -225,9 +227,14 @@ pub(crate) struct HeatRun {
 }
 
 impl HeatRun {
-    /// By how much its temperatures may be off, for a verdict: any amount where smaller cells still move them.
-    fn may(&self) -> f64 {
-        if self.sure { self.off } else { f64::INFINITY }
+    /// By how much the temperatures of a design part may be off, °C.
+    fn off(&self, i: usize) -> f64 {
+        self.parts.iter().position(|&p| p == i).map_or(self.off, |k| self.off.max(self.round[k]))
+    }
+
+    /// The same for a verdict: any amount where smaller cells still move them.
+    fn may(&self, i: usize) -> f64 {
+        if self.sure { self.off(i) } else { f64::INFINITY }
     }
 
     /// Nothing is said by temperatures that are not known yet.
@@ -248,12 +255,22 @@ impl HeatRun {
         Some((p.min_c, p.cold_at))
     }
 
-    pub fn tier(&self) -> String {
+    /// How it was solved, and how far off that may be of a design part.
+    pub fn tier(&self, i: usize) -> String {
+        self.solved(self.off(i))
+    }
+
+    /// The same of all of them: the most that any may be off by.
+    pub fn tier_of_all(&self) -> String {
+        self.solved(self.round.iter().copied().fold(self.off, f64::max))
+    }
+
+    fn solved(&self, off: f64) -> String {
         format!(
             "tier: steady conduction on {} cells of {} mm (good to {} °C){}{}{}",
             self.r.cells,
             trim((self.r.cell * 100.0).round() / 100.0),
-            r1(self.off.max(0.1)),
+            r1(off.max(0.1)),
             if self.r.converged { String::new() } else { ", did not converge: may read low".into() },
             self.r.still.map_or(String::new(), |s| {
                 // (Told apart where the gaps matter.)
@@ -322,6 +339,8 @@ pub(crate) struct Settled {
     pub r: std::sync::Arc<ThermalResult>,
     pub opts: ThermalOptions,
     pub off: f64,
+    /// By how much those of each part may be, for the thin round walls it gets its heat through.
+    pub round: Vec<f64>,
     /// A finer grid moves them no more.
     pub sure: bool,
 }
@@ -332,8 +351,12 @@ pub(crate) fn settled(setup: &ThermalSetup) -> Res<Settled> {
     k.word(hash_setup(setup, &ThermalOptions::default()));
     let make = || {
         let mut before: Option<Settled> = None;
+        // (Two grids have agreed.)
+        let mut agreed = false;
         let thinnest = thermal::thinnest(setup);
-        let round = thermal::thinnest_round(setup).unwrap_or(f64::INFINITY);
+        let walls = thermal::thinnest_round(setup);
+        let joined = thermal::joined(setup);
+        let round = walls.iter().flatten().copied().fold(f64::INFINITY, f64::min);
         for max_cells in CELLS {
             let mut opts = ThermalOptions { max_cells, budget: crate::sim::within(), ..ThermalOptions::default() };
             // (Cells already four to the thinnest wall do not get smaller by themselves.)
@@ -356,16 +379,25 @@ pub(crate) fn settled(setup: &ThermalSetup) -> Res<Settled> {
                     // (With fewer cells to a round wall than that is known of, what is off falls no faster than the cells
                     // get smaller: two and a half times what the last step made of it, or for all of it a quarter over how many
                     // cells there are. Half rings of 1.5 mm with four cells were 5% too cool at the far end.)
-                    let across = round / r.cell;
-                    let steps = if across < ACROSS { (off / (1.4 - 1.0)).max(0.25 * most / across).min(most) } else { 0.0 };
-                    before = Some(Settled { r: std::sync::Arc::new(r), opts, off: off.max(0.02 * most).max(steps), sure: done });
+                    // (And once two grids agreed, what one made finer for its round walls moves is part of that: the shell of a
+                    // box with round edges has no room for so many cells, and was "not proven" at 14 °C to spare.)
+                    // (Of the parts it is joined to alone: a rod near a plate, with air between them, is no wall on its way.)
+                    let warm = |k: usize| (r.parts[k].max_c - r.ambient_c).abs().max((r.parts[k].min_c - r.ambient_c).abs());
+                    let steps: Vec<f64> = joined.iter().map(|all| {
+                        let across = all.iter().filter_map(|&k| walls[k]).fold(f64::INFINITY, f64::min) / r.cell;
+                        let most = all.iter().map(|&k| warm(k)).fold(0.0, f64::max);
+                        if across < ACROSS { (off / (1.4 - 1.0)).max(0.25 * most / across).min(most) } else { 0.0 }
+                    }).collect();
+                    let sure = done || agreed && round < ACROSS * r.cell;
+                    before = Some(Settled { r: std::sync::Arc::new(r), opts, off: off.max(0.02 * most), round: steps, sure });
+                    agreed |= done;
                     // (One thinner than two cells has planes of its own at its faces.)
                     let cell = before.as_ref().map_or(0.0, |b| b.r.cell);
                     done && (thinnest >= ACROSS * cell || thinnest < 2.0 * cell) && round >= ACROSS * cell
                 }
                 // (No room for a finer one: the one before, and by how much it still moved.)
                 (Err(_), Some(b)) => {
-                    before = Some(Settled { off: 3.0 * b.off, ..b });
+                    before = Some(Settled { off: 3.0 * b.off, round: b.round.iter().map(|x| 3.0 * x).collect(), ..b });
                     true
                 }
                 (Err(e), None) => return Err(format!("the heat solve refused: {e}")),
@@ -515,8 +547,8 @@ fn solve(cx: &Cx, case: &str, c: &Climate) -> Res<HeatRun> {
             }
         }
     }
-    let Settled { r, off, sure, .. } = settled(&setup)?;
-    Ok(HeatRun { r, off: off + air_off, sure, setup: std::sync::Arc::new(setup), parts: index, assumed, ambient: (amb_c, amb_what) })
+    let Settled { r, off, round, sure, .. } = settled(&setup)?;
+    Ok(HeatRun { r, off: off + air_off, round: round.iter().map(|x| x + air_off).collect(), sure, setup: std::sync::Arc::new(setup), parts: index, assumed, ambient: (amb_c, amb_what) })
 }
 
 /// `temperature(part)`: its hottest point in the case's heat solve; `least`: its coldest, for a
@@ -540,7 +572,7 @@ pub(crate) fn temperature(cx: &Cx, args: &[ploceus_lang::ast::Arg], least: bool)
             t + ZERO_C,
             Dim::TEMPERATURE,
             format!(" {}{} after {} goes on ({} °C in the end), {} [{}]", if least { "at its coldest " } else { "" }, long(after), heat_list(&c), r1(end), h.ambient.1, over(&w, h)),
-            h.may(),
+            h.may(i),
         ));
     }
     let (t, at, mean) = h.part(i).ok_or_else(|| format!("`{}` is not in the heat solve", cx.ev.parts[i].name))?;
@@ -551,8 +583,8 @@ pub(crate) fn temperature(cx: &Cx, args: &[ploceus_lang::ast::Arg], least: bool)
     Ok(Answer::Near(
         t + ZERO_C,
         Dim::TEMPERATURE,
-        format!(" at {} ({of}) with {}, {}{} [{}]", pt(at), heat_list(&c), h.ambient.1, if case == "main" { String::new() } else { format!(", case {case}") }, h.tier()),
-        h.may(),
+        format!(" at {} ({of}) with {}, {}{} [{}]", pt(at), heat_list(&c), h.ambient.1, if case == "main" { String::new() } else { format!(", case {case}") }, h.tier(i)),
+        h.may(i),
     ))
 }
 
@@ -614,8 +646,8 @@ pub(crate) fn how_long(cx: &Cx, name: &str, args: &[ploceus_lang::ast::Arg]) -> 
     // (As far off as the times to the temperatures it may as well be at are.)
     let off = match t {
         _ if !h.sure => f64::INFINITY,
-        Some(t) => [to - h.off, to + h.off].map(|to| w.when(k, to, cools).map_or(f64::INFINITY, |x| (x - t).abs())).into_iter().fold(0.0, f64::max),
-        None => [to - h.off, to + h.off].iter().any(|&to| w.when(k, to, cools).is_some()).then_some(f64::INFINITY).unwrap_or(0.0),
+        Some(t) => [to - h.off(i), to + h.off(i)].map(|to| w.when(k, to, cools).map_or(f64::INFINITY, |x| (x - t).abs())).into_iter().fold(0.0, f64::max),
+        None => [to - h.off(i), to + h.off(i)].iter().any(|&to| w.when(k, to, cools).is_some()).then_some(f64::INFINITY).unwrap_or(0.0),
     };
     Ok(Answer::Near(t.unwrap_or(f64::INFINITY), Dim::TIME, format!("{how}, with {} {}, {} [{}]", heat_list(&c), if cools { "gone off" } else { "going on" }, h.ambient.1, over(&w, h)), off))
 }
@@ -674,9 +706,9 @@ fn shape_in(cx: &Cx, args: &[ploceus_lang::ast::Arg], case: &str, c: &Climate) -
         let h = run.as_ref().as_ref().map_err(|e| e.clone())?;
         let (t, _, _) = h.part(i).ok_or_else(|| format!("`{name}` is not in the heat solve"))?;
         h.known()?;
-        tier = format!("{tier}; own heat from the {}", h.tier().trim_start_matches("tier: "));
+        tier = format!("{tier}; own heat from the {}", h.tier(i).trim_start_matches("tier: "));
         // (With what the grid may be off by on top: this is a yes or no.)
-        t - h.ambient.0 + h.off
+        t - h.ambient.0 + h.off(i)
     };
     let chk = match named(args, "in") {
         Some(e) => {
@@ -703,8 +735,8 @@ fn shape_in(cx: &Cx, args: &[ploceus_lang::ast::Arg], case: &str, c: &Climate) -
                 let h = run.as_ref().as_ref().map_err(|e| e.clone())?;
                 let (t, _, _) = h.part(i).ok_or_else(|| format!("`{name}` is not in the heat solve"))?;
                 h.known()?;
-                tier = format!("tier: reduced (heat-deflection table); temperature from the {} with the room at {} °C", h.tier().trim_start_matches("tier: "), trim(env.temp_c));
-                softening::check(&name, &m, t + h.off, &format!("{} with {}", env.what, heat_list(c)), load, margin)
+                tier = format!("tier: reduced (heat-deflection table); temperature from the {} with the room at {} °C", h.tier(i).trim_start_matches("tier: "), trim(env.temp_c));
+                softening::check(&name, &m, t + h.off(i), &format!("{} with {}", env.what, heat_list(c)), load, margin)
             }
         }
         None => {
@@ -761,7 +793,7 @@ pub(crate) fn facts(cx: &Cx) -> Vec<String> {
                         }
                     }
                 }
-                s += &format!(" [{}]", h.tier());
+                s += &format!(" [{}]", h.tier_of_all());
                 out.push(s);
                 out.extend(h.r.notes.iter().map(|n| format!("heat{label}: note: {n}")));
             }

@@ -1210,7 +1210,7 @@ pub(crate) fn check(cx: &Cx, name: &str, args: &[ploceus_lang::ast::Arg]) -> Res
         let h = super::heat::run(cx, &case, &c);
         let h = h.as_ref().as_ref().map_err(|e| e.clone())?;
         let cav = h.r.cavities.iter().filter(|x| inside(x.at, e.lo, e.hi)).max_by(|x, y| x.volume.total_cmp(&y.volume)).ok_or("the heat solve found no sealed air there")?;
-        return Ok(Answer::Measure(cav.temp_c - a.ambient_c, Dim::TEMP_DELTA, format!(" (sealed: no openings; its air at {} °C) [{}]", r1(cav.temp_c), h.tier())));
+        return Ok(Answer::Measure(cav.temp_c - a.ambient_c, Dim::TEMP_DELTA, format!(" (sealed: no openings; its air at {} °C) [{}]", r1(cav.temp_c), h.tier_of_all())));
     }
     let t = e.air_c.unwrap_or(a.ambient_c);
     let rise = t - a.ambient_c;
