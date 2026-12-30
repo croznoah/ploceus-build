@@ -10,6 +10,8 @@ Each kind of check below was compared with [CalculiX](http://www.calculix.de) on
 |---|---|---|---|
 | One metal part, strength and bending | CalculiX; NAFEMS LE1, LE10, LE11; formulas by hand | stress within about 4% (benchmarks 1%); at a held end up to 28% high, the safe side | 60, each four ways, and 36 with sealed answers |
 | Pinned parts, snug or with play | CalculiX; statics by hand | the link within 5%, a lightly loaded fork up to 9% high | 24, each four ways, and 12 with sealed answers |
+| One printed part, solid or hollow | CalculiX; statics by hand | stress within about 4%; thin parts up to 27% high where they are held, the safe side | some of the 60, and 34 with sealed answers |
+| Bolted parts | CalculiX with solid screws; formulas by hand | within about 5%; a hollow part joined to a plate 30% high, the safe side | 18, and 11 with sealed answers |
 | Glued parts | CalculiX | within 1.6%, lightly loaded blocks 5% | 24, each four ways |
 | Vibration | CalculiX; NAFEMS FV32 | within 0.7% | 40 |
 | Buckling | CalculiX | within 0.4% | 32 |
@@ -21,21 +23,12 @@ Known weak spots:
 
 - **Held over part of a face:** a warmed part reads up to 11% low at the edge of what is held. 20% is allowed for there, so close calls say "not proven".
 - **A pin a degree crooked in its hole** often gets "not proven", as how it presses does not settle. None passed that should fail.
+- **Thin and hollow parts right where they are held or joined** read up to about 30% high, the safe side: such a part can fail though it would hold.
+- **Thick hollow prints:** how much the infill itself carries was never measured by anyone we found. None was tested that should pass.
 - **Hollow struts** can read 8 to 12% high, which is the safe side.
 - **Printed parts** count as weaker across their layers. That rule comes from published test data, and has not been compared with CalculiX.
 - **Strengths are averages** of what others measured ([printed plastics](material-sources.md#printed-plastics-how-strong-they-are)), or the least a standard guarantees for some steels and alloys. A weak batch or a poor print holds less: ask for a safety factor that leaves room for it.
 - **Hollow prints** were held against [256 beams that others bent until they broke](https://arxiv.org/pdf/2612.14877), nine kinds in three plastics. Walls and infill came out on the safe side. PETG and ABS broke at about the load given here or later (4% under it at worst, 35% over at most). PLA broke 4 to 24% under it: those prints were weaker than the 50 MPa counted on here, which is about the average of printed PLA.
-
-## Being fixed
-
-Single printed parts and bolted parts matched CalculiX like the kinds above, but wrong passes were found afterwards. They count as proven again once a new set of designs, with answers written down first, comes out with none:
-
-| Kind | Compared with | How close | New designs so far |
-|---|---|---|---|
-| One printed part | CalculiX | stress within about 4%; how strong a print is comes from published tests | some of the 60 |
-| Bolted parts | CalculiX with solid screws | within about 5% | 18 |
-
-**The root of small arms, pins and lugs.** Found on 29 December: the stress at the root of an arm could be left out, and a part that should fail could pass. It happened to arms close to the edge of what is held, thin pins and lugs close to a much thicker wall, round arms under about 9 mm, arms shorter than they are thick, arms that taper, pins where they come out of their hole (about 10% low), and small rounds, such as a shaft's shoulder, right beside where the part is held (up to 35% low). Most read 10 to 40% too low, the worst 55%. Holes were read correctly. Until this line is gone, check such a root by hand: force times length, over the section modulus.
 
 ## Only an estimate
 
@@ -49,6 +42,6 @@ These say "only an estimate" and are never a pass: airflow and the warming of ai
 - **What the design states counts.** A warm room weakens plastics and metals; one too warm for what is known of a material is "not proven". Welds and glue are in the safety figure, the weakest of them counts. A load that repeats or stays on for long needs `fatigue` or `creep` as well, and until the design has it the answer is "not proven". A print that gives no infill counts as 15% filled.
 - **A pin in a hole of metal.** The skin right under a pin may give a little: it is shut in there and lies the better for it. So under the strip that is pressed, what pulls or shears counts, and how hard the strip is pressed: up to 2.5 times what the metal yields at where it is hardest, and 0.6 times that over the width of the pin (the second as EN 1993-1-8 has it for pins). In 72 published tests of bolts in steel plates that is at most three quarters of the load that first moved them for good. Plastics are judged by all of the stress, as is everything beside the strip.
 - **Left out, and said so.** How glue peels and ages; knocks and wear of gear teeth.
-- **No parts of our own tested.** Nearly all of this compares one calculation with another. Only two things were held against published lab tests: pins and bolts pressed on steel plates, and how metals bear repeated loads.
+- **No parts of our own tested.** Nearly all of this compares one calculation with another. Only three things were held against published lab tests: pins and bolts pressed on steel plates, how metals bear repeated loads, and hollow printed beams.
 
 Test anything that could hurt someone or break something.
