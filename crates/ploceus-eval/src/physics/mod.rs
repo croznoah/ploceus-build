@@ -176,16 +176,15 @@ pub(crate) struct Source {
     pub part: usize,
     pub watts: f64,
     pub region: ploceus_sim::thermal::Region,
+    /// The faces it goes in by, if it was put on faces (`region` is then only about where they are).
+    pub on: Vec<[Vec3; 3]>,
     pub text: String,
 }
 
 #[derive(Clone, Debug)]
 pub(crate) struct Held {
     pub part: usize,
-    pub lo: Vec3,
-    pub hi: Vec3,
-    /// The way they look, when that is one way.
-    pub toward: Option<Vec3>,
+    pub on: Vec<[Vec3; 3]>,
     pub temp_c: f64,
     pub text: String,
 }

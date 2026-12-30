@@ -1,0 +1,72 @@
+//! Heat put on faces, and faces held at a temperature, are where the design says and nowhere else: against
+//! exact answers for a slab and a tube, that read up to 44 °C too cool while they went by the box round the faces.
+
+use ploceus_eval::{CheckReport, evaluate};
+
+fn checks(src: &str) -> Vec<CheckReport> {
+    let m = evaluate(src);
+    assert_eq!(m.errors(), 0, "{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
+    m.checks.clone()
+}
+
+/// The temperature a check found, and how far off it says that may be, °C.
+fn found(c: &CheckReport) -> (f64, f64) {
+    let number = |after: &str| c.detail.split(after).nth(1).unwrap_or_else(|| panic!("no `{after}` in {}", c.detail)).chars().take_while(|x| x.is_ascii_digit() || *x == '.').collect::<String>().parse::<f64>().unwrap();
+    (number("temperature is "), number("(good to "))
+}
+
+fn is(c: &CheckReport, exact: f64) {
+    let (t, off) = found(c);
+    assert!((t - exact).abs() <= off && off < 0.06 * (exact - 20.0) + 0.4, "{t} for {exact}, said to be good to {off}: {}", c.detail);
+}
+
+/// A tube of 40 mm outside and 10 inside, 30 long, of 20 W/m/K, with 150 W put in `on` and 20 °C held `held`.
+fn tube(on: &str, held: &str) -> CheckReport {
+    let src = format!("material warm from al6061 {{ conductivity: 20 W/m/K, emissivity: 0.02 }}\npart p material warm {{\n  t = tube(od: 40, id: 10, h: 30)\n}}\nambient 20 degC\nheat 150 W {on}\nheat 20 degC on {held}\ncheck temperature(p) <= 500 degC\n");
+    checks(&src).remove(0)
+}
+
+#[test]
+fn watts_on_a_flat_face_go_in_at_the_face() {
+    // (q L / k: 1.25 W/mm² through 10 mm of 0.167 W/mm/K.)
+    let c = checks("part p material al6061 {\n  s = box(40, 40, h: 10)\n}\nambient 20 degC\nheat 20 degC on p.s.bottom\nheat 2000 W on p.s.top\ncheck temperature(p) <= 93 degC\n").remove(0);
+    is(&c, 94.85);
+    assert_eq!(c.pass, Some(false), "{}", c.detail);
+}
+
+#[test]
+fn watts_on_a_round_face_go_in_at_that_face() {
+    // (P ln(ro / ri) / (2 π k L), less up to a degree that the air takes.)
+    let exact = 20.0 + 150.0 * 4f64.ln() / (2.0 * std::f64::consts::PI * 0.02 * 30.0);
+    is(&tube("on p.t.outside", "p.t.bore"), exact - 0.5);
+    is(&tube("on p.t.bore", "p.t.outside"), exact - 0.5);
+}
+
+#[test]
+fn a_round_face_held_holds_nothing_within_it() {
+    // (Heat made all through it: hottest at the bore, which was held as well.)
+    let (ro, ri) = (20.0f64, 5.0f64);
+    let g = 150.0 / (std::f64::consts::PI * (ro * ro - ri * ri) * 30.0);
+    let exact = 20.0 + g * (ro * ro - ri * ri) / 0.08 - g * ri * ri * (ro / ri).ln() / 0.04;
+    is(&tube("in p", "p.t.outside"), exact);
+}
+
+#[test]
+fn a_thin_round_wall_is_not_said_to_be_known_better_than_it_is() {
+    // Half a ring of 1.5 mm between two blocks: 64.5 °C where it meets the cool one, by triangles on its true outline.
+    let c = checks("material hot from al6061 { conductivity: 20000 W/m/K }\nmaterial warm from al6061 { conductivity: 1000 W/m/K }\npart a material hot {\n  ring = tube(od: 27, id: 24, h: 10)\n  gap = cut box(40, 20, h: 10) at {x: 0, y: -10, z: 0}\n  heater = add box(25, 25, h: 10) at {x: 17.5, y: -12.5, z: 0}\n}\npart b material warm {\n  blk = box(25, 25, h: 10) at {x: -17.5, y: -12.5, z: 0}\n}\nambient 20 degC\ncontact 0.001 K/W between a, b\nheat 100 degC on a.heater.side(-y)\nheat 20 degC on b.blk.side(-y)\ncheck temperature(b) <= 62 degC\n").remove(0);
+    let (t, off) = found(&c);
+    assert!(c.pass.is_none() && (t - 64.5).abs() < off, "{t}, said to be good to {off}: {}", c.detail);
+}
+
+#[test]
+fn a_case_that_fails_for_sure_is_not_hidden_by_one_that_is_open() {
+    let _one = ploceus_eval::sim::fea::test_turn();
+    // (Friction gives 400 N: 1.33 of 300 N, 1.45 of 275.)
+    let src = |cases: [(&str, f64); 2]| {
+        let of = |(n, f): (&str, f64)| format!("loadcase {n} {{\n  load 1000 N on block.a.top toward -z\n  load {f} N on block.a.side(-x) toward +x\n}}\n");
+        format!("part base material al6061 {{\n  b = box(60, 40, h: 15)\n}}\npart block material al6061 {{\n  a = box(30, 20, h: 6) at {{x: 0, y: 0, z: 15}}\n}}\nfixed base.b.bottom\n{}{}check assembly_safety(block) >= 1.5\n", of(cases[0]), of(cases[1]))
+    };
+    let c = checks(&src([("near", 275.0), ("slides", 300.0)])).remove(0);
+    assert!(c.pass == Some(false) && c.detail.contains("in case slides"), "{}", c.detail);
+}

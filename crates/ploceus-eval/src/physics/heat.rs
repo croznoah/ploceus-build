@@ -9,7 +9,7 @@ use ploceus_lang::ast::{ExprKind, LoadLine};
 use ploceus_lang::units::{Dim, ZERO_C, trim};
 use ploceus_lang::Diag;
 use ploceus_sim::softening::{self, Load};
-use ploceus_sim::thermal::{self, Boundary, HeatSource, Region, ThermalOptions, ThermalPart, ThermalResult, ThermalSetup};
+use ploceus_sim::thermal::{self, Boundary, FaceSource, HeatSource, Named, Region, ThermalOptions, ThermalPart, ThermalResult, ThermalSetup};
 
 /// Fans by frame size: free-air flow (m³/h) and shut-off pressure (Pa), typical 5 V / 12 V
 /// axial fans from makers' datasheets (Sunon, Noctua, Delta, GDStime).
@@ -124,10 +124,7 @@ pub(crate) fn read_line(cx: &Cx, l: &LoadLine, c: &mut Climate) -> Result<(), Di
                 if spot.tris.is_empty() || in_part {
                     return Err(err("a held temperature is on faces", target.span, format!("`heat {} degC on <faces>`: the faces that touch the hot thing", trim(t))));
                 }
-                // (Faces that all look much the same way are one side of the part.)
-                let area: f64 = spot.tris.iter().map(|t| (t[1] - t[0]).cross(t[2] - t[0]).length() / 2.0).sum();
-                let flat = spot.tris.iter().fold(Vec3::ZERO, |n, t| n + (t[1] - t[0]).cross(t[2] - t[0]) * 0.5).length() > 0.95 * area;
-                c.held.push(Held { part: spot.part, lo: spot.lo, hi: spot.hi, toward: flat.then_some(spot.normal), temp_c: t, text });
+                c.held.push(Held { part: spot.part, on: spot.tris, temp_c: t, text });
                 return Ok(());
             }
             let w = watts.expect("a power");
@@ -139,7 +136,7 @@ pub(crate) fn read_line(cx: &Cx, l: &LoadLine, c: &mut Climate) -> Result<(), Di
                 return Err(err("a heat source gives off heat: its power is not below 0 W", value.span, "e.g. `heat 2 W in board`"));
             }
             let region = if in_part { Region::Whole } else { spot.region(1.5) };
-            c.sources.push(Source { part: spot.part, watts: w, region, text });
+            c.sources.push(Source { part: spot.part, watts: w, region, on: if in_part { Vec::new() } else { spot.tris }, text });
             Ok(())
         }
         _ => {
@@ -286,7 +283,7 @@ pub(crate) fn hash_setup(s: &ThermalSetup, opts: &ThermalOptions) -> u64 {
         }
         p.mesh.triangles.hash(&mut h);
     }
-    format!("{:?}{:?}{:?}", s.sources, s.boundaries, (s.ambient_c, s.h_outside, s.still, s.contact, &s.joints, s.h_inside, s.vent_w_per_k)).hash(&mut h);
+    format!("{:?}{:?}{:?}{:?}", s.sources, s.face_sources, s.boundaries, (s.ambient_c, s.h_outside, s.still, s.contact, &s.joints, s.h_inside, s.vent_w_per_k)).hash(&mut h);
     format!("{:?}", (opts.cell, opts.max_cells, opts.tol)).hash(&mut h);
     h.finish()
 }
@@ -296,6 +293,16 @@ fn holds_of(p: &crate::PartModel) -> Res<f64> {
     let m = super::made_of(p)?.0;
     let by_weight = m.holds_heat().ok_or_else(|| super::lacks(m, "specific_heat", "896 J/kg/K"))?;
     Ok(m.density * 1000.0 * by_weight)
+}
+
+/// Faces of a part as the solver takes them; without its mesh, of one that is not solved for.
+fn faces_of(mesh: Option<&ploceus_sim::solidmesh::SolidMesh>, tris: &[[Vec3; 3]]) -> std::sync::Arc<Named> {
+    let bits = |t: &[Vec3; 3]| t.map(|p| [p.x, p.y, p.z].map(f64::to_bits));
+    let own = mesh.map(|m| {
+        let all: std::collections::HashSet<_> = tris.iter().map(bits).collect();
+        m.triangles.iter().map(|t| all.contains(&bits(&t.map(|i| m.positions[i as usize])))).collect()
+    });
+    std::sync::Arc::new(Named { own, tris: tris.to_vec() })
 }
 
 /// How many cells heat is solved on at most, the first time and each time finer.
@@ -326,6 +333,7 @@ pub(crate) fn settled(setup: &ThermalSetup) -> Res<Settled> {
     let make = || {
         let mut before: Option<Settled> = None;
         let thinnest = thermal::thinnest(setup);
+        let round = thermal::thinnest_round(setup).unwrap_or(f64::INFINITY);
         for max_cells in CELLS {
             let mut opts = ThermalOptions { max_cells, budget: crate::sim::within(), ..ThermalOptions::default() };
             // (Cells already four to the thinnest wall do not get smaller by themselves.)
@@ -345,10 +353,15 @@ pub(crate) fn settled(setup: &ThermalSetup) -> Res<Settled> {
                     let done = off <= (SETTLED * most).max(0.33);
                     // (Two grids may agree by luck, and both be out by what cells of any size are: a thin round wall
                     // made of their steps carries a little more or less than it does. Up to 1.6%, against CalculiX.)
-                    before = Some(Settled { r: std::sync::Arc::new(r), opts, off: off.max(0.02 * most), sure: done });
+                    // (With fewer cells to a round wall than that is known of, what is off falls no faster than the cells
+                    // get smaller: two and a half times what the last step made of it, or for all of it a quarter over how many
+                    // cells there are. Half rings of 1.5 mm with four cells were 5% too cool at the far end.)
+                    let across = round / r.cell;
+                    let steps = if across < ACROSS { (off / (1.4 - 1.0)).max(0.25 * most / across).min(most) } else { 0.0 };
+                    before = Some(Settled { r: std::sync::Arc::new(r), opts, off: off.max(0.02 * most).max(steps), sure: done });
                     // (One thinner than two cells has planes of its own at its faces.)
                     let cell = before.as_ref().map_or(0.0, |b| b.r.cell);
-                    done && (thinnest >= ACROSS * cell || thinnest < 2.0 * cell)
+                    done && (thinnest >= ACROSS * cell || thinnest < 2.0 * cell) && round >= ACROSS * cell
                 }
                 // (No room for a finer one: the one before, and by how much it still moved.)
                 (Err(_), Some(b)) => {
@@ -467,13 +480,18 @@ fn solve(cx: &Cx, case: &str, c: &Climate) -> Res<HeatRun> {
     }
     for s in &c.sources {
         let part = index.iter().position(|&i| i == s.part).ok_or_else(|| format!("`{}` puts heat into `{}`, which is not in the heat solve (a fixed part)", s.text, cx.ev.parts[s.part].name))?;
-        setup.sources.push(HeatSource { name: s.text.clone(), part, watts: s.watts, region: s.region });
+        if s.on.is_empty() {
+            setup.sources.push(HeatSource { name: s.text.clone(), part, watts: s.watts, region: s.region });
+        } else {
+            let on = faces_of(Some(&setup.parts[part].mesh), &s.on);
+            setup.face_sources.push(FaceSource { name: s.text.clone(), part, watts: s.watts, on });
+        }
     }
     for h in &c.held {
         // (What is fixed is not solved for: then it warms what lies on it.)
         let part = index.iter().position(|&i| i == h.part);
-        let toward = h.toward.map(|n| if part.is_some() { n } else { -n });
-        setup.boundaries.push(Boundary::Held { part, lo: h.lo, hi: h.hi, toward, temp_c: h.temp_c });
+        let on = faces_of(part.map(|p| &setup.parts[p].mesh), &h.on);
+        setup.boundaries.push(Boundary::Held { part, on, temp_c: h.temp_c });
     }
     // Vented enclosures: inside faces see the air the airflow network gives (all the heat in
     // the air: a conservative bound); a fan stirs it.

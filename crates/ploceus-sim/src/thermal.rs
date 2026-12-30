@@ -16,6 +16,7 @@
 use crate::planes::{Planes, flat_faces};
 use crate::infill::{Core, infill_conductivity};
 use crate::regions::Regions;
+use crate::tetmesh::HashMap;
 use crate::solidmesh::{SolidMesh, fmt_point, solid_intervals};
 use ploceus_geom::{Vec3, v3};
 use crate::cells::Cells;
@@ -95,15 +96,50 @@ pub struct HeatSource {
     pub region: Region,
 }
 
+/// Named faces of a part.
+#[derive(Clone, Debug)]
+pub struct Named {
+    /// Of each triangle of the part's own mesh, whether it is of them. (None: the part is not solved for, and
+    /// they are where it touches others.)
+    pub own: Option<Vec<bool>>,
+    /// Their triangles.
+    pub tris: Vec<[Vec3; 3]>,
+}
+
+impl Named {
+    /// Whether they lie within `far` of `p`, or for faces of a part not solved for, within that of it and against
+    /// what looks `out` there.
+    fn near(&self, p: Vec3, out: Vec3, far: f64) -> bool {
+        self.tris.iter().any(|&[a, b, c]| {
+            let g = v3(far, far, far);
+            let faces = (b - a).cross(c - a).dot(out);
+            (if self.own.is_some() { faces > 0.0 } else { faces < 0.0 })
+                && Region::Box { lo: a.min(b).min(c) - g, hi: a.max(b).max(c) + g }.contains(p)
+                && {
+                    let q = crate::tetmesh::closest_on_tri([p.x, p.y, p.z], [a.x, a.y, a.z], [b.x, b.y, b.z], [c.x, c.y, c.z]);
+                    v3(q[0], q[1], q[2]).distance(p) <= far
+                }
+        })
+    }
+}
+
+/// Heat put into a part by some of its faces, each as much of it as it is of their area.
+#[derive(Clone, Debug)]
+pub struct FaceSource {
+    pub name: String,
+    pub part: usize,
+    pub watts: f64,
+    pub on: std::sync::Arc<Named>,
+}
+
 /// What happens at outside faces in a region, instead of the room's film coefficient.
 #[derive(Clone, Debug)]
 pub enum Boundary {
     /// Held at a temperature (a heated bed under the part, a heatsink, a hot mug).
     Fixed { region: Region, temp_c: f64 },
-    /// Faces of one part (of any, without) held at a temperature: those of its cells' sides that lie within a cell
-    /// of the box and look `toward` (all of them without). The cells follow the part only so
-    /// closely, so what is near enough goes by how large they are.
-    Held { part: Option<usize>, lo: Vec3, hi: Vec3, toward: Option<Vec3>, temp_c: f64 },
+    /// Faces of one part held at a temperature: the sides of its cells where the surface that ends it is of
+    /// them. Without a part, those of any that lie against faces of one that is not solved for.
+    Held { part: Option<usize>, on: std::sync::Arc<Named>, temp_c: f64 },
     /// No heat crosses (a face against foam, or a symmetry plane).
     Insulated { region: Region },
     /// Its own film coefficient and air temperature (a fan blowing on one side).
@@ -138,6 +174,7 @@ pub enum Joint {
 pub struct ThermalSetup {
     pub parts: Vec<ThermalPart>,
     pub sources: Vec<HeatSource>,
+    pub face_sources: Vec<FaceSource>,
     /// Room (and radiation surroundings) temperature, °C.
     pub ambient_c: f64,
     /// Film coefficient from outside faces to the room, W/(m²·K). Still air ≈ 5–10, a fan ≈ 25–100.
@@ -161,7 +198,7 @@ pub struct ThermalSetup {
 
 impl ThermalSetup {
     pub fn new(parts: Vec<ThermalPart>, ambient_c: f64) -> Self {
-        ThermalSetup { parts, sources: Vec::new(), ambient_c, h_outside: 8.0, still: false, contact: 0.0, joints: Vec::new(), h_inside: 4.0, vent_w_per_k: 0.0, boundaries: Vec::new() }
+        ThermalSetup { parts, sources: Vec::new(), face_sources: Vec::new(), ambient_c, h_outside: 8.0, still: false, contact: 0.0, joints: Vec::new(), h_inside: 4.0, vent_w_per_k: 0.0, boundaries: Vec::new() }
     }
 }
 
@@ -333,6 +370,8 @@ pub struct Warming {
     pub hottest: Vec<Vec<usize>>,
     /// It has as good as stopped changing by the last.
     pub settled: bool,
+    /// How far each part's hottest and coldest are from the room in the end, of how far their cells' middles are.
+    pub skin: Vec<(f64, f64)>,
 }
 
 impl Warming {
@@ -350,7 +389,8 @@ impl Warming {
     }
     /// The hottest a part is at the `k`th moment.
     pub fn max(&self, part: usize, k: usize) -> f64 {
-        self.hottest[k].get(part).and_then(|&u| self.frames[k].get(u)).map_or(self.steady.ambient_c, |&t| t.into())
+        let room = self.steady.ambient_c;
+        self.hottest[k].get(part).and_then(|&u| self.frames[k].get(u)).map_or(room, |&t| room + (f64::from(t) - room) * self.skin[part].0)
     }
     /// The hottest a part is at a moment.
     pub fn max_at(&self, part: usize, t: f64) -> f64 {
@@ -360,7 +400,7 @@ impl Warming {
     /// The coldest a part is at a moment.
     pub fn min_at(&self, part: usize, t: f64) -> f64 {
         let (now, of) = (self.at(t), &self.steady.field);
-        now.iter().zip(of).filter(|(_, f)| f.1 as usize == part).map(|(t, _)| f64::from(*t)).reduce(f64::min).unwrap_or(self.steady.ambient_c)
+        now.iter().zip(of).filter(|(_, f)| f.1 as usize == part).map(|(t, _)| f64::from(*t)).reduce(f64::min).map_or(self.steady.ambient_c, |t| self.steady.ambient_c + (t - self.steady.ambient_c) * self.skin[part].1)
     }
     /// When a part's hottest place first gets to a temperature, going up or (`falls`) down.
     pub fn when(&self, part: usize, temp: f64, falls: bool) -> Option<f64> {
@@ -405,6 +445,48 @@ pub fn over_time(setup: &ThermalSetup, opts: &ThermalOptions, course: Course) ->
 /// How thick the thinnest part is, mm (2V/A is a slab's thickness).
 pub fn thinnest(setup: &ThermalSetup) -> f64 {
     setup.parts.iter().map(|p| 2.0 * p.mesh.volume() / p.mesh.area()).fold(f64::INFINITY, f64::min)
+}
+
+/// How thick the thinnest round or slanted wall is, mm: of each such surface, straight in from it to the other side, the middling
+/// of up to 65 places on it. Of one that heat is put on or that is held at a temperature, no more than half as wide as it
+/// is: a bore's own radius. None without such a surface.
+pub fn thinnest_round(setup: &ThermalSetup) -> Option<f64> {
+    let of = |(pi, p): (usize, &ThermalPart)| {
+        let held = setup.boundaries.iter().filter_map(|b| if let Boundary::Held { part, on, .. } = b { (*part == Some(pi)).then_some(on) } else { None });
+        let warmed: Vec<&Vec<bool>> = setup.face_sources.iter().filter(|s| s.part == pi).map(|s| &s.on).chain(held).filter_map(|n| n.own.as_ref()).collect();
+        let (all, which) = crate::lean::leaning(&p.mesh);
+        let tris: Vec<[Vec3; 3]> = p.mesh.triangles.iter().map(|t| t.map(|i| p.mesh.positions[i as usize])).collect();
+        // Out of the middle of a triangle and in, to where it comes out.
+        let through = |i: usize| {
+            let [a, b, c] = tris[i];
+            let (o, d) = ((a + b + c) / 3.0, (c - a).cross(b - a).normalized());
+            tris.iter().enumerate().filter(|(k, _)| *k != i).filter_map(|(_, &[a, b, c])| {
+                let (e, f) = (b - a, c - a);
+                let h = d.cross(f);
+                let det = e.dot(h);
+                // (One it goes out by.)
+                if det.abs() < 1e-14 || e.cross(f).dot(d) <= 0.0 { return None }
+                let s = o - a;
+                let (u, k) = (s.dot(h) / det, s.cross(e));
+                let (v, t) = (d.dot(k) / det, f.dot(k) / det);
+                (u >= -1e-9 && v >= -1e-9 && u + v <= 1.0 + 1e-9 && t > 1e-6).then_some(t)
+            }).reduce(f64::min)
+        };
+        (0..all.len()).filter_map(|k| {
+            let on: Vec<usize> = (0..tris.len()).filter(|&i| which[i] == Some(k as u16)).collect();
+            let mut deep: Vec<f64> = on.iter().step_by(on.len() / 64 + 1).filter_map(|&i| through(i)).collect();
+            deep.sort_by(f64::total_cmp);
+            let wall = deep.get(deep.len() / 2).copied();
+            let wide = on.iter().any(|&i| warmed.iter().any(|w| w[i])).then(|| {
+                let (a, b) = on.iter().flat_map(|&i| tris[i]).fold((tris[on[0]][0], tris[on[0]][0]), |(a, b), p| (a.min(p), b.max(p)));
+                let mut e = [b.x - a.x, b.y - a.y, b.z - a.z];
+                e.sort_by(f64::total_cmp);
+                0.5 * e[1]
+            });
+            wall.into_iter().chain(wide).reduce(f64::min)
+        }).reduce(f64::min)
+    };
+    setup.parts.iter().enumerate().filter_map(of).reduce(f64::min)
 }
 
 fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> Result<(ThermalResult, Option<Warming>), ThermalError> {
@@ -501,6 +583,9 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
     // The slanted and round surfaces of the parts, and which of them ends a part there, and whether it looks up.
     let mut leans: Vec<crate::lean::Lean> = Vec::new();
     let mut leans_at: Vec<[[u32; 2]; 3]> = Vec::new();
+    // Which triangle of its part's mesh ends it there, one more than its number (0: not known).
+    let by_name = !setup.face_sources.is_empty() || setup.boundaries.iter().any(|b| matches!(b, Boundary::Held { .. }));
+    let mut tri_at = vec![[[0u32; 2]; 3]; if by_name { owner.len() } else { 0 }];
     // How far each cell of a part with infill is from its surface, along each axis.
     let mut deep = vec![[f32::INFINITY; 3]; if setup.parts.iter().any(|p| p.core.is_some()) { owner.len() } else { 0 }];
     for (pi, p) in setup.parts.iter().enumerate() {
@@ -528,6 +613,7 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
                     let col = &cols[jb * na + ia];
                     let squarely = |z: f64| col.iter().find(|c| c.0 == z).map_or(1.0, |c| c.1 as f32);
                     let leans_there = |z: f64| lean(col.iter().find(|c| c.0 == z).map(|c| c.2));
+                    let which_there = |z: f64| col.iter().find(|c| c.0 == z).map_or(0, |c| c.2 + 1);
                     for (za, zb) in solid_intervals(&col.iter().map(|c| c.0).collect::<Vec<_>>()) {
                         if let Some(f) = films[pi].as_mut().filter(|f| f.axis == axis) {
                             f.mid[jb * na + ia] = (za + zb) / 2.0;
@@ -560,6 +646,9 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
                                     if let Some(l) = leans_at.get_mut(c) {
                                         l[axis][to] = leans_there(end);
                                     }
+                                    if let Some(l) = tri_at.get_mut(c) {
+                                        l[axis][to] = which_there(end);
+                                    }
                                 }
                             }
                             if p.core.is_some() {
@@ -588,6 +677,9 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
                             faces_way[c][axis] = [squarely(za), squarely(zb)];
                             if let Some(l) = leans_at.get_mut(c) {
                                 l[axis] = [leans_there(za), leans_there(zb)];
+                            }
+                            if let Some(l) = tri_at.get_mut(c) {
+                                l[axis] = [which_there(za), which_there(zb)];
                             }
                         }
                     }
@@ -866,6 +958,56 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
             },
         }
     };
+    const OUT: [Vec3; 6] = [v3(-1.0, 0.0, 0.0), v3(1.0, 0.0, 0.0), v3(0.0, -1.0, 0.0), v3(0.0, 1.0, 0.0), v3(0.0, 0.0, -1.0), v3(0.0, 0.0, 1.0)];
+    // Whether the side `dir` of cell `c` is of these faces of `part`: by the triangle that ends the part there, or
+    // where no line along the axis met one, by what is near.
+    let is_of = |c: usize, dir: usize, part: Option<usize>, on: &Named| {
+        if part.is_some_and(|p| p != owner[c] as usize) {
+            return false;
+        }
+        let (axis, to) = (dir / 2, dir % 2);
+        let tri = tri_at[c][axis][to];
+        if let (Some(own), true) = (&on.own, tri > 0) {
+            return own[tri as usize - 1];
+        }
+        let (size, at) = (grid.size(c)[axis], grid.centre(c));
+        // (Where that side of it is.)
+        let end = f64::from(ends[c][axis][to]);
+        let by = if end.is_nan() { 0.5 * size } else { ([lo.x, lo.y, lo.z][axis] + end - [at.x, at.y, at.z][axis]).abs() };
+        let at = at + OUT[dir] * by;
+        on.near(at, OUT[dir], if end.is_nan() { 0.75 * size } else { 0.6 })
+    };
+    // Heat put on faces goes in at the sides that are of them, and those are warmer than the middles of their
+    // cells by what it takes to get there: (unknown, side, by how much, K).
+    let mut fed: Vec<(usize, usize, f64)> = Vec::new();
+    for s in &setup.face_sources {
+        let mut hit: Vec<(usize, usize, f64)> = Vec::new();
+        for (u, &c) in cells_of.iter().enumerate().filter(|(_, c)| owner[**c] as usize == s.part) {
+            for (dir, by) in [-1, 1, -(nx as isize), nx as isize, -((nx * ny) as isize), (nx * ny) as isize].into_iter().enumerate() {
+                if owner[c.wrapping_add_signed(by)] != owner[c] && is_of(c, dir, Some(s.part), &s.on) {
+                    hit.push((u, dir, side(c, dir) * f64::from(faces_way[c][dir / 2][dir % 2])));
+                }
+            }
+        }
+        let all: f64 = hit.iter().map(|h| h.2).sum();
+        if !(all > 0.0) {
+            return Err(ThermalError::SourceMissesPart { source: s.name.clone(), part: setup.parts[s.part].name.clone() });
+        }
+        for (u, dir, area) in hit {
+            q[u] += s.watts * area / all;
+            // (Straight in from a round or slanted surface to the middle of the cell, not from the step it is here.)
+            let (c, axis) = (cells_of[u], dir / 2);
+            let squarely = f64::from(faces_way[c][axis][dir % 2]);
+            let end = f64::from(ends[c][axis][dir % 2]);
+            let in_by = if squarely > 0.999 || end.is_nan() || fill[c] < 1.0 {
+                half(u, dir)
+            } else {
+                ([lo.x, lo.y, lo.z][axis] + end - mids[axis][grid.split(c)[axis]]).abs() * 1e-3 / k_of(u)
+            };
+            fed.push((u, dir, s.watts / all * squarely * in_by));
+        }
+        watts_in += s.watts;
+    }
     // Outside faces: (unknown, face centre, half-cell resistance per area, emissivity).
     struct Face {
         u: u32,
@@ -928,26 +1070,18 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
                         faces.push(Face { u: u as u32, at: (d, dir), r_half, kind: FaceKind::Cavity(air[d], air_cells.look_within(d, dir, lean)), eps, area, skin });
                         continue;
                     }
-                    // Within a cell of it the way it looks, and hardly past its rim.
-                    let near = |lo: Vec3, hi: Vec3, toward: Option<Vec3>, p: Vec3| {
-                        let by = |k: f64, size: f64| 0.6 + size * toward.map_or(0.75, |_| k.abs());
-                        let n = toward.unwrap_or(Vec3::ZERO);
-                        let g = v3(by(n.x, size[0]), by(n.y, size[1]), by(n.z, size[2]));
-                        Region::Box { lo: lo - g, hi: hi + g }.contains(p)
-                    };
                     let still = |(air_c, boxed): (f64, Option<(f64, usize, &[Stream])>)| {
                         let (spot, open) = air_cells.look(d, dir, lean);
                         FaceKind::Still(air_c, if boxed.is_some() { air_cells.look_within(d, dir, lean) } else { spot }, open, boxed.map(|(v, way, streams)| (if v > 0.0 { let (v, way) = air_cells.streamed(d, grid.centre(d), streams).filter(|s| s.0 > v).unwrap_or((v, way)); air_cells.blown(d, dir, v, way, lean.map_or(0.0, |l| l.0.reach)) } else { 0.0 }, way == 2 && streams.iter().any(|s| s.axis == 2 && s.up))))
                     };
                     let mut kind = FaceKind::Room;
                     let mut rests = setup.still.then_some((setup.ambient_c, None));
-                    let out = [v3(-1.0, 0.0, 0.0), v3(1.0, 0.0, 0.0), v3(0.0, -1.0, 0.0), v3(0.0, 1.0, 0.0), v3(0.0, 0.0, -1.0), v3(0.0, 0.0, 1.0)][dir];
-                    let fc = if setup.boundaries.is_empty() { Vec3::ZERO } else { at_of(u) + out * (0.5 * size[dir / 2]) };
+                    let fc = if setup.boundaries.is_empty() { Vec3::ZERO } else { at_of(u) + OUT[dir] * (0.5 * size[dir / 2]) };
                     for b in &setup.boundaries {
                         match *b {
                             Boundary::Fixed { region, temp_c } if region.contains(fc) => (kind, rests) = (FaceKind::Fixed(temp_c), None),
                             // (Whatever the air round it does.)
-                            Boundary::Held { part, lo, hi, toward, temp_c } if part.is_none_or(|p| p == owner[c] as usize) && toward.is_none_or(|n| n.dot(out) > 0.5) && near(lo, hi, toward, fc) => {
+                            Boundary::Held { part, ref on, temp_c } if is_of(c, dir, part, on) => {
                                 (kind, rests) = (FaceKind::Fixed(temp_c), None);
                                 break;
                             }
@@ -1324,6 +1458,45 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
     let mut parts: Vec<PartTemp> = setup.parts[..real].iter().map(|p| PartTemp { name: p.name.clone(), max_c: f64::NEG_INFINITY, at: Vec3::ZERO, min_c: f64::INFINITY, cold_at: Vec3::ZERO, mean_c: 0.0, cells: 0 }).collect();
     let of_parts: Vec<usize> = (0..n_solid).filter(|&u| (owner[cells_of[u]] as usize) < real).collect();
     let mut field = Vec::with_capacity(of_parts.len());
+    // How much warmer or colder than its middle a cell is where heat goes in or out by a side of it: at a face that
+    // is heated or held, and at another part. (The middle is half a cell short of where a part is at its hottest.)
+    let mut at_side = vec![[(0.0f64, 6usize); 2]; n_solid];
+    {
+        let mut say = |u: usize, dir: usize, by: f64| {
+            if by > at_side[u][0].0 { at_side[u][0] = (by, dir) }
+            if by < at_side[u][1].0 { at_side[u][1] = (by, dir) }
+        };
+        // (What the air takes at an open side and where to, W/K and °C: they come in the order of the faces.)
+        let mut open: HashMap<(usize, usize), (f64, f64)> = HashMap::default();
+        if !fed.is_empty() {
+            let mut next = sinks_out.iter().peekable();
+            for f in faces.iter().filter(|f| !matches!(f.kind, FaceKind::Cavity(..))) {
+                if let Some(s) = next.next_if(|s| s.0 == f.u) {
+                    open.insert((f.u as usize, f.at.1), (s.1, s.2));
+                }
+            }
+        }
+        for &(u, dir, by) in &fed {
+            // (That share of the way back to the middle that the air takes.)
+            let air = open.get(&(u, dir)).map_or(0.0, |&(g, to)| {
+                let part = (g * half(u, dir) / side(cells_of[u], dir)).min(1.0);
+                part * (t[u] + by - to)
+            });
+            say(u, dir, by - air);
+        }
+        faces.iter().for_each(|f| if let FaceKind::Fixed(tf) = f.kind { say(f.u as usize, f.at.1, tf - t[f.u as usize]) });
+        for &u in &of_parts {
+            let (to, g) = &beside[u];
+            for dir in 0..6 {
+                let v = to[dir] as usize;
+                if v != u && owner[cells_of[v]] != owner[cells_of[u]] {
+                    say(u, dir, g[dir] * (t[v] - t[u]) * half(u, dir) / side(cells_of[u], dir));
+                }
+            }
+        }
+    }
+    // Each part's hottest and coldest cell by their middles.
+    let mut middles = vec![(f64::NEG_INFINITY, f64::INFINITY); real];
     // Each part's cells, mm³.
     let mut whole = vec![0.0; real];
     // (A sliver that hangs on nothing of its own part is as warm as what it touches: it says
@@ -1336,13 +1509,14 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
         let p = at_of(u);
         let pt = &mut parts[o];
         let counts = !held[o] || hangs(u);
-        if counts && t[u] > pt.max_c {
-            pt.max_c = t[u];
-            pt.at = p;
+        let [hot, cold] = at_side[u].map(|(by, dir)| (t[u] + by, if dir < 6 { p + OUT[dir] * (0.5 * grid.size(cells_of[u])[dir / 2]) } else { p }));
+        if counts && hot.0 > pt.max_c {
+            (pt.max_c, pt.at) = hot;
         }
-        if counts && t[u] < pt.min_c {
-            (pt.min_c, pt.cold_at) = (t[u], p);
+        if counts && cold.0 < pt.min_c {
+            (pt.min_c, pt.cold_at) = cold;
         }
+        middles[o] = (middles[o].0.max(t[u]), middles[o].1.min(t[u]));
         let v = volume(cells_of[u]);
         pt.mean_c += t[u] * v;
         whole[o] += v;
@@ -1493,6 +1667,11 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
         wide.sort_by(f64::total_cmp);
         (all.1 > 0.0).then(|| StillAir { all: all.0 / all.1, gaps: wide.get(wide.len() / 2).map(|w| (near.0 / near.1, *w, near.1 / all.1)) })
     };
+    // (Of one that ends about as warm as the room, nothing.)
+    let skin = parts.iter().zip(&middles).map(|(p, m)| {
+        let of = |to: f64, mid: f64| Some((to - setup.ambient_c) / (mid - setup.ambient_c)).filter(|x| (0.5..2.0).contains(x)).unwrap_or(1.0);
+        (of(p.max_c, m.0), of(p.min_c, m.1))
+    }).collect();
     let steady = ThermalResult {
         still,
         glow: passed,
@@ -1514,7 +1693,7 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
         ambient_c: setup.ambient_c,
         field,
     };
-    let warming = warming.map(|(times, frames, hottest, settled)| Warming { steady: steady.clone(), times, frames, hottest, settled });
+    let warming = warming.map(|(times, frames, hottest, settled)| Warming { skin, steady: steady.clone(), times, frames, hottest, settled });
     Ok((steady, warming))
 }
 

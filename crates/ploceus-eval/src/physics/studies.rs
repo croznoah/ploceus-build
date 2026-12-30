@@ -170,9 +170,11 @@ impl Asked<'_, '_> {
         // (`flex_force(clip) >= 5 N`: the case with the least is the one to judge.)
         let low_is_bad = if self.limit.is_some() { !self.less } else { low_is_bad };
         let mut worst: Option<Found> = None;
+        // (One that fails for sure decides, whatever another could not say: why the first that could not did not.)
+        let mut open: Option<String> = None;
         for c in cases {
             let about = format!("{} {} {:?} {} {} {c:?}", self.name, self.part, self.limit.map(f64::to_bits), self.less, self.inside());
-            let mut x = crate::kept::answered(&about, || self.sure(|level| f(c, level)), |x| (x.value, &x.detail), |value, detail| {
+            let x = crate::kept::answered(&about, || self.sure(|level| f(c, level)), |x| (x.value, &x.detail), |value, detail| {
                 let dim = match self.name {
                     "natural_frequency" => Dim::FREQUENCY,
                     "heat_stress" | "assembly_stress" | "shake_stress" => Dim::PRESSURE,
@@ -182,14 +184,30 @@ impl Asked<'_, '_> {
                 };
                 let ask = self.asking.borrow().as_ref().expect("said before it is solved").1.clone();
                 Found { value, dim, detail, case: String::new(), ask, off: None }
-            })?;
-            if let Some(w) = x.detail.strip_prefix(UNPROVEN) {
-                return Err(format!("{w} [case {}]", c.name));
-            }
+            });
+            let mut x = match x {
+                Ok(x) => match x.detail.strip_prefix(UNPROVEN) {
+                    Some(w) => {
+                        open.get_or_insert_with(|| format!("{w} [case {}]", c.name));
+                        continue;
+                    }
+                    None => x,
+                },
+                Err(e) => {
+                    open.get_or_insert(e);
+                    continue;
+                }
+            };
             x.detail += &format!(" [case {}]", c.name);
             x.case = c.name.clone();
             if worst.as_ref().is_none_or(|w| if low_is_bad { x.value < w.value } else { x.value > w.value }) {
                 worst = Some(x);
+            }
+        }
+        if let Some(why) = open {
+            let fails = |x: &Found| self.limit.is_some_and(|l| if self.less { x.value > l } else { x.value < l });
+            if !worst.as_ref().is_some_and(fails) {
+                return Err(why);
             }
         }
         // (Which of them it is comes first: a long line is cut off at its end.)

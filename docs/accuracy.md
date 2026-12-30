@@ -15,7 +15,6 @@ Each kind of check below was compared with [CalculiX](http://www.calculix.de) on
 | Vibration | CalculiX; NAFEMS FV32 | within 0.7% | 40 |
 | Buckling | CalculiX | within 0.4% | 32 |
 | Linkages, gears, ratchets, sliders | exact geometry and equations of motion | times within 0.4%, forces within 0.7% | about 1,700 |
-| Heat through solids | CalculiX; NAFEMS T2, T3, T4 | within 0.8 °C, of up to 80 | 32 |
 | Stress from heat | CalculiX; NAFEMS T1 | within 3% | 40, each three ways |
 
 Known weak spots:
@@ -23,6 +22,12 @@ Known weak spots:
 - **Held over part of a face:** a warmed part reads up to 11% low at the edge of what is held. 20% is allowed for there, so close calls say "not proven".
 - **Hollow struts** can read 8 to 12% high, which is the safe side.
 - **Printed parts** count as weaker across their layers. That rule comes from published test data, and has not been compared with CalculiX.
+
+## Being fixed
+
+**Arms, ribs and bosses near a held edge.** Found on 29 December: the stress at the root of an arm could be left out when it stood close to the edge of what is held, for example near the end of a plate that is held by its back or its foot. The answer was then up to 40% too low, and could pass a part that should fail. Holes near such an edge were read correctly. Until this line is gone, check the root of such an arm by hand: force times length, over the section modulus.
+
+**Heat through solids.** An audit on 29 December found wrong passes in cases the earlier test designs did not have: watts put on a face (`heat 20 W on …`), the outside of a round part held at a temperature, and some thin round walls. A temperature could read up to 44 °C too low. That is fixed. In 32 new designs with watts on a face the hottest spot is between 2% too cool and 5% too warm against CalculiX, with no wrong pass; three read warmer than they say they may be off by, so a limit within 5% of the answer can fail when it should not.
 
 ## Only an estimate
 
