@@ -30,8 +30,52 @@ pub struct Spot {
     /// The word before it, where there is none yet.
     lead: &'static str,
     /// What it says of x, y and z, and what each is without that.
-    said: [Option<String>; 3],
+    said: [Option<Said>; 3],
     none: [Option<f64>; 3],
+}
+
+/// What is written for one way: and, of a list one of which is taken (`[50, 80, -52][i]`), where in
+/// it that one is.
+#[derive(Clone, Debug, PartialEq)]
+struct Said {
+    text: String,
+    one: Option<std::ops::Range<usize>>,
+}
+
+impl Said {
+    /// The `i`th of what a record says, whose own span is `all`. (A bracket round it is not of its
+    /// expression.)
+    fn of(src: &str, fields: &[(ploceus_lang::ast::Ident, Expr)], i: usize, all: Span) -> Self {
+        let from = src.get(fields[i].0.span.end as usize..).and_then(|t| t.find(':')).map_or(fields[i].1.span.start as usize, |k| fields[i].0.span.end as usize + k + 1);
+        let to = fields.get(i + 1).map_or((all.end as usize).saturating_sub(1), |n| n.0.span.start as usize);
+        let whole = src.get(from..to).unwrap_or_default();
+        let text = whole.trim_end().trim_end_matches(',').trim();
+        let start = from + whole.len() - whole.trim_start().len();
+        let one = one_of(&fields[i].1).map(|s| s.start as usize - start..s.end as usize - start).filter(|r| r.end <= text.len());
+        Self { text: text.into(), one }
+    }
+
+    fn more(&self, by: f64) -> String {
+        match &self.one {
+            Some(r) => format!("{}{}{}", &self.text[..r.start], more(&self.text[r.clone()], by), &self.text[r.end..]),
+            None => more(&self.text, by),
+        }
+    }
+}
+
+/// The one of a list that is taken, where that is written by its number (as it is for each of
+/// several parts made alike) and is as it is or in a sum.
+fn one_of(e: &Expr) -> Option<Span> {
+    use ploceus_lang::ast::BinOp;
+    match &e.kind {
+        ExprKind::Index { base, index } => match (&base.kind, &index.kind) {
+            (ExprKind::List(l), ExprKind::Num { value, .. }) => l.get((*value as usize).checked_sub(1)?).filter(|e| write::literal(e).is_some()).map(|e| e.span),
+            _ => None,
+        },
+        ExprKind::Binary { op: BinOp::Add, lhs, rhs } => one_of(lhs).or_else(|| one_of(rhs)),
+        ExprKind::Binary { op: BinOp::Sub, lhs, .. } => one_of(lhs),
+        _ => None,
+    }
 }
 
 const AXES: [&str; 3] = ["x", "y", "z"];
@@ -65,7 +109,7 @@ impl Spot {
         for i in 0..3 {
             let d = by[i] as f64;
             match &self.said[i] {
-                Some(t) => out.push(format!("{}: {}", AXES[i], if d.abs() > 1e-6 { more(t, d) } else { t.clone() })),
+                Some(t) => out.push(format!("{}: {}", AXES[i], if d.abs() > 1e-6 { t.more(d) } else { t.text.clone() })),
                 None if d.abs() > 1e-6 => out.push(format!("{}: {}", AXES[i], more(&write::num(self.none[i].unwrap_or(0.0)), d))),
                 None => {}
             }
@@ -74,16 +118,92 @@ impl Spot {
     }
 }
 
+/// Where a feature is put that is not at one place of its own numbers: worked out from others, one of
+/// several, or all of a pattern. Each of these goes for it to go. (`nth`: that one alone, where each
+/// has a place of its own, from 1. `mid`: where it is without a word, for what is left out.)
+pub fn places(src: &str, part: &str, feature: &str, nth: Option<u32>, mid: [Option<f64>; 3]) -> Option<Vec<Spot>> {
+    let (file, _) = ploceus_lang::parser::parse(src);
+    let FeatureOp::Shape { clauses, .. } = &write::feature_of(&file, part, feature)?.op else { return None };
+    if clauses.iter().any(|c| matches!(c.kw.name.as_str(), "between" | "mirror")) {
+        return None;
+    }
+    let on = clauses.iter().any(|c| c.kw.name == "on");
+    let none = if on { mid } else { [Some(0.0); 3] };
+    let record = |e: &Expr| match &e.kind {
+        ExprKind::Record(fields) if fields.iter().all(|f| AXES.contains(&f.0.name.as_str())) => {
+            Some(Spot { span: e.span, lead: "", said: AXES.map(|k| fields.iter().position(|f| f.0.name == k).map(|i| Said::of(src, fields, i, e.span))), none })
+        }
+        _ => None,
+    };
+    // (In the middle of its side; what its part begins with is moved by its line as it is.)
+    let at = clauses.iter().find(|c| c.kw.name == "at")?.value.as_ref()?;
+    // (`grid(3, 2, 10) + {x: 5}`: all of them, that much further.)
+    let more = || Spot { span: Span::new(at.span.end as usize, at.span.end as usize), lead: " + ", said: [None, None, None], none: [Some(0.0); 3] };
+    Some(match &at.kind {
+        ExprKind::Record(_) => vec![record(at)?],
+        ExprKind::List(l) => {
+            let all: Option<Vec<Spot>> = l.iter().map(record).collect();
+            match (all, nth) {
+                (Some(all), Some(n)) => vec![all.into_iter().nth((n as usize).checked_sub(1)?)?],
+                (Some(all), None) => all,
+                (None, _) => vec![more()],
+            }
+        }
+        ExprKind::Binary { op: ploceus_lang::ast::BinOp::Add, rhs, .. } if let Some(mut r) = record(rhs) => {
+            r.none = [Some(0.0); 3];
+            vec![r]
+        }
+        // (Where another feature is, it stays with that.)
+        ExprKind::Name(n) if write::feature_of(&file, part, n).is_some() => return None,
+        ExprKind::Field { base, field } if matches!(&base.kind, ExprKind::Name(p) if write::feature_of(&file, p, &field.name).is_some()) => return None,
+        ExprKind::Name(_) | ExprKind::Field { .. } | ExprKind::Call { .. } | ExprKind::Index { .. } | ExprKind::Binary { .. } => vec![more()],
+        _ => return None,
+    })
+}
+
+/// What a part is made from that is put by itself, all of it: with that the part goes as it is. (What
+/// is on a side goes with that.) None where some of it is nowhere of its own.
+pub fn whole(src: &str, part: &str) -> Option<Vec<Spot>> {
+    let (file, _) = ploceus_lang::parser::parse(src);
+    let mut out = vec![];
+    for f in write::features(write::part_of(&file, part)?) {
+        let FeatureOp::Shape { mode, shape, clauses } = &f.op else { continue };
+        let has = |k: &str| clauses.iter().any(|c| c.kw.name == k);
+        let is = |all: &[&str]| matches!(&shape.kind, ExprKind::Call { callee, .. } if matches!(&callee.kind, ExprKind::Name(n) if all.contains(&n.as_str())));
+        // (Where another part is, or bent at so far from nowhere.)
+        if *mode == Mode::Base && has("on") || ["between", "mirror", "repeat", "for"].into_iter().any(has) || is(&["bend", "twist", "bulge", "pinch"]) {
+            return None;
+        }
+        if has("on") || is(&["fit"]) {
+            continue;
+        }
+        if has("at") {
+            out.extend(places(src, part, &f.name.name, None, [Some(0.0); 3])?);
+        } else {
+            let end = shape.span.end as usize;
+            out.push(Spot { span: Span::new(end, end), lead: " at ", said: [None, None, None], none: [Some(0.0); 3] });
+        }
+    }
+    Some(out)
+}
+
+/// The design with all of these `by` further, in its part's own coordinates.
+pub fn further(src: &str, spots: &[Spot], by: Vec3) -> Option<String> {
+    // (What it does not say, and where that is is not known.)
+    if spots.iter().any(|s| (0..3).any(|i| by[i].abs() > 1e-4 && s.said[i].is_none() && s.none[i].is_none())) {
+        return None;
+    }
+    Some(write::splice_each(src, spots.iter().map(|s| s.moved(by)).collect()))
+}
+
 impl Slide {
-    /// The design with `number` where the number is, and all of it `by` further along.
-    pub fn put(&self, src: &str, at: &[Span], number: &str, by: f64) -> String {
-        let mut all: Vec<(Span, String)> = at.iter().map(|a| (*a, number.to_string())).collect();
+    /// The design with the number as `all` has it, and all of it `by` further along.
+    pub fn put(&self, src: &str, mut all: Vec<(Span, String)>, by: f64) -> String {
         match self {
             Slide::Along(spots, way) => all.extend(spots.iter().map(|s| s.moved(*way * by as f32))),
             Slide::Kept(at, words) => all.push((Span::new(*at, *at), words.clone())),
         }
-        all.sort_by_key(|a| std::cmp::Reverse(a.0.start));
-        all.iter().fold(src.to_string(), |s, (at, t)| write::splice(&s, *at, t))
+        write::splice_each(src, all)
     }
 }
 
@@ -99,10 +219,6 @@ struct Ctx<'a> {
 impl Ctx<'_> {
     fn goes(&self, e: &Expr) -> bool {
         trace::mentions(self.src, e, &self.names)
-    }
-
-    fn text(&self, e: &Expr) -> String {
-        self.src.get(e.span.start as usize..e.span.end as usize).unwrap_or_default().to_string()
     }
 
     /// Where the feature `f` of `part` is put, if it is to go `way` as well (`own`: it is what is
@@ -137,8 +253,8 @@ impl Ctx<'_> {
             }
         }
         let record = |fields: &[(ploceus_lang::ast::Ident, Expr)], span: Span| -> Result<Option<Spot>, ()> {
-            let find = |k: &str| fields.iter().find(|f| f.0.name == k).map(|f| &f.1);
-            let all = AXES.map(find);
+            let find = |k: &str| fields.iter().position(|f| f.0.name == k);
+            let all = AXES.map(|k| find(k).map(|i| &fields[i].1));
             // (What it says itself is where it stays, unless that goes by the number; what it leaves
             // out goes with the side it is on.)
             let goes = axes.iter().any(|i| match all[*i] {
@@ -151,7 +267,7 @@ impl Ctx<'_> {
             if fields.iter().any(|f| !AXES.contains(&f.0.name.as_str())) {
                 return Err(());
             }
-            Ok(Some(Spot { span, lead: "", said: all.map(|e| e.map(|e| self.text(e))), none }))
+            Ok(Some(Spot { span, lead: "", said: AXES.map(|k| find(k).map(|i| Said::of(self.src, fields, i, span))), none }))
         };
         match at.map(|a| (&a.kind, a)) {
             None if own || on.is_none() && grows => {
@@ -253,6 +369,48 @@ mod tests {
         for (a, by, b) in [("5", 2.5, "7.5"), ("-5", 5.0, "0"), ("w / 2", 2.0, "w / 2 + 2"), ("w / 2 - 5", 2.0, "w / 2 - 3"), ("w / 2 - 5", 5.0, "w / 2"), ("w - 5", 8.0, "w + 3"), ("(w - 5)", 1.0, "(w - 5) + 1"), ("w/2-5", 1.0, "w/2-5 + 1"), ("2 * 5", 1.0, "2 * 5 + 1")] {
             assert_eq!(more(a, by), b, "{a} and {by}");
         }
+    }
+
+    /// `at` of a hole in a design with these names in it, 2 and -1 further.
+    fn further_on(at: &str, nth: Option<u32>) -> Option<String> {
+        let src = format!("param half = 9\npart b {{\n  c = box(9, 9, h: 9)\n}}\npart a {{\n  body = box(90, 60, h: 5)\n  holes = cut hole(d: 3) on body.top at {at} through\n}}\n");
+        let to = further(&src, &places(&src, "a", "holes", nth, [Some(0.0), Some(0.0), None])?, Vec3::new(2.0, -1.0, 0.0))?;
+        let line = to.split("holes = cut hole(d: 3) on body.top at ").nth(1)?;
+        Some(line.split(" through").next()?.to_string())
+    }
+
+    #[test]
+    fn what_is_worked_out_goes_on_from_there() {
+        for (at, nth, to) in [
+            ("{x: half, y: -(half - 3.6)}", None, "{x: half + 2, y: -(half - 3.6) - 1}"),
+            ("{x: 5}", None, "{x: 7, y: -1}"),
+            // All of them, or the one that is picked (they are counted from 1).
+            ("{x: 5}, {x: half}", None, "{x: 7, y: -1}, {x: half + 2, y: -1}"),
+            ("[{x: 5}, {x: half}]", Some(2), "[{x: 5}, {x: half + 2, y: -1}]"),
+            ("{x: 5}, {x: 9}", Some(1), "{x: 7, y: -1}, {x: 9}"),
+            // A pattern as a whole, and again.
+            ("grid(3, 2, 10)", None, "grid(3, 2, 10) + {x: 2, y: -1}"),
+            ("grid(3, 2, 10) + {x: 2, y: -1}", None, "grid(3, 2, 10) + {x: 4, y: -2}"),
+            // The one of a list that is taken.
+            ("{x: [50, 80, -52][2], y: [4, 5][1] - 3}", None, "{x: [50, 82, -52][2], y: [3, 5][1] - 3}"),
+        ] {
+            assert_eq!(further_on(at, nth).as_deref(), Some(to), "{at}");
+        }
+        // Where something else is, it stays with that.
+        assert_eq!((further_on("b.c", None), further_on("body", None)), (None, None));
+    }
+
+    #[test]
+    fn a_part_goes_as_it_is() {
+        let src = "param up = 9\npart pin material PLA {\n  rod = cylinder(d: 5, h: 14) along +x\n  flat = cut box(16, 6, h: 2) at {x: 7, z: up - 7.2}\n  tip = add cylinder(d: 3, h: 2) on rod.top\n}\n";
+        let to = further(src, &whole(src, "pin").unwrap(), Vec3::new(3.0, 0.0, 1.0)).unwrap();
+        let (a, b) = (sketch(src, None), sketch(&to, None));
+        assert_eq!((a.errors, b.errors), (0, 0), "{to}");
+        let (p, q) = (&a.parts[0], &b.parts[0]);
+        assert!((p.volume - q.volume).abs() < 0.01, "{to}");
+        assert!((q.lo - p.lo - Vec3::new(3.0, 0.0, 1.0)).length() < 0.01, "{to}");
+        // (What is on another part, or is bent, is not.)
+        assert!(whole("part a {\n  body = box(9, 9, h: 40)\n  turn = twist(90 deg, along: +z)\n}\n", "a").is_none());
     }
 
     /// The box round `feature` before and after its side `role` is pulled out by 6.

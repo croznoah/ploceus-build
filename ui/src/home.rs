@@ -1,6 +1,6 @@
-//! Home: the start page. Down its middle the logo in 3D, the app's name, a line about it,
-//! and New, Open and Import; then the designs opened recently (remembered between runs), and
-//! Tour and Settings at the foot.
+//! Home: the start page. Down its middle the logo beside the app's name, a line about it,
+//! and New, Open and Import; then the designs opened recently (remembered between runs) as
+//! tiles. Tour and Settings are in the menu at the top right.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -33,10 +33,10 @@ pub struct HomeState {
     /// For loading renders from the disk cache, and their pixels per point.
     ctx: Option<egui::Context>,
     ppp: f32,
+    /// How far through the recent designs it is.
+    slide: Slide,
     /// The recent design whose menu was opened last.
     menu_for: Option<PathBuf>,
-    /// The logo over the name.
-    mark: crate::mark::Mark,
 }
 
 enum RecentThumb {
@@ -133,7 +133,7 @@ pub fn pump_thumbs(app: &mut App, ctx: &egui::Context) {
     app.home.ppp = crate::thumb_cache::ppp(ctx);
     if !app.home.primed {
         app.home.primed = true;
-        for (path, _) in recent(app).into_iter().take(10) {
+        for (path, _) in recent(app).into_iter().take(SHOWN) {
             recent_thumb(app, &path);
         }
     }
@@ -211,24 +211,90 @@ pub fn placeholder(p: &egui::Painter, rect: Rect, glyph: f32) {
 
 /// The column's width.
 const COL: f32 = 704.0;
-/// How many recent designs show at most (fewer in a short window).
-const SHOWN: usize = 6;
-/// A recent design's row.
-const ROW: f32 = 70.0;
-/// From a row's left edge to its text, past the thumbnail.
-const ROW_TEXT: f32 = 68.0;
+/// How many recent designs there are to go through at most.
+const SHOWN: usize = 12;
+/// How many are side by side.
+const COLS: usize = 4;
+/// A recent design's tile: its picture, and its name and date under it.
+const TILE: f32 = 152.0;
+const TILE_TEXT: f32 = 46.0;
+/// Between tiles.
+const GAP: f32 = 12.0;
 /// How high the logo, the name and the actions are together.
-const TOP: f32 = 310.0;
-/// The logo's place, a square with room for it to turn in: the logo is about 116 wide in it.
-const MARK: f32 = 133.0;
+const TOP: f32 = 274.0;
+/// The logo's side.
+const LOGO: f32 = 36.0;
+/// New, Open and Import, one under the other.
+const BUTTON: egui::Vec2 = vec2(220.0, 42.0);
+const BUTTON_GAP: f32 = 8.0;
 /// The menu of a recent design.
 const ROW_MENU: &str = "home-row";
+/// The menu at the top right: Tour and Settings.
+const MORE_MENU: &str = "home-more";
+
+/// How far a row of tiles, that comes to rest on one, has moved.
+#[derive(Default)]
+struct Slide {
+    at: f32,
+    /// Where it is on its way to.
+    to: Option<f32>,
+    /// When it was last scrolled by hand.
+    scrolled: f64,
+}
+
+impl Slide {
+    /// Follow the wheel or the fingers over `area`, then come to rest on a multiple of `step`.
+    fn run(&mut self, ui: &Ui, area: Rect, step: f32, max: f32) {
+        let (now, dt) = ui.input(|i| (i.time, i.stable_dt.min(0.05)));
+        let d = ui.input(|i| i.smooth_scroll_delta());
+        // (A wheel only turns up and down: it goes across too.)
+        let d = if d.x.abs() > d.y.abs() { d.x } else { d.y };
+        self.at = self.at.clamp(0.0, max);
+        if d != 0.0 && max > 0.0 && ui.rect_contains_pointer(area) {
+            self.at = (self.at - d).clamp(0.0, max);
+            self.to = None;
+            self.scrolled = now;
+        }
+        let rest = ((self.at / step).round() * step).min(max);
+        if self.to.is_none() && self.at != rest {
+            if now - self.scrolled > 0.12 {
+                self.to = Some(rest);
+            }
+            ui.ctx().request_repaint();
+        }
+        if let Some(to) = self.to.map(|x| x.clamp(0.0, max)) {
+            self.at += (to - self.at) * (1.0 - (-14.0 * dt).exp());
+            if (to - self.at).abs() < 0.4 {
+                (self.at, self.to) = (to, None);
+            }
+            ui.ctx().request_repaint();
+        }
+    }
+    /// Where it is, or will be.
+    fn goal(&self) -> f32 {
+        self.to.unwrap_or(self.at)
+    }
+}
+
+/// `r` goes from the page's colour, at its left (-1) or right (1), to nothing.
+fn fade(p: &egui::Painter, r: Rect, from: f32, color: Color32) {
+    let mut m = egui::Mesh::default();
+    for q in [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom()] {
+        m.colored_vertex(q, alpha(color, if (q.x - r.center().x) * from > 0.0 { 1.0 } else { 0.0 }));
+    }
+    m.add_triangle(0, 1, 2);
+    m.add_triangle(0, 2, 3);
+    p.add(m);
+}
 
 pub fn show(app: &mut App, ui: &mut Ui) {
     let t = theme(ui.ctx());
     let full = ui.max_rect();
     ui.painter().rect_filled(full, cr(widgets::page_radius(ui.ctx())), t.h_bg);
     let now = widgets::now(ui);
+    if app.home.start.is_none() {
+        app.home.slide = Default::default();
+    }
     let start = *app.home.start.get_or_insert(now);
     app.home.hero_rects.clear();
     let recent = app.home.recent.get_or_insert_with(load).clone();
@@ -236,19 +302,29 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     // The window's top strip: draggable, with the window controls.
     let bar = Rect::from_min_size(full.min, vec2(full.width(), 52.0));
     chrome::drag_region(ui, bar, "home");
-    chrome::window_controls(ui, bar.right() - 14.0, bar.center().y);
+    let right = chrome::window_controls(ui, bar.right() - 14.0, bar.center().y);
+    let mut more = widgets::IconBtn::new(icons::ELLIPSIS).ghost().icon_size(18.0);
+    more.active = app.menu_open(MORE_MENU);
+    let more = more.show(ui, pos2(right - 17.0, bar.center().y), "home-more");
+    more.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "More"));
+    if more.clicked() {
+        let items = vec![MenuItem::new(icons::CIRCLE_HELP, "Tour"), MenuItem::new(icons::SETTINGS, "Settings")];
+        app.open_custom_menu(ui.ctx(), MORE_MENU, items, more.rect.right_bottom() + vec2(0.0, 6.0), true);
+    }
+    match app.take_pick(MORE_MENU) {
+        Some(0) => app.tutorial = Some(Default::default()),
+        Some(_) => app.settings = Some(Default::default()),
+        None => {}
+    }
 
     // `rise`: the column fades in and settles 8px, 0.5s --ease.
     let q = widgets::play(ui.ctx(), start, 0.0, 0.5, widgets::ease);
     let col_w = COL.min(full.width() - 48.0);
-    // The logo, name and actions, the Recent line, and the links at the foot; the list takes what is left.
-    let (head, foot) = (TOP + 37.0, 45.0);
-    let around = head + 8.0 + foot;
-    let fit = ((full.height() - 40.0 - around) / ROW).floor().max(1.0) as usize;
-    let rows = recent.len().min(SHOWN).min(fit);
-    let list_h = rows.max(1) as f32 * ROW + 8.0;
+    // The logo, name and actions, and the Recent line; then the tiles, and the dots under them.
+    let (head, foot) = (TOP + 37.0, 34.0);
+    let count = recent.len().min(SHOWN);
     let left = (full.center().x - col_w / 2.0).round();
-    let top = (full.center().y - (around - 8.0 + list_h) / 2.0).max(full.top() + 20.0).round() + 8.0 * (1.0 - q);
+    let top = (full.center().y - (head + TILE + foot) / 2.0).max(full.top() + 20.0).round() + 8.0 * (1.0 - q);
     let mut ui = widgets::child(ui, full, "home-col");
     ui.multiply_opacity(q);
     let ui = &mut ui;
@@ -257,22 +333,24 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     // ------------------------------------------------ logo, name and actions
     let mid = left + col_w / 2.0;
     let seen = app.tutorial.is_none() && app.settings.is_none();
-    if let (Some(renderer), Some(rs)) = (app.renderer.as_mut(), app.rs.as_ref()) {
-        app.home.mark.show(ui, renderer, rs, pos2(mid, top + 56.0), MARK, &t, seen);
-    }
-    put(&p, pos2(mid, top + 158.0), Align2::CENTER_CENTER, galley(ui, "Ploceus", sans(36.0, 560), t.h_ink));
-    put(&p, pos2(mid, top + 193.0), Align2::CENTER_CENTER, galley(ui, "Design real parts by describing them", sans(16.0, 400), t.h_muted));
-    let all = ["New", "Open", "Import"].map(|l| button_size(ui, l).x).iter().sum::<f32>() + 2.0 * 10.0;
-    let (x, y) = ((mid - all / 2.0).round(), top + 222.0);
-    let new = button(ui, &t, pos2(x, y), "home-new", icons::PLUS, "New", true);
-    if new.clicked() {
+    let name = galley(ui, "Ploceus", sans(28.0, 560), t.h_ink);
+    let x = mid - (LOGO + 12.0 + name.size().x) / 2.0;
+    icons::logo(&p, Rect::from_center_size(pos2(x + LOGO / 2.0, top + 20.0), vec2(LOGO, LOGO)), t.dark);
+    put(&p, pos2(x + LOGO + 12.0, top + 20.0), Align2::LEFT_CENTER, name);
+    put(&p, pos2(mid, top + 54.0), Align2::CENTER_CENTER, galley(ui, "Design real parts by describing them", sans(14.5, 400), t.h_muted));
+    let mut at = pos2((mid - BUTTON.x / 2.0).round(), top + 92.0);
+    let mut next = |ui: &mut Ui, salt: &str, ic: &'static str, label: &str, main: bool| {
+        let resp = button(ui, &t, at, salt, ic, label, main);
+        at.y += BUTTON.y + BUTTON_GAP;
+        resp.clicked()
+    };
+    if next(ui, "home-new", icons::PLUS, "New", true) {
         app.new_design(ui.ctx());
     }
-    let open = button(ui, &t, pos2(new.rect.right() + 10.0, y), "home-open", icons::FOLDER_OPEN, "Open", false);
-    if open.clicked() {
+    if next(ui, "home-open", icons::FOLDER_OPEN, "Open", false) {
         open_design();
     }
-    if button(ui, &t, pos2(open.rect.right() + 10.0, y), "home-import", icons::IMPORT, "Import", false).clicked() {
+    if next(ui, "home-import", icons::IMPORT, "Import", false) {
         crate::import::open(app, ui.ctx(), vec![]);
     }
     // Files dropped here come in too; a design opens.
@@ -285,47 +363,35 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         }
     }
 
-    let mut y = top + TOP;
+    let y = top + TOP;
 
     // ------------------------------------------------ recent
-    put(&p, pos2(left, y + 11.0), Align2::LEFT_CENTER, widgets::caps(ui, "Recent designs", &t));
-    if !recent.is_empty() && quiet(ui, &t, pos2(left + col_w, y + 11.0), Align2::RIGHT_CENTER, "home-clear", None, "Clear").on_hover_text("Forget the recent designs (the files stay)").clicked() {
-        save(&[]);
-        app.home.recent = Some(vec![]);
-    }
-    y = y - TOP + head;
-    let card = Rect::from_min_size(pos2(left, y), vec2(col_w, list_h));
-    // The window's own colour, with the picked tab's border and a shadow that stays close:
-    // `t.shadow()` with less than half its blur and drop.
-    let mut shadow = t.shadow();
-    shadow[0].offset[1] = 3;
-    shadow[0].blur = 10;
-    widgets::card(&p, card, 20.0, t.h_bg, Some(t.line2), &shadow);
-
-    // ------------------------------------------------ tutorial and settings
-    let fy = card.bottom() + foot - 11.0;
-    if quiet(ui, &t, pos2(left, fy), Align2::LEFT_CENTER, "home-tutorial", Some(icons::CIRCLE_HELP), "Tour").clicked() {
-        app.tutorial = Some(Default::default());
-    }
-    if quiet(ui, &t, pos2(left + col_w, fy), Align2::RIGHT_CENTER, "home-settings", Some(icons::SETTINGS), "Settings").clicked() {
-        app.settings = Some(Default::default());
-    }
-
-    if rows == 0 {
-        put(&p, card.center(), Align2::CENTER_CENTER, galley(ui, "Designs you open show up here.", sans(13.5, 500), t.h_muted));
+    put(&p, pos2(left, y + 11.0), Align2::LEFT_CENTER, widgets::caps(ui, "Recent", &t));
+    let view = Rect::from_min_size(pos2(left, top + head), vec2(col_w, TILE));
+    if count == 0 {
+        p.rect_filled(view, cr(12.0), t.h_soft);
+        put(&p, view.center(), Align2::CENTER_CENTER, galley(ui, "Designs you open show up here.", sans(13.5, 500), t.h_muted));
         return;
     }
-    let mut ry = card.top() + 4.0;
+    let tile_w = (col_w - GAP * (COLS - 1) as f32) / COLS as f32;
+    let step = tile_w + GAP;
+    let max = step * count.saturating_sub(COLS) as f32;
+    // Tiles on their way fade out in the room beside the ones in view.
+    let seen_in = view.expand2(vec2(GAP, 0.0));
+    app.home.slide.run(ui, seen_in, step, max);
+    let at = app.home.slide.at;
     let mut forget = None;
-    // Faint rules between the rows, from the text's edge (drawn first: a hovered
-    // row's highlight covers them).
-    for i in 1..rows {
-        let y = ry + ROW * i as f32;
-        widgets::hline(&p, card.left() + 4.0 + ROW_TEXT, card.right() - 20.0, y.round() + 0.5, t.h_line);
-    }
-    for path in recent.iter().take(rows) {
-        let r = Rect::from_min_size(pos2(card.left() + 4.0, ry), vec2(card.width() - 8.0, ROW));
-        match recent_row(app, ui, &t, r, path) {
+    let mut tiles = widgets::child(ui, seen_in, "home-tiles");
+    for (i, path) in recent.iter().take(count).enumerate() {
+        let place = i as f32 * step;
+        let r = Rect::from_min_size(view.min + vec2(place - at, 0.0), vec2(tile_w, TILE));
+        let (act, focused) = recent_tile(app, &mut tiles, &t, r, path);
+        // Reached with the keyboard: it comes into view.
+        if focused && !view.expand(1.0).contains_rect(r) && app.home.slide.to.is_none() {
+            app.home.slide.to = Some(if place < at { place } else { place + step - (col_w + GAP) }.clamp(0.0, max));
+            ui.ctx().request_repaint();
+        }
+        match act {
             Some(RowAct::Open) => match app.open_file(path, false) {
                 Ok(id) => {
                     remember(app, path);
@@ -343,7 +409,49 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             }
             None => {}
         }
-        ry += ROW;
+    }
+    // What is past either end fades out.
+    if at > 0.0 {
+        fade(&p, seen_in.with_max_x(view.left()), -1.0, t.h_bg);
+    }
+    if at < max {
+        fade(&p, seen_in.with_min_x(view.right()), 1.0, t.h_bg);
+    }
+    if max > 0.0 {
+        let page = step * COLS as f32;
+        let goal = app.home.slide.goal();
+        // An arrow at each side that there is more on, level with the pictures.
+        let cy = view.top() + (TILE - TILE_TEXT) / 2.0;
+        for (x, icon, by, name) in [(view.left(), icons::CHEVRON_LEFT, -page, "Newer"), (view.right(), icons::CHEVRON_RIGHT, page, "Older")] {
+            let more = if by < 0.0 { goal > 0.5 } else { goal < max - 0.5 };
+            if !more {
+                continue;
+            }
+            let c = pos2(x + by.signum() * 22.0, cy);
+            let r = Rect::from_center_size(c, vec2(32.0, 32.0));
+            p.rect(r, cr(16.0), t.surface, Stroke::new(1.0, t.h_line), StrokeKind::Inside);
+            let resp = widgets::IconBtn::new(icon).size(32.0).icon_size(17.0).show(ui, c, name);
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+            if resp.clicked() {
+                app.home.slide.to = Some((goal + by).clamp(0.0, max));
+                ui.ctx().request_repaint();
+            }
+        }
+        // A dot for each four.
+        let pages = count.div_ceil(COLS);
+        let on = if goal > max - 0.5 { pages - 1 } else { (goal / page).round() as usize };
+        for i in 0..pages {
+            let c = pos2(mid + (i as f32 - (pages - 1) as f32 / 2.0) * 16.0, view.bottom() + 24.0);
+            let resp = widgets::click_area(ui, Rect::from_center_size(c, vec2(16.0, 20.0)), ("home-page", i));
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Page {}", i + 1)));
+            let k = anim(ui, resp.id.with("on"), i == on, 0.2).max(0.5 * anim(ui, resp.id.with("hover"), resp.hovered(), 0.15));
+            p.circle_filled(c, 3.0, widgets::lerp_color(t.line2, t.h_muted, k));
+            widgets::ring(&p, &resp, Rect::from_center_size(c, vec2(14.0, 14.0)), 7.0, t.accent);
+            if resp.clicked() {
+                app.home.slide.to = Some((i as f32 * page).min(max));
+                ui.ctx().request_repaint();
+            }
+        }
     }
     if let Some(i) = app.take_pick(ROW_MENU)
         && let Some(path) = app.home.menu_for.take()
@@ -370,60 +478,61 @@ enum RowAct {
     Menu(egui::Pos2),
 }
 
-/// One recent design: its thumbnail (once it is loaded), name, last edit and menu.
-fn recent_row(app: &mut App, ui: &mut Ui, t: &Theme, r: Rect, path: &Path) -> Option<RowAct> {
+/// One recent design: its picture on a tile, with its name and the day it was last edited under it, and
+/// its menu while the pointer is there. What was done with it, and whether the keyboard just got to it.
+fn recent_tile(app: &mut App, ui: &mut Ui, t: &Theme, r: Rect, path: &Path) -> (Option<RowAct>, bool) {
     let p = ui.painter().clone();
     let id = ui.scope_id().with(("recent", path));
     let resp = ui.interact(r, id, Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
     let menu_open = app.menu_open(ROW_MENU) && app.home.menu_for.as_deref() == Some(path);
-    let h = anim(ui, id.with("hover"), resp.hovered() || menu_open, 0.15);
-    if h > 0.0 {
-        p.rect_filled(r, cr(16.0), alpha(t.h_soft, h));
-    }
+    let mr = Rect::from_min_size(pos2(r.right() - 32.0, r.top() + 6.0), vec2(26.0, 26.0));
+    let mresp = ui.interact(mr, id.with("menu"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+    mresp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "More"));
+    let h = anim(ui, id.with("hover"), resp.hovered() || mresp.hovered() || mresp.has_focus() || menu_open, 0.15);
+    let pic_area = r.with_max_y(r.bottom() - TILE_TEXT);
+    p.rect_filled(pic_area, cr(12.0), widgets::lerp_color(t.h_soft, t.h_line, h * 0.7));
     let project: Option<Project> = app.projects.iter().find(|pr| pr.file.as_deref() == Some(path)).cloned();
     let open = project.as_ref().is_some_and(|pr| app.tabs.contains(&pr.id));
-    let thumb = Rect::from_min_size(pos2(r.left() + 10.0, r.center().y - 23.0), vec2(44.0, 46.0));
-    let hero = project.as_ref().and_then(|pr| {
-        app.home.hero_rects.push((pr.id, HeroOld { rect: thumb, cover: t.h_bg, radius: 9.0 }));
+    let thumb = Rect::from_center_size(pic_area.center(), vec2(90.0, 64.0));
+    // (One that is out of view has nowhere to grow from.)
+    let hero = project.as_ref().filter(|_| p.clip_rect().contains_rect(thumb)).and_then(|pr| {
+        app.home.hero_rects.push((pr.id, HeroOld { rect: thumb, cover: t.h_soft, radius: 9.0 }));
         app.vt_hero_layer(ui.ctx(), HeroTarget::Card(pr.id), thumb).map(|(layer, clip, op)| {
             let mut hp = egui::Painter::new(ui.ctx().clone(), layer, clip);
             hp.multiply_opacity(op);
             hp
         })
     });
-    let tp = hero.as_ref().unwrap_or(&p);
     let pic = recent_thumb(app, path);
-    paint_thumb(tp, pic, thumb, 30.0);
+    paint_thumb(hero.as_ref().unwrap_or(&p), pic, thumb, 44.0);
     let title = project.as_ref().map(|pr| pr.title.clone()).unwrap_or_else(|| file_title(path));
     // Titles often go on to describe the design ("Coat hook: slim plate, …"): its name is enough here.
-    let title = title.split_once(": ").map_or(title.as_str(), |(name, _)| name);
+    let name = title.split_once(": ").map_or(title.as_str(), |(name, _)| name);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
     let edited = modified(path).and_then(|w| w.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| crate::history::edited(d.as_secs() as i64)).unwrap_or_default();
-    let tx = r.left() + ROW_TEXT;
-    let right = r.right() - 56.0 - if open { 60.0 } else { 0.0 };
-    put(&p, pos2(tx, r.center().y), Align2::LEFT_BOTTOM, galley_elide(ui, title, sans(14.5, 600), t.h_ink, right - tx));
-    let line = put(&p, pos2(tx, r.center().y + 2.0), Align2::LEFT_TOP, galley_elide(ui, &edited, sans(12.5, 500), t.h_muted, right - tx));
-    // Where the file is, over the line.
-    ui.interact(line, id.with("edited"), Sense::hover()).on_hover_text(tilde(path));
-    if open {
-        let g = galley(ui, "Open", sans(11.5, 600), t.on_accent);
-        let chip = Rect::from_min_size(pos2(r.right() - 56.0 - 50.0, r.center().y - 11.0), vec2(g.size().x + 18.0, 22.0));
-        p.rect_filled(chip, cr(11.0), t.accent);
-        put(&p, chip.center(), Align2::CENTER_CENTER, g);
+    // The day is enough here; the time is with the rest of it, over the tile.
+    let day = edited.strip_prefix("Edited ").unwrap_or(&edited).split(" at ").next().unwrap_or_default();
+    let day = if open { "Open".to_string() } else { day.get(..1).unwrap_or_default().to_uppercase() + day.get(1..).unwrap_or_default() };
+    let x = r.left() + 2.0;
+    put(&p, pos2(x, pic_area.bottom() + 8.0), Align2::LEFT_TOP, galley_elide(ui, name, sans(13.0, 500), mix(t.h_ink, 0.88, t.h_bg), r.width() - 4.0));
+    put(&p, pos2(x, pic_area.bottom() + 27.0), Align2::LEFT_TOP, galley(ui, day, sans(12.0, 450), t.h_muted));
+    if h > 0.0 {
+        let mh = anim(ui, id.with("mh"), mresp.hovered() || menu_open, 0.15);
+        if mh > 0.0 {
+            p.rect_filled(mr, cr(8.0), alpha(t.line2, mh * 0.7));
+        }
+        icons::paint(&p, icons::ELLIPSIS, mr.center(), 16.0, alpha(widgets::lerp_color(t.h_muted, t.h_ink, mh), h));
     }
-    // Its menu.
-    let mr = Rect::from_center_size(pos2(r.right() - 27.0, r.center().y), vec2(32.0, 32.0));
-    let mresp = ui.interact(mr, id.with("menu"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
-    mresp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "More"));
-    let mh = anim(ui, id.with("mh"), mresp.hovered() || menu_open, 0.15);
-    if mh > 0.0 {
-        p.rect_filled(mr, cr(10.0), alpha(t.h_line, mh));
-    }
-    icons::paint(&p, icons::ELLIPSIS, mr.center(), 17.0, widgets::lerp_color(t.h_muted, t.h_ink, mh));
-    widgets::ring(&p, &mresp, mr, 10.0, t.accent);
-    if mresp.clicked() || resp.secondary_clicked() {
-        return Some(RowAct::Menu(mr.right_bottom() + vec2(0.0, 6.0)));
-    }
-    resp.clicked().then_some(RowAct::Open)
+    widgets::ring(&p, &resp, pic_area, 12.0, t.accent);
+    widgets::ring(&p, &mresp, mr, 8.0, t.accent);
+    let focused = resp.gained_focus() || mresp.gained_focus();
+    let resp = resp.on_hover_text(format!("{name}\n{edited}\n{}", tilde(path)));
+    let act = if mresp.clicked() || resp.secondary_clicked() {
+        Some(RowAct::Menu(mr.right_bottom() + vec2(0.0, 6.0)))
+    } else {
+        resp.clicked().then_some(RowAct::Open)
+    };
+    (act, focused)
 }
 
 /// `/home/me/Documents/x` as `~/Documents/x`.
@@ -435,16 +544,11 @@ fn tilde(d: &Path) -> String {
     }
 }
 
-/// How big a `button` with these words is.
-fn button_size(ui: &Ui, label: &str) -> egui::Vec2 {
-    vec2(20.0 + 17.0 + 10.0 + widgets::text_width(ui, label, sans(14.5, 600)) + 20.0, 42.0)
-}
-
-/// A pill button with its left top corner at `at`: the main one filled with the accent, the
+/// A pill button with its left top corner at `at`, its words in the middle and its icon at the left: the main one filled with the accent, the
 /// other quiet with a hairline.
 fn button(ui: &mut Ui, t: &Theme, at: egui::Pos2, salt: &str, ic: &'static str, label: &str, main: bool) -> egui::Response {
     let g = galley(ui, label, sans(14.5, 600), if main { t.on_accent } else { t.h_ink });
-    let r = Rect::from_min_size(at, button_size(ui, label));
+    let r = Rect::from_min_size(at, BUTTON);
     let resp = ui.interact(r, ui.scope_id().with(salt), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
     let h = anim(ui, resp.id.with("hover"), resp.hovered(), 0.15);
@@ -459,25 +563,8 @@ fn button(ui: &mut Ui, t: &Theme, at: egui::Pos2, salt: &str, ic: &'static str, 
         t.h_ink
     };
     icons::paint(p, ic, pos2(r.left() + 20.0 + 8.5, r.center().y), 17.0, fg);
-    put(p, pos2(r.left() + 20.0 + 17.0 + 10.0, r.center().y), Align2::LEFT_CENTER, g);
+    put(p, r.center(), Align2::CENTER_CENTER, g);
     widgets::ring(p, &resp, r, r.height() / 2.0, t.accent);
-    resp
-}
-
-/// Words that act when clicked, with an icon before them or none: grey, ink when hovered.
-fn quiet(ui: &mut Ui, t: &Theme, at: egui::Pos2, align: Align2, salt: &str, ic: Option<&'static str>, label: &str) -> egui::Response {
-    let lead = if ic.is_some() { 24.0 } else { 0.0 };
-    let font = sans(13.5, 560);
-    let r = align.anchor_size(at, vec2(lead + widgets::text_width(ui, label, font.clone()), 22.0));
-    let resp = widgets::click_area(ui, r.expand(6.0), salt);
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
-    let fg = widgets::lerp_color(t.h_muted, t.h_ink, anim(ui, resp.id.with("hover"), resp.hovered(), 0.15));
-    let p = ui.painter();
-    if let Some(ic) = ic {
-        icons::paint(p, ic, pos2(r.left() + 8.5, r.center().y), 16.0, fg);
-    }
-    widgets::text(ui, p, pos2(r.left() + lead, r.center().y), Align2::LEFT_CENTER, label, font, fg);
-    widgets::ring(p, &resp, r.expand2(vec2(7.0, 2.0)), 9.0, t.accent);
     resp
 }
 

@@ -100,6 +100,14 @@ pub(super) struct Way {
     edges: Vec<[Vec3; 2]>,
 }
 
+impl Way {
+    /// How well a pull that goes `went` on screen is one along it. (The edge of a hole is mostly
+    /// taken to make that wider.)
+    fn fit(&self, went: Vec2) -> f32 {
+        self.dir.dot(went).abs() + if self.of == Of::Diameter { 0.25 } else { 0.0 }
+    }
+}
+
 /// An edge that is held, and may yet go the other way.
 pub(super) struct Fork {
     /// Where it was taken hold of, on screen and on the model.
@@ -137,7 +145,7 @@ impl Fork {
         if !self.free || went.length() < 3.0 * SURE {
             return None;
         }
-        let fit = |w: &Way| w.dir.dot(went.normalized()).abs();
+        let fit = |w: &Way| w.fit(went.normalized());
         let (i, w) = self.ways.iter().enumerate().max_by(|a, b| fit(a.1).total_cmp(&fit(b.1)))?;
         (i != self.is && fit(w) > fit(&self.ways[self.is]) + TURN).then_some(i)
     }
@@ -156,8 +164,9 @@ impl Fork {
 pub struct Edges {
     rims: Option<(ModelKind, Vec<Rim>)>,
     on: Option<On>,
-    /// The arrow under the pointer.
+    /// The arrow under the pointer, and what else would go by it.
     hot: Option<usize>,
+    others: Option<String>,
     /// Pressed, and not yet moved far enough.
     pressed: Option<Pos2>,
     tracers: [Tracer; 2],
@@ -168,6 +177,10 @@ pub struct Edges {
 impl Edges {
     pub fn hovered(&self) -> bool {
         self.on.is_some()
+    }
+
+    pub fn hot_others(&self) -> Option<String> {
+        self.others.clone().filter(|_| self.hot.is_some() && self.on.is_some())
     }
 
     fn of(&self, what: &What) -> Option<&Traced> {
@@ -227,7 +240,15 @@ impl Hand {
                         let f = faces?.get(*f as usize)?;
                         Some(What { part: r.part, feature: f.feature.clone(), face: Some((f.role.clone(), f.instance)) })
                     });
-                    On { rim, root: at, come: s.now, sides: sides.collect(), since: s.now }
+                    let mut sides: Vec<What> = sides.collect();
+                    // (Of what is selected it is that that is pulled: a hole gets wider, and what it
+                    // is in no thicker. What the part begins with is all round everything else.)
+                    let first = b.part(r.part).and_then(|p| p.features.first()).map(|f| &f.name);
+                    let own = s.at.feature.as_ref().filter(|f| Some(*f) != first);
+                    if own.is_some_and(|f| sides.iter().any(|w| w.feature == *f)) {
+                        sides.retain(|w| Some(&w.feature) == own);
+                    }
+                    On { rim, root: at, come: s.now, sides, since: s.now }
                 }
             }) };
         }
@@ -270,6 +291,7 @@ impl Hand {
         // Its arrows: the one the pointer is on comes forward, and the other stands back.
         let hot = self.edge.hot.filter(|i| *i < ways.len());
         self.aim = hot.and_then(|i| ways[i].what.of(s.real?));
+        self.edge.others = hot.and_then(|i| ways[i].number.others.clone());
         if let Some(root) = s.to(on.root) {
             let come = k * widgets::play(&ctx, on.come, 0.0, 0.2, widgets::ease);
             for (i, w) in ways.iter().enumerate() {
@@ -292,6 +314,9 @@ impl Hand {
             _ => CursorIcon::Grab,
         };
         let resp = resp.on_hover_cursor(icon);
+        if resp.hovered() {
+            self.over = Some(ctx.cumulative_pass_nr());
+        }
         if resp.drag_started_by(egui::PointerButton::Primary) {
             self.edge.pressed = Some(at);
         }
@@ -305,7 +330,7 @@ impl Hand {
             return;
         }
         let went = went.normalized();
-        let fit = |i: &usize| ways[*i].dir.dot(went).abs();
+        let fit = |i: &usize| ways[*i].fit(went);
         let Some(is) = hot.or_else(|| (0..ways.len()).max_by(|a, b| fit(a).total_cmp(&fit(b)))) else { return };
         let fork = Fork { from, root: on.root, ways, is, free: hot.is_none() };
         (self.edge.pressed, self.edge.on, self.edge.hot) = (None, None, None);
@@ -323,6 +348,8 @@ impl Hand {
         let (text, before) = (std::mem::take(&mut p.text), p.before.take());
         doc.hold(text.clone(), s.now);
         *p = Pull { text, before, grip, ..Fork { is: to, ..fork }.pull() };
+        // (Of the other side nothing is known until that is as it was.)
+        self.ahead = None;
     }
 
     /// The ways the edge under the pointer can go.

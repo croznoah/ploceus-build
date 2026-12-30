@@ -563,6 +563,12 @@ fn hardware_lines(model: &ploceus_eval::Model, src: &str, diags: &[Diag]) -> Vec
 /// The shapes of a build wait this long for the rest of it before they are shown by themselves.
 const SHAPES_AFTER: f64 = 0.15;
 
+/// Builds that take longer than this (ms) are too slow to follow a hand: its shapes alone do.
+const SLOW_MS: f64 = 100.0;
+
+/// How long a hand rests before the design is looked over as it has it by then.
+const RESTS: f64 = 0.5;
+
 impl Build {
     /// Which of these checks are simulated and were not solved, by their text.
     pub fn waiting(&self, checks: &[usize]) -> Vec<String> {
@@ -598,12 +604,13 @@ impl Build {
     }
 
     /// What the shapes alone do not say stays as it was in the build before, where they are the
-    /// same parts: how they move, and what is bought.
+    /// same parts: how they move, how they are made, and what is bought.
     fn keep_from(&mut self, was: &Build) {
         if self.parts.len() != was.parts.len() || self.parts.iter().zip(&was.parts).any(|(a, b)| a.name != b.name) {
             return;
         }
         (self.joints, self.inputs, self.cycles) = (was.joints.clone(), was.inputs.clone(), was.cycles.clone());
+        (self.prints, self.makings) = (was.prints.clone(), was.makings.clone());
         self.collisions = was.collisions.clone();
         self.hardware = was.hardware.iter().map(|h| Hardware { line: h.line.clone(), diags: vec![] }).collect();
         self.analysis = was.analysis.clone();
@@ -973,6 +980,17 @@ pub struct Doc {
     shapes: Option<(Build, f64)>,
     /// The last good build, while the shapes of the next are on screen.
     good: Option<(Arc<Build>, String)>,
+    /// The shapes alone of a newer text, built beside that: what is on screen follows a hand however
+    /// long the checks take. And the text they are of.
+    quick: Option<(mpsc::Receiver<Build>, String)>,
+    /// What came of the last of those, and of which text.
+    tried: Option<(Arc<Build>, String)>,
+    /// Shapes are on screen that are newer than what the running build is of.
+    ahead: bool,
+    /// Only the shapes of the last text were built: the rest of it is still to do.
+    owes: bool,
+    /// How long a whole build takes here, ms.
+    takes: f64,
     testing: Option<Testing>,
     /// Its builds solve its simulated checks too (a small design of the tour, about just that).
     pub solves: bool,
@@ -1033,6 +1051,9 @@ struct ByHand {
     held: Option<String>,
     /// The build before it: what was wrong already is not for the change to answer for.
     from: Option<Arc<Build>>,
+    /// When it last changed, and whether it is let go of.
+    moved: f64,
+    done: bool,
 }
 
 /// How many changes can be taken back.
@@ -1055,6 +1076,11 @@ impl Doc {
             pending: None,
             shapes: None,
             good: None,
+            quick: None,
+            tried: None,
+            ahead: false,
+            owes: false,
+            takes: 0.0,
             testing: None,
             solves: false,
             edited_at: None,
@@ -1230,9 +1256,12 @@ impl Doc {
     pub fn hold(&mut self, text: String, now: f64) {
         if self.by_hand.held.is_none() {
             (self.by_hand.held, self.by_hand.from) = (Some(self.text.clone()), self.latest.clone().or_else(|| get(self.kind())));
+            self.tried = None;
         }
+        self.by_hand.done = false;
         if self.text != text {
             self.text = text;
+            self.by_hand.moved = now;
             self.edited_at = Some(now - 1.0);
         }
     }
@@ -1240,12 +1269,28 @@ impl Doc {
     /// What is wrong with the change that is being made, as far as it is built: an error that was
     /// not there before it.
     pub fn failing(&self) -> Option<&Diag> {
-        self.latest.as_ref().filter(|_| self.holding() && !self.shows_text())?.new_error(self.by_hand.from.as_deref())
+        let last = self.tried.as_ref().map(|t| &t.0).or(self.latest.as_ref());
+        last.filter(|_| self.holding() && !self.shows_text())?.new_error(self.by_hand.from.as_deref())
+    }
+
+    /// The text as it is now was built, and is not what is on screen.
+    pub fn turned_down(&self) -> bool {
+        !self.shows_text() && (self.settled() || self.edited_at.is_none() && self.tried.as_ref().is_some_and(|t| t.1 == self.text))
+    }
+
+    /// All of it takes so long to build that nobody waits for that.
+    pub fn takes_long(&self) -> bool {
+        self.takes > 600.0
+    }
+
+    /// The change that is being made will not go on: all of it is built now.
+    pub fn let_go(&mut self) {
+        self.by_hand.done = true;
     }
 
     /// Why it cannot be, as it is now.
     pub fn refused(&self) -> Option<&Diag> {
-        self.failing().filter(|_| self.settled())
+        self.failing().filter(|_| self.turned_down())
     }
 
     /// A change is being made by hand.
@@ -1377,6 +1422,7 @@ impl Doc {
         let c = ctx.clone();
         let run = if self.solves { asked::Run::named(&[]) } else { asked::Run::known() };
         self.built = src.clone();
+        (self.owes, self.ahead) = (false, false);
         self.pending = Some((rx, now));
         std::thread::Builder::new()
             .name("ploceus-build".into())
@@ -1396,9 +1442,55 @@ impl Doc {
             .expect("spawn build thread");
     }
 
+    /// Build the shapes alone, beside whatever else is built.
+    fn start_quick(&mut self, ctx: &egui::Context) {
+        let (tx, rx) = mpsc::channel();
+        let (src, folder, ctx) = (self.text.clone(), self.path.parent().map(Path::to_path_buf), ctx.clone());
+        self.quick = Some((rx, src.clone()));
+        std::thread::Builder::new()
+            .name("ploceus-shapes".into())
+            .spawn(move || {
+                let b = std::panic::catch_unwind(|| sketch(&src, folder.as_deref())).unwrap_or_else(|_| Build::crashed("the shapes could not be built".into()));
+                let _ = tx.send(b);
+                ctx.request_repaint();
+            })
+            .expect("spawn build thread");
+    }
+
+    /// Show those that are there.
+    fn take_quick(&mut self) -> Option<Event> {
+        let got = match self.quick.as_ref()?.0.try_recv() {
+            Ok(b) => Some(b),
+            Err(mpsc::TryRecvError::Empty) => return None,
+            Err(mpsc::TryRecvError::Disconnected) => None,
+        };
+        let (_, of) = self.quick.take()?;
+        let mut b = got?;
+        let was = get(self.kind());
+        if let Some(a) = &was {
+            b.keep_from(a);
+        }
+        let b = Arc::new(b);
+        self.tried = Some((b.clone(), of.clone()));
+        // (The whole of it was there first.)
+        if b.parts.is_empty() || !self.stands(&b) || of == self.on_screen {
+            return None;
+        }
+        if self.good.is_none() {
+            self.good = was.map(|w| (w, self.on_screen.clone()));
+        }
+        self.ahead = self.pending.is_some() && self.built != of;
+        Some(self.swap(b, of))
+    }
+
     /// What is on screen is the design as its text is now.
     pub fn shows_text(&self) -> bool {
         self.on_screen == self.text
+    }
+
+    /// The text of what is on screen.
+    pub fn on_screen(&self) -> &str {
+        &self.on_screen
     }
 
     /// The text as it is now was built, whatever came of it.
@@ -1426,6 +1518,7 @@ impl Doc {
     /// Collect a finished build, watch the file, and start builds that are due.
     pub fn poll(&mut self, ctx: &egui::Context, now: f64) -> Vec<Event> {
         let mut out = vec![];
+        out.extend(self.take_quick());
         // (Under a hand on the model, they are to follow it.)
         let shapes_after = if self.holding() { 0.04 } else { SHAPES_AFTER };
         if let Some((rx, _)) = &self.pending {
@@ -1444,6 +1537,8 @@ impl Doc {
                 self.shapes = None;
                 self.pending = None;
                 self.builds_done += 1;
+                // (The same text again is there at once: that says nothing of the next.)
+                self.takes = b.total_ms.max(self.takes / 2.0);
                 // Watch the files it read (an assembly's part files, its shared params).
                 self.deps = b.files.iter().map(|(_, p)| (p.clone(), std::fs::metadata(p).and_then(|m| m.modified()).ok())).collect();
                 if let Some(s) = self.saved.as_mut().filter(|s| s.known) {
@@ -1462,6 +1557,14 @@ impl Doc {
                 // New errors keep the last good model on screen (the first build shows anyway).
                 let partial = get(self.kind()).is_some_and(|b| b.partial);
                 let stands = self.stands(&b);
+                if std::mem::take(&mut self.ahead) && self.built != self.text {
+                    // (What is on screen is newer: it does not go back to this.)
+                    if stands {
+                        self.good = Some((b, self.built.clone()));
+                    }
+                    return self.next(ctx, now, out);
+                }
+                self.tried = None;
                 let good = self.good.take();
                 if stands || partial && good.is_none() {
                     out.push(self.swap(b, self.built.clone()));
@@ -1476,6 +1579,8 @@ impl Doc {
             // The rest takes a while: the shapes are shown until it is there.
             if self.shapes.as_ref().is_some_and(|s| now - s.1 >= shapes_after - 0.01)
                 && let Some((mut b, _)) = self.shapes.take()
+                && !self.ahead
+                && !(self.on_screen == self.built && get(self.kind()).is_some_and(|b| b.partial))
                 && !b.parts.is_empty()
                 && self.stands(&b)
             {
@@ -1483,7 +1588,9 @@ impl Doc {
                 if let Some(a) = &was {
                     b.keep_from(a);
                 }
-                self.good = was.map(|w| (w, self.on_screen.clone()));
+                if self.good.is_none() {
+                    self.good = was.map(|w| (w, self.on_screen.clone()));
+                }
                 out.push(self.swap(Arc::new(b), self.built.clone()));
             }
         }
@@ -1560,13 +1667,41 @@ impl Doc {
         if self.nowhere && self.typing && !self.shared && !self.holding() && self.edited_at.is_none_or(|at| now - at >= 0.3) {
             let _ = self.write();
         }
+        self.next(ctx, now, out)
+    }
+
+    /// Start the build that is due, if one is.
+    fn next(&mut self, ctx: &egui::Context, now: f64, out: Vec<Event>) -> Vec<Event> {
         let due = self.latest.is_none() && self.built.is_empty() || self.edited_at.is_some_and(|at| now - at >= 0.3);
-        if self.pending.is_none() && due {
+        let slow = self.holding() && self.takes > SLOW_MS;
+        // (The first build, and one of a design that is built in no time, are of all of it.)
+        if due && self.latest.is_some() && (slow || self.pending.is_some()) {
+            // (One at a time: the next is of the text as it is by then.)
+            if self.quick.is_none() {
+                self.edited_at = None;
+                self.owes = true;
+                if self.text != self.on_screen {
+                    self.start_quick(ctx);
+                }
+            }
+        } else if self.pending.is_none() && due {
             self.edited_at = None;
             if self.text != self.built || self.latest.is_none() {
                 self.start(ctx, now);
             }
-        } else if self.edited_at.is_some() {
+        }
+        // The rest of it, once the hand rests or is done.
+        if self.owes && self.pending.is_none() && self.edited_at.is_none() {
+            let left = if self.holding() && !self.by_hand.done { self.by_hand.moved + RESTS - now } else { 0.0 };
+            if left > 0.0 {
+                ctx.request_repaint_after(std::time::Duration::from_secs_f64(left));
+            } else if self.text != self.built || !self.shows_text() || get(self.kind()).is_some_and(|b| b.partial) {
+                self.start(ctx, now);
+            } else {
+                self.owes = false;
+            }
+        }
+        if self.edited_at.is_some() {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
         }
         out
@@ -1788,11 +1923,11 @@ mod tests {
         let (tx, rx) = std::sync::mpsc::channel();
         let whole = super::build_showing(src, std::path::Path::new("design.weave"), super::asked::Run::known(), move |b| tx.send(b).unwrap());
         let mut early = rx.try_recv().unwrap();
-        assert!(early.partial && early.parts.len() == 2 && early.checks.is_empty() && early.hardware.is_empty());
+        assert!(early.partial && early.parts.len() == 2 && early.checks.is_empty() && early.hardware.is_empty() && early.prints.is_empty());
         assert!(!whole.partial && whole.checks.iter().all(|c| c.pass == Some(true)) && whole.hardware.len() == 1);
         // What an edit does not change is not gone while the rest is worked out.
         early.keep_from(&whole);
-        assert_eq!(early.hardware.len(), 1);
+        assert_eq!((early.hardware.len(), early.prints.len()), (1, 2));
         // An error in it is known, and the shapes of what did build are there.
         let (tx, rx) = std::sync::mpsc::channel();
         super::build_showing(&src.replace("h: 5) at", "h: oops) at"), std::path::Path::new("design.weave"), super::asked::Run::known(), move |b| tx.send(b).unwrap());
@@ -1836,6 +1971,62 @@ mod tests {
         doc.text = doc.text.replace("h: 7)", "h: 6)");
         until(&mut doc, &|d| !d.testing(None) && d.edited_at.is_none() && d.building().is_none() && d.built == d.text);
         assert_eq!(of(&doc), [(Some(false), false), (None, true)]);
+    }
+
+    #[test]
+    fn what_is_dragged_is_shown_however_long_the_checks_take() {
+        let of = |h: u32| format!("part a material PLA {{ body = box(60, 20, h: {h}) }}\ncheck height(a) >= 3\n");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.weave");
+        std::fs::write(&path, of(8)).unwrap();
+        let mut doc = super::Doc::open(9002, path.clone()).unwrap();
+        let ctx = egui::Context::default();
+        let mut now = 0.0;
+        let mut until = |doc: &mut super::Doc, done: &dyn Fn(&super::Doc) -> bool| {
+            for _ in 0..3000 {
+                now += 0.01;
+                doc.poll(&ctx, now);
+                if done(doc) {
+                    return now;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            panic!("it does not get there");
+        };
+        let tall = |d: &super::Doc| super::get(d.kind()).unwrap().parts[0].hi.z;
+        let mut at = until(&mut doc, &|d| d.settled());
+        // A build of it that takes for ever: what is dragged goes on beside that.
+        let (tx, rx) = std::sync::mpsc::channel();
+        doc.takes = 5000.0;
+        (doc.pending, doc.built) = (Some((rx, at)), of(9));
+        for h in [10, 11, 12] {
+            doc.hold(of(h), at);
+            at = until(&mut doc, &|d| d.shows_text());
+            assert_eq!((tall(&doc), doc.building().is_some()), (h as f32, true));
+        }
+        // What cannot be is known as soon.
+        doc.hold(of(12).replace("60", "oops"), at);
+        at = until(&mut doc, &|d| d.turned_down());
+        assert!(doc.refused().is_some() && tall(&doc) == 12.0);
+        doc.hold(of(12), at);
+        until(&mut doc, &|d| d.quick.is_none() && d.edited_at.is_none());
+        assert!(doc.failing().is_none());
+        // When that build is done, what is on screen does not go back to it.
+        tx.send(super::build(&of(9), &path)).unwrap();
+        until(&mut doc, &|d| d.latest.as_ref().is_some_and(|b| b.text == of(9)));
+        assert_eq!(tall(&doc), 12.0);
+        // Let go of, all of it is built.
+        doc.let_go();
+        doc.keep("Pulled").unwrap();
+        at = until(&mut doc, &|d| d.settled() && !super::get(d.kind()).unwrap().partial);
+        assert_eq!((tall(&doc), doc.latest.as_ref().unwrap().checks.len(), doc.owes), (12.0, 1, false));
+        // Dragged and put back, it is all there as it was.
+        doc.takes = 5000.0;
+        doc.hold(of(15), at);
+        at = until(&mut doc, &|d| d.shows_text());
+        doc.drop_held(at);
+        until(&mut doc, &|d| d.settled() && !super::get(d.kind()).unwrap().partial);
+        assert_eq!(tall(&doc), 12.0);
     }
 
     #[test]

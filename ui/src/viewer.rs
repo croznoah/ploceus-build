@@ -4,6 +4,8 @@
 //! viewer (hemisphere 1.6, key 2.2, fill 0.7; Z up; 32° field of view).
 
 pub mod morph;
+mod nudge;
+pub use nudge::{Nudge, Way, axis, round};
 
 use std::collections::HashMap;
 
@@ -25,10 +27,12 @@ const MAX_PARTS: usize = 512;
 /// Faces drawn again highlighted (a load's, what a check points at).
 const MAX_HIGHLIGHTS: usize = 6;
 /// Groups of faces lit together (what the parts menu shows, and what fades after it).
-const MAX_GLOWS: usize = 8;
+const MAX_GLOWS: usize = 24;
+/// Parts that are seen as they were (see [`Ghost`]).
+const MAX_GHOSTS: usize = 64;
 /// The base slot, the shadow taps (of a thumbnail, or on a bed), the parts, the bed, the highlights, the glows and their outlines,
-/// then what is bought, a slot for each part it is in, then the bed's lines over the parts.
-const SLOTS: usize = 1 + SHADOW_TAPS + MAX_PARTS + 1 + MAX_HIGHLIGHTS + 2 * MAX_GLOWS + MAX_PARTS + 1;
+/// then what is bought, a slot for each part it is in, the ghosts, then the bed's lines over the parts.
+const SLOTS: usize = 1 + SHADOW_TAPS + MAX_PARTS + 1 + MAX_HIGHLIGHTS + 2 * MAX_GLOWS + MAX_PARTS + MAX_GHOSTS + 1;
 /// How strongly the bed's lines show over the parts, seen from below through the bed.
 const BED_OVER: f32 = 0.35;
 /// How far the shadow of a part goes on the bed (mm), and how dark it is.
@@ -54,7 +58,7 @@ struct Uniforms {
     tint: [f32; 4],
     /// x: draw reference parts opaque; y: how far faces are pushed out along their normals (mm); z, w: the part's heights.
     extra: [f32; 4],
-    /// x: this part's opacity (faces), y: its edges' opacity.
+    /// x: this part's opacity (faces), y: its edges' opacity; w: below 0 its inside is as its outside.
     fade: [f32; 4],
     /// rgb laid over the tint as far as `sweep` has come, by `a`.
     over: [f32; 4],
@@ -140,11 +144,14 @@ fn clipped(p: vec3<f32>) -> bool {
         let c = mix(vec3<f32>(0.474, 0.552, 0.672), i.color.rgb, shown);
         return vec4<f32>(c * light * mix(1.0, wire, shown), 1.0);
     }
-    if (!front) {
+    // (What is dragged may be off what it stood on until that is built: that is no cut.)
+    let open = u.fade.w < -0.5 && u.params.w < 0.5;
+    if (!front && !open) {
         // Interior exposed by a section cut shows as gray.
         return vec4<f32>(0.254, 0.266, 0.296, 1.0) * select(i.color.a, 1.0, u.extra.x > 0.5) * u.fade.x;
     }
     var n = normalize(i.normal);
+    if (!front) { n = -n; }
     // Lit from below as from above, to show an underside.
     if (u.params.x > 0.5) { n.z = abs(n.z); }
     // Under what sweeps over it, where that has come.
@@ -243,6 +250,34 @@ const half_width: f32 = 1.1;
 @fragment fn fs_outline(i: LOut) -> @location(0) vec4<f32> {
     if (clipped(i.world)) { discard; }
     return vec4<f32>(i.color.rgb * i.color.a, i.color.a);
+}
+
+// Where something was: its edges in dashes that go by the screen, seen through whatever is before them.
+struct GOut { @builtin(position) clip: vec4<f32>, @location(0) color: vec4<f32>, @location(1) world: vec3<f32>, @location(2) @interpolate(flat) flat_way: f32 };
+@vertex fn vs_ghost(v: MIn, @builtin(vertex_index) idx: u32) -> GOut {
+    var o: GOut;
+    let p = qrot(v.pos) + u.offset.xyz;
+    let a = u.view_proj * vec4<f32>(p, 1.0);
+    let b = u.view_proj * vec4<f32>(qrot(v.normal) + u.offset.xyz, 1.0);
+    let half = u.params.yz * 0.5;
+    var d = b.xy / b.w * half - a.xy / a.w * half;
+    if (length(d) < 0.0001) { d = vec2<f32>(1.0, 0.0); } else { d = normalize(d); }
+    let k = idx % 6u;
+    let side = select(1.0, -1.0, k == 1u || k == 5u);
+    let off = vec2<f32>(-d.y, d.x) * side * 0.65 * u.jitter.y / half;
+    o.clip = vec4<f32>(a.xy + off * a.w, a.z, a.w);
+    o.color = v.color;
+    o.world = p;
+    o.flat_way = select(0.0, 1.0, abs(d.x) >= abs(d.y));
+    return o;
+}
+
+@fragment fn fs_ghost(i: GOut) -> @location(0) vec4<f32> {
+    if (clipped(i.world)) { discard; }
+    let at = select(i.clip.y, i.clip.x, i.flat_way > 0.5) / max(u.jitter.y, 0.01);
+    if (fract(at / 7.0) > 0.6) { discard; }
+    let a = i.color.a * u.fade.x;
+    return vec4<f32>(i.color.rgb * a, a);
 }
 
 struct LIn { @location(0) pos: vec3<f32>, @location(1) color: vec4<f32> };
@@ -813,6 +848,33 @@ impl FieldSurface {
     }
 }
 
+/// Some sides of a part as they were, in dashes and faintly filled.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Ghost {
+    part: &'static str,
+    fill: wgpu::Buffer,
+    fill_n: u32,
+    lines: wgpu::Buffer,
+    line_n: u32,
+}
+
+impl Ghost {
+    pub fn new(device: &wgpu::Device, p: &crate::real::Part, faces: &[u32]) -> Self {
+        const INK: Color32 = Color32::from_rgb(0x4b, 0x5b, 0x78);
+        let own: std::collections::HashSet<u32> = faces.iter().copied().collect();
+        let (ink, clear) = (lin(INK, 0.9), lin(INK, 0.16));
+        let fill: Vec<TriVertex> = p.tris.iter().zip(&p.normals).zip(&p.tri_face).filter(|(_, f)| own.contains(f)).flat_map(|((t, n), _)| [0, 1, 2].map(|i| TriVertex { pos: t[i].to_array(), normal: n[i].to_array(), color: clear })).collect();
+        let on = p.edges.iter().zip(&p.edge_faces).filter(|(_, f)| f.iter().any(|f| own.contains(f)));
+        let lines: Vec<TriVertex> = on.flat_map(|(e, _)| wide(e, ink)).collect();
+        Self { part: p.name, fill_n: fill.len() as u32, line_n: lines.len() as u32, fill: buffer(device, &fill), lines: buffer(device, &lines) }
+    }
+}
+
+/// Two triangles for a line, each corner with the other end where a normal goes.
+fn wide([a, b]: &[Vec3; 2], color: [f32; 4]) -> [TriVertex; 6] {
+    [(a, b), (a, b), (b, a), (a, b), (b, a), (b, a)].map(|(p, q)| TriVertex { pos: p.to_array(), normal: q.to_array(), color })
+}
+
 #[derive(Clone, PartialEq, Debug)]
 pub struct RenderOpts {
     pub wire: f32,
@@ -865,6 +927,8 @@ pub struct RenderOpts {
     pub pixels: f32,
     /// Parts on their way from the last build to this one, drawn as far as they have come.
     pub bent: Vec<(&'static str, morph::Bent)>,
+    /// What is not where it was, as it was; and how much of that there is.
+    pub ghosts: (Vec<Ghost>, f32),
 }
 
 /// Where the triangles of each side of a part are, in what is drawn of it.
@@ -904,6 +968,7 @@ impl Default for RenderOpts {
             outlines: vec![],
             pixels: 1.0,
             bent: vec![],
+            ghosts: (vec![], 0.0),
             wire: 0.0,
             field_mesh: 0.0,
             field_in: 1.0,
@@ -927,6 +992,7 @@ pub struct Renderer {
     /// The lines' buffers again, each line drawn with a width.
     wide_lines: wgpu::RenderPipeline,
     outline: wgpu::RenderPipeline,
+    ghost: wgpu::RenderPipeline,
     bg: wgpu::RenderPipeline,
     shadow: wgpu::RenderPipeline,
     plate_shadow: wgpu::RenderPipeline,
@@ -1037,6 +1103,7 @@ impl Renderer {
             wide_lines: pipe("wide lines", "vs_edge", "fs_line", &[Some(wide_layout)], P::TriangleList, None, false, C::LessEqual, none),
             bg: pipe("bg", "vs_bg", "fs_bg", &[], P::TriangleList, None, false, C::Always, none),
             outline: pipe("outline", "vs_outline", "fs_outline", &[Some(tri_layout.clone())], P::TriangleList, None, false, C::LessEqual, none),
+            ghost: pipe("ghost", "vs_ghost", "fs_ghost", &[Some(tri_layout.clone())], P::TriangleList, None, false, C::Always, none),
             plate_shadow: pipe("plate shadow", "vs_plate_shadow", "fs_plate_shadow", &[Some(tri_layout.clone())], P::TriangleList, None, true, C::Less, none),
             plates: HashMap::new(),
             shadow: pipe("shadow", "vs_shadow", "fs_shadow", &[Some(tri_layout)], P::TriangleList, Some(wgpu::Face::Back), false, C::Always, none),
@@ -1215,7 +1282,7 @@ impl Renderer {
             u.jitter = [LINE_PULL / zoom, 0.0, edges.unwrap_or_default(), 0.0];
             let f = part_opacity(o, gp.name);
             // Edges dim a little less than faces (`setFocus`: 0.15 vs 0.12).
-            u.fade = [f, if f < 1.0 { 1.0 - (1.0 - f) * (0.85 / 0.88) } else { 1.0 }, o.wire, 0.0];
+            u.fade = [f, if f < 1.0 { 1.0 - (1.0 - f) * (0.85 / 0.88) } else { 1.0 }, o.wire, if bent(o, gp.name).is_some_and(|b| b.open) { -1.0 } else { 0.0 }];
             put(&mut slots, 1 + SHADOW_TAPS + i, &u);
         }
         let hl_base = 1 + SHADOW_TAPS + MAX_PARTS + 1;
@@ -1303,7 +1370,7 @@ impl Renderer {
                 .iter()
                 .zip(&part.edge_faces)
                 .filter(|(_, f)| f.iter().any(|f| faces.contains(f)))
-                .flat_map(|([a, b], _)| [(a, b), (a, b), (b, a), (a, b), (b, a), (b, a)].map(|(p, q)| TriVertex { pos: p.to_array(), normal: q.to_array(), color }))
+                .flat_map(|(e, _)| wide(e, color))
                 .collect();
             if verts.is_empty() {
                 continue;
@@ -1313,6 +1380,17 @@ impl Renderer {
             let slot = hl_base + MAX_HIGHLIGHTS + MAX_GLOWS + k;
             put(&mut slots, slot, &u);
             outlines.push((slot, buffer(device, &verts), verts.len() as u32));
+        }
+        // Where things were: by the place of the part each is of.
+        let mut ghosts: Vec<(u32, &Ghost)> = vec![];
+        for (k, g) in o.ghosts.0.iter().take(MAX_GHOSTS).enumerate().filter(|_| o.ghosts.1 > 0.0) {
+            let Some((i, _)) = model.parts.iter().enumerate().find(|(_, p)| p.name == g.part && !o.hidden.contains(&p.name)) else { continue };
+            let mut u: Uniforms = bytemuck::pod_read_unaligned(&slots[(1 + SHADOW_TAPS + i.min(MAX_PARTS - 1)) * SLOT as usize..][..std::mem::size_of::<Uniforms>()]);
+            (u.tint, u.extra[0], u.jitter) = ([0.0; 4], 0.0, [0.0, o.pixels, 0.0, 0.0]);
+            u.fade = [o.ghosts.1, 1.0, 0.0, 0.0];
+            let slot = bought_base + MAX_PARTS + k;
+            put(&mut slots, slot, &u);
+            ghosts.push(((slot as u64 * SLOT) as u32, g));
         }
         rs.queue.write_buffer(&self.uniforms, 0, &slots);
 
@@ -1446,6 +1524,15 @@ impl Renderer {
                 pass.set_vertex_buffer(0, p.lines.slice(..));
                 pass.draw(0..6, 0..p.line_n / 2);
             }
+            for (slot, g) in &ghosts {
+                pass.set_bind_group(0, &self.bind, &[*slot]);
+                pass.set_pipeline(&self.see_through);
+                pass.set_vertex_buffer(0, g.fill.slice(..));
+                pass.draw(0..g.fill_n, 0..1);
+                pass.set_pipeline(&self.ghost);
+                pass.set_vertex_buffer(0, g.lines.slice(..));
+                pass.draw(0..g.line_n, 0..1);
+            }
             pass.set_pipeline(&self.outline);
             for (slot, buf, n) in &outlines {
                 pass.set_bind_group(0, &self.bind, &[(*slot as u64 * SLOT) as u32]);
@@ -1528,6 +1615,12 @@ pub struct View {
     pub backdrop: bool,
     /// It is being changed by hand right now: the next build will be here soon.
     pub in_hand: bool,
+    /// The pointer is on a handle over it: it is not on the view, which zooms all the same.
+    pub under: bool,
+    /// What is dragged is this much further than it is built.
+    pub nudge: Option<Nudge>,
+    held: Option<(ModelKind, Vec<u32>, nudge::Held)>,
+    nudged: Option<(ModelKind, Nudge, morph::Bent)>,
     /// The build that is shown, and how it comes to be from the last one.
     build: Option<(ModelKind, std::sync::Arc<crate::real::Build>)>,
     morph: Option<morph::Morph>,
@@ -1538,7 +1631,7 @@ pub struct View {
 
 impl Default for View {
     fn default() -> Self {
-        Self { cam: Camera::iso(), target: None, fitted: false, last: None, inertia: Default::default(), drag: None, grip: Default::default(), middle: None, toward: None, blurs: vec![], backdrop: true, in_hand: false, build: None, morph: None, old: None }
+        Self { cam: Camera::iso(), target: None, fitted: false, last: None, inertia: Default::default(), drag: None, grip: Default::default(), middle: None, toward: None, blurs: vec![], backdrop: true, in_hand: false, under: false, nudge: None, held: None, nudged: None, build: None, morph: None, old: None }
     }
 }
 
@@ -1770,7 +1863,7 @@ impl View {
         }
         // Zoom follows the wheel or trackpad as it turns: the raw scroll, not egui's
         // eased copy of it (which trails the wheel over several frames).
-        if let Some(at) = resp.hover_pos() {
+        if let Some(at) = resp.hover_pos().or_else(|| ui.input(|i| i.pointer.hover_pos()).filter(|_| self.under)) {
             let by = ui.input(|i| (-wheel_y(i) * 0.0015).exp() / pinched(i).max(0.01));
             if by != 1.0 {
                 self.zoom_at(local(at), rect.size(), by, now, build, &o);
@@ -1786,9 +1879,11 @@ impl View {
                 && crate::widgets::freeze().is_none()
             {
                 let takes = if self.in_hand { morph::SOON } else { morph::TAKES };
-                self.morph = morph::Morph::new(was, on.as_ref(), is, |n| !o.hidden.contains(&n), now, takes);
+                // (What was seen there before it was built is there already.)
+                let there = self.nudge.is_some() || self.nudged.is_some();
+                self.morph = if there { None } else { morph::Morph::new(was, on.as_ref(), is, |n| !o.hidden.contains(&n), now, takes) };
                 // (No fade while it follows the pointer: that would trail behind.)
-                if self.morph.is_none() && !self.in_hand && self.last.as_ref().is_some_and(|l| l.cam == self.cam && l.size == size) && let Some(t) = self.target.take() {
+                if self.morph.is_none() && !there && !self.in_hand && self.last.as_ref().is_some_and(|l| l.cam == self.cam && l.size == size) && let Some(t) = self.target.take() {
                     let spare = self.old.replace((t, self.cam, now));
                     self.target = spare.map(|s| s.0).filter(|t| t.size == size);
                 }
@@ -1804,6 +1899,22 @@ impl View {
                 lin(p.look.get(face as usize).copied().unwrap_or(color), alpha)
             }), lin(EDGE_INK, 0.55));
             ui.ctx().request_repaint();
+        }
+        match (self.nudge.take(), build) {
+            (Some(n), Some(b)) if !n.by.none() && let Some(p) = b.part(n.part) => {
+                if self.nudged.as_ref().is_none_or(|x| x.0 != kind || x.1 != n) {
+                    if self.held.as_ref().is_none_or(|h| h.0 != kind || h.1 != n.faces) {
+                        self.held = Some((kind, n.faces.clone(), nudge::Held::of(p, &n.faces)));
+                    }
+                    let whole = if p.reference { 0.28 } else { 1.0 };
+                    let look = |face: u32| lin(p.look.get(face as usize).copied().or(p.color).unwrap_or(crate::models::DEFAULT_COLOR), whole);
+                    let bent = self.held.as_ref().map(|h| h.2.bent(&rs.device, p, &n, look, lin(EDGE_INK, 0.55)));
+                    self.nudged = bent.map(|x| (kind, n, x));
+                }
+                o.bent.retain(|x| x.0 != p.name);
+                o.bent.extend(self.nudged.as_ref().map(|x| (p.name, x.2.clone())));
+            }
+            _ => (self.held, self.nudged) = (None, None),
         }
         let key = Scene { cam: self.cam, size, kind, theme, opts: o.clone() };
         let rendered = self.last.as_ref() != Some(&key) || self.target.is_none();

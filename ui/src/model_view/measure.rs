@@ -589,6 +589,7 @@ pub(crate) fn draw_measure(ui: &Ui, t: &Theme, ws: Rect, cam: &Camera, m: &Measu
     let dims = Dims { marks: Some(marks), ..Dims::new(ui, t, &p, run) };
     // (What the ruler measures is what one looks for; else they stay behind the model.)
     let dims = if on.is_none() { dims.quiet() } else { dims };
+    marks.keep.iter().for_each(|r| dims.keep_clear(*r));
     let has = |s: Show| on.is_none_or(|o| o == s);
     if let Some(what) = on {
         let (first, more) = m.facts(unit);
@@ -750,6 +751,8 @@ pub(crate) struct Marks {
     pub typing: Option<(Of, String, Option<Pos2>)>,
     /// A check does not hold with it.
     pub bad: Option<Of>,
+    /// Something to take hold of is there: no size is said over it.
+    pub keep: Vec<Rect>,
 }
 
 /// How far a design or a part goes along one of its ways, drawn as its box's side there; `run` of

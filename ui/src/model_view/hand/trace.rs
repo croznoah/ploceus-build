@@ -14,7 +14,7 @@ use ploceus_lang::ast::{BinOp, Expr, ExprKind, FeatureOp, File, Item};
 
 use super::super::measure::{self, Measurement};
 use super::super::{PickPart, faces_of};
-use super::{slide::{self, Slide}, write};
+use super::{others::{self, Held}, slide::{self, Slide}, write};
 use crate::real::{self, Build};
 
 /// A size on the model.
@@ -104,9 +104,103 @@ pub struct Number {
     /// The param it is, and between what that is kept.
     pub name: Option<String>,
     pub range: Option<(f64, f64)>,
+    /// It is not written there by itself.
+    pub says: Says,
+    /// What else goes by it.
+    pub others: Option<String>,
+}
+
+/// How a number is written, where it is not just that.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub enum Says {
+    #[default]
+    Itself,
+    /// The size of a screw, `M3 clearance`, for how wide its hole is.
+    Screw(Screw),
+    /// How far a side of an outline is from where it was: what each of the places had, and how much
+    /// more that is for one of it.
+    Side(Vec<(f64, f64)>),
+}
+
+/// A hole for a screw: the words after its size, and how wide it is for each size there is.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Screw {
+    rest: String,
+    sizes: Vec<(&'static str, f64)>,
+}
+
+impl Screw {
+    /// What `M3 clearance` says, and how wide that is.
+    fn of(text: &str) -> Option<(Self, f64)> {
+        let mut words = text.split_whitespace();
+        let size = words.next()?;
+        let rest: Vec<&str> = words.collect();
+        let has = |all: &[&str]| rest.iter().any(|w| all.contains(w));
+        let wide = |size: &str| {
+            let t = ploceus_eval::catalog::thread(size)?;
+            Some(if has(&["tap"]) {
+                t.tap + if has(&["printed"]) { 0.1 } else { 0.0 }
+            } else if has(&["countersunk", "csk"]) {
+                t.csk.map(|_| t.clearance)?
+            } else if has(&["counterbore", "counterbored", "cbore"]) {
+                t.cbore.map(|_| t.clearance)?
+            } else if rest.is_empty() || has(&["clearance"]) {
+                t.clearance
+            } else {
+                return None;
+            })
+        };
+        let now = size.starts_with('M').then(|| wide(size))??;
+        const SIZES: [&str; 12] = ["M1.6", "M2", "M2.5", "M3", "M4", "M5", "M6", "M8", "M10", "M12", "M16", "M20"];
+        let sizes = SIZES.iter().filter_map(|s| Some((*s, wide(s)?))).collect();
+        Some((Self { rest: rest.join(" "), sizes }, now))
+    }
+
+    /// Nothing but how wide it is: any other width will do as well.
+    fn plain(&self) -> bool {
+        self.rest.is_empty() || self.rest == "clearance"
+    }
+
+    fn nearest(&self, v: f64) -> Option<(&'static str, f64)> {
+        self.sizes.iter().copied().min_by(|a, b| (a.1 - v).abs().total_cmp(&(b.1 - v).abs()))
+    }
+
+    fn text(&self, v: f64) -> String {
+        match self.nearest(v) {
+            Some((size, wide)) if !self.plain() || (wide - v).abs() < 0.005 => format!("{size} {}", self.rest).trim_end().into(),
+            _ => format!("d: {}", write::num(v)),
+        }
+    }
 }
 
 impl Number {
+    /// What is written in each of its places where it is `v`.
+    fn texts(&self, v: f64) -> Vec<(Span, String)> {
+        let text = |i: usize| match &self.says {
+            Says::Itself => write::num(v),
+            Says::Screw(s) => s.text(v),
+            Says::Side(all) => all.get(i).map_or(String::new(), |(was, k)| write::num(((was + k * v) * 100.0).round() / 100.0)),
+        };
+        self.at.iter().enumerate().map(|(i, at)| (*at, text(i))).collect()
+    }
+
+    /// The nearest it can be to `v` as it is dragged: a hole for a screw goes from one size of those
+    /// to the next. (`fine`: as wide as it is said, where nothing else goes by the screw.)
+    pub fn stops(&self, v: f64, fine: bool) -> Option<f64> {
+        match &self.says {
+            Says::Screw(s) if !(fine && s.plain()) => s.nearest(v).map(|n| n.1),
+            _ => None,
+        }
+    }
+
+    /// What it is called at `v`, where that is more than how large it is: `M4`.
+    pub fn called(&self, v: f64) -> Option<&'static str> {
+        match &self.says {
+            Says::Screw(s) => s.nearest(v).filter(|n| (n.1 - v).abs() < 0.005).map(|n| n.0),
+            _ => None,
+        }
+    }
+
     /// What it has to be for the size to be `to` where it is `from`.
     pub fn for_size(&self, from: f64, to: f64) -> f64 {
         let v = self.value + (to - from) / self.k;
@@ -121,13 +215,13 @@ impl Number {
 
     /// The design with it at `v`.
     pub fn put(&self, src: &str, v: f64) -> String {
-        write::splice_all(src, &self.at, &write::num(v))
+        write::splice_each(src, self.texts(v))
     }
 
     /// The same, with all of it `by` further along for each one of it, so that one end stays.
     pub fn put_slid(&self, src: &str, v: f64, by: f64) -> String {
         match &self.slide {
-            Some(s) if by != 0.0 && v != self.value => s.put(src, &self.at, &write::num(v), by * (v - self.value)),
+            Some(s) if by != 0.0 && v != self.value => s.put(src, self.texts(v), by * (v - self.value)),
             _ => self.put(src, v),
         }
     }
@@ -140,6 +234,9 @@ impl Number {
 
     /// `v`, as far as it may go.
     pub fn within(&self, v: f64) -> f64 {
+        if let Says::Screw(s) = &self.says && !s.plain() {
+            return s.nearest(v).map_or(v, |n| n.1);
+        }
         self.range.map_or(v, |(lo, hi)| v.clamp(lo, hi))
     }
 }
@@ -176,10 +273,13 @@ impl What {
         }
     }
 
-    /// How far along `n` what it is of goes, from where to where. (Of several the same, the one.)
+    /// How far along `n` what it is of goes, from where to where. (Of several the same, the one; and
+    /// of what a component is made of, that: the `bore` of a gear.)
     fn reach(&self, b: &Build, n: Vec3) -> Option<(f32, f32)> {
         let (p, nth) = (b.part(self.part)?, self.face.as_ref().map_or(0, |f| f.1));
-        let own = |f: &u32| p.faces.get(*f as usize).is_some_and(|f| f.feature == self.feature && f.instance == nth);
+        let of = |role: &str| role.rsplit_once('.').map_or(String::new(), |r| r.0.into());
+        let line = self.face.as_ref().map(|f| of(&f.0));
+        let own = |f: &u32| p.faces.get(*f as usize).is_some_and(|f| f.feature == self.feature && f.instance == nth && line.as_ref().is_none_or(|l| of(&f.role) == *l));
         let all = p.tris.iter().zip(&p.tri_face).filter(|(_, f)| own(f)).flat_map(|(t, _)| t.map(|v| v.dot(n)));
         let (lo, hi) = all.fold((f32::MAX, f32::MIN), |(lo, hi), v| (lo.min(v), hi.max(v)));
         (lo <= hi).then_some((lo, hi))
@@ -201,13 +301,41 @@ struct Candidate {
     place: bool,
     /// It says how many times something is taken: the `2` of `2*wall`.
     times: bool,
+    says: Says,
+}
+
+impl Candidate {
+    fn number(&self) -> Number {
+        Number { at: self.at.clone(), value: self.value, k: 1.0, mid: 0.0, slide: None, own: false, name: self.name.clone(), range: self.range, says: self.says.clone(), others: None }
+    }
 }
 
 /// How many are tried.
 const MOST: usize = 28;
 
+/// The line that a side is of, where that is one of a component's: `hub.side` of what is a `gear(…)`
+/// is the `hub` of that.
+fn within<'a>(file: &'a File, part: &str, feature: &str, role: &str) -> Option<(&'a str, &'a ploceus_lang::ast::Feature)> {
+    let mut f = write::feature_of(file, part, feature)?;
+    let mut role = role;
+    let mut got = None;
+    while let FeatureOp::Shape { shape, .. } = &f.op
+        && let ExprKind::Call { callee, .. } = &shape.kind
+        && let ExprKind::Name(n) = &callee.kind
+        && let Some(c) = file.items.iter().find_map(|i| if let Item::Component(c) = i { Some(c).filter(|c| c.name.name == *n) } else { None })
+    {
+        // (What it begins with goes without its name.)
+        let named = role.split_once('.').and_then(|(own, rest)| Some((c.features.iter().find(|x| x.name.name == own)?, rest)));
+        let Some((next, rest)) = named.or_else(|| Some((c.features.first()?, role))) else { break };
+        (f, role) = (next, rest);
+        got = Some((c.name.name.as_str(), next));
+    }
+    got
+}
+
 /// The numbers a feature depends on, the nearest first: those on its own line, then what that names.
-fn candidates(file: &File, src: &str, part: &str, feature: &str) -> Vec<Candidate> {
+/// (Of a side of it, `role`: those of the line of a component that makes that before all.)
+fn candidates(file: &File, src: &str, part: &str, feature: &str, role: Option<&str>) -> Vec<Candidate> {
     enum To {
         Feature(String, String),
         Top(String),
@@ -215,6 +343,9 @@ fn candidates(file: &File, src: &str, part: &str, feature: &str) -> Vec<Candidat
     let mut out: Vec<Candidate> = vec![];
     let mut seen: HashSet<(String, String)> = HashSet::new();
     let mut queue = std::collections::VecDeque::from([To::Feature(part.into(), feature.into())]);
+    if let Some((c, f)) = role.and_then(|r| within(file, part, feature, r)) {
+        queue.push_front(To::Feature(c.into(), f.name.name.clone()));
+    }
     let owner = |name: &str| {
         file.items.iter().find_map(|i| match i {
             Item::Part(p) if p.name.name == name => Some(&p.features),
@@ -249,7 +380,7 @@ fn candidates(file: &File, src: &str, part: &str, feature: &str) -> Vec<Candidat
                         // (By itself it is the param, with what that may be.)
                         if let ExprKind::Num { value, unit } = &p.value.kind {
                             let ends = p.range.as_ref().and_then(|(a, b)| Some((write::literal(a)?, write::literal(b)?)));
-                            out.push(Candidate { at: vec![digits(src, p.value.span, unit)], value: *value, name: Some(n.clone()), range: ends, place: false, times: false });
+                            out.push(Candidate { at: vec![digits(src, p.value.span, unit)], value: *value, name: Some(n.clone()), range: ends, place: false, times: false, says: Says::Itself });
                             return Some(None);
                         }
                         Some(Some(&p.value))
@@ -283,6 +414,18 @@ fn candidates(file: &File, src: &str, part: &str, feature: &str) -> Vec<Candidat
                 queue.push_back(to);
             }
         }
+    }
+    // (`side(3)` of an outline: the third of those first, whatever else there is.)
+    let nth = role.and_then(|r| r.rsplit_once("side(")?.1.trim_end_matches(')').parse::<usize>().ok());
+    if let Some(nth) = nth {
+        let mut k = 0;
+        let mut far: Vec<(usize, Candidate)> = out.into_iter().map(|c| {
+            let of = matches!(c.says, Says::Side(_));
+            k += usize::from(of);
+            (if of { (k - 1).abs_diff(nth) } else { usize::MAX }, c)
+        }).collect();
+        far.sort_by_key(|f| f.0);
+        out = far.into_iter().map(|f| f.1).collect();
     }
     out.truncate(MOST);
     out
@@ -327,16 +470,24 @@ fn digits(src: &str, span: Span, unit: &Option<String>) -> Span {
 /// The numbers in `e`, and what it names: `name`, or `of.name`.
 fn walk(src: &str, e: &Expr, place: bool, out: &mut Vec<Candidate>, names: &mut Vec<(Option<String>, String)>) {
     match &e.kind {
-        ExprKind::Num { value, unit } => out.push(Candidate { at: vec![digits(src, e.span, unit)], value: *value, name: None, range: None, place, times: false }),
+        ExprKind::Num { value, unit } => out.push(Candidate { at: vec![digits(src, e.span, unit)], value: *value, name: None, range: None, place, times: false, says: Says::Itself }),
         ExprKind::Name(n) => names.push((None, n.clone())),
         ExprKind::Field { base, field } => match &base.kind {
             ExprKind::Name(b) => names.push((Some(b.clone()), field.name.clone())),
             _ => walk(src, base, place, out, names),
         },
         ExprKind::Call { callee, args } => {
-            let outline = matches!(&callee.kind, ExprKind::Name(n) if n == "polygon");
+            let called = |w: &str| matches!(&callee.kind, ExprKind::Name(n) if n == w);
+            if called("hole")
+                && let Some(a) = args.first().filter(|a| a.name.is_none())
+                && let Some((screw, wide)) = src.get(a.value.span.start as usize..a.value.span.end as usize).and_then(Screw::of)
+            {
+                let range = screw.sizes.first().zip(screw.sizes.last()).map(|(a, b)| (if screw.plain() { 0.5 } else { a.1 }, b.1));
+                out.push(Candidate { at: vec![a.value.span], value: wide, name: None, range, place, times: false, says: Says::Screw(screw) });
+            }
+            let outline = called("polygon");
             if outline {
-                sides(src, args, out);
+                sides(args, out);
             }
             walk(src, callee, place, out, names);
             args.iter().for_each(|a| walk(src, &a.value, place, out, names));
@@ -366,33 +517,50 @@ fn walk(src: &str, e: &Expr, place: bool, out: &mut Vec<Candidate>, names: &mut 
     }
 }
 
-/// A straight side of an outline is at the same x, or y, at both its ends: they go together.
-fn sides(src: &str, args: &[ploceus_lang::ast::Arg], out: &mut Vec<Candidate>) {
+/// The sides of an outline, each to go straight out with the two next to it longer or shorter for it.
+/// (One that is at the same x, or y, at both its ends has the one number there.)
+fn sides(args: &[ploceus_lang::ast::Arg], out: &mut Vec<Candidate>) {
     let points: Vec<[&Expr; 2]> = args
         .iter()
-        .filter(|a| a.name.is_none())
         .flat_map(|a| match &a.value.kind {
             ExprKind::List(l) if l.iter().all(|x| matches!(x.kind, ExprKind::List(_))) => l.iter().collect::<Vec<_>>(),
             _ => vec![&a.value],
         })
         .filter_map(|p| match &p.kind {
-            ExprKind::List(l) => <[&Expr; 2]>::try_from(l.iter().collect::<Vec<_>>()).ok(),
+            // (A corner's radius is its third.)
+            ExprKind::List(l) if l.len() >= 2 => Some([&l[0], &l[1]]),
             _ => None,
         })
         .collect();
-    for i in 0..points.len() {
-        let (a, b) = (points[i], points[(i + 1) % points.len()]);
-        for axis in 0..2 {
-            if let (Some(x), Some(y)) = (write::literal(a[axis]), write::literal(b[axis]))
-                && x == y
-                && points.len() > 2
-            {
-                // (With the sign, for it to go through nothing.)
-                out.push(Candidate { at: vec![a[axis].span, b[axis].span], value: x, name: None, range: None, place: false, times: false });
-            }
-        }
+    let n = points.len();
+    if n < 3 {
+        return;
     }
-    let _ = src;
+    let at = |i: usize| -> Option<glam::DVec2> {
+        let p = points[i % n];
+        Some(glam::dvec2(write::literal(p[0])?, write::literal(p[1])?))
+    };
+    for i in 0..n {
+        let (a, b) = (points[i], points[(i + 1) % n]);
+        let along = (0..2).find_map(|x| Some((x, write::literal(a[x])?)).filter(|(x, v)| write::literal(b[*x]) == Some(*v)));
+        if let Some((axis, value)) = along {
+            // (With the sign, for it to go through nothing.)
+            out.push(Candidate { at: vec![a[axis].span, b[axis].span], value, name: None, range: None, place: false, times: false, says: Says::Itself });
+            continue;
+        }
+        let Some((((p, a0), b0), q)) = at(i + n - 1).zip(at(i)).zip(at(i + 1)).zip(at(i + 2)) else { continue };
+        let Some(way) = (b0 - a0).try_normalize().map(|d| glam::dvec2(d.y, -d.x)) else { continue };
+        // Each end goes along the side next to it, by as much as takes it one further out.
+        let go = |from: glam::DVec2, end: glam::DVec2| {
+            let d = (end - from).normalize_or_zero();
+            let k = d.dot(way);
+            if k.abs() > 0.35 { d / k } else { way }
+        };
+        let (u, v) = (go(p, a0), go(q, b0));
+        let all = [(a[0], a0.x, u.x), (a[1], a0.y, u.y), (b[0], b0.x, v.x), (b[1], b0.y, v.y)];
+        let all: Vec<_> = all.into_iter().filter(|x| x.2.abs() > 1e-6).collect();
+        out.push(Candidate { at: all.iter().map(|x| x.0.span).collect(), value: 0.0, name: None, range: None, place: false, times: false, says: Says::Side(all.iter().map(|x| (x.1, x.2)).collect()) });
+    }
 }
 
 /// What came of tracing one thing.
@@ -409,38 +577,53 @@ impl Traced {
     }
 }
 
-type Rank = (bool, bool, bool, usize);
+type Rank = (bool, bool, bool, bool, bool, bool, usize);
 
 /// How well a number suits a size: the smaller the better.
-fn rank(of: Of, c: &Candidate, k: f64, size: f64, order: usize) -> Rank {
+fn rank(of: Of, c: &Candidate, k: f64, size: f64, wide: f64, order: usize) -> Rank {
     // The size itself written out; else what it goes one to one with; else the nearest.
     let same = of != Of::Out && (c.value - size).abs() < 1e-3 && (k - 1.0).abs() < 1e-3;
     // (A side of what goes both ways from its middle goes half as far.)
     let one = |x: f64| (k.abs() - x).abs() < 1e-3;
-    (!same, c.times, !(one(1.0) || of == Of::Out && one(0.5)), order)
+    // What has to go a long way for a little, or is too little to be how large it is: the `1` of
+    // `bw + 1`, which is soon at nothing.
+    let odd = !(0.45..=2.05).contains(&k.abs());
+    let slight = c.name.is_none() && matches!(c.says, Says::Itself) && (c.value * k).abs() < 0.15 * wide;
+    (false, !same, c.times, odd, slight, !(one(1.0) || of == Of::Out && one(0.5)), order)
 }
 
 /// Trace all the sizes of `what`, telling `say` as they are found. `off`: nobody waits for it.
 fn trace(src: &str, folder: Option<&std::path::Path>, what: &What, off: &AtomicBool, say: &(dyn Fn(Traced) + Sync)) {
     let (file, _) = ploceus_lang::parser::parse(src);
-    let all = candidates(&file, src, what.part, &what.feature);
-    let base = real::sketch(src, folder);
-    let Some(m) = what.measured(&base).filter(|_| !all.is_empty()) else { return };
+    let role = what.face.as_ref().map(|f| f.0.as_str());
+    let all = candidates(&file, src, what.part, &what.feature, role);
+    let base = &real::sketch(src, folder);
+    let Some(m) = what.measured(base).filter(|_| !all.is_empty()) else { return };
     let (was, normal, errors, first) = (sizes(&m), What::normal(&m), base.errors, m);
-    let line = write::feature_of(&file, what.part, &what.feature).map(|f| f.span);
-    let own = |c: &Candidate| line.is_some_and(|l| c.at.iter().any(|a| a.start >= l.start && a.end <= l.end));
-    let mut best: Vec<Option<(Rank, Number)>> = vec![None; was.len()];
+    let lines = [write::feature_of(&file, what.part, &what.feature), role.and_then(|r| within(&file, what.part, &what.feature, r)).map(|w| w.1)].map(|f| f.map(|f| f.span));
+    let own = |c: &Candidate| lines.iter().flatten().any(|l| c.at.iter().any(|a| a.start >= l.start && a.end <= l.end));
+    // All that go for each, and whether that was looked into: it does, or it does not.
+    let mut found: Vec<Vec<(Rank, Number, Option<bool>)>> = vec![vec![]; was.len()];
     // The side across from the one that is measured: where it is, and whether that is further along.
     let across = normal.zip(was.iter().find(|w| w.0 == Of::Out)).and_then(|(n, w)| {
-        let (lo, hi) = what.reach(&base, n)?;
+        let (lo, hi) = what.reach(base, n)?;
         let near = |v: f32| (v - w.1).abs() < 0.02;
         (hi - lo > 0.05 && (near(lo) || near(hi))).then_some((n, near(lo), if near(lo) { hi } else { lo }))
     });
     let far = |b: &Build| across.and_then(|(n, high, at)| what.reach(b, n).map(|r| (if high { r.1 } else { r.0 }) - at));
+    // How wide all of it is that way.
+    let wide = normal.and_then(|n| what.reach(base, n)).map_or(0.0, |(lo, hi)| (hi - lo) as f64);
     // One nudged, and how far each size went.
-    let nudged = |c: &Candidate| -> Option<Vec<(f64, f64)>> {
+    let nudged = |c: &Candidate| -> Option<(Vec<(f64, f64)>, bool)> {
         let d = if c.value.abs() >= 5.0 { 0.5 } else if c.value.abs() >= 1.0 { 0.1 } else { 0.02 };
+        let number = c.number();
         for d in [d, -d] {
+            // (Of a screw the next size.)
+            let d = match &c.says {
+                Says::Screw(s) => s.sizes.iter().map(|s| s.1 - c.value).filter(|x| x * d > 0.01).min_by(|a, b| a.abs().total_cmp(&b.abs())).unwrap_or(d),
+                Says::Side(_) => d.signum() * 0.5,
+                Says::Itself => d,
+            };
             if off.load(Ordering::Relaxed) {
                 return None;
             }
@@ -448,7 +631,7 @@ fn trace(src: &str, folder: Option<&std::path::Path>, what: &What, off: &AtomicB
             if c.range.is_some_and(|(lo, hi)| v < lo || v > hi) {
                 continue;
             }
-            let b = real::sketch(&write::splice_all(src, &c.at, &write::num(v)), folder);
+            let b = real::sketch(&number.put(src, v), folder);
             if b.errors > errors {
                 continue;
             }
@@ -459,12 +642,18 @@ fn trace(src: &str, folder: Option<&std::path::Path>, what: &What, off: &AtomicB
             }
             // (A side that is turned by it is not pulled by it.)
             let turned = matches!((What::normal(&m), normal), (Some(a), Some(b)) if a.dot(b) < 0.99999);
+            // (Nor by what puts all of it elsewhere, but for what is cut out: the floor under a pocket
+            // is thicker with that higher up. That is where nothing else will do.)
+            let goes = normal.and_then(|n| Some((what.reach(base, n)?, what.reach(&b, n)?)));
+            let out = now.iter().zip(&was).find(|x| x.0.0 == Of::Out).map_or(0.0, |(a, b)| a.1 - b.1);
+            let whole = goes.is_some_and(|(a, b)| a.1 - a.0 > 0.05 && (b.0 - a.0 - out).abs() < 2e-3 && (b.1 - a.1 - out).abs() < 2e-3);
+            let turned = turned || whole && !across.is_some_and(|a| a.1);
             let mid = |of: Of| match (ends(&m, of), ends(&first, of)) {
                 _ if of == Of::Out => far(&b).unwrap_or(0.0) as f64 / d,
                 (Some(a), Some(b)) if a.2.dot(b.2) > 0.999 => ((a.0 + a.1 - b.0 - b.1) / 2.0) as f64 / d,
                 _ => 0.0,
             };
-            return Some(now.iter().zip(&was).map(|(a, b)| if turned && a.0 == Of::Out { (0.0, 0.0) } else { ((a.1 - b.1) as f64 / d, mid(a.0)) }).collect());
+            return Some((now.iter().zip(&was).map(|(a, b)| if turned && a.0 == Of::Out { (0.0, 0.0) } else { ((a.1 - b.1) as f64 / d, mid(a.0)) }).collect(), whole));
         }
         None
     };
@@ -479,7 +668,7 @@ fn trace(src: &str, folder: Option<&std::path::Path>, what: &What, off: &AtomicB
         }
         let d = [1.0, -1.0].into_iter().find(|d| n.within(n.value + d) == n.value + d && n.value + d > 0.0)?;
         let holds = |slide: &Slide| {
-            let b = real::sketch(&slide.put(src, &n.at, &write::num(n.value + d), by * d), folder);
+            let b = real::sketch(&slide.put(src, n.texts(n.value + d), by * d), folder);
             let Some(m) = what.measured(&b).filter(|_| b.errors <= errors) else { return false };
             if of == Of::Out {
                 let out = sizes(&m).iter().find(|s| s.0 == of).zip(was.iter().find(|s| s.0 == of)).map(|(a, b)| (a.1 - b.1) as f64);
@@ -490,19 +679,33 @@ fn trace(src: &str, folder: Option<&std::path::Path>, what: &What, off: &AtomicB
                 a.2.dot(b.2) > 0.999 && lo.abs().min(hi.abs()) < 0.01 && ((hi - lo) as f64 - n.k * d).abs() < 0.02
             })
         };
-        slide::ways(&file, src, &base, what, &n.at, way).into_iter().find(holds)
+        slide::ways(&file, src, base, what, &n.at, way).into_iter().find(holds)
+    };
+    // It goes on as it began: a millimetre or so further it is as much more as it should be. (Only for
+    // what is worked out in a way of its own, the root of something; a sum is even.)
+    let even = |of: Of, size: f64, n: &Number| -> bool {
+        let sum = (n.k * 4.0).fract() == 0.0 && n.k.abs() <= 2.0;
+        if sum && !matches!(n.says, Says::Side(_)) || matches!(n.says, Says::Screw(_)) {
+            return true;
+        }
+        [1.5, -1.5].into_iter().map(|d| n.within(n.value + d / n.k)).any(|v| {
+            let want = (v - n.value) * n.k;
+            let b = real::sketch(&n.put(src, v), folder);
+            let is = what.measured(&b).filter(|_| b.errors <= errors).and_then(|m| sizes(&m).into_iter().find(|s| s.0 == of).map(|s| s.1 as f64 - size));
+            want.abs() > 0.05 && is.is_some_and(|is| (is - want).abs() < 0.1 * want.abs() + 0.02)
+        })
     };
     for (n, batch) in all.chunks(4).enumerate() {
-        let got: Vec<Option<Vec<(f64, f64)>>> = std::thread::scope(|s| {
+        let got: Vec<Option<(Vec<(f64, f64)>, bool)>> = std::thread::scope(|s| {
             let runs: Vec<_> = batch.iter().map(|c| s.spawn(|| nudged(c))).collect();
             runs.into_iter().map(|r| r.join().ok().flatten()).collect()
         });
         if off.load(Ordering::Relaxed) {
             return;
         }
-        let mut fresh = vec![false; was.len()];
         for (i, (c, ks)) in batch.iter().zip(got).enumerate() {
-            for (j, (k, mid)) in ks.into_iter().flatten().enumerate() {
+            let Some((ks, whole)) = ks else { continue };
+            for (j, (k, mid)) in ks.into_iter().enumerate() {
                 let (of, size) = was[j];
                 // (A side is pulled by itself: what the one across goes by, it goes as well.)
                 let (raw, k) = (k, if of == Of::Out && (k - mid).abs() > 0.02 { k - mid } else { k });
@@ -515,25 +718,33 @@ fn trace(src: &str, folder: Option<&std::path::Path>, what: &What, off: &AtomicB
                 let k = if near != 0.0 && (k - near).abs() < 0.03 * near.abs() { near } else { k };
                 let round = (mid * 4.0).round() / 4.0;
                 let mid = if (mid - round).abs() < 0.01 { round } else { mid };
-                let r = rank(of, c, k, size as f64, n * 4 + i);
-                if best[j].as_ref().is_none_or(|b| r < b.0) {
-                    best[j] = Some((r, Number { at: c.at.clone(), value: c.value, k, mid, slide: None, own: own(c), name: c.name.clone(), range: c.range }));
-                    fresh[j] = true;
-                }
+                let mut r = rank(of, c, k, size as f64, if of == Of::Out { wide } else { size as f64 }, n * 4 + i);
+                r.0 = whole && of == Of::Out;
+                found[j].push((r, Number { k, mid, own: own(c), ..c.number() }, None));
             }
         }
-        // One end of each is to stay as the other is pulled, where that can be.
+        // One end of each is to stay as the other is pulled, where that can be; and what does not go
+        // as far as it is pulled is not what it goes by. (The best that will do.)
         std::thread::scope(|s| {
-            for (b, &(of, _)) in best.iter_mut().zip(&was).zip(&fresh).filter(|x| *x.1).map(|x| x.0) {
-                let held = &held;
+            for (all, &(of, size)) in found.iter_mut().zip(&was) {
+                let (held, even) = (&held, &even);
                 s.spawn(move || {
-                    let Some((_, number)) = b else { return };
-                    number.slide = held(of, number);
-                    if of == Of::Out && number.slide.is_none() && number.mid != 0.0 {
-                        // (Then both go. One that only stays is not to be pulled.)
-                        (number.k, number.mid) = (number.k - number.mid, 0.0);
-                        if number.k.abs() < 0.02 {
-                            *b = None;
+                    all.sort_by(|a, b| a.0.cmp(&b.0));
+                    while let Some((_, number, does)) = all.iter_mut().find(|x| x.2 != Some(false)).filter(|x| x.2.is_none()) {
+                        number.slide = if matches!(number.says, Says::Itself) { held(of, number) } else { None };
+                        if of == Of::Out && number.slide.is_none() && number.mid != 0.0 {
+                            // (Then both go. One that only stays is not to be pulled.)
+                            (number.k, number.mid) = (number.k - number.mid, 0.0);
+                        }
+                        *does = Some(number.k.abs() >= 0.02 && even(of, size as f64, number));
+                        if *does == Some(true) && let Some((role, nth)) = &what.face && matches!(of, Of::Out | Of::Diameter) {
+                            let v = [1.0, -1.0].map(|d| number.value + d / number.k).into_iter().find(|v| number.within(*v) == *v).unwrap_or(number.value);
+                            let v = number.stops(v + 0.3, false).unwrap_or(v);
+                            let b = real::sketch(&number.put_slid(src, v, if of == Of::Out { number.mid } else { 0.0 }), folder);
+                            let held = Held { part: what.part, feature: what.feature.clone(), line: others::line(role).into(), nth: Some(*nth), ..Held::default() };
+                            let on = super::ahead::standing(base, src, what.part, &what.feature, (of == Of::Out).then(|| (*nth, role.clone())));
+                            let all: Vec<_> = others::between(base, &b, &held).into_iter().filter(|o| o.part != what.part || !on.contains(&o.feature)).collect();
+                            number.others = others::names(&all, &held);
                         }
                     }
                 });
@@ -542,10 +753,11 @@ fn trace(src: &str, folder: Option<&std::path::Path>, what: &What, off: &AtomicB
         if off.load(Ordering::Relaxed) {
             return;
         }
+        let best: Vec<Option<&(Rank, Number, Option<bool>)>> = found.iter().map(|all| all.iter().find(|x| x.2 == Some(true))).collect();
         let numbers = was.iter().zip(&best).filter_map(|(w, b)| Some((w.0, b.as_ref()?.1.clone()))).collect();
         say(Traced { numbers, done: false });
         // (All as good as it gets.)
-        if best.iter().all(|b| b.as_ref().is_some_and(|b| !b.0.0)) {
+        if best.iter().all(|b| b.as_ref().is_some_and(|b| !b.0.1)) {
             break;
         }
     }
@@ -684,5 +896,34 @@ pub(super) mod tests {
         assert!(traced("part a material PLA { body = sphere(d: 9) }\n", "b", "body", None).is_empty());
         let ball = "part a material PLA { body = sphere(d: 9) }\n";
         assert_eq!(with(ball, &traced(ball, "a", "body", None), Of::Diameter, 3.0), ball.replace('9', "12"));
+    }
+
+    #[test]
+    fn the_floor_of_a_pocket_is_pulled_by_how_thick_it_is() {
+        let src = "param floor = 2\nparam room = 20\nlet tall = floor + room\npart a material PLA {\n  body = box(40, 30, h: tall)\n  hollow = cut pocket(inset: 2, depth: room) on body.top\n  peg = add cylinder(d: 5, h: 6) at {x: 0, y: 0, z: tall}\n}\n";
+        // By its depth it would be the top that goes: the floor is as thick as is said.
+        assert_eq!(with(src, &traced(src, "a", "hollow", Some(("floor", 0))), Of::Out, 1.0), src.replace("floor = 2", "floor = 3"));
+        // (What stands on something is not pulled by how high that is.)
+        assert_eq!(with(src, &traced(src, "a", "peg", Some(("top", 0))), Of::Out, 1.0), src.replace("h: 6", "h: 7"));
+    }
+
+    #[test]
+    fn a_hole_for_a_screw_goes_by_the_sizes_there_are() {
+        let of = |words: &str| {
+            let src = format!("part a material PLA {{\n  body = box(40, 30, h: 10)\n  hole = cut hole({words}) on body.top through\n}}\n");
+            let n = traced(&src, "a", "hole", Some(("bore", 0))).into_iter().find(|n| n.0 == Of::Diameter).unwrap_or_else(|| panic!("{words}")).1;
+            (src, n)
+        };
+        let (src, n) = of("M3 clearance");
+        let wider = n.stops(4.7, false).unwrap();
+        assert_eq!((n.called(n.value), n.called(wider)), (Some("M3"), Some("M4")));
+        assert!(n.put(&src, wider).contains("hole(M4 clearance)"), "{}", n.put(&src, wider));
+        // Or as wide as it is said, as nothing else goes by the screw.
+        assert_eq!((n.stops(3.8, true), n.called(3.8)), (None, None));
+        assert!(n.put(&src, 3.8).contains("hole(d: 3.8)"), "{}", n.put(&src, 3.8));
+        // (One a thread is cut in is for a screw there is.)
+        let (src, n) = of("M3 tap");
+        let v = n.stops(n.value + 0.9, true).unwrap();
+        assert!(n.put(&src, v).contains("hole(M4 tap)"), "{}", n.put(&src, v));
     }
 }

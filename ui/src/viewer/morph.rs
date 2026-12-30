@@ -26,6 +26,8 @@ pub struct Bent {
     /// How many corners the triangles have, and where those of each side are (see `GpuPart`).
     pub tri_n: u32,
     pub faces: Vec<(u32, u32, u32)>,
+    /// There may be gaps in it, not to be seen as such.
+    pub open: bool,
 }
 
 impl PartialEq for Bent {
@@ -35,9 +37,9 @@ impl PartialEq for Bent {
 }
 
 /// A point, to a ten-thousandth of a mm.
-type Spot = [i64; 3];
+pub(super) type Spot = [i64; 3];
 
-fn spot(v: Vec3) -> Spot {
+pub(super) fn spot(v: Vec3) -> Spot {
     v.to_array().map(|x| (x as f64 * 1e4).round() as i64)
 }
 
@@ -189,7 +191,7 @@ impl Morph {
                 }
                 let lines: Vec<LineVertex> = f.edges.iter().flatten().map(|v| LineVertex { pos: v.to_array(), color: ink }).collect();
                 let faces = f.faces.iter().map(|&(f, first, n)| (f, first * 3, n * 3)).collect();
-                (*name, Bent { tri_n: verts.len() as u32, faces, tris: buffer(device, &verts), lines: buffer(device, &lines), edges: Arc::new(f.edges) })
+                (*name, Bent { tri_n: verts.len() as u32, faces, tris: buffer(device, &verts), lines: buffer(device, &lines), edges: Arc::new(f.edges), open: false })
             })
             .collect()
     }
