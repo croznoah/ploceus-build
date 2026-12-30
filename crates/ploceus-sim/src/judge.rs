@@ -32,6 +32,11 @@ const PAST_ROUND: f64 = 0.05;
 const PLACES: usize = 24;
 /// How near the end of such a line it is looked at, of the wall.
 const OFF_ENDS: f64 = 0.1;
+/// How far a plate's side may lean out from the edge it is held by, as the cosine of the corner between them, before what
+/// bends the plate has a spike of its own in that corner: from 92.9 degrees on at a Poisson's ratio of 0.5, 95.3 at 0.3
+/// (thin plates, one edge held and one free: the lowest power of the distance from the corner that the moments go by;
+/// Williams 1952 has 95 for 0.3).
+const LEANS_OUT: f64 = 0.05;
 /// Where else along a joint's edge the wall is looked through for each of them, of the wall.
 const BESIDE: [f64; 4] = [-0.12, -0.06, 0.06, 0.12];
 /// How far the edge of a glued joint disturbs the stress round it, of the wall: as far as the toe of a weld does, which
@@ -724,6 +729,55 @@ impl<'a> Judge<'a> {
         })
     }
 
+    /// Where along its edge a place is clear of what it runs along there ([`Judge::along_another`]), if those are all ends
+    /// of the held face like its own, square to it or leaning in, and it is in the core of none: beside the side of a
+    /// plate held by its foot. What is even through the wall has a spike of that side there, as wide as a quarter of the
+    /// plate (the side keeps it from getting narrower); what bends the wall has none further off than a quarter of how
+    /// thick it is. So the bending counts as it is read at the place, with what is even through the wall from where
+    /// this says. (A plate of 80 by 4 mm pushed near its corner has 95 MPa 4 mm from its side, and read 78.5 from
+    /// 10 mm off it; a strap pulled along read a third too much from 0.4 mm off its side.)
+    fn clear_of_ends(&self, own: usize, p: P3, d: P3, up: P3) -> Option<P3> {
+        if !self.ends_held(own) {
+            return None;
+        }
+        let me = &self.lines[own];
+        let along = unit(sub(me.b, me.a));
+        let higher = add(p, scale(up, REACH_AT_JOINT * self.wall(own)));
+        let mut by = 0.0f64;
+        for &i in self.at(&self.grid, p) {
+            let (i, l) = (i as usize, &self.lines[i as usize]);
+            let same = me.between.is_some() && me.between == l.between && me.kind == l.kind;
+            let (off, reach) = (seg_dist(p, l.a, l.b), self.reach(i, REACH));
+            if i == own || same || dot3(unit(sub(l.b, l.a)), d).abs() <= 0.72 || off >= reach || up != [0.0; 3] && self.stands_off(i, higher) {
+                continue;
+            }
+            if !self.ends_held(i) || off < self.core(i) || l.walls.iter().any(|w| dot3(w.0, w.1) < -LEANS_OUT) {
+                return None;
+            }
+            // (Away from it, until its spike is behind.)
+            let way = dot3(sub(p, on_seg(p, l.a, l.b)), along);
+            if way == 0.0 || by * way < 0.0 {
+                return None;
+            }
+            let mut t = reach - off;
+            for _ in 0..8 {
+                let now = seg_dist(add(p, scale(along, way.signum() * t)), l.a, l.b);
+                if now >= reach {
+                    break;
+                }
+                t += (reach - now).max(1e-9 * reach);
+            }
+            if t > by.abs() {
+                by = way.signum() * t;
+            }
+        }
+        let to = add(p, scale(along, by));
+        // (On this line still, or on the next stretch of the same edge.)
+        let on = |j: usize| (j == own || me.between.is_some() && me.between == self.lines[j].between && me.kind == self.lines[j].kind) && seg_dist(to, self.lines[j].a, self.lines[j].b) <= 1e-6 * by.abs();
+        let at = self.at(&self.grid, to).iter().map(|&j| j as usize).find(|&j| on(j)).filter(|_| by != 0.0)?;
+        (!self.along_another(at, to, d, up)).then_some(to)
+    }
+
     /// Whether there is air between a line and `p`, that its spike would reach.
     fn stands_off(&self, i: usize, p: P3) -> bool {
         seg_dist(p, self.lines[i].a, self.lines[i].b) < self.stretch(i, REACH) && !self.sees(i, p)
@@ -895,31 +949,35 @@ impl<'a> Judge<'a> {
     /// And up to how many times that a clamp alone can make of it, by keeping the wall from getting narrower: 1.21 for a
     /// plate under an even moment at a Poisson's ratio of 0.3 (thin plates worked out with conforming elements), 1.55 for
     /// a tube (its wall bends for it: 1 + v sqrt(3 / (1 - v²)), shells of revolution). What is more comes from the load.
-    fn at_holds(&self, mesh: &QuadMesh, own: &[[[f64; 6]; 4]], through: &[(usize, P3, (P3, P3))]) -> Vec<Option<(f64, f64)>> {
+    ///
+    /// And the least and the most of it anywhere in that section: its corners are in the spikes of two edges, and are not read.
+    /// (A square bar bent two ways at once has 150 MPa in one corner of its root by hand, and read 132 from 9 mm up.)
+    fn at_holds(&self, mesh: &QuadMesh, own: &[[[f64; 6]; 4]], through: &[(usize, P3, (P3, P3))]) -> Vec<Option<(f64, f64, (f64, f64))>> {
         if !mesh.through.is_empty() || own.len() != mesh.tets.len() {
             return vec![None; through.len()];
         }
-        let mut done: Vec<(P3, P3, Section, bool)> = Vec::new();
+        let mut done: Vec<(P3, P3, Section, bool, (f64, f64))> = Vec::new();
         let most = |s: &Section, away: P3| { let v = self.problem.material.gets_narrower(away); if s.full { 1.0 + 0.7 * v } else { 1.0 + v * (3.0 / (1.0 - v * v)).sqrt() } };
-        let mut at = |&(l, p, (_, into)): &(usize, P3, (P3, P3))| -> Option<(f64, f64)> {
+        let mut at = |&(l, p, (_, into)): &(usize, P3, (P3, P3))| -> Option<(f64, f64, (f64, f64))> {
             let away = scale(self.lines[l].over.filter(|_| self.ends_held(l))?, -1.0);
             let wall = Some(self.wall(l)).filter(|w| w.is_finite() && *w > 0.0)?;
             let from = add(p, scale(away, PAST * wall));
             let start = add(from, scale(into, 0.1 * wall));
-            let same = |(q, n, s, _): &(P3, P3, Section, bool)| dot3(*n, away) > 0.99999 && dot3(sub(from, *q), away).abs() < 0.5 * PAST * wall && s.holds(start);
+            let same = |(q, n, s, _, _): &(P3, P3, Section, bool, (f64, f64))| dot3(*n, away) > 0.99999 && dot3(sub(from, *q), away).abs() < 0.5 * PAST * wall && s.holds(start);
             if let Some(k) = done.iter().position(same) {
-                return done[k].3.then(|| (done[k].2.at(p), most(&done[k].2, away)));
+                return done[k].3.then(|| (done[k].2.at(p), most(&done[k].2, away), done[k].4));
             }
             if done.len() == MOST_SECTIONS {
                 return None;
             }
             let section = Section::cut(mesh, own, from, away, start, PAST * wall)?;
-            let x = (section.at(p), most(&section, away));
+            let ends = section.corners.iter().map(|&c| section.at(c)).filter(|x| x.is_finite()).fold((f64::INFINITY, f64::NEG_INFINITY), |e, x| (e.0.min(x), e.1.max(x)));
+            let x = (section.at(p), most(&section, away), ends);
             let Kind::Rim(by) = self.lines[l].kind else { return None };
             let flat: Vec<[P3; 3]> = self.problem.supports[by].triangles.iter().map(|&t| self.problem.triangles[t as usize].map(|i| self.problem.vertices[i as usize])).filter(|t| t.iter().all(|&c| dot3(sub(c, p), away).abs() < 0.01 * wall)).collect();
             let held = |c: P3| flat.iter().any(|t| dist(crate::tetmesh::closest_on_tri(c, t[0], t[1], t[2]), c) < 0.1 * wall);
             let all = crate::pool::runs(section.corners.len(), 256, |i| held(section.corners[i])).into_iter().all(|x| x);
-            done.push((from, away, section, all));
+            done.push((from, away, section, all, ends));
             all.then_some(x)
         };
         through.iter().map(|t| at(t).filter(|x| x.0.is_finite())).collect()
@@ -1008,6 +1066,8 @@ impl<'a> Judge<'a> {
                 (i, j, hi)
             })
         };
+        // (Not of a part that is warmed, which is loaded by just that: what the clamp itself does to a held end.)
+        let cold = !self.problem.loads.iter().any(|l| matches!(l, fea::Load::Warmth(_)));
         // The places to look through the walls at, for all of them together.
         let mut places: Vec<(usize, P3)> = Vec::new();
         let vals: Vec<Vec<f64>> = of.iter().map(|f| crate::pool::runs(n, 512, |i| (f.f)(&stress[i]))).collect();
@@ -1015,12 +1075,20 @@ impl<'a> Judge<'a> {
             let mut hot = near.clone();
             hot.sort_unstable_by(|&a, &b| v[b].total_cmp(&v[a]).then(a.cmp(&b)));
             let mut mine: Vec<(usize, P3)> = Vec::new();
+            // (And as many beside the ends of a held face, for what bends the wall there: none of the others is lost for them.)
+            let mut more: Vec<(usize, P3)> = Vec::new();
             for i in hot {
                 let (l, _) = spikes[i].expect("near one");
                 let line = &self.lines[l];
                 let p = self.off_ends(l, on_seg(mesh.nodes[i], line.a, line.b));
                 let apart = (0.5 * self.wall(l)).min((0.25 * dist(line.a, line.b)).max(0.05 * self.wall(l)));
-                if mine.iter().any(|q| dist(p, q.1) < apart) || line.walls.iter().all(|w| self.along_another(l, p, w.1, w.0)) {
+                if mine.iter().any(|q| dist(p, q.1) < apart) {
+                    continue;
+                }
+                if line.walls.iter().all(|w| self.along_another(l, p, w.1, w.0)) {
+                    if cold && more.len() < PLACES && !more.iter().any(|q| dist(p, q.1) < apart) && line.walls.iter().any(|w| self.clear_of_ends(l, p, w.1, w.0).is_some()) {
+                        more.push((l, p));
+                    }
                     continue;
                 }
                 mine.push((l, p));
@@ -1028,6 +1096,7 @@ impl<'a> Judge<'a> {
                     break;
                 }
             }
+            mine.extend(more);
             places.extend(mine.into_iter().filter(|m| !places.iter().any(|q| q.0 == m.0 && dist(q.1, m.1) < 1e-9)).collect::<Vec<_>>());
         }
         let ways = |l: usize, p: P3| -> Vec<(P3, P3)> {
@@ -1039,7 +1108,7 @@ impl<'a> Judge<'a> {
                     let back = fea::through(self.problem, under, scale(w, -1.0), 0.01)?.1;
                     Some((add(under, scale(w, -back)), w))
                 });
-                self.lines[l].walls.iter().filter(|w| !self.along_another(l, p, w.1, w.0)).map(|w| (add(p, scale(w.0, PAST * wall)), w.1)).chain(over).collect()
+                self.lines[l].walls.iter().filter(|w| !self.along_another(l, p, w.1, w.0) || cold && self.clear_of_ends(l, p, w.1, w.0).is_some()).map(|w| (add(p, scale(w.0, PAST * wall)), w.1)).chain(over).collect()
         };
         let mut through: Vec<(usize, P3, (P3, P3))> = places.iter().flat_map(|&(l, p)| ways(l, p).into_iter().map(move |w| (l, p, w))).collect();
         // Beside where another part is joined on, one way through reads a tenth or two more or less than the next,
@@ -1058,8 +1127,6 @@ impl<'a> Judge<'a> {
             }
         }
         let sections = self.at_sections(mesh, stress, own, &near);
-        // (Not of a part that is warmed, which is loaded by just that: what the clamp itself does to a held end.)
-        let cold = !self.problem.loads.iter().any(|l| matches!(l, fea::Load::Warmth(_)));
         let layers = cold && self.problem.material.axis().is_some();
         // (And by what each element there has of itself: averaged with those round it, the edge's own spike goes
         // into all it touches, and is lost from it, by how large they are.)
@@ -1079,13 +1146,31 @@ impl<'a> Judge<'a> {
                 let at: Vec<usize> = (0..through.len()).filter(|&k| self.ends_held(through[k].0)).collect();
                 let only: Vec<(P3, P3)> = at.iter().map(|&k| through[k].2).collect();
                 let off: Vec<f64> = at.iter().map(|&k| 0.1 * self.wall(through[k].0)).collect();
-                for (&k, a) in at.iter().zip(fea::read(mesh, &evened, self.problem, &only, &off, &vec![f64::INFINITY; at.len()])) {
-                    out[k] = a.map(|a| {
+                // (Beside the end of the held face, what is even through the wall is read clear of that end's spike.)
+                let clear: Vec<Option<(P3, P3)>> = at
+                    .iter()
+                    .map(|&k| {
+                        let (l, p, (from, into)) = through[k];
+                        let up = self.lines[l].walls.iter().find(|w| w.1 == into)?.0;
+                        self.clear_of_ends(l, p, into, up).map(|to| (add(from, sub(to, p)), into))
+                    })
+                    .collect();
+                let (there, their): (Vec<(P3, P3)>, Vec<f64>) = clear.iter().zip(&off).filter_map(|(c, o)| c.map(|c| (c, *o))).unzip();
+                let mut even = fea::read(mesh, &evened, self.problem, &there, &their, &vec![f64::INFINITY; there.len()]).into_iter();
+                for ((&k, a), clear) in at.iter().zip(fea::read(mesh, &evened, self.problem, &only, &off, &vec![f64::INFINITY; at.len()])).zip(&clear) {
+                    let even = clear.map(|_| even.next().flatten().map(|a| a.carries().0));
+                    out[k] = a.and_then(|a| {
                         let ((mean, bend), way) = (a.carries(), through[k].2.1);
+                        let mean = match even { Some(e) => e?, None => mean };
                         let shear = shear_over(&bend, way);
-                        let s: [f64; 6] = std::array::from_fn(|c| mean[c] + bend[c] - shear[c]);
+                        let bend: [f64; 6] = std::array::from_fn(|c| bend[c] - shear[c]);
+                        // (Nor does what bends it there shear along the held face: a thin plate has no twisting moment where it
+                        // is held, and a thick one only as near its side as it is thick, where the side keeps it from curving
+                        // the other way. With it a bar of 20 MPa read 21 beside its side, a finger of 12 read 12.8.)
+                        let twist = self.lines[through[k].0].over.filter(|_| even.is_some()).map_or([0.0; 6], |n| shear_over(&bend, n));
+                        let s: [f64; 6] = std::array::from_fn(|c| mean[c] + bend[c] - twist[c]);
                         // (Nor does anything pull on the free face there.)
-                        with_pull(&s, way, 0.0)
+                        Some(with_pull(&s, way, 0.0))
                     });
                 }
             }
@@ -1195,7 +1280,7 @@ impl<'a> Judge<'a> {
                     // has nearly three times there of what its whole section says, and all of that counts.)
                     let over = |n: P3| {
                         let pull = pull_over(s, n);
-                        let most = there.filter(|_| pull.is_finite()).map_or(f64::INFINITY, |(c, clamp): (f64, f64)| {
+                        let most = there.filter(|_| pull.is_finite()).map_or(f64::INFINITY, |(c, clamp, _): (f64, f64, (f64, f64))| {
                             let beside = pull_over(s, unit(cross(n, t.2.1)));
                             let least = c.abs().max((pull * pull - pull * beside + beside * beside).sqrt());
                             // (From there on by steps too small to see, to all of it at a tenth more.)
@@ -1204,7 +1289,8 @@ impl<'a> Judge<'a> {
                         });
                         // (Nor less than they do: an arm that flares from where it is held, or a round one, carries more
                         // beside the way looked through than along it. A cone of 25.5 MPa by M c / I had 22.9.)
-                        let least = there.map_or(0.0, |c: (f64, f64)| c.0).clamp(-most, most);
+                        // (Nor than they do anywhere in the section, of the same kind: pulled or pressed.)
+                        let least = there.map_or(0.0, |c: (f64, f64, (f64, f64))| if pull < 0.0 { c.2.0.min(c.0) } else { c.2.1.max(c.0) });
                         let pull = pull.clamp(-most, most);
                         with_pull(&only_over(s, n), n, if least.abs() > pull.abs() && least * pull > 0.0 { least } else { pull })
                     };

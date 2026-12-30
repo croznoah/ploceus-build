@@ -198,9 +198,14 @@ fn a_load_near_one_spot_of_a_held_edge_counts_in_full() {
         let d = &m.checks[0].detail;
         d.split(what).nth(1).and_then(|t| t.split(' ').next()).and_then(|t| t.parse::<f64>().ok()).unwrap_or_else(|| panic!("{d}"))
     };
-    // (The highest is 4 mm from its side: 19.4 MPa, a factor of 1.55. What is read there stops 10 mm short: 17, or 1.78.)
+    // (The highest is 4 mm from its side: 19.4 MPa, a factor of 1.55, or 1.67 as a thick plate. Read 10 mm off its side it was 1.82.)
     let printed = of("printer { material: PLA, infill: 100 }\npart p {\n  rod = box(80, 4, h: 40)\n}\nfixed p.rod.bottom\nload 40 N at {x: 38, y: -2, z: 36} toward +y\ncheck safety_factor(p) >= 1.95\n", "safety_factor(p) is ");
-    assert!(printed < 1.86, "{printed}");
+    assert!((1.5..1.72).contains(&printed), "{printed}");
+    // (95 as a thin plate, 90 as a thick one; it was 78.5, and passed. Twice as long: 117; it was 101.)
+    for (long, least, most) in [(40.0, 88.0, 99.0), (80.0, 111.0, 122.0)] {
+        let corner = of(&format!("part p material steel {{\n  rod = box(80, 4, h: {long})\n}}\nfixed p.rod.bottom\nload 200 N at {{x: 38, y: -2, z: {}}} toward +y\ncheck stress(p) <= 60 MPa\n", long - 4.0), "stress(p) is ");
+        assert!((least..most).contains(&corner), "{long} long: {corner}");
+    }
     let middle = of("part p material steel {\n  rod = box(80, 4, h: 40)\n}\nfixed p.rod.bottom\nload 200 N at {x: 0, y: -2, z: 36} toward +y\ncheck stress(p) <= 60 MPa\n", "stress(p) is ");
     assert!((0.96 * 44.3..1.05 * 44.3).contains(&middle), "{middle}");
     let round = of("part p material steel {\n  plate = box(100, 100, h: 4)\n}\nfixed p.plate.side(-x), p.plate.side(+x), p.plate.side(-y), p.plate.side(+y)\npressure 0.1 MPa on p.plate.top\ncheck stress(p) <= 18 MPa\n", "stress(p) is ");
@@ -220,13 +225,15 @@ fn the_tips_of_a_held_flange_are_judged() {
 }
 
 /// A held end carries at least what the force and the moment through its section give, by M c / I: a round bar 100 MPa (it
-/// read 97.5), and a cone held at its small end 25.5 (it read 22.9).
+/// read 97.5), and a cone held at its small end 25.5 (it read 22.9). A square bar bent two ways at once has 150 in one corner
+/// of its root, which no way through its walls comes to (132).
 #[test]
 fn a_held_end_carries_no_less_than_its_whole_section_does() {
     let _one = ploceus_eval::sim::fea::test_turn();
     for (what, src, hand, off) in [
         ("round", "  c = cylinder(d: 20, h: 160)\n}\nfixed p.c.bottom\nload 490.87 N on p.c.top toward +x", 100.0, 0.98),
         ("cone", "  c = cone(d1: 20, d2: 40, h: 30)\n  cap = add cylinder(d: 40, h: 10) at {z: 30}\n}\nfixed p.c.bottom\nload 500 N on p.cap.top toward +x", 25.5, 0.94),
+        ("bent two ways", "  b = box(20, 20, h: 120)\n}\nfixed p.b.bottom\nload 1111.1 N on p.b.top toward +x\nload 555.56 N on p.b.top toward +y", 150.0, 0.97),
     ] {
         let m = evaluate(&format!("part p material steel {{\n{src}\ncheck stress(p) <= 60 MPa\n"));
         assert_eq!(m.errors(), 0, "{what}");
