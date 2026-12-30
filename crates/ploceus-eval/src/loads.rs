@@ -492,28 +492,14 @@ impl Resolver<'_> {
         // `side(-y)` of an outline whose sides have numbers or names of their own: the one that
         // faces that way.
         let mut leaning: Option<String> = None;
+        let ev = self.ev;
         if picked.is_empty()
-            && let Some(want) = roles.as_ref().and_then(|r| <&[String; 1]>::try_from(r.as_slice()).ok()).and_then(|[r]| r.strip_prefix("side(")?.strip_suffix(')')).and_then(world_way)
+            && let Some(m) = self.mesh(i)
+            && let Some(ways) = turned_to(&ev.parts[i], &body, m, &sel, roles.as_deref())
         {
-            let of: Vec<usize> = body.faces.iter().enumerate().filter(|(_, f)| f.tag.feature == sel.feature).map(|(k, _)| k).collect();
-            // Of a cut, `side(-z)` is the wall on its -z side, as its `side(-y)` is the one on its
-            // -y side: that one faces into the cut, the other way.
-            let cut = of.iter().any(|&k| matches!(body.faces[k].tag.role.as_str(), "floor" | "opening")) || self.ev.parts[i].feats.iter().find(|f| f.name == crate::value::split_copy(feat).0).is_some_and(|f| f.instances[0].faces.iter().any(|(r, _)| r == "opening"));
-            let want = if cut { -want } else { want };
-            if let Some(m) = self.mesh(i) {
-                let mut ways: Vec<(f64, usize)> = of
-                    .iter()
-                    .filter_map(|&k| {
-                        let p = FacePatch::from_mesh(m, |f| f == k, Vec::new());
-                        let n = p.normals.iter().zip(&p.areas).fold(Vec3::ZERO, |s, (n, a)| s + *n * *a);
-                        Some((n.try_normalized()?.dot(want), k))
-                    })
-                    .collect();
-                ways.sort_by(|a, b| b.0.total_cmp(&a.0));
-                picked = ways.iter().filter(|w| w.0 > 0.999).map(|w| w.1).collect();
-                if picked.is_empty() {
-                    leaning = ways.first().filter(|w| w.0 > 0.6).map(|w| body.faces[w.1].tag.role.clone());
-                }
+            picked = ways.iter().filter(|w| w.0 > FACES).map(|w| w.1).collect();
+            if picked.is_empty() {
+                leaning = ways.first().filter(|w| w.0 > 0.6).map(|w| body.faces[w.1].tag.role.clone());
             }
         }
         // A face flush with a neighbour's is one face with it, under the neighbour's name: this
@@ -1365,6 +1351,31 @@ fn about_hinge(m: &crate::Model, l: &Load) -> String {
 
 fn thousands(v: f64) -> String {
     crate::digest::thousands(v)
+}
+
+/// A face looks the way asked for where its middle does by this much.
+pub(crate) const FACES: f64 = 0.999;
+
+/// `side(-y)` of an outline whose sides have numbers or names of their own: how far each face of the feature looks that
+/// way (1: straight), the most first. None where no one such side is asked for.
+pub(crate) fn turned_to(pm: &crate::PartModel, body: &ploceus_kernel::Body, m: &ploceus_kernel::Mesh, sel: &FaceSel, roles: Option<&[String]>) -> Option<Vec<(f64, usize)>> {
+    let [role] = roles? else { return None };
+    let want = world_way(role.strip_prefix("side(")?.strip_suffix(')')?)?;
+    let of: Vec<usize> = body.faces.iter().enumerate().filter(|(_, f)| f.tag.feature == sel.feature).map(|(k, _)| k).collect();
+    // Of a cut, `side(-z)` is the wall on its -z side, as its `side(-y)` is the one on its
+    // -y side: that one faces into the cut, the other way.
+    let cut = of.iter().any(|&k| matches!(body.faces[k].tag.role.as_str(), "floor" | "opening")) || pm.feats.iter().find(|f| f.name == crate::value::split_copy(&sel.feature).0).is_some_and(|f| f.instances[0].faces.iter().any(|(r, _)| r == "opening"));
+    let want = if cut { -want } else { want };
+    let mut ways: Vec<(f64, usize)> = of
+        .iter()
+        .filter_map(|&k| {
+            let p = FacePatch::from_mesh(m, |f| f == k, Vec::new());
+            let n = p.normals.iter().zip(&p.areas).fold(Vec3::ZERO, |s, (n, a)| s + *n * *a);
+            Some((n.try_normalized()?.dot(want), k))
+        })
+        .collect();
+    ways.sort_by(|a, b| b.0.total_cmp(&a.0));
+    Some(ways)
 }
 
 /// `+x` as a direction.

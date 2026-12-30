@@ -107,3 +107,14 @@ fn a_stretch_with_nothing_of_the_face_is_said() {
     assert!(said("heat 5 W on p.b.top within x 50..60").contains("nothing of `p.b.top` is within x 50..60"));
     assert!(said("heat 5 W in p within x 0..10").contains("goes `on`"));
 }
+
+/// A side of an outline is named by its number, and by the way it faces: loads took both, heat only the number.
+#[test]
+fn heat_goes_into_the_side_of_an_outline_that_faces_a_way() {
+    let of = |on: &str, held: &str| {
+        let m = ploceus_eval::evaluate(&format!("part sink material al6061 {{\n  body = polygon([0,0], [60,0], [60,20], [0,20], h: 40)\n}}\nheat 100 W on sink.body.{on}\nheat 25 degC on sink.body.{held}\ncheck temperature(sink) <= 200 degC\n"));
+        assert_eq!(m.errors(), 0, "{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
+        m.checks[0].detail.clone()
+    };
+    assert_eq!(of("side(-x)", "side(+x)").replace("side(-x)", "side(4)").replace("side(+x)", "side(2)"), of("side(4)", "side(2)"));
+}

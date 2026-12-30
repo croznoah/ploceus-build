@@ -339,8 +339,15 @@ impl<'a> Cx<'a> {
     fn faces(&self, i: usize, feat: &str, roles: Option<Vec<String>>, what: &str) -> Res<Spot> {
         let p = &self.ev.parts[i];
         let b = p.body.as_ref().ok_or_else(|| format!("`{}` did not build", p.name))?;
-        let sel = FaceSel::of(feat, roles);
-        let picked: Vec<bool> = b.faces.iter().map(|f| sel.has(&f.tag)).collect();
+        let sel = FaceSel::of(feat, roles.clone());
+        let mut picked: Vec<bool> = b.faces.iter().map(|f| sel.has(&f.tag)).collect();
+        // (A side of an outline by the way it faces, as loads take it.)
+        if !picked.iter().any(|x| *x)
+            && let Some(m) = self.mesh(i)
+            && let Some(ways) = crate::loads::turned_to(p, b, &m, &sel, roles.as_deref())
+        {
+            ways.iter().filter(|w| w.0 > crate::loads::FACES).for_each(|w| picked[w.1] = true);
+        }
         if !picked.iter().any(|x| *x) {
             let mut present: Vec<String> = b.faces.iter().filter(|f| f.tag.feature == sel.feature).map(|f| format!("{}.{}.{}", p.name, f.tag.feature, f.tag.role)).collect();
             present.sort();
