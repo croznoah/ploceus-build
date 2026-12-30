@@ -8,6 +8,7 @@ Each kind of check below was compared with [CalculiX](http://www.calculix.de) on
 
 | Kind | Compared with | How close | New designs |
 |---|---|---|---|
+| One metal part, strength and bending | CalculiX; NAFEMS LE1, LE10, LE11; formulas by hand | stress within about 4% (benchmarks 1%); at a held end up to 28% high, the safe side | 60, each four ways, and 36 with sealed answers |
 | Glued parts | CalculiX | within 1.6%, lightly loaded blocks 5% | 24, each four ways |
 | Vibration | CalculiX; NAFEMS FV32 | within 0.7% | 40 |
 | Buckling | CalculiX | within 0.4% | 32 |
@@ -22,11 +23,11 @@ Known weak spots:
 
 ## Being fixed
 
-Single, pinned and bolted parts matched CalculiX like the kinds above, but wrong passes were found afterwards. They count as proven again once a new set of designs, with answers written down first, comes out with none:
+Single printed, pinned and bolted parts matched CalculiX like the kinds above, but wrong passes were found afterwards. They count as proven again once a new set of designs, with answers written down first, comes out with none:
 
 | Kind | Compared with | How close | New designs so far |
 |---|---|---|---|
-| One part, strength and bending | CalculiX; NAFEMS LE1, LE10, LE11 | stress within about 4% (benchmarks 1%) | 60, each four ways |
+| One printed part | CalculiX | stress within about 4%; how strong a print is comes from published tests | some of the 60 |
 | Pinned parts, snug or with play | CalculiX | the link within 5%, a lightly loaded fork up to 9% high | 24, each four ways |
 | Bolted parts | CalculiX with solid screws | within about 5% | 18 |
 
