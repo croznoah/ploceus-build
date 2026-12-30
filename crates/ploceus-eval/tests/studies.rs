@@ -181,7 +181,7 @@ fn a_chip_warms_and_cools_over_time() {
 
 #[test]
 fn heat_presses_a_held_plate_and_softens_it() {
-    let m = built(&format!("{WARM}check heat_stress(plate) <= 30 MPa\ncheck heat_safety(plate) >= 1000\ncheck heat_safety(plate, at: 23 degC) >= 2\ncheck heat_stress(plate, at: 50 degC) <= 30 MPa\ncheck heat_deflection(plate, at: 50 degC) <= 1 mm\n"));
+    let m = built(&format!("{}check heat_stress(plate) <= 30 MPa\ncheck heat_safety(plate) >= 1000\ncheck heat_safety(plate, at: 23 degC) >= 2\ncheck heat_stress(plate, at: 50 degC) <= 30 MPa\ncheck heat_deflection(plate, at: 50 degC) <= 1 mm\n", WARM.replace("material: PETG }", "material: PETG, infill: 100 }")));
     assert_eq!(check(&m, "heat_stress(plate) ").pass, Some(true));
     let hot = check(&m, "heat_safety(plate) ");
     assert!(hot.pass == Some(false) && hot.detail.contains("fix:"), "{}", hot.detail);
@@ -564,7 +564,10 @@ fn a_part_pulled_straight_off_comes_loose_and_glue_joins_what_touches() {
     let c: Vec<_> = m.checks.iter().collect();
     assert!(c[0].pass == Some(false) && c[0].detail.contains("`b` comes loose"), "{}", c[0].detail);
     assert!(c[1].pass.is_none() && c[1].detail.contains("which touches none of the others"), "{}", c[1].detail);
-    assert_eq!(c[2].pass, Some(true), "{}", c[2].detail);
+    // Joined, and by how strong a glue is not said.
+    assert!(c[2].pass.is_none() && c[2].detail.contains("`glue a to b 15 MPa`"), "{}", c[2].detail);
+    let m = built(&format!("{STACKED}glue a to b 15 MPa\ncheck assembly_safety(b) >= 1\n"));
+    assert_eq!(m.checks[0].pass, Some(true), "{}", m.checks[0].detail);
 }
 
 #[test]

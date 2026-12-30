@@ -249,7 +249,7 @@ Printed parts after many loads (fatigue) are still judged at the highest stress.
 - [x] What an audit found in those: the weakest glue and weld of a row, welds under repeated loads, limits of cold strength in a warm room, metals in the heat, screws of soft or unknown materials, long parts screwed on that turn slowly, and what rubs in worms, threads and slides pushed off their middle.
 - [ ] A pin or bolt pressed on metal is judged by its highest elastic stress: in the 32 single-bolt plates of the ETH tests that is over yield at 5 to 10 kN, and they first moved for good at 63 to 164 kN. Safe, and far too strict. EN 1993-1-8 3.13 limits that pressure for pins at 27 to 56 kN here; what the hole pulls beside the pin stays judged as it is.
 - [ ] Glue under a lap joint is judged by the peak at its ends (24 MPa where a data sheet's test gives 15 on average): too strict.
-- [ ] Two parts and two screws can take over 25 minutes; so can a loose pin.
+- [ ] Two parts and two screws can take over 25 minutes where their strength is asked, and so can a loose pin. (Asked only how far a joint opens, it stops once that no longer moves: 46 to 48 minutes on a cluster machine before, under 2 here.)
 - [ ] Compare with real measurements that others have published, since no one here can test parts: bolted plates first (ETH Zurich, 72 specimens, https://www.research-collection.ethz.ch/handle/20.500.11850/666865), then notched and shouldered metal parts, cooling in still air, and printed parts, where the most is unknown. What each test measured, and what it does not cover, is written down with the result.
 - [ ] Rounds of complex designs through the real agent, with no wrong answers from the build two rounds in a row.
 

@@ -132,6 +132,7 @@ pub(crate) struct Shop<'a> {
     pub hardware: &'a [crate::hardware::Line],
     pub welds: &'a [crate::welds::Weld],
     pub glues: &'a [crate::glues::Glue],
+    only_gaps: &'a [(String, String)],
     /// What rides on its one part, where that is known already (of parts welded to it as one).
     rides: Option<Riders>,
     pub mat: Box<dyn Fn(&PartModel) -> Res<SimMat> + 'a>,
@@ -159,7 +160,7 @@ struct Axis {
 
 impl<'a> Shop<'a> {
     pub fn of(model: &'a Model) -> Shop<'a> {
-        Shop { parts: &model.parts, loads: &model.loads, hardware: &model.hardware, welds: &model.welds, glues: &model.glues, rides: None, mat: Box::new(move |pm| fea::material(model, pm)) }
+        Shop { parts: &model.parts, loads: &model.loads, hardware: &model.hardware, welds: &model.welds, glues: &model.glues, only_gaps: &model.only_gaps, rides: None, mat: Box::new(move |pm| fea::material(model, pm)) }
     }
     /// While the design is still being built.
     pub fn building(ev: &'a crate::Ev, model: &'a Model) -> Shop<'a> {
@@ -169,6 +170,7 @@ impl<'a> Shop<'a> {
             hardware: &model.hardware,
             welds: &model.welds,
             glues: &model.glues,
+            only_gaps: &model.only_gaps,
             rides: None,
             mat: Box::new(|pm| {
                 let (side, how) = crate::printing::side_for(pm, &crate::printing::loads(), None);
@@ -532,7 +534,7 @@ impl Piece {
         Ok(Some(Piece { part, case, mat, rides }))
     }
     fn shop(&self) -> Shop<'_> {
-        Shop { parts: std::slice::from_ref(&self.part), loads: std::slice::from_ref(&self.case), hardware: &[], welds: &[], glues: &[], rides: Some(self.rides.clone()), mat: Box::new(|_| Ok(self.mat.clone())) }
+        Shop { parts: std::slice::from_ref(&self.part), loads: std::slice::from_ref(&self.case), hardware: &[], welds: &[], glues: &[], only_gaps: &[], rides: Some(self.rides.clone()), mat: Box::new(|_| Ok(self.mat.clone())) }
     }
 }
 
@@ -1640,7 +1642,11 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
     let bolts: Vec<Bolt> = screws.iter().map(|s| Bolt { parts: (place(s.from), place(s.into)), ..s.bolt.clone() }).collect();
     // (A bought part is as strong as it is bought, unless it is the one asked about.)
     let aside: Vec<usize> = (0..members.len()).filter(|&k| { let p = &shop.parts[members[k]]; p.given && p.name != part }).collect();
-    key.text(&format!("{bolts:?} {coarse} {forces} {aside:?}"));
+    let gaps: Vec<(usize, usize)> = shop.only_gaps.iter().filter(|_| asked == Asked::All).filter_map(|(a, b)| {
+        let at = |n: &String| members.iter().position(|&k| shop.parts[k].name == *n);
+        Some((at(a)?, at(b)?))
+    }).collect();
+    key.text(&format!("{bolts:?} {coarse} {forces} {aside:?} {gaps:?}"));
     if let Some(less) = over {
         key.text(&format!("loose {less:?}"));
     }
@@ -1652,7 +1658,7 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
     crate::kept::told(&key)?;
     let r = whole.unwrap_or_else(|| KEPT.get_or_failed(
         key,
-        || assembly::solve(&problems, &joints, &bolts, &AssemblyOptions { budget: crate::sim::within(), reach, forces, enough: (asked == Asked::All).then_some(fea::ENOUGH), aside, max_refinements: if over.is_some() { 0 } else { AssemblyOptions::default().max_refinements }, ..Default::default() }).map(|mut r| {
+        || assembly::solve(&problems, &joints, &bolts, &AssemblyOptions { budget: crate::sim::within(), reach, forces, enough: (asked == Asked::All && gaps.is_empty()).then_some(fea::ENOUGH), aside, gaps, max_refinements: if over.is_some() { 0 } else { AssemblyOptions::default().max_refinements }, ..Default::default() }).map(|mut r| {
             // (Without what only the solve needed, half of it: two load cases of a million elements are to
             // fit side by side, or each check solves them all again.)
             r.bodies = r.bodies.into_iter().map(|b| b.lean()).collect();

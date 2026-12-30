@@ -162,6 +162,8 @@ pub struct Model {
     pub welds: Vec<welds::Weld>,
     /// The parts it glues together (`glue shelf to wall 15 MPa`).
     pub glues: Vec<glues::Glue>,
+    /// Where all it asks of parts solved together is how far a joint opens: between which.
+    pub(crate) only_gaps: Vec<(String, String)>,
     /// How exact its parts are to be made: datums, tolerances, surface finish.
     pub precise: Vec<precision::Precise>,
     /// Each `variant name { param: value }`, built and checked like the design.
@@ -678,6 +680,7 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
         loads: Vec::new(),
         welds: Vec::new(),
         glues: Vec::new(),
+        only_gaps: Vec::new(),
         precise: Vec::new(),
         variants: Vec::new(),
         prints: Vec::new(),
@@ -931,6 +934,7 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
     model.welds = seams;
     let (glues, glue_diags) = if go(Phase::Loads) { by_file(ev, file, units, glues::read) } else { Default::default() };
     model.glues = glues;
+    model.only_gaps = names::only_gaps(file);
     let (precise, precise_diags) = if go(Phase::Loads) { by_file(ev, file, units, precision::read) } else { Default::default() };
     model.precise = precise.clone();
     ev.precise = std::sync::Arc::new(precise);

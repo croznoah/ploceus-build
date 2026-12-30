@@ -82,11 +82,14 @@ pub struct AssemblyOptions {
     /// The parts whose stress no one asks for: they need not settle (a bought pipe bent over the edge of its
     /// clamp has no finite stress there, and the clamp's own had long settled).
     pub aside: Vec<usize>,
+    /// The joints of which it is asked how far they open, where nothing else is asked: once finer meshes
+    /// no longer move that, it is done, whatever some stress in a part still does.
+    pub gaps: Vec<(usize, usize)>,
 }
 
 impl Default for AssemblyOptions {
     fn default() -> Self {
-        AssemblyOptions { budget: Duration::from_secs(86_400), reach: 0.5, max_tets: fea::MOST_TETS, max_refinements: 8, forces: false, enough: None, aside: Vec::new() }
+        AssemblyOptions { budget: Duration::from_secs(86_400), reach: 0.5, max_tets: fea::MOST_TETS, max_refinements: 8, forces: false, enough: None, aside: Vec::new(), gaps: Vec::new() }
     }
 }
 
@@ -1327,6 +1330,11 @@ fn solve_all(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[H
         }
         // (What comes off has no stress to settle.)
         now.settled |= !now.loose.is_empty() && step > 0;
+        let still = |g: &(usize, usize)| now.joints.iter().any(|j| (j.parts == *g || j.parts == (g.1, g.0)) && j.opened_otherwise.is_some_and(|c| c <= SETTLED));
+        if !now.settled && !over && !opts.gaps.is_empty() && opts.gaps.iter().all(still) {
+            compare(&now, &reads);
+            return Ok(AssemblyResult { time: start.elapsed(), ..now });
+        }
         if now.settled {
             compare(&now, &reads);
             return Ok(AssemblyResult { time: start.elapsed(), ..now });
