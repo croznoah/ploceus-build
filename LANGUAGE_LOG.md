@@ -20,6 +20,7 @@ Status: **done** = built, tried and working · **planned** = not written yet
 | `for` over a list | `for i, day in ["Mon", "Tue"] { part lid[i] { … cut text(day, …) … } }` round whole lines (i counts from 1), and `[for p in pts: {x: p[1], y: p[2]}]` inside a list | A pill box with seven lettered lids was generated with a Python script | done |
 | Printing on a slanted face | `part frame print: tie.bottom { … }` turns that flat face onto the bed, in the checks and in the exported plate | Parts modelled leaning (a scissor jack's legs, a watering can's rose) were judged and exported leaning | done |
 | Infill for one part (2026-12-30) | `part hook infill: 100 walls: 4 { … }`: this print alone, the rest as the `printer` block says. For its strength, weight and heat. A part that is not printed refuses it | A solid hook and a light cover in one design were both taken as sparse, or both as solid | done |
+| Heat into part of a face (2026-12-30) | `heat 10 W on plate.top within x -5..5`, or held: `heat 60 degC on plate.top within x 0..20, y 0..10`. As `load` and `fixed` take it | A chip on a plate had to be drawn as a boss of its own, or its heat went into the whole face and the plate came out too cool | done |
 | No table | `mounted on wall` (or `pole`, `ceiling`…) | A sensor on a pole got warnings that its cable runs into the table | done |
 | An opening that suits a plug | `plug_room = cut fit(board.usb)` cuts the room that the plug of that `port` needs, exactly as `plugs_in` checks it | The size of the opening was worked out by hand from the port, often along the wrong axis | done |
 | Stretched balls | `ellipsoid(80, 64, h: 56)` | A sea turtle's body was stacked from seven outlines, twice, because there was only `sphere` | done |
@@ -303,4 +304,3 @@ Before that:
 | Named resting positions | `position winter { … }`: parts taken out, turned and put back, each position checked like the first |
 | An assembly order given by the designer | Steps to check, where now one is searched for |
 | Turned parts | `made: turned`, checked against what a lathe can cut |
-| Heat into part of a face | `heat 10 W on plate.top within x -5..5`, as `load` and `fixed` already take `within`; now only whole faces |

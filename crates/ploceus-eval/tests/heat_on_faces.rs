@@ -78,3 +78,32 @@ fn a_thin_box_with_round_edges_is_still_answered() {
     let of = |what: &str| c.iter().find(|c| c.text.starts_with(what)).unwrap_or_else(|| panic!("no {what}")).pass;
     assert_eq!((of("temperature(board"), of("keeps_shape(case")), (Some(true), Some(false)));
 }
+
+/// Heat on a stretch of a face: as warm as an own calculation in the plane says (a grid of 0.25 mm: 37.1 °C with 50 W on the
+/// middle 10 mm of a bar of 60 held at 20 °C by its ends; 63.2 with it on one end and 13 mm of the bottom held at 20).
+#[test]
+fn heat_goes_into_a_stretch_of_a_face_alone() {
+    let of = |lines: &str| {
+        let m = ploceus_eval::evaluate(&format!("part p material al6061 {{\n  b = box(60, 20, h: 20) at {{x: 0, y: 0, z: 0}}\n}}\nambient 20 degC\n{lines}\ncheck temperature(p) <= 100 degC\n"));
+        assert_eq!(m.errors(), 0, "{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
+        let d = m.checks[0].detail.clone();
+        (d.split("temperature is ").nth(1).and_then(|t| t.split(' ').next()).and_then(|t| t.parse::<f64>().ok()).unwrap_or_else(|| panic!("{d}")), d)
+    };
+    let ends = "heat 20 degC on p.b.side(-x)\nheat 20 degC on p.b.side(+x)\n";
+    let (middle, said) = of(&format!("{ends}heat 50 W on p.b.top within x -5..5"));
+    assert!((middle - 37.1).abs() < 0.7 && said.contains("within x -5..5"), "{said}");
+    let (whole, _) = of(&format!("{ends}heat 50 W on p.b.top"));
+    assert!(whole < middle - 5.0, "{whole} {middle}");
+    let (held, said) = of("heat 50 W on p.b.side(+x)\nheat 20 degC on p.b.bottom within x -30..-17");
+    assert!((held - 63.2).abs() < 1.3, "{said}");
+}
+
+#[test]
+fn a_stretch_with_nothing_of_the_face_is_said() {
+    let said = |line: &str| {
+        let m = ploceus_eval::evaluate(&format!("part p material al6061 {{\n  b = box(60, 20, h: 20) at {{x: 0, y: 0, z: 0}}\n}}\n{line}\n"));
+        m.diags.iter().find(|d| d.code == "E0670").map(|d| d.message.clone()).unwrap_or_else(|| panic!("{line}: {:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>()))
+    };
+    assert!(said("heat 5 W on p.b.top within x 50..60").contains("nothing of `p.b.top` is within x 50..60"));
+    assert!(said("heat 5 W in p within x 0..10").contains("goes `on`"));
+}

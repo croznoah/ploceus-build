@@ -180,6 +180,8 @@ pub(crate) struct Source {
     pub region: ploceus_sim::thermal::Region,
     /// The faces it goes in by, if it was put on faces (`region` is then only about where they are).
     pub on: Vec<[Vec3; 3]>,
+    /// Only this stretch of them, if not all: axis (0 to 2), from, to.
+    pub within: Vec<(usize, f64, f64)>,
     pub text: String,
 }
 
@@ -187,6 +189,8 @@ pub(crate) struct Source {
 pub(crate) struct Held {
     pub part: usize,
     pub on: Vec<[Vec3; 3]>,
+    /// Only this stretch of them, if not all: axis (0 to 2), from, to.
+    pub within: Vec<(usize, f64, f64)>,
     pub temp_c: f64,
     pub text: String,
 }

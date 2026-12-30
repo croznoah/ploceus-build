@@ -42,7 +42,7 @@ pub(crate) fn read_line(cx: &Cx, l: &LoadLine, c: &mut Climate) -> Result<(), Di
     let clause = |k: &str| l.clauses.iter().find(|x| x.kw.name == k).and_then(|x| x.value.as_ref());
     let allowed: &[&str] = match kind {
         "ambient" => &[],
-        "heat" => &["in", "on", "at"],
+        "heat" => &["in", "on", "at", "within"],
         "contact" => &["between"],
         _ => &["on", "toward"],
     };
@@ -55,7 +55,7 @@ pub(crate) fn read_line(cx: &Cx, l: &LoadLine, c: &mut Climate) -> Result<(), Di
         let mut t = format!("{kind} {}", crate::expr::render(value));
         for x in &l.clauses {
             if let Some(v) = &x.value {
-                t += &format!(" {} {}", x.kw.name, crate::expr::render(v));
+                t += &format!(" {} {}", x.kw.name, crate::loads::said_of(v));
             }
         }
         t
@@ -119,12 +119,28 @@ pub(crate) fn read_line(cx: &Cx, l: &LoadLine, c: &mut Climate) -> Result<(), Di
                 _ => return Err(err("`heat` goes `in` a part, `on` faces or `at` a point: one of them", l.kind.span, "keep one")),
             };
             let in_part = clause("in").is_some();
-            let spot = cx.spot(target).map_err(|m| err(m, target.span, "name a part (`in board`), faces (`on board.chip.top`) or a point on a part"))?;
+            let mut spot = cx.spot(target).map_err(|m| err(m, target.span, "name a part (`in board`), faces (`on board.chip.top`) or a point on a part"))?;
+            let mut on = std::mem::take(&mut spot.tris);
+            // `heat 10 W on plate.top within x -5..5`: that stretch of the faces alone.
+            let mut within = Vec::new();
+            if let Some(w) = clause("within") {
+                if clause("on").is_none() || on.is_empty() {
+                    return Err(err("`within` is of the faces the heat goes `on`", w.span, "`heat 10 W on plate.top within x -5..5`"));
+                }
+                within = crate::loads::stretch_of(w, &|e| cx.eval(e).map_err(|m| vec![err(m, e.span, "e.g. `within x -5..5`")])).map_err(|mut d| d.remove(0))?;
+                let of = crate::loads::of_stretch(&on, &within);
+                if of.is_empty() {
+                    let (lo, hi) = (crate::checks::pt(spot.lo), crate::checks::pt(spot.hi));
+                    return Err(err(format!("nothing of `{}` is within {}", crate::expr::render(target), crate::loads::said_of(w)), w.span, format!("it runs from {lo} to {hi}")));
+                }
+                spot = super::Spot::from_tris(spot.part, of);
+            }
+            spot.tris = std::mem::take(&mut on);
             if let Some(t) = held {
                 if spot.tris.is_empty() || in_part {
                     return Err(err("a held temperature is on faces", target.span, format!("`heat {} degC on <faces>`: the faces that touch the hot thing", trim(t))));
                 }
-                c.held.push(Held { part: spot.part, on: spot.tris, temp_c: t, text });
+                c.held.push(Held { part: spot.part, on: spot.tris, within, temp_c: t, text });
                 return Ok(());
             }
             let w = watts.expect("a power");
@@ -136,7 +152,7 @@ pub(crate) fn read_line(cx: &Cx, l: &LoadLine, c: &mut Climate) -> Result<(), Di
                 return Err(err("a heat source gives off heat: its power is not below 0 W", value.span, "e.g. `heat 2 W in board`"));
             }
             let region = if in_part { Region::Whole } else { spot.region(1.5) };
-            c.sources.push(Source { part: spot.part, watts: w, region, on: if in_part { Vec::new() } else { spot.tris }, text });
+            c.sources.push(Source { part: spot.part, watts: w, region, on: if in_part { Vec::new() } else { spot.tris }, within, text });
             Ok(())
         }
         _ => {
@@ -313,13 +329,13 @@ fn holds_of(p: &crate::PartModel) -> Res<f64> {
 }
 
 /// Faces of a part as the solver takes them; without its mesh, of one that is not solved for.
-fn faces_of(mesh: Option<&ploceus_sim::solidmesh::SolidMesh>, tris: &[[Vec3; 3]]) -> std::sync::Arc<Named> {
+fn faces_of(mesh: Option<&ploceus_sim::solidmesh::SolidMesh>, tris: &[[Vec3; 3]], within: &[(usize, f64, f64)]) -> std::sync::Arc<Named> {
     let bits = |t: &[Vec3; 3]| t.map(|p| [p.x, p.y, p.z].map(f64::to_bits));
     let own = mesh.map(|m| {
         let all: std::collections::HashSet<_> = tris.iter().map(bits).collect();
         m.triangles.iter().map(|t| all.contains(&bits(&t.map(|i| m.positions[i as usize])))).collect()
     });
-    std::sync::Arc::new(Named { own, tris: tris.to_vec() })
+    std::sync::Arc::new(Named { own, tris: tris.to_vec(), within: within.to_vec() })
 }
 
 /// How many cells heat is solved on at most, the first time and each time finer.
@@ -536,14 +552,14 @@ fn solve(cx: &Cx, case: &str, c: &Climate) -> Res<HeatRun> {
         if s.on.is_empty() {
             setup.sources.push(HeatSource { name: s.text.clone(), part, watts: s.watts, region: s.region });
         } else {
-            let on = faces_of(Some(&setup.parts[part].mesh), &s.on);
+            let on = faces_of(Some(&setup.parts[part].mesh), &s.on, &s.within);
             setup.face_sources.push(FaceSource { name: s.text.clone(), part, watts: s.watts, on });
         }
     }
     for h in &c.held {
         // (What is fixed is not solved for: then it warms what lies on it.)
         let part = index.iter().position(|&i| i == h.part);
-        let on = faces_of(part.map(|p| &setup.parts[p].mesh), &h.on);
+        let on = faces_of(part.map(|p| &setup.parts[p].mesh), &h.on, &h.within);
         setup.boundaries.push(Boundary::Held { part, on, temp_c: h.temp_c });
     }
     // Vented enclosures: inside faces see the air the airflow network gives (all the heat in

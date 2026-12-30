@@ -53,6 +53,15 @@ impl Planes {
         }
     }
 
+    /// A plane at `x` too, unless there is one as good as there.
+    pub fn split_at(&mut self, axis: usize, x: f64) {
+        let all = &mut self.at[axis];
+        let k = all.partition_point(|p| *p < x);
+        if k > 0 && k < all.len() && (x - all[k - 1]).min(all[k] - x) >= NEAREST * (all[k] - all[k - 1]) {
+            all.insert(k, x);
+        }
+    }
+
     pub fn n(&self) -> [usize; 3] {
         std::array::from_fn(|a| self.at[a].len() - 1)
     }
@@ -172,6 +181,13 @@ mod tests {
         assert_eq!(g.n(), [12, 10, 9]);
         assert_eq!((g.find(2, 2.7), g.find(2, -11.0), g.find(2, 61.0)), (Some(2), None, None));
         assert!((g.width(2, 2) - 1.5).abs() < 1e-12 && (g.mid(2, 2) - 2.75).abs() < 1e-12);
+    }
+
+    #[test]
+    fn a_plane_goes_where_it_is_asked_for() {
+        let mut g = Planes::even(v3(0.0, 0.0, 0.0), 10.0, [3, 1, 1]);
+        [14.0, 20.3, -5.0, 44.0].map(|x| g.split_at(0, x));
+        assert_eq!(g.at[0], [0.0, 10.0, 14.0, 20.0, 30.0]);
     }
 
     #[test]

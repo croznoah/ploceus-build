@@ -104,9 +104,16 @@ pub struct Named {
     pub own: Option<Vec<bool>>,
     /// Their triangles.
     pub tris: Vec<[Vec3; 3]>,
+    /// Only this stretch of them, if not all: axis (0 to 2), from, to.
+    pub within: Vec<(usize, f64, f64)>,
 }
 
 impl Named {
+    /// Whether what is at `p` is of their stretch.
+    fn holds(&self, p: Vec3) -> bool {
+        self.within.iter().all(|&(k, lo, hi)| (lo..=hi).contains(&[p.x, p.y, p.z][k]))
+    }
+
     /// Whether they lie within `far` of `p`, or for faces of a part not solved for, within that of it and against
     /// what looks `out` there.
     fn near(&self, p: Vec3, out: Vec3, far: f64) -> bool {
@@ -553,7 +560,7 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
         }
     };
     // Sheets thinner than such cells: planes at the flat faces, and as many others as there is room for.
-    let (grid, cell) = if opts.cell.is_none() && thinnest < 2.0 * cell {
+    let (mut grid, cell) = if opts.cell.is_none() && thinnest < 2.0 * cell {
         let faces = flat_faces(setup.parts.iter().map(|p| &p.mesh));
         let mut c = cell;
         loop {
@@ -567,6 +574,10 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
         let n = [ext.x, ext.y, ext.z].map(|e| (e / cell).ceil() as usize + 2);
         (Planes::even(lo - v3(cell, cell, cell), cell, n), cell)
     };
+    let held = setup.boundaries.iter().filter_map(|b| if let Boundary::Held { on, .. } = b { Some(on) } else { None });
+    for &(k, from, to) in setup.face_sources.iter().map(|s| &s.on).chain(held).flat_map(|on| &on.within) {
+        [from, to].map(|x| grid.split_at(k, x));
+    }
     // (How many cells there are across its thinnest way, where it is flat.)
     let has_own = |p: &ThermalPart, t: f64| {
         p.mesh.bounds().is_some_and(|(a, b)| {
@@ -988,6 +999,10 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
     // where no line along the axis met one, by what is near.
     let is_of = |c: usize, dir: usize, part: Option<usize>, on: &Named| {
         if part.is_some_and(|p| p != owner[c] as usize) {
+            return false;
+        }
+        // (The grid has planes where a stretch of them ends.)
+        if !on.holds(grid.centre(c) + OUT[dir] * (0.5 * grid.size(c)[dir / 2])) {
             return false;
         }
         let (axis, to) = (dir / 2, dir % 2);

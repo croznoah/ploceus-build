@@ -160,6 +160,14 @@ pub(crate) fn in_stretch(p: Vec3, within: &[(usize, f64, f64)]) -> bool {
     within.iter().all(|&(k, lo, hi)| (lo..=hi).contains(&along(p, k)))
 }
 
+/// What of these triangles lies in the stretch.
+pub(crate) fn of_stretch(tris: &[[Vec3; 3]], within: &[(usize, f64, f64)]) -> Vec<[Vec3; 3]> {
+    let mut m = Mesh { positions: tris.concat(), triangles: (0..tris.len() as u32).map(|i| [3 * i, 3 * i + 1, 3 * i + 2]).collect(), tri_face: vec![ploceus_kernel::FaceId(0); tris.len()] };
+    cut_mesh(&mut m, within);
+    let cut = m.triangles.iter().map(|t| t.map(|i| m.positions[i as usize]));
+    cut.filter(|t| tri_area(t) > 1e-14 && in_stretch((t[0] + t[1] + t[2]) * (1.0 / 3.0), within)).collect()
+}
+
 /// Cut a mesh's triangles where the ends of a stretch cross them (the mesh stays closed), so
 /// that each lies inside or outside it. A corner within 0.02 mm of an end counts as on it.
 pub(crate) fn cut_mesh(m: &mut Mesh, within: &[(usize, f64, f64)]) {
@@ -954,8 +962,18 @@ enum Resolved {
     Gravity(Gravity),
 }
 
+/// A clause's value as it is written: a stretch as `x -5..5, z 0..3`.
+pub(crate) fn said_of(v: &Expr) -> String {
+    let range = |(axis, v): &(ploceus_lang::ast::Ident, Expr)| match &v.kind {
+        ExprKind::Range { lo, hi } => Some(format!("{} {}..{}", axis.name, crate::expr::render(lo), crate::expr::render(hi))),
+        _ => None,
+    };
+    let sides = if let ExprKind::Record(sides) = &v.kind { sides.iter().map(range).collect::<Option<Vec<_>>>() } else { None };
+    sides.filter(|s| !s.is_empty()).map_or_else(|| crate::expr::render(v), |s| s.join(", "))
+}
+
 /// `within x -90..-30, z 0..20`, or `within {x: -90..-30}`.
-fn stretch_of(r: &Resolver, e: &Expr) -> Result<Vec<(usize, f64, f64)>, Vec<Diag>> {
+pub(crate) fn stretch_of(e: &Expr, eval: &dyn Fn(&Expr) -> Result<Value, Vec<Diag>>) -> Result<Vec<(usize, f64, f64)>, Vec<Diag>> {
     let bad = |span| vec![Diag::error("E0640", "`within` takes a stretch along x, y or z", span).fix("e.g. `fixed grip.body within x -90..-30`, or two at once: `within x 0..40, z 10..20`")];
     let ExprKind::Record(sides) = &e.kind else { return Err(bad(e.span)) };
     let mut out = Vec::new();
@@ -967,10 +985,9 @@ fn stretch_of(r: &Resolver, e: &Expr) -> Result<Vec<(usize, f64, f64)>, Vec<Diag
             _ => return Err(bad(axis.span)),
         };
         let ExprKind::Range { lo, hi } = &v.kind else { return Err(bad(v.span)) };
-        let num = |e: &Expr| match r.eval(e) {
-            Ok(Value::Num(x, d)) if d.is_none_or(|d| d == Dim::LENGTH || d.is_none()) => Ok(x),
-            Ok(_) => Err(bad(e.span)),
-            Err(d) => Err(d.into_iter().collect()),
+        let num = |e: &Expr| match eval(e)? {
+            Value::Num(x, d) if d.is_none_or(|d| d == Dim::LENGTH || d.is_none()) => Ok(x),
+            _ => Err(bad(e.span)),
         };
         let (a, b) = (num(lo)?, num(hi)?);
         out.push((k, a.min(b), a.max(b)));
@@ -988,7 +1005,7 @@ fn resolve_line(r: &mut Resolver, l: &LoadLine) -> Result<Resolved, Vec<Diag>> {
         }
         for c in &l.clauses {
             if let Some(v) = &c.value {
-                t += &format!(" {} {}", c.kw.name, crate::expr::render(v));
+                t += &format!(" {} {}", c.kw.name, said_of(v));
             }
         }
         t
@@ -1007,7 +1024,7 @@ fn resolve_line(r: &mut Resolver, l: &LoadLine) -> Result<Resolved, Vec<Diag>> {
     }
     let stretch = match clause("within") {
         None => None,
-        Some(e) => Some((stretch_of(r, e)?, e.span)),
+        Some(e) => Some((stretch_of(e, &|e| r.eval(e).map_err(|d| d.into_iter().collect()))?, e.span)),
     };
     // The stretch of the faces the line is about.
     let part_of = |i: usize, f: FacePatch, what: &str, r: &Resolver| -> Result<FacePatch, Vec<Diag>> {

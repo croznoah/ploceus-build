@@ -25,6 +25,7 @@ Heat (top level, or inside a `loadcase name { ... }`):
   heat 2 W in board           a part that makes heat (all through it)
   heat 0.5 W on board.top     on faces; `at {x, y, z}` for a spot
   heat 60 degC on cup.base    a face held at a temperature (a hot drink, a heated bed)
+  heat 9 W on plate.top within x -5..5, y 0..12   on that stretch of the faces alone (also with degC)
                               (a line outside any loadcase counts in all of them: what runs in one
                               case only goes inside it)
   fan 40 mm on case.back toward -y   a fan over a vent, and the way it blows
