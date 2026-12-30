@@ -3361,8 +3361,8 @@ pub(crate) struct SharpEdges {
     /// The exact faces each is between, the lower first, where they are known.
     pub between: Vec<Option<(u32, u32)>>,
     /// The creases between the facets of a surface hollow that way (a hole's wall, an inside round),
-    /// and how near one a point of it is.
-    pub hollow: Vec<(P3, P3, f64)>,
+    /// how near one a point of it is, and how large a round they stand for by how far they turn there.
+    pub hollow: Vec<(P3, P3, f64, f64)>,
 }
 
 impl SharpEdges {
@@ -3406,7 +3406,9 @@ impl SharpEdges {
                     Some(hollow)
                 });
                 if exact.unwrap_or_else(|| dot3(n1, sub(qb, pa)) > 0.0) {
-                    hollow.push((pa, pb, 0.6 * seg_dist(qa, pa, pb).max(seg_dist(qb, pa, pb))));
+                    let wide = seg_dist(qa, pa, pb).max(seg_dist(qb, pa, pb));
+                    // (A chord is twice the radius by the sine of half of how far the next one turns.)
+                    hollow.push((pa, pb, 0.6 * wide, wide / dist(n1, n2).max(1e-9)));
                 }
             }
             if one == Some(true) {
@@ -3465,10 +3467,15 @@ pub(crate) fn through(problem: &FeaProblem, o: P3, d: P3, h: f64) -> Option<(f64
 }
 
 /// Where the way from `o` along `d`, as far as `far`, goes through any of these triangles of the part, and whether out of it.
-pub(crate) fn crossings(problem: &FeaProblem, of: &[u32], o: P3, d: P3, far: f64) -> Vec<(f64, bool)> {
+pub(crate) fn crossings(problem: &FeaProblem, of: &[Ball], o: P3, d: P3, far: f64) -> Vec<(f64, bool)> {
     let mut all: Vec<(f64, bool)> = of
         .iter()
-        .filter_map(|&t| {
+        .filter(|b| {
+            let w = sub(b.at, o);
+            let along = dot3(w, d);
+            dot3(w, w) - along * along <= b.r * b.r
+        })
+        .filter_map(|&Ball { t, .. }| {
             let [a, b, c] = problem.triangles[t as usize].map(|i| problem.vertices[i as usize]);
             let (e1, e2) = (sub(b, a), sub(c, a));
             let q = cross(d, e2);
@@ -3489,17 +3496,38 @@ pub(crate) fn crossings(problem: &FeaProblem, of: &[u32], o: P3, d: P3, far: f64
 }
 
 /// How far `p` is off the nearest of these triangles of the part.
-pub(crate) fn off_surface(problem: &FeaProblem, of: &[u32], p: P3) -> f64 {
-    of.iter()
-        .map(|&t| {
-            let [a, b, c] = problem.triangles[t as usize].map(|i| problem.vertices[i as usize]);
-            let n = unit(cross(sub(b, a), sub(c, a)));
-            let off = dot3(sub(p, a), n);
-            let q = sub(p, scale(n, off));
-            let over = [(a, b), (b, c), (c, a)].iter().all(|&(x, y)| dot3(cross(sub(y, x), sub(q, x)), n) >= 0.0);
-            if over { off.abs() } else { seg_dist(p, a, b).min(seg_dist(p, b, c)).min(seg_dist(p, c, a)) }
-        })
-        .fold(f64::INFINITY, f64::min)
+pub(crate) fn off_surface(problem: &FeaProblem, of: &[Ball], p: P3) -> f64 {
+    let mut least = f64::INFINITY;
+    for &Ball { t, at, r } in of {
+        // (What it is in is further off than one already found.)
+        let w = sub(p, at);
+        if dot3(w, w) > (least + r) * (least + r) {
+            continue;
+        }
+        let [a, b, c] = problem.triangles[t as usize].map(|i| problem.vertices[i as usize]);
+        let n = unit(cross(sub(b, a), sub(c, a)));
+        let off = dot3(sub(p, a), n);
+        let q = sub(p, scale(n, off));
+        let over = [(a, b), (b, c), (c, a)].iter().all(|&(x, y)| dot3(cross(sub(y, x), sub(q, x)), n) >= 0.0);
+        least = least.min(if over { off.abs() } else { seg_dist(p, a, b).min(seg_dist(p, b, c)).min(seg_dist(p, c, a)) });
+    }
+    least
+}
+
+/// One of the part's triangles, and a ball it is in, a little larger than it need be.
+#[derive(Clone, Copy)]
+pub(crate) struct Ball {
+    t: u32,
+    at: P3,
+    r: f64,
+}
+
+impl Ball {
+    pub fn of(problem: &FeaProblem, t: u32) -> Ball {
+        let q = problem.triangles[t as usize].map(|i| problem.vertices[i as usize]);
+        let at = scale(add(add(q[0], q[1]), q[2]), 1.0 / 3.0);
+        Ball { t, at, r: 1e-6 + 1.001 * q.iter().map(|&p| dist(p, at)).fold(0.0, f64::max) }
+    }
 }
 
 /// Whether `o` is in the part: what is met first from there along `d` is a way out.

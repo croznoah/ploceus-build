@@ -99,3 +99,33 @@ fn what_each_root_carries_whatever_is_round_it() {
     // One that tapers, 5.7 degrees a side: 93.
     of("taper", "  body = polygon(base: [-30, 0], [30, 0], [30, 20], [5, 20], tip: [3.8, 32], [-3.8, 32], [-5, 20], [-30, 20], h: 10)\n}\nfixed p.body.side(base)\nload 1388.892 N on p.body.side(tip) toward +x");
 }
+
+/// A pin that sticks out of a snug hole bends most at the hole's mouth, 100 MPa by hand. That is the edge of what presses on
+/// it, and what is beside such an edge did not count: it was read a quarter of its width further out, where it has 89.
+#[test]
+fn a_pin_is_judged_by_what_it_carries_at_the_mouth_of_its_hole() {
+    let _one = ploceus_eval::sim::fea::test_turn();
+    let m = evaluate(
+        "part base material al6061 {\n  b = box(40, 20, h: 24) at {x: 0, y: 0, z: 0}\n  eye = cut cylinder(d: 6, h: 60) at {x: 0, y: -4, z: 12} along +y\n}\npart pin material al6061 {\n  p = cylinder(d: 6, h: 29) at {x: 0, y: -4, z: 12} along +y\n}\nfixed base.b.bottom\nload 141.372 N on pin.p.top toward -z\ncheck assembly_safety(pin) >= 2.9677\n",
+    );
+    assert_eq!(m.errors(), 0, "{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
+    let d = &m.checks[0].detail;
+    assert_eq!(m.checks[0].pass, Some(false), "{d}");
+    let v = d.split("peak ").nth(1).and_then(|t| t.split(' ').next()).and_then(|t| t.parse::<f64>().ok()).unwrap_or_else(|| panic!("{d}"));
+    assert!((96.0..112.0).contains(&v), "{d}");
+}
+
+/// A shaft held up to 1 mm from a shoulder with a round of 1 mm. The round has 1.9 times the 100 MPa beside it by Peterson's
+/// charts, and more for a hold as stiff as this one: all of it was taken for the hold's own spike, and 140 was said.
+#[test]
+fn a_small_round_beside_what_holds_a_shaft_counts() {
+    let _one = ploceus_eval::sim::fea::test_turn();
+    let m = evaluate(
+        "part shaft material s355 {\n  small = cylinder(d: 20, h: 12)\n  big = add cylinder(d: 26, h: 30) on small.top\n  fil = fillet edges(small.side, big.bottom) 1\n}\nfixed shaft.small.side within z 0..10\nload 2534 N on shaft.big.top toward +x\ncheck stress(shaft) <= 176 MPa\n",
+    );
+    assert_eq!(m.errors(), 0, "{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
+    let d = &m.checks[0].detail;
+    assert_eq!(m.checks[0].pass, Some(false), "{d}");
+    let v = d.split("stress(shaft) is ").nth(1).and_then(|t| t.split(' ').next()).and_then(|t| t.parse::<f64>().ok()).unwrap_or_else(|| panic!("{d}"));
+    assert!((185.0..250.0).contains(&v), "{d}");
+}

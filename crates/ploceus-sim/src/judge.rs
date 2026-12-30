@@ -159,7 +159,7 @@ struct Line {
     /// The exact faces it is between, where they are known: the next stretch of the same edge has the same.
     between: Option<(u32, u32)>,
     /// The part's triangles as near as its spike reaches, once asked.
-    near: OnceLock<Vec<u32>>,
+    near: OnceLock<Vec<fea::Ball>>,
 }
 
 /// An edge a part has besides its own: where a joint with another ends. The way out of the joined
@@ -213,7 +213,7 @@ pub(crate) struct Found {
 pub(crate) struct Judge<'a> {
     problem: &'a FeaProblem,
     lines: Vec<Line>,
-    hollow: Vec<(P3, P3, f64)>,
+    hollow: Vec<(P3, P3, f64, f64)>,
     /// The lines near each cell of a grid over the part.
     grid: HashMap<(i64, i64, i64), Vec<u32>>,
     rounds: HashMap<(i64, i64, i64), Vec<u32>>,
@@ -316,7 +316,7 @@ impl<'a> Judge<'a> {
             (0..self.problem.triangles.len() as u32).filter(|&t| {
                 let q = self.problem.triangles[t as usize].map(v);
                 (0..3).all(|k| q.iter().any(|p| p[k] >= lo[k]) && q.iter().any(|p| p[k] <= hi[k]))
-            }).collect()
+            }).map(|t| fea::Ball::of(self.problem, t)).collect()
         });
         let d = scale(sub(to, p), 1.0 / far);
         let through = fea::crossings(self.problem, near, p, d, far);
@@ -401,13 +401,27 @@ impl<'a> Judge<'a> {
         grid.get(&(c[0], c[1], c[2])).map_or(&[], |v| v.as_slice())
     }
 
+    /// How large the inside round or hole is that `p` is on.
+    fn round(&self, p: P3) -> Option<f64> {
+        self.at(&self.rounds, p).iter().map(|&h| self.hollow[h as usize]).filter(|&(a, b, w, _)| seg_dist(p, a, b) < w).map(|h| h.3).min_by(f64::total_cmp)
+    }
+
     /// How far a spike at `p` reaches, of the wall it is in.
     fn share(&self, p: P3) -> f64 {
-        let round = self.at(&self.rounds, p).iter().any(|&h| {
-            let (a, b, w) = self.hollow[h as usize];
-            seg_dist(p, a, b) < w
-        });
-        if round { REACH_AT_ROUND } else { REACH }
+        if self.round(p).is_some() { REACH_AT_ROUND } else { REACH }
+    }
+
+    /// How far from a line the stress at `p` does not count. On an inside round beside where what holds the part ends, no more
+    /// than half its radius: the round has a peak of its own as wide as that. (A shaft of 20 mm held up to 1 mm from a
+    /// shoulder with a round of 1 had 215 MPa there on every mesh, and passed with 140.)
+    fn hides(&self, i: usize, p: P3) -> f64 {
+        self.hides_on(i, self.round(p))
+    }
+
+    /// The same, by the round it is on.
+    fn hides_on(&self, i: usize, round: Option<f64>) -> f64 {
+        let far = self.stretch(i, if round.is_some() { REACH_AT_ROUND } else { REACH });
+        round.filter(|_| matches!(self.lines[i].kind, Kind::Rim(_))).map_or(far, |r| far.min(0.5 * r))
     }
 
     /// The line whose spike reaches `p` most, and how far off it is of how far it reaches.
@@ -421,16 +435,20 @@ impl<'a> Judge<'a> {
         if lines.is_empty() {
             return None;
         }
-        let share = self.share(p);
-        lines
+        let round = self.round(p);
+        let mut of: Vec<(usize, f64)> = lines
             .iter()
             .filter(|&&i| rims || !matches!(self.lines[i as usize].kind, Kind::Rim(_)))
             .filter_map(|&i| {
-                let r = self.stretch(i as usize, share);
+                let r = self.hides_on(i as usize, round);
                 let d = seg_dist(p, self.lines[i as usize].a, self.lines[i as usize].b);
-                (r > 0.0 && d < r && self.sees(i as usize, p)).then_some((i as usize, d / r))
+                (r > 0.0 && d < r).then_some((i as usize, d / r))
             })
-            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .collect();
+        // (Nearest first, and no further than the first that sees it: a round edge is hundreds of lines, and to look
+        // through the part for each took minutes.)
+        of.sort_by(|a, b| a.1.total_cmp(&b.1));
+        of.into_iter().find(|o| self.sees(o.0, p))
     }
 
     /// How near a line nothing counts: as far as its spike reaches, and beside what holds a part no further than a
@@ -453,10 +471,15 @@ impl<'a> Judge<'a> {
 
     /// Whether `p` is as near a line as nothing counts.
     fn at_core(&self, p: P3) -> bool {
-        self.at(&self.grid, p).iter().any(|&i| {
-            let (l, d) = (&self.lines[i as usize], seg_dist(p, self.lines[i as usize].a, self.lines[i as usize].b));
-            d < 0.9 * (if matches!(l.kind, Kind::Rim(_)) { self.core(i as usize) } else { self.stretch(i as usize, self.share(p)) }) && self.sees(i as usize, p)
-        })
+        let round = self.round(p);
+        let mut of: Vec<(u32, f64)> = self
+            .at(&self.grid, p)
+            .iter()
+            .map(|&i| (i, seg_dist(p, self.lines[i as usize].a, self.lines[i as usize].b)))
+            .filter(|&(i, d)| d < 0.9 * (if matches!(self.lines[i as usize].kind, Kind::Rim(_)) { self.core(i as usize) } else { self.hides_on(i as usize, round) }))
+            .collect();
+        of.sort_by(|a, b| a.1.total_cmp(&b.1));
+        of.iter().any(|o| self.sees(o.0 as usize, p))
     }
 
     /// The line whose spike each node is in, by how much stress each has too (`v`). The spike of what holds a part rises all the way to its
@@ -523,11 +546,11 @@ impl<'a> Judge<'a> {
             let d = |i: u32| seg_dist(p, self.lines[i as usize].a, self.lines[i as usize].b);
             d(a).total_cmp(&d(b))
         })? as usize;
-        let reach = self.reach(i, self.share(p));
+        let reach = self.reach(i, self.share(p)).min(self.hides(i, p));
         let o = &self.problem.options;
         let depth = o.carries.map_or(0.0, |d| o.carries_across.into_iter().chain(o.lasts).fold(d, f64::min).min(self.wall(i)));
         let l = &self.lines[i];
-        (reach > 0.0 && seg_dist(p, l.a, l.b) < 1.5 * self.stretch(i, self.share(p))).then_some((reach / if l.kind == Kind::Joint && l.past.is_some() && !l.presses { ACROSS_AT_JOINT } else { 3.0 }).max(depth / 6.0))
+        (reach > 0.0 && seg_dist(p, l.a, l.b) < 1.5 * self.hides(i, p)).then_some((reach / if l.kind == Kind::Joint && l.past.is_some() && !l.presses { ACROSS_AT_JOINT } else { 3.0 }).max(depth / 6.0))
     }
 
     /// Whether what goes through the wall at `p` runs along another such line, all of it in that
@@ -623,10 +646,12 @@ impl<'a> Judge<'a> {
     /// What the walls carry at a sharp inside edge, by what they carry further off, for each of `through` that is at one:
     /// the root of an arm carries its whole moment there, and a way through beside the edge, whose stresses are averaged
     /// with those of what the arm stands on, had 60 to 80% of it. (Both count. What does not go on as thick has none.)
+    /// The same where a part comes out from under what presses on it: a pin that stuck out of a snug hole was read a quarter
+    /// of its width off the hole's mouth, and passed with 89 MPa where the mouth has 100.
     fn at_corners(&self, mesh: &QuadMesh, own: &fea::Within, through: &[(usize, P3, (P3, P3))]) -> Vec<(usize, P3, [f64; 6])> {
         let of: Vec<(usize, P3, (P3, P3), f64)> = through
             .iter()
-            .filter(|t| self.lines[t.0].kind == Kind::Corner)
+            .filter(|t| { let l = &self.lines[t.0]; l.kind == Kind::Corner || l.presses && l.past.is_some() })
             .filter_map(|&(l, p, (from, into))| fea::through(self.problem, add(from, scale(into, 0.01 * self.wall(l))), into, 0.01).map(|(a, b)| (l, p, (from, into), b - a)))
             .collect();
         let ways: Vec<(P3, (P3, P3), f64)> = of.iter().map(|o| (o.1, o.2, o.3)).collect();

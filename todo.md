@@ -93,6 +93,12 @@ The random tester shows that answers are consistent, not that they're right. It 
 | Alongside | Heat through solids | NAFEMS T2, T3, T4 | within 1% |
 | Alongside | Stress from heat | NAFEMS T1 | within 2% |
 
+**The last step for every type is a set it has never seen (2026-12-29).** Single, pinned and bolted parts and heat through solids are open again: the rule for which stresses count let some failing parts pass, and comparing with CalculiX through that same rule could not show it. To be checked off again, a type needs, in this order:
+
+1. The known designs and those with answers by hand, on one version with nothing left to fix.
+2. That version frozen, then new designs it has never been run on, with shapes picked by someone other than whoever wrote the fix. Their right answers are written down first: by hand where a formula exists, by CalculiX otherwise, with limits close to them.
+3. No wrong pass. If there is one, it is fixed, that set counts as seen, and a new one is made.
+
 **Single parts are checked off (2026-12-28).** 60 new random designs, each also turned, doubled in size and at twice the load: 240 solves, no wrong answers, 13 of 528 "not proven", all close to a limit. Where CalculiX on its own mesh read more than about 5% apart, a finer mesh of its own brought it to within about 4%.
 
 **Glued parts are checked off (2026-12-28).** 24 new random designs the same four ways: 96 solves, no wrong answers, 3 of 144 "not proven" (one strut within 1% of its limit). All 24 agree with CalculiX on its own mesh: rods and arms within 1.6%, the lightly loaded end blocks within 5%.
