@@ -241,6 +241,7 @@ Printed parts after many loads (fatigue) are still judged at the highest stress.
 - [x] Publish a list of the supported types. Anything else is labelled "estimate" and never counts towards "every check passes". (`docs/accuracy.md`.)
 - [ ] Every answer states the material grade, bolt class, tightness and friction it assumed. (Parts together: done. Single parts name the grade and its yield strength.)
 - [ ] Fresh audits of the checks and docs.
+- [ ] Compare with real measurements that others have published, since no one here can test parts: bolted plates first (ETH Zurich, 72 specimens, https://www.research-collection.ethz.ch/handle/20.500.11850/666865), then notched and shouldered metal parts, cooling in still air, and printed parts, where the most is unknown. What each test measured, and what it does not cover, is written down with the result.
 - [ ] Rounds of complex designs through the real agent, with no wrong answers from the build two rounds in a row.
 
 **Production ready is per type.** The first release can be single parts, with the rest added as they're checked off. Clean agent rounds are the last gate, not the proof: the proof is steps 4 and 5.
