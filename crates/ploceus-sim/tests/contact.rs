@@ -213,3 +213,27 @@ fn a_harder_push_on_a_loose_shaft_never_looks_safer() {
     }
     assert!(less == 4 && more > 1.3, "{less} of 4, by up to {more}");
 }
+
+/// A pin two degrees askew in its hole, held at one end, and the ring on it pulled sideways: what touches and what
+/// slips settles, and the pin carries the pull. (It went round and round for three hundred rounds. With a degree, more
+/// play or smaller elements it settled before too: of 24 such pins only this one did not.)
+#[test]
+fn a_pin_askew_in_its_hole_settles() {
+    let steel = Elastic::isotropic(210_000.0, 0.29, 7850.0);
+    let mut lug = ring([0.0; 2], 5.05, 15.0, 8.0, 48, 2.0, false);
+    let mut pin = ring([0.0; 2], 0.0, 5.0, 28.0, 48, 2.0, false);
+    pin.options.surface = None;
+    let (sin, cos) = 2f64.to_radians().sin_cos();
+    for v in &mut pin.vertices {
+        let (x, y) = (v[0], v[1] - 14.0);
+        *v = [x * cos + y * sin, y * cos - x * sin + 4.0, v[2]];
+    }
+    (lug.material, pin.material) = (steel.clone(), steel);
+    let end = at(&pin, |q| q[1] < -9.0);
+    pin.supports.push(Support::fixed("end", end));
+    let side = at(&lug, |q| q[0].hypot(q[2]) > 14.9 && q[0] < -7.0);
+    lug.loads.push(Load::force("pull", side, [-10_000.0, 0.0, 0.0]));
+    let r = solve(&[pin, lug], &[touching(0.4)], &[], &AssemblyOptions { max_refinements: 0, ..Default::default() }).unwrap();
+    assert!(r.rounds < 150, "{} rounds", r.rounds);
+    assert!((0.9..1.3).contains(&(r.joints[0].press / 10_000.0)), "{} N", r.joints[0].press);
+}
