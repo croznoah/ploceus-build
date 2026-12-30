@@ -264,6 +264,8 @@ pub struct ThermalResult {
     /// Net heat flowing into fixed-temperature faces, W (negative where a fixed face, like a
     /// heated bed, feeds heat in). `watts_in = watts_out + watts_to_fixed` when solved.
     pub watts_to_fixed: f64,
+    /// How much of the heat is unaccounted for, of all of it: the temperatures may be off by as much of their rise.
+    pub unbalanced: f64,
     pub cell: f64,
     pub cells: usize,
     pub iterations: usize,
@@ -1723,6 +1725,7 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
         watts_in,
         watts_out,
         watts_to_fixed,
+        unbalanced: off,
         cell,
         cells: n_unk,
         iterations,

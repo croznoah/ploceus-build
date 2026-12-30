@@ -413,7 +413,9 @@ pub(crate) fn settled(setup: &ThermalSetup) -> Res<Settled> {
                         if across < ACROSS { (off / (1.4 - 1.0)).max(0.25 * most / across).min(most) } else { 0.0 }
                     }).collect();
                     let sure = done || agreed && round < ACROSS * r.cell;
-                    before = Some(Settled { r: std::sync::Arc::new(r), opts, off: off.max(0.02 * most), round: steps, sure });
+                    // (Heat that went nowhere is warmth not known.)
+                    let lost = r.unbalanced;
+                    before = Some(Settled { r: std::sync::Arc::new(r), opts, off: off.max(lost.max(0.02) * most), round: steps, sure });
                     agreed |= done;
                     // (One thinner than two cells has planes of its own at its faces.)
                     let cell = before.as_ref().map_or(0.0, |b| b.r.cell);
@@ -565,14 +567,14 @@ fn solve(cx: &Cx, case: &str, c: &Climate) -> Res<HeatRun> {
     // Vented enclosures: inside faces see the air the airflow network gives (all the heat in
     // the air: a conservative bound); a fan stirs it.
     // (What is held by that air is off by as much as the air may be.)
-    let mut air_off = 0.0f64;
+    let mut ailost = 0.0f64;
     if let Ok(air) = super::air::run(cx, case, c).as_ref() {
         if let Some(w) = &air.unsaid {
             return Err(w.clone());
         }
         for e in &air.enclosures {
             if let Some(t) = e.air_c {
-                air_off = air_off.max(air.off * (t - air.ambient_c).abs());
+                ailost = ailost.max(air.off * (t - air.ambient_c).abs());
                 let region = Region::Box { lo: e.lo, hi: e.hi };
                 let (speed, way, streams) = super::air::past(e);
                 setup.boundaries.push(if e.fans > 0 { Boundary::Blown { region, air_c: t, speed, way, streams } } else { Boundary::Still { region, air_c: t } });
@@ -585,7 +587,7 @@ fn solve(cx: &Cx, case: &str, c: &Climate) -> Res<HeatRun> {
         }
     }
     let Settled { r, off, round, sure, .. } = settled(&setup)?;
-    Ok(HeatRun { r, off: off + air_off, round: round.iter().map(|x| x + air_off).collect(), sure, setup: std::sync::Arc::new(setup), parts: index, assumed, ambient: (amb_c, amb_what) })
+    Ok(HeatRun { r, off: off + ailost, round: round.iter().map(|x| x + ailost).collect(), sure, setup: std::sync::Arc::new(setup), parts: index, assumed, ambient: (amb_c, amb_what) })
 }
 
 /// `temperature(part)`: its hottest point in the case's heat solve; `least`: its coldest, for a
