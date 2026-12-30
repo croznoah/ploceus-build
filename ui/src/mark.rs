@@ -1,13 +1,10 @@
-//! Ploceus's own mark, a design as any other (`assets/tour/logo.weave`), as the tour and the start
-//! page show it: it comes together from the ground up, each part onto the one before, and then
+//! Ploceus's own mark, a design as any other (`assets/tour/logo.weave`), as the tour
+//! shows it: it comes together from the ground up, each part onto the one before, and then
 //! turns a little to and fro.
-
-use std::sync::mpsc;
 
 use egui::{Rect, Ui};
 
 use crate::data::ModelKind;
-use crate::theme::Theme;
 use crate::viewer::{Camera, RenderOpts, Renderer, View};
 use crate::widgets;
 
@@ -35,48 +32,4 @@ pub fn paint(ui: &mut Ui, view: &mut View, renderer: &mut Renderer, rs: &egui_wg
     (view.cam, view.fitted) = (cam, true);
     let none = ui.interact(Rect::NOTHING, ui.scope_id().with("mark"), egui::Sense::hover());
     view.show(ui, renderer, rs, area, &none, kind, crate::theme::design_theme(std::path::Path::new("design.weave")), o);
-}
-
-/// The start page's: it comes together once, as the app starts.
-#[derive(Default)]
-pub struct Mark {
-    building: Option<mpsc::Receiver<crate::real::Build>>,
-    kind: Option<ModelKind>,
-    view: View,
-    /// How long it has been at it. (Not when it was last looked at: it waits while it is not.)
-    s: f32,
-}
-
-impl Mark {
-    /// `size` big round `mid`. `seen`: nothing is over the page.
-    pub fn show(&mut self, ui: &mut Ui, renderer: &mut Renderer, rs: &egui_wgpu::RenderState, mid: egui::Pos2, size: f32, t: &Theme, seen: bool) {
-        let Some(kind) = self.kind else {
-            let rx = self.building.get_or_insert_with(|| {
-                let (tx, rx) = mpsc::channel();
-                let ctx = ui.ctx().clone();
-                std::thread::spawn(move || {
-                    _ = tx.send(crate::real::sketch(TEXT, None));
-                    ctx.request_repaint();
-                });
-                rx
-            });
-            if let Ok(b) = rx.try_recv() {
-                self.kind = Some(crate::real::register(b));
-                self.building = None;
-                ui.ctx().request_repaint();
-            }
-            return;
-        };
-        // It keeps still behind another window, once it is whole.
-        if seen && (self.s < WHOLE || ui.input(|i| i.viewport().focused.unwrap_or(true))) {
-            self.s += ui.input(|i| i.stable_dt).min(0.05);
-            ui.ctx().request_repaint();
-        }
-        let foot = Rect::from_center_size(mid, egui::Vec2::splat(size));
-        // (Room over it for its parts to come down through, and round it for its shadow.)
-        let area = Rect::from_min_max(foot.min - egui::vec2(24.0, size * 0.5), foot.max + egui::Vec2::splat(24.0));
-        let ppp = ui.ctx().pixels_per_point();
-        let o = RenderOpts { dark: t.dark, shadow: Some((6.0 * ppp, 12.0 * ppp)), shadow_dark: 0.2, shadow_ink: [0.0; 3], ..Default::default() };
-        paint(ui, &mut self.view, renderer, rs, area, foot, 60.0, kind, self.s, o);
-    }
 }

@@ -45,7 +45,7 @@ cargo run --release
 | `widgets.rs` | Buttons, pills, segmented, tabs, toggles, fields, menus, text helpers |
 | `icons.rs`, `lucide.rs` | Lucide icons rasterised with resvg at device resolution and tinted |
 | `chrome.rs` | Window drag regions, window controls, resize edges |
-| `drive.rs`, `drive_thumbs.rs` | Home screen and its design thumbnails |
+| `home.rs`, `drive_thumbs.rs` | Home screen (New, Open, Import and the recent designs) and its design thumbnails |
 | `settings.rs` | Settings: General, Agents and About |
 | `reset.rs` | Settings › General › Reset: deletes what Ploceus keeps, and restarts it as new |
 | `prefs.rs` | What Settings › General keeps, and the chat's size (`preferences.json` in the settings folder) |
