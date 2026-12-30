@@ -29,8 +29,9 @@ fn a_bent_bracket_of_sheet_is_answered_in_the_build() {
         "design e \"shelf bracket\"\npart b material steel made: sheet {\n  body = stroke([0, 200], [0, 0], [180, 0], w: 2, r: 5, h: 300)\n}\nfixed b.body.side(start)\nload 100 N on b.body.side(end) toward -y\ncheck deflection(b) <= 1 mm\ncheck stress(b) <= 1 MPa\n",
     );
     let (s, d) = value(&m, "stress(b");
-    // (And a sixth more, as the shelf goes on leaning over an upright that seven times the load buckles.)
-    assert!((100.0..122.0).contains(&s), "{d}");
+    // (Most at the inside of its bend: a curved beam of inner radius 4 has 103 MPa there where nothing holds its width, and
+    // a wide one that cannot curl 0.89 of that by von Mises in its middle. Two finer meshes give 99.7 and 99.8.)
+    assert!((95.0..108.0).contains(&s), "{d}");
     // Upright and shelf in turn, as beams: M l2 / 2EI across at the corner's turn, and P l3 / 3EI.
     let i = 300.0 * 8.0 / 12.0;
     let hand = 100.0 * 178.0 * 178.0 * 198.0 / (200_000.0 * i) + 100.0 * 178.0f64.powi(3) / (3.0 * 200_000.0 * i);

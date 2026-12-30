@@ -144,6 +144,25 @@ fn a_small_round_beside_what_holds_a_shaft_counts() {
     assert!((185.0..250.0).contains(&v), "{d}");
 }
 
+/// What a rigid clamp does to a thin or hollow end is no more than statics have the whole section carry there, with what von
+/// Mises makes of the pull along the edge. By hand: a flat bar and a wide plate of 100 MPa, a leaf spring of 469, a square
+/// tube of 52.2, that read 115, 111, 551 and 64.
+#[test]
+fn a_thin_or_hollow_held_end_is_judged_by_what_its_section_carries() {
+    let _one = ploceus_eval::sim::fea::test_turn();
+    let of = |what: &str, src: &str, hand: f64, over: f64| {
+        let m = evaluate(&format!("part p material steel {{\n{src}\ncheck stress(p) <= 5 MPa\n"));
+        assert_eq!(m.errors(), 0, "{what}: {:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
+        let d = &m.checks[0].detail;
+        let v = d.split("stress(p) is ").nth(1).and_then(|t| t.split(' ').next()).and_then(|t| t.parse::<f64>().ok()).unwrap_or_else(|| panic!("{what}: {d}"));
+        assert!((0.96 * hand..over * hand).contains(&v), "{what}: {v} for {hand}: {d}");
+    };
+    of("flat bar", "  b = box(40, 4, h: 60)\n}\nfixed p.b.bottom\nload 177.78 N on p.b.top toward +y", 100.0, 1.06);
+    of("wide plate", "  b = box(80, 4, h: 60)\n}\nfixed p.b.bottom\nload 355.56 N on p.b.top toward +y", 100.0, 1.06);
+    of("leaf", "  b = box(60, 12, h: 0.8) at {x: 30, y: 0, z: 0}\n}\nfixed p.b.side(-x)\nload 10 N on p.b.side(+x) toward -z", 468.8, 1.06);
+    of("square tube", "  b = box(300, 40, h: 60) at {x: 150, y: 0, z: 0}\n  c = cut box(300, 32, h: 52) at {x: 150, y: 0, z: 4}\n}\nfixed p.b.side(-x)\nload 2000 N on p.b.side(+x) toward -z", 52.2, 1.10);
+}
+
 /// A thin printed strap that is only pulled does not buckle, and its strength is proven.
 #[test]
 fn a_pulled_strap_is_not_unproven_for_its_buckling() {
@@ -151,4 +170,51 @@ fn a_pulled_strap_is_not_unproven_for_its_buckling() {
     let m = evaluate("printer { material: PETG }\npart strap {\n  body = box(80, 15, h: 1.5) at {x: 40, y: 0, z: 0}\n}\nfixed strap.body.side(-x)\nload 250 N on strap.body.side(+x) toward +x\ncheck safety_factor(strap) >= 3.56\n");
     assert_eq!(m.errors(), 0);
     assert_eq!(m.checks[0].pass, Some(true), "{}", m.checks[0].detail);
+}
+
+/// A plywood arm held at its end, by beam theory: a short one goes by its plies sliding over each other (1.5 V / A), a long
+/// one by bending.
+#[test]
+fn a_held_plywood_arm_is_judged_as_a_beam_is() {
+    let _one = ploceus_eval::sim::fea::test_turn();
+    for (l, by, hand, off) in [(60.0, "its plies sliding", 2.22 / (1.5 * 1000.0 / 1080.0), 0.07), (120.0, "along the sheet", 35.0 / (6.0 * 1000.0 * 120.0 / (60.0 * 324.0)), 0.03)] {
+        let m = evaluate(&format!("part arm material plywood made: cut {{\n  b = box(x: {l}, y: 60, z: 18) at {{x: {}, y: 0, z: 0}}\n}}\nfixed arm.b.side(-x)\nload 1000 N on arm.b.side(+x) toward -z\ncheck safety_factor(arm) >= 1\n", l / 2.0));
+        assert_eq!(m.errors(), 0);
+        let d = &m.checks[0].detail;
+        let v = d.split("safety_factor(arm) is ").nth(1).and_then(|t| t.split(' ').next()).and_then(|t| t.parse::<f64>().ok()).unwrap_or_else(|| panic!("{d}"));
+        assert!((v / hand - 1.0).abs() < off && d.contains(by), "{v} for {hand}: {d}");
+    }
+}
+
+/// Where the load itself pulls one place of a held edge harder than the rest, all of it counts, and is not taken for what
+/// the clamp does. Against thin plates worked out with conforming elements (which give a clamped square plate 19.21 where
+/// the handbook has 19.24): a plate pushed at one spot reads up to nearly three times what its whole section says.
+#[test]
+fn a_load_near_one_spot_of_a_held_edge_counts_in_full() {
+    let _one = ploceus_eval::sim::fea::test_turn();
+    let of = |src: &str, what: &str| {
+        let m = evaluate(src);
+        assert_eq!(m.errors(), 0, "{src}");
+        let d = &m.checks[0].detail;
+        d.split(what).nth(1).and_then(|t| t.split(' ').next()).and_then(|t| t.parse::<f64>().ok()).unwrap_or_else(|| panic!("{d}"))
+    };
+    // (The highest is 4 mm from its side: 19.4 MPa, a factor of 1.55. What is read there stops 10 mm short: 17, or 1.78.)
+    let printed = of("printer { material: PLA, infill: 100 }\npart p {\n  rod = box(80, 4, h: 40)\n}\nfixed p.rod.bottom\nload 40 N at {x: 38, y: -2, z: 36} toward +y\ncheck safety_factor(p) >= 1.95\n", "safety_factor(p) is ");
+    assert!(printed < 1.86, "{printed}");
+    let middle = of("part p material steel {\n  rod = box(80, 4, h: 40)\n}\nfixed p.rod.bottom\nload 200 N at {x: 0, y: -2, z: 36} toward +y\ncheck stress(p) <= 60 MPa\n", "stress(p) is ");
+    assert!((0.96 * 44.3..1.05 * 44.3).contains(&middle), "{middle}");
+    let round = of("part p material steel {\n  plate = box(100, 100, h: 4)\n}\nfixed p.plate.side(-x), p.plate.side(+x), p.plate.side(-y), p.plate.side(+y)\npressure 0.1 MPa on p.plate.top\ncheck stress(p) <= 18 MPa\n", "stress(p) is ");
+    assert!((0.96 * 19.24..1.05 * 19.24).contains(&round), "{round}");
+}
+
+/// The tips of an I-beam's flanges, where it is held and bent the weak way: 100 MPa by M c / I. They were passed over, and
+/// the answer was what the first spot clear of the held face had, 83 to 92 MPa.
+#[test]
+fn the_tips_of_a_held_flange_are_judged() {
+    let _one = ploceus_eval::sim::fea::test_turn();
+    let m = evaluate("part p material steel {\n  web = box(4, 40, h: 160)\n  top = add box(40, 4, h: 160) at {x: 0, y: 22, z: 0}\n  bot = add box(40, 4, h: 160) at {x: 0, y: -22, z: 0}\n}\nfixed p.web.bottom, p.top.bottom, p.bot.bottom\nload 1346 N on p.web.top toward +x\ncheck stress(p) <= 93 MPa\n");
+    assert_eq!(m.errors(), 0);
+    let d = &m.checks[0].detail;
+    let v = d.split("stress(p) is ").nth(1).and_then(|t| t.split(' ').next()).and_then(|t| t.parse::<f64>().ok()).unwrap_or_else(|| panic!("{d}"));
+    assert!((97.0..105.0).contains(&v), "{v}: {d}");
 }

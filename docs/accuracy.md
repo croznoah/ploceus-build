@@ -8,7 +8,7 @@ Each kind of check below was compared with [CalculiX](http://www.calculix.de) on
 
 | Kind | Compared with | How close | New designs |
 |---|---|---|---|
-| One metal part, strength and bending | CalculiX; NAFEMS LE1, LE10, LE11; formulas by hand | stress within about 4% (benchmarks 1%); at a held end up to 23% high, the safe side | 60, each four ways, and 36 with sealed answers |
+| One metal part, strength and bending | CalculiX; NAFEMS LE1, LE10, LE11; formulas by hand | stress within about 4% (benchmarks 1%); at a held end up to 6% high for solid sections and 25% for thin tubes, the safe side, but up to 17% low there on a wide plate pushed near its corner | 60, each four ways, and 36 with sealed answers |
 | Pinned parts, snug or with play | CalculiX; statics by hand | the link within 5%, a lightly loaded fork up to 9% high | 24, each four ways, and 12 with sealed answers |
 | One printed part, solid or hollow | CalculiX; statics by hand | stress within about 4%; thin parts up to 21% high where they are held, the safe side | some of the 60, and 34 with sealed answers |
 | Bolted parts | CalculiX with solid screws; formulas by hand | within about 5%; a hollow part joined to a plate 30% high, the safe side | 18, and 11 with sealed answers |

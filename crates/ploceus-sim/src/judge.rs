@@ -224,6 +224,28 @@ struct Section {
     /// Where its edges and the elements it cuts meet, and those of what else lies in that plane.
     corners: Vec<P3>,
     others: Vec<P3>,
+    /// Whether it is all of what a band round it would hold: not a tube, an angle or a channel.
+    full: bool,
+}
+
+/// How much what a band round these places would hold is.
+fn hull_area(mut at: Vec<[f64; 2]>) -> f64 {
+    at.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
+    let turn = |a: [f64; 2], b: [f64; 2], c: [f64; 2]| (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+    let half = |at: &mut dyn Iterator<Item = [f64; 2]>| {
+        let mut out: Vec<[f64; 2]> = Vec::new();
+        for p in at {
+            while out.len() > 1 && turn(out[out.len() - 2], out[out.len() - 1], p) <= 0.0 {
+                out.pop();
+            }
+            out.push(p);
+        }
+        out
+    };
+    let mut round = half(&mut at.iter().copied());
+    round.pop();
+    round.extend(half(&mut at.iter().rev().copied()));
+    0.5 * round.windows(2).map(|w| w[0][0] * w[1][1] - w[1][0] * w[0][1]).sum::<f64>().abs()
 }
 
 impl Section {
@@ -272,14 +294,16 @@ impl Section {
         let y = cross(n, x);
         let flat = |p: P3| { let d = sub(p, q); [dot3(d, x), dot3(d, y)] };
         // Its area and that times the places and their squares, each element for as stiff as it is; and what goes through it.
-        let (mut sums, mut goes, mut stiffest) = ([0.0f64; 6], [0.0f64; 3], 0.0f64);
+        let (mut sums, mut goes, mut stiffest, mut size) = ([0.0f64; 6], [0.0f64; 3], 0.0f64, 0.0f64);
         for k in (0..cut.len()).filter(|&k| mine[k]) {
             let e = cut[k];
             let t = &mesh.tets[e];
             let stiff = mesh.scale_of(e);
             for (p, i) in pieces[k].iter().flat_map(|p| (1..p.len() - 1).map(move |i| (p, i))) {
                 let [a, b, c] = [flat(p[0]), flat(p[i]), flat(p[i + 1])];
-                let area = 0.5 * ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])).abs() * stiff;
+                let area = 0.5 * ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])).abs();
+                size += area;
+                let area = area * stiff;
                 let sum = [a[0] + b[0] + c[0], a[1] + b[1] + c[1]];
                 let two = |i: usize, j: usize| area / 12.0 * (a[i] * a[j] + b[i] * b[j] + c[i] * c[j] + sum[i] * sum[j]);
                 for (s, add) in sums.iter_mut().zip([area, area * sum[0] / 3.0, area * sum[1] / 3.0, two(0, 0), two(0, 1), two(1, 1)]) {
@@ -314,7 +338,9 @@ impl Section {
         let (mx, my) = (goes[1] - goes[0] * cx, goes[2] - goes[0] * cy);
         let has = [goes[0] / a, (mx * iyy - my * ixy) / det, (my * ixx - mx * ixy) / det].map(|v| v * stiffest);
         let of = |which: bool| pieces.iter().zip(&mine).filter(|p| *p.1 == which).flat_map(|p| p.0).flatten().copied().collect();
-        Some(Section { at: add(q, add(scale(x, cx), scale(y, cy))), lie: [x, y], has, corners: of(true), others: of(false) })
+        let corners: Vec<P3> = of(true);
+        let full = size > 0.95 * hull_area(corners.iter().map(|&p| flat(p)).collect());
+        Some(Section { at: add(q, add(scale(x, cx), scale(y, cy))), lie: [x, y], has, corners, others: of(false), full })
     }
 
     /// The stress across it at a place.
@@ -715,8 +741,9 @@ impl<'a> Judge<'a> {
         // halfway through it, clear of the line itself.)
         let mut to = 0.0f64;
         for w in &line.walls {
-            let mid = add(add(p, scale(w.0, PAST * wall)), scale(w.1, 0.5 * wall));
-            let room = |way: f64| fea::through(self.problem, mid, scale(along, way), 1e-6).map_or(0.0, |t| t.1);
+            // (And close by it: halfway through the flange of a beam is its web, and by that the flange's end went on for as
+            // deep as the beam is. Its tips were never read: 100 MPa was 83.)
+            let room = |way: f64| [0.5, 0.1].into_iter().map(|deep| fea::through(self.problem, add(add(p, scale(w.0, PAST * wall)), scale(w.1, deep * wall)), scale(along, way), 1e-6).map_or(0.0, |t| t.1)).fold(f64::INFINITY, f64::min);
             let (on, back) = (room(1.0), room(-1.0));
             let by = if on + back < 4.0 * least { 0.0 } else if on < least { on - least } else if back < least { least - back } else { 0.0 };
             if by.abs() > to.abs() { to = by }
@@ -858,6 +885,44 @@ impl<'a> Judge<'a> {
             done.push((from, away, section));
         }
         out
+    }
+
+    /// What the whole section carries where each of these ways goes in at an edge a held face ends with the part at: the pull
+    /// over that face by the force and the moment that go through it ([`Judge::at_sections`]). None elsewhere, nor where that
+    /// face is not flat or not all of the section: a flat cut beside a screw hole goes through the whole plate, and has
+    /// little to say of what the hole's edge carries.
+    ///
+    /// And up to how many times that a clamp alone can make of it, by keeping the wall from getting narrower: 1.21 for a
+    /// plate under an even moment at a Poisson's ratio of 0.3 (thin plates worked out with conforming elements), 1.55 for
+    /// a tube (its wall bends for it: 1 + v sqrt(3 / (1 - v²)), shells of revolution). What is more comes from the load.
+    fn at_holds(&self, mesh: &QuadMesh, own: &[[[f64; 6]; 4]], through: &[(usize, P3, (P3, P3))]) -> Vec<Option<(f64, f64)>> {
+        if !mesh.through.is_empty() || own.len() != mesh.tets.len() {
+            return vec![None; through.len()];
+        }
+        let mut done: Vec<(P3, P3, Section, bool)> = Vec::new();
+        let most = |s: &Section, away: P3| { let v = self.problem.material.gets_narrower(away); if s.full { 1.0 + 0.7 * v } else { 1.0 + v * (3.0 / (1.0 - v * v)).sqrt() } };
+        let mut at = |&(l, p, (_, into)): &(usize, P3, (P3, P3))| -> Option<(f64, f64)> {
+            let away = scale(self.lines[l].over.filter(|_| self.ends_held(l))?, -1.0);
+            let wall = Some(self.wall(l)).filter(|w| w.is_finite() && *w > 0.0)?;
+            let from = add(p, scale(away, PAST * wall));
+            let start = add(from, scale(into, 0.1 * wall));
+            let same = |(q, n, s, _): &(P3, P3, Section, bool)| dot3(*n, away) > 0.99999 && dot3(sub(from, *q), away).abs() < 0.5 * PAST * wall && s.holds(start);
+            if let Some(k) = done.iter().position(same) {
+                return done[k].3.then(|| (done[k].2.at(p), most(&done[k].2, away)));
+            }
+            if done.len() == MOST_SECTIONS {
+                return None;
+            }
+            let section = Section::cut(mesh, own, from, away, start, PAST * wall)?;
+            let x = (section.at(p), most(&section, away));
+            let Kind::Rim(by) = self.lines[l].kind else { return None };
+            let flat: Vec<[P3; 3]> = self.problem.supports[by].triangles.iter().map(|&t| self.problem.triangles[t as usize].map(|i| self.problem.vertices[i as usize])).filter(|t| t.iter().all(|&c| dot3(sub(c, p), away).abs() < 0.01 * wall)).collect();
+            let held = |c: P3| flat.iter().any(|t| dist(crate::tetmesh::closest_on_tri(c, t[0], t[1], t[2]), c) < 0.1 * wall);
+            let all = crate::pool::runs(section.corners.len(), 256, |i| held(section.corners[i])).into_iter().all(|x| x);
+            done.push((from, away, section, all));
+            all.then_some(x)
+        };
+        through.iter().map(|t| at(t).filter(|x| x.0.is_finite())).collect()
     }
 
     /// The stress at the start of each way through a wall as thick as told, from beside an edge at a place, carried on from
@@ -1018,13 +1083,16 @@ impl<'a> Judge<'a> {
                     out[k] = a.map(|a| {
                         let ((mean, bend), way) = (a.carries(), through[k].2.1);
                         let shear = shear_over(&bend, way);
-                        std::array::from_fn(|c| mean[c] + bend[c] - shear[c])
+                        let s: [f64; 6] = std::array::from_fn(|c| mean[c] + bend[c] - shear[c]);
+                        // (Nor does anything pull on the free face there.)
+                        with_pull(&s, way, 0.0)
                     });
                 }
             }
             self.carried_on(mesh, &own, &through, &mut out);
             out
         };
+        let carried_there = if cold { self.at_holds(mesh, own, &through) } else { vec![None; through.len()] };
         // Under a strip, also what it carries at its other face: a pin bends most at the mouth of its hole, and what is
         // pressed on its one side there is pulled as hard on the other.
         let other: Vec<Option<[f64; 6]>> = {
@@ -1108,7 +1176,7 @@ impl<'a> Judge<'a> {
                         best = Some((Peak { value: x, at: p }, Some(self.lines[l].kind), Some(self.wall(l).min(depth.unwrap_or(f64::INFINITY))), s));
                     }
                 };
-                for (((t, s), o), beside) in through.iter().zip(&whole).zip(&other).zip(&beside) {
+                for ((((t, s), o), beside), there) in through.iter().zip(&whole).zip(&other).zip(&beside).zip(&carried_there) {
                     let line = &self.lines[t.0];
                     let Some(s) = s.as_ref().filter(|_| depth.is_none() || line.faces.is_none()) else { continue };
                     // (What a wall carries right under a strip is the strip's own pressure too.)
@@ -1120,12 +1188,28 @@ impl<'a> Judge<'a> {
                     // (Where the held face ends with the part, all that lies in it comes from its not getting narrower. In
                     // layers that is a pull across them, where they hold least: a printed strap pulled along them had a
                     // quarter less than it holds. One that is warmed is loaded by just that.)
+                    // (And that pull is no more than statics have the whole section carry there, or than it comes to with
+                    // what lies in the edge. Kept from getting narrower, a wall bends and its middle is pulled harder: a leaf
+                    // spring of 469 MPa read 551, a pipe of 59 read 78, which no clamp that gives a little does to them.
+                    // But where it is pulled harder than a clamp makes it, the load does that: a plate pushed near its corner
+                    // has nearly three times there of what its whole section says, and all of that counts.)
+                    let over = |n: P3| {
+                        let pull = pull_over(s, n);
+                        let most = there.filter(|_| pull.is_finite()).map_or(f64::INFINITY, |(c, clamp): (f64, f64)| {
+                            let beside = pull_over(s, unit(cross(n, t.2.1)));
+                            let least = c.abs().max((pull * pull - pull * beside + beside * beside).sqrt());
+                            // (From there on by steps too small to see, to all of it at a tenth more.)
+                            let load = ((pull.abs() / c.abs().max(1e-300) / clamp - 1.0) / 0.1).clamp(0.0, 1.0);
+                            least + load * (pull.abs() - least).max(0.0)
+                        });
+                        with_pull(&only_over(s, n), n, pull.clamp(-most, most))
+                    };
                     match line.over {
                         Some(n) if layers && self.ends_held(t.0) => {
-                            let s = only_over(s, n);
+                            let s = over(n);
                             count(f(&s), t.0, t.1, s);
                         }
-                        over => count(over.map_or(x, |n| x.max(f(&only_over(s, n)))), t.0, t.1, *s),
+                        n => count(n.map_or(x, |n| x.max(f(&over(n)))), t.0, t.1, *s),
                     }
                     if let Some(o) = o {
                         let near: Vec<f64> = beside.iter().filter_map(|&k| other[k].as_ref()).map(|s| f(s)).collect();
@@ -1423,6 +1507,13 @@ fn only_over(s: &[f64; 6], n: P3) -> [f64; 6] {
 /// How hard a stress pulls over the plane with normal `n`.
 fn pull_over(s: &[f64; 6], n: P3) -> f64 {
     dot3(on(s, n), n)
+}
+
+/// The same stress, but for how hard it pulls over that plane.
+fn with_pull(s: &[f64; 6], n: P3, pull: f64) -> [f64; 6] {
+    let more = pull - pull_over(s, n);
+    let way = [n[0] * n[0], n[1] * n[1], n[2] * n[2], n[1] * n[2], n[0] * n[2], n[0] * n[1]];
+    std::array::from_fn(|c| s[c] + more * way[c])
 }
 
 /// The shear alone of what goes over it.

@@ -163,6 +163,14 @@ impl Elastic {
         }
     }
 
+    /// Its Poisson's ratio: how much narrower it gets, of how much longer it is pulled that way.
+    pub fn gets_narrower(&self, way: P3) -> f64 {
+        match self.kind {
+            ElasticKind::Isotropic { nu, .. } => nu,
+            ElasticKind::TransverselyIsotropic { nu_plane, nu_axis_plane, axis, .. } => if dot3(unit(axis), way).abs() > 0.7 { nu_axis_plane } else { nu_plane },
+        }
+    }
+
     /// The layer axis for transversely isotropic materials.
     pub fn axis(&self) -> Option<P3> {
         match self.kind {
