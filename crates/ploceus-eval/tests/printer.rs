@@ -119,3 +119,40 @@ fn bad_printer_lines_say_what_to_write() {
     assert!(r.contains("a nozzle of 4 mm is not one a printer has"), "{r}");
     assert!(r.contains("E0621") && r.contains("one `printer` block"), "{r}");
 }
+
+/// The number after " is " in what a check says.
+fn figure(detail: &str) -> f64 {
+    detail.split(" is ").nth(1).and_then(|x| x.split(' ').next()).and_then(|x| x.parse().ok()).unwrap_or_else(|| panic!("no figure in {detail}"))
+}
+
+/// One part printed solid beside a sparse one: each is as strong, as heavy and as stiff as if the design had it alone.
+#[test]
+fn a_part_has_an_infill_and_walls_of_its_own() {
+    let part = |n: &str, own: &str, y: u32| format!("part {n}{own} {{\n  bar = box(60, 10, h: 10) at {{x: 0, y: {y}, z: 0}}\n}}\nfixed {n}.bar.side(-x)\nload 10 N on {n}.bar.side(+x) toward -z\ncheck printed_mass({n}) >= 1 g\ncheck deflection({n}) <= 5 mm\n");
+    let of = |printer: &str, parts: &str| {
+        let src = format!("printer {{ material: PLA, {printer} }}\n{parts}");
+        let m = evaluate(&src);
+        assert_eq!(m.errors(), 0, "{}", rendered(&m, &src));
+        m.checks.iter().map(|c| figure(&c.detail)).collect::<Vec<_>>()
+    };
+    let near = |a: f64, b: f64| assert!((a / b - 1.0).abs() < 0.02, "{a} is not {b}");
+    let both = of("infill: 20", &format!("{}{}", part("solid", " infill: 100", 0), part("sparse", "", 30)));
+    let (solid, sparse) = (of("infill: 100", &part("solid", "", 0)), of("infill: 20", &part("sparse", "", 30)));
+    assert!(solid[0] > 1.5 * sparse[0] && sparse[1] > 1.5 * solid[1], "{solid:?} {sparse:?}");
+    both.iter().zip(solid.iter().chain(&sparse)).for_each(|(a, b)| near(*a, *b));
+    let walls = of("infill: 20", &part("thick", " walls: 4 infill: 35", 0));
+    walls.iter().zip(&of("infill: 35, walls: 4", &part("thick", "", 0))).for_each(|(a, b)| near(*a, *b));
+}
+
+#[test]
+fn an_infill_that_is_none_is_refused() {
+    let first = |line: &str| {
+        let src = format!("part a {line} {{\n  b = box(10, 10, h: 5)\n}}\n");
+        let m = evaluate(&src);
+        m.diags.iter().find(|d| d.code == "E0108").map(|d| d.render(&src, "t.weave")).unwrap_or_else(|| panic!("{line}: {}", rendered(&m, &src)))
+    };
+    assert!(first("material al6061 infill: 40").contains("is not printed"));
+    assert!(first("infill: 140").contains("from 0 to 100"));
+    assert!(first("walls: 2.5").contains("whole number"));
+    assert!(first("bought infill: 40").contains("is not made here"));
+}

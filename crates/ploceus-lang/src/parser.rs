@@ -700,9 +700,9 @@ impl Parser {
                 modifiers.push((Ident { name: "print".into(), span: key.span }, Some(Ident { name: "+z".into(), span: key.span })));
                 continue;
             }
-            if !matches!(key.name.as_str(), "reference" | "bought" | "fixed" | "material" | "made" | "grain" | "print" | "dropped" | "soft" | "color" | "colour" | "endless" | "weighs") {
+            if !matches!(key.name.as_str(), "reference" | "bought" | "fixed" | "material" | "made" | "grain" | "print" | "dropped" | "soft" | "color" | "colour" | "endless" | "weighs" | "infill" | "walls") {
                 return Err(Diag::error("E0108", format!("`{}` is not something a part can be", key.name), key.span)
-                    .fix("after the part's name come only `bought` (part of the design, but bought: a wheel, a motor, a shock), `specs {voltage: \"12 V\"}` (what else is known of one that is bought), `reference` (not part of the design: the table it clamps to, the phone it holds), `fixed` (immovable world geometry like a desk or wall), `material al6061`, `made: machined` (or sheet, cut, moulded, cast, printed), `grain: x` (wood), `print: -y` (the side on the bed, when not its bottom) and `dropped` (moved to where it comes to rest), `soft` (it gives way where others press into it: a rubber tube, a gasket, a spring arm) and `color \"#e8823a\"` (how it is drawn) and `endless: y` (a reference that goes on past the model along y, like a cable bundle or a rail): `part phone reference dropped {`, `part box material PETG color \"#e8823a\" {`"));
+                    .fix("after the part's name come only `bought` (part of the design, but bought: a wheel, a motor, a shock), `specs {voltage: \"12 V\"}` (what else is known of one that is bought), `reference` (not part of the design: the table it clamps to, the phone it holds), `fixed` (immovable world geometry like a desk or wall), `material al6061`, `made: machined` (or sheet, cut, moulded, cast, printed), `grain: x` (wood), `print: -y` (the side on the bed, when not its bottom), `infill: 40` and `walls: 3` (of this print alone) and `dropped` (moved to where it comes to rest), `soft` (it gives way where others press into it: a rubber tube, a gasket, a spring arm) and `color \"#e8823a\"` (how it is drawn) and `endless: y` (a reference that goes on past the model along y, like a cable bundle or a rail): `part phone reference dropped {`, `part box material PETG color \"#e8823a\" {`"));
             }
             // Part of the design or not: it is one of the two.
             if let Some((was, _)) = modifiers.iter().find(|(k, _)| matches!((k.name.as_str(), key.name.as_str()), ("bought", "reference") | ("reference", "bought"))) {
@@ -767,6 +767,20 @@ impl Parser {
                 };
                 self.bump();
                 modifiers.push((key, Some(Ident { name: format!("{grams}"), span: at })));
+                continue;
+            } else if matches!(key.name.as_str(), "infill" | "walls") {
+                // `part hook infill: 100 walls: 4`: printed otherwise than the `printer` block has the rest.
+                self.eat_sym(":");
+                let (at, infill) = (self.span(), key.name == "infill");
+                let x = match self.peek() {
+                    Tok::Num(x, None) if if infill { (0.0..=100.0).contains(x) } else { (1.0..=20.0).contains(x) && x.fract() == 0.0 } => *x,
+                    _ => {
+                        return Err(Diag::error("E0108", if infill { "`infill` takes a number from 0 to 100, percent of the inside filled" } else { "`walls` takes a whole number from 1 to 20, lines round the sides" }, at)
+                            .fix(format!("`part {} {} {{`, a plain number (no name or sum)", name.name, if infill { "infill: 40" } else { "walls: 3" })));
+                    }
+                };
+                self.bump();
+                modifiers.push((key, Some(Ident { name: format!("{x}"), span: at })));
                 continue;
             } else if key.name == "print" {
                 // `print: -y`: the side of the part that lies on the bed.

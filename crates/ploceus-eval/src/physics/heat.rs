@@ -468,6 +468,8 @@ fn solve(cx: &Cx, case: &str, c: &Climate) -> Res<HeatRun> {
     let mut assumed = Vec::new();
     let mut ref_assumed = Vec::new();
     let mut bare = Vec::new();
+    // How the printed parts are filled, and which are so.
+    let mut insides = Vec::new();
     for (i, p) in cx.ev.parts.iter().enumerate() {
         if p.body.is_none() || p.fixed {
             continue;
@@ -487,6 +489,14 @@ fn solve(cx: &Cx, case: &str, c: &Climate) -> Res<HeatRun> {
             }
             if !p.given {
                 core = crate::printing::core_of(p);
+                if core.is_some() {
+                    let n = crate::sim::mat::Inside::of(&crate::printer::current().for_part(p));
+                    let how = format!("{} walls and {}% infill", trim(n.walls), trim((n.infill * 1000.0).round() / 10.0));
+                    match insides.iter_mut().find(|x: &&mut (String, Vec<String>)| x.0 == how) {
+                        Some(x) => x.1.push(format!("`{}`", p.name)),
+                        None => insides.push((how, vec![format!("`{}`", p.name)])),
+                    }
+                }
             }
             holds = holds_of(p)?;
             emissivity = radiates(super::made_of(p)?.0);
@@ -501,10 +511,8 @@ fn solve(cx: &Cx, case: &str, c: &Climate) -> Res<HeatRun> {
     if !ref_assumed.is_empty() {
         assumed.push(format!("{} like a circuit board without its copper (0.3 W/m/K): a `material` on it says better (`aluminium`, or one of your own: a board with copper planes has `conductivity: 10 W/m/K` or more)", ref_assumed.join(", ")));
     }
-    if parts.iter().any(|p| p.core.is_some()) {
-        let i = crate::sim::mat::Inside::of(&crate::printer::current());
-        assumed.push(format!("printed parts conduct through {} walls and {}% infill", trim(i.walls), trim((i.infill * 1000.0).round() / 10.0)));
-    }
+    let alike = insides.len() == 1;
+    assumed.extend(insides.into_iter().map(|(how, of)| if alike { format!("printed parts conduct through {how}") } else { format!("{} printed with {how}", of.join(", ")) }));
     let (amb_c, amb_what) = c.ambient.clone().unwrap_or((25.0, "in a 25 °C room (no `ambient` line)".into()));
     let mut setup = ThermalSetup::new(parts, amb_c);
     setup.still = true;

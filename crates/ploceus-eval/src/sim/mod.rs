@@ -1665,7 +1665,7 @@ pub(crate) fn in_infill(pm: &crate::PartModel, m: &mat::SimMat, p: Vec3) -> bool
 
 /// That in words, and what helps most.
 pub(crate) const IN_INFILL: &str = ", in its infill, behind the walls";
-const FILL: &str = "print it more solid (`printer { infill: 50 }`, or `walls: 4`): it gives way in its infill, not in its walls; or ";
+const FILL: &str = "print it more solid (`infill: 50` or `walls: 4` on its line, or in the `printer` block for all): it gives way in its infill, not in its walls; or ";
 
 /// The hole or cut whose edge `p` is on, or within `reach` of: a depth of the material counts there,
 /// and where in it that is highest says little.

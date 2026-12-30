@@ -976,7 +976,7 @@ SYNTAX
   let outer = size(pcb_l + 2*wall, pcb_w + 2*wall)
 
   // Part modifiers: reference | fixed | material <al6061|steel|abs|oak|PETG|...> | made: <machined|sheet|cut|moulded|cast|printed>
-  //   (both: `ploceus docs materials`) | print: <side|flipped> | dropped
+  //   (both: `ploceus docs materials`) | print: <side|flipped> | infill: 40 | walls: 3 | dropped
   //   | color \"galaxy black\" (a filament colour: `ploceus docs colours`) or \"#rrggbb\" (how it is drawn in renders, the app and exports)
   part desk reference fixed {
     slab = box(100, 60, h: 25) at {x: 0, y: 0, z: 0}

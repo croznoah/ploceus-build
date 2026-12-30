@@ -7,7 +7,7 @@
 
 use ploceus_geom::math::Math;
 use crate::value::Value;
-use crate::{Ev, Fail};
+use crate::{Ev, Fail, PartModel};
 use ploceus_lang::ast::{Expr, File, Ident, Item};
 use ploceus_lang::diag::{Diag, Span, suggest};
 use ploceus_lang::units::{Dim, trim};
@@ -61,7 +61,26 @@ impl Default for Printer {
     }
 }
 
+/// Infill as a fraction, from how it is written: in percent, and under 1 as a fraction already.
+pub(crate) fn filled(x: f64) -> f64 {
+    if x > 1.0 { x / 100.0 } else { x }
+}
+
 impl Printer {
+    /// The printer as it prints this part: with the infill and walls of its own.
+    pub(crate) fn for_part(&self, pm: &PartModel) -> Printer {
+        let mut p = self.clone();
+        if let Some(x) = pm.infill {
+            p.infill = x;
+            p.given.push("infill");
+        }
+        if let Some(x) = pm.walls {
+            p.walls = x;
+            p.given.push("walls");
+        }
+        p
+    }
+
     /// The thinnest wall that prints as a wall: two lines of the nozzle.
     pub fn min_wall(&self) -> f64 {
         2.0 * self.nozzle
@@ -266,7 +285,7 @@ pub(crate) fn read(ev: &Ev, file: &File) -> (Printer, Vec<Diag>) {
                 match x.filter(|_| ok) {
                     Some(x) => {
                         match k {
-                            "infill" => p.infill = if x > 1.0 { x / 100.0 } else { x },
+                            "infill" => p.infill = filled(x),
                             "walls" => p.walls = x,
                             _ => p.filament = x,
                         }
@@ -325,6 +344,14 @@ pub(crate) fn read(ev: &Ev, file: &File) -> (Printer, Vec<Diag>) {
 pub(crate) fn bed_fit(ev: &Ev, file: &File, p: &Printer) -> Vec<Diag> {
     let assumed = !p.given.contains(&"bed");
     let mut out = Vec::new();
+    // (Metal and what is bought have no infill: said there, it would change nothing, and be thought to.)
+    for pm in ev.parts.iter().filter(|x| (x.infill.is_some() || x.walls.is_some()) && (x.given || x.of.is_some() && !crate::material::is_printed(x))) {
+        let part = file.items.iter().find_map(|i| if let Item::Part(q) = i && q.name.name == pm.name { Some(q) } else { None });
+        for (k, _) in part.iter().flat_map(|q| &q.modifiers).filter(|(k, _)| matches!(k.name.as_str(), "infill" | "walls")) {
+            let why = if pm.given { "is not made here" } else { "is not printed" };
+            out.push(Diag::error("E0108", format!("`{}` is of a printed part, and `{}` {why}", k.name, pm.name), k.span).fix(format!("leave `{}:` out, or say it is printed (`made: printed`, a plastic for its material)", k.name)));
+        }
+    }
     for (i, pm) in ev.parts.iter().enumerate().filter(|(_, x)| !x.given && !x.fixed && crate::material::is_printed(x)) {
         let Some((lo, hi)) = ev.parts.bounds(i) else { continue };
         let d = hi - lo;

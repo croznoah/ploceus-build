@@ -328,7 +328,7 @@ pub(crate) fn part_print(pm: &PartModel, loads: &[LoadCase], seed: Option<&Mesh>
         }
     });
     let estimate = crate::material::lookup(&material).zip(pm.mass_props()).map(|(m, mp)| {
-        let r = recipe(&p);
+        let r = recipe(&p.for_part(pm));
         let flat = analysis.flat_area.min(mp.area);
         // (A core of its own is what is inside it: the walls and infill of the printer are not.)
         if let Some(c) = crate::infill::core_of(pm) {
@@ -398,7 +398,7 @@ pub(crate) fn shell_of(pm: &PartModel) -> Option<Shell> {
     type Faces = [(f64, Vec3, Vec3); 2];
     static KEPT: Kept<Faces> = Kept::new(64);
     let p = crate::printer::current();
-    let i = crate::sim::mat::Inside::of(&p);
+    let i = crate::sim::mat::Inside::of(&p.for_part(pm));
     if i.infill > 0.999 {
         return None;
     }
@@ -436,6 +436,12 @@ pub(crate) fn shell_of(pm: &PartModel) -> Option<Shell> {
     }
     let v = i.infill * mp.volume + (1.0 - i.infill) * skin;
     Some(Shell { share: v / mp.volume, at: (mp.centroid * (i.infill * mp.volume) + at * (1.0 - i.infill)) / v })
+}
+
+/// What a part says of its own inside, for a note: " (infill 100%, 4 walls)".
+fn own_inside(pm: &PartModel) -> String {
+    let said: Vec<String> = pm.infill.map(|x| format!("infill {}%", trim((x * 1000.0).round() / 10.0))).into_iter().chain(pm.walls.map(|x| format!("{} walls", trim(x)))).collect();
+    if said.is_empty() { String::new() } else { format!(" ({})", said.join(", ")) }
 }
 
 /// The print-mass recipe the printer gives (or the defaults).
@@ -782,10 +788,11 @@ pub(crate) fn finish(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
     // Mass and filament, all parts in one note.
     let mut lines = Vec::new();
     let mut by_mat: Vec<(String, f64, f64)> = Vec::new();
-    for (_, pp) in &prints {
+    for (i, pp) in &prints {
         let Some(e) = pp.estimate else { continue };
+        let own = own_inside(&ev.parts[*i]);
         let name = crate::material::lookup(&pp.material).map_or(pp.material.clone(), |m| m.name.to_string());
-        lines.push(format!("`{}` {name} {} g solid, about {} g printed, {} m of filament", pp.part, r1(e.solid), r1(e.printed), trim((e.length * 100.0).round() / 100.0)));
+        lines.push(format!("`{}` {name}{own} {} g solid, about {} g printed, {} m of filament", pp.part, r1(e.solid), r1(e.printed), trim((e.length * 100.0).round() / 100.0)));
         match by_mat.iter_mut().find(|x| x.0 == name) {
             Some(x) => {
                 x.1 += e.printed;
@@ -1529,7 +1536,7 @@ pub(crate) fn measure_note(name: &str, pm: &PartModel) -> String {
     match name {
         "overhang_area" => format!(" (lying on its {} side)", pp.side),
         _ => {
-            let r = recipe(&crate::printer::current());
+            let r = recipe(&crate::printer::current().for_part(pm));
             let inside = if crate::infill::has_core(pm) { "with its core".to_string() } else if r.infill > 0.999 { "solid: 100% infill".to_string() } else { format!("{} walls, {}% infill", trim(r.walls), trim(r.infill * 100.0)) };
             format!(" ({}, {inside})", crate::material::lookup(&pp.material).map_or(pp.material.as_str(), |m| m.name))
         }
@@ -1577,6 +1584,7 @@ PRINTING (the design side; slicing and print time are the slicer's)
             infill: 15, walls: 2, filament: 1.75 mm }   // infill and walls: for strength, weight and heat; 15 and 2 without
   Without `infill` a print counts as 15% filled, as slicers print it: its walls carry nearly all
   of the load. `infill: 100` for a solid one. Give the figures it is really printed with.
+  One part otherwise than the rest: `part hook infill: 100 walls: 4 {`. (Set it in the slicer too: exports leave it out.)
   Every build: a `print:` note per made part (side, size, bed contact, each face that needs support
   with where it is, bridges, islands, a side that needs less) and a `material:` note (mass solid and
   as printed, filament). With a `printer` block, or `print:` on the part, they are warnings:

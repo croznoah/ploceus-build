@@ -206,7 +206,7 @@ pub(crate) fn of(pm: &PartModel, pr: &crate::printer::Printer, side: &str, how: 
         }
     };
     // (A gyroid or lattice core is the part's own inside.)
-    let i = Inside::of(pr);
+    let i = Inside::of(&pr.for_part(pm));
     let core = if printed && !crate::infill::has_core(pm) { Core::new(i.infill, [up.x, up.y, up.z], i.sides, i.flats) } else { None };
     Ok(SimMat { m, name: shown, printed, up, lies, core, inside: printed.then_some(i), warmed: None })
 }

@@ -244,6 +244,10 @@ pub struct PartModel {
     pub color: Option<String>,
     /// What the real one weighs, where the design says (`weighs 9 kg`), g.
     pub weighs: Option<f64>,
+    /// Printed otherwise than the `printer` block has the rest (`part hook infill: 100 walls: 4`): infill as a
+    /// fraction, and lines round the sides.
+    pub infill: Option<f64>,
+    pub walls: Option<f64>,
     pub body: Option<Body>,
     pub features: Vec<FeatureReport>,
     pub(crate) feats: Vec<FeatInfo>,
@@ -323,6 +327,8 @@ impl PartModel {
             grain,
             color: value("color"),
             weighs: value("weighs").and_then(|g| g.parse().ok()),
+            infill: value("infill").and_then(|x| x.parse().ok()).map(printer::filled),
+            walls: value("walls").and_then(|x| x.parse().ok()),
             body: None,
             features: Vec::new(),
             feats: Vec::new(),
