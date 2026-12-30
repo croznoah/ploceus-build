@@ -3,7 +3,7 @@ SIMULATION: heat, air, water, expansion, shaking, bending, parts together, motio
 These run after the build, from the loads, heat and air in the design's own file
 (in several files: the one with the `include` lines). Every answer
 says which tier gave it (closed form, reduced model, voxel solve, rigid-body run), what it
-assumed and what it skipped. Reduced models run on every build; solves are cached by
+assumed and what it skipped. Reduced models give hints on every build; the checks here run with `ploceus test`; solves are cached by
 geometry and inputs, and take as long as they need; runs with momentum happen only for the
 checks that ask for them.
 
@@ -97,7 +97,7 @@ friction and come apart; screws through one part into another are found and tigh
   a bolt right through wants its nut on its line (`nut: lock`). Each screw (class 8.8, or what its
   line says: `hardware M4x20 brass socket`, `A2-70`, `12.9`) and the
   thread it is in must hold too, or both checks fail. A load on a part nothing holds is
-  not answered. A `reference` part counts once it has a `material`, `fixed` or a load; leave these
+  not answered. A `bought` or `reference` part counts once it has a `material`, `fixed` or a load; leave these
   out and it is not solved.
 
 A detail too fine to solve (a groove, a row of teeth): `check flex_strain(clip, ignore: [groove])`
@@ -107,7 +107,8 @@ Welds (one line for each pair that is welded; the build finds the corner between
   weld arm to base fillet 5 mm                 a bead all round, its leg 5 mm (about as thick as the
                                                thinner part); `on arm.rib.side(+y)`: that side only
   weld a to b butt                             right through, end to end; `butt checked`: looked
-                                               through by X-ray or ultrasound (takes twice as much, over and over)
+                                               through by X-ray or ultrasound (in steel it takes
+                                               twice as much, over and over)
   check weld_safety(arm) >= 1.5                its worst weld by Eurocode 3 or 9 (their 1.25 is in
                                                it), and aluminium's soft metal beside it
   check weld_fatigue(arm, cycles: 1000000) >= 1    the load comes and goes that often
@@ -189,13 +190,14 @@ Every build also notes:
   W0670     a heavy part that is mostly solid core: hollow it with `void = shell 3`, or say
             the weight is wanted with `check mass(part) >= ...`
 
-Sizing by simulation (`ploceus optimize`, `ploceus sweep`; any check constrains it):
-  ploceus optimize design.weave --vary arm_t,arm_w --minimize mass --require checks
-  ploceus optimize design.weave --vary arm_t --minimize mass --require "deflection(hook) <= 1 mm" --require "safety_factor(hook) >= 2"
+Sizing by simulation (`ploceus optimize`, `ploceus sweep`; `--minimize mass` for prints only):
+  ploceus optimize design.weave --vary arm_t,arm_w --minimize volume --require checks
+  ploceus optimize design.weave --vary arm_t --minimize volume --require "deflection(hook) <= 1 mm" --require "safety_factor(hook) >= 2"
             samples are screened on the reduced models, the lightest confirmed with the full
             tiered rule (FEA near a limit, cached); it bisects towards the lighter failing
-            neighbour, keeps to `--time 30s`, and prints the values to set and each constraint
+            neighbour, and prints the values to set and each constraint
             ACTIVE (stops it getting lighter) or slack, with its value and tier. A part no
             reduced model fits is left `open` by the screen and confirmed by FEA (about 2 s a
-            sample: give `--time`); `unanswered lighter` and `mesh-sensitive` lines say where
+            sample; `--time 90s` stops it there); `unanswered lighter` and `mesh-sensitive` lines say where
             the simulation, not the design, stopped it.
+            Not with flex_, shaking, vibration, heat stress, weld or assembly checks: change those by hand.

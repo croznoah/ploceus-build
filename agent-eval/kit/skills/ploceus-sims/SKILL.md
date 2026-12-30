@@ -13,7 +13,7 @@ SIMULATION: heat, air, water, expansion, shaking, bending, parts together, motio
 These run after the build, from the loads, heat and air in the design's own file
 (in several files: the one with the `include` lines). Every answer
 says which tier gave it (closed form, reduced model, voxel solve, rigid-body run), what it
-assumed and what it skipped. Reduced models run on every build; solves are cached by
+assumed and what it skipped. Reduced models give hints on every build; the checks here run with `ploceus test`; solves are cached by
 geometry and inputs, and take as long as they need; runs with momentum happen only for the
 checks that ask for them.
 
@@ -116,7 +116,8 @@ Welds (one line for each pair that is welded; the build finds the corner between
   weld arm to base fillet 5 mm                 a bead all round, its leg 5 mm (about as thick as the
                                                thinner part); `on arm.rib.side(+y)`: that side only
   weld a to b butt                             right through, end to end; `butt checked`: looked
-                                               through by X-ray or ultrasound (takes twice as much, over and over)
+                                               through by X-ray or ultrasound (in steel it takes
+                                               twice as much, over and over)
   check weld_safety(arm) >= 1.5                its worst weld by Eurocode 3 or 9 (their 1.25 is in
                                                it), and aluminium's soft metal beside it
   check weld_fatigue(arm, cycles: 1000000) >= 1    the load comes and goes that often
@@ -125,7 +126,7 @@ Welds (one line for each pair that is welded; the build finds the corner between
   of at least 3 mm (5 above 6 mm thick, 6 above 13) or the thinner part's thickness, and at most 1.2 times that. Welded parts are solved as one piece in
   `assembly_` checks and where they ring or shake (`natural_frequency`, `shake_` …), whichever is held.
 
-Material to spare (an answer of up to about 6 s):
+Material to spare:
   check spare_material(bracket) <= 0.3         the share that carries next to nothing under all its
                                                load cases, for `safety: 2` and bending at most
                                                twice as far or 1/500 of its length (`bend: 2`:
@@ -150,7 +151,8 @@ Expansion:
   check thermal_fit(axle, wheel, -20 degC..60 degC)
       round fits found from the geometry: binds, works loose, a press fit lets go or splits
       its hub; a bar between two walls has the room it is drawn with; parts that only touch
-      are checked as a span fixed at both ends.
+      are checked as a span fixed at both ends, with the play of their screw holes (not
+      proven where nothing tells it).
 
 Standing and falling:
   check stays_upright(lamp, push: 5 N)         `toward: +x`, `at: lamp.shade.top` or `at: 90 mm`, `with: [shade]`,
@@ -197,9 +199,9 @@ Every build also notes:
   W0670     a heavy part that is mostly solid core: hollow it with `void = shell 3`, or say
             the weight is wanted with `check mass(part) >= ...`
 
-Sizing by simulation (`ploceus optimize`, `ploceus sweep`; any check constrains it):
-  ploceus optimize design.weave --vary arm_t,arm_w --minimize mass --require checks
-  ploceus optimize design.weave --vary arm_t --minimize mass --require "deflection(hook) <= 1 mm" --require "safety_factor(hook) >= 2"
+Sizing by simulation (`ploceus optimize`, `ploceus sweep`; `--minimize mass` for prints only):
+  ploceus optimize design.weave --vary arm_t,arm_w --minimize volume --require checks
+  ploceus optimize design.weave --vary arm_t --minimize volume --require "deflection(hook) <= 1 mm" --require "safety_factor(hook) >= 2"
             samples are screened on the reduced models, the lightest confirmed with the full
             tiered rule (FEA near a limit, cached); it bisects towards the lighter failing
             neighbour, and prints the values to set and each constraint
@@ -207,6 +209,7 @@ Sizing by simulation (`ploceus optimize`, `ploceus sweep`; any check constrains 
             reduced model fits is left `open` by the screen and confirmed by FEA (about 2 s a
             sample; `--time 90s` stops it there); `unanswered lighter` and `mesh-sensitive` lines say where
             the simulation, not the design, stopped it.
+            Not with flex_, shaking, vibration, heat stress, weld or assembly checks: change those by hand.
 ```
 
 - A bought metal thing (a heatsink, an aluminium plate) is its own part with its metal: `part sink bought material aluminium { … }`. A bought part with no material conducts like a circuit board, so a heatsink drawn as part of the board does nothing.
@@ -234,7 +237,9 @@ let ends = corners(bl + 2*side - 10, iy - 10)   // lid screws
 
 printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG }
 
-part board bought {
+material copper_board from g10 { conductivity: 10 W/m/K }   // copper planes spread the heat
+
+part board bought material copper_board {
   pcb  = box(bl, bw, h: 1.6) at {x: 0, y: 0, z: wall + lift}
   chip = add box(15, 15, h: 2.4) on pcb.top at {x: -5, y: 5}
   usb  = add box(x: 9, y: 7.4, z: 3.2) on pcb.top at {x: -31, y: -bw/2 + 3.7}
@@ -279,7 +284,9 @@ hardware M3x12 pan x4 at lid.lid_s "lid"
 hardware M3x16 pan x4 at lid.fan_s "fan"
 hardware M3 nut x4 "behind the fan"
 
-heat 2.5 W on board.chip.top
+heat 1.5 W on board.chip.top
+contact paste between board, sink
+fan 40 mm on case.body.top toward -z
 ambient 30 degC
 check temperature(board) <= 80 degC
 check keeps_shape(case)

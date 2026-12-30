@@ -156,8 +156,8 @@ WHEN THEY ARE SOLVED
   One check on its own is solved as it is among all of them, and tells the loads and supports it was
   solved with: read them before you trust it. Each is solved finer and finer until the
   answer no longer moves, for as long as that takes. `not proven` is no pass: it keeps the limit by
-  less than the answer may be off by, so give it more room. Airflow, fatigue, creep and wear are
-  estimates: they can fail, never pass, so tell what they say. A clean beam, plate or vessel also gets a
+  less than the answer may be off by, so give it more room. Airflow, air_rise, fatigue,
+  weld_fatigue, creep, wear and survives_drop are estimates (`est.`): they can fail, never pass, so tell what they say. A clean beam, plate or vessel also gets a
   hand formula to compare with, in the `structural:` note of every build.
 ";
 
@@ -189,7 +189,8 @@ PARAMS, UNITS AND VARIANTS (more: the ploceus-params skill)
          N*mm N*m, s min h day year, degC degF K, W, rpm, g/cm3, m/s2. A bare number takes the unit its use expects.
   material(PETG).yield, box.material.softening    // material properties as values
   variant small { width: 40, wall: 1.6 }          // the design with those params changed:
-                                                  // built and checked with it every build
+                                                  // built and checked with it every build,
+                                                  // and solved with it by `ploceus test`
   printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }   // `ploceus docs printing`
 ";
 
