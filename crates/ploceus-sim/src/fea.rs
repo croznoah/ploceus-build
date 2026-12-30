@@ -2771,7 +2771,7 @@ impl std::fmt::Debug for WeakRef {
 }
 
 /// A spot stressed this much of the peak may be the next mesh's.
-const HOT: f64 = 0.8;
+pub(crate) const HOT: f64 = 0.8;
 
 /// What a solve is judged by, all of it read the same way ([`Judge`]).
 #[derive(Clone)]
@@ -2904,23 +2904,15 @@ pub(crate) struct Read {
     /// Where another part only presses on this one, or this one on a part judged there: the places stressed
     /// nearly as much as that part is judged by, each with how small the elements of both have to be.
     pressed: Vec<(P3, f64)>,
+    /// The places that count on their own and are stressed nearly as much as the part is judged by.
+    pub nearly: Vec<P3>,
+    /// And where another presses on it nearly as hard as it does at the most, if the part is judged by that.
+    pub hard: Vec<P3>,
     errs: Vec<f64>,
     total: f64,
 }
 
 impl Read {
-    /// The places that count on their own and are stressed nearly as much as the part is judged by.
-    pub(crate) fn nearly(&self, judge: &Judge, problem: &FeaProblem, mesh: &QuadMesh, stress: &[[f64; 6]]) -> Vec<P3> {
-        // (Sheet one element through is read right through it.)
-        if problem.options.layer.is_some() {
-            return Vec::new();
-        }
-        let least = HOT * self.figures.vm.peak.value;
-        let v: Vec<f64> = stress.iter().map(von_mises).collect();
-        let counts = judge.counts(mesh, &v);
-        (0..v.len()).filter(|&i| v[i] >= least && counts[i]).map(|i| mesh.nodes[i]).collect()
-    }
-
     /// `places` where parts press on each other and one is judged, with how small the elements there have to
     /// be. They go to both parts: what is read at such a face hangs on the elements of the other as much as
     /// on its own.
@@ -3085,6 +3077,8 @@ pub(crate) fn coarse(judge: &Judge, curved: &CurvedFacets, size: &SizeGrid, read
 pub(crate) struct Strips {
     pub spots: Vec<(P3, f64)>,
     pub counts: Option<Peak>,
+    /// Where it is pressed nearly as hard as there ([`HOT`]). None where the push on the whole face counts for more.
+    pub hard: Vec<P3>,
 }
 
 /// A stress with every press cut down to the size of its pull: the pull and the shear that goes with it. (A pull alone
@@ -4314,22 +4308,39 @@ pub(crate) fn result_under(model: &Model, problem: &FeaProblem, judge: &Judge, s
     // A metal that gives is not used up where the skin under a pin is at yield: it is shut in there and lies the
     // better for it. Under the strip what pulls counts, and how hard the strip is pressed; or the stress as it is,
     // where that is less. (So that more load never counts for less.)
-    let mut judged = None;
+    let (mut judged, mut by_strips, mut hard) = (None, false, Vec::new());
     if let Some(counts) = strips.counts.filter(|_| problem.options.carries.is_none() && !strips.spots.is_empty()) {
         let under = crate::judge::under(&strips.spots);
         let cut: Vec<[f64; 6]> = crate::pool::runs(mesh.nodes.len(), 256, |i| if under(mesh.nodes[i]) { pull_and_its_shear(&rec.stress[i]) } else { rec.stress[i] });
         let mut vm = Figures::read_under(judge, problem, mesh, &rec.stress, &es, &strips.spots).vm;
-        if counts.value > vm.peak.value {
+        let by_press = counts.value > vm.peak.value;
+        if by_press {
             (vm.peak, vm.at, vm.wall) = (counts, None, None);
         }
-        if vm.peak.value < figures.vm.peak.value {
+        // (Where both come to the same, what is under the strip decides nothing either: a pin at 761 MPa where it
+        // stands on its block, over 640, was "not proven", for want of elements where the skin of its side is pressed.)
+        if vm.peak.value <= figures.vm.peak.value {
+            by_strips = vm.peak.value < figures.vm.peak.value;
+            hard = if by_press { strips.hard.clone() } else { Vec::new() };
             figures.vm = vm;
             judged = Some(cut);
         }
     }
-    let read = Read { hot: figures.hot(judge, problem, mesh, judged.as_ref().unwrap_or(&rec.stress)), pressed: Vec::new(), figures, errs: rec.elem_err.clone(), total: rec.total_err };
+    let stress = judged.as_ref().unwrap_or(&rec.stress);
+    // (Sheet one element through is read right through it.)
+    let nearly = if problem.options.layer.is_some() {
+        Vec::new()
+    } else {
+        let v: Vec<f64> = stress.iter().map(von_mises).collect();
+        let on = judge.counts(mesh, &v);
+        let hot = (0..v.len()).filter(|&i| v[i] >= HOT * figures.vm.peak.value && on[i]).map(|i| mesh.nodes[i]);
+        // (And the place it is judged at, which may be between them: a lug read 395 MPa where the edge of its hole
+        // leaves off, with no node near it that hot and a coarse pin against it, and 316 with a fine one.)
+        hot.chain((judged.is_some() && hard.is_empty()).then_some(figures.vm.peak.at)).collect()
+    };
+    let read = Read { hot: figures.hot(judge, problem, mesh, stress), pressed: Vec::new(), nearly, hard, figures, errs: rec.elem_err.clone(), total: rec.total_err };
     let mut result = result(model, problem, &std::sync::Arc::new(size.clone()), judge, &read.figures, displacement, es, rec, cg, u);
-    result.by_its_strips = judged.is_some();
+    result.by_its_strips = by_strips;
     (result, read)
 }
 
@@ -4467,7 +4478,7 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
             break;
         }
         let figures = Figures::read(&judge, problem, mesh, &rec.stress, &es);
-        let read = Read { hot: figures.hot(&judge, problem, mesh, &rec.stress), pressed: Vec::new(), figures, errs: rec.elem_err.clone(), total: rec.total_err };
+        let read = Read { hot: figures.hot(&judge, problem, mesh, &rec.stress), pressed: Vec::new(), nearly: Vec::new(), hard: Vec::new(), figures, errs: rec.elem_err.clone(), total: rec.total_err };
         let mut now = result(&s.model, problem, &std::sync::Arc::new(size.clone()), &judge, &read.figures, up, es, rec, &s.cg, &s.u);
         let stats = &mut now.stats;
         stats.min_dihedral_deg = s.mesh_stats.min_dihedral_deg;

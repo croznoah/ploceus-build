@@ -1293,7 +1293,7 @@ fn solve_all(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[H
             before = Some((now, reads));
             continue;
         }
-        let under = pressed(bodies, &judges, &now, &mut reads);
+        let under = pressed(bodies, &now, &mut reads);
         over = steps < STEPS_ON_A_STRIP && under.iter().any(|u| !u.is_empty());
         let mut moved: Option<Vec<Vec<f64>>> = None;
         if let Some((b, was)) = &before {
@@ -1494,11 +1494,15 @@ fn strips(points: &[Point], joints: &[Joint], got: &[JointResult], ways: &[f64],
             let (area, all) = held.iter().filter(|h| (0..3).all(|k| (h.0[k] - held[i].0[k]).abs() <= reach)).fold((0.0, 0.0), |t, h| (t.0 + h.1, t.1 + h.1 * h.2));
             all / area
         };
-        let hardest = crate::pool::runs(held.len(), 64, patch).into_iter().zip(&held).fold((0.0, [0.0; 3]), |t, (x, h)| if x > t.0 { (x, h.0) } else { t });
-        let counts = (hardest.0 / PRESSED).max(if seen > 0.0 { norm(push) / seen / BORNE } else { f64::INFINITY });
+        let patches = crate::pool::runs(held.len(), 64, patch);
+        let hardest = patches.iter().zip(&held).fold((0.0, [0.0; 3]), |t, (&x, h)| if x > t.0 { (x, h.0) } else { t });
+        let whole = if seen > 0.0 { norm(push) / seen / BORNE } else { f64::INFINITY };
+        let counts = (hardest.0 / PRESSED).max(whole);
+        let hard: Vec<P3> = if counts > whole { patches.iter().zip(&held).filter(|(x, _)| **x >= fea::HOT * hardest.0).map(|(_, h)| h.0).collect() } else { Vec::new() };
         for i in parts {
             if out[i].counts.is_none_or(|c| counts > c.value) {
                 out[i].counts = Some(fea::Peak { value: counts, at: hardest.1 });
+                out[i].hard = hard.clone();
             }
         }
         for p in of.iter().filter(|p| press(p) > 0.0) {
@@ -1548,6 +1552,10 @@ fn radius(of: &[(P3, P3)]) -> Option<f64> {
 /// pressed on 1.5 each way read 125 MPa as it lay and 127 turned a quarter; with two or three, 103.)
 const ACROSS: f64 = 8.0;
 
+/// The same where what it is judged by is how hard it is pressed there, which is even over the elements that the
+/// stress of the skin is not.
+const PRESSED_ACROSS: f64 = 4.0;
+
 /// Where a part is judged at a face that another came to press on as the loads went on: those places, for
 /// the [`Read`]s of both, each with how small the elements there have to be; and for each part, the parts
 /// that press on it so. (A pin with play lies in its hole along a strip a few elements wide and is rubbed
@@ -1556,9 +1564,9 @@ const ACROSS: f64 = 8.0;
 /// strip: with the pin's alone ever finer round its peak, the same pin came to 143 MPa as it lay and to 103
 /// turned a quarter, both called settled. Not where the faces lay on each other from the start: a block
 /// under a screwed plate read 17.4 MPa with 19 thousand elements and with 204 thousand.)
-fn pressed(bodies: &[FeaProblem], judges: &[Judge], now: &AssemblyResult, reads: &mut [Read]) -> Vec<Vec<usize>> {
+fn pressed(bodies: &[FeaProblem], now: &AssemblyResult, reads: &mut [Read]) -> Vec<Vec<usize>> {
     let mut under = vec![Vec::new(); bodies.len()];
-    let hot: Vec<Vec<P3>> = (0..bodies.len()).map(|i| reads[i].nearly(&judges[i], &bodies[i], &now.bodies[i].mesh, &now.bodies[i].stress)).collect();
+    let hot: Vec<Vec<(P3, f64)>> = reads.iter_mut().map(|r| std::mem::take(&mut r.nearly).into_iter().map(|p| (p, ACROSS)).chain(std::mem::take(&mut r.hard).into_iter().map(|p| (p, PRESSED_ACROSS))).collect()).collect();
     for joint in now.joints.iter().filter(|j| !j.glued && !(hot[j.parts.0].is_empty() && hot[j.parts.1].is_empty())) {
         // (Most of what presses in the end did not yet at the end of the first step, which only closes the play.)
         let on = |late: bool| joint.spots.iter().filter(|s| s.press > 0.0 && (!late || s.steps > 1 && s.steps & 1 == 0)).map(|s| s.area).sum::<f64>();
@@ -1587,7 +1595,7 @@ fn pressed(bodies: &[FeaProblem], judges: &[Judge], now: &AssemblyResult, reads:
         for (i, o) in [joint.parts, (joint.parts.1, joint.parts.0)] {
             let places: Vec<(P3, f64)> = hot[i]
                 .iter()
-                .filter(|&&p| {
+                .filter(|&&(p, _)| {
                     // (On the face itself, not under it.)
                     let c = cell_of(p);
                     let by = (0..27).filter_map(|d| cells.get(&[c[0] + d % 3 - 1, c[1] + d / 3 % 3 - 1, c[2] + d / 9 - 1])).fold((0.0, 0.0), |t, c| (t.0 + c.0, t.1 + c.1));
@@ -1597,15 +1605,15 @@ fn pressed(bodies: &[FeaProblem], judges: &[Judge], now: &AssemblyResult, reads:
                 // further from than it is wide. The edge of what presses is ragged, and in a notch of it only a
                 // tiny one fits: 0.07 on a strip of 2.2 each way, which asked for more elements than there is
                 // room for.)
-                .map(|&p| (p, (0..on.len()).filter(|&c| norm(sub(on[c].1, p)) <= 2.0 * round[c]).map(|c| round[c]).fold(0.0, f64::max) / ACROSS))
+                .map(|&(p, across)| (p, (0..on.len()).filter(|&c| norm(sub(on[c].1, p)) <= 2.0 * round[c]).map(|c| round[c]).fold(0.0, f64::max) / across))
                 .filter(|p| p.1 > 0.0)
                 .collect();
             if places.is_empty() {
                 continue;
             }
             if std::env::var_os("PLOCEUS_SIM_DEBUG").is_some() {
-                let wide = places.iter().map(|p| p.1 * ACROSS);
-                eprintln!("    part {i} is judged where part {o} presses on it: {} places, pressed {:.3} to {:.3} each way", places.len(), wide.clone().fold(f64::INFINITY, f64::min), wide.fold(0.0, f64::max));
+                let wide = places.iter().map(|p| p.1);
+                eprintln!("    part {i} is judged where part {o} presses on it: {} places, elements of {:.3} to {:.3}", places.len(), wide.clone().fold(f64::INFINITY, f64::min), wide.fold(0.0, f64::max));
             }
             reads[i].presses(&bodies[i], &places);
             reads[o].presses(&bodies[o], &places);
