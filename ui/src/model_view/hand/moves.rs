@@ -8,8 +8,9 @@ use egui::{Align2, CursorIcon, Id, Pos2, Rect, Response, Sense, Ui, vec2};
 use glam::{Vec2, Vec3};
 
 use super::super::measure::Dims;
+use super::ahead::Ahead;
 use super::flat::{Flat, Spot};
-use super::{Hand, Rail, Stage, dark_tag, edge, length_text, mover, off_line, pretty, step, write};
+use super::{Hand, Rail, Stage, dark_tag, edge, length_text, mover, off_line, pretty, slide, step, write};
 use crate::real::{Build, Doc};
 use crate::widgets;
 
@@ -25,6 +26,8 @@ pub(super) struct Compass {
     hot: Option<usize>,
     /// What it was taken by: an arrow, or its middle.
     by: Option<usize>,
+    /// Where it and its arrows are on screen, out or not (what stands clear of them stays where it is).
+    pub at: Vec<Rect>,
 }
 
 impl Compass {
@@ -33,19 +36,22 @@ impl Compass {
         self.open
     }
 
-    /// The handle at `at`, `k` of it there, and an arrow for each of `ways` that is seen from here.
+    /// The handle at `at` (`aside` of that on screen), `k` of it there, and an arrow for each of `ways` that is seen from here.
     /// What is dragged, and the way it is held to (none: any).
-    pub fn show(&mut self, ui: &mut Ui, s: &Stage, id: Id, at: Vec3, ways: &[Vec3], k: f32) -> Option<(Response, Option<usize>)> {
+    pub fn show(&mut self, ui: &mut Ui, s: &Stage, id: Id, at: Vec3, aside: egui::Vec2, ways: &[Vec3], k: f32) -> Option<(Response, Option<usize>)> {
         let ctx = ui.ctx().clone();
-        let c = s.to(at)?;
+        let mid = s.to(at)?;
+        let c = mid + aside;
         // (What goes towards the eye goes nowhere on screen.)
         let dirs: Vec<Option<egui::Vec2>> = ways
             .iter()
             .map(|w| {
                 let ahead = s.to(at + *w * (s.cam.dist * 0.01))?;
-                ((at - s.cam.eye()).normalize_or_zero().dot(*w).abs() < 0.96).then(|| (ahead - c).normalized())
+                ((at - s.cam.eye()).normalize_or_zero().dot(*w).abs() < 0.96).then(|| (ahead - mid).normalized())
             })
             .collect();
+        let arrows = dirs.iter().flatten().map(|d| Rect::from_two_pos(c + *d * FROM, c + *d * (FROM + edge::ARROW[1])).expand(4.0));
+        self.at = std::iter::once(Rect::from_center_size(c, vec2(30.0, 30.0))).chain(arrows).collect();
         let held = ctx.is_being_dragged(id);
         let over = (s.resp.contains_pointer() || ctx.read_response(id).is_some_and(|r| r.hovered())) && !ui.input(|i| i.pointer.any_down());
         let pointer = ui.input(|i| i.pointer.hover_pos());
@@ -95,6 +101,14 @@ impl Compass {
     }
 }
 
+/// How far aside of the middle of what is `on` (on screen) its handle goes. In the way of its own
+/// edges, where it is small, there would be no taking hold of those: it is off a corner of it
+/// then.
+fn aside(on: Rect) -> egui::Vec2 {
+    const SMALL: f32 = 2.0 * (FROM + edge::ARROW[1]) + 12.0;
+    if on.width().min(on.height()) >= SMALL || on.width().max(on.height()) >= 2.0 * SMALL { egui::Vec2::ZERO } else { -(on.size() / 2.0 + vec2(20.0, 20.0)) }
+}
+
 /// Where something is put, as far as that can be changed by moving it.
 #[derive(Clone)]
 enum Stands {
@@ -102,12 +116,19 @@ enum Stands {
     On(Flat, write::Stood, Vec2),
     /// By itself in its part. The ways it goes, as the part has them.
     Free(write::Free, [Vec3; 3]),
+    /// Where something else says, or several of them each at its own: they go from there. (On a side
+    /// that is the two ways across it.)
+    Worked(Vec<slide::Spot>, Vec<Vec3>, bool),
 }
 
 /// Something that can be moved: its middle and the ways it goes, as it is drawn.
 struct Mine {
     part: &'static str,
     feature: String,
+    /// Only this one of several.
+    nth: Option<u32>,
+    /// It is what its part begins with: all of that goes.
+    all: bool,
     stands: Stands,
     mid: Vec3,
     ways: Vec<Vec3>,
@@ -120,6 +141,7 @@ pub(super) struct Shift {
     stands: Stands,
     /// Its middle as it was, where it is taken by, and how far it has gone since.
     mid: Vec3,
+    aside: egui::Vec2,
     ways: Vec<Vec3>,
     by: Option<usize>,
     grip: Vec3,
@@ -183,12 +205,10 @@ impl Hand {
         let pp = s.picks.iter().find(|x| x.name == part)?;
         let of = super::super::faces_of(p, &feature);
         let first = p.faces.get(*of.first()? as usize)?.instance;
-        if of.iter().any(|f| p.faces[*f as usize].instance != first) {
-            return None;
-        }
+        let several = of.iter().any(|f| p.faces[*f as usize].instance != first);
         let (q, off) = s.place(part);
         let pts = || pp.tris.iter().zip(&pp.face).filter(|(_, f)| of.contains(f)).flat_map(|(t, _)| t.map(|v| q * v + off));
-        if let Some(stood) = write::stood(&doc.text, part, &feature) {
+        if !several && let Some(stood) = write::stood(&doc.text, part, &feature) {
             let on = &stood.on;
             let face = p.faces.iter().position(|f| f.feature == on.0 && f.instance == on.1 && f.role == on.2)?;
             let flat = s.flat(part, face as u32)?;
@@ -206,14 +226,78 @@ impl Hand {
             if self.lift.ask(ctx, doc, part, &feature, lifted).is_some() {
                 ways.push(flat.normal());
             }
-            return Some(Mine { part, feature, mid: flat.world(mid, 0.0), stands: Stands::On(flat, stood, at), ways });
+            return Some(Mine { part, feature, nth: None, all: false, mid: flat.world(mid, 0.0), stands: Stands::On(flat, stood, at), ways });
+        }
+        let base = write::free(&doc.text, part, &feature).filter(|_| !several);
+        if base.is_none() {
+            return self.worked(s, doc, part, feature, &of, several);
         }
         // (The first of a design that is only that is nowhere to begin with; and what is put on
         // another part is where that is.)
-        let free = write::free(&doc.text, part, &feature).filter(|f| !f.first || s.real.is_some_and(|b| b.parts.len() > 1) && !f.mated)?;
+        let free = base.filter(|f| !f.first || s.real.is_some_and(|b| b.parts.len() > 1) && !f.mated)?;
         let (lo, hi) = pts().fold((Vec3::MAX, Vec3::MIN), |(lo, hi), v| (lo.min(v), hi.max(v)));
         let turn = q * p.stands.0;
-        Some(Mine { part, feature, stands: Stands::Free(free, Vec3::AXES), mid: (lo + hi) / 2.0, ways: Vec3::AXES.map(|a| turn * a).to_vec() })
+        // (A pin with a flat cut off it is one thing: moved, it has that where it was.)
+        if free.first
+            && p.features.len() > 1
+            && let Some(spots) = slide::whole(&doc.text, part)
+        {
+            return Some(Mine { part, feature, nth: None, all: true, stands: Stands::Worked(spots, Vec3::AXES.to_vec(), false), mid: (lo + hi) / 2.0, ways: Vec3::AXES.map(|a| turn * a).to_vec() });
+        }
+        Some(Mine { part, feature, nth: None, all: false, stands: Stands::Free(free, Vec3::AXES), mid: (lo + hi) / 2.0, ways: Vec3::AXES.map(|a| turn * a).to_vec() })
+    }
+
+    /// It is where something else says, or there are several of it: all of them go, or the one whose
+    /// side is selected.
+    fn worked(&self, s: &Stage, doc: &Doc, part: &'static str, feature: String, of: &[u32], several: bool) -> Option<Mine> {
+        let p = s.real?.part(part)?;
+        let pp = s.picks.iter().find(|x| x.name == part)?;
+        let (q, off) = s.place(part);
+        let on = write::on_side(&doc.text, part, &feature);
+        let flat = on.as_ref().and_then(|on| {
+            // (`posts.top`, of several: the one of them.)
+            let is = |f: &crate::real::Face| f.feature == on.0 && (f.instance == on.1 || on.1 == 0) && f.role == on.2;
+            let face = p.faces.iter().position(is)?;
+            s.flat(part, face as u32)
+        });
+        if on.is_some() && flat.is_none() {
+            return None;
+        }
+        let picked = s.at.face.filter(|_| several).and_then(|f| p.faces.get(f as usize)).map(|f| f.instance);
+        let mid = flat.as_ref().map_or([Some(0.0); 3], |f| {
+            let (m, mut out) = (f.own(f.mid()), [None; 3]);
+            write::across(f.n).into_iter().for_each(|i| out[i] = Some(write::tidy(m[i])));
+            out
+        });
+        let mut spots = slide::places(&doc.text, part, &feature, picked, mid)?;
+        // (One of them alone, where that is the one place that goes.)
+        let nth = picked.filter(|_| spots.len() == 1 && slide::places(&doc.text, part, &feature, None, mid).is_some_and(|all| all.len() > 1));
+        let file = ploceus_lang::parser::parse(&doc.text).0;
+        let first = write::feature_of(&file, part, &feature).is_some_and(|f| matches!(&f.op, ploceus_lang::ast::FeatureOp::Shape { mode: ploceus_lang::ast::Mode::Base, .. }));
+        // (What a joint or another part puts where it is.)
+        if first && (s.real?.parts.len() < 2 || write::free(&doc.text, part, &feature).is_some_and(|f| f.mated)) {
+            return None;
+        }
+        let all = if first { slide::whole(&doc.text, part) } else { None };
+        let whole = all.is_some();
+        if let Some(all) = all {
+            spots = all;
+        }
+        let mine = |f: &u32| of.contains(f) && nth.is_none_or(|n| p.faces[*f as usize].instance == n);
+        let pts = pp.tris.iter().zip(&pp.face).filter(|(_, f)| mine(f)).flat_map(|(t, _)| t.map(|v| q * v + off));
+        let (mid, own) = match &flat {
+            Some(f) => {
+                let (lo, hi) = pts.map(|v| f.flat_of(v)).fold((Vec2::MAX, Vec2::MIN), |(lo, hi), v| (lo.min(v), hi.max(v)));
+                (f.world((lo + hi) / 2.0, 0.0), vec![f.x, f.y])
+            }
+            None => {
+                let (lo, hi) = pts.fold((Vec3::MAX, Vec3::MIN), |(lo, hi), v| (lo.min(v), hi.max(v)));
+                ((lo + hi) / 2.0, Vec3::AXES.to_vec())
+            }
+        };
+        let turn = q * p.stands.0;
+        let ways = own.iter().map(|a| turn * *a).collect();
+        Some(Mine { part, feature, nth, all: whole, mid, stands: Stands::Worked(spots, own, flat.is_some()), ways })
     }
 
     /// The handle in the middle of what is selected, to put it elsewhere.
@@ -224,9 +308,9 @@ impl Hand {
         let own = if can { self.moving(&ctx, s, doc) } else { None };
         let shown = own.is_some() || self.shift.is_some();
         let k = widgets::tween(&ctx, id.with("k"), if shown { 1.0 } else { 0.0 }, 0.26, if shown { widgets::spring } else { widgets::cubic_out });
-        let (at, ways) = match (&self.shift, &own) {
-            (Some(m), _) => (m.mid + m.went, m.ways.clone()),
-            (_, Some(o)) => (o.mid, o.ways.clone()),
+        let (at, off, ways) = match (&self.shift, &own) {
+            (Some(m), _) => (m.mid + m.went, m.aside, m.ways.clone()),
+            (_, Some(o)) => (o.mid, o.seen(s).map_or(egui::Vec2::ZERO, aside), o.ways.clone()),
             _ => {
                 self.compass.leave();
                 return;
@@ -235,20 +319,23 @@ impl Hand {
         // (Seen from behind it is not there to be taken hold of.)
         let facing = match own.as_ref().map(|o| &o.stands) {
             Some(Stands::On(f, ..)) => f.normal().dot(s.cam.eye() - at) > 0.0,
+            Some(Stands::Worked(_, _, true)) => ways[0].cross(ways[1]).dot(s.cam.eye() - at) > 0.0,
             _ => true,
         };
         if !facing {
             self.compass.leave();
             return;
         }
-        let Some((resp, by)) = self.compass.show(ui, s, id, at, &ways, k) else { return };
+        let Some((resp, by)) = self.compass.show(ui, s, id, at, off, &ways, k) else { return };
         self.held |= resp.hovered();
+        self.takes_pointer(&resp);
         if resp.drag_started()
             && let Some(o) = own
             && let Some(grip) = ui.input(|i| i.pointer.press_origin()).and_then(|p| o.reach(s, p, by))
         {
             self.note = None;
-            let mut m = Shift { part: o.part, feature: o.feature, stands: o.stands, mid: o.mid, ways: o.ways, by, grip, went: Vec3::ZERO, spot: None, text: doc.text.clone(), before: crate::real::get(s.kind) };
+            let (nth, all) = (o.nth, o.all);
+            let mut m = Shift { part: o.part, feature: o.feature, stands: o.stands, mid: o.mid, aside: off, ways: o.ways, by, grip, went: Vec3::ZERO, spot: None, text: doc.text.clone(), before: crate::real::get(s.kind) };
             // (Out of its side it is on that no more.)
             if by == Some(2)
                 && matches!(m.stands, Stands::On(..))
@@ -258,16 +345,22 @@ impl Hand {
                 let own = match &m.stands {
                     Stands::On(f, ..) => [f.x, f.y, f.n],
                     Stands::Free(_, own) => *own,
+                    Stands::Worked(..) => Vec3::AXES,
                 };
                 (m.text, m.stands) = (lifted, Stands::Free(f, own));
             }
+            self.ahead = s.real.map(|b| Ahead::new(b, &doc.text, m.part, &m.feature, None, s.place(m.part).0).only(nth).and_all(b, all));
+            self.along = m.before.clone().zip(s.real).map(|(base, b)| {
+                let held = super::others::Held { part: m.part, feature: m.feature.clone(), nth, part_too: all, ..Default::default() };
+                super::others::Along::new(held.whole(), super::ahead::standing(b, &m.text, m.part, &m.feature, None), base)
+            });
             self.shift = Some(m);
         }
         let step = s.step(ui);
         let Some(m) = &mut self.shift else { return };
         ctx.set_cursor_icon(CursorIcon::Grabbing);
         if let Some(p) = resp.interact_pointer_pos() {
-            m.follow(s, p, step, doc);
+            m.follow(s, p, step, doc, self.ahead.as_mut());
         }
         let ended = if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             Some(false)
@@ -305,6 +398,7 @@ fn reach(s: &Stage, p: Pos2, stands: &Stands, mid: Vec3, ways: &[Vec3], by: Opti
     let n = match stands {
         Stands::On(f, ..) => f.normal(),
         Stands::Free(..) => ways[2],
+        Stands::Worked(..) => ways[0].cross(ways[1]),
     };
     let (o, d) = s.ray(p);
     let k = (mid - o).dot(n) / d.dot(n);
@@ -315,11 +409,29 @@ impl Mine {
     fn reach(&self, s: &Stage, p: Pos2, by: Option<usize>) -> Option<Vec3> {
         reach(s, p, &self.stands, self.mid, &self.ways, by)
     }
+
+    /// Where it is on screen.
+    fn seen(&self, s: &Stage) -> Option<Rect> {
+        let (p, pp) = (s.real?.part(self.part)?, s.picks.iter().find(|x| x.name == self.part)?);
+        let of = super::super::faces_of(p, &self.feature);
+        let (q, off) = s.place(self.part);
+        let own = |f: &u32| of.contains(f) && self.nth.is_none_or(|n| p.faces[*f as usize].instance == n);
+        let pts = pp.tris.iter().zip(&pp.face).filter(|(_, f)| own(f)).flat_map(|(t, _)| t.map(|v| q * v + off));
+        let round = |pts: &mut dyn Iterator<Item = Vec3>| Some(pts.filter_map(|v| s.to(v)).fold(Rect::NOTHING, |r, p| r.union(Rect::from_min_max(p, p)))).filter(|r| r.is_finite());
+        // (Of what is on a side, where it is on that: not how deep it goes.)
+        let n = match &self.stands {
+            Stands::On(f, ..) => Some(f.normal()),
+            Stands::Worked(_, _, true) => Some(self.ways[0].cross(self.ways[1])),
+            _ => None,
+        };
+        let on = n.and_then(|n| round(&mut pts.clone().filter(|v| (*v - self.mid).dot(n).abs() < 0.05)));
+        on.or_else(|| round(&mut pts.clone()))
+    }
 }
 
 impl Shift {
     /// It goes to where the pointer is, by whole steps.
-    fn follow(&mut self, s: &Stage, p: Pos2, step: f64, doc: &mut Doc) {
+    fn follow(&mut self, s: &Stage, p: Pos2, step: f64, doc: &mut Doc, ahead: Option<&mut Ahead>) {
         let Some(at) = reach(s, p, &self.stands, self.mid, &self.ways, self.by) else { return };
         let d = at - self.grip;
         let (went, text) = match &self.stands {
@@ -342,9 +454,18 @@ impl Shift {
                 let sum = |w: &[Vec3]| w.iter().zip(far).map(|(w, d)| *w * d).sum::<Vec3>();
                 (sum(&self.ways), free.put(&self.text, sum(own)))
             }
+            Stands::Worked(spots, own, _) => {
+                let far: Vec<f32> = (0..self.ways.len()).map(|i| if self.by.map_or(i < 2, |w| w == i) { step::snap(0.0, self.ways[i].dot(d) as f64, step) as f32 } else { 0.0 }).collect();
+                let sum = |w: &[Vec3]| w.iter().zip(&far).map(|(w, d)| *w * *d).sum::<Vec3>();
+                let Some(text) = slide::further(&self.text, spots, sum(own)) else { return };
+                (sum(&self.ways), text)
+            }
         };
         if (went - self.went).length() > 1e-4 || self.spot.is_some() {
             self.went = if went.length() < 1e-3 { Vec3::ZERO } else { went };
+            if let Some(a) = ahead {
+                a.goes(&text, self.went);
+            }
             doc.hold(text, s.now);
         }
     }
@@ -359,7 +480,7 @@ impl Shift {
             f.rule(s, &p, &dims, spot);
             return;
         }
-        let far: Vec<String> = (0..3)
+        let far: Vec<String> = (0..self.ways.len())
             .filter(|i| self.by.map_or(*i < 2, |w| w == *i))
             .map(|i| self.ways[i].dot(self.went))
             .map(|d| format!("{}{}", if d >= 0.0 { "+" } else { "" }, length_text(d, s.unit)))

@@ -101,10 +101,9 @@ pub fn splice(src: &str, span: Span, text: &str) -> String {
 }
 
 /// The same in several places at once.
-pub fn splice_all(src: &str, spans: &[Span], text: &str) -> String {
-    let mut spans = spans.to_vec();
-    spans.sort_by_key(|s| std::cmp::Reverse(s.start));
-    spans.iter().fold(src.to_string(), |s, at| splice(&s, *at, text))
+pub fn splice_each(src: &str, mut all: Vec<(Span, String)>) -> String {
+    all.sort_by_key(|a| std::cmp::Reverse(a.0.start));
+    all.iter().fold(src.to_string(), |s, (at, text)| splice(&s, *at, text))
 }
 
 /// Where a feature is put, as far as that can be changed by moving it: on one side, at one place.
@@ -135,6 +134,13 @@ pub fn stood(src: &str, part: &str, feature: &str) -> Option<Stood> {
         },
     };
     Some(Stood { on: side(src, on)?, at, cuts: *mode == ploceus_lang::ast::Mode::Cut })
+}
+
+/// The side a feature is on: feature, number in its pattern, role.
+pub fn on_side(src: &str, part: &str, feature: &str) -> Option<(String, u32, String)> {
+    let (file, _) = ploceus_lang::parser::parse(src);
+    let FeatureOp::Shape { clauses, .. } = &feature_of(&file, part, feature)?.op else { return None };
+    side(src, clauses.iter().find(|c| c.kw.name == "on")?.value.as_ref()?)
 }
 
 /// Where a feature is put that stands on nothing.

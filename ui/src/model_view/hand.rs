@@ -7,12 +7,14 @@
 //! written once it is known to build. What is new is asked for in the chat.
 
 mod adjust;
+mod ahead;
 mod bar;
 mod dropper;
 mod edge;
 pub(crate) mod flat;
 pub(crate) mod made;
 mod moves;
+mod others;
 pub(crate) mod numbers;
 pub(crate) mod paint;
 mod rows;
@@ -254,6 +256,10 @@ pub(crate) struct Hand {
     pull: Option<Pull>,
     shift: Option<moves::Shift>,
     compass: moves::Compass,
+    /// What of that is not built yet, to be seen all the same.
+    ahead: Option<ahead::Ahead>,
+    /// What went along with it.
+    along: Option<others::Along>,
     lift: moves::Lift,
     land: Option<Land>,
     /// How the design was before the gesture that lands.
@@ -267,6 +273,8 @@ pub(crate) struct Hand {
     hot_end: Option<(Of, usize)>,
     /// One of the handles is under the pointer.
     held: bool,
+    /// The pass one of those last had the pointer, which the view then has not.
+    over: Option<u64>,
     /// Until when the sizes are to be seen, how much they are, and what they are of.
     seen: (f64, f32),
     sized: Option<Place>,
@@ -351,6 +359,19 @@ impl Hand {
     /// They are, or a card: something else at the foot or another page puts it away.
     pub fn holds_place(&self) -> bool {
         self.adjust.out() || self.paint.is_some()
+    }
+
+    /// The pointer is on something to take hold of, and nothing is held: the view under it still
+    /// zooms. (It is drawn after the view: this is from the pass before.)
+    pub fn over(&self, ctx: &egui::Context) -> bool {
+        self.over.is_some_and(|n| ctx.cumulative_pass_nr() <= n + 1) && !ctx.input(|i| i.pointer.any_down())
+    }
+
+    /// `r` is one of those.
+    fn takes_pointer(&mut self, r: &Response) {
+        if r.hovered() {
+            self.over = Some(r.ctx.cumulative_pass_nr());
+        }
     }
 
     /// It follows the pointer, build by build.
@@ -443,7 +464,8 @@ impl Hand {
     }
 
     /// What `doc` holds is to stay, if it builds. `feature`: what is new in `part`, to go to.
-    fn landed(&mut self, said: &str, part: Option<&'static str>, feature: Option<String>, of: Option<Of>, doc: &Doc, now: f64) {
+    fn landed(&mut self, said: &str, part: Option<&'static str>, feature: Option<String>, of: Option<Of>, doc: &mut Doc, now: f64) {
+        doc.let_go();
         let before = self.before.take().or_else(|| crate::real::get(doc.kind()));
         let go = part.zip(feature).map(|(part, f)| Place { feature: Some(f), ..Place::part(part) });
         self.land = Some(Land { said: said.into(), go, before, of, at: now });
@@ -475,7 +497,7 @@ impl Hand {
         if let Some(l) = &self.land {
             let bad = doc.refused().map(refusal);
             // (What takes its time to check is kept once its shapes are there.)
-            let good = doc.settled() || doc.shows_text() && now - l.at > 0.6;
+            let good = doc.settled() || doc.shows_text() && (now - l.at > 0.6 || doc.takes_long());
             if let Some(why) = bad {
                 doc.drop_held(now);
                 self.land = None;
@@ -515,6 +537,7 @@ impl Hand {
         if self.adjust.out() || m.is_none() {
             return out;
         }
+        out.keep = self.compass.at.clone();
         out.can = known.numbers.iter().map(|n| n.0).collect();
         out.own = known.numbers.iter().filter(|n| n.1.own).map(|n| n.0).collect();
         // (What is on its way is said as what it comes to.)
@@ -616,6 +639,7 @@ impl Hand {
         }
         self.rows(ui, s, doc);
         self.paint_card(ui, s, doc);
+        self.tell_others(ui, s);
         self.notes(ui, s);
         std::mem::take(&mut self.go)
     }
@@ -671,6 +695,7 @@ impl Hand {
                 };
                 let id = Id::NULL.with(("hand-size", of, end));
                 let resp = ui.interact(area, id, if end.is_none() { Sense::click_and_drag() } else { Sense::drag() }).on_hover_cursor(edge::across(dir));
+                self.takes_pointer(&resp);
                 let per = if end.is_none() { scrub::per(s.step(ui), size) } else { per };
                 if resp.hovered() && end.is_some() {
                     self.hot_end = end.map(|e| (of, e));
@@ -719,6 +744,9 @@ impl Hand {
         let measured = s.measured.map(trace::sizes).unwrap_or_default().iter().find(|x| x.0 == of).map_or(0.0, |x| x.1 as f64);
         let size = typing.base.as_ref().map_or(measured, |b| b.0);
         let between = |n: &Number| {
+            if let Some(size) = n.called(n.within(n.for_size(size, write::read(&typing.text, UNITS[s.unit].2 as f64).unwrap_or(size)))) {
+                return format!("The nearest screw is {size}");
+            }
             let (lo, hi) = n.range.unwrap_or_default();
             let (a, b) = (size + (lo - n.value) * n.k, size + (hi - n.value) * n.k);
             format!("Between {} and {}", length_text(a.min(b) as f32, s.unit), s.len(a.max(b) as f32))
@@ -826,8 +854,21 @@ impl Hand {
 
     /// Something is taken hold of at `at`, and goes with the pointer from now on.
     fn begin(&mut self, s: &Stage, doc: &Doc, mut p: Pull, at: Pos2) {
-        let Some(grip) = p.rail.reach(s, at) else { return };
+        let (Some(grip), Some(b)) = (p.rail.reach(s, at), s.real) else { return };
         (p.grip, p.text, p.before) = (grip, doc.text.clone(), crate::real::get(s.kind));
+        // (A flat side goes straight out; a round one, or a size, is seen as it is built.)
+        self.along = p.before.clone().map(|base| {
+            let (role, nth) = p.what.face.clone().map_or((String::new(), None), |(r, n)| (r, Some(n)));
+            let held = others::Held { part: p.what.part, feature: p.what.feature.clone(), line: others::line(&role).into(), nth, all: p.what.face.is_none(), part_too: false };
+            let on = ahead::standing(b, &p.text, p.what.part, &p.what.feature, p.what.face.as_ref().filter(|_| p.of == Of::Out).map(|(r, n)| (*n, r.clone())));
+            others::Along::new(held, on, base)
+        });
+        let flat = p.what.of(b).and_then(|(part, f)| b.part(part)?.faces.get(f as usize)?.plane).is_some();
+        self.ahead = p.what.face.clone().filter(|_| flat && matches!(p.rail, Rail::Way { .. })).map(|(role, nth)| ahead::Ahead::new(b, &p.text, p.what.part, &p.what.feature, Some((nth, role)), s.place(p.what.part).0));
+        if p.of == Of::Diameter {
+            let role = p.what.face.as_ref().map(|f| f.0.as_str());
+            self.ahead = ahead::Ahead::wider(b, &p.text, p.what.part, &p.what.feature, role);
+        }
         (self.note, self.pull) = (None, Some(p));
     }
 
@@ -841,7 +882,8 @@ impl Hand {
         if let Some(t) = pointer.and_then(|at| p.rail.reach(s, at)) {
             let step = s.step(ui) / p.unit();
             let raw = p.number.value + (t - p.grip) as f64 / p.k;
-            let v = step::snap(p.number.value, raw, step);
+            let fine = ui.input(|i| i.modifiers.shift);
+            let v = p.number.stops(raw, fine).unwrap_or_else(|| step::snap(p.number.value, raw, step));
             let least = if p.number.value > 0.0 { step.min(p.number.value) } else { f64::MIN };
             let v = p.number.within(v.max(least));
             p.end = p.number.range.is_some_and(|(lo, hi)| raw < lo - step || raw > hi + step);
@@ -849,6 +891,11 @@ impl Hand {
             if v != p.to {
                 p.to = v;
                 let text = p.number.put_slid(&p.text, v, p.slid);
+                match (&mut self.ahead, p.rail) {
+                    (Some(a), _) if p.of == Of::Diameter => a.goes(&text, Vec3::X * ((v - p.number.value) * p.number.k / 2.0) as f32),
+                    (Some(a), Rail::Way { way, .. }) => a.goes(&text, way * p.out),
+                    _ => {}
+                }
                 doc.hold(text, s.now);
             }
         }
@@ -984,6 +1031,9 @@ impl Pull {
     /// "42 mm  +2": what it comes to, where the number is a size by itself, and how much more that is.
     fn said(&self, s: &Stage) -> String {
         let d = ((self.to - self.number.value) * self.unit()) as f32;
+        if let Some(size) = self.number.called(self.to) {
+            return format!("{size}  {}", s.len(self.to as f32));
+        }
         if self.unit() != 1.0 || self.number.value <= 0.0 || d == 0.0 {
             return if d == 0.0 && self.number.value > 0.0 && self.unit() == 1.0 { s.len(self.to as f32) } else { self.change(s) };
         }

@@ -283,6 +283,16 @@ impl ModelState {
             self.menu.at = Place::default();
             return;
         };
+        // (The picture of a part that is as it was does for the new build too.)
+        let as_was = |name: &str| a.part(name).zip(b.part(name)).is_some_and(|(p, q)| p.color == q.color && p.look == q.look && p.reference == q.reference && p.tris == q.tris && p.edges == q.edges);
+        let kept: HashSet<&'static str> = b.parts.iter().map(|p| p.name).filter(|n| as_was(n)).collect();
+        let moves: Vec<_> = self.previews.keys().filter(|k| k.0 == old && kept.contains(k.2)).copied().collect();
+        for k in moves {
+            if let Some(x) = self.previews.remove(&k) {
+                self.previews.insert((new, k.1, k.2), x);
+            }
+        }
+        self.preview_targets.iter_mut().filter(|(k, _)| k.0 == old && kept.contains(k.2)).for_each(|(k, _)| k.0 = new);
         let map = |part: &'static str, face: u32| -> Option<u32> {
             let f = a.part(part)?.faces.get(face as usize)?;
             let np = b.part(part)?;
@@ -919,6 +929,9 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
             ctx.request_repaint();
         }
     };
+    // What goes along with what is dragged: lit, over where it was. (A part
+    // that is not shown comes in for that.)
+    let along = st.hand.others(&ctx, &rs.device, real.as_ref(), kind, now);
     let mut opacity: Vec<(&'static str, f32)> = vec![];
     for r in &rows {
         let through = st.revealed.as_ref().is_some_and(|(_, faint)| faint.contains(&r.name));
@@ -926,7 +939,11 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         ease(v, if through { 0.2 } else { 1.0 });
         // The parts not shown alone go, and come back, with the camera's glide.
         let aside = !alone.is_empty() && !alone.contains(&r.name);
-        let there: f32 = if aside { 0.0 } else { 1.0 };
+        let there: f32 = match along.lit.iter().any(|l| l.0 == r.name) {
+            _ if !aside => 1.0,
+            true if along.on => 0.4,
+            _ => 0.0,
+        };
         let there = if st.spot.is_some() { there.min(0.16) } else { there };
         let v = *v * widgets::tween(&ctx, ui.scope_id().with(("aside", project.id, r.name)), there, 0.36, widgets::cubic_in_out);
         // (One the agent has just written comes in.)
@@ -1017,6 +1034,9 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
             }
         }
     }
+    for (part, faces) in along.lit.iter().take(16) {
+        glows.push((*part, faces.clone(), PEACH, 0.7 * along.k));
+    }
     let has_bought = real.as_deref().is_some_and(crate::hardware::has_placed);
     // Every line that buys the same as this one.
     let buys = |line: usize| bought_rows.iter().find(|(r, _)| !r.nut && r.lines.contains(&line)).map_or(&[][..], |(r, _)| r.lines.as_slice());
@@ -1053,13 +1073,16 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         glows,
         sweep,
         outlines,
+        ghosts: (along.ghosts, along.k),
         pixels: ctx.pixels_per_point(),
         ..Default::default()
     };
     // (On Checks the view over it takes the pointer.)
     let resp = ui.interact(ws, ui.scope_id().with("viewport"), if checks_on { Sense::hover() } else { Sense::click_and_drag() });
     view.in_hand = st.hand.in_hand();
-    if !checks_on && (resp.dragged() || (resp.hovered() && ui.input(crate::viewer::gesturing))) {
+    view.under = !checks_on && st.hand.over(&ctx);
+    view.nudge = st.hand.ahead(real.as_deref(), app.docs.get(&project.id));
+    if !checks_on && (resp.dragged() || ((resp.hovered() || view.under) && ui.input(crate::viewer::gesturing))) {
         st.glide.remove(&project.id);
     }
     if resp.clicked() || (st.spot.is_some() && !menu_up && ui.input(|i| i.key_pressed(egui::Key::Escape))) {
@@ -1530,7 +1553,9 @@ fn by_hand(app: &mut App, ctx: &egui::Context, project: &data::Project, acts: Ve
             // (Only where it has grown out of it: else it stays as one has it.)
             hand::Act::Whole => {
                 let Some(b) = crate::real::get(project.model).filter(|_| st.layout == 0 && !st.glide.contains_key(&project.id)) else { continue };
-                let points: Vec<Vec3> = b.parts.iter().filter(|p| st.alone.is_empty() || st.alone.contains(&p.name)).flat_map(|p| fit::corners(p.lo, p.hi)).collect();
+                // (By what there is of it: the corners of its box may be out of view with all of it in.)
+                let ends = |p: &crate::real::Part| -> Vec<Vec3> { if p.edges.is_empty() { fit::corners(p.lo, p.hi).to_vec() } else { p.edges.iter().flatten().copied().collect() } };
+                let points: Vec<Vec3> = b.parts.iter().filter(|p| st.alone.is_empty() || st.alone.contains(&p.name)).flat_map(ends).collect();
                 // (Zoomed in on some of it, one sees less than all from the first.)
                 let out = |p: &Vec3| cam.project(*p, size).is_none_or(|q| !room.expand(6.0).contains(q));
                 let n = points.iter().filter(|p| out(p)).count();

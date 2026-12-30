@@ -108,7 +108,7 @@ impl Hand {
         if doc.shows_text() && doc.holding() {
             l.good = Some(l.cur.clone());
         }
-        if doc.settled() && !doc.shows_text() {
+        if doc.turned_down() {
             let why = failed(doc).unwrap_or("That does not fit".into());
             let bar = s.foot - 12.0 - 40.0 - 20.0;
             let w = widgets::text_width(ui, &why, crate::theme::sans(12.5, 560)) + 18.0;
@@ -129,7 +129,7 @@ impl Hand {
             // (Nothing of it was changed.)
             return;
         }
-        if doc.settled() && !doc.shows_text() {
+        if doc.turned_down() {
             let why = failed(doc);
             let Some(good) = l.good else {
                 doc.drop_held(now);
