@@ -498,7 +498,8 @@ fn one(ev: &Ev, own: &[&'static Material], name: &Ident, fields: &[(Ident, Expr)
             diags.push(err("a fatigue strength is well under the strength".into(), name.span, format!("under {} MPa here", ploceus_lang::units::trim((0.9 * top).round()))));
         } else {
             // (Kept as a share of what it takes along `xy`: wood is given along its grain, `z`.)
-            let c = SnCurve::through(top, x, n, knee);
+            // (An aluminium's is of a bar bent as it turns: pulled, it bears three quarters of that.)
+            let c = SnCurve::through(top, if m.class == Class::Aluminium { 0.75 * x } else { x }, n, knee);
             m.fatigue = Some(SnCurve { sf: c.sf * m.tensile_xy / top, ..c });
         }
     }

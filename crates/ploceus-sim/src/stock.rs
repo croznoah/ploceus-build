@@ -9,7 +9,8 @@
 //! **Fatigue.** A published fatigue strength is for a small polished bar. A part is cut, sawn or
 //! cast, so a metal's is lowered for a machined face by Shigley's surface factor, `4.51 ·
 //! Sut^-0.265`, and the curve runs from there up to 0.9 of the strength at a thousand cycles
-//! ([`SnCurve::through`]). A steel keeps what it was tested to; the rest lose more for ever. Where
+//! ([`SnCurve::through`]). Aluminium and magnesium fall faster than that at first, and follow what
+//! was measured of them pulled to and fro (MIL-HDBK-5J). A steel keeps what it was tested to; the rest lose more for ever. Where
 //! only a stronger temper was tested, the row takes the same share of its own strength.
 //!
 //! **Heat.** Metals, wood and most composites have no heat-deflection temperature: `warm` is the
@@ -115,6 +116,18 @@ pub static STOCK: LazyLock<Vec<Material>> = LazyLock::new(|| {
     v
 });
 
+/// What an aluminium bears pulled to and fro along its length, of what the data sheets give it at 5e8 loads. That is
+/// for a bar bent as it turns, and with a line from there up to its strength 6061 had 5 to 20% more than the 55 bars
+/// of MIL-HDBK-5J that were pulled; with this it has what they had. For the alloys that book has no curve of.
+const PULLED: f64 = 0.75;
+
+/// A metal's fatigue as measured on smooth bars and sheets pulled to and fro: `at` so many cycles (polished), and as
+/// one over `n` of the cycles. For a machined face.
+fn pulled(tensile: f64, at: f64, cycles: f64, n: f64) -> Option<SnCurve> {
+    let face = (4.51 * tensile.dpowf(-0.265)).min(1.0);
+    Some(SnCurve { sf: at * face * (2.0 * cycles).dpowf(1.0 / n), b: -1.0 / n, knee: None, peak: false })
+}
+
 /// A plastic's fatigue: as published, with nothing off for a machined face.
 fn flexed(tensile: f64, at: f64, cycles: f64) -> Option<SnCurve> {
     Some(SnCurve::through(tensile, at, cycles, None))
@@ -143,15 +156,15 @@ fn rows() -> Vec<Material> {
             name: "Aluminium 6061-T6",
             aliases: &["aluminium", "aluminum", "al", "alu", "al6061", "6061", "6061t6", "aluminium6061", "aluminum6061"],
             density: 2.7, e_xy: 68900.0, poisson: 0.33, yield_xy: 276.0, tensile_xy: 310.0, elongation_xy: 0.12,
-            thermal_conductivity: 167.0, specific_heat: 896.0, cte: 23.6e-6, fatigue: cut(310.0, 97.0, 5e8, false), warm: (80.0, 80.0), bend: Some(2.5),
-            sources: "ASM; bend United Aluminum (3.2 mm sheet); 80 °C: Eurocode 9 takes a tenth off aluminium by 100 °C (Metals 2017, 7, 126)",
+            thermal_conductivity: 167.0, specific_heat: 896.0, cte: 23.6e-6, fatigue: pulled(310.0, 138.0, 1e6, 9.84), warm: (80.0, 80.0), bend: Some(2.5),
+            sources: "ASM; fatigue MIL-HDBK-5J, figure 3.6.2.2.8; bend United Aluminum (3.2 mm sheet); 80 °C: Eurocode 9 takes a tenth off aluminium by 100 °C (Metals 2017, 7, 126)",
             ..blank(Class::Aluminium)
         },
         Material {
             name: "Aluminium 6063-T5",
             aliases: &["al6063", "6063", "6063t5", "aluminium6063", "aluminum6063"],
             density: 2.7, e_xy: 68900.0, poisson: 0.33, yield_xy: 145.0, tensile_xy: 186.0, elongation_xy: 0.12,
-            thermal_conductivity: 209.0, specific_heat: 900.0, cte: 23.4e-6, fatigue: cut(186.0, 69.0, 5e8, false), warm: (80.0, 80.0),
+            thermal_conductivity: 209.0, specific_heat: 900.0, cte: 23.4e-6, fatigue: cut(186.0, PULLED * 69.0, 5e8, false), warm: (80.0, 80.0),
             sources: "ASM; 80 °C: Eurocode 9 takes a tenth off aluminium by 100 °C (Metals 2017, 7, 126)",
             ..blank(Class::Aluminium)
         },
@@ -159,7 +172,7 @@ fn rows() -> Vec<Material> {
             name: "Aluminium 6082-T6",
             aliases: &["al6082", "6082", "6082t6", "aluminium6082", "aluminum6082"],
             density: 2.71, e_xy: 70000.0, poisson: 0.33, yield_xy: 250.0, tensile_xy: 290.0, elongation_xy: 0.08,
-            thermal_conductivity: 172.0, specific_heat: 897.0, cte: 23.1e-6, fatigue: cut(290.0, 103.0, 1e9, false), warm: (80.0, 80.0), bend: Some(3.5),
+            thermal_conductivity: 172.0, specific_heat: 897.0, cte: 23.1e-6, fatigue: cut(290.0, PULLED * 103.0, 1e9, false), warm: (80.0, 80.0), bend: Some(3.5),
             sources: "Hydro (EN 755-2 minimum strength); fatigue Metals 2025, 15(2), 127; bend EN 485-2; 80 °C: Eurocode 9 takes a tenth off aluminium by 100 °C (Metals 2017, 7, 126)",
             ..blank(Class::Aluminium)
         },
@@ -167,7 +180,7 @@ fn rows() -> Vec<Material> {
             name: "Aluminium 3003-H14",
             aliases: &["al3003", "3003", "3003h14", "aluminium3003", "aluminum3003"],
             density: 2.73, e_xy: 68900.0, poisson: 0.33, yield_xy: 145.0, tensile_xy: 150.0, elongation_xy: 0.08,
-            thermal_conductivity: 159.0, specific_heat: 893.0, cte: 23.2e-6, fatigue: cut(150.0, 62.1, 5e8, false), warm: (80.0, 80.0), bend: Some(1.0),
+            thermal_conductivity: 159.0, specific_heat: 893.0, cte: 23.2e-6, fatigue: cut(150.0, PULLED * 62.1, 5e8, false), warm: (80.0, 80.0), bend: Some(1.0),
             made: Made::Sheet,
             sources: "Clinton Aluminum (typical values of the Aluminum Association); bend Atlas Steels; 80 °C: Eurocode 9 takes a tenth off aluminium by 100 °C (Metals 2017, 7, 126)",
             ..blank(Class::Aluminium)
@@ -176,7 +189,7 @@ fn rows() -> Vec<Material> {
             name: "Aluminium 5052-H32",
             aliases: &["al5052", "5052", "5052h32", "aluminium5052", "aluminum5052"],
             density: 2.68, e_xy: 70300.0, poisson: 0.33, yield_xy: 193.0, tensile_xy: 228.0, elongation_xy: 0.12,
-            thermal_conductivity: 138.0, specific_heat: 880.0, cte: 23.8e-6, fatigue: cut(228.0, 117.0, 5e8, false), warm: (80.0, 80.0), bend: Some(1.5),
+            thermal_conductivity: 138.0, specific_heat: 880.0, cte: 23.8e-6, fatigue: cut(228.0, PULLED * 117.0, 5e8, false), warm: (80.0, 80.0), bend: Some(1.5),
             made: Made::Sheet,
             sources: "ASM; bend United Aluminum (3.2 mm sheet); 80 °C: Eurocode 9 takes a tenth off aluminium by 100 °C (Metals 2017, 7, 126)",
             ..blank(Class::Aluminium)
@@ -185,23 +198,23 @@ fn rows() -> Vec<Material> {
             name: "Aluminium 7075-T6",
             aliases: &["al7075", "7075", "7075t6", "aluminium7075", "aluminum7075"],
             density: 2.81, e_xy: 71700.0, poisson: 0.33, yield_xy: 503.0, tensile_xy: 572.0, elongation_xy: 0.11,
-            thermal_conductivity: 130.0, specific_heat: 960.0, cte: 23.6e-6, fatigue: cut(572.0, 159.0, 5e8, false), warm: (80.0, 80.0), bend: Some(6.0),
-            sources: "ASM; bend United Aluminum (3.2 mm sheet); 80 °C: Eurocode 9 takes a tenth off aluminium by 100 °C (Metals 2017, 7, 126)",
+            thermal_conductivity: 130.0, specific_heat: 960.0, cte: 23.6e-6, fatigue: pulled(572.0, 213.0, 1e6, 9.6), warm: (80.0, 80.0), bend: Some(6.0),
+            sources: "ASM; fatigue MIL-HDBK-5J, figure 3.7.6.1.8(a); bend United Aluminum (3.2 mm sheet); 80 °C: Eurocode 9 takes a tenth off aluminium by 100 °C (Metals 2017, 7, 126)",
             ..blank(Class::Aluminium)
         },
         Material {
             name: "Aluminium 2024-T3",
             aliases: &["al2024", "2024", "2024t3", "aluminium2024", "aluminum2024"],
             density: 2.78, e_xy: 73100.0, poisson: 0.33, yield_xy: 345.0, tensile_xy: 483.0, elongation_xy: 0.18,
-            thermal_conductivity: 121.0, specific_heat: 875.0, cte: 23.2e-6, fatigue: cut(483.0, 138.0, 5e8, false), warm: (80.0, 80.0), bend: Some(5.0),
-            sources: "ASM; bend United Aluminum (3.2 mm sheet); 80 °C: Eurocode 9 takes a tenth off aluminium by 100 °C (Metals 2017, 7, 126)",
+            thermal_conductivity: 121.0, specific_heat: 875.0, cte: 23.2e-6, fatigue: pulled(483.0, 164.0, 1e6, 7.2), warm: (80.0, 80.0), bend: Some(5.0),
+            sources: "ASM; fatigue MIL-HDBK-5J, figure 3.2.3.1.8(e); bend United Aluminum (3.2 mm sheet); 80 °C: Eurocode 9 takes a tenth off aluminium by 100 °C (Metals 2017, 7, 126)",
             ..blank(Class::Aluminium)
         },
         Material {
             name: "Aluminium A356-T6 (cast)",
             aliases: &["a356", "al356", "a356t6", "356", "castaluminium", "castaluminum"],
             density: 2.67, e_xy: 72400.0, poisson: 0.33, yield_xy: 165.0, tensile_xy: 234.0, elongation_xy: 0.035,
-            thermal_conductivity: 152.0, specific_heat: 963.0, cte: 21.5e-6, fatigue: cut(234.0, 55.0, 5e8, false), warm: (100.0, 100.0), made: Made::Cast,
+            thermal_conductivity: 152.0, specific_heat: 963.0, cte: 21.5e-6, fatigue: cut(234.0, PULLED * 55.0, 5e8, false), warm: (100.0, 100.0), made: Made::Cast,
             sources: "MatWeb (sand cast); conductivity MIL-HDBK-5J; expansion Xometry; fatigue and 100 °C Rio Tinto, foundry alloys",
             ..blank(Class::Aluminium)
         },
@@ -209,7 +222,7 @@ fn rows() -> Vec<Material> {
             name: "Aluminium A380 (die cast)",
             aliases: &["a380", "al380", "380", "diecastaluminium", "diecastaluminum"],
             density: 2.71, e_xy: 71000.0, poisson: 0.33, yield_xy: 159.0, tensile_xy: 324.0, elongation_xy: 0.035,
-            thermal_conductivity: 96.0, specific_heat: 963.0, cte: 21.8e-6, fatigue: cut(324.0, 138.0, 5e8, false), warm: (100.0, 100.0), made: Made::Cast,
+            thermal_conductivity: 96.0, specific_heat: 963.0, cte: 21.8e-6, fatigue: cut(324.0, PULLED * 138.0, 5e8, false), warm: (100.0, 100.0), made: Made::Cast,
             sources: "Dynacast and NADCA; stretch and 100 °C Rio Tinto, foundry alloys; conductivity Chicago White Metal; stiffness Xometry; fatigue OSTI 751030; Poisson as aluminium's",
             ..blank(Class::Aluminium)
         },
@@ -398,8 +411,8 @@ fn rows() -> Vec<Material> {
             name: "Magnesium AZ31B-H24",
             aliases: &["magnesium", "az31", "az31b", "mg"],
             density: 1.77, e_xy: 45000.0, poisson: 0.35, yield_xy: 180.0, tensile_xy: 270.0, elongation_xy: 0.05,
-            thermal_conductivity: 96.0, specific_heat: 990.0, cte: 26e-6, fatigue: cut(270.0, 80.0, 1e7, false), warm: (100.0, 100.0), bend: Some(8.0),
-            sources: "AZoM and Smiths; fatigue University of Waterloo; bend The Fabricator (cold; 2 when hot; a softer sheet took 5 in a test); 100 °C is taken: it softens for good at 160 °C",
+            thermal_conductivity: 96.0, specific_heat: 990.0, cte: 26e-6, fatigue: pulled(270.0, 74.0, 1e6, 7.35), warm: (100.0, 100.0), bend: Some(8.0),
+            sources: "AZoM and Smiths; fatigue MIL-HDBK-5J, figure 4.2.1.4.8(a), of the forged alloy; bend The Fabricator (cold; 2 when hot; a softer sheet took 5 in a test); 100 °C is taken: it softens for good at 160 °C",
             ..blank(Class::Metal)
         },
         Material {
@@ -798,6 +811,28 @@ mod tests {
         for m in &all {
             for a in std::iter::once(&m.name).chain(m.aliases) {
                 assert_eq!(crate::material::lookup(a).map(|x| x.name), Some(m.name), "`{a}`");
+            }
+        }
+    }
+
+    /// Aluminium and magnesium bear no more than smooth bars did (MIL-HDBK-5J, half of which broke), nor than the
+    /// sheets of NACA TN 2389. 2024 had up to 43% more.
+    #[test]
+    fn light_metals_bear_no_more_than_was_measured() {
+        const KSI: f64 = 6.894757;
+        // log N = a - b log(S - c), S the highest stress times 2^m to and fro, in ksi.
+        for (name, a, b, c, m) in [("al6061", 20.68, 9.84, 0.0, 0.63), ("al2024", 11.1, 3.97, 15.8, 0.56), ("al7075", 18.22, 7.77, 10.15, 0.62), ("Magnesium AZ31B-H24", 7.13, 2.20, 12.9, 0.56)] {
+            let metal = crate::material::lookup(name).unwrap_or_else(|| panic!("{name}"));
+            for n in [1e4, 1e5, 1e6, 1e7] {
+                let bore = (c + 10f64.powf((a - f64::log10(n)) / b)) / 2f64.powf(m) * KSI;
+                let has = metal.fatigue_strength(n);
+                assert!((0.65..1.0).contains(&(has / bore)), "{name} at {n}: {has} of {bore}");
+            }
+        }
+        for (name, ksi) in [("al2024", [50.0, 34.0, 24.0, 22.0]), ("al7075", [53.0, 35.0, 32.0, 30.0])] {
+            for (n, x) in [1e4, 1e5, 1e6, 1e7].into_iter().zip(ksi) {
+                let has = crate::material::lookup(name).unwrap().fatigue_strength(n);
+                assert!(has < 1.0 * x * KSI, "{name} at {n}: {has} of {}", x * KSI);
             }
         }
     }

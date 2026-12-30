@@ -13,6 +13,7 @@ Conventions
 - "[chart]" means I read it off a printed graph, about ±3%.
 - "nf" means not found.
 - Fatigue is fully reversed (R=-1) unless stated.
+- Aluminium 6061, 2024, 7075 and magnesium AZ31B follow what smooth bars bore pulled to and fro, not the figure in this table: MIL-HDBK-5J, figures 3.6.2.2.8, 3.2.3.1.8(e), 3.7.6.1.8(a) and 4.2.1.4.8(a). A line from the table's figure at 5e8 loads (a bar bent as it turns) up to the strength gave them up to 43% too much at 1e5 to 1e7. The other aluminium alloys have three quarters of their figure, as 6061 bore. Checked against NACA TN 2389 (https://ntrs.nasa.gov/citations/19930083340).
 - T is the temperature up to which strength is about as at room temperature. The basis is given in the source line. Most sources give no such number directly.
 - Bend is the minimum inside radius ÷ thickness, 90° cold, about 1–3 mm.
 
