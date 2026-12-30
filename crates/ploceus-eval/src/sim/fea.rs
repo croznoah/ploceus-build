@@ -127,7 +127,7 @@ fn pattern(pm: &crate::PartModel, case: &LoadCase) -> f64 {
 pub(crate) const ENOUGH: f64 = 20.0;
 /// What is less stiff than this, MPa, is taken as rubber where it goes far.
 pub(crate) const SOFT: f64 = 200.0;
-/// How much something soft is squeezed on the whole when it buckles, by the linear sum, from which on that is followed as it
+/// How much something soft is squeezed where it takes its loads when it buckles, by the linear sum, from which on that is followed as it
 /// squeezes. (What only bends is not, and goes where it bends to: the linear sum tells how near it is to folding. A post of
 /// rubber 45 wide and 120 high comes to 2.9%: 301 N by the linear sum, and 344 followed.)
 const SQUEEZED: f64 = 0.03;
@@ -1315,9 +1315,9 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
                     // (Twice what its stress allows, buckling takes little off that; asked for on its own, as far as it is asked.)
                     let most = if eff.exactly { enough.max(2.0 * own) } else { 2.0 * own };
                     if soft && std::env::var_os("PLOCEUS_SIM_DEBUG").is_some() {
-                        eprintln!("  soft: squeezed by {:.4} when it buckles", out.buckling.unwrap_or(0.0) * squeeze / mat.m.e_xy);
+                        eprintln!("  soft: squeezed by {:.4} when it buckles", out.buckling.unwrap_or(0.0) * squeeze);
                     }
-                    if let Some(b) = out.buckling.filter(|b| soft && *b < most && own.is_finite() && b * squeeze > SQUEEZED * mat.m.e_xy) {
+                    if let Some(b) = out.buckling.filter(|b| soft && *b < most && own.is_finite() && b * squeeze > SQUEEZED) {
                         let law = ploceus_sim::nonlinear::Law::Rubber { e: mat.m.e_xy, nu: mat.m.poisson.min(0.48) };
                         match ploceus_sim::nonlinear::goes_aside(&problem, law, most, super::within()) {
                             Ok(a) => {

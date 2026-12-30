@@ -164,3 +164,20 @@ fn squat_rubber_goes_aside_no_sooner_than_it_does() {
         assert!((0.93..1.02).contains(&(got.unwrap() / by_hand)), "{long}: {got:?} for {by_hand}");
     }
 }
+
+/// How much a part is squeezed goes by where it takes its load: a long block pressed on a strip of its top as much as one of
+/// just that strip, about; an arm that only bends, not at all.
+#[test]
+fn what_is_pressed_is_squeezed_and_what_only_bends_is_not() {
+    let (v, t) = in_bands(12.0, &[0.0, 50.0, 70.0, 120.0], 45.0);
+    let solved = |held: Vec<u32>, load: Load| {
+        let options = FeaOptions { budget: Duration::from_secs(60), size: Some(6.0), adaptive: false, ..Default::default() };
+        solve(&FeaProblem { vertices: v.clone(), triangles: t.clone(), material: Elastic::isotropic(5.0, 0.48, 0.0), supports: vec![Support::fixed("held", held)], loads: vec![load], options }).unwrap().squeeze()
+    };
+    let strip = at(&v, &t, |q| q[0] == 12.0 && (50.0..=70.0).contains(&q[1]));
+    let pressed = solved(at(&v, &t, |q| q[0] == 0.0), Load::force("strip", strip, [-900.0, 0.0, 0.0]));
+    // 1 MPa on it: a fifth where it could spread, less as its foot is held.
+    assert!((0.08..0.2).contains(&pressed), "{pressed}");
+    let bent = solved(at(&v, &t, |q| q[1] == 0.0), Load::force("end", at(&v, &t, |q| q[1] == 120.0), [-5.0, 0.0, 0.0]));
+    assert!(bent.abs() < 0.02 * pressed, "{bent}");
+}

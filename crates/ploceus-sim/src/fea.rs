@@ -2486,15 +2486,31 @@ impl FeaResult {
         self
     }
 
-    /// How hard it is pressed together on the whole, MPa: what it is squeezed by all ways taken together, the mean over it. Of a
-    /// post, the push over its section; of what only bends, next to nothing, as one side is pressed by as much as the other is pulled.
+    /// By how much of itself it is squeezed where it takes its loads: how far each bit gives, counted for it where the bit is
+    /// pressed and against it where it is pulled, the mean over the part by the work each does. Of a post, or a block pressed on a
+    /// strip of its top, what is under the push gives by; of what only bends, next to nothing, as one side is pressed by as much
+    /// as the other is pulled.
     pub fn squeeze(&self) -> f64 {
         let (mut sum, mut all) = (0.0, 0.0);
         for t in &self.mesh.tets {
-            let [a, b, c, d] = std::array::from_fn(|k| self.mesh.nodes[t[k] as usize]);
-            let v = crate::tetmesh::tet_volume(a, b, c, d).abs();
-            sum -= v * (0..4).map(|k| self.stress[t[k] as usize]).map(|s| s[0] + s[1] + s[2]).sum::<f64>() / 4.0;
-            all += v;
+            let x: [P3; 4] = std::array::from_fn(|k| self.mesh.nodes[t[k] as usize]);
+            let v = crate::tetmesh::tet_volume(x[0], x[1], x[2], x[3]);
+            if !(v.abs() > 0.0) {
+                continue;
+            }
+            let from = |k: usize| sub(x[k], x[0]);
+            let faces = [cross(from(2), from(3)), cross(from(3), from(1)), cross(from(1), from(2))].map(|n| n.map(|c| c / (6.0 * v)));
+            let u: [P3; 4] = std::array::from_fn(|k| self.displacement[t[k] as usize]);
+            let g = |a: usize, b: usize| (0..3).map(|k| (u[k + 1][a] - u[0][a]) * faces[k][b]).sum::<f64>();
+            let s: [f64; 6] = std::array::from_fn(|c| (0..4).map(|k| self.stress[t[k] as usize][c]).sum::<f64>() / 4.0);
+            let work = s[0] * g(0, 0) + s[1] * g(1, 1) + s[2] * g(2, 2) + s[3] * (g(1, 2) + g(2, 1)) + s[4] * (g(0, 2) + g(2, 0)) + s[5] * (g(0, 1) + g(1, 0));
+            let vm = von_mises(&s);
+            if !(work > 0.0 && vm > 0.0) {
+                continue;
+            }
+            let pressed = (-(s[0] + s[1] + s[2]) / vm).clamp(-1.0, 1.0);
+            sum += v.abs() * work * pressed * work / vm;
+            all += v.abs() * work;
         }
         sum / all.max(1e-300)
     }
