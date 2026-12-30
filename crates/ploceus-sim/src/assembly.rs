@@ -229,6 +229,13 @@ const TOUCH: f64 = 1e-5;
 const GLUED: f64 = 0.3;
 /// How far round a point of a joint what is carried there is taken over, of how wide the joint is.
 const PATCH: f64 = 0.15;
+/// Of glue no more than this, mm: what its data sheet says it takes is the mean over a lap of 12.5 mm (EN 1465, ASTM D1002),
+/// this far to either side of its middle. More glue than that behind the edge of a joint helps little: laps of a brittle epoxy
+/// 25 mm wide held 5.3, 6.8, 5.8 and 5.7 kN with 12.5, 25, 37.5 and 50 mm of it (Viana and others, 2019).
+const SHEET: f64 = 6.25;
+/// How far round a point the shear of glue is taken over, of how wide the joint is, up to that: all of a data sheet's lap,
+/// 12.5 mm by 25. (A square twisted or bent over that much of it has given all through by then.)
+const SHEARED: f64 = 0.354;
 
 /// How much more one part's face pushes back the further another goes into it, of its own stiffness (MPa a
 /// mm, a MPa), times how large the elements are there: as much as a twentieth of one more of the material
@@ -1462,6 +1469,26 @@ impl<'a> Nearest<'a> {
     }
 }
 
+/// What a joint carries at its spots (where, how much of it, how hard it presses and what goes sideways), over those within
+/// `reach` of one: how hard they press and how hard they are sheared.
+fn over_patch(held: &[(P3, f64, f64, P3)], i: usize, reach: f64) -> (f64, f64) {
+    let (mut area, mut press, mut side) = (0.0, 0.0, [0.0; 3]);
+    for h in held.iter().filter(|h| (0..3).all(|k| (h.0[k] - held[i].0[k]).abs() <= reach)) {
+        area += h.1;
+        press += h.1 * h.2;
+        (0..3).for_each(|k| side[k] += h.1 * h.3[k]);
+    }
+    (press / area, norm(side) / area)
+}
+
+/// How hard glue is pulled and sheared where that is most, and where, as its data sheet counts it. `area`: of the joint.
+fn glue(held: &[(P3, f64, f64, P3)], area: f64) -> (f64, P3) {
+    let wide = area.sqrt();
+    let (pulled, sheared) = ((PATCH * wide).min(SHEET), (SHEARED * wide).min(SHEET));
+    let at = |i: usize| ((-over_patch(held, i, pulled).0).max(0.0).powi(2) + over_patch(held, i, sheared).1.powi(2)).sqrt();
+    crate::pool::runs(held.len(), 64, at).into_iter().zip(held).fold((0.0, [0.0; 3]), |t, (x, h)| if x > t.0 { (x, h.0) } else { t })
+}
+
 /// How hard a strip of a metal that gives may be pressed, of its yield: the skin under the middle of a strip between
 /// round faces, held from spreading along it, is itself at yield then, (1 - 2 nu) of the pressure with nu 0.3, and what
 /// has given below it is still shut in (EN 1993-1-8, 3.13.2: 2.5 fy for a pin that has to come out again). All 72
@@ -2638,21 +2665,13 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head],
             r.shear = norm(sideways);
             // (How hard, as a patch of the joint carries it: at one point it hangs on how the two meshes meet.)
             let reach = PATCH * r.area.1.sqrt();
-            for (at, press, glue) in crate::pool::runs(held.len(), 64, |i| {
-                let (mut area, mut press, mut side) = (0.0, 0.0, [0.0; 3]);
-                for h in held.iter().filter(|h| (0..3).all(|k| (h.0[k] - held[i].0[k]).abs() <= reach)) {
-                    area += h.1;
-                    press += h.1 * h.2;
-                    (0..3).for_each(|k| side[k] += h.1 * h.3[k]);
-                }
-                (held[i].0, press / area, ((-press / area).max(0.0).powi(2) + dot(side, side) / (area * area)).sqrt())
-            }) {
+            for (i, press) in crate::pool::runs(held.len(), 64, |i| over_patch(&held, i, reach).0).into_iter().enumerate() {
                 if press > r.hardest.0 {
-                    r.hardest = (press, at);
+                    r.hardest = (press, held[i].0);
                 }
-                if joint.glued && glue > r.glue {
-                    (r.glue, r.glue_at) = (glue, at);
-                }
+            }
+            if joint.glued {
+                (r.glue, r.glue_at) = glue(&held, r.area.1);
             }
             r.slides = if r.press > 0.0 { sliding / r.press } else { 0.0 };
             r
@@ -2767,6 +2786,33 @@ mod tests {
             let past = 0.5 * (p[0] + p[2] - 10.0);
             Some(if face == 0 { [p[0], p[1], 0.0] } else { [p[0] - past, p[1], p[2] - past] })
         }
+    }
+
+    /// Laps `long` by `wide`, sheared most at both ends, as thick straps do to stiff glue: it falls to a third within `within`. All
+    /// of them are pushed as hard along each mm of width.
+    #[test]
+    fn more_glue_than_a_data_sheets_lap_behind_an_edge_does_not_count_for_more() {
+        let lap = |long: f64, wide: f64, within: f64| {
+            let shear = |x: f64| (-x / within).dexp() + ((x - long) / within).dexp();
+            let (n, m) = ((long / 0.5) as usize, (wide / 1.25) as usize);
+            let mut held: Vec<(P3, f64, f64, P3)> = (0..n).flat_map(|i| (0..m).map(move |j| (i, j))).map(|(i, j)| {
+                let x = 0.5 * (i as f64 + 0.5);
+                ([x, 1.25 * (j as f64 + 0.5), 0.0], 0.625, 0.0, [shear(x), 0.0, 0.0])
+            }).collect();
+            let all = 200.0 * wide / held.iter().map(|h| h.1 * h.3[0]).sum::<f64>();
+            held.iter_mut().for_each(|h| h.3[0] *= all);
+            glue(&held, long * wide).0
+        };
+        // Its data sheet's own lap reads what its data sheet does, the mean: 200 N a mm over 12.5 of it. (Within the row of spots
+        // half of which is over the edge.)
+        let sheet = lap(12.5, 25.0, 4.0);
+        assert!((0.95..1.2).contains(&(sheet / 16.0)), "{sheet}");
+        // Four and eight times as much glue helps some, as both ends are farther from each other, and then no more, however wide.
+        let (four, eight, large) = (lap(50.0, 25.0, 4.0), lap(100.0, 25.0, 4.0), lap(100.0, 100.0, 4.0));
+        assert!(four > 0.45 * sheet && (eight / four - 1.0).abs() < 0.02 && (large / four - 1.0).abs() < 0.02, "{sheet} {four} {eight} {large}");
+        // Sheared evenly it is what it is.
+        let even = lap(100.0, 100.0, 1e6);
+        assert!((even / 2.0 - 1.0).abs() < 1e-6, "{even}");
     }
 
     fn faces(vertices: Vec<P3>, triangles: Vec<[u32; 3]>) -> FeaProblem {

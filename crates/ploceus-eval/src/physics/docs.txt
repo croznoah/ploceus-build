@@ -91,8 +91,9 @@ friction and come apart; screws through one part into another are found and tigh
   the pressure over 2.5 (EN 1993-1-8). Snug or loose, what is beside the hole counts in full.
   check joint_gap(lid, box) <= 0.1 mm          how far the joint opens under the loads
   Glue is a line of the design, with its strength off the data sheet: `glue lid to box 15 MPa`
-  (epoxy on metal 10 to 20, wood glue 5 to 10). `assembly_safety` judges it, and without a strength
-  does not pass; peeling, ageing and how thick it lies are not in it.
+  (its lap shear strength: epoxy on metal 10 to 20, wood glue 5 to 10). `assembly_safety` judges it,
+  and without a strength does not pass. The edges of a joint carry the most: past about 25 mm along
+  the pull more glue hardly helps, a wider joint does. Peeling, ageing and how thick it lies are not in it.
   `tight: 300 N` is each screw's tension: say it, as whether a joint holds hangs on it (else a
   careful guess for its size and material, said on the check's line). It needs screws that hold:
   a bolt right through wants its nut on its line (`nut: lock`). Each screw (class 8.8, or what its
