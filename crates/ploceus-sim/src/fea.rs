@@ -2812,9 +2812,12 @@ impl Figures {
         if weak.is_some() {
             of.push(Of::new(&nearest, depth));
         }
+        // (A crack grows by what pulls across it. At the root of a groove that is far more than von Mises': the
+        // metal beside holds it from giving sideways, and 147 MPa over 0.2 mm count as 95 there.)
+        let grows = |s: &[f64; 6]| { let p = principal(s); vm(s).max(p[0].abs()).max(p[2].abs()) };
         let lasts = problem.options.lasts;
         if lasts.is_some() {
-            of.push(Of::new(vm, lasts));
+            of.push(Of::new(&grows, lasts));
         }
         let mut got = judge.most(mesh, stress, own, &of).into_iter();
         let mut next = || got.next().expect("one for each");
