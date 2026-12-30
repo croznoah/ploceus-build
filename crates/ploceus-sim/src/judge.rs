@@ -46,6 +46,8 @@ const ACROSS_AT_JOINT: f64 = 6.0;
 /// `REACH_AT_JOINT` to there.
 const SECTIONS_TO: f64 = 2.0;
 const SECTIONS: usize = 9;
+/// How many flat cuts through the roots of a part are looked at, the hottest first.
+const MOST_SECTIONS: usize = 200;
 /// The most what is read at those places may count for at the edge, the squares of each one's share added
 /// up: 3.5 for all nine, 9.4 for the six nearest or the eight furthest, 80 for the six furthest.
 const AMISS: f64 = 10.0;
@@ -208,6 +210,122 @@ pub(crate) struct Found {
     /// The highest anywhere, spikes and all, and the line whose spike it is.
     pub raw: Peak,
     pub spike: Option<Kind>,
+}
+
+/// A flat cut through an arm, and what goes through it.
+struct Section {
+    /// A place on it, and the two ways it lies.
+    at: P3,
+    lie: [P3; 2],
+    /// Its stress there, and how much more it has for each mm either way.
+    has: [f64; 3],
+    /// Where its edges and the elements it cuts meet, and those of what else lies in that plane.
+    corners: Vec<P3>,
+    others: Vec<P3>,
+}
+
+impl Section {
+    /// The one across `n` at `q`, of what hangs together there round `start`, with the moment it has at the root `under` it.
+    fn cut(mesh: &QuadMesh, own: &[[[f64; 6]; 4]], q: P3, n: P3, start: P3, under: f64) -> Option<Section> {
+        const LOT: usize = 4096;
+        let off = |v: u32| dot3(sub(mesh.nodes[v as usize], q), n);
+        let cut: Vec<usize> = crate::pool::runs(mesh.tets.len().div_ceil(LOT), 1, |k| {
+            (k * LOT..((k + 1) * LOT).min(mesh.tets.len())).filter(|&e| { let t = &mesh.tets[e]; let far = off(t[0]) > 0.0; t[1..].iter().any(|&v| (off(v) > 0.0) != far) }).collect::<Vec<_>>()
+        }).concat();
+        // The piece of the cut in each, its corners in order.
+        let piece = |t: [u32; 4]| -> Vec<P3> {
+            let (far, on): (Vec<u32>, Vec<u32>) = t.iter().partition(|&&v| off(v) > 0.0);
+            let cross = |a: u32, b: u32| { let (x, y) = (off(a), off(b)); let (a, b) = (mesh.nodes[a as usize], mesh.nodes[b as usize]); add(a, scale(sub(b, a), x / (x - y))) };
+            match (far.len(), on.len()) {
+                (1, _) => on.iter().map(|&b| cross(far[0], b)).collect(),
+                (3, _) => far.iter().map(|&a| cross(a, on[0])).collect(),
+                (2, 2) => vec![cross(far[0], on[0]), cross(far[0], on[1]), cross(far[1], on[1]), cross(far[1], on[0])],
+                _ => Vec::new(),
+            }
+        };
+        // (Each as the eight its middles make of it: they lie on the round face its corners span.)
+        const EIGHTH: [[usize; 4]; 8] = [[0, 4, 6, 7], [1, 4, 5, 8], [2, 5, 6, 9], [3, 7, 8, 9], [4, 9, 6, 7], [4, 9, 7, 8], [4, 9, 8, 5], [4, 9, 5, 6]];
+        let pieces: Vec<Vec<Vec<P3>>> = crate::pool::runs(cut.len(), 64, |k| EIGHTH.iter().map(|o| piece(o.map(|i| mesh.tets[cut[k]][i]))).filter(|p| !p.is_empty()).collect());
+        // Those that hang together with the one nearest `start`.
+        let mid = |p: &[Vec<P3>]| { let all = p.iter().flatten(); scale(all.clone().fold([0.0; 3], |t, &x| add(t, x)), 1.0 / all.count() as f64) };
+        let first = (0..cut.len()).filter(|&k| !pieces[k].is_empty()).min_by(|&a, &b| dist(mid(&pieces[a]), start).total_cmp(&dist(mid(&pieces[b]), start)).then(a.cmp(&b)))?;
+        let mut of: HashMap<u32, Vec<u32>> = HashMap::default();
+        for (k, &e) in cut.iter().enumerate() {
+            mesh.tets[e][..4].iter().for_each(|&v| of.entry(v).or_default().push(k as u32));
+        }
+        let mut mine = vec![false; cut.len()];
+        let mut next = vec![first];
+        mine[first] = true;
+        while let Some(k) = next.pop() {
+            for v in &mesh.tets[cut[k]][..4] {
+                for &o in &of[v] {
+                    if !std::mem::replace(&mut mine[o as usize], true) {
+                        next.push(o as usize);
+                    }
+                }
+            }
+        }
+        let least = if n[0].abs() < 0.6 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] };
+        let x = unit(cross(n, least));
+        let y = cross(n, x);
+        let flat = |p: P3| { let d = sub(p, q); [dot3(d, x), dot3(d, y)] };
+        // Its area and that times the places and their squares, each element for as stiff as it is; and what goes through it.
+        let (mut sums, mut goes, mut stiffest) = ([0.0f64; 6], [0.0f64; 3], 0.0f64);
+        for k in (0..cut.len()).filter(|&k| mine[k]) {
+            let e = cut[k];
+            let t = &mesh.tets[e];
+            let stiff = mesh.scale_of(e);
+            for (p, i) in pieces[k].iter().flat_map(|p| (1..p.len() - 1).map(move |i| (p, i))) {
+                let [a, b, c] = [flat(p[0]), flat(p[i]), flat(p[i + 1])];
+                let area = 0.5 * ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])).abs() * stiff;
+                let sum = [a[0] + b[0] + c[0], a[1] + b[1] + c[1]];
+                let two = |i: usize, j: usize| area / 12.0 * (a[i] * a[j] + b[i] * b[j] + c[i] * c[j] + sum[i] * sum[j]);
+                for (s, add) in sums.iter_mut().zip([area, area * sum[0] / 3.0, area * sum[1] / 3.0, two(0, 0), two(0, 1), two(1, 1)]) {
+                    *s += add;
+                }
+                stiffest = stiffest.max(stiff);
+            }
+            let nodes: [P3; 10] = std::array::from_fn(|a| mesh.nodes[t[a] as usize]);
+            for (l, s) in fea::GAUSS4.iter().zip(&own[e]) {
+                let (g, det) = fea::iso_gradients(&nodes, *l);
+                for a in (0..10).filter(|&a| off(t[a]) > 0.0) {
+                    let g = g[a];
+                    let f = scale([s[0] * g[0] + s[5] * g[1] + s[4] * g[2], s[5] * g[0] + s[1] * g[1] + s[3] * g[2], s[4] * g[0] + s[3] * g[1] + s[2] * g[2]], det / 24.0);
+                    let (at, high, along) = (flat(nodes[a]), off(t[a]) + under, dot3(f, n));
+                    goes[0] += along;
+                    goes[1] += along * at[0] - high * dot3(f, x);
+                    goes[2] += along * at[1] - high * dot3(f, y);
+                }
+            }
+        }
+        // The flat spread of stress that carries that.
+        let [a, ax, ay, xx, xy, yy] = sums;
+        if a <= 0.0 {
+            return None;
+        }
+        let (cx, cy) = (ax / a, ay / a);
+        let (ixx, ixy, iyy) = (xx - ax * cx, xy - ax * cy, yy - ay * cy);
+        let det = ixx * iyy - ixy * ixy;
+        if det <= 1e-9 * (ixx + iyy).powi(2) {
+            return None;
+        }
+        let (mx, my) = (goes[1] - goes[0] * cx, goes[2] - goes[0] * cy);
+        let has = [goes[0] / a, (mx * iyy - my * ixy) / det, (my * ixx - mx * ixy) / det].map(|v| v * stiffest);
+        let of = |which: bool| pieces.iter().zip(&mine).filter(|p| *p.1 == which).flat_map(|p| p.0).flatten().copied().collect();
+        Some(Section { at: add(q, add(scale(x, cx), scale(y, cy))), lie: [x, y], has, corners: of(true), others: of(false) })
+    }
+
+    /// The stress across it at a place.
+    fn at(&self, p: P3) -> f64 {
+        let d = sub(p, self.at);
+        self.has[0] + self.has[1] * dot3(d, self.lie[0]) + self.has[2] * dot3(d, self.lie[1])
+    }
+
+    /// Whether a place in its plane is on it, and not on another piece there.
+    fn holds(&self, p: P3) -> bool {
+        let near = |of: &[P3]| of.iter().map(|&c| dist(c, p)).fold(f64::INFINITY, f64::min);
+        near(&self.corners) <= near(&self.others)
+    }
 }
 
 /// Whether a place is as near one of these spots as that says.
@@ -670,6 +788,71 @@ impl<'a> Judge<'a> {
         of.iter().zip(self.from_further_off(mesh, own, &ways, REACH_AT_JOINT)).filter_map(|(o, s)| Some((o.0, o.1, s?))).collect()
     }
 
+    /// What the whole section at the root of an arm carries, by the force and the moment that go through it, for the roots
+    /// (sharp inside edges and the edges of joints) that `near`, the nodes beside such lines, lie by: at the place of each
+    /// that has most.
+    ///
+    /// Both are added up from the nodal forces of the elements the section cuts, those on its far side ("grid point force
+    /// balance"; Dong 2001 has welds judged so). They are in balance with what pushes on the arm on any mesh, wherever that is.
+    /// By what the wall carries further off ([`Judge::from_further_off`]) a push between there and the root is missed: a pin of
+    /// 10 mm with a lug 8 thick lying against the block it stands in bends to 516 MPa at its root, was told as 283, and passed.
+    /// (Every root there is, not only those the wall is looked through at: that lug's own edge, a hair off the root, hid it.)
+    fn at_sections(&self, mesh: &QuadMesh, stress: &[[f64; 6]], own: &[[[f64; 6]; 4]], near: &[usize]) -> Vec<(usize, P3, [f64; 6])> {
+        // (Of one layer of elements the stress has what presses it through taken out: no balance is left in it.)
+        if !mesh.through.is_empty() || own.len() != mesh.tets.len() {
+            return Vec::new();
+        }
+        // The hottest first, by what the nodes beside each have.
+        let mut hot: HashMap<usize, f64> = HashMap::default();
+        for &i in near {
+            let (p, x) = (mesh.nodes[i], fea::von_mises(&stress[i]));
+            for &k in self.at(&self.grid, p) {
+                let l = &self.lines[k as usize];
+                if (l.kind == Kind::Corner || l.kind == Kind::Joint && l.past.is_some()) && seg_dist(p, l.a, l.b) < REACH * self.wall(k as usize) {
+                    let most = hot.entry(k as usize).or_insert(0.0);
+                    *most = most.max(x);
+                }
+            }
+        }
+        let mut roots: Vec<(usize, f64)> = hot.into_iter().collect();
+        roots.sort_unstable_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+        let mut done: Vec<(P3, P3, Section)> = Vec::new();
+        let mut out = Vec::new();
+        for (l, away, into) in roots.iter().flat_map(|&(l, _)| self.lines[l].walls.iter().map(move |w| (l, unit(w.0), w.1))) {
+            let (line, wall) = (&self.lines[l], self.wall(l));
+            if !wall.is_finite() || wall <= 0.0 {
+                continue;
+            }
+            let p = scale(add(line.a, line.b), 0.5);
+            let from = add(p, scale(away, PAST * wall));
+            let start = add(from, scale(into, 0.1 * wall));
+            // (All round a pin it is one and the same.)
+            if done.iter().any(|(q, n, s)| dot3(*n, away) > 0.99999 && dot3(sub(from, *q), away).abs() < 1e-3 * wall && s.holds(start)) {
+                continue;
+            }
+            if done.len() == MOST_SECTIONS {
+                break;
+            }
+            let Some(section) = Section::cut(mesh, own, from, away, start, PAST * wall) else { continue };
+            // (On the face as it is, which the flats of a round pin lie within: by the middle of one of six it had 13% less.)
+            let flat = |q: P3| dot3(sub(q, p), away).abs() < 0.03 * wall;
+            let edge: Vec<(usize, P3, P3)> = roots.iter().map(|r| (r.0, &self.lines[r.0])).filter(|(_, o)| flat(o.a) && flat(o.b)).map(|(k, o)| (k, o.a, o.b)).collect();
+            let most = section
+                .corners
+                .iter()
+                .filter_map(|&c| edge.iter().find(|o| seg_dist(c, o.1, o.2) < 0.1 * wall).map(|o| (o.0, c)))
+                .chain(std::iter::once((l, p)))
+                .map(|(k, q)| (k, q, section.at(q)))
+                .max_by(|a, b| a.2.abs().total_cmp(&b.2.abs()).then(b.0.cmp(&a.0)));
+            if let Some((k, q, x)) = most.filter(|m| m.2.is_finite()) {
+                let n = away;
+                out.push((k, q, [n[0] * n[0], n[1] * n[1], n[2] * n[2], n[1] * n[2], n[0] * n[2], n[0] * n[1]].map(|c| c * x)));
+            }
+            done.push((from, away, section));
+        }
+        out
+    }
+
     /// The stress at the start of each way through a wall as thick as told, from beside an edge at a place, carried on from
     /// `first` walls off it and further. (By the force and the moment the wall has there, which change evenly along an arm that
     /// gets thinner on the way; its stress does not, and carried on by itself was 18% too much at the root of a short one.)
@@ -797,6 +980,7 @@ impl<'a> Judge<'a> {
                 through.push((l, p, w));
             }
         }
+        let sections = self.at_sections(mesh, stress, own, &near);
         // (And by what each element there has of itself: averaged with those round it, the edge's own spike goes
         // into all it touches, and is lost from it, by how large they are.)
         let whole: Vec<Option<[f64; 6]>> = {
@@ -825,7 +1009,8 @@ impl<'a> Judge<'a> {
             }
             out
         };
-        let corners = self.at_corners(mesh, &evened, &through[..first]);
+        let mut corners = self.at_corners(mesh, &evened, &through[..first]);
+        corners.extend(sections);
         // With a depth, sharp inside edges are read in the plane a crack there would open in: across the pull
         // of what lies straight in from the edge. (What holds a part has no such edge in truth: there it is the wall.)
         let sharp: Vec<(usize, P3)> = places.iter().copied().filter(|p| self.lines[p.0].faces.is_some()).collect();

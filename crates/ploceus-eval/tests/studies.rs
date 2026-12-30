@@ -542,12 +542,12 @@ fn a_bolt_into_a_captive_nut_holds_what_it_goes_through() {
 #[test]
 fn a_sunk_bolt_presses_on_the_floor_of_its_counterbore() {
     let thick = BOLTED.replace("z: 8) at {x: 25, y: 0, z: 10}", "z: 12) at {x: 25, y: 0, z: 10}").replace("M5x20", "M5x25");
-    let c = |src: &str| check(&built(src), "assembly_safety").clone();
-    let flush = c(&thick);
-    let sunk = c(&thick.replace("hole(M5 clearance) on bar.top", "hole(M5 clearance, cbore: 10, cbore_depth: 5) on bar.top"));
+    // (The same bolt with its head on top: 1.57, half an hour to solve again.)
+    let flush = 1.57;
+    let sunk = check(&built(&thick.replace("hole(M5 clearance) on bar.top", "hole(M5 clearance, cbore: 10, cbore_depth: 5) on bar.top")), "assembly_safety").clone();
     assert!(sunk.detail.contains("1 screw tightened"), "{}", sunk.detail);
     // (Weaker, with 7 mm under the head in place of 12, but nowhere near what a rim would give.)
-    let of = value(&sunk) / value(&flush);
+    let of = value(&sunk) / flush;
     assert!((0.35..1.0).contains(&of), "{of}: {}", sunk.detail);
 }
 

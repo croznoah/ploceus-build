@@ -48,6 +48,19 @@ fn a_round_arm_has_its_whole_moment_at_the_root() {
 }
 
 #[test]
+fn a_pin_pushed_along_all_its_side_has_the_push_beside_its_root_too() {
+    let _one = ploceus_eval::sim::fea::test_turn();
+    // (By what its wall carries further off it was told as 774: what is pushed on nearer the root was missed. With a lug
+    // that lay against the block a pin that bends to 516 MPa was told as 283, and passed.)
+    let m = evaluate("part rig material steel {\n  back = box(30, 30, h: 20) at {x: 0, y: 0, z: -20}\n  pin = add cylinder(d: 4, h: 34) at {x: 0, y: 0, z: -20}\n}\nfixed rig.back.bottom\nload 800 N on rig.pin.side toward +y\ncheck stress(rig) <= 850 MPa\n");
+    assert_eq!(m.errors(), 0, "{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
+    let by_hand = 800.0 * 7.0 * 32.0 / (std::f64::consts::PI * 64.0);
+    let d = &m.checks[0].detail;
+    let got: f64 = d.split("is ").nth(1).unwrap_or_else(|| panic!("{d}")).chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect::<String>().parse().unwrap_or_else(|_| panic!("{d}"));
+    assert!((0.98 * by_hand..1.06 * by_hand).contains(&got), "{got} MPa, by hand {by_hand:.1}: {d}");
+}
+
+#[test]
 fn far_from_the_held_edge_but_within_a_quarter_of_its_width() {
     let _one = ploceus_eval::sim::fea::test_turn();
     // (The short arm has 17.6 MPa at its root, the long tube a good deal less, and 10.7 was said of that.)
