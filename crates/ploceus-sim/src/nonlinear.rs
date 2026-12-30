@@ -51,11 +51,15 @@ pub struct LargeOptions {
     pub budget: Option<Duration>,
     /// The first step, of the whole load.
     pub first: f64,
+    /// Also at which load it would go aside instead ([`LargeResult::aside`]), and no further than that.
+    pub aside: bool,
+    /// The whole load is so many times the problem's.
+    pub times: f64,
 }
 
 impl Default for LargeOptions {
     fn default() -> Self {
-        LargeOptions { law: Law::Stiff, moved: Vec::new(), budget: None, first: 0.25 }
+        LargeOptions { law: Law::Stiff, moved: Vec::new(), budget: None, first: 0.25, aside: false, times: 1.0 }
     }
 }
 
@@ -82,6 +86,11 @@ pub struct LargeResult {
     pub steps: Vec<Step>,
     /// How much of the load it took: under 1, it gave way (folded or snapped through) there.
     pub reached: f64,
+    /// At how much of the load it buckles, squeezed as it then is: where what it resists a small move with comes to nothing for
+    /// one. (Or the last it was found in balance under, where it folds past that.) None: at none of it, or it was not asked for.
+    pub aside: Option<f64>,
+    /// And how much of what it resists the easiest way with was gone at the end (1: all of it).
+    pub lost: f64,
     /// Time ran out there instead: what is on is found, the rest is not.
     pub cut: bool,
     pub displacement: Vec<P3>,
@@ -410,6 +419,43 @@ fn times(mesh: &QuadMesh, ks: &[Box<[[f64; 9]; 55]>], x: &[f64], y: &mut [f64]) 
     }
 }
 
+/// How many times its loads a part of something soft goes aside or folds under, squeezed as it is by then.
+#[derive(Clone, Copy, Debug)]
+pub struct Aside {
+    /// Or as far as it was looked, where it still stands.
+    pub times: f64,
+    /// By how much of itself that moved from a coarser mesh to this.
+    pub change: f64,
+    /// It was seen to: at `times` next to nothing is left of what it resists that with. (Else no step was found from there, which may
+    /// be for a sharp corner that turns inside out, and at least that much it stands.)
+    pub seen: bool,
+}
+
+/// Elements the two meshes are to have on which it is looked for. (A block of rubber 45 wide and 30 high: 3289 N with 990, 3240 with
+/// 3029 and 3068 with 7508, where its sharp foot stops it sooner.)
+const LOOKED: [usize; 2] = [1500, 4500];
+/// From so much gone on, it was that which stopped it.
+const ALL_BUT: f64 = 0.95;
+
+/// Linear buckling ([`crate::buckling`]) takes the part as made and as stiff as made, which is right while it is squeezed by a
+/// hundredth or two. Rubber as high as it is wide is a tenth shorter and wider by the time it could go aside, and as much stiffer:
+/// the linear factor is half of what it is. So it is followed to there, up to `most` times its loads.
+pub fn goes_aside(problem: &FeaProblem, law: Law, most: f64, budget: Duration) -> Result<Aside, FeaError> {
+    let start = Instant::now();
+    let mut found: Option<Aside> = None;
+    for tets in LOOKED {
+        let mut p = problem.clone();
+        (p.options.size, p.options.initial_tets, p.options.adaptive) = (None, tets, false);
+        let r = bend(&p, &LargeOptions { law, aside: true, times: most, first: 0.05, budget: Some(budget.saturating_sub(start.elapsed())), ..Default::default() })?;
+        if r.cut {
+            return Err(FeaError::OutOfTime { stage: "following how it is squeezed".into(), budget, used: None });
+        }
+        let times = most * r.aside.unwrap_or(1.0);
+        found = Some(Aside { times, change: found.map_or(f64::INFINITY, |f| (f.times - times).abs() / times.max(1e-300)), seen: r.aside.is_some() && r.lost >= ALL_BUT });
+    }
+    Ok(found.expect("two meshes"))
+}
+
 /// How a part bends, however far. See the module docs.
 pub fn bend(problem: &FeaProblem, opts: &LargeOptions) -> Result<LargeResult, FeaError> {
     let start = Instant::now();
@@ -459,7 +505,7 @@ pub fn bend(problem: &FeaProblem, opts: &LargeOptions) -> Result<LargeResult, Fe
     let mut pressure = Vec::new();
     for l in &problem.loads {
         if let Load::Pressure { triangles, pressure: p, .. } = l {
-            pressure.extend(mesh.boundary.iter().filter(|f| triangles.contains(&f.source_tri)).map(|f| (f, *p)));
+            pressure.extend(mesh.boundary.iter().filter(|f| triangles.contains(&f.source_tri)).map(|f| (f, opts.times * p)));
         }
     }
     let behind = {
@@ -487,7 +533,7 @@ pub fn bend(problem: &FeaProblem, opts: &LargeOptions) -> Result<LargeResult, Fe
         return Err(FeaError::Mesh(crate::tetmesh::MeshError::NotConforming { volume_error: 0.0, missing: 1 }));
     }
     // The loads that keep their direction: all of them, less pressure as the part lies unloaded.
-    let mut dead = model.f_full.clone();
+    let mut dead: Vec<f64> = model.f_full.iter().map(|f| opts.times * f).collect();
     body.press(&vec![0.0; dim], &mut dead, -1.0);
     // Where the moved faces' nodes go. (A node held and moved is held.)
     let mut set = vec![0.0; dim];
@@ -627,6 +673,9 @@ pub fn bend(problem: &FeaProblem, opts: &LargeOptions) -> Result<LargeResult, Fe
     // Where it was before the last step.
     let mut before: Option<(f64, Vec<f64>, Vec<f64>)> = None;
     let mut cut = false;
+    // How stiff it is as made; and of that, how much is gone for the way it gives most easily, at the step before.
+    let made = if opts.aside { tangent(&u, 0.0) } else { Vec::new() };
+    let (mut gone, mut aside) = (0.0, None);
     while load < 1.0 - 1e-9 {
         // (A step takes about as long as the one before.)
         if load > 0.0 && Instant::now() > deadline {
@@ -806,12 +855,49 @@ pub fn bend(problem: &FeaProblem, opts: &LargeOptions) -> Result<LargeResult, Fe
                 }
             })
             .collect();
+        if opts.aside {
+            // (K0 - K now) x = m K0 x: at m = 1 it resists x with nothing. With small moves only this is linear buckling, m the
+            // share of the load that buckles it; here the shape is the one it has by then, and so is its stiffness. (That a block
+            // of rubber as high as two thirds of its width goes aside at 15% of its modulus is what the linear sum says: it is a
+            // third shorter before it can.)
+            let mut lost = tangent(&u, load);
+            lost.iter_mut().zip(&made).for_each(|(k, m)| k.iter_mut().flatten().zip(m.iter().flatten()).for_each(|(k, m)| *k = m - *k));
+            let sys = elements(&made, &vec![0.0; dim], &body.pressing(&u));
+            let presses = |x: &[f64], y: &mut [f64]| {
+                y.fill(0.0);
+                times(mesh, &lost, x, y);
+                crate::modal::sparse_project(&model.proj, y);
+            };
+            let solve = |b: &[f64], x: &mut [f64]| sys.solve(b, x, &sparse::CgOptions { tol: 1e-7, max_iter: 2000, deadline: Some(deadline), threads: model.threads }, false);
+            let it = crate::buckling::Pressed { presses: &presses, solve: &solve, holds: &|x, y| sys.mul(x, y), free: &model.proj, stands: &|_, _| None };
+            let found = crate::buckling::lowest(&it, &u, &crate::buckling::BucklingOptions { modes: 1, tolerance: 1e-2, max_steps: 400, ..Default::default() }, deadline).map_err(|e| e.with(budget))?;
+            if !found.converged {
+                return Err(FeaError::OutOfTime { stage: "looking for how it goes aside (the steps did not settle)".into(), budget, used: None });
+            }
+            let now = found.factors.first().map_or(0.0, |f| 1.0 / f);
+            if std::env::var_os("PLOCEUS_SIM_DEBUG").is_some() {
+                eprintln!("    bend: at {load:.4} {now:.4} of its stiffness is gone for the way it gives most easily, {} steps, stretched {strain:.3}", found.steps);
+            }
+            if now >= 1.0 {
+                let from = before.as_ref().map_or(0.0, |b| b.0);
+                aside = Some(from + (load - from) * (1.0 - gone) / (now - gone));
+            }
+            gone = now;
+        }
         done.push(Step { load, moved: displacement.iter().map(|d| norm(*d)).fold(0.0, f64::max), strain, force, displacement, stretched: at_nodes(mesh, &strains) });
+        if aside.is_some() {
+            break;
+        }
         if rounds <= 4 {
             step *= 1.6;
         } else if rounds >= 8 {
             step *= 0.6;
         }
+    }
+    // (Where no step from there settles it gives way at the next: it has all but gone aside, or folds.)
+    let folds = opts.aside && !cut && aside.is_none() && load < 1.0 - 1e-9;
+    if folds {
+        aside = Some(load);
     }
     // Per node, by the volume of the elements round it.
     let strains = body.strains(&u);
@@ -833,7 +919,7 @@ pub fn bend(problem: &FeaProblem, opts: &LargeOptions) -> Result<LargeResult, Fe
         Peak { value: v(i), at: mesh.nodes[i] }
     };
     let (max_displacement, max_von_mises, max_strain) = (peak(&|i| norm(displacement[i])), peak(&|i| von_mises[i]), peak(&|i| strain[i]));
-    Ok(LargeResult { steps: done, reached: load, cut, displacement, stress, von_mises, strain, max_displacement, max_von_mises, max_strain, newton_steps: newton, time: start.elapsed(), mesh: model.mesh })
+    Ok(LargeResult { steps: done, reached: load, aside, lost: gone, cut, displacement, stress, von_mises, strain, max_displacement, max_von_mises, max_strain, newton_steps: newton, time: start.elapsed(), mesh: model.mesh })
 }
 
 impl Body<'_> {

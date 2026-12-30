@@ -15,6 +15,7 @@ Each kind of check below was compared with [CalculiX](http://www.calculix.de) on
 | Glued parts | CalculiX | within 1.6%, lightly loaded blocks 5% | 24, each four ways |
 | Vibration | CalculiX; NAFEMS FV32 | within 0.7% | 40 |
 | Buckling | CalculiX | within 0.4% | 32 |
+| Buckling of squat rubber, squeezed by over 3% first | Biot's exact theory; CalculiX | up to 6% low against the theory, within about 6% of CalculiX | 5 |
 | Linkages, gears, ratchets, sliders | exact geometry and equations of motion | times within 0.4%, forces within 0.7% | about 1,700 |
 | Heat through solids, hottest spot | CalculiX; NAFEMS T2, T3, T4; series by hand | from 1.3% of the rise over the room too cool to 9% too warm, most within 2% | 45 with sealed answers |
 | Stress from heat | CalculiX; NAFEMS T1 | within 3% | 40, each three ways |

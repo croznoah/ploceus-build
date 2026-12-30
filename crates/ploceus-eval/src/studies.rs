@@ -1189,7 +1189,7 @@ pub(crate) fn bend(shop: &Shop, part: &str, case: &str, level: Level) -> Res<Ben
     own.loads.retain(|l| l.moved.is_none());
     let time = crate::sim::within();
     let (mat, s) = shop.setting(part, &own, finer(6_000, level))?;
-    let soft = mat.m.e_xy < 200.0;
+    let soft = mat.m.e_xy < crate::sim::fea::SOFT;
     let law = if soft { Law::Rubber { e: mat.m.e_xy, nu: mat.m.poisson.min(0.48) } } else { Law::Stiff };
     let mut k = key(23, &s);
     k.text(&format!("{law:?}"));

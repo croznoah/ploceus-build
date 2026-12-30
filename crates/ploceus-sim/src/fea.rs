@@ -2486,6 +2486,19 @@ impl FeaResult {
         self
     }
 
+    /// How hard it is pressed together on the whole, MPa: what it is squeezed by all ways taken together, the mean over it. Of a
+    /// post, the push over its section; of what only bends, next to nothing, as one side is pressed by as much as the other is pulled.
+    pub fn squeeze(&self) -> f64 {
+        let (mut sum, mut all) = (0.0, 0.0);
+        for t in &self.mesh.tets {
+            let [a, b, c, d] = std::array::from_fn(|k| self.mesh.nodes[t[k] as usize]);
+            let v = crate::tetmesh::tet_volume(a, b, c, d).abs();
+            sum -= v * (0..4).map(|k| self.stress[t[k] as usize]).map(|s| s[0] + s[1] + s[2]).sum::<f64>() / 4.0;
+            all += v;
+        }
+        sum / all.max(1e-300)
+    }
+
     /// What the same loads do at `k` times their size.
     pub fn times(&self, k: f64) -> FeaResult {
         let p3 = |v: P3| v.map(|x| x * k);

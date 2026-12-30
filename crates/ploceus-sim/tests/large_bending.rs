@@ -107,3 +107,60 @@ fn pressure_all_round_only_squeezes() {
     assert!((r.max_displacement.value / e - 1.0).abs() < 2e-3, "{} vs {e}", r.max_displacement.value);
     assert!((r.stress[0][0] + 5.0).abs() < 0.02, "{:?}", r.stress[0]);
 }
+
+/// How much of its length a strip of neo-Hookean rubber, 45 wide and `long`, has lost when it goes aside: it slides on what it
+/// stands on, its top is held sideways, and it gets no thicker. Worked out by the small moves of what is already squeezed
+/// (Biot, Mechanics of Incremental Deformations, 1965), for rubber that keeps its volume: f'' (y) goes by k and by k l^2.
+fn strip_goes_aside_at(long: f64) -> f64 {
+    let sign = |l: f64| {
+        let k = std::f64::consts::PI / (2.0 * long * l);
+        let half = 22.5 / l;
+        let (along, across) = (l * l, 1.0 / (l * l));
+        let row = |q: f64| (across * (q * q + k * k) * (q * half).cosh(), ((along + 2.0 * across) * k * k * q - across * q * q * q) * (q * half).sinh());
+        let (a, b) = (row(k), row(k * l * l));
+        a.0 * b.1 - b.0 * a.1
+    };
+    let (mut hi, mut step) = (0.999, 1e-3);
+    while step > 1e-9 {
+        if sign(hi) * sign(hi - step) < 0.0 { step *= 0.1 } else { hi -= step }
+    }
+    1.0 - hi
+}
+
+/// A box `long` by the last of `ys` by `z`, its faces cut along each of `ys`.
+fn in_bands(long: f64, ys: &[f64], z: f64) -> (Vec<P3>, Vec<[u32; 3]>) {
+    let v: Vec<P3> = ys.iter().flat_map(|&y| [[0.0, y, 0.0], [long, y, 0.0], [long, y, z], [0.0, y, z]]).collect();
+    let mut t = Vec::new();
+    for k in 0..ys.len() as u32 - 1 {
+        for i in 0..4 {
+            let (a, b) = (4 * k + i, 4 * k + (i + 1) % 4);
+            t.extend([[a, a + 4, b], [b, a + 4, b + 4]]);
+        }
+    }
+    let last = 4 * (ys.len() as u32 - 1);
+    t.extend([[0, 1, 2], [0, 2, 3], [last, last + 2, last + 1], [last, last + 3, last + 2]]);
+    (v, t)
+}
+
+#[test]
+fn squat_rubber_goes_aside_no_sooner_than_it_does() {
+    let (e, nu) = (5.52, 0.495);
+    for (long, size) in [(120.0, 12.0), (80.0, 10.0), (60.0, 8.0)] {
+        // (Held along a narrow line of its top only: all of it held sideways could not spread there.)
+        let (v, t) = in_bands(long, &[0.0, 21.5, 23.5, 45.0], 10.0);
+        let line = at(&v, &t, |q| q[0] == long && (21.5..=23.5).contains(&q[1]));
+        let slide = |n: &str, t| Support { name: n.into(), triangles: t, kind: SupportKind::Slide };
+        let top = at(&v, &t, |q| q[0] == long);
+        let l = 1.0 - strip_goes_aside_at(long);
+        // (What presses it so much shorter, of what it was: mu (l - l^-3) with no thickening and its volume kept.)
+        let by_hand = e / 3.0 * (1.0 / (l * l * l) - l) * 450.0;
+        let supports = vec![slide("x", at(&v, &t, |q| q[0] == 0.0)), slide("z", at(&v, &t, |q| q[2] == 0.0)), slide("Z", at(&v, &t, |q| q[2] == 10.0)), Support { name: "line".into(), triangles: line, kind: SupportKind::Directions(vec![[0.0, 1.0, 0.0]]) }];
+        let options = FeaOptions { budget: Duration::from_secs(600), size: Some(size), adaptive: false, ..Default::default() };
+        let p = FeaProblem { vertices: v, triangles: t, material: Elastic::isotropic(e, nu, 0.0), supports, loads: vec![Load::force("top", top, [-1.5 * by_hand, 0.0, 0.0])], options };
+        let linear = ploceus_sim::buckling::buckling(&p, &Default::default()).unwrap().factors[0] * 1.5 * by_hand;
+        let r = bend(&p, &LargeOptions { law: Law::Rubber { e, nu }, aside: true, first: 0.1, ..Default::default() }).unwrap();
+        let got = r.aside.map(|a| 1.5 * by_hand * a);
+        eprintln!("{long} long: goes aside at {got:?} N, by hand {by_hand:.1} ({:.1}% shorter); linear {linear:.1}; {} tets, {:?}", 100.0 * (1.0 - l), r.mesh.tets.len(), r.time);
+        assert!((0.93..1.02).contains(&(got.unwrap() / by_hand)), "{long}: {got:?} for {by_hand}");
+    }
+}

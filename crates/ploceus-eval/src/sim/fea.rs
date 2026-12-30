@@ -82,6 +82,10 @@ impl FeaOut {
         if self.buckling_least && self.buckling.is_some_and(|b| b / k < ENOUGH) {
             return None;
         }
+        // (What was seen to stand under so much was not looked at under more.)
+        if k > 1.0 && self.notes.iter().any(|n| n == STANDS) {
+            return None;
+        }
         // (Nor is what is roughly known where that far off it matters little.)
         if k > 1.0 && !self.buckling_least && self.buckling_changed == Some(LEAST_OFF) {
             return None;
@@ -121,6 +125,15 @@ fn pattern(pm: &crate::PartModel, case: &LoadCase) -> f64 {
 /// So many times what is on it, or what it holds by its stress alone, or more, and buckling has no say
 /// in how far a part bends or how strong it is: how many times exactly is not looked for.
 pub(crate) const ENOUGH: f64 = 20.0;
+/// What is less stiff than this, MPa, is taken as rubber where it goes far.
+pub(crate) const SOFT: f64 = 200.0;
+/// How much something soft is squeezed on the whole when it buckles, by the linear sum, from which on that is followed as it
+/// squeezes. (What only bends is not, and goes where it bends to: the linear sum tells how near it is to folding. A post of
+/// rubber 45 wide and 120 high comes to 2.9%: 301 N by the linear sum, and 344 followed.)
+const SQUEEZED: f64 = 0.03;
+/// What the answer says of a part so followed: that it went aside, or that it still stood as far as it was followed.
+const FOLLOWED: &str = "buckling: it is soft and much squeezed by then, so it was followed as it is squeezed, as rubber";
+const STANDS: &str = "buckling: followed as it is squeezed, as rubber, it still stands at so many times these loads; more was not looked at";
 /// How many times as long buckling is looked for where the first look does not clear a part of it.
 const LONGER: usize = 5;
 
@@ -1138,7 +1151,7 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
         h.f(t);
     }
     if let Some(e) = eff.enough {
-        h.bytes(if eff.exactly { b"buckling 7" } else { b"buckles 7" });
+        h.bytes(if eff.exactly { b"buckling 8" } else { b"buckles 8" });
         h.f(e);
     }
     if start.walls != 1.0 {
@@ -1270,6 +1283,7 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
             *slot = Some(r);
             return Ok(out);
         }
+        let squeeze = if mat.m.e_xy < SOFT { r.squeeze() } else { 0.0 };
         if keeps() {
             WHOLE.get(whole, || Whole { r: r.lean(), out: out.clone() }, |_| true);
         }
@@ -1296,6 +1310,27 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
                     out.buckling_least = b.at_least || b.change.is_none() && !b.will_do && b.factors.first().is_some_and(|f| *f >= enough.max(clear.unwrap_or(0.0)));
                     out.leans = b.leans;
                     out.notes.extend(b.notes);
+                    // (Something soft is another shape by the time it buckles, once it is squeezed this much.)
+                    let soft = mat.m.e_xy < SOFT && layer.is_none() && !out.buckling_least && !problem.loads.iter().any(|l| matches!(l, ploceus_sim::fea::Load::Warmth(_)));
+                    // (Twice what its stress allows, buckling takes little off that; asked for on its own, as far as it is asked.)
+                    let most = if eff.exactly { enough.max(2.0 * own) } else { 2.0 * own };
+                    if soft && std::env::var_os("PLOCEUS_SIM_DEBUG").is_some() {
+                        eprintln!("  soft: squeezed by {:.4} when it buckles", out.buckling.unwrap_or(0.0) * squeeze / mat.m.e_xy);
+                    }
+                    if let Some(b) = out.buckling.filter(|b| soft && *b < most && own.is_finite() && b * squeeze > SQUEEZED * mat.m.e_xy) {
+                        let law = ploceus_sim::nonlinear::Law::Rubber { e: mat.m.e_xy, nu: mat.m.poisson.min(0.48) };
+                        match ploceus_sim::nonlinear::goes_aside(&problem, law, most, super::within()) {
+                            Ok(a) => {
+                                let times = if a.seen { a.times } else { a.times.max(b) };
+                                (out.buckling, out.buckling_changed) = (Some(times), Some(a.change));
+                                out.notes.push(if a.times >= most { STANDS } else { FOLLOWED }.into());
+                            }
+                            Err(e) => {
+                                settled = false;
+                                out.notes.push(format!("how it buckles once it is squeezed could not be followed: {e}"));
+                            }
+                        }
+                    }
                 }
                 Ok(b) => {
                     settled = false;
@@ -1544,7 +1579,9 @@ pub(crate) fn answer(o: &FeaOut, mat: &SimMat) -> Answer {
     if let Some(b) = o.buckling.filter(|b| b.is_finite()) {
         let s = leans.nearing(safety, b);
         if s < 0.98 * safety {
-            why = if s > 0.98 * b {
+            why = if o.notes.iter().any(|n| n == STANDS) {
+                format!("it still stands at {} times these loads, but the squeeze bends it more than they do at first: {} times alone, {why}", g(b), g(safety))
+            } else if s > 0.98 * b {
                 format!("it buckles at {} times these loads, before anything in it gives way: {} times alone, {why}", g(b), g(safety))
             } else {
                 format!("the nearer it comes to {} times these loads, where it buckles, the more they bend it: {} times alone, {why}", g(b), g(safety))
@@ -1589,7 +1626,7 @@ pub(crate) fn answer(o: &FeaOut, mat: &SimMat) -> Answer {
         assumptions: vec!["linear elastic, small deflection, quadratic tetrahedra curved onto the exact faces; held faces fully fixed; each part on its own".into()],
         notes,
         probe: Probe::Points(o.probes.clone()),
-        buckling: o.buckling.map(|b| (b, if o.notes.iter().any(|n| n == ploceus_sim::buckling::PULLS) { "at least: the loads pull far more than they press".into() } else if o.buckling_least { "roughly: far more than asked, so not looked at closer".into() } else { "linear eigenvalue buckling (FEA)".into() })),
+        buckling: o.buckling.map(|b| (b, if o.notes.iter().any(|n| n == ploceus_sim::buckling::PULLS) { "at least: the loads pull far more than they press".into() } else if o.notes.iter().any(|n| n == STANDS) { "at least: it still stands there, followed as it is squeezed".into() } else if o.notes.iter().any(|n| n == FOLLOWED) { "followed as it is squeezed, as rubber (FEA)".into() } else if o.buckling_least { "roughly: far more than asked, so not looked at closer".into() } else { "linear eigenvalue buckling (FEA)".into() })),
         corners: Vec::new(),
     }
 }

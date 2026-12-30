@@ -164,3 +164,22 @@ load 25 N on post.body.top toward +x
     let c = &glued.checks[0];
     assert!((value(c) / holds - 1.0).abs() < 0.12 && c.detail.contains("buckle"), "{holds} {}", c.detail);
 }
+
+/// A block of rubber less high than it is wide is a third shorter, and as much wider, before it goes aside: CalculiX,
+/// pushing it a little sideways meanwhile, finds nothing left against that at 3.0 to 3.2 kN. As it was made, by the linear sum,
+/// it would at 1.85.
+#[test]
+fn a_squat_block_of_rubber_stands_more_than_the_linear_sum_says() {
+    let m = built(
+        "part stop material nbr { b = box(45, 45, h: 30) }
+fixed stop.b.bottom
+load 400 N on stop.b.top toward -z
+check buckling(stop) >= 6
+check safety_factor(stop) >= 1
+",
+    );
+    let c = &m.checks;
+    assert!(c[0].pass == Some(true) && c[0].detail.contains("followed as it is squeezed"), "{}", c[0].detail);
+    near(&c[0], 7.9, 0.06);
+    assert!(c[1].pass == Some(true) && value(&c[1]) > 5.5, "{}", c[1].detail);
+}
