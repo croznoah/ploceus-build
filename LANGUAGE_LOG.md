@@ -303,3 +303,4 @@ Before that:
 | An assembly order given by the designer | Steps to check, where now one is searched for |
 | Turned parts | `made: turned`, checked against what a lathe can cut |
 | Infill for one part | A sparse and a solid part in one design |
+| Heat into part of a face | `heat 10 W on plate.top within x -5..5`, as `load` and `fixed` already take `within`; now only whole faces |
