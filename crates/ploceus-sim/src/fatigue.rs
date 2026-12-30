@@ -215,6 +215,12 @@ pub fn allowed_amplitude(m: &Material, cycles: f64, sm: f64) -> f64 {
     }
 }
 
+/// How many times loads that take it to an amplitude `sa` round a mean `sm` it bears for as long as it bears
+/// `allowed` to and fro (MPa): 1 / n = sa / allowed + sm / strength, Goodman's line.
+pub fn load_factor(sa: f64, sm: f64, allowed: f64, strength: f64) -> f64 {
+    1.0 / (sa / allowed + sm.max(0.0) / strength)
+}
+
 /// Fatigue from strain cycling (snaps and flexures moved a set distance): strains are turned
 /// into stresses with the modulus along `dir`.
 pub fn fatigue_from_strain(frame: &PrintFrame, dir: Vec3, emin: f64, emax: f64, method: MeanStress) -> FatigueResult {
@@ -317,5 +323,17 @@ mod tests {
         let (d, repeats) = miner(petg, &[(-s1, s1, 5e3), (-s2, s2, 5e5)], MeanStress::Goodman);
         close(d, 1.0, 1e-9);
         close(repeats, 1.0, 1e-9);
+    }
+
+    #[test]
+    fn a_factor_is_how_many_times_the_load() {
+        let steel = crate::material::lookup("s355").unwrap();
+        let a = allowed_amplitude(steel, 1e6, 0.0);
+        for peak in [100.0, 300.0, 812.0] {
+            // From nothing to so many times the load: just what Goodman lets it bear.
+            let half = 0.5 * peak * load_factor(0.5 * peak, 0.5 * peak, a, steel.tensile_xy);
+            assert!((allowed_amplitude(steel, 1e6, half) - half).abs() < 1e-9 * a, "{peak}");
+        }
+        assert!((load_factor(50.0, 0.0, a, steel.tensile_xy) - a / 50.0).abs() < 1e-12);
     }
 }

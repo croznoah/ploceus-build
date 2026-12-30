@@ -293,8 +293,7 @@ impl Endurance {
     /// strong as along its layers: one over what `fatigue(part)` says of that spot.
     pub fn used(&self, stress: f64, holds: f64) -> f64 {
         let (swing, mean) = if self.reversed || self.peak { (stress, 0.0) } else { (stress / 2.0, stress / 2.0) };
-        let left = 1.0 - mean / (self.breaks * holds);
-        if stress >= self.breaks * holds || left <= 0.0 { f64::INFINITY } else { swing / left / (self.swing * holds) }
+        swing / (self.swing * holds) + mean / (self.breaks * holds)
     }
 }
 

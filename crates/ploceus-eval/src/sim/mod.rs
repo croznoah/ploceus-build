@@ -1425,9 +1425,11 @@ fn structural(ev: &Ev, sim: &mut Sim, cases: &[LoadCase], n: &str, args: &[Arg],
                 let r = ploceus_sim::fatigue::fatigue_life(&frame, way, smin, smax, ploceus_sim::fatigue::MeanStress::Goodman);
                 let ratio = frame.strength_along(way) / m.m.tensile_xy;
                 let allowed = ploceus_sim::fatigue::allowed_amplitude(&m.m, cycles, 0.0) * ratio;
-                let f = if r.static_failure { 0.0 } else if r.equivalent_amplitude > 0.0 { allowed / r.equivalent_amplitude } else { f64::INFINITY };
+                // (By how much more or less load: at a sharp notch the peak is over what a plain bar takes even once, and
+                // it still lasts. That gave 0, and notched bars that lasted a million loads were "broken the first time".)
+                let f = if m.m.fatigue.is_some_and(|f| f.peak) { allowed / smax } else { ploceus_sim::fatigue::load_factor(r.amplitude, r.mean, allowed, r.strength) };
                 let fix = limit.filter(|l| f < *l).map(|l| stiffen_fix(ev, i, &a, &m, l / f.max(1e-9), 2.0, "stress"));
-                (f, format!(" for {} cycles {} (fatigue factor: the {} {} allows over the {} it gets; {}, data: {})", ploceus_sim::fatigue::cycles_fmt(cycles), if reversed { "fully reversed" } else { "from nothing to the full load" }, if m.m.fatigue.is_some_and(|f| f.peak) { "highest stress" } else { "amplitude" }, m.m.name, if r.static_failure { "peak".to_string() } else { format!("{} MPa", g(r.equivalent_amplitude)) }, if r.static_failure { "it breaks the first time".to_string() } else { format!("it lasts {}", r.cycles_text()) }, m.m.sources.split(';').find(|s| s.contains("fatigue")).unwrap_or(m.m.sources).trim()) + &corner + &near(strains), fix)
+                (f, format!(" for {} cycles {} (fatigue factor: the {} {} allows over the {} MPa it gets; {}, data: {})", ploceus_sim::fatigue::cycles_fmt(cycles), if reversed { "fully reversed" } else { "from nothing to the full load" }, if m.m.fatigue.is_some_and(|f| f.peak) { "highest stress" } else { "amplitude" }, m.m.name, g(allowed / f), if r.static_failure && m.m.fatigue.is_some_and(|f| f.peak) { "it breaks the first time".to_string() } else if r.static_failure { "it lasts fewer than that".to_string() } else { format!("it lasts {}", r.cycles_text()) }, m.m.sources.split(';').find(|s| s.contains("fatigue")).unwrap_or(m.m.sources).trim()) + &corner + &near(strains), fix)
             }
             "creep" => {
                 let hours = match named(args, "for") {

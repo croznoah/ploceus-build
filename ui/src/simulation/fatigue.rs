@@ -216,7 +216,7 @@ impl Takes {
             Some(gets) => {
                 let gets: f64 = gets.parse().ok()?;
                 let holds = 100. / l.says * gets / e.swing;
-                (if l.reversed || e.peak { gets } else { 2. * gets / (1. + gets / (e.breaks * holds)) }, holds)
+                (if l.reversed || e.peak { gets } else { 2. * gets / (1. + e.swing / e.breaks) }, holds)
             }
             // (It breaks the first time: "the step's corner … takes 140 MPa at its peak".)
             None => {
@@ -239,8 +239,8 @@ impl Takes {
     /// The highest stress it takes that many times, MPa.
     fn stress(&self, times: f64, need: f64) -> f64 {
         let Some(e) = ploceus_eval::sim::fea::endurance(&self.model, self.part, &self.case, times, self.reversed) else { return 0. };
-        let (swing, breaks) = (e.swing * self.holds / need, e.breaks * self.holds);
-        (if self.reversed || e.peak { swing } else { 2. * swing / (1. + swing / breaks) }).min(breaks)
+        let (swing, breaks) = (e.swing * self.holds, e.breaks * self.holds);
+        (if self.reversed || e.peak { swing } else { 2. * swing / (1. + swing / breaks) }).min(breaks) / need
     }
     fn load(&self, times: f64) -> f64 {
         self.now.0 * self.stress(times, self.need) / self.stress
@@ -316,7 +316,7 @@ fn rest(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, l: &Lasting, i
 mod tests {
     use super::*;
 
-    const LEVER: &str = "design d \"d\"\nprinter { material: PETG }\npart lever material PETG {\n  plate = box(32, 6, h: 60)\n  arm = add box(14, 7, h: 90) on plate.side(+y) at {x: 0, z: 40}\n}\nfixed lever.plate.side(-y)\nload 45 N on lever.arm.top toward -z\n";
+    const LEVER: &str = "design d \"d\"\nprinter { material: PETG, infill: 100 }\npart lever material PETG {\n  plate = box(32, 6, h: 60)\n  arm = add box(14, 7, h: 90) on plate.side(+y) at {x: 0, z: 40}\n}\nfixed lever.plate.side(-y)\nload 45 N on lever.arm.top toward -z\n";
 
     fn built(checks: &str) -> (Build, Vec<Read>) {
         let b = crate::real::test(&format!("{LEVER}{checks}"), std::path::Path::new("design.weave"), &[]);
