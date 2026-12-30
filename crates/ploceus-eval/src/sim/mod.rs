@@ -1418,9 +1418,11 @@ fn structural(ev: &Ev, sim: &mut Sim, cases: &[LoadCase], n: &str, args: &[Arg],
                     return Err(format!("Ploceus has no fatigue data for {}{}", m.m.name, if m.m.sources == "given in the design" { ": add `fatigue: 97 MPa` to it" } else { "" }));
                 }
                 let reversed = named(args, "reversed").is_some_and(|e| matches!(ev.eval(e, None, false), Ok(Value::Bool(true))));
-                // A crack that grows a little each time starts in far less than what breaks at once.
-                let (smax, from, way) = a.lasts.filter(|l| l.0 > a.stress).unwrap_or((a.stress, a.stress_at, a.stress_dir));
-                let corner = if smax > 1.02 * a.stress { format!("; {} MPa near {}, over the {} mm a crack starts in", g(smax), fmt_pt(from), g(m.m.lasts(m.printed, cycles))) } else { String::new() };
+                // A crack that grows a little each time starts in a depth of its own: far less than what breaks a plastic at once,
+                // and more than the outermost spot that a metal first bends at. (The higher of the two was taken once: bars with
+                // sharp notches had half of what they were measured to bear.)
+                let (smax, from, way) = a.lasts.unwrap_or((a.stress, a.stress_at, a.stress_dir));
+                let corner = if (smax / a.stress - 1.0).abs() > 0.02 { format!("; {} MPa near {}, over the {} mm a crack starts in", g(smax), fmt_pt(from), g(m.m.lasts(m.printed, cycles))) } else { String::new() };
                 let smax = smax * strains;
                 let smin = if reversed { -smax } else { 0.0 };
                 let frame = m.frame();
@@ -1507,7 +1509,7 @@ fn structural(ev: &Ev, sim: &mut Sim, cases: &[LoadCase], n: &str, args: &[Arg],
         let off = match n {
             "deflection" => with(a.off.1, more(&bent)),
             "buckling" => a.buckling_off,
-            "fatigue" => with(a.lasts_off.filter(|_| a.lasts.is_some_and(|l| l.0 > a.stress)).or(a.off.0), more(&stressed)).map(|o| 1.5 * o),
+            "fatigue" => with(a.lasts_off.filter(|_| a.lasts.is_some()).or(a.off.0), more(&stressed)).map(|o| 1.5 * o),
             "creep" => with(a.off.0.zip(a.off.1).map(|(s, d)| 2.0 * s + d), more(&bent)),
             "stress" => with(a.off.0, more(&stressed)),
             _ => a.off.0,

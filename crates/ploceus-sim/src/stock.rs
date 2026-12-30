@@ -107,7 +107,7 @@ pub fn finish(m: &mut Material, anew: bool) {
 /// A metal's fatigue from its published strength `at` so many cycles (polished), for a machined
 /// face. `keeps`: it loses no more past those cycles.
 fn cut(tensile: f64, at: f64, cycles: f64, keeps: bool) -> Option<SnCurve> {
-    let face = (4.51 * tensile.dpowf(-0.265)).min(1.0);
+    let face = crate::material::machined(tensile);
     Some(SnCurve::through(tensile, at * face, cycles, keeps.then_some(cycles)))
 }
 
@@ -125,7 +125,7 @@ const PULLED: f64 = 0.75;
 /// A metal's fatigue as measured on smooth bars and sheets pulled to and fro: `at` so many cycles (polished), and as
 /// one over `n` of the cycles. For a machined face. `keeps`: it loses no more past those cycles.
 fn pulled(tensile: f64, at: f64, cycles: f64, n: f64, keeps: bool) -> Option<SnCurve> {
-    let face = (4.51 * tensile.dpowf(-0.265)).min(1.0);
+    let face = crate::material::machined(tensile);
     Some(SnCurve { sf: at * face * (2.0 * cycles).dpowf(1.0 / n), b: -1.0 / n, knee: keeps.then_some(cycles), peak: false })
 }
 
@@ -231,17 +231,17 @@ fn rows() -> Vec<Material> {
         Material {
             name: "Steel S235",
             aliases: &["steel", "s235", "s235jr", "a36", "mildsteel", "carbonsteel", "structuralsteel"],
-            density: 7.85, e_xy: 210000.0, poisson: 0.3, yield_xy: 235.0, tensile_xy: 360.0, elongation_xy: 0.26,
-            thermal_conductivity: 54.0, specific_heat: 461.0, cte: 11.1e-6, fatigue: cut(360.0, 136.0, 1e7, true), warm: (150.0, 150.0), bend: Some(1.5),
-            sources: "thyssenkrupp S235J (EN 10025-2, least strength); fatigue Materials 2023, 16(2), 884, by its share of the strength; bend AISI RP98-1 (A36 plate); 150 °C: MIL-HDBK-5J 2.2, long exposure above that embrittles carbon steel",
+            density: 7.85, e_xy: 210000.0, poisson: 0.3, yield_xy: 235.0, tensile_xy: 420.0, elongation_xy: 0.26,
+            thermal_conductivity: 54.0, specific_heat: 461.0, cte: 11.1e-6, fatigue: cut(420.0, 160.0, 1e7, true), warm: (150.0, 150.0), bend: Some(1.5),
+            sources: "thyssenkrupp S235J (EN 10025-2; its least yield); strength the mean of 6,055 tests, J. Constr. Steel Res. 60 (2004) 795; fatigue Materials 2023, 16(2), 884, by its share of the strength; bend AISI RP98-1 (A36 plate); 150 °C: MIL-HDBK-5J 2.2, long exposure above that embrittles carbon steel",
             ..blank(Class::Steel)
         },
         Material {
             name: "Steel S355",
             aliases: &["s355", "s355jr", "a572"],
-            density: 7.85, e_xy: 210000.0, poisson: 0.3, yield_xy: 355.0, tensile_xy: 470.0, elongation_xy: 0.22,
-            thermal_conductivity: 54.0, specific_heat: 461.0, cte: 11.5e-6, fatigue: cut(470.0, 200.0, 2e7, true), warm: (150.0, 150.0), bend: Some(1.7),
-            sources: "thyssenkrupp S355J (EN 10025-2, least strength); fatigue Granta, the lower of two; bend EN 10025-2 via Kalmar; 150 °C: MIL-HDBK-5J 2.2, long exposure above that embrittles carbon steel",
+            density: 7.85, e_xy: 210000.0, poisson: 0.3, yield_xy: 355.0, tensile_xy: 565.0, elongation_xy: 0.22,
+            thermal_conductivity: 54.0, specific_heat: 461.0, cte: 11.5e-6, fatigue: cut(565.0, 240.0, 2e7, true), warm: (150.0, 150.0), bend: Some(1.7),
+            sources: "thyssenkrupp S355J (EN 10025-2; its least yield); strength the mean of 1,089 tests, J. Constr. Steel Res. 60 (2004) 795; fatigue Strain 61 (2025) e70003; bend EN 10025-2 via Kalmar; 150 °C: MIL-HDBK-5J 2.2, long exposure above that embrittles carbon steel",
             ..blank(Class::Steel)
         },
         Material {

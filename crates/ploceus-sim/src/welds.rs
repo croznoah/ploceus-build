@@ -257,7 +257,9 @@ impl Rule {
             Class::Steel if is("Tool") || is("Spring") => no("is hardened: it cracks beside a weld, or goes soft; use screws, or weld S235, S355 or 1018"),
             Class::Steel => {
                 let beta = [(235.0, 0.8), (275.0, 0.85), (355.0, 0.9)].iter().find(|b| m.yield_xy <= b.0).map_or(1.0, |b| b.1);
-                Ok(steel(m.tensile_xy.min(540.0), m.yield_xy.min(460.0), beta, 1.0, m.name.into(), vec![]))
+                // (EN 1993 asks for the least the grade is sold with, not for what is measured on average.)
+                let least = if is("S235") { 360.0 } else if is("S355") { 470.0 } else { 540.0 };
+                Ok(steel(m.tensile_xy.min(least), m.yield_xy.min(460.0), beta, 1.0, m.name.into(), vec![]))
             }
             Class::Stainless if is("17-4") => no("loses its hardening beside a weld until it is hardened again: how strong it then is is not worked out"),
             Class::Stainless => Ok(steel(m.tensile_xy, m.yield_xy, 1.0, 1.1, m.name.into(), vec![])),

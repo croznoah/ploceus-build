@@ -184,7 +184,9 @@ Per material:
 - A380: A 3.5 vs 2.5 (Xometry); k 96 vs 109 (Xometry).
 - S235 bend: 1 (EN flanging grade) vs 1.5 (AISI, A36 plate).
 - S355:
-  - Fatigue 240 (test) vs 200 (Granta).
+  - Fatigue 240 at 2e7, pulled to and fro (Gorash and others, Strain 61 (2025) e70003, https://strathprints.strath.ac.uk/92334/), not Granta's 200, which is the lower edge of what it collects.
+- S235 and S355, strength: the mean of 5,493 and 562 tests of S235 (422 and 404 MPa) and 1,089 of S355 (566), J. Constr. Steel Res. 60 (2004) 795, tables 1, 3 and 5, https://www.fce.vutbr.cz/STM/kala.z/Kala/JCSR2004.pdf. Their yields average 285 and 394; the rows keep the 235 and 355 of their names. Welds are judged by EN 1993, which asks for the least the grade is sold with: 360 and 470.
+- S235's fatigue is 0.38 of its strength, 160 MPa at 1e7. SM41B, a steel of 423 MPa, bears 163 (Susmel, ECF16, table 1).
   - Bend 1.7 vs 1.5 (AISI, A572-50 plate).
 - 1018: YS 370 (MatWeb) vs 310–379 (Castle); A 15 vs 16–36.
 - 6082-T6: the row takes what was measured and not the standard's least. Some 6,000 extrusions average 303 to 309 MPa of yield and 330 to 335 of strength, scattering by 5 to 7% (Appl. Sci. 11 (2021) 4485, tables 2 and 4, https://www.mdpi.com/2076-3417/11/10/4485). Plates hold less: 288 / 317 (the same paper, four tests), 265 / 306 (Thin-Walled Struct. 224 (2026) 114686), 243 / 306 (J. Phys. Conf. Ser. 2390 (2022) 012101).
@@ -1453,6 +1455,29 @@ HIPS Poisson; cast acrylic reversed bending fatigue at a stated 1e6 or 1e7 (so 1
 - The "fatigue limits" in MDPI 11/10/1818 (ABS 37.3, PC-ABS 45.2 MPa) equal the static break stresses in the same paper, with no cycle count or R. Not used.
 - Several sites refused or failed, and were left alone: Material Data Center (expired certificate; PMMA creep), TA Instruments (timeouts; G-10 bending fatigue), NETZSCH (refused; rubber heat data), Firestone (refused; rubber spring strain), Covestro brochure (refused; Bayblend), core.ac.uk and doc.rero.ch (Sonderegger and Niemz 2006, wood panel expansion).
 - Data sheets describe one grade each; Xometry, myChem and Susheng are resellers, not makers.
+
+## Metals, how deep a crack starts
+
+A notched part under repeated loads bears what the mean stress over a small depth allows (the line method of Taylor and Susmel), and that depth is twice L = (ΔKth / Δσ0)² / π, pulled to and fro.
+
+L in mm, at 1e5, 1e6 and 1e7 loads, from the lines in Hu, Berto, Hong and Susmel, Int. J. Fatigue 123 (2019) 105, table 1, https://eprints.whiterose.ac.uk/id/eprint/142394/:
+
+| Metal | 1e5 | 1e6 | 1e7 | Falls as N to |
+|---|---|---|---|---|
+| FeP04 (deep drawing sheet) | 1.39 | 0.69 | 0.34 | -0.30 |
+| SAE 1010 hot rolled | 0.95 | 0.52 | 0.28 | -0.27 |
+| SAE 1010 cold rolled, thin sheet | 0.34 | 0.16 | 0.08 | -0.32 |
+| AISI 304L | 1.66 | 0.78 | 0.37 | -0.33 |
+| AISI 416 | 0.48 | 0.15 | 0.04 | -0.51 |
+| SAE 1045 | 0.26 | 0.07 | 0.02 | -0.57 |
+| 2024-T351 | 0.056 | 0.045 | 0.035 | -0.10 |
+| A356-T6 | 0.70 | 0.57 | 0.46 | -0.09 |
+| Magnesium AM50 | 0.24 | 0.08 | 0.03 | -0.48 |
+
+- For good: SM41B 0.458, SAE 1045 0.070, 2024-T351 0.100 (Susmel, ECF16, table 1, https://www.gruppofrattura.it/ocs/index.php/esis/ECF16/paper/download/7476/4130); 42CrMo4 0.043 (Santus, Taylor and Benedetti, seen only in a search result).
+- ΔKth of steels where it was not measured: 135 / √HV MPa√m to and fro (Atzori, Rigon and Meneghetti), and of Ti-6Al-4V 6.9 to 8.0 (F. Collini, thesis, Padova 2025, eq. 3.47 and table 4.1, https://www.research.unipd.it/bitstream/11577/3548325/2/tesi_Francesco_Collini.pdf).
+- Not found: brass, bronze, copper, zinc, ductile iron, die cast A380. They keep 0.2 mm.
+- Held against notched bars that were not used for it: MIL-HDBK-5J, twenty of 4130, 4340, 300M, 17-4 PH, 2024, 7075 and Ti-6Al-4V. With each metal's own plain curve, 0.74 to 1.35 of what they bore at a million loads, 0.95 in the middle. 300M and a sharp groove in 7075 come out too strong by that, before what a machined face takes off.
 
 ## Printed plastics, how long they last
 

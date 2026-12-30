@@ -57,6 +57,11 @@ const TIRES_PA: SnCurve = SnCurve { sf: 378.0, b: -0.274, knee: None, peak: true
 /// Polycarbonate: 107 N^-0.247 (the same).
 const TIRES_PC: SnCurve = SnCurve { sf: 127.0, b: -0.247, knee: None, peak: true };
 
+/// How much of what a polished metal bears over and over a machined face does (Shigley, 6-9).
+pub(crate) fn machined(tensile: f64) -> f64 {
+    (4.51 * tensile.dpowf(-0.265)).min(1.0)
+}
+
 impl SnCurve {
     /// Strength amplitude (MPa) at `cycles`, fully reversed. (Of a printed plastic, its highest stress.)
     pub fn at(&self, cycles: f64) -> f64 {
@@ -729,8 +734,7 @@ impl Material {
     }
 
     /// The same of what breaks after `cycles` loads. Printed PLA: 16.4 N^-0.242 mm, twice (Ezeh and
-    /// Susmel 2020), and no other printed plastic is measured. Steels 0.08 to 0.45 mm and aluminium 0.1
-    /// to 0.17 (Susmel, ECF16, table 1), of which the shortest counts; cast iron 3 to 4.
+    /// Susmel 2020), and no other printed plastic is measured. Metals: [`Material::crack_starts_in`]; cast iron 3 to 4.
     pub fn lasts(&self, printed: bool, cycles: f64) -> f64 {
         let once = self.carries(printed).unwrap_or(f64::INFINITY);
         if self.name.starts_with("Grey cast iron") {
@@ -738,8 +742,39 @@ impl Material {
         } else if self.class == Class::Plastic && printed && !self.brittle {
             once.min(2.0 * 16.4 * cycles.max(1.0).dpowf(-0.242))
         } else {
-            once.min(0.2)
+            once.min(self.crack_starts_in(cycles))
         }
+    }
+
+    /// How deep the metal is that a crack under repeated loads starts in, in mm: twice (K / S)² / π, by the range of
+    /// stress intensity K under which a crack does not grow and the range S a smooth bar bears for good, both to and fro
+    /// (the line method of Taylor and Susmel). What breaks sooner does so by more of it: in steel as N^-0.33 (seven measured,
+    /// 0.27 to 0.57), in aluminium as N^-0.1 (Hu, Berto, Hong and Susmel 2019, table 1; En3B Susmel and Taylor 2007), from the
+    /// four millionth on: that has the five steels of that table right on average at a million.
+    ///
+    /// Of steels K is 135 / √HV MPa√m (Atzori, Rigon and Meneghetti; in F. Collini's thesis, Padova 2025, eq. 3.47), the
+    /// hardness a third of the strength (ISO 18265). At a million loads that gives S235 1.4 mm, 304 1.0 and 1045 0.29; mild
+    /// steels were measured at 1.0 and 1.4, 304L at 1.6, 1045 at 0.14. Titanium 7, the middle of eight (the same thesis, table 4.1);
+    /// wrought aluminium 4 (2024; Susmel, ECF16, table 1). A356 and a magnesium (AM50) are Hu's. The rest is not known, and has
+    /// 0.2 as all metals had once: a fifth of what mild steel has, and four times what a hard one has.
+    fn crack_starts_in(&self, cycles: f64) -> f64 {
+        const UNKNOWN: f64 = 0.2;
+        // (Measured from there to about the last.)
+        let n = cycles.clamp(1e5, 1e7);
+        let is = |n: &str| self.name.starts_with(n);
+        let (k, sooner) = match self.class {
+            _ if is("Aluminium A356") => return 2.0 * 1.93 * n.dpowf(-0.088),
+            _ if is("Magnesium") => return 2.0 * 56.62 * n.dpowf(-0.476),
+            Class::Steel | Class::Stainless if self.made != Made::Cast => (135.0 / (self.tensile_xy / 3.2).sqrt(), 0.33),
+            Class::Aluminium if self.made != Made::Cast => (4.0, 0.1),
+            _ if is("Titanium") => (7.0, 0.0),
+            _ => return UNKNOWN,
+        };
+        // (Of a polished bar, as both were measured on.)
+        let bears = 2.0 * self.fatigue_strength(1e7) / machined(self.tensile_xy);
+        let deep = 2.0 / std::f64::consts::PI * (k / bears).powi(2) * 1e3 * (4e6 / n).max(1.0).dpowf(sooner);
+        // (No more than the softest steel measured, FeP04.)
+        if deep.is_finite() { deep.min(2.0 * 45.5 * n.dpowf(-0.303)) } else { UNKNOWN }
     }
 
     /// Fatigue strength amplitude (MPa) at `cycles`, fully reversed, along the layers. NaN for a material
@@ -1070,5 +1105,55 @@ mod tests {
         let (cw, cl) = (fz.stiffness_world(), fz.stiffness_local());
         assert!((cw[2][2] - cl[2][2]).abs() < 1e-6 * cl[2][2]);
         assert!((cw[0][0] - cl[0][0]).abs() < 1e-6 * cl[0][0]);
+    }
+}
+
+#[cfg(test)]
+mod crack_tests {
+    use super::*;
+
+    /// How deep a crack starts in, against what is measured: twice the critical distance of the line method.
+    #[test]
+    fn a_crack_starts_deeper_in_mild_steel_than_in_hard() {
+        for m in crate::stock::STOCK.iter().filter(|m| m.class.is_metal()) {
+            println!("{:32} {:6.3} {:6.3} {:6.3} mm, bears {:4.0} at 1e6, {:4.0} at 1e7", m.name, m.lasts(false, 1e5), m.lasts(false, 1e6), m.lasts(false, 1e7), m.fatigue_strength(1e6), m.fatigue_strength(1e7));
+        }
+        // (Measured at 1e5, 1e6, 1e7: FeP04 2.8, 1.4, 0.68 and SAE 1010 1.9, 1.0, 0.56; 304L 3.3, 1.6, 0.74; SAE 1045 0.52,
+        // 0.14, 0.14; 42CrMo4 0.087 for good; 2024 0.11, 0.09, 0.07 and 0.2 for good; titanium 0.03.)
+        for (n, cycles, from, to) in [
+            ("s235", 1e5, 1.5, 2.8), ("s235", 1e6, 0.8, 1.4), ("s235", 1e7, 0.5, 1.0), ("304", 1e6, 0.5, 1.6),
+            ("1045", 1e5, 0.3, 0.65), ("1045", 1e6, 0.12, 0.3), ("4140", 1e7, 0.03, 0.09), ("2024", 1e6, 0.08, 0.22), ("ti64", 1e6, 0.02, 0.05),
+            ("dx51d", 1e6, 1.0, 1.5), ("a356", 1e6, 1.0, 1.2), ("ductileiron", 1e6, 0.2, 0.2),
+        ] {
+            let of = lookup(n).unwrap().lasts(false, cycles);
+            assert!((from..=to).contains(&of), "{n} at {cycles}: {of}");
+        }
+    }
+
+    /// Notched bars and sheets pulled to and fro until they broke, against what is allowed here: the best fit of MIL-HDBK-5J,
+    /// figures 2.6.9.1.8(b, c), 3.2.3.1.8(g to i), 3.7.6.1.8(c, g, h) and 5.4.1.1.8(b). The stress beside a root of radius r goes as
+    /// Creager and Paris have it. The bars were polished, and what is allowed is for a machined face.
+    #[test]
+    fn notched_metal_bears_about_what_was_measured() {
+        // (By name, how many times the stress at the root is that of the section, the radius in mm; and of the measured curve
+        // log N = a - b log(S (1 - R)^k - c), in ksi.)
+        let bars: [(&str, f64, f64, [f64; 4]); 9] = [
+            ("17-4", 3.0, 0.37, [9.10, 2.79, 48.4, 0.67]), ("17-4", 4.0, 0.20, [9.03, 2.91, 26.1, 0.51]),
+            ("2024", 2.0, 8.06, [9.2, 3.33, 12.3, 0.68]), ("2024", 4.0, 1.45, [8.3, 3.30, 8.5, 0.66]), ("2024", 5.0, 0.79, [8.9, 3.73, 3.9, 0.56]),
+            ("7075", 3.4, 0.25, [9.19, 3.646, 5.36, 0.386]), ("7075", 4.0, 1.45, [10.2, 4.63, 5.3, 0.51]), ("7075", 5.0, 0.79, [7.51, 2.92, 6.7, 0.58]),
+            ("ti64", 2.43, 0.64, [24.1, 10.7, 0.0, 0.49]),
+        ];
+        for (name, kt, r, [a, b, c, k]) in bars {
+            let m = lookup(name).unwrap();
+            for n in [1e5f64, 1e6] {
+                let bore = (10f64.powf((a - n.log10()) / b) + c) / 2f64.powf(k) * 6.894757;
+                let d = m.lasts(false, n);
+                let u = 1.0 + 2.0 * d / r;
+                let mean = kt * r / (2.0 * d) * (u.sqrt() - 1.0 / u.sqrt());
+                let of = m.fatigue_strength(n) / mean / bore;
+                println!("{name} {kt} {r} at {n}: {of:.2}");
+                assert!((0.55..=1.15).contains(&of), "{name}, {kt} at {r} mm, {n} loads: allowed {of} of what it bore");
+            }
+        }
     }
 }
