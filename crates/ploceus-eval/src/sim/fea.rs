@@ -121,6 +121,8 @@ fn pattern(pm: &crate::PartModel, case: &LoadCase) -> f64 {
 /// So many times what is on it, or what it holds by its stress alone, or more, and buckling has no say
 /// in how far a part bends or how strong it is: how many times exactly is not looked for.
 pub(crate) const ENOUGH: f64 = 20.0;
+/// How many times as long buckling is looked for where the first look does not clear a part of it.
+const LONGER: usize = 5;
 
 pub(crate) const NOT_CACHED: &str = "not in the cache";
 
@@ -1278,7 +1280,14 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
             let clear = Some(ENOUGH * own).filter(|c| c.is_finite());
             // (What is left over of a way it buckles to a thousandth leaves the factor right to a millionth.)
             let opts = ploceus_sim::buckling::BucklingOptions { budget: Some(super::within()), enough: Some(enough), alone, clear, tolerance: 3e-3, ..Default::default() };
-            match ploceus_sim::buckling::buckling(&problem, &opts) {
+            let mut found = ploceus_sim::buckling::buckling(&problem, &opts);
+            // (Of what is pulled the search ends with the least it may be, and where that does not clear it of buckling it says
+            // nothing: a strap that cannot buckle was "not proven" for it. Looked for longer, it does.)
+            if found.as_ref().is_ok_and(|b| b.converged && b.at_least && b.factors.first().is_some_and(|f| unclear(own, *f) > 0.0)) {
+                let longer = ploceus_sim::buckling::BucklingOptions { max_steps: LONGER * opts.max_steps, ..opts.clone() };
+                found = ploceus_sim::buckling::buckling(&problem, &longer).ok().filter(|b| b.converged).map_or(found, Ok);
+            }
+            match found {
                 // An eigen solve cut short overestimates the factor (the unsafe side): only a
                 // converged one answers.
                 Ok(b) if b.converged => {

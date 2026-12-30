@@ -143,3 +143,12 @@ fn a_small_round_beside_what_holds_a_shaft_counts() {
     let v = d.split("stress(shaft) is ").nth(1).and_then(|t| t.split(' ').next()).and_then(|t| t.parse::<f64>().ok()).unwrap_or_else(|| panic!("{d}"));
     assert!((185.0..250.0).contains(&v), "{d}");
 }
+
+/// A thin printed strap that is only pulled does not buckle, and its strength is proven.
+#[test]
+fn a_pulled_strap_is_not_unproven_for_its_buckling() {
+    let _one = ploceus_eval::sim::fea::test_turn();
+    let m = evaluate("printer { material: PETG }\npart strap {\n  body = box(80, 15, h: 1.5) at {x: 40, y: 0, z: 0}\n}\nfixed strap.body.side(-x)\nload 250 N on strap.body.side(+x) toward +x\ncheck safety_factor(strap) >= 3.56\n");
+    assert_eq!(m.errors(), 0);
+    assert_eq!(m.checks[0].pass, Some(true), "{}", m.checks[0].detail);
+}
