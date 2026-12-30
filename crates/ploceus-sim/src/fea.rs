@@ -3358,6 +3358,8 @@ pub(crate) struct SharpEdges {
     pub segs: Vec<(P3, P3)>,
     /// The outward normals of the two faces each one is between.
     pub normals: Vec<(P3, P3)>,
+    /// The exact faces each is between, the lower first, where they are known.
+    pub between: Vec<Option<(u32, u32)>>,
     /// The creases between the facets of a surface hollow that way (a hole's wall, an inside round),
     /// and how near one a point of it is.
     pub hollow: Vec<(P3, P3, f64)>,
@@ -3375,7 +3377,7 @@ impl SharpEdges {
             }
         }
         let nrm = |f: &[u32; 3]| unit(cross(sub(v[f[1] as usize], v[f[0] as usize]), sub(v[f[2] as usize], v[f[0] as usize])));
-        let (mut segs, mut normals, mut hollow) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut segs, mut normals, mut between, mut hollow) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         let mut keys: Vec<(u32, u32)> = map.keys().copied().collect();
         keys.sort_unstable();
         for (a, b) in keys {
@@ -3424,9 +3426,10 @@ impl SharpEdges {
             if dot3(n1, sub(v[far as usize], v[a as usize])) > 0.0 {
                 segs.push((v[a as usize], v[b as usize]));
                 normals.push((n1, n2));
+                between.push(face_of.map(|s| (s.face_of(ts[0] as u32), s.face_of(ts[1] as u32))).map(|(x, y)| (x.min(y), x.max(y))));
             }
         }
-        SharpEdges { segs, normals, hollow }
+        SharpEdges { segs, normals, between, hollow }
     }
 }
 
@@ -3459,6 +3462,44 @@ pub(crate) fn through(problem: &FeaProblem, o: P3, d: P3, h: f64) -> Option<(f64
     let to = hits.iter().find(|t| !t.1 && t.0 > from.unwrap_or(0.0) + 1e-6)?.0;
     let from = from.unwrap_or(0.0);
     (to - from > 1e-6).then_some((from, to))
+}
+
+/// Where the way from `o` along `d`, as far as `far`, goes through any of these triangles of the part, and whether out of it.
+pub(crate) fn crossings(problem: &FeaProblem, of: &[u32], o: P3, d: P3, far: f64) -> Vec<(f64, bool)> {
+    let mut all: Vec<(f64, bool)> = of
+        .iter()
+        .filter_map(|&t| {
+            let [a, b, c] = problem.triangles[t as usize].map(|i| problem.vertices[i as usize]);
+            let (e1, e2) = (sub(b, a), sub(c, a));
+            let q = cross(d, e2);
+            let det = dot3(e1, q);
+            if det.abs() < 1e-6 * norm(e1) * norm(e2) {
+                return None;
+            }
+            let w = sub(o, a);
+            let u = dot3(w, q) / det;
+            let r = cross(w, e1);
+            let v = dot3(d, r) / det;
+            let at = dot3(e2, r) / det;
+            (u >= -1e-9 && v >= -1e-9 && u + v <= 1.0 + 1e-9 && at > 0.0 && at < far).then_some((at, det < 0.0))
+        })
+        .collect();
+    all.sort_by(|a, b| a.0.total_cmp(&b.0));
+    all
+}
+
+/// How far `p` is off the nearest of these triangles of the part.
+pub(crate) fn off_surface(problem: &FeaProblem, of: &[u32], p: P3) -> f64 {
+    of.iter()
+        .map(|&t| {
+            let [a, b, c] = problem.triangles[t as usize].map(|i| problem.vertices[i as usize]);
+            let n = unit(cross(sub(b, a), sub(c, a)));
+            let off = dot3(sub(p, a), n);
+            let q = sub(p, scale(n, off));
+            let over = [(a, b), (b, c), (c, a)].iter().all(|&(x, y)| dot3(cross(sub(y, x), sub(q, x)), n) >= 0.0);
+            if over { off.abs() } else { seg_dist(p, a, b).min(seg_dist(p, b, c)).min(seg_dist(p, c, a)) }
+        })
+        .fold(f64::INFINITY, f64::min)
 }
 
 /// Whether `o` is in the part: what is met first from there along `d` is a way out.

@@ -59,9 +59,12 @@ fn the_cantilever_hook_matches_beam_theory() {
     near(value(c), defl, 0.05, "tip deflection");
     assert!(c.detail.contains("[FEA: ") && c.detail.contains("the reduced model (cantilever beam"), "{}", c.detail);
     let s = check(&m, "stress(hook");
-    near(value(s), f * l * (h / 2.0) / i, 0.02, "root stress");
+    // (A beam's is the same all over its width; at the root it is a few percent more near the arm's sides, and never less.)
+    let root = f * l * (h / 2.0) / i;
+    assert!((0.98 * root..1.05 * root).contains(&value(s)), "root stress {}, by hand {root}", value(s));
     let sf = check(&m, "safety_factor(hook");
-    near(value(sf), pla().yield_xy / (f * l * (h / 2.0) / i), 0.03, "safety factor");
+    let holds = pla().yield_xy / root;
+    assert!((0.95 * holds..1.02 * holds).contains(&value(sf)), "safety factor {}, by hand {holds}", value(sf));
 }
 
 #[test]

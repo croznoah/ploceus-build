@@ -73,3 +73,29 @@ fn a_hole_beside_the_root_does_not_make_it_hang_on_the_mesh() {
     let (a, b) = (at(1.0), at(0.9));
     assert!((a - 20.0).abs() < 1.0 && (b - a).abs() < 0.05 * a, "{a} {b}");
 }
+
+/// Each has 100 MPa at its root by hand, and once passed a limit of 93.
+#[test]
+fn what_each_root_carries_whatever_is_round_it() {
+    let _one = ploceus_eval::sim::fea::test_turn();
+    let of = |what: &str, src: &str| {
+        let m = evaluate(&format!("part p material steel {{\n{src}\ncheck stress(p) <= 93 MPa\n"));
+        assert_eq!(m.errors(), 0, "{what}: {:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
+        assert_eq!(m.checks[0].pass, Some(false), "{what}: {}", m.checks[0].detail);
+        let d = &m.checks[0].detail;
+        let v = d.split("stress(p) is ").nth(1).and_then(|t| t.split(' ').next()).and_then(|t| t.parse::<f64>().ok()).unwrap_or_else(|| panic!("{what}: {d}"));
+        assert!((94.0..110.0).contains(&v), "{what}: {d}");
+    };
+    // A thin round arm: eight flats, each of which took the next for another edge. It read 89.
+    of("round arm", "  blk = box(60, 20, h: 60) at {x: 0, y: 0, z: 0}\n  arm = add cylinder(d: 8, h: 24) on blk.side(+y) at {x: 0, z: 30}\n}\nfixed p.blk.side(-y)\nload 209.44 N on p.arm.top toward -z");
+    // The same held by its own end: 89.
+    of("shaft", "  rod = cylinder(d: 8, h: 24) at {x: 0, y: 0, z: 0}\n  disc = add cylinder(d: 60, h: 12) on rod.top\n}\nfixed p.rod.bottom\nload 139.626 N on p.disc.top toward +x");
+    // A pin 1 mm from a thick wall, all of it within a quarter of that wall: 60.
+    of("pin", "  base = box(80, 60, h: 30) at {x: 0, y: 0, z: 0}\n  wall = add box(80, 30, h: 40) on base.top at {x: 0, y: 15}\n  pin = add box(4, 4, h: 14) on base.top at {x: 0, y: -3}\n}\nfixed p.base.bottom\nload 76.19 N on p.pin.top toward +x");
+    // A lug 4 mm above the face a thick block is held by: 45.
+    of("lug", "  blk = box(80, 60, h: 60) at {x: 0, y: 0, z: 0}\n  arm = add box(6, 6, h: 24) on blk.side(+y) at {x: 0, z: 4}\n}\nfixed p.blk.bottom\nload 150 N on p.arm.top toward +x");
+    // An arm shorter than it is thick: 79.
+    of("stub", "  blk = box(60, 20, h: 60) at {x: 0, y: 0, z: 0}\n  arm = add box(10, 10, h: 8) on blk.side(+y) at {x: 0, z: 30}\n}\nfixed p.blk.side(-y)\nload 2083.333 N on p.arm.top toward -z");
+    // One that tapers, 5.7 degrees a side: 93.
+    of("taper", "  body = polygon(base: [-30, 0], [30, 0], [30, 20], [5, 20], tip: [3.8, 32], [-3.8, 32], [-5, 20], [-30, 20], h: 10)\n}\nfixed p.body.side(base)\nload 1388.892 N on p.body.side(tip) toward +x");
+}

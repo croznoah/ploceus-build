@@ -25,7 +25,7 @@ Known weak spots:
 
 ## Being fixed
 
-**Arms, ribs and bosses near a held edge.** Found on 29 December: the stress at the root of an arm could be left out when it stood close to the edge of what is held, for example near the end of a plate that is held by its back or its foot. The answer was then up to 40% too low, and could pass a part that should fail. Holes near such an edge were read correctly. Until this line is gone, check the root of such an arm by hand: force times length, over the section modulus.
+**The root of small arms, pins and lugs.** Found on 29 December: the stress at the root of an arm could be left out, and a part that should fail could pass. It happened to arms close to the edge of what is held, thin pins and lugs close to a much thicker wall, round arms under about 9 mm, arms shorter than they are thick, and arms that taper. Most read 10 to 40% too low, the worst 55%. Holes were read correctly. Until this line is gone, check such a root by hand: force times length, over the section modulus.
 
 **Heat through solids.** An audit on 29 December found wrong passes in cases the earlier test designs did not have: watts put on a face (`heat 20 W on …`), the outside of a round part held at a temperature, and some thin round walls. A temperature could read up to 44 °C too low. That is fixed. In 32 new designs with watts on a face the hottest spot is between 2% too cool and 5% too warm against CalculiX, with no wrong pass; three read warmer than they say they may be off by, so a limit within 5% of the answer can fail when it should not.
 
