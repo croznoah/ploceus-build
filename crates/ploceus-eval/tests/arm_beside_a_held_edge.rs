@@ -1,0 +1,75 @@
+//! What holds a part has a spike in the stress round its edges, which does not count. How far that reaches goes by the
+//! wall there, and ends where the wall does: a plate held by its back once took in all within a quarter of its width,
+//! the root of an arm on its front as well, and the arm passed with 17% less stress than it has.
+
+use ploceus_eval::evaluate;
+
+/// The stress of an arm of 14 by 8 mm and `long` on a plate of `wide` by 6 by 50 held by its back, 40 N at the tip, MPa.
+fn stress(wide: f64, x: f64, long: f64, material: &str) -> f64 {
+    let m = evaluate(&format!("part rail material {material} {{\n  plate = box({wide}, 6, h: 50) at {{x: 0, y: 0, z: 0}}\n  arm = add box(14, 8, h: {long}) on plate.side(+y) at {{x: {x}, z: 30}}\n}}\nfixed rail.plate.side(-y)\nload 40 N on rail.arm.top toward -z\ncheck stress(rail) <= 5 MPa\n"));
+    assert_eq!(m.errors(), 0, "{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
+    let d = &m.checks[0].detail;
+    d.split("is ").nth(1).unwrap_or_else(|| panic!("{d}")).chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect::<String>().parse().unwrap_or_else(|_| panic!("{d}"))
+}
+
+fn is(wide: f64, x: f64, long: f64, material: &str) {
+    let _one = ploceus_eval::sim::fea::test_turn();
+    // (Force times length over its section, and up to a fifth more beside the sharp corner at its root.)
+    let by_hand = 40.0 * long / (14.0 * 8.0 * 8.0 / 6.0);
+    let got = stress(wide, x, long, material);
+    assert!((0.96 * by_hand..1.2 * by_hand).contains(&got), "{material}, plate {wide}: {got} MPa, by hand {by_hand:.2}");
+}
+
+#[test]
+fn of_metal_near_the_end_of_a_wide_plate() {
+    is(120.0, -40.0, 45.0, "al6061");
+}
+
+#[test]
+fn of_plastic_there() {
+    is(120.0, -40.0, 45.0, "PETG");
+}
+
+#[test]
+fn in_the_middle_of_a_wider_one() {
+    is(240.0, 0.0, 45.0, "al6061");
+}
+
+#[test]
+fn a_round_arm_has_its_whole_moment_at_the_root() {
+    let _one = ploceus_eval::sim::fea::test_turn();
+    // (What was read beside the sharp edge there was 60% of it, and the nearest spot that counts 90%.)
+    let m = evaluate("part rail material steel {\n  plate = box(60, 11, h: 40) at {x: 0, y: 0, z: 0}\n  arm = add cylinder(d: 9.4, h: 32) on plate.side(+y) at {x: 0, z: 16}\n}\nfixed rail.plate.bottom\nload 103 N on rail.arm.top toward +x\ncheck stress(rail) <= 5 MPa\n");
+    assert_eq!(m.errors(), 0, "{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
+    let by_hand = 103.0 * 32.0 * 32.0 / (std::f64::consts::PI * 9.4f64.powi(3));
+    let d = &m.checks[0].detail;
+    let got: f64 = d.split("is ").nth(1).unwrap_or_else(|| panic!("{d}")).chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect::<String>().parse().unwrap_or_else(|_| panic!("{d}"));
+    assert!((0.93 * by_hand..1.2 * by_hand).contains(&got), "{got} MPa, by hand {by_hand:.2}: {d}");
+}
+
+#[test]
+fn far_from_the_held_edge_but_within_a_quarter_of_its_width() {
+    let _one = ploceus_eval::sim::fea::test_turn();
+    // (The short arm has 17.6 MPa at its root, the long tube a good deal less, and 10.7 was said of that.)
+    let m = evaluate("part rail material al6061 {\n  plate = box(216, 9, h: 155) at {x: 0, y: 0, z: 0}\n  arm = add box(13.7, 8, h: 27) on plate.side(+y) at {x: -89.7, z: 18.7}\n  post = add tube(od: 19.5, id: 11.2, h: 104) on plate.side(+y) at {x: 97, z: 104}\n}\nfixed rail.plate.bottom\nload 95 N on rail.arm.top toward -z\nload 44 N on rail.post.top toward -z\ncheck stress(rail) <= 16.3 MPa\n");
+    assert_eq!(m.errors(), 0, "{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
+    assert_eq!(m.checks[0].pass, Some(false), "{}", m.checks[0].detail);
+}
+
+#[test]
+fn a_hole_beside_the_root_does_not_make_it_hang_on_the_mesh() {
+    let _one = ploceus_eval::sim::fea::test_turn();
+    // (Read past the hole and carried on to the horn's foot, it came to 24 to 34 MPa by its size. The hole's rim has 20.)
+    let at = |k: f64| {
+        let l = |x: f64| x * k;
+        let m = evaluate(&format!(
+            "part lever material s355 {{\n  bar = box({}, {}, h: {}) at {{x: {}, y: 0, z: 0}}\n  horn = add box({}, {}, h: {}) at {{x: {}, y: 0, z: {}}}\n  bore = cut cylinder(d: {}, h: {}) at {{x: {}, y: 0, z: {}}} along +z\n}}\nfixed lever.bar.side(-x)\nload {} N on lever.horn.top toward +y\ncheck stress(lever) <= 100 MPa\n",
+            l(61.2), l(23.94), l(16.88), l(30.6), l(16.88), l(23.94), l(39.14), l(52.76), l(16.88), l(13.38), l(50.6), l(33.66), l(-16.88), 148.6 * k * k
+        ));
+        assert_eq!(m.errors(), 0, "{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
+        let d = &m.checks[0].detail;
+        d.split(" is ").nth(1).and_then(|t| t.split(' ').next()).and_then(|t| t.parse::<f64>().ok()).unwrap_or_else(|| panic!("{d}"))
+    };
+    let (a, b) = (at(1.0), at(0.9));
+    assert!((a - 20.0).abs() < 1.0 && (b - a).abs() < 0.05 * a, "{a} {b}");
+}

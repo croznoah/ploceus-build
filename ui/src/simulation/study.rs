@@ -504,6 +504,7 @@ fn hot(b: &Build, m: &Model, a: &Asked, by: &WarmedBy) -> Result<Field, String> 
     let h = studies::heat_stress(m, a.part, &a.case, &warm)?;
     let r = &h.result;
     let mut f = Field::of(Kind::Hot, &r.mesh);
+    f.spikes = r.at_spikes.clone();
     f.moves(r.displacement.iter().copied());
     // (A spike at a sharp corner has no finite value: the scale ends at the weakest place off it.)
     let used = percent(h.safety.iter().map(|s| 1. / (*s as f64).max(1e-6)));

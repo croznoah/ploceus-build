@@ -2398,6 +2398,9 @@ pub struct FeaResult {
     pub von_mises: Vec<f64>,
     /// Per node: at the rim of what holds the part, where that has no finite value.
     pub at_rims: Vec<bool>,
+    /// Per node: at a sharp inside edge, a joint's edge or a rim of what holds the part. The stress has no
+    /// finite value there, so it does not count on its own.
+    pub at_spikes: Vec<bool>,
     pub max_displacement: Peak,
     pub max_von_mises: Peak,
     /// When the peak sits on a sharp inside edge or under a point load (singular points), the
@@ -2846,7 +2849,7 @@ impl Figures {
         if problem.options.layer.is_some() {
             return vec![Vec::new(); self.judged().len()];
         }
-        let counts = judge.counts(mesh);
+        let counts = judge.counts(mesh, &stress.iter().map(von_mises).collect::<Vec<_>>());
         let axis = problem.material.axis();
         let near = |of: &(dyn Fn(&[f64; 6]) -> f64 + Sync), peak: f64| -> Vec<P3> {
             (0..stress.len()).filter(|&i| counts[i] && of(&stress[i]) >= HOT * peak).map(|i| mesh.nodes[i]).filter(|p| judge.fine_enough(*p).is_some()).collect()
@@ -2902,7 +2905,9 @@ impl Read {
             return Vec::new();
         }
         let least = HOT * self.figures.vm.peak.value;
-        (0..stress.len()).filter(|&i| von_mises(&stress[i]) >= least).map(|i| mesh.nodes[i]).filter(|&p| judge.spike(p).is_none()).collect()
+        let v: Vec<f64> = stress.iter().map(von_mises).collect();
+        let counts = judge.counts(mesh, &v);
+        (0..v.len()).filter(|&i| v[i] >= least && counts[i]).map(|i| mesh.nodes[i]).collect()
     }
 
     /// `places` where parts press on each other and one is judged, with how small the elements there have to
@@ -3115,16 +3120,18 @@ fn across_axis(s: &[f64; 6], a: P3) -> f64 {
 /// The most of a value given per node, where it has a finite one (off sharp inside edges and the rims
 /// of what holds the part) and off what `skip` says.
 pub fn peak_off_edges(problem: &FeaProblem, mesh: &QuadMesh, of: &[f64], skip: &dyn Fn(usize) -> bool) -> Peak {
-    let counts = Judge::new(problem, &[]).counts(mesh);
+    let counts = Judge::new(problem, &[]).counts(mesh, of);
     let most = |keep: &dyn Fn(usize) -> bool| (0..of.len()).filter(|&i| !skip(i) && keep(i)).max_by(|&a, &b| of[a].total_cmp(&of[b]).then(b.cmp(&a)));
     let i = most(&|i| counts[i]).or_else(|| most(&|_| true)).unwrap_or(0);
     Peak { value: of[i], at: mesh.nodes[i] }
 }
 
-/// Which nodes are off sharp inside edges and the rims of what holds the part: at those the stress
-/// has no finite value.
-pub(crate) fn off_edges(model: &Model, problem: &FeaProblem) -> Vec<bool> {
-    Judge::new(problem, &[]).counts(&model.mesh)
+/// Which nodes are off sharp inside edges and the rims of what holds the part, or have a stress of their own near one in any
+/// of these fields (a figure for each node): at the others the stress has no finite value.
+pub(crate) fn off_edges(model: &Model, problem: &FeaProblem, fields: &[Vec<f64>]) -> Vec<bool> {
+    let judge = Judge::new(problem, &[]);
+    let each: Vec<Vec<bool>> = fields.iter().map(|v| judge.counts(&model.mesh, v)).collect();
+    (0..model.mesh.nodes.len()).map(|i| each.iter().any(|c| c[i])).collect()
 }
 
 /// The energy an element stores moved so (twice over: `u K u`), and its mean von Mises stress.
@@ -3452,6 +3459,29 @@ pub(crate) fn through(problem: &FeaProblem, o: P3, d: P3, h: f64) -> Option<(f64
     let to = hits.iter().find(|t| !t.1 && t.0 > from.unwrap_or(0.0) + 1e-6)?.0;
     let from = from.unwrap_or(0.0);
     (to - from > 1e-6).then_some((from, to))
+}
+
+/// Whether `o` is in the part: what is met first from there along `d` is a way out.
+pub(crate) fn inside(problem: &FeaProblem, o: P3, d: P3) -> bool {
+    next(problem, o, d, true) < next(problem, o, d, false)
+}
+
+/// How far from `o` along `d` the part's surface is next come out through (`out`) or gone in by.
+pub(crate) fn next(problem: &FeaProblem, o: P3, d: P3, out: bool) -> f64 {
+        problem.triangles.iter().filter_map(|t| {
+            let [a, b, c] = t.map(|i| problem.vertices[i as usize]);
+            let (e1, e2) = (sub(b, a), sub(c, a));
+            let q = cross(d, e2);
+            let det = dot3(e1, q);
+            if det.abs() < 1e-12 * norm(e1) * norm(e2) || (det < 0.0) != out {
+                return None;
+            }
+            let w = sub(o, a);
+            let u = dot3(w, q) / det;
+            let r = cross(w, e1);
+            let v = dot3(d, r) / det;
+            (u >= -1e-9 && v >= -1e-9 && u + v <= 1.0 + 1e-9).then(|| dot3(e2, r) / det).filter(|t| *t > 0.0)
+        }).fold(f64::INFINITY, f64::min)
 }
 
 /// The stress at the start of each line, as the wall it goes through carries it: the recovered
@@ -4170,6 +4200,7 @@ fn result(model: &Model, problem: &FeaProblem, size: &std::sync::Arc<SizeGrid>, 
     let mesh = &model.mesh;
     let n = mesh.nodes.len();
     let load = judge.under_load(f.vm.peak.at);
+    let (at_rims, at_spikes) = judge.at_spikes(mesh, &rec.stress.iter().map(von_mises).collect::<Vec<_>>());
     FeaResult {
         mesh: mesh.clone(),
         displacement,
@@ -4200,7 +4231,8 @@ fn result(model: &Model, problem: &FeaProblem, size: &std::sync::Arc<SizeGrid>, 
         notes: Vec::new(),
         stats: FeaStats { tets: mesh.tets.len(), nodes: n, dofs: 3 * n, cg_iterations: cg.iterations, cg_residual: cg.rel_residual, ..Default::default() },
         von_mises: rec.stress.iter().map(von_mises).collect(),
-        at_rims: judge.at_rims(mesh),
+        at_rims,
+        at_spikes,
         stress: rec.stress,
         elem_stress: es,
     }

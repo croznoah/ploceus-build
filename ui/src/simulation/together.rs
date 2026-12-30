@@ -126,6 +126,7 @@ pub(super) fn held(b: &Build, m: &Model, a: &Asked, t: &studies::Together, f: &f
     let body = &r.bodies[me];
     let place = Vec3::new(place.x as f32, place.y as f32, place.z as f32);
     let mut own = field::Field::of(field::Kind::Hot, &body.mesh);
+    own.spikes = body.at_spikes.clone();
     let used = study::percent(t.used(m, me)?.into_iter().map(f64::from));
     let most = (100. / safety).min(field::MOST as f64) as f32;
     let peak = Vec3::from(body.max_von_mises_away_from_sharp_edges.unwrap_or(body.max_von_mises).at.map(|x| x as f32));

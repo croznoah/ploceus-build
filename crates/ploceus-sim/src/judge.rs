@@ -49,9 +49,34 @@ const SECTIONS: usize = 9;
 /// The most what is read at those places may count for at the edge, the squares of each one's share added
 /// up: 3.5 for all nine, 9.4 for the six nearest or the eight furthest, 80 for the six furthest.
 const AMISS: f64 = 10.0;
+/// How far off their parabola those may lie, of the most of them. (Root of an arm: 1%, at most 6%; with a hole beside it 8 to 15%.)
+const ROUGH: f64 = 0.07;
 /// How fast the stress falls away from a sharp inside edge, as the distance to that power, by how far
 /// the faces there turn: 0 for none and 180 degrees for a crack (Williams 1952).
 const FALLS: [(f64, f64); 9] = [(0.0, 0.0), (30.0, 0.248), (45.0, 0.3264), (60.0, 0.3843), (90.0, 0.4555), (120.0, 0.4878), (135.0, 0.495), (150.0, 0.4985), (180.0, 0.5)];
+
+/// A figure in order.
+struct Total(f64);
+
+impl PartialEq for Total {
+    fn eq(&self, o: &Total) -> bool {
+        self.0.total_cmp(&o.0).is_eq()
+    }
+}
+
+impl Eq for Total {}
+
+impl PartialOrd for Total {
+    fn partial_cmp(&self, o: &Total) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(o))
+    }
+}
+
+impl Ord for Total {
+    fn cmp(&self, o: &Total) -> std::cmp::Ordering {
+        self.0.total_cmp(&o.0)
+    }
+}
 
 fn falls(a: P3, b: P3) -> f64 {
     let turn = dot3(a, b).clamp(-1.0, 1.0).dacos().to_degrees();
@@ -129,6 +154,8 @@ struct Line {
     even: OnceLock<f64>,
     /// The same for as far as a glued joint's edge disturbs it.
     even_at_joint: OnceLock<f64>,
+    /// Of a rim: how near it nothing counts at all, once asked.
+    core: OnceLock<f64>,
 }
 
 /// An edge a part has besides its own: where a joint with another ends. The way out of the joined
@@ -201,7 +228,7 @@ impl<'a> Judge<'a> {
         let mut lines: Vec<Line> = Vec::new();
         for (&(a, b), &(n1, n2)) in sharp.segs.iter().zip(&sharp.normals) {
             // Through the wall under each of the two faces, from beside the edge.
-            lines.push(Line { a, b, kind: Kind::Corner, walls: vec![(along(n2, n1), scale(n1, -1.0)), (along(n1, n2), scale(n2, -1.0))], faces: Some((n1, n2)), over: None, sag: 0.0, past: None, wall: OnceLock::new(), even: OnceLock::new(), even_at_joint: OnceLock::new(), glued: false, presses: false, under: None });
+            lines.push(Line { a, b, kind: Kind::Corner, walls: vec![(along(n2, n1), scale(n1, -1.0)), (along(n1, n2), scale(n2, -1.0))], faces: Some((n1, n2)), over: None, sag: 0.0, past: None, wall: OnceLock::new(), even: OnceLock::new(), even_at_joint: OnceLock::new(), core: OnceLock::new(), glued: false, presses: false, under: None });
         }
         let nrm = |t: &[u32; 3]| {
             let p = t.map(|i| problem.vertices[i as usize]);
@@ -234,7 +261,7 @@ impl<'a> Judge<'a> {
                     if sup.kind != SupportKind::Fixed && dot3(n, free) < 0.5 {
                         continue;
                     }
-                    lines.push(Line { a, b, kind: Kind::Rim(s), walls: vec![if dot3(n, free) > 0.7 { (scale(n, -1.0), scale(free, -1.0)) } else { (along(scale(n, -1.0), free), along(scale(free, -1.0), n)) }], faces: None, over: Some(if dot3(n, free) > 0.7 { unit(cross(sub(b, a), n)) } else { n }), sag: s1.max(s2), past: (dot3(n, free) > 0.7).then(|| unit(cross(sub(b, a), n))), wall: OnceLock::new(), even: OnceLock::new(), even_at_joint: OnceLock::new(), glued: false, presses: false, under: None });
+                    lines.push(Line { a, b, kind: Kind::Rim(s), walls: vec![if dot3(n, free) > 0.7 { (scale(n, -1.0), scale(free, -1.0)) } else { (along(scale(n, -1.0), free), along(scale(free, -1.0), n)) }], faces: None, over: Some(if dot3(n, free) > 0.7 { unit(cross(sub(b, a), n)) } else { n }), sag: s1.max(s2), past: (dot3(n, free) > 0.7).then(|| unit(cross(sub(b, a), n))), wall: OnceLock::new(), even: OnceLock::new(), even_at_joint: OnceLock::new(), core: OnceLock::new(), glued: false, presses: false, under: None });
                 }
             }
         }
@@ -245,7 +272,7 @@ impl<'a> Judge<'a> {
                 let out = unit(cross(sub(j.b, j.a), j.joined));
                 walls = vec![(out, scale(j.free, -1.0))];
             }
-            lines.push(Line { a: j.a, b: j.b, kind: Kind::Joint, walls, faces: None, over: None, sag: j.sag, past: (dot3(j.joined, j.free) > 0.5).then(|| unit(cross(sub(j.b, j.a), j.joined))), wall: OnceLock::new(), even: OnceLock::new(), even_at_joint: OnceLock::new(), glued: j.glued && dot3(j.joined, j.free) <= 0.5, presses: !j.glued, under: (!j.glued && j.ring && dot3(j.joined, j.free) <= 0.5).then(|| (along(scale(j.free, -1.0), j.joined), along(scale(j.joined, -1.0), j.free))) });
+            lines.push(Line { a: j.a, b: j.b, kind: Kind::Joint, walls, faces: None, over: None, sag: j.sag, past: (dot3(j.joined, j.free) > 0.5).then(|| unit(cross(sub(j.b, j.a), j.joined))), wall: OnceLock::new(), even: OnceLock::new(), even_at_joint: OnceLock::new(), core: OnceLock::new(), glued: j.glued && dot3(j.joined, j.free) <= 0.5, presses: !j.glued, under: (!j.glued && j.ring && dot3(j.joined, j.free) <= 0.5).then(|| (along(scale(j.free, -1.0), j.joined), along(scale(j.joined, -1.0), j.free))) });
         }
         let mut judge = Judge { problem, lines, hollow: sharp.hollow, grid: HashMap::default(), rounds: HashMap::default(), cell: 1.0 };
         let reach = crate::pool::runs(judge.lines.len(), 16, |i| judge.stretch(i, REACH));
@@ -308,7 +335,14 @@ impl<'a> Judge<'a> {
         most.min(*even.get_or_init(|| {
             let mid = scale(add(l.a, l.b), 0.5);
             let far = whole * self.wall(i);
-            let ends = |s: f64| l.walls.iter().any(|&(off, into)| fea::through(self.problem, add(add(mid, scale(off, s)), scale(into, 2.0 * l.sag)), into, 0.01).is_some_and(|(a, b)| whole * (b - a) < s));
+            // (Out of the part by `far` along the face, a little further in for one that leans: the wall is at its end. A plate
+            // held by its back took in all within a quarter of its width of each edge, and with it the root of an
+            // arm on its front.)
+            let gone = |far: f64, (off, into): (P3, P3)| {
+                [0.5, 0.3, 0.7].iter().all(|&t| !fea::inside(self.problem, add(add(add(l.a, scale(sub(l.b, l.a), t)), scale(off, far)), scale(into, 0.5 * far + 2.0 * l.sag)), into))
+            };
+            let thinner = |s: f64, (off, into): (P3, P3)| fea::through(self.problem, add(add(mid, scale(off, s)), scale(into, 2.0 * l.sag)), into, 0.01).is_some_and(|(a, b)| whole * (b - a) < s);
+            let ends = |s: f64| l.walls.iter().any(|&w| thinner(s, w) || gone(s / whole, w));
             const STEPS: usize = 12;
             let Some(k) = (1..=STEPS).find(|&k| ends(far * k as f64 / STEPS as f64)) else { return f64::INFINITY };
             let (mut lo, mut hi) = (far * (k - 1) as f64 / STEPS as f64, far * k as f64 / STEPS as f64);
@@ -336,6 +370,11 @@ impl<'a> Judge<'a> {
 
     /// The line whose spike reaches `p` most, and how far off it is of how far it reaches.
     pub fn spike(&self, p: P3) -> Option<(usize, f64)> {
+        self.spike_of(p, true)
+    }
+
+    /// The same, of all lines or of all but the rims of what holds the part.
+    fn spike_of(&self, p: P3, rims: bool) -> Option<(usize, f64)> {
         let lines = self.at(&self.grid, p);
         if lines.is_empty() {
             return None;
@@ -343,12 +382,94 @@ impl<'a> Judge<'a> {
         let share = self.share(p);
         lines
             .iter()
+            .filter(|&&i| rims || !matches!(self.lines[i as usize].kind, Kind::Rim(_)))
             .filter_map(|&i| {
                 let r = self.stretch(i as usize, share);
                 let d = seg_dist(p, self.lines[i as usize].a, self.lines[i as usize].b);
                 (r > 0.0 && d < r).then_some((i as usize, d / r))
             })
             .min_by(|a, b| a.1.total_cmp(&b.1))
+    }
+
+    /// How near a line nothing counts: as far as its spike reaches, and beside what holds a part no further than a
+    /// quarter of how thick the part is along that edge too. (At the end of a wide plate held by one side the wall is the
+    /// plate's whole width, and a quarter of that is far more than any spike of a plate 9 mm thick is sure to have.)
+    fn core(&self, i: usize) -> f64 {
+        let l = &self.lines[i];
+        let reach = self.stretch(i, REACH);
+        if !matches!(l.kind, Kind::Rim(_)) {
+            return reach;
+        }
+        *l.core.get_or_init(|| {
+            let (off, into) = l.walls[0];
+            let under = add(scale(add(l.a, l.b), 0.5), scale(add(off, into), REACH * reach.min(self.wall(i))));
+            let along = unit(sub(l.b, l.a));
+            let to = |w: P3| fea::through(self.problem, under, w, 0.01).map(|t| t.1);
+            to(along).zip(to(scale(along, -1.0))).map_or(reach, |(a, b)| reach.min(REACH * (a + b)))
+        })
+    }
+
+    /// Whether `p` is as near a line as nothing counts.
+    fn at_core(&self, p: P3) -> bool {
+        self.at(&self.grid, p).iter().any(|&i| {
+            let (l, d) = (&self.lines[i as usize], seg_dist(p, self.lines[i as usize].a, self.lines[i as usize].b));
+            if matches!(l.kind, Kind::Rim(_)) { d < 0.9 * self.core(i as usize) } else { d < 0.9 * self.stretch(i as usize, self.share(p)) }
+        })
+    }
+
+    /// The line whose spike each node is in, by how much stress each has too (`v`). The spike of what holds a part rises all the way to its
+    /// edge. A node further off than its core that has a stress of its own, with less of it on every way through the
+    /// part from there to the edge, is none of it: the root of an arm, a hole. (An arm 29 mm from the end of a plate held by
+    /// its foot had 17.6 MPa, and the part was said to have 10.7.)
+    fn spikes(&self, mesh: &QuadMesh, v: &[f64]) -> Vec<Option<(usize, f64)>> {
+        /// How much less there has to be on the way.
+        const LESS: f64 = 0.9;
+        let n = mesh.nodes.len();
+        let mut spikes: Vec<Option<(usize, f64)>> = crate::pool::runs(n, 256, |i| self.spike(mesh.nodes[i]));
+        // (Of rims only, and which of those are in a core.)
+        let zone: Vec<Option<bool>> = crate::pool::runs(n, 256, |i| {
+            let (l, d) = spikes[i]?;
+            let line = &self.lines[l];
+            matches!(line.kind, Kind::Rim(_)).then(|| d == 0.0 || seg_dist(mesh.nodes[i], line.a, line.b) <= self.core(l))
+        });
+        if !zone.contains(&Some(false)) {
+            return spikes;
+        }
+        let mut next: Vec<Vec<u32>> = vec![Vec::new(); n];
+        for t in &mesh.tets {
+            for (m, (a, b)) in fea::TET10_EDGES.iter().enumerate() {
+                let (a, b, m) = (t[*a], t[*b], t[m + 4]);
+                for (x, y) in [(a, m), (m, b)] {
+                    if zone[x as usize].is_some() && zone[y as usize].is_some() {
+                        next[x as usize].push(y);
+                        next[y as usize].push(x);
+                    }
+                }
+            }
+        }
+        // The least stress on the best way to each from a core: the highest first.
+        let mut way = vec![f64::NEG_INFINITY; n];
+        let mut heap: std::collections::BinaryHeap<(Total, std::cmp::Reverse<u32>)> = (0..n).filter(|&i| zone[i] == Some(true)).map(|i| (Total(v[i]), std::cmp::Reverse(i as u32))).collect();
+        heap.iter().for_each(|h| way[h.1.0 as usize] = h.0.0);
+        while let Some((Total(w), std::cmp::Reverse(i))) = heap.pop() {
+            if w < way[i as usize] {
+                continue;
+            }
+            for &j in &next[i as usize] {
+                let to = w.min(v[j as usize]);
+                if to > way[j as usize] {
+                    way[j as usize] = to;
+                    heap.push((Total(to), std::cmp::Reverse(j)));
+                }
+            }
+        }
+        for i in 0..n {
+            if zone[i] == Some(false) && way[i] < LESS * v[i] {
+                // (Another line's it may be still.)
+                spikes[i] = self.spike_of(mesh.nodes[i], false);
+            }
+        }
+        spikes
     }
 
     /// How small elements near `p` need be for what is read there, and no smaller: a third of how far
@@ -419,7 +540,7 @@ impl<'a> Judge<'a> {
         if a == 0.0 || !(0.8 * wall..1.25 * wall).contains(&(b - a)) {
             return None;
         }
-        let clear = |p: P3| self.spike(p).is_none_or(|s| s.1 > 0.9);
+        let clear = |p: P3| !self.at_core(p);
         let (from, to) = (add(back, scale(into, a)), add(back, scale(into, b)));
         (clear(from) && clear(to)).then_some(from)
     }
@@ -439,32 +560,62 @@ impl<'a> Judge<'a> {
     /// carried on to it from 0.4, 0.9 and 1.4 thicknesses: Hobbacher 2016. A straight line from 0.4 and
     /// 1.0 falls 5% short where a thick tube's wall bends at its end.)
     fn carried_on(&self, mesh: &QuadMesh, own: &fea::Within, through: &[(usize, P3, (P3, P3))], whole: &mut [Option<[f64; 6]>]) {
-        let (mut lines, mut off, mut of): (Vec<(P3, P3)>, Vec<f64>, Vec<(usize, Vec<(f64, usize)>)>) = Default::default();
-        for (k, &(l, p, (from, into))) in through.iter().enumerate() {
-            let (line, wall) = (&self.lines[l], self.wall(l));
-            if !line.glued || !(wall > 0.0 && wall.is_finite()) || dist(from, p) < 1e-9 * wall {
-                continue;
+        let of: Vec<usize> = (0..through.len()).filter(|&k| self.lines[through[k].0].glued).collect();
+        let ways: Vec<(P3, (P3, P3), f64)> = of.iter().map(|&k| (through[k].1, through[k].2, self.wall(through[k].0))).collect();
+        for (k, s) in of.into_iter().zip(self.from_further_off(mesh, own, &ways, REACH_AT_JOINT)) {
+            if s.is_some() {
+                whole[k] = s;
             }
-            let away = unit(sub(from, p));
+        }
+    }
+
+    /// What the walls carry at a sharp inside edge, by what they carry further off, for each of `through` that is at one:
+    /// the root of an arm carries its whole moment there, and a way through beside the edge, whose stresses are averaged
+    /// with those of what the arm stands on, had 60 to 80% of it. (Both count. What does not go on as thick has none.)
+    fn at_corners(&self, mesh: &QuadMesh, own: &fea::Within, through: &[(usize, P3, (P3, P3))]) -> Vec<(usize, P3, [f64; 6])> {
+        let of: Vec<(usize, P3, (P3, P3), f64)> = through
+            .iter()
+            .filter(|t| self.lines[t.0].kind == Kind::Corner)
+            .filter_map(|&(l, p, (from, into))| fea::through(self.problem, add(from, scale(into, 0.01 * self.wall(l))), into, 0.01).map(|(a, b)| (l, p, (from, into), b - a)))
+            .collect();
+        let ways: Vec<(P3, (P3, P3), f64)> = of.iter().map(|o| (o.1, o.2, o.3)).collect();
+        of.iter().zip(self.from_further_off(mesh, own, &ways, REACH_AT_JOINT)).filter_map(|(o, s)| Some((o.0, o.1, s?))).collect()
+    }
+
+    /// The stress at the start of each way through a wall as thick as told, from beside an edge at a place, carried on from
+    /// `first` walls off it and further.
+    fn from_further_off(&self, mesh: &QuadMesh, own: &fea::Within, ways: &[(P3, (P3, P3), f64)], first: f64) -> Vec<Option<[f64; 6]>> {
+        let (mut lines, mut off): (Vec<(P3, P3)>, Vec<f64>) = Default::default();
+        let mut of: Vec<Vec<(f64, usize)>> = Vec::new();
+        for &(p, (from, into), wall) in ways {
             let mut mine = Vec::new();
-            for j in 0..SECTIONS {
-                let s = REACH_AT_JOINT + (SECTIONS_TO - REACH_AT_JOINT) * j as f64 / (SECTIONS - 1) as f64;
-                if let Some(at) = self.section(add(p, scale(away, s * wall)), into, wall) {
-                    mine.push((s, lines.len()));
-                    lines.push((at, into));
-                    off.push(0.1 * wall);
+            if wall > 0.0 && wall.is_finite() && dist(from, p) >= 1e-9 * wall {
+                let away = unit(sub(from, p));
+                // (No further than the wall goes on unbroken: what is past a hole says nothing of what is before it. A lever
+                // with one close to its horn read 25 to 34 MPa by what lay behind it, by how it was meshed.)
+                let room = [0.1, 0.5, 0.9].iter().map(|t| fea::next(self.problem, add(from, scale(into, t * wall)), away, true)).fold(f64::INFINITY, f64::min);
+                for j in 0..SECTIONS {
+                    let s = first + (SECTIONS_TO - first) * j as f64 / (SECTIONS - 1) as f64;
+                    if s * wall > room {
+                        break;
+                    }
+                    if let Some(at) = self.section(add(p, scale(away, s * wall)), into, wall) {
+                        mine.push((s, lines.len()));
+                        lines.push((at, into));
+                        off.push(0.1 * wall);
+                    }
                 }
             }
-            of.push((k, mine));
+            of.push(mine);
         }
         let all = vec![f64::INFINITY; lines.len()];
         let got = fea::read(mesh, own, self.problem, &lines, &off, &all);
-        for (k, mine) in of {
-            let read: Vec<(f64, [f64; 6])> = mine.iter().filter_map(|&(s, i)| got[i].as_ref().map(|a| { let (mean, bend) = a.carries(); (s, std::array::from_fn(|c| mean[c] + bend[c])) })).collect();
-            if let Some(s) = at_edge(&read) {
-                whole[k] = Some(s);
-            }
-        }
+        of.iter()
+            .map(|mine| {
+                let read: Vec<(f64, [f64; 6])> = mine.iter().filter_map(|&(s, i)| got[i].as_ref().map(|a| { let (mean, bend) = a.carries(); (s, std::array::from_fn(|c| mean[c] + bend[c])) })).collect();
+                at_edge(&read).filter(|_| smooth(&read))
+            })
+            .collect()
     }
 
     /// The most of each of `of` that counts, over a mesh's recovered stresses.
@@ -472,7 +623,7 @@ impl<'a> Judge<'a> {
     pub fn most(&self, mesh: &QuadMesh, stress: &[[f64; 6]], own: &[[[f64; 6]; 4]], of: &[Of]) -> Vec<Found> {
         let evened = fea::evened(mesh, stress);
         let n = mesh.nodes.len();
-        let spikes: Vec<Option<(usize, f64)>> = crate::pool::runs(n, 256, |i| self.spike(mesh.nodes[i]));
+        let spikes = self.spikes(mesh, &crate::pool::runs(n, 512, |i| fea::von_mises(&stress[i])));
         let near: Vec<usize> = (0..n).filter(|&i| spikes[i].is_some_and(|s| s.1 < 0.6)).collect();
         // Where the surface comes out of such a stretch: the stress falls off steeply there, and by the first node
         // past it a coarse mesh had a tenth less than a fine one. (Which node is within, which past it, and how
@@ -561,6 +712,7 @@ impl<'a> Judge<'a> {
             self.carried_on(mesh, &own, &through, &mut out);
             out
         };
+        let corners = self.at_corners(mesh, &evened, &through[..first]);
         // With a depth, sharp inside edges are read in the plane a crack there would open in: across the pull
         // of what lies straight in from the edge. (What holds a part has no such edge in truth: there it is the wall.)
         let sharp: Vec<(usize, P3)> = places.iter().copied().filter(|p| self.lines[p.0].faces.is_some()).collect();
@@ -636,6 +788,11 @@ impl<'a> Judge<'a> {
                     let x = (f(s) + near.iter().sum::<f64>()) / (1 + near.len()) as f64;
                     count(line.over.map_or(x, |n| x.max(f(&only_over(s, n)))), t.0, t.1, *s);
                 }
+                if !even {
+                    for &(l, p, s) in &corners {
+                        count(f(&s), l, p, s);
+                    }
+                }
                 if let Some(d) = depth {
                     let of = &edges[kinds.iter().position(|k| *k == (*d, *over, *even)).expect("one of them")];
                     for (&(l, p), s) in sharp.iter().zip(of) {
@@ -708,14 +865,15 @@ impl<'a> Judge<'a> {
         best
     }
 
-    /// Which nodes count on their own.
-    pub fn counts(&self, mesh: &QuadMesh) -> Vec<bool> {
-        crate::pool::runs(mesh.nodes.len(), 256, |i| self.spike(mesh.nodes[i]).is_none())
+    /// Which nodes count on their own, by how much stress each has.
+    pub fn counts(&self, mesh: &QuadMesh, v: &[f64]) -> Vec<bool> {
+        self.spikes(mesh, v).iter().map(Option::is_none).collect()
     }
 
-    /// Which nodes are at the rim of what holds the part, where the stress has no finite value.
-    pub fn at_rims(&self, mesh: &QuadMesh) -> Vec<bool> {
-        crate::pool::runs(mesh.nodes.len(), 256, |i| self.spike(mesh.nodes[i]).is_some_and(|s| matches!(self.lines[s.0].kind, Kind::Rim(_))))
+    /// Which nodes are at the rim of what holds the part, where the stress has no finite value, and
+    /// which are in a spike of any kind, the rims' too.
+    pub fn at_spikes(&self, mesh: &QuadMesh, v: &[f64]) -> (Vec<bool>, Vec<bool>) {
+        self.spikes(mesh, v).into_iter().map(|s| s.map_or((false, false), |s| (matches!(self.lines[s.0].kind, Kind::Rim(_)), true))).unzip()
     }
 
     /// The point load whose patch, or what it does just round it, holds `p`.
@@ -957,6 +1115,34 @@ fn at_edge(read: &[(f64, [f64; 6])]) -> Option<[f64; 6]> {
     Some(out)
 }
 
+/// Whether stresses read at distances from an edge lie on one curve, their parabola: on no more than `ROUGH` of the most of them
+/// off it. (Beside a hole they rise and fall on the way, and say nothing of the edge.)
+fn smooth(read: &[(f64, [f64; 6])]) -> bool {
+    // (Off the part of it that three powers of the distance make up, each made square to those before it.)
+    let mut off: Vec<[f64; 6]> = read.iter().map(|r| r.1).collect();
+    let mut powers: Vec<Vec<f64>> = Vec::new();
+    for k in 0..3.min(read.len()) {
+        let mut p: Vec<f64> = read.iter().map(|r| r.0.powi(k as i32)).collect();
+        for q in &powers {
+            let by = p.iter().zip(q).map(|(a, b)| a * b).sum::<f64>();
+            p.iter_mut().zip(q).for_each(|(a, b)| *a -= by * b);
+        }
+        let long = p.iter().map(|x| x * x).sum::<f64>().sqrt();
+        if long < 1e-9 {
+            break;
+        }
+        p.iter_mut().for_each(|x| *x /= long);
+        for c in 0..6 {
+            let by = p.iter().zip(&off).map(|(a, t)| a * t[c]).sum::<f64>();
+            p.iter().zip(&mut off).for_each(|(a, t)| t[c] -= by * a);
+        }
+        powers.push(p);
+    }
+    let most = read.iter().map(|r| fea::von_mises(&r.1)).fold(0.0, f64::max);
+    let rough = (off.iter().map(|t| fea::von_mises(t).powi(2)).sum::<f64>() / read.len().max(1) as f64).sqrt();
+    rough <= ROUGH * most
+}
+
 /// The way on a face with normal `n` that goes most toward `d`: away from an edge, whatever the angle
 /// the faces there meet at.
 fn along(d: P3, n: P3) -> P3 {
@@ -1045,5 +1231,9 @@ mod tests {
         assert!(at_edge(&nine[..2]).is_none());
         // (The three furthest say nothing of the edge.)
         assert!(at_edge(&nine[6..]).is_none());
+        // Those lie on one curve; what is read past a hole does not.
+        assert!(smooth(&nine));
+        let past = [15.8, 23.8, 18.9, 13.6, 11.3, 9.5, 8.6, 8.2, 8.1];
+        assert!(!smooth(&std::array::from_fn::<_, 9, _>(|j| (0.4 + 0.2 * j as f64, [past[j], 0.0, 0.0, 0.0, 0.0, 0.0]))));
     }
 }

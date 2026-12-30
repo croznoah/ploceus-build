@@ -187,6 +187,9 @@ pub struct Field {
     /// How strong the material is the way each node is most stressed, of the most it is.
     #[serde(default)]
     pub(super) holds: Vec<f32>,
+    /// The nodes right at sharp edges, as the build tells them: a solve has no finite stress there. Empty: not told.
+    #[serde(default)]
+    pub(super) spikes: Vec<bool>,
     #[serde(skip)]
     pub(super) wear: Option<Wear>,
     #[serde(skip)]
@@ -450,9 +453,12 @@ impl Field {
         true
     }
 
-    /// The nodes within an element of a sharp inside edge of the part. (Right beside those it reads
-    /// as the bending there comes to by hand; from further off it reads too little.)
+    /// The nodes right at sharp edges as the build has them, or where it does not say, those within an element of a sharp
+    /// inside edge of the part.
     pub(super) fn near_sharp(&self, part: &crate::real::Part) -> Vec<bool> {
+        if self.spikes.len() == self.nodes.len() {
+            return self.spikes.clone();
+        }
         let edges: Vec<[Vec3; 2]> = inside_edges(part).iter().map(|e| e.ends).collect();
         let mut reach = vec![0f32; self.nodes.len()];
         for t in &self.triangles {
@@ -646,11 +652,12 @@ impl Field {
         if r.singular_peak {
             notes.insert(0, "Stress at the sharp edge rises with mesh refinement. Use a stress check to assess strength.".into());
         }
+        let spikes = r.at_spikes;
         let solver = Some(Solver { tets: r.stats.tets, seconds: r.stats.total_time.as_secs_f64(), converged: r.converged });
         let stats = format!("{} elements · {} nodes · {:.1}% estimated error", r.stats.tets, nodes.len(), r.error_estimate * 100.);
         let mut forces = vec![("Applied".into(), r.applied_total)];
         forces.extend(r.reactions.into_iter().map(|a| (a.support, a.force)));
-        Ok(Self { forces, nodes, triangles, range, peaks, notes, stats, solver, holds, ..Default::default() })
+        Ok(Self { forces, nodes, triangles, range, peaks, notes, stats, solver, holds, spikes, ..Default::default() })
     }
 
     /// The heat of the parts a solve took, on their own faces.

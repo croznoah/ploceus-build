@@ -314,7 +314,9 @@ pub fn shake_rung(rung: &Rung, opts: &ShakeOptions) -> Result<ShakeResult, FeaEr
     let fields = Fields(rung.rings().iter().chain(&left).collect());
 
     // Where it is judged: off sharp inside corners and the rims of clamps, where stress has no end.
-    let counts = fea::off_edges(model, problem);
+    // (By how much stress each spot has in each way it rings, and in what is left.)
+    let each: Vec<Vec<f64>> = fields.0.iter().map(|f| f.1.iter().map(|t| form(t, t).max(0.0).sqrt()).collect()).collect();
+    let counts = fea::off_edges(model, problem, &each);
     let judged: Vec<usize> = (0..n).filter(|&i| counts[i]).collect();
     let judged = if judged.is_empty() { (0..n).collect() } else { judged };
     // How it moves at one speed, shaken one way.

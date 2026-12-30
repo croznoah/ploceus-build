@@ -1098,10 +1098,17 @@ pub fn pushed(b: &Build, case: &str, part: &crate::real::Part, at: Vec3) -> Opti
         return None;
     }
     let of = |face: u32| part.faces.get(face as usize).map(|f| (f.feature.as_str(), f.instance)).filter(|f| !f.0.is_empty());
-    let here = of(nearest_face(part, at)?)?;
+    // (In the corner where an arm meets its plate it is of either.)
+    let far = |t: &[Vec3; 3]| nearest_on(*t, at).distance(at);
+    let nearest = part.tris.iter().map(far).reduce(f32::min)?;
+    let here: std::collections::HashSet<_> = part.tris.iter().zip(&part.tri_face).filter(|(t, _)| far(t) < nearest + 0.05).filter_map(|(_, f)| of(*f)).collect();
     let on = |l: &ploceus_eval::loads::Load| match &l.faces {
-        Some(f) => f.face_of.iter().all(|&x| of(x as u32) == Some(here)),
-        None => nearest_face(part, Vec3::new(l.point.x as f32, l.point.y as f32, l.point.z as f32)).and_then(of) == Some(here),
+        Some(f) => {
+            let mut all = f.face_of.iter().map(|&x| of(x as u32));
+            let first = all.next().flatten();
+            first.is_some_and(|x| here.contains(&x)) && all.all(|x| x == first)
+        }
+        None => nearest_face(part, Vec3::new(l.point.x as f32, l.point.y as f32, l.point.z as f32)).and_then(of).is_some_and(|x| here.contains(&x)),
     };
     match all.into_iter().filter(|l| on(l)).collect::<Vec<_>>().as_slice() {
         [] => None,
