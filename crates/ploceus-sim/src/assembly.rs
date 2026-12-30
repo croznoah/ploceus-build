@@ -2190,7 +2190,10 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head],
                 if farther.iter().all(|f| *f == 0) { past.clear() }
                 past.push_back(each.clone());
                 if past.len() > 13 { past.pop_front(); }
-                let runs = |i: usize| farther[i] >= 12 && past.len() == 13 && each[i] > 4.0 * past[0][i] && !points.iter().any(|p| !p.on && p.gap > TOUCH && { let j = &joints[p.joint]; !j.glued && (j.parts.0 == i || j.parts.1 == i) }) && !screwed[i];
+                // (Nor of what lies against a part on screws: that goes until its shanks meet their holes, and takes it along. A
+                // block under a strap that holds it with a quarter to spare was thrown off a six-hundredth of its size on.)
+                let by_screwed = |i: usize| joints.iter().any(|j| j.parts.0 == i && screwed[j.parts.1] || j.parts.1 == i && screwed[j.parts.0]);
+                let runs = |i: usize| farther[i] >= 12 && past.len() == 13 && each[i] > 4.0 * past[0][i] && !points.iter().any(|p| !p.on && p.gap > TOUCH && { let j = &joints[p.joint]; !j.glued && (j.parts.0 == i || j.parts.1 == i) }) && !screwed[i] && !by_screwed(i);
                 // (Rubbed no harder however far it goes, one with nothing in its way is past half its size in a
                 // round or two, not in eight: it is gone if all the way there was downhill still, with every
                 // shank and all that it could come to press on counted, or if it is four times its size off.)
