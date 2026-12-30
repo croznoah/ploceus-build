@@ -902,6 +902,11 @@ impl<'a> Judge<'a> {
             .collect()
     }
 
+    /// Whether a line is where a held face ends with the part.
+    fn ends_held(&self, l: usize) -> bool {
+        matches!(self.lines[l].kind, Kind::Rim(_)) && self.lines[l].past.is_none()
+    }
+
     /// The most of each of `of` that counts, over a mesh's recovered stresses.
     /// (`own`: what each element has of itself, before it is averaged with those round it.)
     /// (`strips`: spots where a pin presses on it, each with how near it only what pulls counts.)
@@ -988,6 +993,9 @@ impl<'a> Judge<'a> {
             }
         }
         let sections = self.at_sections(mesh, stress, own, &near);
+        // (Not of a part that is warmed, which is loaded by just that: what the clamp itself does to a held end.)
+        let cold = !self.problem.loads.iter().any(|l| matches!(l, fea::Load::Warmth(_)));
+        let layers = cold && self.problem.material.axis().is_some();
         // (And by what each element there has of itself: averaged with those round it, the edge's own spike goes
         // into all it touches, and is lost from it, by how large they are.)
         let whole: Vec<Option<[f64; 6]>> = {
@@ -999,6 +1007,20 @@ impl<'a> Judge<'a> {
                 let only: Vec<(P3, P3)> = which.iter().map(|&k| through[k].2).collect();
                 let off: Vec<f64> = which.iter().map(|&k| 0.1 * self.wall(through[k].0)).collect();
                 which.iter().zip(fea::across(mesh, by, self.problem, &only, &off)).for_each(|(&k, s)| out[k] = s);
+            }
+            // (The shear through a wall that turns round between its faces carries nothing over: it comes of the clamp,
+            // and at either face there is none.)
+            if cold {
+                let at: Vec<usize> = (0..through.len()).filter(|&k| self.ends_held(through[k].0)).collect();
+                let only: Vec<(P3, P3)> = at.iter().map(|&k| through[k].2).collect();
+                let off: Vec<f64> = at.iter().map(|&k| 0.1 * self.wall(through[k].0)).collect();
+                for (&k, a) in at.iter().zip(fea::read(mesh, &evened, self.problem, &only, &off, &vec![f64::INFINITY; at.len()])) {
+                    out[k] = a.map(|a| {
+                        let ((mean, bend), way) = (a.carries(), through[k].2.1);
+                        let shear = shear_over(&bend, way);
+                        std::array::from_fn(|c| mean[c] + bend[c] - shear[c])
+                    });
+                }
             }
             self.carried_on(mesh, &own, &through, &mut out);
             out
@@ -1095,7 +1117,16 @@ impl<'a> Judge<'a> {
                     let s = &cut(s);
                     let near: Vec<f64> = beside.iter().filter_map(|&k| whole[k].as_ref()).map(|s| f(&cut(s))).collect();
                     let x = (f(s) + near.iter().sum::<f64>()) / (1 + near.len()) as f64;
-                    count(line.over.map_or(x, |n| x.max(f(&only_over(s, n)))), t.0, t.1, *s);
+                    // (Where the held face ends with the part, all that lies in it comes from its not getting narrower. In
+                    // layers that is a pull across them, where they hold least: a printed strap pulled along them had a
+                    // quarter less than it holds. One that is warmed is loaded by just that.)
+                    match line.over {
+                        Some(n) if layers && self.ends_held(t.0) => {
+                            let s = only_over(s, n);
+                            count(f(&s), t.0, t.1, s);
+                        }
+                        over => count(over.map_or(x, |n| x.max(f(&only_over(s, n)))), t.0, t.1, *s),
+                    }
                     if let Some(o) = o {
                         let near: Vec<f64> = beside.iter().filter_map(|&k| other[k].as_ref()).map(|s| f(s)).collect();
                         count((f(o) + near.iter().sum::<f64>()) / (1 + near.len()) as f64, t.0, t.1, *o);
@@ -1383,11 +1414,28 @@ fn carried<'a>(over: P3, even: bool, ways: impl Iterator<Item = (&'a Way, &'a fe
 
 /// Of a stress, what goes over the plane with normal `n`: that pull or push, and the shear.
 fn only_over(s: &[f64; 6], n: P3) -> [f64; 6] {
-    let t = [s[0] * n[0] + s[5] * n[1] + s[4] * n[2], s[5] * n[0] + s[1] * n[1] + s[3] * n[2], s[4] * n[0] + s[3] * n[1] + s[2] * n[2]];
-    let p = dot3(t, n);
+    let (p, shear) = (pull_over(s, n), shear_over(s, n));
+    let at = |i: usize, j: usize| p * n[i] * n[j];
+    let pull = [at(0, 0), at(1, 1), at(2, 2), at(1, 2), at(0, 2), at(0, 1)];
+    std::array::from_fn(|c| pull[c] + shear[c])
+}
+
+/// How hard a stress pulls over the plane with normal `n`.
+fn pull_over(s: &[f64; 6], n: P3) -> f64 {
+    dot3(on(s, n), n)
+}
+
+/// The shear alone of what goes over it.
+fn shear_over(s: &[f64; 6], n: P3) -> [f64; 6] {
+    let (t, p) = (on(s, n), pull_over(s, n));
     let q: P3 = std::array::from_fn(|k| t[k] - p * n[k]);
-    let at = |i: usize, j: usize| p * n[i] * n[j] + q[i] * n[j] + n[i] * q[j];
+    let at = |i: usize, j: usize| q[i] * n[j] + n[i] * q[j];
     [at(0, 0), at(1, 1), at(2, 2), at(1, 2), at(0, 2), at(0, 1)]
+}
+
+/// What a stress does to the plane with normal `n`.
+fn on(s: &[f64; 6], n: P3) -> P3 {
+    [s[0] * n[0] + s[5] * n[1] + s[4] * n[2], s[5] * n[0] + s[1] * n[1] + s[3] * n[2], s[4] * n[0] + s[3] * n[1] + s[2] * n[2]]
 }
 
 /// What stresses read at distances from an edge come to at the edge: each part of them by the parabola that
