@@ -93,7 +93,7 @@ The random tester shows that answers are consistent, not that they're right. It 
 | Alongside | Heat through solids | NAFEMS T2, T3, T4 | within 1% |
 | Alongside | Stress from heat | NAFEMS T1 | within 2% |
 
-**The last step for every type is a set it has never seen (2026-12-29).** Single, pinned and bolted parts and heat through solids are open again: the rule for which stresses count let some failing parts pass, and comparing with CalculiX through that same rule could not show it. To be checked off again, a type needs, in this order:
+**The last step for every type is a set it has never seen (2026-12-29).** Single, pinned and bolted parts and heat through solids were opened again: the rule for which stresses count let some failing parts pass, and comparing with CalculiX through that same rule could not show it. To be checked off again, a type needs, in this order:
 
 1. The known designs and those with answers by hand, on one version with nothing left to fix.
 2. That version frozen, then new designs it has never been run on, with shapes picked by someone other than whoever wrote the fix. Their right answers are written down first: by hand where a formula exists, by CalculiX otherwise, with limits close to them.
@@ -102,6 +102,11 @@ The random tester shows that answers are consistent, not that they're right. It 
 **Single parts are checked off (2026-12-28).** 60 new random designs, each also turned, doubled in size and at twice the load: 240 solves, no wrong answers, 13 of 528 "not proven", all close to a limit. Where CalculiX on its own mesh read more than about 5% apart, a finer mesh of its own brought it to within about 4%.
 
 **Single metal parts are checked off again (2026-12-30).** A sealed exam: 36 parts nobody had run, their shapes picked and their right answers written down by hand by someone who had no part in the kernel, with limits close to them, half of them over. Not one that should fail passes. 33 are right, 2 say "not proven" and 1 is failed too strictly. Before it, 132 known single and glued parts gave the same 274 answers on that version as on the one before. (Single prints were not in this exam: they are still open.)
+
+**Pinned parts are checked off again (2026-12-30).** The same exam had 12: pins, shafts and lugs, snug and with play, straight and tilting. All 12 right. A lug on a pin a degree crooked says "not proven" at light loads and fails at heavier ones; no load was found at which it wrongly passes.
+
+**Heat through solids is checked off again (2026-12-30).** A sealed exam: 45 designs nobody had run, with watts on flat and round faces, bores, pads and a ball, and faces held at one or two temperatures, their hottest spots worked out beforehand by series, by finite elements on the cross-section or by CalculiX on three meshes, to 0.1% of the rise. Six limits each, 2 to 10% either side: of 270 no wrong pass and no wrong fail; 44 say "not proven", most of them 2% off. The hottest spot is between 1.3% of the rise too cool and 8.8% too warm, 33 of 45 within 2%.
+- [ ] Nine of the 45 are warmer than they say they may be off by (2 to 9% of the rise, all on the safe side): a spoked wheel, a ball on a stem, a tapered plug, a split collar, plastic parts warmed on a small face.
 
 **Glued parts are checked off (2026-12-28).** 24 new random designs the same four ways: 96 solves, no wrong answers, 3 of 144 "not proven" (one strut within 1% of its limit). All 24 agree with CalculiX on its own mesh: rods and arms within 1.6%, the lightly loaded end blocks within 5%.
 

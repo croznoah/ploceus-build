@@ -9,33 +9,34 @@ Each kind of check below was compared with [CalculiX](http://www.calculix.de) on
 | Kind | Compared with | How close | New designs |
 |---|---|---|---|
 | One metal part, strength and bending | CalculiX; NAFEMS LE1, LE10, LE11; formulas by hand | stress within about 4% (benchmarks 1%); at a held end up to 28% high, the safe side | 60, each four ways, and 36 with sealed answers |
+| Pinned parts, snug or with play | CalculiX; statics by hand | the link within 5%, a lightly loaded fork up to 9% high | 24, each four ways, and 12 with sealed answers |
 | Glued parts | CalculiX | within 1.6%, lightly loaded blocks 5% | 24, each four ways |
 | Vibration | CalculiX; NAFEMS FV32 | within 0.7% | 40 |
 | Buckling | CalculiX | within 0.4% | 32 |
 | Linkages, gears, ratchets, sliders | exact geometry and equations of motion | times within 0.4%, forces within 0.7% | about 1,700 |
+| Heat through solids, hottest spot | CalculiX; NAFEMS T2, T3, T4; series by hand | from 1.3% of the rise over the room too cool to 9% too warm, most within 2% | 45 with sealed answers |
 | Stress from heat | CalculiX; NAFEMS T1 | within 3% | 40, each three ways |
 
 Known weak spots:
 
 - **Held over part of a face:** a warmed part reads up to 11% low at the edge of what is held. 20% is allowed for there, so close calls say "not proven".
+- **A pin a degree crooked in its hole** often gets "not proven", as how it presses does not settle. None passed that should fail.
 - **Hollow struts** can read 8 to 12% high, which is the safe side.
 - **Printed parts** count as weaker across their layers. That rule comes from published test data, and has not been compared with CalculiX.
 - **Strengths are averages**, or the least a standard guarantees for some steels and alloys. A weak batch or a poor print holds less: ask for a safety factor that leaves room for it.
+- **Printed ABS** is counted on for 40 MPa, a data sheet's figure. Prints that others pulled held 25 to 30, so ABS parts can pass too easily until that is put right.
 - **Hollow prints** were held against [256 beams that others bent until they broke](https://arxiv.org/pdf/2612.14877), nine kinds in three plastics. Walls and infill came out on the safe side. PETG and ABS broke at about the load given here or later (4% under it at worst, 35% over at most). PLA broke 4 to 24% under it: those prints were weaker than the 50 MPa counted on here, which is about the average of printed PLA.
 
 ## Being fixed
 
-Single printed, pinned and bolted parts matched CalculiX like the kinds above, but wrong passes were found afterwards. They count as proven again once a new set of designs, with answers written down first, comes out with none:
+Single printed parts and bolted parts matched CalculiX like the kinds above, but wrong passes were found afterwards. They count as proven again once a new set of designs, with answers written down first, comes out with none:
 
 | Kind | Compared with | How close | New designs so far |
 |---|---|---|---|
 | One printed part | CalculiX | stress within about 4%; how strong a print is comes from published tests | some of the 60 |
-| Pinned parts, snug or with play | CalculiX | the link within 5%, a lightly loaded fork up to 9% high | 24, each four ways |
 | Bolted parts | CalculiX with solid screws | within about 5% | 18 |
 
 **The root of small arms, pins and lugs.** Found on 29 December: the stress at the root of an arm could be left out, and a part that should fail could pass. It happened to arms close to the edge of what is held, thin pins and lugs close to a much thicker wall, round arms under about 9 mm, arms shorter than they are thick, arms that taper, pins where they come out of their hole (about 10% low), and small rounds, such as a shaft's shoulder, right beside where the part is held (up to 35% low). Most read 10 to 40% too low, the worst 55%. Holes were read correctly. Until this line is gone, check such a root by hand: force times length, over the section modulus.
-
-**Heat through solids.** An audit on 29 December found wrong passes in cases the earlier test designs did not have: watts put on a face (`heat 20 W on …`), the outside of a round part held at a temperature, and some thin round walls. A temperature could read up to 44 °C too low. That is fixed. In 32 new designs with watts on a face the hottest spot is between 2% too cool and 5% too warm against CalculiX, with no wrong pass; three read warmer than they say they may be off by, so a limit within 5% of the answer can fail when it should not.
 
 ## Only an estimate
 
