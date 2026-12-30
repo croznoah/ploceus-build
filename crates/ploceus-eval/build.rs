@@ -13,7 +13,7 @@ fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
 fn main() {
     let here = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap());
     let mut files = Vec::new();
-    for c in ["ploceus-geom", "ploceus-kernel", "ploceus-lang", "ploceus-sim", "ploceus-eval"] {
+    for c in ["ploceus-geom", "ploceus-solids", "ploceus-blends", "ploceus-kernel", "ploceus-lang", "ploceus-sim", "ploceus-parts", "ploceus-checks", "ploceus-studies", "ploceus-eval"] {
         let dir = here.parent().unwrap().join(c);
         for of in [dir.join("src"), dir.join("std"), dir.join("Cargo.toml")] {
             if of.exists() {

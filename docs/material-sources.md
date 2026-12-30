@@ -1,6 +1,6 @@
 # Where the material numbers come from
 
-The numbers in `crates/ploceus-sim/src/stock.rs` and the limits in `crates/ploceus-eval/src/making/rules.rs`, with the pages they were read from and where those pages disagree. Collected in December 2026. Marks: `[s]` or `(S)` was seen only in a search result, `[c]` or `[chart]` was read off a printed graph, `[d]` or `(D)` was worked out from the source's figures, `nf` was not found.
+The numbers in `crates/ploceus-sim/src/stock.rs` and the limits in `crates/ploceus-checks/src/making/rules.rs`, with the pages they were read from and where those pages disagree. Collected in December 2026. Marks: `[s]` or `(S)` was seen only in a search result, `[c]` or `[chart]` was read off a printed graph, `[d]` or `(D)` was worked out from the source's figures, `nf` was not found.
 
 The last four sections were read later than the rest, and count where they disagree with it: they replaced
 most of what is marked `[s]` or `(S)` above. The table is not a copy of this: where sources differ it takes the lower strength, and each row's `sources` says which one it follows. Photopolymer resin is Formlabs' Clear Resin V5 data sheet, cured for 15 minutes at 60 °C.

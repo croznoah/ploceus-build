@@ -8,17 +8,12 @@
 //! cannot linger after its warning is gone. Errors are never accepted (`W0592`): the feature was
 //! not built.
 
+pub use crate::reports::Accepted;
+pub(crate) use crate::words::is_soft;
 use crate::{Model, Note};
 use ploceus_lang::ast::Item;
 use ploceus_lang::diag::suggest;
 use ploceus_lang::{Diag, Severity};
-
-/// A warning taken out of the count by an `accept` line.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Accepted {
-    pub diag: Diag,
-    pub reason: String,
-}
 
 /// Does an `accept` line's path (`platform` or `platform.track`) name a warning? Its path is
 /// the part or `part.feature` written, or within it; or the warning is on that part and names
@@ -81,16 +76,6 @@ fn hard_runs(d: &Diag, named: &str, within: &str) -> Option<(Diag, Diag)> {
 /// Whether a reason names a part, as a word of its own.
 fn reason_names(reason: &str, part: &str) -> bool {
     reason.split(|c: char| !(c.is_alphanumeric() || c == '_')).any(|w| w == part)
-}
-
-/// `part tube reference soft { … }`.
-pub(crate) fn is_soft(it: &Item) -> bool {
-    matches!(it, Item::Part(p) if p.modifiers.iter().any(|(k, _)| k.name == "soft"))
-}
-
-/// The design's parts marked `soft`: what they are pushed into, they give way to.
-pub(crate) fn soft_parts(file: &ploceus_lang::ast::File) -> Vec<&str> {
-    file.items.iter().filter(|i| is_soft(i)).filter_map(|i| if let Item::Part(p) = i { Some(p.name.name.as_str()) } else { None }).collect()
 }
 
 /// Apply the `accept` lines of `items` (the design's and the files it includes) to `model`.

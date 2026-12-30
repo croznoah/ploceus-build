@@ -1,6 +1,6 @@
 # Where the tolerance numbers are from
 
-What `tolerance`, `datum` and `finish` lines are read against, in `crates/ploceus-eval/src/precision/`. The ISO standards are sold,
+What `tolerance`, `datum` and `finish` lines are read against, in `crates/ploceus-checks/src/precision/`. The ISO standards are sold,
 so their tables were read from public copies, not at first hand.
 
 ## Fits (`H7`, `k6`)

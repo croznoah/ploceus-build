@@ -1,7 +1,7 @@
 # Where the rules for welds, shaking and flat patterns come from
 
 The numbers in `crates/ploceus-sim/src/welds.rs` (sections A and B), `damping` and `riding` in
-`crates/ploceus-eval/src/studies.rs` (C) and `crates/ploceus-eval/src/making` (D), with the pages they were read
+`crates/ploceus-studies/src/studies.rs` (C) and `crates/ploceus-checks/src/making` (D), with the pages they were read
 from. Collected in December 2026.
 
 What was chosen where sources leave room:

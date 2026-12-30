@@ -799,6 +799,10 @@ def cmd_add(items):
             if not {"-p", "--package"} & set(words) and not any(w.startswith(("-p", "--package=")) for w in words):
                 print(f"dev: note: {tid} has no -p <crate>: it builds every test binary in the workspace "
                       "(minutes); e.g. test:-p ploceus-kernel fillet::<name>", file=sys.stderr)
+            elif not any(w.startswith(("--test", "--lib", "--bin", "--example", "--bench", "--doc", "--all-targets"))
+                         for w in (words[:words.index("--")] if "--" in words else words)):
+                print(f"dev: note: {tid} also builds the crate's unit tests and examples, the library twice; "
+                      "for integration tests alone: test:-p ploceus-kernel --test integration fillet::<name>", file=sys.stderr)
         elif it.startswith("fuzz:"):
             parts = it.split(":")
             if len(parts) != 4 or not parts[3].isdigit():

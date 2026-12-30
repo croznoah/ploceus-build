@@ -1,6 +1,7 @@
 //! The digest: what the agent reads after every build instead of rendering and measuring
 //! images. One line per part and feature, then checks, then located problems with fixes.
 
+pub use crate::words::thousands;
 use crate::{Model, Status};
 use ploceus_lang::Severity;
 use ploceus_lang::units::trim;
@@ -325,26 +326,6 @@ fn end_line(m: &Model, counts: &str) -> String {
 
 fn plural(n: usize) -> &'static str {
     if n == 1 { "" } else { "s" }
-}
-
-/// 12345.678 -> "12,345.7"
-pub fn thousands(v: f64) -> String {
-    let neg = v < 0.0;
-    let r = (v.abs() * 10.0).round() / 10.0;
-    let int = r.trunc() as u64;
-    let frac = ((r - r.trunc()) * 10.0).round() as u64;
-    let s = int.to_string();
-    let mut out = String::new();
-    for (i, ch) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(ch);
-    }
-    if frac > 0 && int < 100_000 {
-        out += &format!(".{frac}");
-    }
-    if neg { format!("-{out}") } else { out }
 }
 
 /// The build as JSON, for tools and tests: parts with exact sizes and volumes, feature status,

@@ -10,7 +10,9 @@
 //!
 //! With one thread, or with the cache off, nothing is done ahead.
 
-use crate::reads::{Dep, Key, Reads};
+pub use ploceus_checks::ahead::*;
+use crate::expr::Checking;
+use crate::reads::{Dep, Key};
 use crate::{Ev, Model, PartModel, Phase};
 use ploceus_lang::Diag;
 use ploceus_lang::ast::{File, Item, Part};
@@ -38,89 +40,6 @@ pub(crate) struct Ahead {
     /// Parts built (not all taken from the cache) by a worker.
     built: HashSet<usize>,
     late: HashMap<usize, Late>,
-}
-
-/// Whether anything is worth doing ahead on this thread.
-pub(crate) fn on() -> bool {
-    ploceus_kernel::par::threads() > 1 && crate::cache::on()
-}
-
-/// Runs `f` on every item at once, each on a thread set up as this one: the same printer and
-/// loads. The thread is left as it was: it may be this one, or one in the middle of another
-/// item.
-pub(crate) fn each<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
-    let setup = Setup::here();
-    ploceus_kernel::par::map(items, |x| setup.run(|| f(x)))
-}
-
-/// What the evaluator keeps per thread and work done elsewhere needs.
-struct Setup {
-    printer: crate::printer::Printer,
-    loads: Vec<crate::loads::LoadCase>,
-    limit: std::time::Duration,
-}
-
-impl Setup {
-    fn here() -> Setup {
-        Setup { printer: crate::printer::current(), loads: crate::printing::loads(), limit: ploceus_kernel::budget::feature_limit() }
-    }
-    /// Runs `f` on this thread set up so, and leaves the thread as it was.
-    fn run<R>(&self, f: impl FnOnce() -> R) -> R {
-        let was = (crate::printer::set(self.printer.clone()), crate::printing::loads(), crate::validate::timed_out(), crate::cache::last_built());
-        crate::printing::set_loads(self.loads.clone());
-        crate::validate::reset();
-        let r = ploceus_kernel::budget::with_feature_limit(self.limit, f);
-        crate::printer::set(was.0);
-        crate::printing::set_loads(was.1);
-        crate::validate::reset();
-        if was.2 {
-            crate::validate::set_timed_out();
-        }
-        crate::cache::set_built(was.3);
-        r
-    }
-}
-
-impl Ev {
-    /// A copy to work on another thread with: all that is built and named so far, its own notes,
-    /// and no problems.
-    pub(crate) fn copy(&self) -> Ev {
-        let reads = Reads::new();
-        Ev {
-            valueless: Vec::new(),
-            vars: self.vars.with(&reads),
-            parts: self.parts.with(&reads),
-            part_index: self.part_index.with(&reads),
-            diags: Vec::new(),
-            components: self.components.with(&reads),
-            comp_cache: self.comp_cache.clone(),
-            building: self.building.clone(),
-            base_dir: self.base_dir.clone(),
-            comp_origin: self.comp_origin.clone(),
-            around: self.around,
-            text_key: self.text_key,
-            sources: self.sources.clone(),
-            scopes: self.scopes.iter().map(|v| v.with(&reads)).collect(),
-            part_unit: self.part_unit.clone(),
-            homes: self.homes.clone(),
-            unit_built: self.unit_built.clone(),
-            unit_at: self.unit_at.clone(),
-            here: self.here,
-            sim_checks: Vec::new(),
-            as_written: Vec::new(),
-            swell: None,
-            sim_variant: self.sim_variant,
-            run: self.run.clone(),
-            mounted: self.mounted,
-            endless: self.endless.clone(),
-            held_loads: self.held_loads.clone(),
-            screwed: self.screwed.clone(),
-            one_thing: self.one_thing.clone(),
-            bought: self.bought.clone(),
-            precise: self.precise.clone(),
-            reads,
-        }
-    }
 }
 
 /// Whether a line runs for a stretch of time of its own ([`TIMED`]).
@@ -232,19 +151,6 @@ impl Ahead {
         each(&todo, |e| {
             ev.copy().check_kept(e, &written(e));
         });
-    }
-}
-
-/// Before the deferred checks are answered in order: works them all out at once, for what each
-/// leaves in the solvers' caches.
-pub(crate) fn physics(ev: &Ev, model: &Model, file: &File, climates: &[(String, crate::physics::Climate)], checks: &[(&ploceus_lang::ast::Expr, String)]) {
-    if on() && !checks.is_empty() {
-        // The cases' solves first, each with a thread of its own: several checks ask for the
-        // same one, and those that come second only wait for it. Were the checks begun first,
-        // every thread could be waiting for one solve while another had not been started.
-        use crate::physics::Rehearsal;
-        let all: Vec<Rehearsal> = climates.iter().map(Rehearsal::Case).chain([Rehearsal::Water]).chain(checks.iter().map(Rehearsal::Check)).collect();
-        each(&all, |piece| crate::physics::rehearse(&ev.copy(), model, file, climates, piece));
     }
 }
 

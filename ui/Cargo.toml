@@ -66,6 +66,12 @@ zbus = "5"
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Media_Audio", "Win32_System_Power", "Win32_System_SystemInformation"] }
 
+# The kernel, solver and evaluator are dependencies of this workspace, so in a dev build they are
+# compiled at opt-level 3 like every other one, only incrementally. scripts/rustc-wrap
+# (../.cargo/config.toml) turns off the ThinLTO rustc does between the codegen units of such a
+# crate and makes them share generic code: without it a one-line kernel change took 49-69 s to
+# reach the app, a solver change 68-94 s, a change here 15 s; with it 11, 19 and 4 s
+# (docs/agent-dev.md, "Build profiles"). Dependencies from crates.io keep their ThinLTO.
 [profile.dev]
 opt-level = 1
 

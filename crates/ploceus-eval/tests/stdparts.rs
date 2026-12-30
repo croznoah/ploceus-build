@@ -1,5 +1,5 @@
 //! The standard parts library (`std.raspberry_pi_4b(…)`): every part builds, its key sizes are
-//! the ones its source gives (the sources are cited in `crates/ploceus-eval/std/*.weave`), and a
+//! the ones its source gives (the sources are cited in `crates/ploceus-parts/std/*.weave`), and a
 //! case for each board builds with no overlap.
 
 use ploceus_eval::{Model, evaluate, stdparts};

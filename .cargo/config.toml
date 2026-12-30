@@ -1,0 +1,15 @@
+# Cargo settings for every build started inside this repository: this workspace and ui/.
+
+[build]
+# Adds -Zshare-generics=yes and -Clto=off to the crates cargo builds incrementally (ours, in the
+# iter and dev profiles). Dependencies and release builds pass through untouched. The script says
+# what each flag buys; docs/agent-dev.md, "Build profiles", has the measurements.
+# The path is relative to the repository root. PLOCEUS_PLAIN_RUSTC=1 turns it off; on a host
+# without /bin/sh, RUSTC_WRAPPER set to nothing does.
+rustc-wrapper = "scripts/rustc-wrap"
+
+[alias]
+# cargo it -p ploceus-kernel fillet::     one crate's integration tests, in the iter profile.
+# `cargo test -p <crate>` also compiles the library a second time for its unit tests and links
+# every example and binary of the crate; this builds the library once and the one test binary.
+it = "test --profile iter --test integration"

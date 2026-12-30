@@ -20,6 +20,7 @@
 //! Code with placeholders (`<face>`, `…`) is a pattern, not a fix for this design, and is left
 //! as it is.
 
+pub use crate::words::BOTH_LINES;
 use crate::Model;
 use ploceus_lang::Severity;
 use ploceus_lang::Span;
@@ -42,9 +43,6 @@ pub const NEW_PROBLEM_END: &str = ", so adapt it)";
 /// same line and refuses something there that could not be seen before: these around what.
 pub const REVEALS_START: &str = " (tried: it clears this; then ";
 pub const REVEALS_END: &str = ", so fix that next)";
-/// A fix ending with this, then `: \`line\``, replaces an earlier feature with that line and
-/// drops the refused line: both made in one.
-pub const BOTH_LINES: &str = "in place of both lines";
 /// What it adds after one the time budget left untried.
 pub const NOT_TRIED: &str = " (not tried in time, so build it to check)";
 

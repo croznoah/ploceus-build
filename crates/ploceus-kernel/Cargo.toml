@@ -10,6 +10,9 @@ autotests = false
 
 [dependencies]
 ploceus-geom.workspace = true
+# This crate's own lower layers.
+ploceus-solids.workspace = true
+ploceus-blends.workspace = true
 spade = "2.15"
 miniz_oxide = "0.8"
 

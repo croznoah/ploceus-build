@@ -1,0 +1,30 @@
+#!/bin/sh
+# The rustc wrapper of every cargo build in this repository (.cargo/config.toml, build.rustc-wrapper).
+# It adds two flags to the crates cargo builds incrementally: ours, in the iter and dev profiles, of
+# both workspaces. Dependencies and release builds are not incremental and pass through untouched,
+# so what ships is unchanged. docs/agent-dev.md, "Build profiles", has the measurements.
+#
+#   -Zshare-generics=yes  A crate links to the generic code its dependencies already compiled
+#       (Vec<Face>::push, the sorts and iterators over kernel types) instead of compiling its own
+#       copy. rustc does that by itself only at opt-level 0, 1, s and z. Without it a one-line
+#       solver change made ploceus-eval recompile 3.4 MB of such copies: 16 s of a 22 s rebuild.
+#       The same functions at the same optimisation level; only the crate they live in changes.
+#
+#   -Clto=off  No ThinLTO between the codegen units of one crate. The iter profile already says so
+#       (lto = "off"); the dev profiles cannot say it for our crates alone. With it on, a rebuild
+#       optimises every changed unit twice: a one-line kernel change took the desktop app 49-69 s
+#       to rebuild, now 17 s. The price is run time in the app's dev build, where our crates now
+#       run as they do in iter (ten example designs: 6.1 s of CPU, against 5.2 s with ThinLTO).
+#
+# PLOCEUS_PLAIN_RUSTC=1 turns the wrapper off (to compare, or if a new toolchain drops the first
+# flag). rustc then compiles each of our crates whole once: its incremental cache is per flag set.
+case " $* " in
+*" incremental="*)
+  if [ -z "${PLOCEUS_PLAIN_RUSTC:-}" ]; then
+    # -Z flags are only taken by a stable rustc with this set.
+    export RUSTC_BOOTSTRAP=1
+    exec "$@" -Zshare-generics=yes -Clto=off
+  fi
+  ;;
+esac
+exec "$@"

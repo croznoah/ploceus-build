@@ -4,39 +4,14 @@
 //! and the digest gives each one's sizes, check results and the problems the design itself
 //! does not have, so a change that breaks only the small size is seen at once.
 
+pub use crate::reports::VariantReport;
 use crate::files::{Overrides, Plan};
 use crate::value::Value;
-use crate::{CheckReport, Ev, Fail, Model};
+use crate::{Ev, Fail, Model};
 use ploceus_lang::Severity;
 use ploceus_lang::ast::{File, Item};
 use ploceus_lang::diag::{Diag, Span, locate, suggest};
 use ploceus_lang::units::trim;
-
-/// What one variant built to.
-#[derive(Clone, Debug)]
-pub struct VariantReport {
-    pub name: String,
-    /// The params it sets, with their values as the digest prints them.
-    pub given: Vec<(String, String)>,
-    /// Each part: its name, its size (x, y, z mm) and volume (mm³), if it built.
-    pub parts: Vec<(String, Option<[f64; 3]>, Option<f64>)>,
-    pub checks: Vec<CheckReport>,
-    /// Every problem of the variant's build (spans in the design's own text).
-    pub diags: Vec<Diag>,
-    pub elapsed_ms: f64,
-    /// The `variant` line.
-    pub span: Span,
-}
-
-impl VariantReport {
-    pub fn errors(&self) -> usize {
-        self.diags.iter().filter(|d| d.severity == Severity::Error).count()
-    }
-    /// Checks that ran and failed.
-    pub fn failed(&self) -> impl Iterator<Item = &CheckReport> {
-        self.checks.iter().filter(|c| c.pass == Some(false))
-    }
-}
 
 /// A variant to build: its name and the values of its params.
 #[derive(Clone, Debug)]

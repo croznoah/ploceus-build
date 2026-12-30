@@ -44,12 +44,12 @@ MODES = ("quick", "crate", "topic", "full", "nightly")
 PROFILE = {"quick": "iter", "crate": "iter", "topic": "iter", "full": "release", "nightly": "release"}
 # What `topic` runs: the crates, and what a test's name (module and all) has in it, any of them.
 TOPICS = {
-    "joints": (("sim", "eval"), ("assembly", "contact::", "settles::", "fasteners::", "welds::", "joint", "screw", "bolt", "clamp", "glue", "proven::", "studies::", "structural", "wear::")),
-    "stress": (("sim", "eval"), ("fea", "point_load", "notches::", "round_bars::", "nafems::", "large_bending::", "verify_unseen::", "tetmesh", "solidmesh::", "multigrid::", "direct::", "loads::", "structural", "proven::", "sim::", "checked::")),
-    "buckling": (("sim", "eval"), ("buckl", "nearing::", "round_bars::", "softening::")),
-    "heat": (("sim", "eval"), ("heat", "thermal", "nafems::", "warm", "hot", "cool", "expansion::", "airflow", "cells::", "still::", "water::", "sim_other")),
-    "motion": (("sim", "eval"), ("motion", "dynamics", "kinematics", "mechanism", "drives::", "modal::", "shaking::", "reduced::", "rigid::", "swept::", "one_way::")),
-    "printing": (("sim", "eval", "cli"), ("print", "infill", "layer::", "lighten::", "installs::")),
+    "joints": (("sim", "parts", "checks", "studies", "eval"), ("assembly", "contact::", "settles::", "fasteners::", "welds::", "joint", "screw", "bolt", "clamp", "glue", "proven::", "studies::", "structural", "wear::")),
+    "stress": (("sim", "parts", "checks", "studies", "eval"), ("fea", "point_load", "notches::", "round_bars::", "nafems::", "large_bending::", "verify_unseen::", "tetmesh", "solidmesh::", "multigrid::", "direct::", "loads::", "structural", "proven::", "sim::", "checked::")),
+    "buckling": (("sim", "parts", "checks", "studies", "eval"), ("buckl", "nearing::", "round_bars::", "softening::")),
+    "heat": (("sim", "parts", "checks", "studies", "eval"), ("heat", "thermal", "nafems::", "warm", "hot", "cool", "expansion::", "airflow", "cells::", "still::", "water::", "sim_other")),
+    "motion": (("sim", "parts", "checks", "studies", "eval"), ("motion", "dynamics", "kinematics", "mechanism", "drives::", "modal::", "shaking::", "reduced::", "rigid::", "swept::", "one_way::")),
+    "printing": (("sim", "parts", "checks", "studies", "eval", "cli"), ("print", "infill", "layer::", "lighten::", "installs::")),
 }
 # Code that reads the clock: a test whose body (or failure message) shows it is a wall-clock test.
 CLOCK = re.compile(r"Instant::now|\.elapsed\(|elapsed_ms|as_millis\(\)|as_secs_f64\(\)|Duration::from_(secs|millis)|budget")

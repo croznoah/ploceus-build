@@ -1,0 +1,12 @@
+[package]
+name = "ploceus-solids"
+description = "Solids: topology, booleans, meshes, measures (part of ploceus-kernel)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+rust-version = "1.100"
+
+[dependencies]
+ploceus-geom.workspace = true
+spade = "2.15"
+miniz_oxide = "0.8"

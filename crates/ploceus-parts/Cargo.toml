@@ -1,0 +1,14 @@
+[package]
+name = "ploceus-parts"
+description = "Values, expressions and parts of a Ploceus design (part of ploceus-eval)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+rust-version = "1.100"
+
+[dependencies]
+ploceus-geom.workspace = true
+ploceus-kernel.workspace = true
+ploceus-lang.workspace = true
+ploceus-sim.workspace = true
+smallvec = "1"

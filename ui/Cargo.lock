@@ -4003,6 +4003,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 
 [[package]]
+name = "ploceus-blends"
+version = "0.1.0"
+dependencies = [
+ "miniz_oxide 0.8.9",
+ "ploceus-geom",
+ "ploceus-solids",
+ "spade",
+]
+
+[[package]]
 name = "ploceus-browser"
 version = "0.1.0"
 dependencies = [
@@ -4013,6 +4023,18 @@ dependencies = [
  "objc2-app-kit 0.3.2",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "ploceus-checks"
+version = "0.1.0"
+dependencies = [
+ "ploceus-geom",
+ "ploceus-kernel",
+ "ploceus-lang",
+ "ploceus-parts",
+ "ploceus-sim",
+ "smallvec",
 ]
 
 [[package]]
@@ -4029,13 +4051,14 @@ dependencies = [
 name = "ploceus-eval"
 version = "0.1.0"
 dependencies = [
+ "ploceus-checks",
  "ploceus-geom",
  "ploceus-kernel",
  "ploceus-lang",
+ "ploceus-parts",
  "ploceus-render",
  "ploceus-sim",
- "smallvec",
- "spade",
+ "ploceus-studies",
 ]
 
 [[package]]
@@ -4050,13 +4073,26 @@ name = "ploceus-kernel"
 version = "0.1.0"
 dependencies = [
  "miniz_oxide 0.8.9",
+ "ploceus-blends",
  "ploceus-geom",
+ "ploceus-solids",
  "spade",
 ]
 
 [[package]]
 name = "ploceus-lang"
 version = "0.1.0"
+
+[[package]]
+name = "ploceus-parts"
+version = "0.1.0"
+dependencies = [
+ "ploceus-geom",
+ "ploceus-kernel",
+ "ploceus-lang",
+ "ploceus-sim",
+ "smallvec",
+]
 
 [[package]]
 name = "ploceus-render"
@@ -4074,6 +4110,29 @@ dependencies = [
  "libc",
  "ploceus-geom",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "ploceus-solids"
+version = "0.1.0"
+dependencies = [
+ "miniz_oxide 0.8.9",
+ "ploceus-geom",
+ "spade",
+]
+
+[[package]]
+name = "ploceus-studies"
+version = "0.1.0"
+dependencies = [
+ "ploceus-checks",
+ "ploceus-geom",
+ "ploceus-kernel",
+ "ploceus-lang",
+ "ploceus-parts",
+ "ploceus-sim",
+ "smallvec",
+ "spade",
 ]
 
 [[package]]

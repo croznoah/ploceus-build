@@ -22,13 +22,132 @@ last section).
 ## Build profiles
 
 - `--profile iter` (Cargo.toml `[profile.iter]`): release optimisation, but incremental and 256
-  codegen units, without link-time optimisation. A one-line kernel change rebuilds in 4-8 s
-  instead of ~60 s; the binary runs ~20% slower than release. Use it for all
-  iteration: `cargo build --profile iter`, `cargo test --profile iter -p ploceus-kernel ...`.
+  codegen units, without link-time optimisation. A one-line kernel or solver change rebuilds
+  in 11-12 s instead of ~60 s (the table below); the binary runs ~20% slower than release.
+  Use it for all iteration: `cargo build --profile iter`, `cargo it -p ploceus-kernel ...`.
   The binary is `target/iter/ploceus`.
 - `--release`: what ships and what merges are checked with (`scripts/check full`). No incremental:
   slow to rebuild.
+- The desktop app's dev build (`cargo build` or `cargo run` in `ui/`): the app itself at
+  opt-level 1; the kernel, solver and evaluator at opt-level 3 and incremental (they are
+  dependencies there); debug info and debug assertions on.
 - On an overloaded machine set `CARGO_BUILD_JOBS=2`.
+
+### scripts/rustc-wrap: two flags on every incremental build
+
+`.cargo/config.toml` makes `scripts/rustc-wrap` the rustc wrapper of every build started inside
+the repository, the app's too. It adds two flags to the crates cargo builds incrementally:
+ours, in `iter` and in the dev profiles. Dependencies and release builds are not incremental
+and pass through untouched, so what ships and what `scripts/check full` tests did not change.
+
+- `-Zshare-generics=yes`: a crate links to the generic code its dependencies already compiled
+  (`Vec<Face>::push`, the sorts and iterators over kernel types) instead of compiling its own
+  copy. rustc does this by itself only at opt-level 0, 1, s and z. Without it, a solver change
+  that moved a line made ploceus-eval recompile 3.4 MB of such copies: 16 s. It is an unstable
+  flag, which the wrapper unlocks on the stable toolchain (`RUSTC_BOOTSTRAP=1`, for our
+  crates only).
+- `-Clto=off`: no ThinLTO between the codegen units of one crate. `iter` already said so; the
+  dev profiles could not say it for our crates alone. With it on, a rebuild optimises every
+  changed unit twice, and again the units that inline from it: a one-line kernel change took
+  29 s in place of 11.
+
+Run time: the 25 designs of `examples/` build to the same digests with and without the
+wrapper, and in the same time in `iter` (ten of them, cold: 6.1 s of CPU both ways). In the
+app's dev build the kernel, solver and evaluator lose their ThinLTO and run slower for it:
+measured in `iter`, the same ten designs take 6.1 s of CPU without it and 5.2 s with it.
+
+`PLOCEUS_PLAIN_RUSTC=1` builds without the two flags (to compare, or if a new toolchain drops
+the first). rustc throws away a crate's incremental cache when its flags change, so the first
+build after pulling this, and after every switch, compiles each of our crates whole (about
+75 s for the CLI); a worktree warmed before it also rebuilds its dependencies once (`iter` got
+`strip = "none"`; `scripts/warm-worktree --force` copies them again).
+
+### What a rebuild costs
+
+M1, 8 cores, nothing else running, December 2026. One line added inside a function, then the
+command. "Whole" is the kernel and the evaluator as one crate each, with the wrapper; "split" is
+the crates as they are now (below).
+
+| Edit in | Command | Whole | Split |
+|---|---|---|---|
+| kernel: `ploceus-solids` (booleans, meshes, topology) | `cargo build --profile iter -p ploceus-cli` | 11.0 s | 6.3 s |
+| kernel: `ploceus-blends` (blends, shells, sweeps) | same | 11.0 s | 5.5 s |
+| kernel: `ploceus-kernel` (files, STEP, text, deform) | same | 11.0 s | 4.2 s |
+| solver | same | 12.0 s | 11.9 s |
+| evaluator: `ploceus-parts` (expressions, features) | same | 17.4 s | 5.6 s |
+| evaluator: `ploceus-checks` (motion, printing, making) | same | 17.4 s | 8.8 s |
+| evaluator: `ploceus-studies` (strength, heat, physics) | same | 17.4 s | 5.9 s |
+| evaluator: `ploceus-eval` (order of a build, digest, fixes) | same | 17.4 s | 3.8 s |
+| kernel (solids) | `cargo it -p ploceus-kernel --no-run` | 10.9 s | 5.6 s |
+| solver | `cargo it -p ploceus-sim --no-run` | 11.7 s | 11.8 s |
+| kernel (solids) | `cargo it -p ploceus-eval --no-run` | 11.6 s | 6.7 s |
+| solver | same | 12.8 s | 13.5 s |
+| evaluator (parts) | same | not timed | 5.6 s |
+| kernel (solids) | `cargo build` in `ui/` | 17.5 s | 10.9 s |
+| solver | same | 19.4 s | 19.3 s |
+| evaluator (parts; checks) | same | not timed | 9.6 s; 18.1 s |
+| the app | same | 3.8 s | 4.0 s |
+
+Before the wrapper a solver change took 21.6 s to reach the CLI, a kernel change 49-69 s to reach
+the app.
+
+### The layers of the kernel and the evaluator
+
+A rebuild costs what the edited crate's size makes it cost (below), so both are split into
+crates that stand on each other:
+
+| Seen from outside as | Crates, lowest first |
+|---|---|
+| `ploceus-kernel` | `ploceus-solids`, `ploceus-blends`, `ploceus-kernel` |
+| `ploceus-eval` | `ploceus-parts`, `ploceus-checks`, `ploceus-studies`, `ploceus-eval` |
+
+- Each hands on all of the crate below (`pub use ploceus_solids::*`), so `crate::topo` or
+  `crate::expr::check_text` is written the same in every layer, and whoever uses the kernel or
+  the evaluator names only `ploceus_kernel` and `ploceus_eval`.
+- A module can have a part in more than one layer: `expr` in `ploceus-parts` evaluates, `expr` in
+  `ploceus-checks` answers `check` lines and hands on the first. Methods a higher layer gives a
+  lower layer's type are a trait there: `expr::Checking`, `checks::{Measures, Weighs, Moves}` on
+  `Ev`, `capture::RunAgain` on a recorded kernel call.
+- **Put new code in the highest layer that can hold it.** If a lower crate needs something from
+  above, move that thing down (a type, a constant), as `reports.rs`, `settings.rs` and
+  `simulated.rs` did.
+- Unit tests that build a whole design are in `ploceus-eval/src/built.rs`, those that need a blend
+  in `ploceus-blends/src/built.rs`; the integration tests are where they were.
+  `cargo test --profile iter -p ploceus-kernel --lib` runs the top layer's unit tests alone: name
+  the crate the code is in.
+- What answers kept on disk go by (`PLOCEUS_ANSWERS_OF`) is a hash of all these crates, made by
+  `ploceus-eval/build.rs`: a new crate must be added to its list.
+
+The shipped build is as fast as it was: the same ten designs take 3.1 s, 4.9 s of CPU, either way.
+
+What follows from it:
+
+- **Test with `cargo it -p <crate> <filter>`** (an alias in `.cargo/config.toml` for
+  `cargo test --profile iter --test integration`). `cargo test -p <crate>` compiles the
+  library a second time for its unit tests and links every example and binary of the crate
+  before it runs anything: the same wait or longer, and twice the CPU, which is what other
+  agents on the machine feel. Unit tests in `src/`: `cargo test --profile iter -p <crate> --lib`.
+- **Does it compile?** `cargo check --profile iter -p ploceus-cli` answers in under 3 s after a
+  kernel or a solver change, for every crate up to the CLI (no code is generated; the first
+  one in a worktree takes about 25 s).
+- **An edit that adds or removes no line is about twice as fast** (measured
+  before the split: 5 s for the CLI in place of 11). Moving a line changes the line number in every panic message below it in the
+  file, and the code holding those is generated again.
+- **The crate you edit sets the floor.** rustc puts all of a crate's code for one generic
+  type of another crate into one object file: every `Vec<T>` with the closures passed to it
+  inlined, every `.map(...)`. A changed closure or a moved line regenerates such an object whole,
+  on one core, whatever is done above. It shrinks with the crate, which is what the split is for.
+  The solver (`ploceus-sim`, 40K lines) is still one crate, and now the slowest edit.
+- For a kernel change, `scripts/lab` (below) rebuilds the kernel's crates alone and needs no evaluator.
+
+Tried on this tree and left out, each measured on the 11 s rebuild of the whole kernel: the parallel
+front end (`-Zthreads=8`: 0.1-0.7 s saved), opt-level 2, 1 or s for our crates (9.3-11.4 s,
+and at 1 the designs take 7% more CPU), MIR inlining (1 s at best), `-Zlocation-detail=none`
+(0.3 s). `-Zincremental-ignore-spans` undoes the cost of a moved line (3.8-7.9 s), but rustc
+1.100 then crashes in the crate above the edited one (`no entry found for key` while decoding
+its cache), and panic messages would name stale lines. A faster linker has nothing to win: a
+link takes 0.4-0.8 s. Not tried, because it needs a nightly toolchain: the Cranelift code
+generator, which builds faster by not optimising (no inlining, like a debug build).
 
 ## One test binary per crate
 
@@ -36,12 +155,16 @@ Every crate's integration tests (`crates/<crate>/tests/*.rs`) build into one tes
 `integration`, instead of one binary per file. Each file is a module named after it:
 
 ```sh
-cargo test --profile iter -p ploceus-eval                       # the whole crate
-cargo test --profile iter -p ploceus-eval fits::                # one file (tests/fits.rs)
-cargo test --profile iter -p ploceus-eval fits::a_test_name     # one test (substring match)
-cargo test --profile iter -p ploceus-eval --test integration -- --exact fits::a_test_name
-cargo test --profile iter -p ploceus-eval --test integration -- --list    # every test name
+cargo it -p ploceus-eval                            # the crate's integration tests
+cargo it -p ploceus-eval fits::                     # one file (tests/fits.rs)
+cargo it -p ploceus-eval fits::a_test_name          # one test (substring match)
+cargo it -p ploceus-eval -- --exact fits::a_test_name
+cargo it -p ploceus-eval -- --list                  # every test name
+cargo test --profile iter -p ploceus-eval           # unit tests, examples and binaries too
 ```
+
+`cargo it` is `cargo test --profile iter --test integration` (`.cargo/config.toml`): it builds
+the library once and this one binary ("What a rebuild costs", above).
 
 `--test <file>` no longer works for files inside the shared binary: use the `<file>::`
 filter (a substring match: `fits::` also runs `print_fits::`, if there is one; add
@@ -302,6 +425,11 @@ You never run cargo by hand, never sleep, and never read a wall of passing lines
     scripts/dev run            # one rebuild + rerun in this process, no daemon
     scripts/dev list | rm <target> | log [N] | stop
 
+A test target whose filter names a file of the crate's integration tests is quicker with
+`--test integration` in it (`'test:-p ploceus-kernel --test integration fillet::edge'`): without
+it every run also builds the crate's unit tests and examples, the library twice (`dev add`
+says so).
+
 What `wait` and `run` print, in this order:
 
     dev: run 7 at 18:21:39, rebuilt in 8.2 s, whole run 9.7 s
@@ -436,7 +564,7 @@ says whether it fails the same way (same signature), prints the record and trace
 with its edges' and vertices' tolerances against `tol::LINEAR`; exit 0 same, 1 differs.
 `--promote <name>` copies it to `crates/ploceus-kernel/tests/fixtures/<name>/` with `expect.txt`
 (`refuses <signature>`, or `valid` once fixed: edit it when the kernel fix lands);
-`cargo test --profile iter -p ploceus-kernel fixtures::` replays every kept fixture.
+`cargo it -p ploceus-kernel fixtures::` replays every kept fixture.
 
 Build the tools with the iter profile (`cargo build --profile iter -p ploceus-cli`, then
 `target/iter/ploceus ...`); they need no other setup. Options may come before or after the
@@ -745,7 +873,7 @@ meet, against closed forms where there is one.
 ignored until they pass (`cargo test --release -p ploceus-kernel metamorphic_known:: --
 --ignored`; move a passing one to a regression test), and the asymmetric cases, which run in
 CI: both forms must stay safe. CI-sized samples of every relation and family:
-`cargo test --profile iter -p ploceus-kernel metamorphic::` (about 10 s).
+`cargo it -p ploceus-kernel metamorphic::` (about 10 s).
 
 ### Feature sequences (ploceus seqfuzz)
 
@@ -793,7 +921,7 @@ no OCP wheels, so make an environment for it with
 ## Are the checks right? scripts/known-answers and scripts/against-calculix
 
 Two ways to find a wrong answer that no one wrote a test for. Run both after a change to the solver
-(`ploceus-sim`) or to how the evaluator sets a solve up (`ploceus-eval/src/sim`, `studies.rs`).
+(`ploceus-sim`) or to how the evaluator sets a solve up (`ploceus-studies/src/sim`, `studies.rs`).
 
 ```bash
 scripts/known-answers --n 6 --seed 1                 # random assemblies, each solved up to six times
@@ -824,5 +952,5 @@ passed over the lowest one of a bent lever, and said 8,494 where it is 1,485.
 - `scripts/dev`: `python3 scripts/test_dev.py` (fake cargo and ploceus, ~60 s), also run by
   `cargo test -p ploceus-cli dev_tool::`.
 - `ploceus explain`, `ploceus reduce`, `ploceus corpus --codes/--only`: `cargo test -p ploceus-cli
-  debug_tools::`; dumps and capture: the kernel's unit tests (`cargo test -p ploceus-kernel --lib
+  debug_tools::`; dumps and capture: the unit tests of `ploceus-blends` (`cargo test -p ploceus-blends --lib
   dump`).

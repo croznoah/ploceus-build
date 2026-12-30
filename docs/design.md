@@ -273,8 +273,10 @@ crates/
   ploceus-geom     vectors, frames, curves, surfaces, pcurves, Gauss–Legendre, tolerances
   ploceus-kernel   topology + naming tags, profiles, extrude, intersections, booleans, checker,
                  mass properties, placement queries, tessellation, STL
+                 (on ploceus-solids and ploceus-blends)
   ploceus-lang     lexer, parser, AST, units, name resolution, diagnostics
   ploceus-eval     evaluator, values, features → kernel ops, digest
+                 (on ploceus-parts, ploceus-checks and ploceus-studies)
   ploceus-cli      ploceus check | build | render
 ```
 

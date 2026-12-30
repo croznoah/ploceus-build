@@ -53,7 +53,7 @@ fn every_code_in_the_source_is_registered() {
             }
         }
     }
-    assert!(missing.is_empty(), "add these to crates/ploceus-eval/src/codes.rs (code, one-line meaning): {missing:?}");
+    assert!(missing.is_empty(), "add these to crates/ploceus-parts/src/codes.rs (code, one-line meaning): {missing:?}");
     let mut seen = std::collections::HashSet::new();
     for (c, m) in codes::CODES {
         assert!(seen.insert(*c), "{c} is listed twice");

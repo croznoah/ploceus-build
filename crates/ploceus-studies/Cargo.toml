@@ -1,0 +1,18 @@
+[package]
+name = "ploceus-studies"
+description = "Simulated checks of a design (part of ploceus-eval)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+rust-version = "1.100"
+
+[dependencies]
+ploceus-geom.workspace = true
+ploceus-kernel.workspace = true
+ploceus-lang.workspace = true
+ploceus-sim.workspace = true
+ploceus-checks.workspace = true
+ploceus-parts.workspace = true
+# Outline meshes for the flat-plate model (sim::plate).
+spade = "2.15"
+smallvec = "1"

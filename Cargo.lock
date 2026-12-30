@@ -598,6 +598,28 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
+name = "ploceus-blends"
+version = "0.1.0"
+dependencies = [
+ "miniz_oxide",
+ "ploceus-geom",
+ "ploceus-solids",
+ "spade",
+]
+
+[[package]]
+name = "ploceus-checks"
+version = "0.1.0"
+dependencies = [
+ "ploceus-geom",
+ "ploceus-kernel",
+ "ploceus-lang",
+ "ploceus-parts",
+ "ploceus-sim",
+ "smallvec",
+]
+
+[[package]]
 name = "ploceus-cli"
 version = "0.1.0"
 dependencies = [
@@ -632,14 +654,15 @@ dependencies = [
 name = "ploceus-eval"
 version = "0.1.0"
 dependencies = [
+ "ploceus-checks",
  "ploceus-eval-testmods",
  "ploceus-geom",
  "ploceus-kernel",
  "ploceus-lang",
+ "ploceus-parts",
  "ploceus-render",
  "ploceus-sim",
- "smallvec",
- "spade",
+ "ploceus-studies",
 ]
 
 [[package]]
@@ -663,8 +686,10 @@ name = "ploceus-kernel"
 version = "0.1.0"
 dependencies = [
  "miniz_oxide",
+ "ploceus-blends",
  "ploceus-geom",
  "ploceus-kernel-testmods",
+ "ploceus-solids",
  "spade",
 ]
 
@@ -682,6 +707,17 @@ dependencies = [
 [[package]]
 name = "ploceus-lang-testmods"
 version = "0.1.0"
+
+[[package]]
+name = "ploceus-parts"
+version = "0.1.0"
+dependencies = [
+ "ploceus-geom",
+ "ploceus-kernel",
+ "ploceus-lang",
+ "ploceus-sim",
+ "smallvec",
+]
 
 [[package]]
 name = "ploceus-render"
@@ -710,6 +746,29 @@ dependencies = [
 [[package]]
 name = "ploceus-sim-testmods"
 version = "0.1.0"
+
+[[package]]
+name = "ploceus-solids"
+version = "0.1.0"
+dependencies = [
+ "miniz_oxide",
+ "ploceus-geom",
+ "spade",
+]
+
+[[package]]
+name = "ploceus-studies"
+version = "0.1.0"
+dependencies = [
+ "ploceus-checks",
+ "ploceus-geom",
+ "ploceus-kernel",
+ "ploceus-lang",
+ "ploceus-parts",
+ "ploceus-sim",
+ "smallvec",
+ "spade",
+]
 
 [[package]]
 name = "pollster"

@@ -18,7 +18,7 @@
 //!     and turns into a regression test (`--promote <name>`).
 
 use ploceus_geom::{Curve, Surface, Vec3, v3};
-use ploceus_kernel::capture::{Call, Failure};
+use ploceus_kernel::capture::{Call, Failure, RunAgain};
 use ploceus_kernel::{Body, EdgeId, FaceId};
 use ploceus_lang::{Diag, Severity};
 use std::fmt::Write as _;

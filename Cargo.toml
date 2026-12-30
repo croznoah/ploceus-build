@@ -10,8 +10,15 @@ license = "MIT"
 [workspace.dependencies]
 ploceus-geom = { path = "crates/ploceus-geom" }
 ploceus-kernel = { path = "crates/ploceus-kernel" }
+# (ploceus-kernel, in layers: crates/ploceus-solids/src/lib.rs says why.)
+ploceus-solids = { path = "crates/ploceus-solids" }
+ploceus-blends = { path = "crates/ploceus-blends" }
 ploceus-lang = { path = "crates/ploceus-lang" }
 ploceus-eval = { path = "crates/ploceus-eval" }
+# (ploceus-eval, in layers: crates/ploceus-parts/src/lib.rs says why.)
+ploceus-parts = { path = "crates/ploceus-parts" }
+ploceus-checks = { path = "crates/ploceus-checks" }
+ploceus-studies = { path = "crates/ploceus-studies" }
 ploceus-sim = { path = "crates/ploceus-sim" }
 ploceus-render = { path = "crates/ploceus-render" }
 ploceus-drawing = { path = "crates/ploceus-drawing" }
@@ -33,11 +40,16 @@ codegen-units = 1
 # `cargo build --profile iter` / `cargo test --profile iter`; release stays the shipped build.
 # `lto = "off"` also turns off the thin LTO rustc does between a crate's own codegen units, which
 # was half of every rebuild; the binary runs about 20% slower than release.
+# `strip = "none"`: release strips debug info after every link, which this profile has no use
+# for, and on macOS rustc 1.100's rust-objcopy aborts doing it (it cannot find libLLVM.dylib): a
+# warning and a crash report for every binary, test and example linked.
+# scripts/rustc-wrap (.cargo/config.toml) adds -Zshare-generics=yes to our crates in this profile.
 [profile.iter]
 inherits = "release"
 lto = "off"
 incremental = true
 codegen-units = 256
+strip = "none"
 
 # The mesher's exact predicates, with a faster in-circle test (vendor/robust/README.md).
 [patch.crates-io]
