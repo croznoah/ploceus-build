@@ -322,7 +322,10 @@ pub(crate) fn part_print(pm: &PartModel, loads: &[LoadCase], seed: Option<&Mesh>
                 sa.total_cmp(&sb)
             });
             format!(
-                "the load path from {from} to `{to}` crosses the layers, where a printed part is about half as strong{}",
+                "the load path from {from} to `{to}` crosses the layers, {}{}",
+                crate::material::lookup(&material).filter(|m| m.tensile_z > 0.0 && m.tensile_xy > 0.0).map_or("where a printed part is weaker".into(), |m| {
+                    format!("where {} holds {} MPa and not the {} it does along them", m.name, trim(m.tensile_z), trim(m.tensile_xy))
+                }),
                 better.map_or(String::new(), |b| format!(": lying on its {b} side (`print: {b}`) the layers run along it"))
             )
         }

@@ -370,7 +370,7 @@ pub const CODES: &[(&str, &str)] = &[
     ("C0217", "clearance: the smallest gap between faces that face each other, leaving out where the parts touch"),
     ("C0301", "deflection: how far a part moves under its load cases (reduced model or FEA)"),
     ("C0302", "stress: the peak stress under the load cases"),
-    ("C0303", "safety_factor: strength (as printed) over the peak stress"),
+    ("C0303", "safety_factor: strength (as printed) over the stress that counts (the peak, or at a notch what the depth that breaks carries)"),
     ("C0304", "buckling: the load factor at which a part in compression buckles"),
     ("C0305", "fatigue: the stress the material stands for N cycles (what it swings by; for printed plastics its highest) over the one it gets"),
     ("C0306", "creep: deflection after a load stays on for a time"),
