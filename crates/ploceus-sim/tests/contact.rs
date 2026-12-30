@@ -170,3 +170,34 @@ fn play_is_not_slid_through() {
     }
     assert!(good);
 }
+
+/// Under a loose shaft the skin of its ring reads far more than what pulls there, and is shut in: what pulls counts, or how
+/// hard it is pressed, or all of it where that is less. More load never counts for less. (With the first two alone a pin
+/// looked half as strong again the moment it pressed harder than its hole's metal yields at.)
+#[test]
+fn a_harder_push_on_a_loose_shaft_never_looks_safer() {
+    let (r, outer, long, play) = (10.0, 20.0, 2.0, 0.1);
+    let mut last = 0.0;
+    let (mut less, mut more) = (0, 0.0f64);
+    for push in [5.0, 20.0, 80.0, 320.0] {
+        let mut hub = ring([0.0; 2], r, outer, long, 90, 1.2, false);
+        let mut shaft = ring([0.0; 2], 0.0, r - play, long, 90, 1.2, false);
+        let rim = at(&hub, |q| (q[0] * q[0] + q[2] * q[2]).sqrt() > 0.99 * outer);
+        hub.supports.push(Support::fixed("rim", rim));
+        for y in [0.0, long] {
+            let end = at(&shaft, |q| q[1] == y);
+            shaft.supports.push(Support::slide("end", end.clone()));
+            shaft.loads.push(Load::force("down", end, [0.0, 0.0, -push / 2.0]));
+        }
+        let got = solve(&[hub, shaft], &[touching(0.0)], &[], &AssemblyOptions { max_refinements: 0, ..Default::default() }).unwrap();
+        let hub = &got.bodies[0];
+        let (all, counts) = (hub.von_mises.iter().copied().fold(0.0, f64::max), hub.max_von_mises_away_from_sharp_edges.unwrap_or(hub.max_von_mises).value);
+        eprintln!("{push} N: {counts} MPa counts, of {all}; hardest {}, by its strips {}", got.joints[0].hardest.0, hub.by_its_strips);
+        assert!(counts > last, "{push} N: {counts} MPa, after {last} at a quarter of that");
+        assert!(counts >= 0.99 * got.joints[0].hardest.0 / 2.5 || !hub.by_its_strips, "{push} N: {counts} MPa under {}", got.joints[0].hardest.0);
+        less += hub.by_its_strips as u32;
+        more = more.max(all / counts);
+        last = counts;
+    }
+    assert!(less == 4 && more > 1.3, "{less} of 4, by up to {more}");
+}

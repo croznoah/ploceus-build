@@ -1435,6 +1435,113 @@ impl<'a> Nearest<'a> {
     }
 }
 
+/// How hard a strip of a metal that gives may be pressed, of its yield: the skin under the middle of a strip between
+/// round faces, held from spreading along it, is itself at yield then, (1 - 2 nu) of the pressure with nu 0.3, and what
+/// has given below it is still shut in (EN 1993-1-8, 3.13.2: 2.5 fy for a pin that has to come out again). All 72
+/// bolted plates of Studer and Taras (ETH Zurich, 2024) first moved for good at 1.3 times that and more.
+const PRESSED: f64 = 2.5;
+/// And how much the whole face may carry, the push over the face seen along it (d t of a pin in its hole): EN 1993-1-8,
+/// table 3.10, 0.6 fy d t for such a pin.
+const BORNE: f64 = 0.6;
+/// How far from the middle of a strip its own pressure is what counts, of half its width: there the von Mises stress
+/// under it has fallen to the 2.5th part of the pressure at its middle. And at most, of the radius: what is
+/// beside the hole, 1.4 of it from there, carries the part and counts in full.
+const UNDER: (f64, f64) = (2.23, 0.9);
+
+/// For each part, where another presses on it along a strip of a round face, as a pin does in its hole. (Not on a flat
+/// face: at the edge of what stands on one the pressure has no finite value.) `ways`: under 0 where the points of a joint
+/// are on its second part, across from the first.
+fn strips(points: &[Point], joints: &[Joint], got: &[JointResult], ways: &[f64], u: &[f64], bodies: &[FeaProblem]) -> Vec<fea::Strips> {
+    let mut out: Vec<fea::Strips> = (0..bodies.len()).map(|_| Default::default()).collect();
+    let face = |part: usize, tri: u32| bodies[part].options.surface.as_ref().map_or(0, |s| s.0.face_of(tri));
+    let mut found: Vec<([usize; 2], Vec<&Point>, f64)> = Vec::new();
+    for (j, (joint, _)) in joints.iter().zip(got).enumerate().filter(|j| !j.1.0.glued && j.1.1.press > 0.0) {
+        // Face by face: a plate on a pin that also lies on the pin's collar is pressed on a round face and on a flat one.
+        // (All in one that was no round face, and the pin counted as if nothing were known of it.)
+        let mut faces: std::collections::BTreeMap<(u32, u32), Vec<&Point>> = Default::default();
+        let parts = if ways[j] < 0.0 { [joint.parts.1, joint.parts.0] } else { [joint.parts.0, joint.parts.1] };
+        for p in points.iter().filter(|p| p.joint == j) {
+            faces.entry((face(parts[0], p.of[0]), face(parts[1], p.of[1]))).or_default().push(p);
+        }
+        found.extend(round_faces(faces.into_values()).into_iter().map(|(of, r)| (parts, of, r)));
+    }
+    for (parts, of, radius) in found {
+        let press = |p: &Point| if p.on { (-p.k * (p.gap + dot(p.apart(u), p.n))).max(0.0) } else { 0.0 };
+        // By cells a few spots wide, as [`pressed`] has them: one by one they say nothing.
+        let cell = (2.0 * (of.iter().map(|p| p.area).sum::<f64>() / of.len() as f64).sqrt()).max(1e-6);
+        let mut cells: std::collections::BTreeMap<[i64; 3], (f64, f64, P3)> = Default::default();
+        for p in &of {
+            let c = cells.entry(p.at.map(|x| (x / cell).floor() as i64)).or_insert((0.0, 0.0, [0.0; 3]));
+            c.0 += if press(p) > 0.0 { p.area } else { 0.0 };
+            c.1 += p.area;
+            (0..3).for_each(|k| c.2[k] += p.area * p.at[k]);
+        }
+        let full = cells.values().filter(|c| c.1 >= 0.25 * cell * cell);
+        let (on, free): (Vec<_>, Vec<_>) = full.map(|c| (c.0 > 0.5 * c.1, c.2.map(|x| x / c.1))).partition(|c| c.0);
+        if on.is_empty() || free.is_empty() {
+            continue;
+        }
+        let off = |p: P3| free.iter().map(|f| norm(sub(f.1, p))).fold(f64::INFINITY, f64::min);
+        let round: Vec<f64> = crate::pool::runs(on.len(), 16, |k| off(on[k].1));
+        // What it is pushed with, and the face that could take it, seen along that.
+        let push = of.iter().fold([0.0; 3], |t, p| std::array::from_fn(|k| t[k] + press(p) * p.n[k] * p.area));
+        let way = unit(push);
+        let seen = of.iter().map(|p| dot(p.n, way).max(0.0) * p.area).sum::<f64>();
+        // (As a patch of it carries it, as in [`JointResult::hardest`].)
+        let held: Vec<(P3, f64, f64)> = of.iter().filter(|p| press(p) > 0.0).map(|p| (p.at, p.area, press(p))).collect();
+        let reach = PATCH * held.iter().map(|h| h.1).sum::<f64>().sqrt();
+        let patch = |i: usize| {
+            let (area, all) = held.iter().filter(|h| (0..3).all(|k| (h.0[k] - held[i].0[k]).abs() <= reach)).fold((0.0, 0.0), |t, h| (t.0 + h.1, t.1 + h.1 * h.2));
+            all / area
+        };
+        let hardest = crate::pool::runs(held.len(), 64, patch).into_iter().zip(&held).fold((0.0, [0.0; 3]), |t, (x, h)| if x > t.0 { (x, h.0) } else { t });
+        let counts = (hardest.0 / PRESSED).max(if seen > 0.0 { norm(push) / seen / BORNE } else { f64::INFINITY });
+        for i in parts {
+            if out[i].counts.is_none_or(|c| counts > c.value) {
+                out[i].counts = Some(fea::Peak { value: counts, at: hardest.1 });
+            }
+        }
+        for p in of.iter().filter(|p| press(p) > 0.0) {
+            let half = (0..on.len()).filter(|&c| norm(sub(on[c].1, p.at)) <= 2.0 * round[c]).map(|c| round[c]).fold(0.0, f64::max);
+            // (A spot beside the middle reaches less far by as much as it lies beside it.)
+            let reach = (UNDER.0 * half).min(UNDER.1 * radius) - (half - off(p.at).min(half));
+            if reach > 0.0 {
+                out[parts[0]].spots.push((p.at, reach));
+                out[parts[1]].spots.push((std::array::from_fn(|k| p.at[k] + p.gap * p.n[k]), reach));
+            }
+        }
+    }
+    out
+}
+
+/// Those of these faces that are round, each with its radius: all of them as one where they are one, as the two halves of a
+/// hole.
+fn round_faces<'a>(faces: impl Iterator<Item = Vec<&'a Point>>) -> Vec<(Vec<&'a Point>, f64)> {
+    let round = |of: &[&Point]| radius(&of.iter().map(|p| (p.at, p.n)).collect::<Vec<_>>());
+    let of: Vec<(Vec<&Point>, f64)> = faces.filter_map(|of| round(&of).map(|r| (of, r))).collect();
+    let all: Vec<&Point> = of.iter().flat_map(|f| f.0.iter().copied()).collect();
+    match round(&all) {
+        Some(r) => vec![(all, r)],
+        None => of,
+    }
+}
+
+/// The radius of the round face these spots are on, by where each is and which way it faces. None: it is not round.
+fn radius(of: &[(P3, P3)]) -> Option<f64> {
+    let &(at, n) = of.first()?;
+    let ways: std::collections::BTreeSet<[i64; 3]> = of.iter().map(|p| p.1.map(|x| (50.0 * x).round() as i64)).collect();
+    // (A block in a corner has a few ways it faces, and no more.)
+    if ways.len() < 8 {
+        return None;
+    }
+    // On a round face a spot that faces so much another way lies the radius times as far off.
+    let turned = |p: &(P3, P3)| { let d = sub(p.1, n); (dot(sub(p.0, at), d), dot(d, d)) };
+    let (x, w) = of.iter().map(turned).fold((0.0, 0.0), |t, d| (t.0 + d.0, t.1 + d.1));
+    let r = x / w.max(1e-300);
+    let out: f64 = of.iter().map(turned).map(|d| (d.0 - r * d.1).abs()).sum();
+    (r.is_finite() && out <= 0.05 * r.abs() * w).then_some(r.abs())
+}
+
 /// How many elements the half of what presses is wide, at the least, where a part is judged by its skin
 /// there. (What rubbing makes of that skin falls off within an eighth of that half to either side of where
 /// a pin lies, and to half of it a twelfth of that half under the skin. With eight, a pin of 12 that is
@@ -2391,29 +2498,6 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head],
     }
 
     let joints_given = joints;
-    // What came of it.
-    let (mut results, reads): (Vec<FeaResult>, Vec<Read>) = crate::pool::map(models.len(), |i| {
-        let (m, size, p) = &made[i];
-        fea::result_of(m, p, &judges[i], size, &u[3 * from[i] as usize..3 * from[i + 1] as usize], &cg)
-    })
-    .into_iter()
-    .unzip();
-    // (Where a part or a screw presses on what is held, what holds it takes that too.)
-    let mut takes = |nodes: &[(u32, f64)], force: P3| {
-        for &(v, c) in nodes.iter().filter(|n| n.1 != 0.0) {
-            let i = from.partition_point(|f| *f <= v) - 1;
-            fea::held_by(models[i], (v - from[i]) as usize, force.map(|f| -c * f), &mut results[i].reactions);
-        }
-    };
-    for p in points.iter().filter(|p| p.on) {
-        let s = p.apart(&u);
-        let (along, k) = (dot(s, p.n), p.k * p.area);
-        takes(&p.c, std::array::from_fn(|a| -k * ((p.gap + along) * p.n[a] + p.grip * (s[a] - along * p.n[a] - p.met[a]))));
-    }
-    for r in &rods {
-        r.pushes(&u).into_iter().for_each(|(nodes, f)| takes(nodes, f));
-        r.leans.iter().for_each(|(v, f)| takes(&[(*v, 1.0)], f.map(|x| x * r.tension(&u).max(0.0))));
-    }
     let joints: Vec<JointResult> = joints
         .iter()
         .enumerate()
@@ -2471,6 +2555,30 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head],
             r
         })
         .collect();
+    // What came of it.
+    let strips = strips(&points, joints_given, &joints, &ways, &u, bodies);
+    let (mut results, reads): (Vec<FeaResult>, Vec<Read>) = crate::pool::map(models.len(), |i| {
+        let (m, size, p) = &made[i];
+        fea::result_under(m, p, &judges[i], size, &u[3 * from[i] as usize..3 * from[i + 1] as usize], &cg, &strips[i])
+    })
+    .into_iter()
+    .unzip();
+    // (Where a part or a screw presses on what is held, what holds it takes that too.)
+    let mut takes = |nodes: &[(u32, f64)], force: P3| {
+        for &(v, c) in nodes.iter().filter(|n| n.1 != 0.0) {
+            let i = from.partition_point(|f| *f <= v) - 1;
+            fea::held_by(models[i], (v - from[i]) as usize, force.map(|f| -c * f), &mut results[i].reactions);
+        }
+    };
+    for p in points.iter().filter(|p| p.on) {
+        let s = p.apart(&u);
+        let (along, k) = (dot(s, p.n), p.k * p.area);
+        takes(&p.c, std::array::from_fn(|a| -k * ((p.gap + along) * p.n[a] + p.grip * (s[a] - along * p.n[a] - p.met[a]))));
+    }
+    for r in &rods {
+        r.pushes(&u).into_iter().for_each(|(nodes, f)| takes(nodes, f));
+        r.leans.iter().for_each(|(v, f)| takes(&[(*v, 1.0)], f.map(|x| x * r.tension(&u).max(0.0))));
+    }
     // (Held back by more than friction gives: it slides away, however far the last round took it.)
     for (r, joint) in joints.iter().zip(joints_given).filter(|j| !heads.iter().any(|h| h.part == j.1.parts.1)) {
         let r: &JointResult = r;
@@ -2561,6 +2669,35 @@ mod tests {
     fn faces(vertices: Vec<P3>, triangles: Vec<[u32; 3]>) -> FeaProblem {
         let options = fea::FeaOptions { surface: Some(fea::SurfaceRef(std::sync::Arc::new(Seat))), ..Default::default() };
         FeaProblem { vertices, triangles, material: fea::Elastic::isotropic(70_000.0, 0.3, 2700.0), supports: vec![], loads: vec![], options }
+    }
+
+    /// A pin's face is round, and by how much; a flat face is not, nor a block in a corner, nor one with its edges rounded.
+    #[test]
+    fn a_round_face_is_told_by_which_way_it_faces() {
+        let pin = |r: f64, part: f64| -> Vec<(P3, P3)> { (0..60).map(|i| { let (s, c) = (part * i as f64 / 60.0).dsin_cos(); ([4.0 + r * c, r * s - 1.0, (i % 7) as f64], [c, s, 0.0]) }).collect() };
+        for (r, part) in [(5.0, 6.28), (5.0, 1.2), (0.6, 3.0)] {
+            assert!((radius(&pin(r, part)).unwrap() / r - 1.0).abs() < 1e-9, "{r} {part}");
+        }
+        let flat: Vec<(P3, P3)> = (0..60).map(|i| ([i as f64, (i % 7) as f64, 0.0], [0.0, 0.0, 1.0])).collect();
+        assert_eq!(radius(&flat), None);
+        let corner: Vec<_> = flat.iter().copied().chain(flat.iter().map(|p| ([0.0, p.0[1], p.0[0]], [1.0, 0.0, 0.0]))).collect();
+        assert_eq!(radius(&corner), None);
+        let rounded: Vec<_> = corner.into_iter().chain(pin(1.0, 1.57)).collect();
+        assert_eq!(radius(&rounded), None);
+    }
+
+    /// A plate on a pin that also lies on the pin's flange: its hole is found round beside the flat face, and is one where it
+    /// is made of two halves. (All in one that was no round face, and a plate was judged by all of the stress of its skin.)
+    #[test]
+    fn a_hole_is_found_round_beside_the_flange_its_plate_lies_on() {
+        let point = |at: P3, n: P3| Point { joint: 0, c: [(0, 0.0); 12], n, gap: 0.0, area: 1.0, at, k: 1.0, on: false, grip: 0.0, slides: [0.0; 3], most: 0.0, met: [0.0; 3], held: false, steps: 0, stepped: None, of: [0, 0], tight: (false, 0.0), ends: None };
+        let half = |r: f64, from: f64| -> Vec<Point> { (0..60).map(|i| { let (s, c) = (from + 3.14 * i as f64 / 60.0).dsin_cos(); point([r * c, r * s, (i % 7) as f64], [c, s, 0.0]) }).collect() };
+        let flange: Vec<Point> = (0..60).map(|i| point([i as f64, (i % 7) as f64, 0.0], [0.0, 0.0, 1.0])).collect();
+        let (one, two, wide) = (half(5.0, 0.0), half(5.0, 3.14), half(8.0, 0.0));
+        let found = |of: &[&Vec<Point>]| round_faces(of.iter().map(|f| f.iter().collect())).into_iter().map(|(p, r)| (p.len(), (r * 1e6).round() / 1e6)).collect::<Vec<_>>();
+        assert_eq!(found(&[&flange, &one, &two]), [(120, 5.0)]);
+        assert_eq!(found(&[&one, &flange, &wide]), [(60, 5.0), (60, 8.0)]);
+        assert_eq!(found(&[&flange]), []);
     }
 
     /// Each turn of an M6 takes what a slice with the thread's teeth has it take, in steel and in plastic. (All

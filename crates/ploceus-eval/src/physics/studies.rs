@@ -794,7 +794,7 @@ impl Asked<'_, '_> {
                     }
                     if n == "assembly_stress" {
                         let v = *stress;
-                        more(v, Dim::PRESSURE, format!(" at {}{}{loose}{}{tier}", pt(*at), crate::sim::whereabouts(&self.cx.ev.parts[t.parts[me]], c, *at), self.fix(v, |_| how())))
+                        more(v, Dim::PRESSURE, format!(" at {}{}{}{loose}{}{tier}", pt(*at), crate::sim::whereabouts(&self.cx.ev.parts[t.parts[me]], c, *at), if why.contains(crate::studies::UNDER_A_PIN) { crate::studies::UNDER_A_PIN } else { "" }, self.fix(v, |_| how())))
                     } else if let Some((holds, goes)) = self.limit.filter(|l| *l > 1.0 && *safety >= *l && r.loose.is_empty() && r.joints.iter().any(|j| !j.glued)).map(|l| self.lets_go(&c.name, &glued, tight, l)).transpose()?.flatten() {
                         // (How strong it is says nothing of what only friction holds: that gives no more under more.)
                         let fix = self.fix(holds, |_| LETS_GO.into());

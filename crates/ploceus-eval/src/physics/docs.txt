@@ -86,6 +86,8 @@ Parts together (every part it touches or is screwed to, solved at once: faces pr
 friction and come apart; screws through one part into another are found and tightened):
   check assembly_safety(arm) >= 2              only one of them needs `fixed`
   check assembly_stress(base) <= 20 MPa
+  Where a pin lies in a hole of metal, the skin under it may give a little: there what pulls counts, and
+  the pressure over 2.5 (EN 1993-1-8). Snug or loose, what is beside the hole counts in full.
   check joint_gap(lid, box) <= 0.1 mm          how far the joint opens under the loads
   Glue is a line of the design, with its strength off the data sheet: `glue lid to box 15 MPa`
   (epoxy on metal 10 to 20, wood glue 5 to 10). `assembly_safety` judges it, and without a strength

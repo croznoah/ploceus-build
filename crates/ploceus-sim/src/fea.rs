@@ -2407,6 +2407,8 @@ pub struct FeaResult {
     /// peak elsewhere; the number to compare with a strength. None when the peak is at neither.
     /// The principal and layer-tension peaks are then taken over the same nodes.
     pub max_von_mises_away_from_sharp_edges: Option<Peak>,
+    /// That is less than the most there is, as pins press on it: what pulls counts there, and how hard it is pressed.
+    pub by_its_strips: bool,
     /// The point load the peak sits under (its name): the peak is then the stress under the
     /// patch the load was spread over (set by the patch's size, not by the part).
     pub peak_under_point_load: Option<String>,
@@ -2485,6 +2487,7 @@ impl FeaResult {
             max_displacement: peak(self.max_displacement),
             max_von_mises: peak(self.max_von_mises),
             max_von_mises_away_from_sharp_edges: self.max_von_mises_away_from_sharp_edges.map(peak),
+            by_its_strips: self.by_its_strips,
             max_principal: peak(self.max_principal),
             min_principal: peak(self.min_principal),
             max_layer_tension: self.max_layer_tension.map(peak),
@@ -2788,6 +2791,11 @@ pub(crate) struct Figures {
 
 impl Figures {
     pub(crate) fn read(judge: &Judge, problem: &FeaProblem, mesh: &QuadMesh, stress: &[[f64; 6]], own: &[[[f64; 6]; 4]]) -> Figures {
+        Figures::read_under(judge, problem, mesh, stress, own, &[])
+    }
+
+    /// The same, where the spots `under` and as near them as each says count with [`pull_and_its_shear`].
+    fn read_under(judge: &Judge, problem: &FeaProblem, mesh: &QuadMesh, stress: &[[f64; 6]], own: &[[[f64; 6]; 4]], under: &[(P3, f64)]) -> Figures {
         let axis = problem.material.axis();
         let pull = |s: &[f64; 6]| axis.map_or(0.0, |a| across_axis(s, a));
         let (p1, p3) = (|s: &[f64; 6]| principal(s)[0], |s: &[f64; 6]| -principal(s)[2]);
@@ -2819,7 +2827,7 @@ impl Figures {
         if lasts.is_some() {
             of.push(Of::new(&grows, lasts));
         }
-        let mut got = judge.most(mesh, stress, own, &of).into_iter();
+        let mut got = judge.most(mesh, stress, own, &of, under).into_iter();
         let mut next = || got.next().expect("one for each");
         let (vm, p1, p3) = (next(), next().peak, next().peak);
         Figures { vm, p1, p3: Peak { value: -p3.value, at: p3.at }, lt: axis.map(|_| next()), ways: parts.is_some().then(|| std::array::from_fn(|_| next())), weak: weak.is_some().then(&mut next), last: lasts.map(|_| next()) }
@@ -3069,6 +3077,24 @@ pub(crate) fn coarse(judge: &Judge, curved: &CurvedFacets, size: &SizeGrid, read
         let enough = f.at.and_then(|_| judge.fine_enough(f.peak.at)).unwrap_or(0.0);
         read.spot(f.peak.at, h).is_some_and(|fine| h > 1.2 * fine.max(facets(f.peak.at, h)).max(enough).max(f.wall.map_or(0.0, |w| w / 12.0)))
     })
+}
+
+/// Where other parts press on one along strips of its round faces: spots of them, each with how near it that is what
+/// counts, and what the hardest pressed counts as, MPa of what the metal takes.
+#[derive(Default)]
+pub(crate) struct Strips {
+    pub spots: Vec<(P3, f64)>,
+    pub counts: Option<Peak>,
+}
+
+/// A stress with every press cut down to the size of its pull: the pull and the shear that goes with it. (A pull alone
+/// and a shear alone stay as they are; a press from every side leaves nothing.)
+pub(crate) fn pull_and_its_shear(s: &[f64; 6]) -> [f64; 6] {
+    let (w, v) = sym_eigen(3, &[s[0], s[5], s[4], s[5], s[1], s[3], s[4], s[3], s[2]]);
+    let pull = w[2].max(0.0);
+    let w: [f64; 3] = std::array::from_fn(|k| w[k].max(-pull));
+    let m = |i: usize, j: usize| (0..3).map(|k| w[k] * v[k][i] * v[k][j]).sum::<f64>();
+    [m(0, 0), m(1, 1), m(2, 2), m(1, 2), m(0, 2), m(0, 1)]
 }
 
 /// The way a stress pulls or presses hardest.
@@ -4275,8 +4301,8 @@ fn furthest(mesh: &QuadMesh, u: &[f64]) -> Peak {
     pd
 }
 
-/// A result from one mesh's displacements, judged as [`solve`] judges its own.
-pub(crate) fn result_of(model: &Model, problem: &FeaProblem, judge: &Judge, size: &SizeGrid, u: &[f64], cg: &sparse::CgReport) -> (FeaResult, Read) {
+/// A result from one mesh's displacements, judged as [`solve`] judges its own, of a part that others press on.
+pub(crate) fn result_under(model: &Model, problem: &FeaProblem, judge: &Judge, size: &SizeGrid, u: &[f64], cg: &sparse::CgReport, strips: &Strips) -> (FeaResult, Read) {
     let mesh = &model.mesh;
     let displacement: Vec<P3> = u.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
     let es = element_stresses(mesh, &model.d, &displacement, model.threads);
@@ -4284,9 +4310,27 @@ pub(crate) fn result_of(model: &Model, problem: &FeaProblem, judge: &Judge, size
     if mesh.through.is_empty() {
         calm(problem, size, mesh, &es, &mut rec.stress);
     }
-    let figures = Figures::read(judge, problem, mesh, &rec.stress, &es);
-    let read = Read { hot: figures.hot(judge, problem, mesh, &rec.stress), pressed: Vec::new(), figures, errs: rec.elem_err.clone(), total: rec.total_err };
-    (result(model, problem, &std::sync::Arc::new(size.clone()), judge, &read.figures, displacement, es, rec, cg, u), read)
+    let mut figures = Figures::read(judge, problem, mesh, &rec.stress, &es);
+    // A metal that gives is not used up where the skin under a pin is at yield: it is shut in there and lies the
+    // better for it. Under the strip what pulls counts, and how hard the strip is pressed; or the stress as it is,
+    // where that is less. (So that more load never counts for less.)
+    let mut judged = None;
+    if let Some(counts) = strips.counts.filter(|_| problem.options.carries.is_none() && !strips.spots.is_empty()) {
+        let under = crate::judge::under(&strips.spots);
+        let cut: Vec<[f64; 6]> = crate::pool::runs(mesh.nodes.len(), 256, |i| if under(mesh.nodes[i]) { pull_and_its_shear(&rec.stress[i]) } else { rec.stress[i] });
+        let mut vm = Figures::read_under(judge, problem, mesh, &rec.stress, &es, &strips.spots).vm;
+        if counts.value > vm.peak.value {
+            (vm.peak, vm.at, vm.wall) = (counts, None, None);
+        }
+        if vm.peak.value < figures.vm.peak.value {
+            figures.vm = vm;
+            judged = Some(cut);
+        }
+    }
+    let read = Read { hot: figures.hot(judge, problem, mesh, judged.as_ref().unwrap_or(&rec.stress)), pressed: Vec::new(), figures, errs: rec.elem_err.clone(), total: rec.total_err };
+    let mut result = result(model, problem, &std::sync::Arc::new(size.clone()), judge, &read.figures, displacement, es, rec, cg, u);
+    result.by_its_strips = judged.is_some();
+    (result, read)
 }
 
 /// What a solve on one mesh comes to.
@@ -4302,6 +4346,7 @@ fn result(model: &Model, problem: &FeaProblem, size: &std::sync::Arc<SizeGrid>, 
         max_displacement: furthest(mesh, u),
         max_von_mises: f.vm.raw,
         max_von_mises_away_from_sharp_edges: (f.vm.raw.value != f.vm.peak.value).then_some(f.vm.peak),
+        by_its_strips: false,
         point_load_radius: load.as_ref().map(|l| l.1),
         peak_under_point_load: load.map(|l| l.0),
         max_principal: f.p1,
@@ -4544,6 +4589,19 @@ const PATCH_TETS: usize = 15_000;
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    /// What pulls and what shears stays as it is; what is pressed from all sides, or one, leaves nothing.
+    #[test]
+    fn a_press_under_a_pin_counts_only_as_far_as_something_pulls() {
+        let vm = |s: [f64; 6]| von_mises(&pull_and_its_shear(&s));
+        let near = |a: f64, b: f64| assert!((a - b).abs() < 1e-9, "{a} and not {b}");
+        near(vm([100.0, 0.0, 0.0, 0.0, 0.0, 0.0]), 100.0);
+        near(vm([0.0, 0.0, 0.0, 0.0, 0.0, 100.0]), 100.0 * 3f64.sqrt());
+        near(vm([-100.0, -100.0, -60.0, 0.0, 0.0, 0.0]), 0.0);
+        near(vm([-100.0, 0.0, 0.0, 0.0, 0.0, 0.0]), 0.0);
+        // Pulled at 40 and pressed at 300 across: as were it pressed at 40.
+        near(vm([40.0, -300.0, 0.0, 0.0, 0.0, 0.0]), 40.0 * 3f64.sqrt());
+    }
 
     /// Two facets of a round rod make a dent where the edge between them runs the wrong way over it. Taken
     /// for a hole's wall, that dent had a corner beside it read closer up: the same part turned by a

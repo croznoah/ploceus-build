@@ -210,6 +210,18 @@ pub(crate) struct Found {
     pub spike: Option<Kind>,
 }
 
+/// Whether a place is as near one of these spots as that says.
+pub(crate) fn under(spots: &[(P3, f64)]) -> impl Fn(P3) -> bool + Sync + '_ {
+    let far = spots.iter().map(|s| s.1).fold(1e-9, f64::max);
+    let cell = move |p: P3| p.map(|x| (x / far).floor() as i64);
+    let mut grid: HashMap<[i64; 3], Vec<u32>> = HashMap::default();
+    spots.iter().enumerate().for_each(|(k, s)| grid.entry(cell(s.0)).or_default().push(k as u32));
+    move |p| {
+        let c = cell(p);
+        !spots.is_empty() && (0..27).filter_map(|d| grid.get(&[c[0] + d % 3 - 1, c[1] + d / 3 % 3 - 1, c[2] + d / 9 - 1])).flatten().any(|&k| dist(spots[k as usize].0, p) <= spots[k as usize].1)
+    }
+}
+
 pub(crate) struct Judge<'a> {
     problem: &'a FeaProblem,
     lines: Vec<Line>,
@@ -702,11 +714,17 @@ impl<'a> Judge<'a> {
 
     /// The most of each of `of` that counts, over a mesh's recovered stresses.
     /// (`own`: what each element has of itself, before it is averaged with those round it.)
-    pub fn most(&self, mesh: &QuadMesh, stress: &[[f64; 6]], own: &[[[f64; 6]; 4]], of: &[Of]) -> Vec<Found> {
+    /// (`strips`: spots where a pin presses on it, each with how near it only what pulls counts.)
+    pub fn most(&self, mesh: &QuadMesh, stress: &[[f64; 6]], own: &[[[f64; 6]; 4]], of: &[Of], strips: &[(P3, f64)]) -> Vec<Found> {
+        let under = under(strips);
         let evened = fea::evened(mesh, stress);
         let n = mesh.nodes.len();
         let spikes = self.spikes(mesh, &crate::pool::runs(n, 512, |i| fea::von_mises(&stress[i])));
         let near: Vec<usize> = (0..n).filter(|&i| spikes[i].is_some_and(|s| s.1 < 0.6)).collect();
+        // (Where to look goes by the stress there is, and only what is found there by what of it counts. The other way
+        // round a pin pulled at 104 MPa at the mouth of its hole read 89: the place was not looked at.)
+        let cut: Vec<[f64; 6]> = if strips.is_empty() { Vec::new() } else { crate::pool::runs(n, 256, |i| if under(mesh.nodes[i]) { fea::pull_and_its_shear(&stress[i]) } else { stress[i] }) };
+        let stress = if strips.is_empty() { stress } else { &cut };
         // Where the surface comes out of such a stretch: the stress falls off steeply there, and by the first node
         // past it a coarse mesh had a tenth less than a fine one. (Which node is within, which past it, and how
         // much of the way from one to the other. Not from one at the edge itself: what it has is no stress, and
@@ -794,6 +812,19 @@ impl<'a> Judge<'a> {
             self.carried_on(mesh, &own, &through, &mut out);
             out
         };
+        // Under a strip, also what it carries at its other face: a pin bends most at the mouth of its hole, and what is
+        // pressed on its one side there is pulled as hard on the other.
+        let other: Vec<Option<[f64; 6]>> = {
+            let at: Vec<usize> = if strips.is_empty() { Vec::new() } else { (0..through.len()).filter(|&k| self.lines[through[k].0].presses && under(through[k].1)).collect() };
+            let only: Vec<(P3, P3)> = at.iter().map(|&k| through[k].2).collect();
+            let off: Vec<f64> = at.iter().map(|&k| 0.1 * self.wall(through[k].0)).collect();
+            let by = |e: usize, l: [f64; 4]| fea::stress_at_bary(&own[e], l);
+            let mut out = vec![None; through.len()];
+            for (&k, a) in at.iter().zip(fea::read(mesh, &by, self.problem, &only, &off, &vec![f64::INFINITY; at.len()])) {
+                out[k] = a.map(|a| { let (mean, bend) = a.carries(); fea::pull_and_its_shear(&std::array::from_fn(|c| mean[c] - bend[c])) });
+            }
+            out
+        };
         let corners = self.at_corners(mesh, &evened, &through[..first]);
         // With a depth, sharp inside edges are read in the plane a crack there would open in: across the pull
         // of what lies straight in from the edge. (What holds a part has no such edge in truth: there it is the wall.)
@@ -863,15 +894,24 @@ impl<'a> Judge<'a> {
                         best = Some((Peak { value: x, at: p }, Some(self.lines[l].kind), Some(self.wall(l).min(depth.unwrap_or(f64::INFINITY))), s));
                     }
                 };
-                for ((t, s), beside) in through.iter().zip(&whole).zip(&beside) {
+                for (((t, s), o), beside) in through.iter().zip(&whole).zip(&other).zip(&beside) {
                     let line = &self.lines[t.0];
                     let Some(s) = s.as_ref().filter(|_| depth.is_none() || line.faces.is_none()) else { continue };
-                    let near: Vec<f64> = beside.iter().filter_map(|&k| whole[k].as_ref()).map(|s| f(s)).collect();
+                    // (What a wall carries right under a strip is the strip's own pressure too.)
+                    let cut = !strips.is_empty() && line.presses && under(t.1);
+                    let cut = |s: &[f64; 6]| if cut { fea::pull_and_its_shear(s) } else { *s };
+                    let s = &cut(s);
+                    let near: Vec<f64> = beside.iter().filter_map(|&k| whole[k].as_ref()).map(|s| f(&cut(s))).collect();
                     let x = (f(s) + near.iter().sum::<f64>()) / (1 + near.len()) as f64;
                     count(line.over.map_or(x, |n| x.max(f(&only_over(s, n)))), t.0, t.1, *s);
+                    if let Some(o) = o {
+                        let near: Vec<f64> = beside.iter().filter_map(|&k| other[k].as_ref()).map(|s| f(s)).collect();
+                        count((f(o) + near.iter().sum::<f64>()) / (1 + near.len()) as f64, t.0, t.1, *o);
+                    }
                 }
                 if !even {
                     for &(l, p, s) in &corners {
+                        let s = if !strips.is_empty() && self.lines[l].presses && under(p) { fea::pull_and_its_shear(&s) } else { s };
                         count(f(&s), l, p, s);
                     }
                 }

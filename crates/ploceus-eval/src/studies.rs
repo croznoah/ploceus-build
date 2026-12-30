@@ -1785,6 +1785,9 @@ fn holds_in_wood(d: f64, deep: f64, head_in: f64, thread_in: f64) -> (f64, f64) 
     (tears, (1.15 * (2.0 * bends * crush * d).sqrt()).min(crush * d * deep))
 }
 
+/// What is said of a metal part whose highest stress is only the skin under a pin.
+pub(crate) const UNDER_A_PIN: &str = "; where a pin lies on it, what pulls on it counts and the pressure over 2.5, as in EN 1993-1-8: the skin there may give a little";
+
 /// How strong a solved part is where it is weakest, as the build's own strength checks have it.
 /// `left_out`: places that are not judged by their stress.
 fn strength(r: &FeaResult, m: &SimMat, left_out: &dyn Fn(Vec3) -> bool) -> (f64, f64, Vec3, String) {
@@ -1804,7 +1807,7 @@ fn strength(r: &FeaResult, m: &SimMat, left_out: &dyn Fn(Vec3) -> bool) -> (f64,
     }
     let (most, at, dir) = fea::weakest(m, r).filter(|w| !left_out(w.1)).unwrap_or_else(|| (peak.value, vec(peak.at), principal_dir(&r.of.0)));
     let takes = m.yield_along(dir);
-    let mut out = (takes / most.max(1e-9), peak.value, at, format!("against {} yield {} MPa", m.m.name, g(takes)));
+    let mut out = (takes / most.max(1e-9), peak.value, at, format!("against {} yield {} MPa{}", m.m.name, g(takes), if r.by_its_strips { UNDER_A_PIN } else { "" }));
     if let Some(l) = r.max_layer_tension
         && m.printed
         && l.value > 0.0
