@@ -145,3 +145,20 @@ fn a_force_on_faces_that_look_different_ways_needs_its_way() {
     assert!(with("").diags.iter().any(|d| d.code == "E0642"));
     assert_eq!(with("toward -z").errors(), 0);
 }
+
+/// The middle of a fork's end is in the gap. A load at that point went on whichever prong the mesh had nearest: the same prong bent
+/// 0.6 mm printed solid and 0.17 printed hollow. It rests on both, as over the whole face: 0.32 mm by hand.
+#[test]
+fn a_load_at_a_point_in_a_gap_rests_on_both_sides_of_it() {
+    let _one = ploceus_eval::sim::fea::test_turn();
+    let of = |y: f64| {
+        let m = ploceus_eval::evaluate(&format!(
+            "printer {{ material: PLA, infill: 100 }}\npart hook print: -y {{\n  plate = box(4, 40, h: 30)\n  arm = add box(18, 9, h: 60) on plate.side(+x) at {{z: 15}}\n  fork = cut box(6, 9, h: 50) on arm.top\n}}\nfixed hook.plate.side(-x)\nload 10 N at hook.arm.top toward -z\ncheck deflection(hook, at: {{x: 62, y: {y}, z: 15}}) <= 2 mm\n"
+        ));
+        assert_eq!(m.errors(), 0, "{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
+        let d = &m.checks[0].detail;
+        d.split(" is ").nth(1).and_then(|t| t.split(' ').next()).and_then(|t| t.parse::<f64>().ok()).unwrap_or_else(|| panic!("{d}"))
+    };
+    let (a, b) = (of(6.0), of(-6.0));
+    assert!((0.29..0.35).contains(&a) && (a - b).abs() < 0.01, "{a} and {b} mm");
+}

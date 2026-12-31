@@ -4,7 +4,7 @@ design optimize_hook "A wall hook whose arm is sized by `ploceus optimize`: ligh
 // The arm is a cantilever (PLA, E 3000 MPa, printed so the arm runs along the layers): tip
 // deflection F L³ / 3 E I with I = w t³ / 12, so the deflection limit sets the thickness.
 
-printer { nozzle: 0.4 mm, layer: 0.2 mm, material: PLA }
+printer { nozzle: 0.4 mm, layer: 0.2 mm, material: PLA, infill: 100 }
 
 param arm_t = 6 in 3..9
 param arm_w = 10 in 6..14

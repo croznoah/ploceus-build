@@ -27,7 +27,7 @@ fn deck(load_at: P3) -> FeaResult {
         triangles: t,
         material: Elastic::transversely_isotropic(3500.0, 0.36, 2800.0, 0.3, 1100.0, [0.0, 0.0, 1.0], 1240.0),
         supports: vec![Support::fixed("front", front), Support::fixed("foot", foot)],
-        loads: vec![Load::Point { name: "speaker".into(), point: load_at, force: [0.0, 0.0, -2.942], radius: Some(0.8) }],
+        loads: vec![Load::Point { name: "speaker".into(), point: load_at, force: [0.0, 0.0, -2.942], radius: Some(0.8), gap: false }],
         options: FeaOptions { initial_tets: 4000, max_refinements: 2, budget: Duration::from_secs(60), ..Default::default() },
     };
     solve(&problem).unwrap()
@@ -103,7 +103,7 @@ fn a_point_load_patch_does_not_jump_a_slot() {
             triangles: t,
             material: Elastic::isotropic(2100.0, 0.38, 1270.0),
             supports: vec![Support::fixed("root", root)],
-            loads: vec![Load::Point { name: "press".into(), point: [-0.7, 29.0, 4.0], force: [0.0, 0.0, -5.0], radius }],
+            loads: vec![Load::Point { name: "press".into(), point: [-0.7, 29.0, 4.0], force: [0.0, 0.0, -5.0], radius, gap: false }],
             options: FeaOptions { initial_tets: 500, max_refinements: 0, budget: Duration::from_secs(60), ..Default::default() },
         };
         let r = solve(&problem).unwrap();

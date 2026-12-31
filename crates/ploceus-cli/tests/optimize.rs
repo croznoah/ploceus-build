@@ -74,7 +74,7 @@ fn a_part_no_reduced_model_fits_is_still_optimized_through_fea() {
     let dir = std::env::temp_dir().join(format!("ploceus-opt-fork-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("fork.weave");
-    std::fs::write(&file, "printer { nozzle: 0.4 mm, layer: 0.2 mm, material: PLA }\n\nparam arm_t = 9 in 3..10\n\npart hook print: -y {\n  plate = box(4, 40, h: 30)\n  arm = add box(18, arm_t, h: 60) on plate.side(+x) at {z: 15}\n  fork = cut box(6, arm_t, h: 50) on arm.top\n}\n\nfixed hook.plate.side(-x)\nload 10 N at hook.arm.top toward -z\n\ncheck deflection(hook, at: {x: 62, y: 6, z: 15}) <= 0.2 mm\n").unwrap();
+    std::fs::write(&file, "printer { nozzle: 0.4 mm, layer: 0.2 mm, material: PLA, infill: 100 }\n\nparam arm_t = 9 in 3..10\n\npart hook print: -y {\n  plate = box(4, 40, h: 30)\n  arm = add box(18, arm_t, h: 60) on plate.side(+x) at {z: 15}\n  fork = cut box(6, arm_t, h: 50) on arm.top\n}\n\nfixed hook.plate.side(-x)\nload 10 N at hook.arm.top toward -z\n\ncheck deflection(hook, at: {x: 62, y: 6, z: 15}) <= 0.8 mm\n").unwrap();
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let out = Command::new(env!("CARGO_BIN_EXE_ploceus"))
         .current_dir(&root)
@@ -86,10 +86,9 @@ fn a_part_no_reduced_model_fits_is_still_optimized_through_fea() {
     let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(code, 0, "{out}\n{err}");
     assert!(out.contains("screen open arm_t=4.5") && out.contains("? FEA at confirm"), "the screen leaves FEA-only samples open: {out}");
-    // Deflection falls steeply with arm_t (0.44 mm at 4, 0.23 at 5, 0.13 at 6 by FEA): the
-    // 0.2 mm limit is met a little over 5, well below the design's own 9.
+    // Deflection goes as 1/arm_t³ (0.32 mm at 9, by hand and by FEA): the 0.8 mm limit is met at 6.6.
     let t = best(&out, "arm_t");
-    assert!((5.0..6.0).contains(&t), "arm_t {t}\n{out}");
+    assert!((6.3..7.1).contains(&t), "arm_t {t}\n{out}");
     let defl = out.lines().find(|l| l.contains("deflection(hook") && l.contains("% from the limit")).unwrap_or_else(|| panic!("{out}"));
     assert!(defl.trim_start().starts_with("ACTIVE") && defl.contains("[FEA"), "answered by FEA and holding it: {defl}");
 }

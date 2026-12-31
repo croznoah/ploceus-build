@@ -339,8 +339,9 @@ pub enum Load {
     /// Pressure (MPa) pushing into the faces (along minus the outward normal).
     Pressure { name: String, triangles: Vec<u32>, pressure: f64 },
     /// Force (N) at a point on the surface, spread over the surface within `radius` mm
-    /// (default: about one element), so it does not make a singular spike.
-    Point { name: String, point: P3, force: P3, radius: Option<f64> },
+    /// (default: about one element), so it does not make a singular spike. `gap`: the point is in the air
+    /// between what it pushes on, as the middle of a fork's end is: on all of that round it, not one side.
+    Point { name: String, point: P3, force: P3, radius: Option<f64>, gap: bool },
     /// A twist (N mm, right hand about its direction) over the faces, with no push on the whole:
     /// each bit is pushed sideways to its arm from the faces' middle and as hard as that is long,
     /// as a stiff thing glued there would.
@@ -407,7 +408,7 @@ impl Load {
         Load::Pressure { name: name.into(), triangles, pressure }
     }
     pub fn point(name: &str, point: P3, force: P3) -> Load {
-        Load::Point { name: name.into(), point, force, radius: None }
+        Load::Point { name: name.into(), point, force, radius: None, gap: false }
     }
     pub fn gravity(g: P3) -> Load {
         Load::Gravity { g }
@@ -2247,7 +2248,7 @@ pub(crate) fn build_model_of(problem: &FeaProblem, size: &SizeGrid, mesh_deadlin
                     applied_size += norm(push);
                 }
             }
-            Load::Point { point, force, radius, .. } => {
+            Load::Point { point, force, radius, gap, .. } => {
                 // spread over boundary faces near the point
                 let mut best = (f64::INFINITY, 0usize);
                 let mut faces: Vec<(usize, f64, f64)> = Vec::new(); // (face, area, distance)
@@ -2271,7 +2272,8 @@ pub(crate) fn build_model_of(problem: &FeaProblem, size: &SizeGrid, mesh_deadlin
                 let r = radius.unwrap_or(1.5 * h_local);
                 let r = r.max(best.0 + 0.5 * r);
                 // only the faces joined to the nearest one within the patch: a patch wider than a
-                // thin prong must not reach across a slot onto the next one
+                // thin prong must not reach across a slot onto the next one (with the point in the slot, on both:
+                // which was nearest hung on the mesh, and the same fork bent 0.6 mm at one prong or 0.17)
                 let near: Vec<(usize, f64)> = faces.iter().filter(|x| x.2 <= r).map(|x| (x.0, x.1)).collect();
                 let mut by_node: HashMap<u32, Vec<usize>> = HashMap::default();
                 for (k, &(fi, _)) in near.iter().enumerate() {
@@ -2279,8 +2281,8 @@ pub(crate) fn build_model_of(problem: &FeaProblem, size: &SizeGrid, mesh_deadlin
                         by_node.entry(v).or_default().push(k);
                     }
                 }
-                let mut joined = vec![false; near.len()];
-                let mut stack: Vec<usize> = near.iter().position(|x| x.0 == best.1).into_iter().collect();
+                let mut joined = vec![*gap; near.len()];
+                let mut stack: Vec<usize> = near.iter().position(|x| x.0 == best.1).filter(|_| !gap).into_iter().collect();
                 for &k in &stack {
                     joined[k] = true;
                 }
@@ -3199,7 +3201,7 @@ pub(crate) fn pulled(s: &[f64; 6]) -> P3 {
 pub(crate) fn patched(problem: &FeaProblem, volume: f64) -> Option<FeaProblem> {
     let wide = 1.5 * auto_size(volume, PATCH_TETS);
     let spread = |l: &Load| match l {
-        Load::Point { name, point, force, radius: None } => Load::Point { name: name.clone(), point: *point, force: *force, radius: Some(wide) },
+        Load::Point { name, point, force, radius: None, gap } => Load::Point { name: name.clone(), point: *point, force: *force, radius: Some(wide), gap: *gap },
         l => l.clone(),
     };
     problem.loads.iter().any(|l| matches!(l, Load::Point { radius: None, .. })).then(|| FeaProblem { loads: problem.loads.iter().map(spread).collect(), ..problem.clone() })
@@ -5103,7 +5105,7 @@ pub(crate) mod tests {
     fn a_twist_is_in_balance() {
         let (v, t) = tetmesh::box_surface([0.0; 3], [10.0, 10.0, 30.0]);
         let on = |k: usize, at: f64| t.iter().enumerate().filter(|(_, x)| x.iter().all(|&i| v[i as usize][k] == at)).map(|x| x.0 as u32).collect::<Vec<u32>>();
-        let push = |x: f64, y: f64| Load::Point { name: format!("at {x}"), point: [x, 5.0, 28.0], force: [0.0, y, 0.0], radius: Some(3.0) };
+        let push = |x: f64, y: f64| Load::Point { name: format!("at {x}"), point: [x, 5.0, 28.0], force: [0.0, y, 0.0], radius: Some(3.0), gap: false };
         let run = |loads: Vec<Load>| {
             solve(&FeaProblem {
                 vertices: v.clone(),

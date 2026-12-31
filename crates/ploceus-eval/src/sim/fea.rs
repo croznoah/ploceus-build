@@ -779,11 +779,13 @@ fn given(pm: &crate::PartModel, body: &Body, case: &LoadCase, mut mesh: ploceus_
                 }
                 loads.push(Load::force(&l.what, tris, p3(l.direction * l.magnitude)));
             }
-            (LoadKind::Force, _) => {
+            (LoadKind::Force, of) => {
                 h.bytes(b"point");
                 h.v(l.point);
                 h.v(l.direction * (l.magnitude / load));
-                loads.push(Load::point(&l.what, p3(l.point), p3(l.direction * l.magnitude)));
+                // (The middle of a face may be in the air.)
+                let gap = of.as_ref().is_some_and(|f| (f.nearest(l.point) - l.point).length() > 1e-3);
+                loads.push(Load::Point { name: l.what.clone(), point: p3(l.point), force: p3(l.direction * l.magnitude), radius: None, gap });
             }
             (LoadKind::Pressure, Some(f)) => {
                 h.bytes(b"pressure");

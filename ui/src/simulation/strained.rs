@@ -143,7 +143,7 @@ mod tests {
         let f = strength(&all);
         let p = f.part("post").unwrap();
         assert_eq!((p.how, p.value.as_str(), p.words.as_str(), f.line.as_str()), (How::ToFix, "0.9×", "Push", "It is too weak for the push load"));
-        assert_eq!(rows(p, LOADS), [("Push", "0.9×", "Breaks under 1×", ""), ("Own", "7×", "At least 2×", "")]);
+        assert_eq!(rows(p, LOADS), [("Push", "0.9×", "Breaks under 1×", ""), ("Own", "7.4×", "At least 2×", "")]);
         assert_eq!(p.rows().find(|r| r.name == "Push").unwrap().more, "180 N");
         assert_eq!(rows(p, tested::TO_FIX)[0].0, "Make the post stronger");
     }
