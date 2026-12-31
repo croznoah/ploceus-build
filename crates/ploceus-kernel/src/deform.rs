@@ -388,8 +388,7 @@ fn deform_inner(b: &Body, w: &dyn Warp, tol: f64) -> Result<(Body, DeformReport)
     if report.min_stretch == f64::INFINITY {
         report.min_stretch = 1.0;
     }
-    // (What its faces were went round the shape it had.)
-    out.made.clear();
+    out.bend_made(b, |p| w.map(w.zone(p), p));
     Ok((out, report))
 }
 

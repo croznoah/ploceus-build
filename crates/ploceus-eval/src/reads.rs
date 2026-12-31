@@ -569,12 +569,15 @@ pub(crate) fn body_key(b: &Body) -> Key {
             h.str(feature).str(role).int(*instance as usize);
         }
     }
-    for ploceus_kernel::topo::Made { tag: ploceus_kernel::Tag { feature, role, instance }, rings } in made {
-        h.str(feature).str(role).int(*instance as usize).int(rings.len());
-        for r in rings.iter() {
-            h.int(r.len());
-            for q in r {
-                h.of(q);
+    for ploceus_kernel::topo::Made { tag: ploceus_kernel::Tag { feature, role, instance }, rings, left } in made {
+        h.str(feature).str(role).int(*instance as usize).int(left.len());
+        for rings in std::iter::once(rings).chain(left) {
+            h.int(rings.len());
+            for r in rings.iter() {
+                h.int(r.len());
+                for q in r {
+                    h.of(q);
+                }
             }
         }
     }

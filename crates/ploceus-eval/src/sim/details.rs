@@ -354,11 +354,27 @@ fn screws(ev: &Ev, sim: &mut Sim, n: &str, args: &[Arg]) -> Result<Measured, Str
     if let Some(w) = &grade.unknown {
         return Err(crate::hardware::unknown_stuff(w));
     }
+    let threads = hold.pullout;
     let (steel, _) = grade.takes(d, pitch);
     let mut gives = String::new();
     if steel < hold.pullout {
         gives = format!("; the screw itself gives first, at {} N ({})", g(steel), grade.said);
         hold.pullout = steel;
+    }
+    let mut hollow = false;
+    if let (Some(core), Some(body)) = (&m.core, &bp.body)
+        && let Some((tears, solid)) = torn_out(body, &m, start, dir, 0.5 * if insert { knurl } else { d }, bite)
+        && tears < threads
+    {
+        // (What the thread is drawn against is that wall, and what an insert turns in: it goes at that share of the torque.)
+        hold.strip_torque *= tears / threads;
+        hold.tighten_torque *= tears / threads;
+        hollow = n != "pullout";
+        if tears < hold.pullout {
+            hollow = true;
+            gives = format!("; the wall round its hole tears out of the print first, at {} N ({} of its {} mm go through solid layers, the rest hangs in {}% infill)", g(tears), g(solid), g(bite), g((core.fill * 100.0).round()));
+            hold.pullout = tears;
+        }
     }
     // Twisted that hard the screw breaks (class 8.8: 800 MPa where it starts to give at 640).
     let twists = grade.torque(d, pitch) / 0.7 * grade.breaks / grade.yields;
@@ -372,15 +388,6 @@ fn screws(ev: &Ev, sim: &mut Sim, n: &str, args: &[Arg]) -> Result<Measured, Str
             gives = format!("; the post round it tears off first, at {} N ({} mm across, {} mm² of it left round the hole)", g(tears), g(wide), g(area));
             hold.pullout = tears;
         }
-    }
-    let mut hollow = false;
-    if let (Some(core), Some(body)) = (&m.core, &bp.body)
-        && let Some((tears, solid)) = torn_out(body, &m, start, dir, 0.5 * if insert { knurl } else { d }, bite)
-        && tears < hold.pullout
-    {
-        gives = format!("; the wall round its hole tears out of the print first, at {} N ({} of its {} mm go through solid layers, the rest hangs in {}% infill)", g(tears), g(solid), g(bite), g((core.fill * 100.0).round()));
-        hold.pullout = tears;
-        hollow = true;
     }
     let k = frames.len().max(1) as f64;
     let notes = hold.notes.iter().skip(1).cloned().collect::<Vec<_>>().join("; ");

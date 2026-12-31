@@ -105,10 +105,13 @@ pub fn save(b: &Body) -> String {
         w.nl();
         for m in &b.made {
             w.tag(&m.tag);
-            w.int(m.rings.len());
-            for r in m.rings.iter() {
-                w.int(r.len());
-                r.iter().for_each(|q| w.vec3(*q));
+            w.int(m.left.len());
+            for rings in std::iter::once(&m.rings).chain(&m.left) {
+                w.int(rings.len());
+                for r in rings.iter() {
+                    w.int(r.len());
+                    r.iter().for_each(|q| w.vec3(*q));
+                }
             }
             w.nl();
         }
@@ -175,12 +178,17 @@ pub fn load(text: &str) -> Result<Body, String> {
     } else {
         for _ in 0..r.int()? {
             let tag = r.tag()?;
-            let mut rings = Vec::new();
-            for _ in 0..r.int()? {
-                let n = r.int()?;
-                rings.push((0..n).map(|_| r.vec3()).collect::<Result<Vec<_>, _>>()?);
+            let n = r.int()?;
+            let mut all = Vec::new();
+            for _ in 0..=n {
+                let mut rings = Vec::new();
+                for _ in 0..r.int()? {
+                    let n = r.int()?;
+                    rings.push((0..n).map(|_| r.vec3()).collect::<Result<Vec<_>, _>>()?);
+                }
+                all.push(Arc::new(rings));
             }
-            b.made.push(crate::topo::Made { tag, rings: Arc::new(rings) });
+            b.made.push(crate::topo::Made { tag, rings: all.remove(0), left: all });
         }
     }
     r.expect("end")?;

@@ -320,9 +320,7 @@ pub(crate) fn imprint(body: &Body, sh: &Shape, places: &[(Profile, FaceGeom, Fra
     for (k, (profile, geom, fr)) in places.iter().enumerate() {
         let mut t = contact_tool(sh, profile, geom, fr, cutting, name)?;
         if multi {
-            for face in &mut t.faces {
-                face.tag.instance = k as u32 + 1;
-            }
+            t.rename(|t| t.instance = k as u32 + 1);
         }
         tools.push(t);
     }

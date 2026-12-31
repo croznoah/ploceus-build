@@ -1,8 +1,9 @@
 //! FAIL pullout(lid.h) >= 500 N
-//! pass strip_torque(lid.h) >= 0.5 N*m
+//! FAIL strip_torque(lid.h) >= 0.5 N*m
 design pu18 "a screw in a print with two walls and 15% infill"
 // Solid, 6 mm of thread hold 932 N. What the thread bites is the wall round the hole, 0.9 mm thick, and that hangs in 0.8 mm
-// of skin and 5.2 mm of infill 6% as stiff: about 0.3 kN.
+// of skin and 5.2 mm of infill 6% as stiff: about 0.3 kN,
+// and a third of the torque, as that wall is what the thread is drawn against.
 printer { walls: 2, infill: 15 }
 part box1 material PETG { b = box(x: 30, y: 30, z: 20) at {x: 0, y: 0, z: 0}
  h = cut hole(M3 tap, depth: 6) on b.top at {x: 0, y: 0} }

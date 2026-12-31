@@ -189,9 +189,7 @@ fn copies(base: &Body, frames: &[Frame]) -> Body {
     let mut out = Body::default();
     for (k, f) in frames.iter().enumerate() {
         let mut b = base.placed(f);
-        for face in &mut b.faces {
-            face.tag.instance = k as u32 + 1;
-        }
+        b.rename(|t| t.instance = k as u32 + 1);
         ploceus_kernel::text::append(&mut out, &b);
     }
     out
@@ -481,9 +479,7 @@ fn knurl(geom: &FaceGeom, pitch: f64, depth: f64, angle: f64, name: &str, keep: 
                 let mut set = Body::default();
                 for (k, (f, len)) in frames.iter().enumerate() {
                     let mut g = groove(f, depth, lift, *len, name).map_err(kernel)?;
-                    for face in &mut g.faces {
-                        face.tag.instance = (count + k) as u32 + 1;
-                    }
+                    g.rename(|t| t.instance = (count + k) as u32 + 1);
                     ploceus_kernel::text::append(&mut set, &g);
                 }
                 count += frames.len();
@@ -550,9 +546,7 @@ fn knurl(geom: &FaceGeom, pitch: f64, depth: f64, angle: f64, name: &str, keep: 
                     lines += !pieces.is_empty() as usize;
                     for (a, b) in pieces {
                         let mut g = groove(&at(a), depth, lift, b - a, name).map_err(kernel)?;
-                        for face in &mut g.faces {
-                            face.tag.instance = (count + i) as u32 + 1;
-                        }
+                        g.rename(|t| t.instance = (count + i) as u32 + 1);
                         ploceus_kernel::text::append(&mut set, &g);
                     }
                 }
@@ -858,9 +852,7 @@ impl Helical {
                 lines += !pieces.is_empty() as usize;
                 for (a, b) in pieces {
                     let mut g = self.groove(th, sg, a / ds, b / ds, depth, clear, name).map_err(kernel)?;
-                    for face in &mut g.faces {
-                        face.tag.instance = (count + i) as u32 + 1;
-                    }
+                    g.rename(|t| t.instance = (count + i) as u32 + 1);
                     ploceus_kernel::text::append(&mut set, &g);
                 }
             }

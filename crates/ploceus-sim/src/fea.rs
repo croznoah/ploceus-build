@@ -2317,16 +2317,24 @@ pub(crate) fn build_model_of(problem: &FeaProblem, size: &SizeGrid, mesh_deadlin
                             pieces.push(joined(k, &|_| true, &mut had));
                         }
                     }
-                    // Round the hole its middle is in. But what is put across several pieces, as the prongs of a fork, rests on all of
-                    // each, as it does with `on`: a thin one further off has its share. (Which was nearest hung on the mesh, and the
-                    // same fork bent 0.6 mm at one prong or 0.17.)
-                    // (And of one piece on all of it as well, where what is nearest is all to one side, as the web of a U is: a push rests
-                    // on what is all round it. There it bent a ninth of what the whole of the U did.)
-                    let r = match &pieces[..] {
-                        [one] => Some(within(one).1).filter(|&r| all_round(*point, faces.iter().filter(|x| x.2 <= r).map(|x| face_area_normal(&mesh.boundary[x.0], &mesh.nodes)))),
-                        _ => None,
+                    // Round the hole its middle is in, or on both sides of the groove: as far out as it takes to have some of it all
+                    // round. But what is put across several pieces, as the prongs of a fork, or on a U, whose middle is as far from
+                    // it as most of it is, rests on all of each, as it does with `on`: a thin one further off has its share. (Which
+                    // was nearest hung on the mesh, and the same fork bent 0.6 mm at one prong or 0.17; a U with the push on its web
+                    // alone bent a sixth of what it does. All of a beam with a hole beside its middle had half its stress.)
+                    let all: Vec<usize> = (0..faces.len()).collect();
+                    let (near, r) = within(&all);
+                    let at = |r: f64| faces.iter().filter(move |x| x.2 <= r).map(|x| face_area_normal(&mesh.boundary[x.0], &mesh.nodes));
+                    let far = faces.iter().map(|x| x.2).fold(0.0, f64::max);
+                    let r = if pieces.len() == 1 && all_round(*point, at(r)) {
+                        r
+                    } else {
+                        let mut out: Vec<f64> = faces.iter().map(|x| x.2).filter(|&d| d > faces[near].2).collect();
+                        out.sort_by(f64::total_cmp);
+                        let k = out.partition_point(|&d| !all_round(*point, at(d)));
+                        let round = out.get(k).copied().unwrap_or(far);
+                        if far > FAR * round { round + (r - faces[near].2) } else { f64::INFINITY }
                     };
-                    let r = r.unwrap_or(f64::INFINITY);
                     chosen.extend(faces.iter().filter(|x| x.2 <= r).map(|x| (x.0, x.1)));
                 }
                 // (Added up in one order, whichever way they were found.)
@@ -3229,6 +3237,10 @@ pub(crate) fn pulled(s: &[f64; 6]) -> P3 {
     let best = n.into_iter().max_by(|p, q| dot3(*p, *p).total_cmp(&dot3(*q, *q))).expect("three");
     if dot3(best, best) > 1e-24 * (1.0 + x.abs()).powi(4) { unit(best) } else { [1.0, 0.0, 0.0] }
 }
+
+/// How many times as far from a point in the air as it takes to have some of a face all round it that face goes on, for a push there
+/// to rest on what is round it alone and not on all of it.
+const FAR: f64 = 4.0;
 
 /// Whether a point has flat faces (each its area, which way it looks and its middle) all round it: no half of the plane they are in
 /// is without. (Of faces that look many ways: yes.)

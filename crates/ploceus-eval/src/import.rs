@@ -371,9 +371,7 @@ pub(crate) fn whole_file<'a>(op: &'a FeatureOp, dir: Option<&Path>) -> Option<&'
 /// cuts where it would stand.
 pub(crate) fn build(t: &ImportSpec, feature: &str, cutting: bool) -> R<Body> {
     let mut b = if cutting { t.body.placed(&Frame::WORLD.flipped()) } else { (*t.body).clone() };
-    for f in &mut b.faces {
-        f.tag.feature = feature.to_string();
-    }
+    b.rename(|t| t.feature = feature.to_string());
     Ok(b)
 }
 

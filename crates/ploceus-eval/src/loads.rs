@@ -20,6 +20,7 @@
 
 use crate::value::{FaceSel, PartRef, Value};
 use crate::{Ev, Fail};
+use ploceus_geom::math::Math;
 use ploceus_geom::outline::along;
 use ploceus_geom::{Vec3, Within, v3};
 use ploceus_kernel::{Mesh, MeshParams};
@@ -151,6 +152,8 @@ pub struct FacePatch {
     /// The stretches of faces that are not in it as a whole. (Several can be of one face: what two features have of the
     /// face they share.)
     pub stretches: Vec<Stretch>,
+    /// What else of the same feature is in it though it was not named, where what is whose could not be told.
+    pub more: Vec<String>,
 }
 
 /// A stretch of some faces (`within x -90..-30`).
@@ -396,7 +399,8 @@ impl FacePatch {
     /// Several of one part as one (what is named twice counts once).
     fn joined(all: Vec<FacePatch>) -> FacePatch {
         let mut p = FacePatch::default();
-        for q in all {
+        for mut q in all {
+            p.more.append(&mut q.more);
             let faces: std::collections::HashSet<usize> = p.face_of.iter().copied().collect();
             if !q.face_of.iter().any(|f| faces.contains(f)) {
                 // (Its middle as worked out exactly, as all of it counts.)
@@ -579,6 +583,35 @@ fn of_outline(whole: &FacePatch, rings: &[Vec<Vec3>], n: Vec3) -> Vec<FacePatch>
     boxes.iter().map(|b| whole.within(vec![(u, b[0] - 1e-3, b[1] + 1e-3), (v, b[2] - 1e-3, b[3] + 1e-3)])).collect()
 }
 
+/// Which line of a component a face of it is from, by its role: `arm` of `arm.side(+x)`, nothing for its first line.
+fn inner(role: &str) -> &str {
+    role.split('(').next().and_then(|r| r.rsplit_once('.')).map_or("", |r| r.0)
+}
+
+/// What of a round face lies between the ends that `rings` has along its axis, and in the turn about it that has. (`None`: its axis
+/// is not along x, y or z.)
+fn on_round(frame: &ploceus_geom::Frame, radius: f64, rings: &[Vec<Vec3>]) -> Option<Within> {
+    let k = (0..3).find(|&k| along(frame.z, k).abs() > 1.0 - 1e-9)?;
+    let (u, v) = ((k + 1) % 3, (k + 2) % 3);
+    let (lo, hi) = rings.iter().flatten().map(|p| along(*p, k)).fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), x| (l.min(x), h.max(x)));
+    let mid = (along(frame.origin, u), along(frame.origin, v));
+    let mut turn: Vec<f64> = rings.iter().flatten().map(|p| (along(*p, v) - mid.1).datan2(along(*p, u) - mid.0)).collect();
+    turn.sort_by(f64::total_cmp);
+    let (first, last) = (*turn.first()?, *turn.last()?);
+    // The widest stretch of the turn without any of its edge: from where, how wide.
+    let bare = turn.windows(2).map(|w| (w[0], w[1] - w[0])).fold((last, first + std::f64::consts::TAU - last), |m, x| if x.1 > m.1 { x } else { m });
+    let mut w: Within = vec![(k, lo - 1e-3, hi + 1e-3)].into();
+    // (A whole turn has a point at every 7.5 degrees.)
+    if bare.1 > 0.2 {
+        let (from, wide) = (bare.0 + bare.1, std::f64::consts::TAU - bare.1);
+        let n = (wide / 0.4).ceil().max(1.0);
+        let out: Vec<(f64, f64)> = (0..=n as usize).map(|i| from + wide * i as f64 / n).map(|a| (mid.0 + 2.0 * radius * a.dcos(), mid.1 + 2.0 * radius * a.dsin())).collect();
+        let across = vec![[mid, out[0]], [mid, out[out.len() - 1]]];
+        w.outlines.push(std::sync::Arc::new(ploceus_geom::Outline { axes: (u, v), rings: vec![std::iter::once(mid).chain(out).collect()], across }));
+    }
+    Some(w)
+}
+
 struct Resolver<'a> {
     ev: &'a Ev,
     meshes: HashMap<usize, Mesh>,
@@ -671,15 +704,20 @@ impl Resolver<'_> {
         // alone, and a floor with 95 MPa in it passed with 0.7; `feet[1]` held both feet where a rail joined them.)
         let mut picked: Vec<usize> = Vec::new();
         let mut stretches: Vec<FacePatch> = Vec::new();
+        // What else is in what is taken, of the same feature: another line of its component, another copy. (Other features: see
+        // [`shared`], which knows how much.)
+        let mut more: Vec<String> = Vec::new();
+        let beside = |f: &ploceus_kernel::topo::Face, t: &ploceus_kernel::Tag| -> Vec<String> {
+            let other = |o: &&ploceus_kernel::Tag| o.feature == t.feature && (o.instance != t.instance || inner(&o.role) != inner(&t.role));
+            std::iter::once(&f.tag).chain(&f.merged).filter(other).map(|o| format!("{}{}.{}", o.feature, if o.instance > 0 { format!("[{}]", o.instance) } else { String::new() }, o.role)).collect()
+        };
         for (k, meant) in &named {
             let f = &body.faces[*k];
             let all = tags(f);
-            let one = |t: &ploceus_kernel::Tag| t.feature == f.tag.feature && t.instance == f.tag.instance;
-            let plane = match body.surface_of(ploceus_kernel::FaceId(*k as u32)) {
-                ploceus_geom::Surface::Plane { frame } => Some((frame.z, frame.z.dot(frame.origin))),
-                _ => None,
-            };
-            let made: Vec<&ploceus_kernel::topo::Made> = body.made.iter().filter(|m| all.contains(&m.tag) && plane.is_some_and(|(n, d)| m.lies_in(n, d))).collect();
+            let one = |t: &ploceus_kernel::Tag| t.feature == f.tag.feature && t.instance == f.tag.instance && inner(&t.role) == inner(&f.tag.role);
+            let surface = body.surface_of(ploceus_kernel::FaceId(*k as u32));
+            let plane = matches!(surface, ploceus_geom::Surface::Plane { .. });
+            let made: Vec<&ploceus_kernel::topo::Made> = body.made.iter().filter(|m| all.contains(&m.tag) && m.lies_on(surface)).collect();
             // (Several names of one face, not of several.)
             if meant.len() == all.len() || made.is_empty() && all.iter().all(one) {
                 picked.push(*k);
@@ -690,16 +728,23 @@ impl Resolver<'_> {
             let whole = FacePatch::from_mesh(m, |f| f == *k, Vec::new());
             let mut own: Vec<FacePatch> = Vec::new();
             for t in meant {
-                let took = match plane {
-                    Some((n, _)) => {
-                        let of: Vec<_> = made.iter().filter(|m| m.tag == *t).collect();
-                        (!of.is_empty()).then(|| of.iter().flat_map(|m| of_outline(&whole, &m.rings, n)).collect::<Vec<_>>())
-                    }
-                    // (A round face: by the room its feature takes up.)
-                    None if *t == f.tag => None,
-                    None => {
+                let of: Vec<_> = made.iter().filter(|m| m.tag == *t).collect();
+                // (Bent since: a face that still goes by all the names it had, with none of this one on it.)
+                if of.is_empty() && matches!(surface, ploceus_geom::Surface::Plane { .. } | ploceus_geom::Surface::Cylinder { .. }) && body.made.iter().any(|m| m.tag == *t) {
+                    continue;
+                }
+                let took = match surface {
+                    ploceus_geom::Surface::Plane { .. } if of.is_empty() => None,
+                    ploceus_geom::Surface::Plane { frame } => Some(of.iter().flat_map(|m| m.left.iter().fold(of_outline(&whole, &m.rings, frame.z), |all, left| all.iter().flat_map(|p| of_outline(p, left, frame.z)).collect())).collect::<Vec<_>>()),
+                    ploceus_geom::Surface::Cylinder { frame, radius } if !of.is_empty() && let Some(w) = of.iter().map(|m| on_round(frame, *radius, &m.rings)).collect::<Option<Vec<_>>>() => Some(w.into_iter().map(|w| whole.within(w)).collect()),
+                    // (Any other round face: by the room its feature takes up.)
+                    _ if *t == f.tag => None,
+                    _ => {
                         let pm = &self.ev.parts[i];
-                        let room = pm.feats.iter().find(|f| f.name == sel.feature).and_then(|f| f.instances.iter().find(|x| x.number == t.instance)?.extent).or(pm.features.iter().find(|f| f.name == sel.feature).and_then(|f| f.extent));
+                        let room = pm.feats.iter().find(|f| f.name == sel.feature).and_then(|f| f.instances.iter().find(|x| x.number == t.instance)?.extent).or(pm.features.iter().find(|f| f.name == sel.feature).and_then(|f| f.extent)).filter(|_| inner(&t.role).is_empty());
+                        if room.is_none() {
+                            more.extend(beside(f, t));
+                        }
                         Some(match room {
                             Some((lo, hi)) => vec![whole.within([(0, lo.x, hi.x), (1, lo.y, hi.y), (2, lo.z, hi.z)].into_iter().map(|(a, lo, hi)| (a, lo - 1e-3, hi + 1e-3)).collect::<Vec<_>>())],
                             None => vec![whole.clone()],
@@ -709,8 +754,12 @@ impl Resolver<'_> {
                 match took {
                     Some(v) => own.extend(v.into_iter().filter(|p| p.area > 0.0).map(|p| FacePatch { names: vec![name(t)], ..p })),
                     // (Under its own name all of it is taken, and what that adds is warned of.)
-                    None if *t == f.tag => own.push(whole.clone()),
+                    None if *t == f.tag => {
+                        more.extend(beside(f, t));
+                        own.push(whole.clone());
+                    }
                     None => {
+                        debug_assert!(plane);
                         let with = format!("{part}.{}.{}", f.tag.feature, f.tag.role);
                         return Err(Some(located(
                             "E0641",
@@ -728,7 +777,7 @@ impl Resolver<'_> {
             if own.area > 0.9995 * whole.area { picked.push(*k) } else { stretches.push(own) }
         }
         if picked.is_empty() && !stretches.is_empty() {
-            return Ok(FacePatch::joined(stretches));
+            return Ok(FacePatch { more, ..FacePatch::joined(stretches) });
         }
         if picked.is_empty() {
             let base = sel.feature.clone();
@@ -781,7 +830,8 @@ impl Resolver<'_> {
         if p.area <= 0.0 {
             return Err(Some(located("E0641", format!("`{what}` has no area"), span, "name a face, not an edge")));
         }
-        Ok(if stretches.is_empty() { p } else { FacePatch::joined(std::iter::once(p).chain(stretches).collect()) })
+        let p = if stretches.is_empty() { p } else { FacePatch::joined(std::iter::once(p).chain(stretches).collect()) };
+        Ok(FacePatch { more, ..p })
     }
 
     /// A point, put on the surface of the nearest made part.
@@ -1162,7 +1212,7 @@ fn shared<'a>(ev: &'a Ev, part: &str, patch: &'a FacePatch) -> Option<Shared<'a>
 /// A load on a face that is one with a level neighbour, where that puts it somewhere else than was named.
 fn pushed_beside(ev: &Ev, l: &Load) -> Option<Diag> {
     let f = l.faces.as_ref().filter(|_| l.spread && !l.of_height)?;
-    let Shared { own, others, boxes, more, middle, .. } = shared(ev, &l.part, f)?;
+    let Some(Shared { own, others, boxes, more, middle, .. }) = shared(ev, &l.part, f) else { return with_its_like(&l.part, f, &l.what, "is loaded further", l.span) };
     let off = (f.centroid - middle).length();
     let long = boxes.iter().map(|(lo, hi)| { let d = *hi - *lo; (0..3).filter(|k| along(f.normal, *k).abs() < 0.9).map(|k| along(d, k).powi(2)).sum::<f64>().sqrt() }).fold(0.0, f64::max);
     // (Round about the same middle it bends the part less: a beam held at both ends had two thirds of the stress.)
@@ -1189,11 +1239,25 @@ fn stretch_in(boxes: &[(Vec3, Vec3)], n: Vec3) -> String {
     ways.join(", ")
 }
 
+/// A face that is one with another of the same feature (of another line of its component, of another copy), where what is whose
+/// cannot be told.
+fn with_its_like(part: &str, f: &FacePatch, what: &str, does: &str, span: Span) -> Option<Diag> {
+    let mut with: Vec<String> = f.more.iter().map(|m| format!("`{part}.{m}`")).collect();
+    with.sort();
+    with.dedup();
+    if with.is_empty() {
+        return None;
+    }
+    let with = with.join(", ");
+    Some(Diag::warning("W0641", format!("`{what}` {does} than it names: that face is level with {with} and one with it, and which stretch of it is whose cannot be told"), span)
+        .fix(format!("give only its own stretch, with `within` on the line, or let it stand a little proud of {with} (0.02 mm will do); where all of it is meant, `accept W0641 {part}` with that")))
+}
+
 /// A held face that is one with a neighbour level with it, where that holds much more than was
 /// named, or a part of the design that is loaded.
 fn one_with_more(ev: &Ev, s: &Support, loads: &[Load]) -> Option<Diag> {
     let pm = ev.parts.iter().find(|p| p.name == s.part)?;
-    let Shared { own, others, mut boxes, ring, more, .. } = shared(ev, &s.part, &s.faces)?;
+    let Some(Shared { own, others, mut boxes, ring, more, .. }) = shared(ev, &s.part, &s.faces) else { return with_its_like(&s.part, &s.faces, &s.what, "holds more", s.span) };
     let names: Vec<&str> = loads.iter().filter(|l| l.part == s.part).filter_map(|l| l.faces.as_ref()).flat_map(|f| &f.names).filter_map(|n| n.split('.').next()).collect();
     let on = |f: &[&str]| names.iter().any(|n| f.contains(n));
     // (Loaded on what it names, it is most likely held there all over, as a plate taped to a wall is.)
@@ -1560,10 +1624,11 @@ fn ends_there(m: &crate::Model, s: &Support) -> String {
         .collect();
     // What is one face with it and is not named is not held, and may well be meant: the ribs under a lid that rests on its rim.
     // (Not what another line holds, and each neighbour once, whatever its side is called.)
-    let held: Vec<&str> = m.loads.iter().filter(|c| c.supports.iter().any(|x| std::ptr::eq(x, s))).flat_map(|c| &c.supports).filter(|x| x.part == s.part).flat_map(|x| &x.faces.names).map(|x| x.split(['.', '[']).next().unwrap_or(x)).collect();
-    let mut level: Vec<&ploceus_kernel::Tag> = pm.body.iter().flat_map(|b| s.faces.stretches.iter().flat_map(|x| &x.faces).flat_map(|&k| std::iter::once(&b.faces[k].tag).chain(&b.faces[k].merged))).filter(|t| t.role != "opening" && !held.contains(&t.feature.as_str())).collect();
+    // (By the line of its component it is from as well.)
+    let held: Vec<(&str, &str)> = m.loads.iter().filter(|c| c.supports.iter().any(|x| std::ptr::eq(x, s))).flat_map(|c| &c.supports).filter(|x| x.part == s.part).flat_map(|x| &x.faces.names).map(|x| x.split_once('.').map_or((x.as_str(), ""), |(f, role)| (f, inner(role)))).collect();
+    let mut level: Vec<&ploceus_kernel::Tag> = pm.body.iter().flat_map(|b| s.faces.stretches.iter().flat_map(|x| &x.faces).flat_map(|&k| std::iter::once(&b.faces[k].tag).chain(&b.faces[k].merged))).filter(|t| t.role != "opening" && !held.contains(&(t.feature.as_str(), inner(&t.role)))).collect();
     level.sort_by(|a, b| (&a.feature, &a.role).cmp(&(&b.feature, &b.role)));
-    level.dedup_by(|a, b| a.feature == b.feature);
+    level.dedup_by(|a, b| a.feature == b.feature && inner(&a.role) == inner(&b.role));
     let beside: Vec<String> = level.iter().map(|t| format!("`{}.{}.{}`", s.part, t.feature, t.role)).collect();
     if !beside.is_empty() {
         let does = if s.pushes { "rests" } else { "is held" };

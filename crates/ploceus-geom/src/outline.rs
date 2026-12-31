@@ -108,6 +108,39 @@ fn fewer_of(p: &[(f64, f64)], tol: f64, out: &mut Vec<(f64, f64)>) {
     }
 }
 
+/// Whether the edge of `cut` runs through what lies within `rings`, on a face that looks along `n`: not all of that is in it.
+pub fn runs_into(cut: &[Vec<Vec3>], rings: &[Vec<Vec3>], n: Vec3) -> bool {
+    let o = Outline::new(rings, n, &[]);
+    let of = |r: &[Vec<Vec3>]| -> Vec<[(f64, f64); 2]> {
+        r.iter().flat_map(|r| (0..r.len()).map(|i| [r[i], r[(i + 1) % r.len()]].map(|p| (along(p, o.axes.0), along(p, o.axes.1))))).collect()
+    };
+    let (cut, sides) = (of(cut), of(rings));
+    let (lo, hi) = sides.iter().flatten().fold(((f64::INFINITY, f64::INFINITY), (f64::NEG_INFINITY, f64::NEG_INFINITY)), |(l, h), p| ((l.0.min(p.0), l.1.min(p.1)), (h.0.max(p.0), h.1.max(p.1))));
+    // (Both follow a curve by pieces of their own.)
+    let near = 0.02 + 0.003 * ((hi.0 - lo.0).powi(2) + (hi.1 - lo.1).powi(2)).sqrt();
+    let inside = |p: (f64, f64)| {
+        let odd = sides.iter().filter(|[a, b]| (a.1 > p.1) != (b.1 > p.1) && p.0 < a.0 + (p.1 - a.1) / (b.1 - a.1) * (b.0 - a.0)).count() % 2 == 1;
+        odd && sides.iter().all(|[a, b]| off(p, *a, *b) > near)
+    };
+    cut.iter().any(|[p, q]| {
+        let d = (q.0 - p.0, q.1 - p.1);
+        // Where the sides cross it: between two of those it is in or out all along.
+        let mut at = vec![0.0, 1.0];
+        for [a, b] in &sides {
+            let e = (b.0 - a.0, b.1 - a.1);
+            let turn = d.0 * e.1 - d.1 * e.0;
+            if turn.abs() > 1e-12 {
+                let t = ((a.0 - p.0) * e.1 - (a.1 - p.1) * e.0) / turn;
+                if (0.0..1.0).contains(&t) {
+                    at.push(t);
+                }
+            }
+        }
+        at.sort_by(f64::total_cmp);
+        at.windows(2).any(|w| { let t = 0.5 * (w[0] + w[1]); inside((p.0 + d.0 * t, p.1 + d.1 * t)) })
+    })
+}
+
 /// What of some faces is meant. (Nothing in it: all of them.)
 #[derive(Clone, Debug, Default)]
 pub struct Within {
@@ -158,5 +191,16 @@ mod tests {
         assert!(o.has(v3(9.9, 0.1, 5.0)) && o.has(v3(-9.7, 0.1, 5.0)) && !o.has(v3(-10.1, 0.1, 5.0)) && !o.has(v3(-7.5, 7.5, 5.0)));
         let area = |r: &Vec<(f64, f64)>| 0.5 * r.iter().enumerate().map(|(i, a)| { let b = r[(i + 1) % r.len()]; a.0 * b.1 - b.0 * a.1 }).sum::<f64>();
         assert!((area(&o.rings[0]) / 314.16 - 1.0).abs() < 0.015, "{}", area(&o.rings[0]));
+    }
+
+    /// A cut runs into it; its own edge, a face larger than it and one beside it do not.
+    #[test]
+    fn a_cut_is_told_from_an_edge_shared() {
+        let square = |x: f64, y: f64, w: f64, h: f64| vec![v3(x, y, 0.0), v3(x + w, y, 0.0), v3(x + w, y + h, 0.0), v3(x, y + h, 0.0)];
+        let own = [square(0.0, 0.0, 60.0, 40.0)];
+        let into = |cut: &[Vec<Vec3>]| runs_into(cut, &own, Vec3::Z);
+        assert!(!into(&own) && !into(&[square(-10.0, -10.0, 90.0, 60.0)]) && !into(&[square(60.0, 0.0, 20.0, 40.0)]));
+        // Of the face it is in: a slot in from the edge, a strip off it, a hole.
+        assert!(into(&[square(-10.0, 0.0, 30.0, 40.0)]) && into(&[square(-10.0, -10.0, 90.0, 60.0), square(20.0, 15.0, 5.0, 5.0)]) && into(&[square(-5.0, 10.0, 90.0, 20.0)]));
     }
 }

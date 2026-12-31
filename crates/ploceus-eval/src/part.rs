@@ -403,6 +403,7 @@ impl Ev {
                     f.tag.feature = name.to_string();
                     f.merged.clear();
                 }
+                g.made.clear();
                 Some(g)
             }
             ShapeKind::Freeform(spec) if !matches!(spec.as_ref(), crate::freeform::Spec::Texture(_)) => {
@@ -1107,9 +1108,7 @@ impl Ev {
                 };
                 let mut tool = crate::wrap::tool(sh, &profile, &geom, &fr, cutting, name, span)?;
                 if multi {
-                    for face in &mut tool.faces {
-                        face.tag.instance = k as u32 + 1;
-                    }
+                    tool.rename(|t| t.instance = k as u32 + 1);
                 }
                 follows = crate::wrap::describe(&geom).to_string();
                 // (Its middle from its box: integrating fitted walls per copy is slow.)
@@ -1307,9 +1306,7 @@ impl Ev {
             }
             world_sides(&mut tool, cutting);
             if multi {
-                for face in &mut tool.faces {
-                    face.tag.instance = k as u32 + 1;
-                }
+                tool.rename(|t| t.instance = k as u32 + 1);
             }
             let mut inst = instance(&tool, fr, cutting, if multi { k as u32 + 1 } else { 0 });
             if t.round.is_none() && t.ball.is_none() && t.free.is_none() && on.is_some() {
@@ -1367,9 +1364,7 @@ impl Ev {
                 }
             }
             for (k, (t, i)) in tools.iter_mut().zip(insts.iter_mut()).enumerate() {
-                for face in &mut t.faces {
-                    face.tag.instance = k as u32 + 1;
-                }
+                t.rename(|t| t.instance = k as u32 + 1);
                 i.number = k as u32 + 1;
             }
             extra = format!(" x{}{}", tools.len(), if planes.len() == 1 { ", mirrored" } else { "" });
@@ -1429,9 +1424,7 @@ impl Ev {
                 }
             }
             for (k, (t, i)) in tools.iter_mut().zip(insts.iter_mut()).enumerate() {
-                for face in &mut t.faces {
-                    face.tag.instance = k as u32 + 1;
-                }
+                t.rename(|t| t.instance = k as u32 + 1);
                 i.number = k as u32 + 1;
             }
             let about = match &rv[1] {
@@ -2620,13 +2613,7 @@ impl Ev {
         };
         built
             .map(|(mut b, gear, mut marks)| {
-                b.made.iter_mut().for_each(|m| m.tag.feature = feature.to_string());
-                for f in &mut b.faces {
-                    f.tag.feature = feature.to_string();
-                    for m in &mut f.merged {
-                        m.feature = feature.to_string();
-                    }
-                }
+                b.rename(|t| t.feature = feature.to_string());
                 for m in &mut marks {
                     m.feature = feature.to_string();
                 }
@@ -2700,13 +2687,7 @@ impl Ev {
                     }
                     t.instance = 0;
                 };
-                b.made.iter_mut().for_each(|m| rename(&mut m.tag));
-                for f in &mut b.faces {
-                    rename(&mut f.tag);
-                    for m in &mut f.merged {
-                        rename(m);
-                    }
-                }
+                b.rename(rename);
                 Ok((b, gear, marks))
             }
             _ if self.comp_origin.contains_key(cn) => Err(format!("component `{cn}` did not build: the error is shown at the `use` line")),
@@ -4981,18 +4962,32 @@ fn flip_y(p: &Profile) -> Profile {
 /// they are named by the direction the cutter's side faced.)
 fn world_sides(tool: &mut Body, cutting: bool) {
     const LOCAL: [&str; 4] = ["side(+x)", "side(-x)", "side(+y)", "side(-y)"];
+    let _ = cutting;
     let axes = [(v3(1.0, 0.0, 0.0), "x"), (v3(0.0, 1.0, 0.0), "y"), (v3(0.0, 0.0, 1.0), "z")];
+    let way = |tool: &Body, i: usize| {
+        let ploceus_geom::Surface::Plane { frame } = *tool.surface_of(FaceId(i as u32)) else { return None };
+        let n = if tool.faces[i].sense { frame.z } else { -frame.z };
+        axes.iter().find(|(a, _)| n.dot(*a).abs() > 1.0 - 1e-9).map(|(a, name)| format!("side({}{name})", if n.dot(*a) > 0.0 { "+" } else { "-" }))
+    };
+    // (And what it was before another became one with it goes by the same name.)
+    let mut was: Vec<Option<String>> = vec![None; tool.made.len()];
     for i in 0..tool.faces.len() {
-        let f = FaceId(i as u32);
-        if !LOCAL.contains(&tool.faces[i].tag.role.as_str()) {
+        let local = |t: &Tag| LOCAL.contains(&t.role.as_str());
+        if !std::iter::once(&tool.faces[i].tag).chain(&tool.faces[i].merged).any(local) {
             continue;
         }
-        let ploceus_geom::Surface::Plane { frame } = *tool.surface_of(f) else { continue };
-        let n = if tool.faces[i].sense { frame.z } else { -frame.z };
-        let _ = cutting;
-        if let Some((a, name)) = axes.iter().find(|(a, _)| n.dot(*a).abs() > 1.0 - 1e-9) {
-            let sign = if n.dot(*a) > 0.0 { "+" } else { "-" };
-            tool.faces[i].tag.role = format!("side({sign}{name})");
+        let Some(role) = way(tool, i) else { continue };
+        let s = tool.surface_of(FaceId(i as u32)).clone();
+        let f = &tool.faces[i];
+        for (_, was) in tool.made.iter().zip(&mut was).filter(|(m, _)| local(&m.tag) && (f.tag == m.tag || f.merged.contains(&m.tag)) && m.lies_on(&s)) {
+            *was = Some(role.clone());
+        }
+        let f = &mut tool.faces[i];
+        std::iter::once(&mut f.tag).chain(&mut f.merged).filter(|t| local(t)).for_each(|t| t.role = role.clone());
+    }
+    for (m, was) in tool.made.iter_mut().zip(was) {
+        if let Some(role) = was {
+            m.tag.role = role;
         }
     }
     // A polygon's numbered sides that face straight along an axis also go by that direction,
@@ -5003,17 +4998,16 @@ fn world_sides(tool: &mut Body, cutting: bool) {
         if !(r.starts_with("side(") && r[5..r.len() - 1].chars().all(|c| c.is_ascii_digit())) {
             continue;
         }
-        let ploceus_geom::Surface::Plane { frame } = *tool.surface_of(FaceId(i as u32)) else { continue };
-        let n = if f.sense { frame.z } else { -frame.z };
-        if let Some((a, name)) = axes.iter().find(|(a, _)| n.dot(*a).abs() > 1.0 - 1e-9) {
-            let sign = if n.dot(*a) > 0.0 { "+" } else { "-" };
-            named.push((i, format!("side({sign}{name})")));
-        }
+        named.extend(way(tool, i).map(|role| (i, role)));
     }
     for (i, role) in &named {
         let taken = tool.faces.iter().any(|f| f.tag.role == *role);
         if !taken && named.iter().filter(|(_, r)| r == role).count() == 1 {
-            let t = ploceus_kernel::Tag { role: role.clone(), ..tool.faces[*i].tag.clone() };
+            let own = tool.faces[*i].tag.clone();
+            let t = Tag { role: role.clone(), ..own.clone() };
+            let s = tool.surface_of(FaceId(*i as u32)).clone();
+            let same: Vec<_> = tool.made.iter().filter(|m| m.tag == own && m.lies_on(&s)).map(|m| ploceus_kernel::topo::Made { tag: t.clone(), ..m.clone() }).collect();
+            tool.made.extend(same);
             tool.faces[*i].merged.push(t);
         }
     }

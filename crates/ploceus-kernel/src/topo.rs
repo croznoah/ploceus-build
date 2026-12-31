@@ -110,13 +110,19 @@ pub struct Face {
     pub merged: Vec<Tag>,
 }
 
-/// What a flat face went round before another level with it became one with it: its name says that much of the face, and
-/// no more.
+/// Loops, each as points in order (curves by short straight pieces).
+pub type Rings = std::sync::Arc<Vec<Vec<Vec3>>>;
+
+/// What a flat or a straight round face went round before another level with it became one with it: its name says that much of
+/// the face, and no more.
 #[derive(Clone, Debug)]
 pub struct Made {
     pub tag: Tag,
-    /// Its outer loop and its holes, as points in order (curves by short straight pieces).
-    pub rings: std::sync::Arc<Vec<Vec<Vec3>>>,
+    /// Its outer loop and its holes.
+    pub rings: Rings,
+    /// The same of what was left of the face it is in each time that had been cut and another became one with it: what filled the
+    /// cut again is not it.
+    pub left: Vec<Rings>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -172,16 +178,30 @@ impl Clone for Boxed {
     }
 }
 
-/// Whether two planes are one, whichever way each looks.
-fn level(a: (Vec3, f64), b: (Vec3, f64)) -> bool {
-    let s = a.0.dot(b.0);
-    s.abs() > 1.0 - 1e-9 && (a.1 - b.1 * s.signum()).abs() < 1e-5
+/// Whether two planes are one, whichever way each looks, or two cylinders.
+fn level(a: &Surface, b: &Surface) -> bool {
+    match (a, b) {
+        (Surface::Plane { frame: a }, Surface::Plane { frame: b }) => {
+            let s = a.z.dot(b.z);
+            s.abs() > 1.0 - 1e-9 && (a.z.dot(a.origin) - b.z.dot(b.origin) * s.signum()).abs() < 1e-5
+        }
+        (Surface::Cylinder { frame: a, radius: r }, Surface::Cylinder { frame: b, radius: q }) => {
+            let d = b.origin - a.origin;
+            a.z.dot(b.z).abs() > 1.0 - 1e-9 && (r - q).abs() < 1e-5 && (d - a.z * d.dot(a.z)).length() < 1e-5
+        }
+        _ => false,
+    }
 }
 
 impl Made {
-    /// Whether it lies in the plane with this normal, that far along it.
-    pub fn lies_in(&self, n: Vec3, d: f64) -> bool {
-        self.rings.iter().flatten().all(|q| (n.dot(*q) - d).abs() < 1e-4)
+    /// Whether it lies in this plane or on this cylinder.
+    pub fn lies_on(&self, s: &Surface) -> bool {
+        let off = |q: Vec3| match s {
+            Surface::Plane { frame } => frame.z.dot(q - frame.origin),
+            Surface::Cylinder { frame, radius } => { let d = q - frame.origin; (d - frame.z * d.dot(frame.z)).length() - radius }
+            _ => f64::INFINITY,
+        };
+        self.rings.iter().flatten().all(|q| off(*q).abs() < 1e-4)
     }
 }
 
@@ -208,8 +228,30 @@ impl Body {
 
     fn move_made(&mut self, to: impl Fn(Vec3) -> Vec3) {
         for m in &mut self.made {
-            m.rings = std::sync::Arc::new(m.rings.iter().map(|r| r.iter().map(|q| to(*q)).collect()).collect());
+            for r in std::iter::once(&mut m.rings).chain(&mut m.left) {
+                *r = std::sync::Arc::new(r.iter().map(|r| r.iter().map(|q| to(*q)).collect()).collect());
+            }
         }
+    }
+
+    /// Change names wherever this body has them: of its faces, of what is one with them, and of what each was.
+    pub fn rename(&mut self, name: impl Fn(&mut Tag)) {
+        self.faces.iter_mut().flat_map(|f| std::iter::once(&mut f.tag).chain(&mut f.merged)).for_each(&name);
+        self.made.iter_mut().for_each(|m| name(&mut m.tag));
+    }
+
+    /// Carry what its faces were over to a shape it was bent into: `b` before that. (The straight ones by short pieces too. What
+    /// is not on one face any more is let go.)
+    pub(crate) fn bend_made(&mut self, b: &Body, to: impl Fn(Vec3) -> Vec3) {
+        const PIECES: usize = 8;
+        let bent = |r: &Rings| -> Rings {
+            let ring = |r: &Vec<Vec3>| (0..r.len()).flat_map(|i| { let (p, q) = (r[i], r[(i + 1) % r.len()]); (0..PIECES).map(move |k| p + (q - p) * (k as f64 / PIECES as f64)) }).map(&to).collect();
+            std::sync::Arc::new(r.iter().map(ring).collect())
+        };
+        let made: Vec<Made> = b.made.iter().map(|m| Made { tag: m.tag.clone(), rings: bent(&m.rings), left: m.left.iter().map(bent).collect() }).collect();
+        // (All that goes by a name or none of it: where some is told, a face without any has none.)
+        let lost: Vec<Tag> = made.iter().filter(|m| !self.faces.iter().any(|f| (f.tag == m.tag || f.merged.contains(&m.tag)) && m.lies_on(&self.surfaces[f.surface.ix()]))).map(|m| m.tag.clone()).collect();
+        self.made = made.into_iter().filter(|m| !lost.contains(&m.tag)).collect();
     }
 
     /// The outline of a face, as [`Made::rings`] has it.
@@ -231,38 +273,39 @@ impl Body {
         f.loops.iter().map(ring).collect()
     }
 
-    /// Note what the flat faces of `a` and `b` that are one with others in this body were (it was made of those two).
+    /// Note what the faces of `a` and `b` that are one with others in this body were (it was made of those two).
     pub(crate) fn note_made(&mut self, a: &Body, b: &Body) {
-        let mut made: Vec<Made> = a.made.iter().chain(&b.made).cloned().collect();
-        let mut seen: Vec<(&Tag, Vec3, f64)> = Vec::new();
-        for f in &self.faces {
-            // (One that goes by several names by itself, or was one with others before, is as it was.)
-            let as_it_was = || a.faces.iter().chain(&b.faces).any(|g| g.tag == f.tag && g.merged == f.merged);
-            let Some((n, d)) = self.plane_of(f).filter(|_| !f.merged.is_empty() && !as_it_was()) else { continue };
-            for t in std::iter::once(&f.tag).chain(&f.merged) {
-                if seen.iter().any(|s| s.0 == t && level((s.1, s.2), (n, d))) {
+        let mut made: Vec<Made> = Vec::new();
+        for of in [a, b] {
+            let mut had = of.made.clone();
+            let mut seen: Vec<(&Tag, &Surface)> = Vec::new();
+            for f in &self.faces {
+                // (One that goes by several names by itself, or was one with others before, is as it was.)
+                let as_it_was = || a.faces.iter().chain(&b.faces).any(|g| g.tag == f.tag && g.merged == f.merged);
+                let s = &self.surfaces[f.surface.ix()];
+                if f.merged.is_empty() || !matches!(s, Surface::Plane { .. } | Surface::Cylinder { .. }) || as_it_was() {
                     continue;
                 }
-                seen.push((t, n, d));
-                for of in [a, b] {
-                    if of.made.iter().any(|m| m.tag == *t && m.lies_in(n, d)) {
+                for t in std::iter::once(&f.tag).chain(&f.merged) {
+                    if seen.iter().any(|x| x.0 == t && level(x.1, s)) {
                         continue;
                     }
-                    let was = of.faces.iter().filter(|g| (g.tag == *t || g.merged.contains(t)) && of.plane_of(g).is_some_and(|p| level(p, (n, d))));
-                    made.extend(was.map(|g| Made { tag: t.clone(), rings: std::sync::Arc::new(of.rings(g)) }));
+                    seen.push((t, s));
+                    let was = of.faces.iter().filter(|g| (g.tag == *t || g.merged.contains(t)) && level(&of.surfaces[g.surface.ix()], s)).map(|g| of.rings(g));
+                    if !of.made.iter().any(|m| m.tag == *t && m.lies_on(s)) {
+                        made.extend(was.map(|r| Made { tag: t.clone(), rings: std::sync::Arc::new(r), left: Vec::new() }));
+                    } else if let Surface::Plane { frame } = s {
+                        let left: Rings = std::sync::Arc::new(was.flatten().collect());
+                        for m in had.iter_mut().filter(|m| m.tag == *t && m.lies_on(s) && ploceus_geom::outline::runs_into(&left, &m.rings, frame.z)) {
+                            m.left.push(left.clone());
+                        }
+                    }
                 }
             }
+            made.append(&mut had);
         }
         made.retain(|m| self.faces.iter().any(|f| !f.merged.is_empty() && (f.tag == m.tag || f.merged.contains(&m.tag))));
         self.made = made;
-    }
-
-    /// A flat face's plane: its normal, and how far along that it lies.
-    fn plane_of(&self, f: &Face) -> Option<(Vec3, f64)> {
-        match &self.surfaces[f.surface.ix()] {
-            Surface::Plane { frame } => Some((frame.z, frame.z.dot(frame.origin))),
-            _ => None,
-        }
     }
 
     /// The body's mirror image in a plane: a valid solid, every loop reversed so it still runs

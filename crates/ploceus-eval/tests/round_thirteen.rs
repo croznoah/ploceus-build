@@ -238,3 +238,71 @@ fn a_load_at_the_middle_of_a_u_is_on_its_arms_too() {
     let (at, on) = (of("at", holed), of("on", holed));
     assert!(at < 0.95 * on && at > 0.7 * on, "{at} and {on} mm");
 }
+
+/// What a load or a support takes, mm², in the order written.
+fn taken(src: &str) -> Vec<f64> {
+    let m = ploceus_eval::evaluate(src);
+    assert_eq!(m.errors(), 0, "{src}\n{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
+    let c = &m.loads[0];
+    c.supports.iter().map(|s| s.faces.area).chain(c.loads.iter().filter_map(|l| l.faces.as_ref()).map(|f| f.area)).map(|a| a.round()).collect()
+}
+
+/// A component's faces go by the name of its first line, and copies by a number: where two of them are level and one face, each
+/// name still takes its own. (Copies, a turn and a bend lost which was which: the whole arm was held with its foot, 0 mm for 0.271.)
+#[test]
+fn a_face_in_a_component_is_its_own_line_and_copy() {
+    let bracket = "component bracket(l) {\n  foot = box(20, 20, h: 10) at {x: 10, y: 0, z: 0}\n  arm = add box(l, 20, h: 10) at {x: 20 + l/2, y: 0, z: 0}\n}\n";
+    // Two of them, one turned, one bent.
+    let two = format!("{bracket}part p material s355 {{\n  a = bracket(100) at [{{x: 0, y: 0, z: 0}}, {{x: 0, y: 40, z: 0}}]\n  tie = add box(10, 60, h: 10) at {{x: 115, y: 20, z: 0}}\n}}\n");
+    assert_eq!(taken(&format!("{two}fixed p.a.bottom\nload 500 N on p.a[2].arm.top toward -z\n")), [800.0, 2000.0]);
+    let turned = format!("{bracket}part p material s355 {{\n  a = bracket(100) at {{x: 0, y: 0, z: 0}} spin 90\n}}\n");
+    assert_eq!(taken(&format!("{turned}fixed p.a.side(+x)\nload 200 N on p.a.arm.top toward -z\n")), [200.0, 2000.0]);
+    let bent = bracket.replace("20 + l/2, y: 0, z: 0}\n", "20 + l/2, y: 0, z: 0}\n  curl = bend(30 deg, toward: +z, r: 20, at: 80, along: +x)\n");
+    assert_eq!(taken(&format!("{bent}part p material s355 {{\n  a = bracket(100)\n}}\nfixed p.a.bottom\nload 100 N on p.a.arm.side(+x) toward -z\n")), [400.0, 200.0]);
+    // Round pieces in line, of one diameter.
+    let round = "component rod(l) {\n  grip = cylinder(d: 20, h: 30) at {x: 0, y: 0, z: 0}\n  stem = add cylinder(d: 20, h: l) at {x: 0, y: 0, z: 30}\n}\npart p material s355 {\n  a = rod(170)\n}\n";
+    // (2 pi 10 30, by short flat pieces.)
+    let side = taken(&format!("{round}fixed p.a.side\nload 500 N on p.a.stem.top toward +x\n"));
+    assert!((side[0] - 1885.0).abs() < 3.0 && side[1] == 314.0, "{side:?}");
+    // Copies of a component whose tips are level with its bars.
+    let lever = "component lever(l) {\n  bar = box(l, 20, h: 14) at {x: l/2, y: 0, z: 0}\n  tip = add box(20, 30, h: 14) at {x: l - 10, y: 0, z: 0}\n}\npart p material s355 {\n  wall = box(10, 100, h: 14) at {x: -5, y: 25, z: 0}\n  a = add lever(200) at [{x: 0, y: 0, z: 0}, {x: 0, y: 50, z: 0}]\n}\n";
+    for k in [1, 2] {
+        assert_eq!(taken(&format!("{lever}fixed p.wall.side(-x)\nload 1000 N on p.a[{k}].tip.top toward -z\n")), [1400.0, 600.0]);
+    }
+}
+
+/// A slot cut in a foot and an arm put back in it, level below: the foot is what the slot left of it.
+#[test]
+fn what_fills_a_cut_again_is_not_what_was_cut() {
+    let of = |lug: f64| taken(&format!("part p material s355 {{\n  base = box(60, 40, h: 10) at {{x: 30, y: 0, z: 0}}\n  lug = add box(20, 60, h: {}) at {{x: 10, y: 0, z: {lug}}}\n  slot = cut box(42, 12, h: 12) at {{x: 40, y: 0, z: -1}}\n  arm = add box(140, 6, h: 10) at {{x: 88, y: 0, z: 0}}\n}}\nfixed p.base.bottom\nload 60 N on p.arm.side(+x) toward -z\n", 10.0 - lug));
+    assert_eq!(of(0.0), of(0.5));
+}
+
+/// A hole a little beside a beam's middle: a load there is on what is round the hole, not all along the beam, which had half of
+/// the bend and a third of the stress. So with a groove across it.
+#[test]
+fn a_load_at_a_middle_in_a_hole_or_a_groove_stays_there() {
+    let _one = ploceus_eval::sim::fea::test_turn();
+    let of = |cut: &str| {
+        let m = ploceus_eval::evaluate(&format!("part p material s355 {{\n  beam = box(200, 30, h: 10) at {{x: 100, y: 0, z: 0}}\n  gone = cut {cut}\n}}\nfixed p.beam.side(-x), p.beam.side(+x)\nload 1000 N at p.beam.top toward -z\ncheck deflection(p) <= 1 mm\n"));
+        assert_eq!(m.errors(), 0, "{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
+        let d = &m.checks[0].detail;
+        d.split(" is ").nth(1).and_then(|t| t.split(' ').next()).and_then(|t| t.parse::<f64>().ok()).unwrap_or_else(|| panic!("{d}"))
+    };
+    let (beside, amid, groove) = (of("hole(16) on beam.top at {x: 105, y: 0} through"), of("hole(16) on beam.top at {x: 100, y: 0} through"), of("box(6, 40, h: 2) at {x: 100, y: 0, z: 8}"));
+    assert!((beside / amid - 1.0).abs() < 0.05 && (0.085..0.11).contains(&amid), "{beside} and {amid} mm");
+    // PL³/192EI is 0.079 mm without the groove.
+    assert!((0.08..0.11).contains(&groove), "{groove} mm");
+}
+
+/// A thread in a hollow print is drawn against the wall round its hole: where that tears out, it is no tighter than that.
+#[test]
+fn a_screw_in_a_hollow_print_strips_at_what_its_wall_holds() {
+    let of = |infill: f64| {
+        let m = ploceus_eval::evaluate(&format!("part base material PLA infill: {infill} {{\n  body = box(60, 40, h: 14) at {{x: 0, y: 0, z: 0}}\n  holes = cut hole(M5 tap, depth: 13) on body.top at row(2, 30)\n}}\npart lid material PLA infill: 100 {{\n  plate = box(60, 40, h: 6) at {{x: 0, y: 0, z: 14}}\n  screws = cut hole(M5 clearance) on plate.top at row(2, 30) through\n}}\nhardware M5x16 x2 at lid.screws \"lid\"\ncheck strip_torque(lid.screws) >= 0.1 N*m\ncheck pullout(lid.screws) >= 1 N\n"));
+        assert_eq!(m.errors(), 0, "{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
+        [0, 1].map(|i| { let d = &m.checks[i].detail; d.split(" is ").nth(1).and_then(|t| t.split(' ').next()).and_then(|t| t.parse::<f64>().ok()).unwrap_or_else(|| panic!("{d}")) })
+    };
+    let (solid, hollow) = (of(100.0), of(15.0));
+    assert!(hollow[0] < 0.4 * solid[0] && (hollow[0] / solid[0] / (hollow[1] / solid[1]) - 1.0).abs() < 0.02, "{hollow:?} of {solid:?}");
+}
