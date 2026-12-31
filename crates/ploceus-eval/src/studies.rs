@@ -467,8 +467,8 @@ impl<'a> Shop<'a> {
     }
 }
 
-/// Parts welded to each other as the one part they are to whatever shakes them, under the name of
-/// the one asked about: held where any of them is, with the loads of them all.
+/// Parts welded to each other as the one part they are to whatever shakes them, joined along their beads and not where they
+/// only lie on each other, under the name of the one asked about: held where any of them is, with the loads of them all.
 struct Piece {
     part: PartModel,
     case: LoadCase,
@@ -487,8 +487,18 @@ impl Piece {
         const OF: char = '\u{1}';
         let mut whole: Option<ploceus_kernel::Body> = None;
         let mut faces: Vec<Vec<ploceus_kernel::Tag>> = Vec::new();
-        for (k, n) in names.iter().enumerate() {
-            let mut b = shop.part(n)?.body.clone().expect("it has a body");
+        let mut bodies = names.iter().map(|n| Ok(shop.part(n)?.body.clone().expect("it has a body"))).collect::<Res<Vec<_>>>()?;
+        let place = |k: usize| shop.parts.iter().position(|p| p.name == names[k]);
+        for i in 0..names.len() {
+            for j in 0..names.len() {
+                if place(i) < place(j)
+                    && let Some((cut, left)) = crate::welds::slit(shop.welds, (names[i], &bodies[i]), (names[j], &bodies[j])).map_err(|e| format!("`{}` and `{}` could not be told apart beside their welds, to shake them as one piece: {e}", names[i], names[j]))?
+                {
+                    bodies[[i, j][cut]] = left;
+                }
+            }
+        }
+        for (k, (n, mut b)) in names.iter().zip(bodies).enumerate() {
             for f in b.faces.iter_mut() {
                 f.tag.feature = format!("{k}{OF}{}", f.tag.feature);
             }

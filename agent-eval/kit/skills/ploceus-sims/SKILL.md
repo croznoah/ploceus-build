@@ -130,8 +130,8 @@ Welds (one line for each pair that is welded; the build finds the corner between
   ends a beam, and between the beads they only press on each other. A tube as wide as
   the one it stands on has a corner on two sides only, and those bend open at their roots: `butt` takes all
   four. No bead is counted where another part
-  is in the corner, or where it is shut in and nobody gets to it (W0645). Welded parts are one piece all
-  through where they ring or shake (`natural_frequency`, `shake_` …), whichever is held.
+  is in the corner, or where it is shut in and nobody gets to it (W0645). They ring and
+  shake as one piece that is joined along its beads too (`natural_frequency`, `shake_` …), whichever is held.
 
 Material to spare:
   check spare_material(bracket) <= 0.3         the share that carries next to nothing under all its

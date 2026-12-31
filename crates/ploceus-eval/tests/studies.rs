@@ -819,6 +819,23 @@ fn a_bead_on_one_side_only_is_pointed_out() {
     assert!(c.detail.contains("one line") && c.detail.contains("`butt`") && !c.detail.contains("(`fillet"), "{}", c.detail);
 }
 
+/// Welded parts ring as what their beads make of them: a cover as a plate held at its rim, a strip welded at its ends as a
+/// beam. (As one piece wherever they touch they rang at 23.8 and 21 kHz.)
+#[test]
+fn welded_parts_ring_by_their_beads() {
+    let hz = |parts: &str, part: &str| {
+        let m = built(&format!("part base material S355 {{ p = box(240, 180, h: 30) at {{x: 0, y: 0, z: -30}} }}\n{parts}fixed base.p.bottom\ncheck natural_frequency({part}) >= 10 Hz\n"));
+        value(check(&m, "natural_frequency"))
+    };
+    // A clamped edge gives nothing, and a bead and what is under it some: by the formula at most, and not a quarter less.
+    let (e, rho, turn) = (210e3f64, 7.85e-9f64, 2.0 * std::f64::consts::PI);
+    let plate = |h: f64, a: f64| 35.985 / (turn * a * a) * (e * h * h / 12.0 / (1.0 - 0.09) / rho).sqrt();
+    let beam = |h: f64, l: f64| 22.373 / (turn * l * l) * (e * h * h / 12.0 / rho).sqrt();
+    let cover = hz("part cover material S355 { s = box(120, 120, h: 4) }\nweld cover to base fillet 4 mm\n", "cover") / plate(4.0, 116.0);
+    let strip = hz("part strip material S355 { s = box(200, 30, h: 5) }\nweld strip to base fillet 5 mm on strip.s.side(+x), strip.s.side(-x)\n", "strip") / beam(5.0, 195.0);
+    assert!((0.75..1.0).contains(&cover) && (0.75..1.0).contains(&strip), "{cover} {strip}");
+}
+
 #[test]
 fn a_butt_weld_is_as_strong_as_its_plate() {
     let m = built("part a material S355 { p = box(100, 50, h: 8) at {x: -50, y: 0, z: 0} }

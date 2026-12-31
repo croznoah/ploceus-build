@@ -133,6 +133,88 @@ pub(crate) fn seam(welds: &[Weld], a: &str, b: &str) -> Option<ploceus_sim::asse
     Some(ploceus_sim::assembly::Seam { beads: beads.collect() })
 }
 
+/// How deep the slit is between two parts where no bead holds them, of how thick the thinner one is. (Shut it would be right, and
+/// takes the more elements the thinner it is.)
+const SLIT: f64 = 0.1;
+
+/// Which of two welded parts (0: `a`, before `b` in the design) gets a slit where the two only lie on each other, and what is left
+/// of it: to shake them as one piece that is held along its beads alone. (As one all through, a cover of 120 welded round
+/// its rim rang at 23.8 kHz for 2.5.) It is cut into the one that goes on deeper there, which bends the least less stiffly by it.
+pub(crate) fn slit(welds: &[Weld], a: (&str, &Body), b: (&str, &Body)) -> Result<Option<(usize, Body)>, String> {
+    use ploceus_geom::Frame;
+    use ploceus_kernel::boolean::{BoolOp, boolean};
+    let welds: Vec<&Weld> = welds.iter().filter(|w| w.joins(a.0, b.0)).collect();
+    let open = open(&welds);
+    let places: Vec<usize> = (0..open.len()).filter(|&k| open[k]).collect();
+    if places.is_empty() {
+        return Ok(None);
+    }
+    let two = [a.1, b.1];
+    let deepest = |i: usize| {
+        let of = |k: usize| { let p = &welds[0].places[k]; let up = p.up.unwrap_or(Vec3::Z); middle(p.at.iter().step_by(37).filter_map(|&q| deep(two[i], q, if i == 0 { -up } else { up })).collect()) };
+        places.iter().filter_map(|&k| of(k)).fold(f64::INFINITY, f64::min)
+    };
+    let cut = if deepest(1) > deepest(0) { 1 } else { 0 };
+    let high = SLIT * welds.iter().map(|w| w.thick.0.min(w.thick.1)).fold(f64::INFINITY, f64::min);
+    let mut left = two[cut].clone();
+    let all = edges(a.1, b.1).0;
+    let err = |e: ploceus_kernel::KernelError| e.message;
+    let block = |f: &Frame, lo: [f64; 2], hi: [f64; 2], z: [f64; 2]| {
+        let mid = f.to_world(Vec3 { x: 0.5 * (lo[0] + hi[0]), y: 0.5 * (lo[1] + hi[1]), z: z[0] });
+        ploceus_kernel::extrude(&Frame { origin: mid, ..*f }, &ploceus_kernel::Profile::rect(hi[0] - lo[0], hi[1] - lo[1]), z[1] - z[0], &ploceus_kernel::ExtrudeNames::new("slit")).map_err(err)
+    };
+    for k in places {
+        let place = &welds[0].places[k];
+        let (Some(up), Some(&at)) = (place.up, place.at.first()) else { continue };
+        // Into the part that is cut.
+        let way = if cut == 0 { -up } else { up };
+        let f = Frame::from_normal(at, way);
+        let (lo, hi) = place.at.iter().map(|&p| f.to_local(p)).fold(([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]), |(l, h), p| ([l[0].min(p.x), l[1].min(p.y)], [h[0].max(p.x), h[1].max(p.y)]));
+        let more = [0, 1].map(|c| 1.0 + 0.05 * (hi[c] - lo[c]));
+        // What the other would fill of it, pushed in that deep: all that the two touch, as deep as that.
+        let mut gone = boolean(two[cut], &two[1 - cut].placed(&Frame { origin: way * high, ..Frame::WORLD }), BoolOp::Intersect).map_err(err)?;
+        gone = boolean(&gone, &block(&f, [lo[0] - more[0], lo[1] - more[1]], [hi[0] + more[0], hi[1] + more[1]], [-high, 2.0 * high])?, BoolOp::Intersect).map_err(err)?;
+        // And a little past the other's edges, where no bead is: ending right under one, the two would touch along a line.
+        let bare = |e: &&Edge| {
+            let mid = p3((e.ends[0] + e.ends[1]) * 0.5);
+            e.patch == k && e.first == (cut == 1) && !e.flush && !welds.iter().flat_map(|w| &w.beads).any(|b| b.1 == k && off(mid, &b.0) < 0.01)
+        };
+        for e in all.iter().filter(bare) {
+            let f = Frame::new(e.ends[0], way, e.ends[1] - e.ends[0]);
+            let (y, l) = (f.y.dot(e.out).signum() * high, (e.ends[1] - e.ends[0]).length());
+            gone = boolean(&gone, &block(&f, [-high, y.min(0.0)], [l + high, y.max(0.0)], [0.0, high])?, BoolOp::Union).map_err(err)?;
+        }
+        // Not along the beads. (They come in short stretches: one after the other in a line they are one.)
+        let mut runs: Vec<(Vec3, Vec3, Vec3, f64)> = Vec::new();
+        for b in welds.iter().flat_map(|w| &w.beads).filter(|b| b.1 == k).map(|b| &b.0) {
+            let (p, q, out, leg) = (vec(b.ends[0]), vec(b.ends[1]), vec(b.out), std::f64::consts::SQRT_2 * b.throat);
+            match runs.last_mut() {
+                Some(r) if (r.1 - p).length() < 1e-6 && r.2.dot(out) > 1.0 - 1e-9 && (r.3 - leg).abs() < 1e-9 && (r.1 - r.0).normalized().dot((q - p).normalized()) > 1.0 - 1e-9 => r.1 = q,
+                _ => runs.push((p, q, out, leg)),
+            }
+        }
+        for (p, q, out, leg) in runs {
+            if gone.faces.is_empty() {
+                break;
+            }
+            let along = (q - p).normalized();
+            let f = Frame::new(p, way, along);
+            let (y, l) = (f.y.dot(out).signum(), (q - p).length());
+            let ends = [-y * HOLDS * leg, y * leg];
+            gone = boolean(&gone, &block(&f, [-0.5 * high, ends[0].min(ends[1])], [l + 0.5 * high, ends[0].max(ends[1])], [-high, 2.0 * high])?, BoolOp::Subtract).map_err(err)?;
+        }
+        if gone.faces.is_empty() {
+            continue;
+        }
+        gone.made.clear();
+        for f in &mut gone.faces {
+            f.tag.feature = "slit".into();
+        }
+        left = boolean(&left, &gone, BoolOp::Subtract).map_err(err)?;
+    }
+    Ok(Some((cut, left)))
+}
+
 // ---- Where a bead goes ---------------------------------------------------------------------
 
 /// Two faces this near lie on each other.
