@@ -212,13 +212,27 @@ impl<'a> Shop<'a> {
                 Some(why) => Err(why),
                 None => Ok(both),
             },
-            _ => Ok(held),
+            // (A shake or the heat may be all there is on it: then a case that loads it elsewhere still says it is not all.)
+            _ => match crate::loads::elsewhere(part, self.loads).filter(|_| named.is_none()) {
+                Some(why) => Err(why),
+                None => Ok(held),
+            },
         }
     }
     /// [`Shop::cases`] of a part and all that is welded to it: any of them may be the one held.
     pub fn cases_of_piece(&self, part: &str, named: Option<&str>) -> Res<Vec<&'a LoadCase>> {
         let piece = self.piece(part);
-        piece.iter().find_map(|p| self.cases(p, named, false).ok()).map_or_else(|| self.cases(part, named, false), |_| {
+        if piece.len() < 2 {
+            return self.cases(part, named, false);
+        }
+        // (What is wrong with one of them is wrong with the piece, whichever is asked of.)
+        if named.is_none()
+            && let Some(why) = piece.iter().find_map(|p| crate::loads::amiss(p, self.loads)).or_else(|| crate::loads::elsewhere_of(&piece, self.loads))
+        {
+            return Err(why);
+        }
+        let holds = |p: &&&str| self.loads.iter().any(|c| c.supports.iter().any(|s| s.part == **p));
+        piece.iter().filter(holds).find_map(|p| named.map_or(Some(()), |n| self.cases(p, Some(n), false).ok().map(|_| ()))).map_or_else(|| self.cases(part, named, false), |_| {
             Ok(self.loads.iter().filter(|c| named.is_none_or(|n| c.name == n)).filter(|c| c.supports.iter().any(|s| piece.contains(&s.part.as_str()))).collect())
         })
     }
@@ -1146,7 +1160,7 @@ pub(crate) fn warm_stress(shop: &Shop, part: &str, case: &str, warm: &Warm, leve
     // on a stress that climbs steeply to a clamp's rim, and both be an eighth low.
     s.problem.options.adaptive = true;
     let mut k = key(22, &s);
-    k.text("finer where judged, and a stretch read low");
+    k.text("finer where judged, a stretch read low, metals by their table");
     k.text(tm.name);
     let at: Arc<dyn Fn([f64; 3]) -> f64 + Send + Sync> = match warm {
         Warm::Even(t) => {
@@ -1162,12 +1176,22 @@ pub(crate) fn warm_stress(shop: &Shop, part: &str, case: &str, warm: &Warm, leve
             Arc::new(move |p| temps.get(p))
         }
     };
+    // (A metal goes by its own table, as far as that goes.)
+    let metal = mat.m.class.is_metal();
+    let (of, plastic) = (Arc::new(mat.m.clone()), tm.clone());
+    let stiff = { let (of, tm) = (of.clone(), plastic.clone()); move |t: f64| if metal { softening::metal_keeps(&of, t).map_or(1.0, |k| k.1) } else { softening::keeps(&tm, t) } };
+    let strong = move |t: f64| if metal { softening::metal_keeps(&of, t).map_or(1.0, |k| k.0) } else { softening::keeps(&plastic, t) };
+    let known = if metal { softening::metal_known_to(&mat.m) } else { f64::INFINITY };
     let made = || -> Res<Arc<HeatStress>> {
-        s.problem.loads.push(Load::Warmth(Warmth { at: at.clone(), from: ROOM, growth: tm.cte, stiff: Arc::new(move |t| softening::keeps(&tm, t)) }));
+        s.problem.loads.push(Load::Warmth(Warmth { at: at.clone(), from: ROOM, growth: tm.cte, stiff: Arc::new(move |t| stiff(t)) }));
         let r = ploceus_sim::fea::solve(&s.problem).map_err(|e| said("What heat does", part, e))?;
         let n = r.mesh.nodes.len();
         let temps: Vec<f64> = r.mesh.nodes.iter().map(|p| at(*p)).collect();
-        let keeps: Vec<f64> = temps.iter().map(|t| softening::keeps(&tm, *t)).collect();
+        let hot = temps.iter().fold(f64::NEG_INFINITY, |a, b| a.max(*b));
+        if hot > known + 0.5 {
+            return Err(format!("not proven: `{part}` gets as warm as {hot:.0} °C, and what {} takes over {known:.0} is not known here: keep it cooler, or take a metal that is made for the heat", mat.name));
+        }
+        let keeps: Vec<f64> = temps.iter().map(|t| strong(*t)).collect();
         // (A spike at a sharp corner or a clamp's rim has no finite value: judged off it.)
         let peak = r.max_von_mises_away_from_sharp_edges.map_or(r.max_von_mises.value, |a| a.value);
         let takes: Vec<f64> = each(64, n, |i| mat.takes(&r.stress[i], r.von_mises[i]) * keeps[i]);

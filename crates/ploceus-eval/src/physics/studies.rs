@@ -446,7 +446,7 @@ impl Asked<'_, '_> {
             return Ok((Warm::Even(t), format!("all of it at {} °C", g(t)), WarmedBy::Even(t)));
         }
         let cl = &self.cx.climates;
-        let (name, c): (String, Climate) = cl.iter().find(|(n, _)| *n == case.name).or_else(|| cl.first()).cloned().unwrap_or_default();
+        let (name, c): (String, Climate) = cl.iter().find(|(n, _)| *n == case.name).cloned().or_else(|| self.warmest()).unwrap_or_default();
         if c.sources.is_empty() && c.held.is_empty() {
             let Some((t, what)) = &c.ambient else {
                 return Err(format!("nothing heats `{0}`: say how warm it gets, `{1}({0}, at: 60 degC)`, or what heats it, `heat 5 W in <part>`, `heat 80 degC on {0}.<feature>.<face>`, `ambient car`", self.part, self.name));
@@ -457,6 +457,24 @@ impl Asked<'_, '_> {
         let h = run.as_ref().as_ref().map_err(|e| e.clone())?;
         let k = h.parts.iter().position(|&p| p == self.i).ok_or_else(|| format!("`{}` is not in the heat solve", self.part))?;
         Ok((Warm::Solved(h.r.clone(), k), format!("warmed by {}", heat::heat_list(&c)), WarmedBy::Case(name)))
+    }
+
+    /// The heat a case is under that says nothing of it: what is written outside the cases, or in one that only says how warm it
+    /// is. The warmest of those: which was written first says nothing.
+    fn warmest(&self) -> Option<(String, Climate)> {
+        let cl = &self.cx.climates;
+        let alone: Vec<&(String, Climate)> = cl.iter().filter(|(n, _)| n == "main" || !self.shop.loads.iter().any(|c| c.name == *n)).collect();
+        let of = if alone.is_empty() { cl.iter().collect() } else { alone };
+        let warm = |(name, c): &(String, Climate)| {
+            if c.sources.is_empty() && c.held.is_empty() {
+                return c.ambient.as_ref().map_or(f64::NEG_INFINITY, |a| a.0);
+            }
+            let run = heat::run(self.cx, name, c);
+            // (One that has no answer is the one to ask about.)
+            run.as_ref().as_ref().ok().and_then(|h| Some(h.r.parts[h.parts.iter().position(|&p| p == self.i)?].max_c)).unwrap_or(f64::INFINITY)
+        };
+        // (Of two as warm the first.)
+        if of.len() < 2 { of.first().map(|c| (*c).clone()) } else { of.into_iter().rev().map(|c| (warm(c), c)).max_by(|a, b| a.0.total_cmp(&b.0)).map(|c| c.1.clone()) }
     }
 
     /// Each case that holds it, with the heat it is under: a case with heat, air or a room alone
@@ -499,7 +517,9 @@ impl Asked<'_, '_> {
             let far = r.result.max_displacement;
             let loaded = c.loads.iter().any(|l| l.part == self.part);
             let state = format!("{how}{}{}", if matches!(warm, Warm::Even(_)) { String::new() } else { format!(", up to {} °C", g(r.hottest)) }, if loaded { " and loaded" } else { "" });
-            let tier = format!(" [grown from {} °C, held faces fixed; softer and weaker while warm, as its heat-deflection temperatures say; {} quadratic tets]{}", trim(studies::ROOM), r.result.stats.tets, self.inside(None));
+            let metal = crate::material::of(&self.cx.ev.parts[self.i]).is_some_and(|m| m.row.class.is_metal());
+            let softer = if metal { "as strong and stiff as such metal is that warm" } else { "softer and weaker while warm, as its heat-deflection temperatures say" };
+            let tier = format!(" [grown from {} °C, held faces fixed; {}; {} quadratic tets]{}", trim(studies::ROOM), softer, r.result.stats.tets, self.inside(None));
             let at = |p: [f64; 3]| pt(Vec3 { x: p[0], y: p[1], z: p[2] });
             let ease = || format!("let it grow: hold it at one end and let the other slide (slotted screw holes), keep it cooler, or use a material that keeps its strength warmer ({} here)", r.material);
             Ok(match self.name {

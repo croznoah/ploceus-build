@@ -1131,29 +1131,44 @@ pub(crate) fn unread(part: &str, cases: &[LoadCase]) -> Option<String> {
 /// part as it bends finds it by itself.
 pub(crate) const PUSHES: &str = "the force that pushes";
 
+/// Whether something pushes on one of `parts` in this case: a load on it, or its own weight.
+fn pushed(c: &LoadCase, parts: &[&str]) -> bool {
+    c.loads.iter().any(|l| parts.contains(&l.part.as_str())) || c.gravity.as_ref().is_some_and(|g| g.parts.iter().any(|p| parts.contains(&p.0.as_str())))
+}
+
 /// Why the cases of `part` do not tell its whole story: one has a line on it that could not be read,
 /// or loads it with nothing held at all. The worst of the others would pass for the worst of all.
 pub(crate) fn amiss(part: &str, cases: &[LoadCase]) -> Option<String> {
     unread(part, cases).or_else(|| {
-        let c = cases.iter().find(|c| c.supports.is_empty() && c.loads.iter().any(|l| l.part == part))?;
+        let c = cases.iter().find(|c| c.supports.is_empty() && pushed(c, &[part]))?;
         // (Lines outside any case are not a case of their own where there are others.)
-        (c.name != "main" || cases.len() == 1).then(|| format!("case {0} loads `{part}` and nothing is held in it, so the worst case is not known: add its `fixed` line (outside the cases it counts in all of them), or ask of one case, `case: …`", c.name))
+        (c.name != "main" || cases.len() == 1).then(|| unheld(&c.name, part))
     })
+}
+
+fn unheld(case: &str, part: &str) -> String {
+    format!("case {case} loads `{part}` and nothing is held in it, so the worst case is not known: add its `fixed` line (outside the cases it counts in all of them), or ask of one case, `case: …`")
 }
 
 /// The same of parts that are solved together, where any of them may be the one held.
 pub(crate) fn amiss_of_all(part: &str, cases: &[LoadCase]) -> Option<String> {
     amiss(part, cases).or_else(|| {
-        let c = cases.iter().find(|c| c.supports.is_empty() && !c.loads.is_empty() && (c.name != "main" || cases.len() == 1))?;
-        Some(format!("case {0} loads `{1}` and nothing is held in it, so the worst case is not known: add its `fixed` line (outside the cases it counts in all of them), or ask of one case, `case: …`", c.name, c.loads[0].part))
+        let c = cases.iter().find(|c| c.supports.is_empty() && (c.name != "main" || cases.len() == 1) && (!c.loads.is_empty() || c.gravity.as_ref().is_some_and(|g| !g.parts.is_empty())))?;
+        Some(unheld(&c.name, c.loads.first().map(|l| &l.part).or_else(|| c.gravity.as_ref().and_then(|g| Some(&g.parts.first()?.0))).map_or(part, |p| p.as_str())))
     })
 }
 
 /// Why the worst of the cases that load and hold `part` is not its worst: another pushes on it too, where
 /// only other parts are held.
 pub(crate) fn elsewhere(part: &str, cases: &[LoadCase]) -> Option<String> {
-    let held = |c: &LoadCase| c.supports.iter().any(|s| s.part == part);
-    let c = cases.iter().find(|c| !held(c) && c.loads.iter().any(|l| l.part == part) && (c.name != "main" || cases.len() == 1))?;
+    elsewhere_of(&[part], cases)
+}
+
+/// The same of a part (the first) and all that is welded to it: any of them may be the one held.
+pub(crate) fn elsewhere_of(parts: &[&str], cases: &[LoadCase]) -> Option<String> {
+    let part = parts[0];
+    let held = |c: &LoadCase| c.supports.iter().any(|s| parts.contains(&s.part.as_str()));
+    let c = cases.iter().find(|c| !held(c) && c.loads.iter().any(|l| parts.contains(&l.part.as_str())) && (c.name != "main" || cases.len() == 1))?;
     let by = cases.iter().find(|c| held(c)).map_or("…", |c| c.name.as_str());
     Some(format!("case {0} loads `{part}` too, and there only other parts are held, so its worst case is not known: hold it in that case as well (`fixed {part}.<feature>.<face>`), ask it with what it is on (`assembly_safety({part})`), or ask of one case (`case: {by}`)", c.name))
 }

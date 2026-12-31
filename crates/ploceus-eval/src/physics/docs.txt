@@ -120,7 +120,8 @@ Welds (one line for each pair that is welded; the build finds the corner between
   only along its bead: a cover welded round its rim is a plate held at its edge, a strip welded at its two
   ends a beam, and between the beads they only press on each other (a solid plate or block about as
   high as its beads are apart stays one piece with what it is on). A rib with a bead on one side only
-  bends open there: weld both. Across a beam's flange or the thin side of a box only what is over the web
+  bends open there: weld both. A foot of the same part that no bead is on only stands there: weld each. A long
+  weld holds a load by what is near it. Across a beam's flange or the thin side of a box only what is over the web
   or the wall behind holds what pulls: put stiffeners behind the rest. A tube as wide as
   the one it stands on has a corner on two sides only, and those bend open at their roots: `butt` takes all
   four. No bead is counted where another part

@@ -308,6 +308,11 @@ pub enum Tires {
     Butt { checked: bool },
     /// Beside it, in the part, where a stretch of this length is attached, mm.
     Toe(f64),
+    /// Beside it, in a plate with something welded to its edge that goes on along it (EN 1993-1-9, table 8.4, a gusset
+    /// without a round at its end).
+    Edge,
+    /// Beside it, in a plate that lies flat on the other and hands on its pull through the weld (table 8.5, a lap joint).
+    Lap,
 }
 
 impl Tires {
@@ -318,10 +323,12 @@ impl Tires {
             (Tires::Butt { checked: false }, false) => (36.0, 3.0),
             (Tires::Butt { checked: true }, false) => (71.0, 3.0),
             (Tires::Toe(l), false) => ([(50.0, 80.0), (80.0, 71.0), (100.0, 63.0), (120.0, 56.0)].iter().find(|x| l < x.0).map_or(40.0, |x| x.1), 3.0),
+            (Tires::Edge, false) => (40.0, 3.0),
+            (Tires::Lap, false) => (45.0, 3.0),
             // EN 1999-1-3.
             (Tires::Root, true) => (25.0, 3.4),
             (Tires::Butt { .. }, true) => (36.0, 4.3),
-            (Tires::Toe(_), true) => (23.0, 3.4),
+            (Tires::Toe(_) | Tires::Edge | Tires::Lap, true) => (23.0, 3.4),
         }
     }
 
@@ -434,6 +441,8 @@ mod tests {
         near(Tires::Root.takes(pulled(36.0), 1e9, false), 0.737 / 1.15, "for ever");
         near(Tires::Root.takes(Throat { along: 80.0, ..Default::default() }, 2e6, false), 1.0 / 1.15, "sheared");
         assert!(Tires::Butt { checked: true }.takes(pulled(36.0), 2e6, false) > 1.7);
+        near(Tires::Edge.takes(pulled(40.0), 2e6, false), 1.0 / 1.15, "a gusset on an edge");
+        near(Tires::Lap.takes(pulled(45.0), 2e6, false), 1.0 / 1.15, "a lap");
         assert!(Tires::Toe(20.0).takes(pulled(50.0), 1e6, true) < Tires::Toe(20.0).takes(pulled(50.0), 1e6, false));
     }
 }

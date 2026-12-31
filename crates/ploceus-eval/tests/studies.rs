@@ -220,7 +220,8 @@ check heat_stress(strap, at: 60 degC) <= 200 MPa
     let (close, clear) = (check(&m, "heat_stress(strap, at: 60 degC) <= 153"), check(&m, "heat_stress(strap, at: 60 degC) <= 200"));
     assert!(close.pass != Some(true), "{}", close.detail);
     assert_eq!(clear.pass, Some(true), "{}", clear.detail);
-    near(value(clear), 169.0, 0.08, "its stress");
+    // (Its stiffness there was that of cold metal; at 60 °C it has 0.975 of that.)
+    near(value(clear), 0.975 * 169.0, 0.08, "its stress");
 }
 
 /// The same strap longer and thinner takes 139 MPa in CalculiX, and reads up to 154 here where its hold ends beside the hole: 134.9 is no pass.
@@ -1016,4 +1017,121 @@ fn what_only_lies_there_does_not_keep_the_rest_from_an_answer() {
     // With its load on it, it is in.
     let m = built(&of("check assembly_safety(post, case: sit) >= 1.1\n"));
     assert!(check(&m, "assembly_safety").detail.contains("2 parts solved together"), "{}", check(&m, "assembly_safety").detail);
+}
+
+/// What an answer says it is, or why there is none.
+fn told(src: &str, name: &str) -> (Option<f64>, String) {
+    let m = built(src);
+    let d = check(&m, name).detail.clone();
+    (d.split(&format!("{name} is ")).nth(1).and_then(|t| t.split(' ').next()?.parse().ok()), d)
+}
+
+/// A load on 40 mm of a rail is held by the weld near it, not by all of a metre of it.
+#[test]
+fn a_long_weld_holds_a_load_where_it_is() {
+    let rail = |long: f64, x: f64, n: f64| told(&format!("part base material S355 {{ p = box({}, 60, h: 30) at {{x: 0, y: 0, z: -30}} }}\npart rail material S355 {{ r = box({long}, 6, h: 30) }}\nweld rail to base fillet 3 mm\nfixed base.p.bottom\nload {n} N on rail.r.top toward +z within x -{x}..{x}\ncheck weld_safety(rail) >= 1\n", long + 40.0), "weld_safety").0.unwrap();
+    let (short, long) = (rail(100.0, 20.0, 80000.0), rail(1000.0, 20.0, 80000.0));
+    assert!((long / short - 1.0).abs() < 0.2, "{short} on 100 mm, {long} on a metre");
+    // Pulled over all of its length it holds as it did: `sqrt(2) F / (2 a L)`.
+    let whole = rail(1000.0, 500.0, 400000.0);
+    let hand = 470.0 / 0.9 / 1.25 / (2f64.sqrt() * 400000.0 / (2012.0 * 3.0 / 2f64.sqrt()));
+    near(whole, hand, 0.06, "all of it pulled");
+    // Two flanges with a bead along the outside of each keep each other from being bent open, stretch by stretch as well.
+    // (Dawe and Kulak 1972, A-5: it broke at 105 kN, 1.8 times what is told without the code's 1.25.)
+    let v = told("part wall material S355 { p = box(x: 19.1, y: 347, z: 299.1) at {x: -9.55, y: 0, z: -149.55} }\npart arm material S355 {\n  f1 = box(x: 406.4, y: 10.9, z: 199.1) at {x: 203.2, y: 118.05, z: -99.55}\n  f2 = add box(x: 406.4, y: 10.9, z: 199.1) at {x: 203.2, y: -118.05, z: -99.55}\n  web = add box(x: 381.0, y: 236.1, z: 9) at {x: 215.9, y: 0, z: -4.5}\n  end = add box(x: 12.7, y: 247, z: 199.1) at {x: 412.25, y: 0, z: -99.55}\n}\nweld arm to wall fillet 7.6 mm on arm.f1.side(+y), arm.f2.side(-y)\nfixed wall.p.side(-x)\nload 105000 N on arm.end.side(+x) toward +z\ncheck weld_safety(arm) >= 1\n", "weld_safety").0.unwrap();
+    near(v, 0.452, 0.05, "a bracket of two flanges");
+}
+
+/// A frame welded by one of its feet is not held by the other, which only stands there, or a hair above.
+#[test]
+fn a_foot_without_a_bead_is_not_welded() {
+    let feet = |gap: f64, what: &str, limit: &str| told(&format!("part base material S355 {{ p = box(300, 60, h: 30) at {{x: 0, y: 0, z: -30}} }}\npart arm material S355 {{\n  one = box(8, 40, h: 20) at {{x: -100, y: 0, z: 0}}\n  two = add box(8, 40, h: {}) at {{x: 100, y: 0, z: {gap}}}\n  top = add box(208, 40, h: 8) at {{x: 0, y: 0, z: 20}}\n}}\nweld arm to base fillet 5 mm on arm.one.side(+x), arm.one.side(-x)\nfixed base.p.bottom\nload 500 N on arm.two.side(+x) toward +z\ncheck {what}(arm) {limit}\n", 20.0 - gap), what).0.unwrap();
+    let apart = feet(1.0, "assembly_stress", "<= 355 MPa");
+    for gap in [0.0, 0.3] {
+        near(feet(gap, "assembly_stress", "<= 355 MPa"), apart, 0.1, "stress");
+    }
+    near(feet(0.0, "natural_frequency", ">= 10 Hz"), feet(1.0, "natural_frequency", ">= 10 Hz"), 0.1, "how it rings");
+}
+
+/// A rod through a deep hole, welded at one end of it, is free down the hole: its neck in there carries all of the pull.
+#[test]
+fn a_rod_is_held_where_its_weld_is() {
+    let rod = |neck: f64| told(&format!("part base material S355 {{ p = box(60, 60, h: 60) at {{x: 0, y: 0, z: 0}}\n  h = cut cylinder(d: 20, h: 80) at {{x: 0, y: 0, z: -10}} }}\npart rod material S355 {{ a = cylinder(d: 20, h: 30) at {{x: 0, y: 0, z: -10}}\n  neck = add cylinder(d: {neck}, h: 20) at {{x: 0, y: 0, z: 20}}\n  b = add cylinder(d: 20, h: 60) at {{x: 0, y: 0, z: 40}} }}\nweld rod to base fillet 6 mm on base.p.bottom\nfixed base.p.side(+x)\nload 50000 N on rod.b.top toward +z\ncheck assembly_safety(rod) >= 1\n"), "assembly_safety").0.unwrap();
+    // 50 kN over 78.5 mm2: 637 MPa, and a little more where it gets narrow.
+    let thin = rod(10.0);
+    assert!(thin > 0.45 && thin < 0.57, "{thin}");
+    // As thick all through, its bead gives first: `sqrt(2) F / (a L)`.
+    let v = rod(20.0);
+    assert!(v > 1.4 && v < 1.75, "{v}");
+}
+
+/// Each bead by its own legs, each place by what lies there, and what the codes say of the corner and what is behind it.
+#[test]
+fn beads_are_judged_each_by_itself() {
+    let safe = |src: &str| told(src, "weld_safety").0.unwrap_or_else(|| panic!("{}", told(src, "weld_safety").1));
+    // A larger bead on the far side does nothing for the small one.
+    let strip = |far: f64| safe(&format!("part base material S355 {{ p = box(200, 80, h: 20) at {{x: 0, y: 0, z: -20}} }}\npart strip material S355 {{ s = box(160, 44, h: 12) }}\nweld strip to base fillet {far} mm on strip.s.side(+y)\nweld strip to base fillet 3 mm on strip.s.side(-y)\nfixed base.p.bottom\nload 40000 N on strip.s.top toward +z within y -22..-14\ncheck weld_safety(strip) >= 1\n"));
+    near(strip(12.0), strip(8.0), 0.05, "the small bead");
+    // More of a bead does not make it weaker.
+    let rib = |more: &str| safe(&format!("part base material S355 {{ p = box(200, 80, h: 20) at {{x: 0, y: 0, z: -20}} }}\npart rib material S355 {{ r = box(100, 5, h: 60) }}\nweld rib to base fillet 5 mm on rib.r.side(+y){more}\nfixed base.p.bottom\nload 300 N on rib.r.top toward +y\ncheck weld_safety(rib) >= 1\n"));
+    let line = rib("");
+    assert!(rib(", rib.r.side(+x)") > 0.98 * line && rib(", rib.r.side(+x), rib.r.side(-x)") > 0.98 * line);
+    // A plate that leans by 15 degrees has its bead on both sides (EN 1993-1-8, 4.3.2.1).
+    let lean = |by: f64| safe(&format!("part base material S355 {{ p = box(160, 120, h: 20) at {{x: 0, y: 0, z: -20}} }}\npart up material S355 {{ s = box(80, 10, h: 90) at {{x: 0, y: 0, z: -10}} tilt {by} toward +y\n  c = cut box(200, 200, h: 40) at {{x: 0, y: 0, z: -40}} }}\nweld up to base fillet 6 mm\nfixed base.p.bottom\nload 20000 N on up.s.top toward {{x: 0, y: {}, z: {}}}\ncheck weld_safety(up) >= 1\n", by.to_radians().sin(), by.to_radians().cos()));
+    assert!(lean(15.0) > 7.0 && lean(15.0) < 12.0, "{}", lean(15.0));
+    // The web under a flange is behind it as well when the two are welded and not one part.
+    let low = "  low = box(400, 150, h: 8) at {x: 0, y: 0, z: -166}\n  web = add box(400, 6, h: 150) at {x: 0, y: 0, z: -158}\n";
+    let rest = |on: &str| format!("part lug material S355 {{ p = box(10, 140, h: 100) }}\nweld lug to {on} fillet 5 mm\nfixed beam.low.bottom\nload 115000 N on lug.p.top toward +z\ncheck weld_safety(lug) >= 1\n");
+    let one = safe(&format!("part beam material S355 {{\n{low}  top = add box(400, 150, h: 8) at {{x: 0, y: 0, z: -8}}\n}}\n{}", rest("beam")));
+    let two = safe(&format!("part beam material S355 {{\n{low}}}\npart flange material S355 {{ top = box(400, 150, h: 8) at {{x: 0, y: 0, z: -8}} }}\nweld flange to beam fillet 5 mm\n{}", rest("flange")));
+    near(two, one, 0.05, "a flange welded on");
+    // And the walls of a box that is a little wider than the plate on it.
+    let v = safe("part tube material S355 { o = box(400, 100, h: 100) at {x: 0, y: 0, z: -100}\n  i = cut box(420, 90, h: 90) at {x: 0, y: 0, z: -95} }\npart lug material S355 { p = box(10, 90, h: 80) }\nweld lug to tube fillet 5 mm\nfixed tube.o.bottom\nload 60000 N on lug.p.top toward +z\ncheck weld_safety(lug) >= 1\n");
+    assert!(v > 0.8 && v < 1.05, "{v}");
+    // A flat foot is not filled all under it because an upright of the same part would be.
+    let m = evaluate("part base material S355 { p = box(300, 200, h: 30) at {x: 0, y: 0, z: -30} }\npart brk material S355 {\n  up = box(10, 150, h: 60) at {x: -60, y: 0, z: 0}\n  foot = add box(60, 60, h: 5) at {x: 60, y: 0, z: 0}\n  link = add box(180, 10, h: 10) at {x: 0, y: 0, z: 5}\n}\nweld brk to base butt\n");
+    assert!(m.diags.iter().any(|d| d.code == "E0645" && d.message.contains("nobody gets to the middle")));
+}
+
+/// A gusset on the edge of a plate halves what that takes over and over; the same on the middle of a plate does not (EN 1993-1-9,
+/// table 8.4: 40 and 80 MPa at two million).
+#[test]
+fn a_gusset_on_an_edge_tires_its_plate_sooner() {
+    let of = |plate: &str| told(&format!("part bar material S355 {{ p = {plate} }}\npart gus material S355 {{ g = box(45, 8, h: 40) }}\nweld gus to bar fillet 5 mm\nfixed bar.p.side(-x)\nload 72000 N on bar.p.side(+x) toward +x\ncheck weld_fatigue(gus, cycles: 2000000) >= 1\n"), "weld_fatigue").0.unwrap();
+    let (edge, middle) = (of("box(300, 20, h: 60) at {x: 0, y: 0, z: -60}"), of("box(300, 100, h: 12) at {x: 0, y: 0, z: -12}"));
+    assert!(edge > 0.45 && edge < 0.6, "{edge}");
+    assert!(middle > 0.8 && middle < 1.05, "{middle}");
+}
+
+/// A load in a case that does not hold the part asked of is said, whatever is asked, and its own weight is a load.
+#[test]
+fn a_case_that_holds_nothing_is_not_left_out() {
+    let plain = "part base material S355 { p = box(80, 60, h: 20) at {x: 0, y: 0, z: -20} }\npart arm material S355 { a = box(40, 8, h: 80) }\n";
+    let other = "loadcase small { fixed arm.a.bottom\n  load 5 N on arm.a.top toward +y }\nloadcase big { fixed base.p.bottom\n  load 5000 N on arm.a.top toward +y }\n";
+    for (name, ask) in [("heat_safety", "heat_safety(arm, at: 60 degC) >= 1"), ("natural_frequency", "natural_frequency(arm) >= 50 Hz"), ("safety_factor", "safety_factor(arm) >= 1")] {
+        let d = told(&format!("{plain}{other}check {ask}\n"), name).1;
+        assert!(d.contains("case big loads `arm` too"), "{name}: {d}");
+    }
+    let welded = "weld arm to base fillet 5 mm\nloadcase small { fixed base.p.bottom\n  load 5 N on arm.a.top toward +y }\nloadcase big { load 5000 N on arm.a.top toward +y }\n";
+    let d = told(&format!("{plain}{welded}check shake_safety(arm, at: 600 rpm) >= 1\n"), "shake_safety").1;
+    assert!(d.contains("case big loads `arm` and nothing is held"), "{d}");
+    let own = "loadcase own { gravity toward +y }\nloadcase tip { fixed arm.a.bottom\n  load 10 N on arm.a.top toward +y }\n";
+    let d = told(&format!("{plain}{own}check safety_factor(arm) >= 1\n"), "safety_factor").1;
+    assert!(d.contains("case own loads `arm` and nothing is held"), "{d}");
+}
+
+/// Aluminium in the heat holds less than cold, and past what is known of it there is no answer. A case that says nothing of how
+/// warm it is goes by the warmest that do, whichever is written first.
+#[test]
+fn hot_metal_holds_less() {
+    let arm = "part arm material al6061 { a = box(20, 8, h: 100) }\nfixed arm.a.bottom\n";
+    let at = |t: f64| told(&format!("{arm}load 350 N on arm.a.top toward +y\ncheck heat_safety(arm, at: {t} degC) >= 1\n"), "heat_safety");
+    assert!(at(150.0).0.unwrap() < 0.85 * at(20.0).0.unwrap());
+    assert!(at(150.0).1.contains("it still takes 207 MPa"), "{}", at(150.0).1);
+    assert!(at(250.0).0.is_none() && at(250.0).1.contains("not proven"), "{}", at(250.0).1);
+    let order = |first: &str, second: &str| told(&format!("{arm}load 50 N on arm.a.top toward +y\n{first}{second}loadcase heavy {{ load 1500 N on arm.a.top toward +y }}\ncheck heat_safety(arm) >= 1\n"), "heat_safety").1;
+    let (cool, warm) = ("loadcase cool { ambient 20 degC }\n", "loadcase warm { ambient 100 degC }\n");
+    for d in [order(cool, warm), order(warm, cool)] {
+        assert!(d.contains("in case heavy") && d.contains("100 °C room"), "{d}");
+    }
 }
