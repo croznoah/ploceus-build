@@ -1002,3 +1002,18 @@ fn what_only_touches_does_not_ring_as_one() {
     let (a, b) = (rings(&rib(10.0)), rings(&rib(11.0)));
     assert!((a / b - 1.0).abs() < 0.15, "{a} Hz 10 thick, {b} Hz 11 thick");
 }
+
+/// A cap that only lies on a post, in the load case where something else is pushed: how its nothing is spread over what it lies
+/// on was looked for a hundred seconds and never found, so the post had no answer.
+#[test]
+fn what_only_lies_there_does_not_keep_the_rest_from_an_answer() {
+    let of = |more: &str| format!("part post material S235 {{ base = box(40, 40, h: 6)\n  post = add box(10, 10, h: 40) on base.top }}\npart cap material S235 {{ lid = box(14, 14, h: 4) at {{x: 0, y: 0, z: 46}} }}\nfixed post.base.bottom\nloadcase sit {{ load 200 N on cap.lid.top toward -z }}\nloadcase knock {{ load 200 N on post.post.side(+x) toward -x }}\n{more}");
+    let m = built(&of("check assembly_safety(post, case: knock) >= 1.1\n"));
+    let alone = built(&of("check safety_factor(post, case: knock) >= 1.1\n"));
+    let c = check(&m, "assembly_safety");
+    assert!(c.pass == Some(true) && c.detail.contains("`cap` lies there with nothing on it") && c.detail.contains("solved by itself"), "{}", c.detail);
+    near(value(c), value(check(&alone, "safety_factor")), 0.12, "the post by itself");
+    // With its load on it, it is in.
+    let m = built(&of("check assembly_safety(post, case: sit) >= 1.1\n"));
+    assert!(check(&m, "assembly_safety").detail.contains("2 parts solved together"), "{}", check(&m, "assembly_safety").detail);
+}

@@ -84,7 +84,7 @@ impl Weld {
         let (a, d) = (vec(first.ends[0]), (vec(first.ends[1]) - vec(first.ends[0])).normalized());
         matches!(self.kind, Kind::Fillet(_)) && self.beads.iter().flat_map(|b| b.0.ends).all(|e| d.cross(vec(e) - a).length() < 0.5)
     }
-    fn joins(&self, a: &str, b: &str) -> bool {
+    pub(crate) fn joins(&self, a: &str, b: &str) -> bool {
         (self.names.0 == a && self.names.1 == b) || (self.names.0 == b && self.names.1 == a)
     }
 }

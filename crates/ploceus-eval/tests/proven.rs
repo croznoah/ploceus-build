@@ -111,7 +111,7 @@ fn what_three_screws_hold_down_settles() {
     let _g = alone();
     let at = "{x: -20, y: -10}, {x: -20, y: 10}, {x: 22, y: 0}";
     let m = evaluate(&format!(
-        "part base material PETG {{\n  block = box(60, 40, h: 12)\n  pilots = cut hole(d: 3.3, depth: 10) on block.top at {at}\n}}\npart arm material PETG {{\n  bar = box(100, 40, h: 6) at {{x: 20, y: 0, z: 12}}\n  screws = cut hole(M4 clearance) on bar.top at {at} through\n}}\nfixed base.block.bottom\nload 25 N on arm.bar.side(+x) toward +z\ncheck joint_gap(arm, base) <= 0.1 mm\n"
+        "printer {{ walls: 2, infill: 100 }}\npart base material PETG {{\n  block = box(60, 40, h: 12)\n  pilots = cut hole(d: 3.3, depth: 10) on block.top at {at}\n}}\npart arm material PETG {{\n  bar = box(100, 40, h: 6) at {{x: 20, y: 0, z: 12}}\n  screws = cut hole(M4 clearance) on bar.top at {at} through\n}}\nfixed base.block.bottom\nload 25 N on arm.bar.side(+x) toward +z\ncheck joint_gap(arm, base) <= 0.1 mm\n"
     ));
     assert_eq!(m.checks[0].pass, Some(true), "{}", m.checks[0].detail);
 }

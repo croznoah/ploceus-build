@@ -727,7 +727,8 @@ impl Asked<'_, '_> {
             soft.sort();
             soft.dedup();
             let guess = if tight.is_none() && !t.screws.is_empty() { format!("; each screw taken as tightened to {} N: say the real one with `tight:`", g(t.screws.iter().map(|s| s.3).fold(f64::INFINITY, f64::min))) } else { String::new() };
-            let tier = format!("{guess} [{} parts solved together: {}{screws}; {} quadratic tets, {} round{}]{}", t.parts.len(), joints.join(", "), r.bodies.iter().map(|b| b.stats.tets).sum::<usize>(), r.rounds, if r.rounds == 1 { "" } else { "s" }, t.notes.iter().chain(soft.iter()).map(|n| format!("; {n}")).collect::<String>());
+            let whole = if t.parts.len() == 1 { "solved by itself".to_string() } else { format!("{} parts solved together: {}", t.parts.len(), joints.join(", ")) };
+            let tier = format!("{guess} [{whole}{screws}; {} quadratic tets, {} round{}]{}", r.bodies.iter().map(|b| b.stats.tets).sum::<usize>(), r.rounds, if r.rounds == 1 { "" } else { "s" }, t.notes.iter().chain(soft.iter()).map(|n| format!("; {n}")).collect::<String>());
             // (Nor does what is pushed on hold where another part that is pushed on gets away: what pushes
             // that one reaches none of the rest.)
             let pushed = |k: usize| { let p = &self.cx.ev.parts[t.parts[k]].name; c.loads.iter().any(|l| &l.part == p) || c.gravity.as_ref().is_some_and(|g| g.parts.iter().any(|x| &x.0 == p)) };
@@ -744,6 +745,7 @@ impl Asked<'_, '_> {
             let between = other.map(|o| self.cx.ev.parts[o].name.clone());
             let more = |value, dim, detail| Found { value, dim, detail, case: String::new(), ask: Ask::Holds { glued: glued.clone(), tight, between: between.clone() }, off: Some(if other.is_some() { t.off() } else { t.off_of(me) }) };
             Ok(match (self.name, other) {
+                ("joint_gap", Some(o)) if !t.parts.contains(&o) => return Err(format!("nothing pushes on `{}` in this case and it only lies there, so how far it is off says nothing: give it a load, its weight, or what holds it", self.cx.ev.parts[o].name)),
                 ("joint_gap", Some(o)) => {
                     let k = t.parts.iter().position(|&p| p == o).ok_or_else(|| format!("`{}` does not touch `{}`, straight or through others", self.cx.ev.parts[o].name, self.part))?;
                     let j = r.joints.iter().filter(|j| (j.parts == (me, k) || j.parts == (k, me)) && j.area.0 > 0.0).max_by(|x, y| x.opened.total_cmp(&y.opened)).ok_or_else(|| format!("{} and {} do not lie against each other", name(me), name(k)))?;

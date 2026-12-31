@@ -1575,6 +1575,19 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
     if members.len() < 2 {
         return Err(No::from(format!("`{part}` touches no other part and is screwed to none, so there is nothing to hold together: `stress({part})` is its own strength")));
     }
+    // (What only lies there, with nothing on it in this case and against one other alone, can pass nothing on: what pushes on it
+    // from there would have to push itself back. The solve looked for how that nothing is spread, and never settled.)
+    let weighs = |p: &PartModel| case.gravity.as_ref().is_some_and(|g| g.parts.iter().any(|x| x.0 == p.name));
+    let measured = |p: &PartModel| shop.only_gaps.iter().any(|(a, b)| *a == p.name || *b == p.name);
+    while let Some(k) = members.iter().position(|&i| {
+        let p = &shop.parts[i];
+        let mut by = members.iter().filter(|&&j| j != i && touch(i, j));
+        let one = by.next().filter(|_| by.next().is_none());
+        i != first && !p.fixed && !named_here(p) && !weighs(p) && !measured(p) && !screws.iter().any(|s| s.from == i || s.into == i)
+            && one.is_some_and(|&j| !glued.is(&p.name, &shop.parts[j].name) && !shop.one(&p.name, &shop.parts[j].name) && !shop.welds.iter().any(|w| w.joins(&p.name, &shop.parts[j].name)))
+    }) {
+        notes.push(format!("`{}` lies there with nothing on it in this case, so it is not in the solve", shop.parts[members.remove(k)].name));
+    }
     if members.len() > MOST {
         return Err(No::from(format!("{} parts touch each other here, more than are solved at once ({MOST})", members.len())));
     }
