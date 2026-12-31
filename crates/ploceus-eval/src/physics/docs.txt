@@ -89,6 +89,10 @@ friction and come apart; screws through one part into another are found and tigh
   check assembly_stress(base) <= 20 MPa
   A load on a part that only lies on, is screwed or welded to `arm` reaches `arm` too. A check of `arm`
   alone (`safety_factor`, `stress`, `shake_safety`, …) does not see that and says so: ask this instead.
+  One held only by its screws, weld or glue is not answered there either: add no `fixed` to it, ask this.
+  How far a held `arm` bends by what lies on it: put that load on `arm` itself in a `loadcase` of its own,
+  `deflection(arm, case: …)`.
+  A press fit holds nothing here: give the pin a shoulder, or a `glue` line with its grip.
   Where a pin lies in a hole of metal, the skin under it may give a little: there what pulls counts, and
   the pressure over 2.5 (EN 1993-1-8). Snug or loose, what is beside the hole counts in full.
   check joint_gap(lid, box) <= 0.1 mm          how far the joint opens under the loads
@@ -103,7 +107,8 @@ friction and come apart; screws through one part into another are found and tigh
   line says: `hardware M4x20 brass socket`, `A2-70`, `12.9`) and the
   thread it is in must hold too, or both checks fail. A load on a part nothing holds is
   not answered. A `bought` or `reference` part counts once it has a `material`, `fixed` or a load; leave these
-  out and it is not solved.
+  out and it is not solved. (`fixed` on its own line, `part table reference fixed {`, is for motion:
+  strength wants a line `fixed table.top.bottom`.)
 
 A detail too fine to solve (a groove, a row of teeth): `check flex_strain(clip, ignore: [groove])`
 leaves it out. So do all the checks above but the heat ones.
@@ -119,18 +124,13 @@ Welds (one line for each pair that is welded; the build finds the corner between
   check weld_fatigue(arm, cycles: 1000000) >= 1    the load comes and goes that often
   Both parts of a material that welds: S235, S355, 1018, 1045, 4140, galvanised; stainless 304, 316,
   430; aluminium 6061, 6082, 6063, 5052, 3003. A fillet wants a leg
-  of at least 3 mm (5 above 6 mm thick, 6 above 13) or the thinner part's thickness, and at most 1.2 times that. A fillet holds
-  only along its bead: a cover welded round its rim is a plate held at its edge, a strip welded at its two
-  ends a beam, and between the beads they only press on each other (a solid plate or block about as
-  high as its beads are apart stays one piece with what it is on). A rib with a bead on one side only
-  bends open there: weld both. A foot of the same part that no bead is on only stands there: weld each. A long
-  weld holds a load by what is near it. Across a beam's flange or the thin side of a box only what is over the web
-  or the wall behind holds what pulls: put stiffeners behind the rest. A tube as wide as
-  the one it stands on has a corner on two sides only, and those bend open at their roots: `butt` takes all
-  four. No bead is counted where another part
-  is in the corner, or where it is shut in and nobody gets to it (W0645). `butt` is for plates end to end or
-  one that stands on the other, not for one lying flat. Every load case needs its `fixed`. Welded parts ring and
-  shake as one piece that is joined along its beads too (`natural_frequency`, `shake_` …), whichever is held.
+  of at least 3 mm (5 above 6 mm thick, 6 above 13) or the thinner part's thickness, at most 1.2 times that, and runs of
+  30 mm and twice its throat or more, or all round. It holds only along its bead; between beads the parts just press on
+  each other (a solid block about as high as its beads are apart stays one piece). So weld a rib on both sides and each
+  foot by itself, put stiffeners behind what pulls across a flange or the side of a box, and use `butt` for a tube on one
+  as wide. A long weld holds a load by what is near it. A corner another part fills, or nobody gets to, is not counted
+  (W0645). `butt` is for plates end to end or one that stands on the other, not for one lying flat. Ringing and shaking
+  go by the beads too.
 
 Material to spare:
   check spare_material(bracket) <= 0.3         the share that carries next to nothing under all its
@@ -142,8 +142,9 @@ Material to spare:
                                                again. `along: +y` is the way the holes go,
                                                `hole: 8 mm` the smallest worth cutting.
 These take `case: name` too, and are run by `ploceus test`, for the checks that ask. An answer is
-kept: with the same shape, loads and material it is there at once. Each takes seconds, a large or
-detailed part minutes.
+kept: with the same shape, loads and material it is there at once. One solid part takes seconds, a hollow
+print or a detailed part up to minutes, parts together (screws, glue, welds, contact) minutes to half an
+hour: run those in the background, one check at a time.
 A thin lattice, a hollow figure or soft rubber pressed far may have no answer: put the question to a
 plain stand-in part (same walls and lengths, no patterns), or go by the first, straight-line figure.
 

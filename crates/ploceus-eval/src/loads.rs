@@ -1179,8 +1179,16 @@ fn through(ev: &Ev, file: &File, case: &LoadCase) -> Vec<(String, String, f64)> 
         let between = || hold_by(i, p).zip(joint_by(i, j, p)).is_some_and(|(a, b)| (a - b).length() > 0.9 * l);
         joint < 0.9 * hold || hold > 0.25 * size && hold * hold * (3.0 * l - hold) > 0.2 * l.powi(3) && small() && between()
     };
-    // (One that is held and pushed away from all of another that only lies against it hands nothing on to it: the lip of a clamp,
-    // pushed off the phone it grips, was said to press on the phone and on all that lies under it.)
+    // (A push does the same anywhere along its own line: from the top of an upright it is as far out as from the upright's foot.)
+    let leans = |i: usize, j: usize, p: Vec3, way: Vec3| {
+        let along = || {
+            let (q, (lo, hi), l) = (joint_by(i, j, p)?, bounds(i)?, way.length());
+            let u = if l > 0.0 { way * (1.0 / l) } else { return None };
+            let to = p + u * (q - p).dot(u);
+            Some(Vec3 { x: to.x.clamp(lo[0], hi[0]), y: to.y.clamp(lo[1], hi[1]), z: to.z.clamp(lo[2], hi[2]) })
+        };
+        leans(i, j, p) || along().is_some_and(|p| leans(i, j, p))
+    };
     // (Welded or glued by what the lines say, whichever of its copies they name: read before those are worked out.)
     let stem = |name: &str| name.rsplit('.').next().unwrap_or(name).trim_end_matches(|c: char| c.is_ascii_digit() || c == '_').to_string();
     let lines: Vec<(String, String)> = file.items.iter().filter_map(|it| match it {
@@ -1191,22 +1199,50 @@ fn through(ev: &Ev, file: &File, case: &LoadCase) -> Vec<(String, String, f64)> 
         let is = |text: &str, name: &str| text.contains(&stem(name)) || !ev.parts.iter().any(|p| text.contains(&stem(&p.name)));
         lines.iter().any(|(x, y)| is(x, a) && is(y, b) || is(x, b) && is(y, a))
     };
+    // One that is held, and pushed away from all of another that only lies against it, hands nothing on to it: the lip of a clamp,
+    // pushed off the phone it grips, was said to press on the phone and on all that lies under it. By where the two meet, and by
+    // which way that goes as the part tips about what holds it as well. (By where the load is, a stop that lay on an arm was let
+    // off as the arm was pulled up from higher than it.)
+    // (Where they do touch: by the boxes round them an arm with an upright on it is as high as that all along.)
+    let met = |i: usize, j: usize, p: Vec3| {
+        let on = crate::touching(ev, i, j, NEAR);
+        if on.is_empty() { joint_by(i, j, p).into_iter().collect() } else { on }
+    };
+    let toward = |j: usize, q: Vec3, v: Vec3| bounds(j).is_some_and(|(m, k)| {
+        let mid = Vec3 { x: 0.5 * (m[0] + k[0]), y: 0.5 * (m[1] + k[1]), z: 0.5 * (m[2] + k[2]) };
+        v.dot(mid - q) > 1e-6 * v.length() * (mid - q).length()
+    });
     let away = |i: usize, j: usize, p: Vec3, way: Vec3| {
         let (a, b, l) = (&ev.parts[i].name, &ev.parts[j].name, way.length());
-        !screwed(i, j) && !bonded(a, b) && l > 0.0 && bounds(j).is_some_and(|(m, k)| (0..8).all(|c| {
+        let (Some(h), Some((m, k))) = (hold_by(i, p), bounds(j)) else { return false };
+        let behind = |q: Vec3| (0..8).all(|c| {
             let corner = Vec3 { x: if c & 1 == 0 { m[0] } else { k[0] }, y: if c & 2 == 0 { m[1] } else { k[1] }, z: if c & 4 == 0 { m[2] } else { k[2] } };
-            (corner - p).dot(way) <= NEAR * l
-        }))
+            (corner - q).dot(way) <= NEAR * l
+        });
+        !screwed(i, j) && !bonded(a, b) && l > 0.0 && met(i, j, p).into_iter().all(|q| behind(q) && !toward(j, q, (p - h).cross(way).cross(q - h)))
+    };
+    // What turns one that is held presses on what is in the way of that, as hard as its arm to there says. (Told of a load alone, a
+    // prop beside a twisted arm was not.)
+    let turns = |i: usize, j: usize| -> Vec<(f64, Vec3, Vec3)> {
+        case.loads.iter().filter(|l| l.part == ev.parts[i].name && l.kind == LoadKind::Torque && l.magnitude != 0.0).filter_map(|l| {
+            let h = hold_by(i, l.point)?;
+            let at = |q: Vec3| {
+                let goes = (l.direction * l.magnitude).cross(q - h);
+                let arm = goes.length() / l.magnitude.abs();
+                (arm > NEAR && toward(j, q, goes)).then(|| (l.magnitude.abs() / arm, q, goes))
+            };
+            met(i, j, l.point).into_iter().filter_map(at).min_by(|a, b| a.0.total_cmp(&b.0))
+        }).collect()
     };
     for from in (0..n).filter(|&i| ev.parts[i].body.is_some()) {
         let name = &ev.parts[from].name;
         let (all, twists, own) = (pushes(name), turned(name), held(&ev.parts[from]));
         let much = all.iter().map(|x| x.0).sum::<f64>();
-        if much < 1e-9 && (!twists || own) {
+        if much < 1e-9 && !twists {
             continue;
         }
         // Where what is on it goes on to: of one that is held, only what is nearer to where they meet.
-        let on = |j: usize| -> Vec<(f64, Vec3, Vec3)> { all.iter().copied().filter(|(_, p, way)| !own || !ev.parts[from].fixed && leans(from, j, *p) && !away(from, j, *p, *way)).collect() };
+        let on = |j: usize| -> Vec<(f64, Vec3, Vec3)> { all.iter().copied().chain(if own { turns(from, j) } else { Vec::new() }).filter(|(_, p, way)| !own || !ev.parts[from].fixed && leans(from, j, *p, *way) && !away(from, j, *p, *way)).collect() };
         for first in (0..n).filter(|&j| j != from && ev.parts[j].body.is_some() && touch(from, j)) {
             let goes = on(first);
             let much = goes.iter().map(|x| x.0).sum::<f64>();
@@ -1294,7 +1330,7 @@ pub(crate) fn elsewhere_of(parts: &[&str], cases: &[LoadCase]) -> Option<String>
     let held = |c: &LoadCase| c.supports.iter().any(|s| parts.contains(&s.part.as_str()));
     let c = cases.iter().find(|c| !held(c) && c.loads.iter().any(|l| parts.contains(&l.part.as_str())) && (c.name != "main" || cases.len() == 1))?;
     let by = cases.iter().find(|c| held(c)).map_or("…", |c| c.name.as_str());
-    Some(format!("case {0} loads `{part}` too, and there only other parts are held, so its worst case is not known: hold it in that case as well (`fixed {part}.<feature>.<face>`), ask it with what it is on (`assembly_safety({part})`), or ask of one case (`case: {by}`)", c.name))
+    Some(format!("case {0} loads `{part}` too, and `{part}` is not held in it, so its worst case is not known: hold it in that case as well (`fixed {part}.<feature>.<face>`), ask it with what it is on (`assembly_safety({part})`), or ask of one case (`case: {by}`)", c.name))
 }
 
 /// The load cases a check may name, for a message about one that is not there.

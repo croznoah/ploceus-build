@@ -95,7 +95,7 @@ check makeable(side1, side2, shelf)
 
 # Boards screwed together
 
-Each board a part, `grain:` along its length; a clearance hole with a countersink through the one, and a line for the screw, `4x40` its diameter and length. The build says how deep it goes into the wood behind (4 times its diameter or more), and the joined strength check holds it by its thread and its head. Two rows that cross in one board pass each other: the cleat's screws and the shelf's sit at different places along it.
+Each board a part, `grain:` along its length; a clearance hole with a countersink through the one, and a line for the screw, `4x40` its diameter and length. The build says how deep it goes into the wood behind (4 times its diameter or more), and `assembly_safety` judges it by its thread and its head (`pullout` and `strip_torque` do not take wood screws). Two rows that cross in one board pass each other: the cleat's screws and the shelf's sit at different places along it.
 
 ```weave
 design shelf "Shelf board on two cleats, screwed to the uprights"

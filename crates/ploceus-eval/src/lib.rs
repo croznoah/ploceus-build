@@ -1308,6 +1308,17 @@ pub(crate) fn near(ev: &Ev, i: usize, j: usize, gap: f64) -> bool {
     })[0]
 }
 
+/// The corners and edges of two parts that lie on each other, within `gap`.
+pub(crate) fn touching(ev: &Ev, i: usize, j: usize, gap: f64) -> Vec<Vec3> {
+    let params = ploceus_kernel::MeshParams { chord_tol: 0.01, max_angle: 0.1 };
+    let of = |k: usize| ev.parts[k].body.as_ref().filter(|b| b.bounds().is_some()).map(|b| ploceus_kernel::tessellate(b, &params));
+    let (Some(a), Some(b)) = (of(i), of(j)) else { return Vec::new() };
+    let mut on = Vec::new();
+    nearest(&a, &b, gap, &mut on);
+    nearest(&b, &a, gap, &mut on);
+    on
+}
+
 /// Where two parts touch, from the mesh points that lie on the other part: the separate
 /// patches (points within 3 mm of each other) and each one's extent.
 fn contact_areas(pts: &[Vec3]) -> String {

@@ -1211,6 +1211,15 @@ fn a_load_that_comes_through_another_part_is_not_left_out() {
         let m = built(&format!("{up}{more}check safety_factor(arm) >= 1\n"));
         assert_eq!(check(&m, "safety_factor(arm)").detail.contains("through `cap`"), told, "{more}: {}", check(&m, "safety_factor(arm)").detail);
     }
+    // (By where they touch, not by where the load is; and one pushed sideways, or twisted, that tips onto what is under it.)
+    let long = "part arm material S355 { b = box(200, 20, h: 10) at {x: 100, y: 0, z: 0}\n  u = add box(10, 20, h: 200) at {x: 195, y: 0, z: 0} }\nfixed arm.b.side(-x)\nload 5 N on cap.c.side(+y) toward -y\nfixed cap.c.side(+x)\ncheck safety_factor(cap) >= 1\n";
+    let (over, under) = ("part cap material S355 { c = box(60, 8, h: 8) at {x: 160, y: 0, z: 10} }\n", "part cap material S355 { c = box(60, 8, h: 8) at {x: 160, y: 0, z: -8} }\n");
+    for (lies, load) in [(over, "load 4000 N on arm.u.top toward +z"), (under, "load 300 N on arm.u.side(+x) toward +x within z 190..200"), (under, "torque 60 N*m on arm.b.side(+x) around +y")] {
+        let m = built(&format!("{lies}{long}{load}\n"));
+        assert!(check(&m, "safety_factor(cap)").detail.contains("through `arm`"), "{load}: {}", check(&m, "safety_factor(cap)").detail);
+    }
+    let high = "part arm material S355 { b = box(200, 20, h: 10) at {x: 100, y: 0, z: 0}\n  u = add box(10, 20, h: 200) at {x: 100, y: 0, z: 0} }\npart cap material S355 { c = box(60, 8, h: 8) at {x: 210, y: 0, z: 10} }\nfixed arm.b.side(-x)\nfixed cap.c.side(+x)\nload 4000 N on arm.u.top toward +z\nload 5 N on cap.c.top toward +z\ncheck safety_factor(cap) >= 1\n";
+    assert!(check(&built(high), "safety_factor(cap)").detail.contains("through `arm`"), "from high up");
     // (One with nothing on it, and one that is held itself, change nothing. Nor does one that is not near.)
     for more in ["", "fixed cap.c.top\nload 10 N on cap.c.side(+x) toward -x\n", "part far material S355 { f = box(30, 30, h: 10) at {x: 105, y: 0, z: 40} }\nload 6000 N on far.f.top toward -z\n"] {
         let c = built(&format!("{arm}{own}{more}check safety_factor(arm) >= 1\n"));
@@ -1335,6 +1344,23 @@ fn a_hole_past_a_lap_is_not_beside_its_weld() {
     let of = |hole: &str| told(&format!("part base material S355 {{ p = box(80, 70, h: 20) at {{x: 0, y: 0, z: -20}} }}\npart strap material S355 {{ s = box(140, 40, h: 10) at {{x: 40, y: 0, z: 0}}\n{hole} }}\nweld strap to base fillet 6 mm\nfixed base.p.bottom\nload 10000 N on strap.s.side(+x) toward +x\ncheck weld_fatigue(strap, cycles: 2000000) >= 1\n"), "weld_fatigue").0.unwrap();
     let (with, without) = (of("  h = cut cylinder(d: 20, h: 30) at {x: 80, y: 0, z: -5}"), of(""));
     assert!((with / without - 1.0).abs() < 0.1, "{with} with, {without} without");
+}
+
+/// What bends a wall of what is welded by itself counts: a flange in its own plane, as the post it is of is twisted (with the pull
+/// alone, which cancels out over a flange, 6.1 and 4.3 for 0.91 and about 0.77 by full plastic bending), and the wall of an angle
+/// out of its plane, by a shelf on it (3.8 for 0.54 to 0.74). A fin welded all round is not weaker than one with two beads.
+#[test]
+fn a_wall_bent_by_itself_bends_its_weld() {
+    let safe = |src: String| told(&src, "weld_safety").0.unwrap();
+    let post = |weld: &str, n: f64| safe(format!("part base material S355 {{ p = box(200, 240, h: 40) at {{x: 0, y: 0, z: -40}} }}\npart post material S355 {{ f1 = box(100, 8, h: 300) at {{x: 0, y: 71, z: 0}}\n  f2 = add box(100, 8, h: 300) at {{x: 0, y: -71, z: 0}}\n  w = add box(6, 140, h: 300) }}\nweld post to base {weld}\nfixed base.p.bottom\nload {n} N on post.f1.side(+x) toward -x within z 290..300\nload {n} N on post.f2.side(+x) toward +x within z 290..300\ncheck weld_safety(post) >= 1\n"));
+    let (butt, fillet) = (post("butt", 28000.0), post("fillet 3 mm", 17000.0));
+    assert!(butt > 0.7 && butt < 0.95, "butt {butt}");
+    assert!(fillet > 0.6 && fillet < 0.85, "fillet {fillet}");
+    let angle = safe("part base material S355 { p = box(260, 260, h: 30) at {x: 0, y: 0, z: -30} }\npart angle material S355 { a = box(8, 160, h: 60)\n  b = add box(100, 8, h: 60) at {x: -46, y: 76, z: 0}\n  s = add box(60, 100, h: 15) at {x: 34, y: -30, z: 10} }\nweld angle to base butt\nfixed base.p.bottom\nload 35000 N on angle.s.top toward -z within x 44..52\ncheck weld_safety(angle) >= 1\n".into());
+    assert!(angle > 0.45 && angle < 0.74, "angle {angle}");
+    let fin = |on: &str| safe(format!("part tube material S355 {{ r = box(200, 200, h: 300)\n  c = cut box(190, 190, h: 320) at {{x: 0, y: 0, z: -10}} }}\npart fin material S355 {{ a = box(80, 8, h: 100) at {{x: 140, y: 0, z: 100}} }}\nweld fin to tube fillet 4 mm{on}\nfixed tube.r.bottom\nfixed tube.r.top\nload 30000 N on fin.a.side(+x) toward +x\ncheck weld_safety(fin) >= 1\n"));
+    let (all, two) = (fin(""), fin(" on fin.a.side(+y), fin.a.side(-y)"));
+    assert!(all > 0.95 * two && all < 1.6 * two, "{all} all round, {two} on two sides");
 }
 
 /// A bead shorter than the code relies on (EN 1993-1-8, 4.5.1 (2): 30 mm, with its two ends off) is told of, and one that goes

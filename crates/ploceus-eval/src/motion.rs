@@ -3265,7 +3265,7 @@ pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> 
                 // How hard that bend is, on the part that gives more.
                 let bend = strain.map_or(String::new(), |(t, l, e, k)| {
                     format!(
-                        "; the likelier part to give, `{}`, is {} mm thick there and runs {} mm along the push before it joins thicker material: bending it {} mm strains it about {}% (printed PLA and PETG take 2 to 5% each time; thinner or longer bends easier: strain goes with thickness over length squared)",
+                        "; the likelier part to give, `{}`, is {} mm thick there and runs {} mm along the push before it joins thicker material: bending it {} mm strains it about {}% (printed PLA takes 1.2% each time and PETG 2%, across the layers under half of that; thinner or longer bends easier: strain goes with thickness over length squared)",
                         if k == 0 { &na } else { &nb }, trim(r1(t)), trim(r1(l)), trim(r2(depth)), if e < 0.01 { trim(r2(e * 100.0).max(0.01)) } else { trim((e * 100.0).round()) }
                     )
                 });

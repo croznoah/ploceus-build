@@ -243,7 +243,9 @@ fn foot(here: &[Bead], bodies: [&Body; 2]) -> Vec<Bit> {
         let long: f64 = of.iter().map(|&i| bits[i].bead.length()).sum();
         let Some(thick) = middle_by(of.iter().map(|&i| (bits[i].thick, bits[i].bead.length())).collect()) else { continue };
         for &i in &of {
-            if bits[i].over.is_none() && bits[i].thick > 2.0 * thick {
+            // (By a corner of a box what is across is down all of the next wall, and no other side of this one.)
+            if bits[i].thick > 2.0 * thick {
+                bits[i].over = None;
                 (bits[i].thick, bits[i].high) = (thick, if bits[i].high <= 0.51 * bits[i].thick { 0.5 * thick } else { bits[i].high });
             }
             // (What is across from an end is the other end, all the length of the wall away.)
@@ -323,8 +325,8 @@ fn stretches(here: &[Bead], bodies: [&Body; 2], spots: &[(Vec3, Vec3, f64)], bas
         }
         let hollow = round && wall.iter().all(|&i| bits[i].over.is_none_or(|j| met[i] != met[j]));
         let plain = !hollow && wall.iter().filter(|&&i| !bits[i].end).all(|&i| vec(bits[i].bead.along()).cross(d).length() < 0.05);
-        // A stretch goes no further into what is lower, or thinner, than that spreads a load itself.
-        let long = wall.iter().filter(|&&i| !bits[i].end).map(|&i| 2.0 * (far[i].0 - half(i)).max(0.0) + own[i]).fold(f64::INFINITY, f64::min);
+        // A stretch goes no further into what is lower, or thinner, than that spreads a load itself. (A thin web behind a flange is not in its way.)
+        let long = wall.iter().filter(|&&i| !bits[i].end && vec(bits[i].bead.along()).dot(d).abs() > 0.5).map(|&i| 2.0 * (far[i].0 - half(i)).max(0.0) + own[i]).fold(f64::INFINITY, f64::min);
         let all = room[0] + room[1];
         if wall.len() == n && all <= long {
             continue;
@@ -332,6 +334,8 @@ fn stretches(here: &[Bead], bodies: [&Body; 2], spots: &[(Vec3, Vec3, f64)], bas
         // (That one end tears off first comes in bit by bit: of a bar as long as one stretch, all of it holds together.)
         let apart = if wall.len() == n { (2.0 * (all / long - 1.0)).clamp(0.0, 1.0) } else { 1.0 };
         let r = if long >= all { all } else if 0.5 * long <= room[0].min(room[1]) { 0.5 * long } else { long - room[0].min(room[1]) };
+        // (All of a wall that is hardly longer, its end with it: that has what bends it in its own plane on the longest arm.)
+        let r = if !plain && wall.iter().any(|&i| bits[i].end && far[i].0 > r && far[i].0 <= r + bits[c].thick) { r + bits[c].thick } else { r };
         let share = |i: usize| if bits[i].end { (far[i].0 <= r + 1e-6) as u8 as f64 } else { ((r - far[i].0 + half(i)) / (2.0 * half(i)).max(1e-9)).clamp(0.0, 1.0) };
         let on: Vec<(usize, f64)> = wall.iter().map(|&i| (i, share(i))).filter(|x| x.1 > 1e-6).collect();
         let covers = r.min(room[0]) + r.min(room[1]);
@@ -352,7 +356,10 @@ fn stretches(here: &[Bead], bodies: [&Body; 2], spots: &[(Vec3, Vec3, f64)], bas
         let aside = f.dot(side).abs();
         let bent = if butt && plain {
             turned
-        } else if (butt || hollow || paired) && (pushed(&bits[c].bead, thick, 0.5 * covers) || aside > 0.4 * total.dot(side).abs() && total.dot(side).abs() > 0.2 * total.length()) {
+        } else if butt && !hollow {
+            // (Of an angle or a channel each wall bends by itself, by a shelf on it as well, and gives all through first.)
+            (turned - 0.09 * f.dot(up).abs() * thick).max(0.0) * if tiring { 1.0 } else { 4.0 / 6.0 }
+        } else if (butt || hollow) && (pushed(&bits[c].bead, thick, 0.5 * covers) || aside > 0.4 * total.dot(side).abs() && total.dot(side).abs() > 0.2 * total.length()) {
             (turned - 0.09 * f.dot(up).abs() * thick).max(0.0)
         } else {
             0.0
@@ -364,14 +371,44 @@ fn stretches(here: &[Bead], bodies: [&Body; 2], spots: &[(Vec3, Vec3, f64)], bas
         let tips = -m.dot(up.cross(d)) / f.dot(up);
         let tips = match (low, high) { (true, true) => tips.abs(), (true, false) => -tips, (false, true) => tips, _ => 0.0 };
         let more = if hollow || paired || !straight || butt && !plain || !tips.is_finite() { 1.0 } else { 1.0 + apart * 6.0 * (tips / covers).clamp(0.0, 0.5) };
+        // What bends the wall there in its own plane: it pulls at one end of the stretch and pushes at the other, and the sum of the two
+        // says nothing. (The flanges of a post that is twisted bend opposite ways: 6.1 with the pull alone, for 0.9 at most.) As much
+        // more pull as a bar gives way by with both on it, `m + n² = 1`; by the highest of the two where it tires.
+        let weighs: Vec<(f64, f64)> = on.iter().map(|&(i, w)| ((bits[i].mid - mid).dot(d), w * if butt { has[i].2 } else { bits[i].bead.length() * bits[i].bead.counts })).collect();
+        let all_of: f64 = weighs.iter().map(|x| x.1).sum();
+        let half_way = middle_by(weighs.clone()).unwrap_or(0.0);
+        let (gives, stiff) = weighs.iter().fold((0.0, 0.0), |(g, s), (p, a)| (g + a * (p - half_way).abs(), s + a * p * p));
+        let out_most = weighs.iter().map(|x| x.0.abs()).fold(0.0, f64::max) + 0.5 * STEP.min(covers);
+        // (Only toward an end that is free: past any other the wall goes on, and holds it straight. A load a little to one side of the
+        // middle of a stretch of a long rail tips none of it.)
+        let free = |way: f64| -> bool {
+            let on_line = |i: usize| { let v = bits[i].mid - bits[c].mid; !bits[i].end && vec(bits[i].bead.along()).dot(d).abs() > 0.99 && (v - d * v.dot(d)).length() < thick + 0.6 };
+            let Some(last) = wall.iter().copied().filter(|&i| on_line(i)).max_by(|&i, &j| (way * (bits[i].mid - bits[c].mid).dot(d)).total_cmp(&(way * (bits[j].mid - bits[c].mid).dot(d)))) else { return false };
+            way * (bits[last].mid - bits[c].mid).dot(d) + half(last) <= r + 1e-6 && bits[last].next.iter().all(|k| bits[k.0].end || vec(bits[k.0].bead.along()).dot(d).abs() > 0.99)
+        };
+        let leans = -m.dot(up.cross(d)) * f.dot(up).signum();
+        let swings = match (free(-1.0), free(1.0)) {
+            (true, true) => leans.abs(),
+            _ if plain => 0.0,
+            (true, false) => (-leans).max(0.0),
+            (false, true) => leans.max(0.0),
+            _ => 0.0,
+        };
+        let tilts = |let_off: f64| {
+            let n = f.dot(up).abs() / all_of.max(1e-9);
+            if tiring { n + swings * out_most / stiff.max(1e-9) } else { let m = swings / gives.max(1e-9) * let_off; 0.5 * (m + (m * m + 4.0 * n * n).sqrt()) }
+        };
         // (Away from the ends nothing is let off of what tires it, nor of a butt weld, which holds as much as the bar itself: that with
         // three plastic hinges brings it twice its height and what the load is long.)
         let let_off = if (tiring || butt) && (round || (room[0] - r).min(room[1] - r) > if tiring { 0.1 } else { 0.5 } * long) { 1.0 } else { ENDS };
+        let pulls = (more * f.dot(up).abs()).max(tilts(let_off) * all_of);
         let t = if butt {
-            rules::Throat { pull: more * f.dot(up).abs() / area + 6.0 * bent / (area * thick), across: aside / area, along: 0.0 }
+            rules::Throat { pull: pulls / area + 6.0 * bent / (area * thick), across: aside / area, along: 0.0 }
         } else {
-            let turns = if hollow || paired { Vec3::ZERO } else { d * m.dot(d) };
-            let f = f + up * (f.dot(up) * (more - 1.0));
+            // (Two flanges: what bends one of them that has a bead down both its sides, past what narrowing does. With one each they keep
+            // each other from tipping, and broke at 1.8 times what is told so.)
+            let turns = if hollow || paired && !on.iter().any(|x| bits[x.0].over.is_some()) { Vec3::ZERO } else if paired { d * (m.dot(d).abs() - 0.09 * f.dot(up).abs() * thick).max(0.0).copysign(m.dot(d)) } else { d * m.dot(d) };
+            let f = f + up * (pulls.copysign(f.dot(up)) - f.dot(up));
             let carry = rules::carry(&some, p3(f), p3(turns), p3(mid));
             // (A short one round the end of a long one makes that no weaker here either.)
             let line = best_line(&some, f, turns + mid.cross(f), rule);
@@ -385,7 +422,7 @@ fn stretches(here: &[Bead], bodies: [&Body; 2], spots: &[(Vec3, Vec3, f64)], bas
             rules::Throat { pull: t.pull + (6.0 * bent / much / (a * a)).copysign(t.pull), ..t }
         };
         if std::env::var_os("PLOCEUS_SIM_DEBUG").is_some() {
-            eprintln!("  stretch at {}: {:.0} long of {:.0} + {:.0}, {} thick, f {:.0} N, area {area:.0}, more {more:.2}, bent {bent:.0}, let off {let_off}, {:.0} MPa", crate::checks::pt(bits[c].mid), long, room[0], room[1], thick, f.dot(up), t.whole());
+            eprintln!("  stretch at {}: hollow {hollow} round {round} paired {paired} turns {:.0} {:.0} long of {:.0} + {:.0}, {} thick, f {:.0} N, area {area:.0}, more {more:.2}, tilts {:.2}, bent {bent:.0}, let off {let_off}, {:.0} MPa", crate::checks::pt(bits[c].mid), m.dot(d), long, room[0], room[1], thick, f.dot(up), pulls / f.dot(up).abs().max(1e-9), t.whole());
         }
         let t = rules::Throat { pull: t.pull / let_off, across: t.across / let_off, along: t.along / let_off };
         let k = bits[c].of;
@@ -563,6 +600,8 @@ fn over_a_face(beads: &[&Bead], bodies: [&Body; 2], leg: f64) -> Option<f64> {
         let (up, out, mid) = (vec(b.up), vec(b.out), vec(b.at(0.5)));
         let on = stands(bodies, b)?;
         let base = if std::ptr::eq(on, bodies[0]) { bodies[1] } else { bodies[0] };
+        // (Not from the end of a fin that goes along the tube: its length is no thickness.)
+        let long: f64 = beads.iter().filter(|o| vec(o.out).dot(out) > 0.99).map(|o| o.length()).sum();
         let (plate, face) = (deep(on, mid + up * (0.5 * leg), -out)?, deep(base, mid - out * 0.3, -up)?);
         // How far the wall at its one side is.
         let wall = |way: f64| (1..=60).map(|k| k as f64 * 0.5 * face).find_map(|x| {
@@ -570,6 +609,7 @@ fn over_a_face(beads: &[&Bead], bodies: [&Body; 2], leg: f64) -> Option<f64> {
             if !crate::inside_body(base, p - up * 0.1) { return Some(None) }
             deep(base, p, -up).filter(|d| *d > 2.5 * face).map(|_| Some(x))
         }).flatten();
+        if long < 0.99 * plate { return None }
         let wide = wall(1.0)? + wall(-1.0)? + 2.0 * face;
         (wide > 10.0 * face).then(|| (10.0 * face / wide * (face / plate)).min(1.0))
     };
