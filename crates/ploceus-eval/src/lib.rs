@@ -3621,21 +3621,21 @@ fn solved_with(ev: &mut Ev, file: &File, model: &Model) {
     });
     // One of the others past its limit in such a solve, and nothing asks of it: not only a word at
     // the end of a check that passes.
-    let mut past: Vec<(String, f64, String, String)> = Vec::new();
+    let mut past: Vec<(String, f64, String, String, bool)> = Vec::new();
     for c in model.checks.iter().filter(|c| c.text.starts_with("assembly_")) {
         let Some((before, after)) = c.detail.split_once("` is nearer its limit, at ") else { continue };
-        let (Some(part), Some(at), Some(case)) = (before.rsplit('`').next(), after.split(':').next().and_then(|x| x.parse::<f64>().ok()), c.detail.rsplit("[case ").next().and_then(|x| x.split(']').next())) else { continue };
+        let (Some(part), Some(at), Some(case)) = (before.rsplit('`').next(), after.split([':', ',']).next().and_then(|x| x.parse::<f64>().ok()), c.detail.rsplit("[case ").next().and_then(|x| x.split(']').next())) else { continue };
         let asked = model.checks.iter().any(|k| k.text.split_once("safety(").is_some_and(|(_, r)| r.split([',', ')']).next() == Some(part)));
         if at < 1.0 && !asked && past.iter().all(|p| p.0 != part) {
-            past.push((part.to_string(), at, case.to_string(), c.text.split(['<', '>']).next().unwrap_or(&c.text).trim().to_string()));
+            past.push((part.to_string(), at, case.to_string(), c.text.split(['<', '>']).next().unwrap_or(&c.text).trim().to_string(), after.split(':').next().is_some_and(|x| x.contains(studies::TIPS))));
         }
     }
-    for (part, at, case, by) in past {
+    for (part, at, case, by, tips) in past {
         let span = file.items.iter().find_map(|i| if let Item::Part(p) = i && p.name.name == part { Some(p.name.span) } else { None }).unwrap_or_default();
         ev.diags.push(
-            Diag::warning("W0740", format!("`{part}` goes past its limit in case `{case}`: it takes {at} of that load, as solved for `{by}`, and no check asks of it"), span)
+            Diag::warning("W0740", format!("`{part}` goes past its limit in case `{case}`: it takes {at} of that load{}, as solved for `{by}`, and no check asks of it", if tips { format!(" {}", studies::TIPS) } else { String::new() }), span)
                 .path(&part)
-                .fix(format!("`check assembly_safety({part}, case: {case}) >= 1.5`, and make it stronger where that says")),
+                .fix(format!("`check assembly_safety({part}, case: {case}) >= 1.5`, and {}", if tips { "hold it from the side as the real thing does (`rests` on what guides it), or make it stouter" } else { "make it stronger where that says" })),
         );
     }
     // The same part loaded in several cases: one warning, naming them.

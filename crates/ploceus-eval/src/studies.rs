@@ -1351,6 +1351,9 @@ impl Together {
     }
 }
 
+/// How a part is past its limit that is not by its own strength: standing on a round nose with nothing beside it, it tips.
+pub(crate) const TIPS: &str = "where it buckles or tips over with the rest";
+
 /// Which parts are glued to each other: none, all that touch, or these.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Glued {

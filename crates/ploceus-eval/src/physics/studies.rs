@@ -758,7 +758,8 @@ impl Asked<'_, '_> {
                     let weaker = t.strength.iter().enumerate().filter(|(k, x)| *k != me && !r.loose.contains(k) && x.0 < 0.95 * safety).min_by(|a, b| a.1.0.total_cmp(&b.1.0)).map_or(String::new(), |(k, x)| {
                         // (Of a bought part the solve does not wait for it to settle.)
                         let sure = t.off_of(k).is_some_and(|o| o <= 0.1);
-                        if sure { format!("; {} is nearer its limit, at {}: check it too", name(k), g(x.0)) } else { format!("; {} may be nearer its limit ({} so far, not worked out to the end, as nothing asks of it): `check assembly_safety({}) >= 1` says", name(k), g(x.0), self.cx.ev.parts[t.parts[k]].name) }
+                        let how = if x.3.starts_with("the parts together buckle") { format!(", {}", studies::TIPS) } else { String::new() };
+                        if sure { format!("; {} is nearer its limit, at {}{how}: check it too", name(k), g(x.0)) } else { format!("; {} may be nearer its limit ({} so far, not worked out to the end, as nothing asks of it): `check assembly_safety({}) >= 1` says", name(k), g(x.0), self.cx.ev.parts[t.parts[k]].name) }
                     });
                     let welded = self.shop.welds.iter().any(|w| t.parts.contains(&w.parts.0) && t.parts.contains(&w.parts.1));
                     let how = || if why.starts_with("the parts together buckle") { "make what is slim and pressed in it thicker across its thinnest direction (what buckles it goes with the cube of that) or shorter, or brace it from the side" } else if why.contains(" wood screw `") { "more screws, thicker ones, or longer ones that go deeper into the wood behind; or tighten them less, if `tight:` is most of the pull" } else if welded { "thicken it there, a gusset or a plate at the joint, or a shorter reach" } else { "spread the load over more screws or a larger washer, thicken it round them, or add a rib" }.to_string();

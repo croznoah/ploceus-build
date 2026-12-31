@@ -772,6 +772,16 @@ fn a_thick_plate_welded_down_both_sides_holds_as_it_was_measured() {
     assert!(block(100.0, " on arm.p.side(+y)") < 0.6);
 }
 
+/// What only stands on the part asked of, and tips or buckles under the load, is said to: not that it is weak.
+#[test]
+fn a_part_that_tips_on_another_is_said_to() {
+    let m = built("part base material S355 { p = box(60, 60, h: 20) at {x: 0, y: 0, z: -20} }\npart post material S355 { r = box(4, 12, h: 150) }\nfixed base.p.bottom\nload 1500 N on post.r.top toward -z\ncheck assembly_safety(base) >= 1.5\n");
+    let c = check(&m, "assembly_safety");
+    assert!(value(c) > 5.0 && c.detail.contains(", where it buckles or tips over with the rest: check it too"), "{}", c.detail);
+    let w = m.diags.iter().find(|d| d.code == "W0740").expect("a warning of the post");
+    assert!(w.message.contains("`post`") && w.message.contains("tips over"), "{}", w.message);
+}
+
 /// A bead goes where there is room for one and somebody gets to it, and only once.
 #[test]
 fn a_bead_is_counted_where_one_can_be() {

@@ -782,7 +782,7 @@ fn once(welds: &mut Vec<Weld>, diags: &mut Vec<Diag>) {
         let twice = |b: &Bead| welds.iter().enumerate().filter(|(k, o)| *k != i && matches!(o.kind, Kind::Fillet(_)) && o.joins(&w.names.0, &w.names.1)).any(|(k, o)| {
             o.beads.iter().any(|(c, _)| off(p3(mid(b)), c) < 0.05 && (c.throat > b.throat + 1e-9 || c.throat > b.throat - 1e-9 && k < i))
         });
-        let mut left: Vec<(Bead, usize)> = w.beads.iter().filter(|b| !twice(&b.0)).copied().collect();
+        let left: Vec<(Bead, usize)> = w.beads.iter().filter(|b| !twice(&b.0)).copied().collect();
         let long: f64 = left.iter().map(|b| b.0.length()).sum();
         if left.len() == w.beads.len() {
             continue;
