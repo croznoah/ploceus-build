@@ -119,7 +119,7 @@ fn what_three_screws_hold_down_settles() {
 fn strut(by: f64, limit: f64) -> (f64, Option<bool>) {
     let (w, t, od, id, h) = (48.18766 * by, 16.06255 * by, 16.06255 * by, 11.24379 * by, 187.21812 * by);
     let m = evaluate(&format!(
-        "part foot material ss304 {{ b = box({w}, {w}, h: {t}) }}\npart rod material ss304 {{ r = tube(od: {od}, id: {id}, h: {h}) at {{x: 0, y: 0, z: {t}}} along +z }}\npart cap material ss304 {{ b = box({w}, {w}, h: {t}) at {{x: 0, y: 0, z: {}}} }}\nfixed foot.b.bottom\nload {} N on cap.b.top toward -z\ncheck assembly_safety(rod, glued: true) >= {limit}\n",
+        "part foot material ss304 {{ b = box({w}, {w}, h: {t}) }}\npart rod material ss304 {{ r = tube(od: {od}, id: {id}, h: {h}) at {{x: 0, y: 0, z: {t}}} along +z }}\npart cap material ss304 {{ b = box({w}, {w}, h: {t}) at {{x: 0, y: 0, z: {}}} }}\nglue foot to rod 400 MPa\nglue rod to cap 400 MPa\nfixed foot.b.bottom\nload {} N on cap.b.top toward -z\ncheck assembly_safety(rod, glued: true) >= {limit}\n",
         t + h,
         19231.46787 * by * by
     ));

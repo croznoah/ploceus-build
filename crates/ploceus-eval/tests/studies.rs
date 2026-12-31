@@ -9,7 +9,8 @@ fn check<'a>(m: &'a Model, start: &str) -> &'a CheckReport {
 
 /// What it measured, as shown.
 fn value(c: &CheckReport) -> f64 {
-    let after = c.detail.split(" It is ").nth(1).or_else(|| c.detail.split(" is ").nth(1)).unwrap_or_else(|| panic!("no value in {}", c.detail));
+    let named = format!("{} is ", c.text.split('(').next().unwrap_or_default());
+    let after = c.detail.split(" It is ").nth(1).or_else(|| c.detail.split(&named).nth(1)).or_else(|| c.detail.split(" is ").nth(1)).unwrap_or_else(|| panic!("no value in {}", c.detail));
     let num: String = after.chars().take_while(|ch| ch.is_ascii_digit() || matches!(ch, '.' | '-' | 'e')).collect();
     num.parse().unwrap_or_else(|_| panic!("no number in {}", c.detail))
 }
