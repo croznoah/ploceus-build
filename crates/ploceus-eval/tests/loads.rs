@@ -206,3 +206,41 @@ fn a_face_a_later_feature_removed_is_refused() {
     let r = rendered(&m, src);
     assert!(r.contains("E0641") && r.contains("has no face `top` left in the finished part"), "{r}");
 }
+
+/// A name with one face of its own left and one that is level with a neighbour's went on the first alone, unsaid: a pocket was
+/// pressed on its walls and not on its floor, and of two pads only on the one that stood by itself.
+#[test]
+fn what_is_level_with_a_neighbour_is_loaded_beside_what_is_not() {
+    let area = |src: &str| {
+        let m = evaluate(src);
+        assert_eq!(m.errors(), 0, "{}", rendered(&m, src));
+        m.loads[0].loads[0].faces.as_ref().expect("faces").area
+    };
+    let block = "part p material s355 {\n  block = box(140, 80, h: 30)\n  room1 = cut box(20, 30, h: 27) at {x: -50, y: 0, z: 3}\n  room2 = cut box(100, 60, h: 27) at {x: 9, y: 0, z: 3}\n}\nfixed p.block.side(-x)\n";
+    // The floor, 100 x 60, and the walls less the 1 mm by 30 that the rooms meet over.
+    let walls = 2.0 * (100.0 + 60.0) * 27.0 - 30.0 * 27.0;
+    close(area(&format!("{block}pressure 0.5 MPa on p.room2\n")), 6000.0 + walls, 40.0);
+    let pads = "part p material s355 {\n  beam = box(200, 20, h: 14) at {x: 100, y: 0, z: 0}\n  stop = add box(10, 20, h: 10) at {x: 180, y: 0, z: 14}\n  pads = add box(10, 20, h: 10) on beam.top at row(2, 140)\n}\nfixed p.beam.side(-x)\n";
+    close(area(&format!("{pads}load 1000 N on p.pads.top toward -z\n")), 400.0, 0.1);
+}
+
+/// The stretch of an arm that stands at an angle was the upright box round it: half its load lay on the plate beside its root.
+#[test]
+fn a_level_face_that_lies_askew_is_not_guessed() {
+    let src = |turn: &str, z: &str| format!("part p material s355 {{\n  plate = box(60, 200, h: 12) at {{x: -30, y: 0, z: 0}}\n  arm = add box(140, 14, h: {z}) at {{x: 40, y: 40, z: 0}}{turn}\n}}\nfixed p.plate.side(-x)\nload 1000 N on p.arm.top toward -z\n");
+    let said = |src: String| evaluate(&src).diags.iter().find(|d| d.code == "E0641").map(|d| d.message.clone());
+    assert!(said(src(" spin 45", "12")).expect("it is refused").contains("cannot be told"));
+    assert_eq!(said(src("", "12")), None);
+    assert_eq!(said(src(" spin 45", "12.02")), None);
+}
+
+/// Of two features' faces that look opposite ways, one got nothing, and passed as if it were not loaded.
+#[test]
+fn a_face_that_does_not_face_the_push_is_told() {
+    let src = |on: &str| format!("part p material s355 {{\n  back = box(20, 20, h: 50) at {{x: -10, y: 0, z: 0}}\n  a = add box(100, 20, h: 9) at {{x: 50, y: 0, z: 36}}\n  b = add box(100, 20, h: 5) at {{x: 50, y: 0, z: 5}}\n  slot = cut box(10, 8, h: 9) at {{x: 80, y: 0, z: 36}}\n}}\nfixed p.back.side(-x)\nload 400 N on {on}\n");
+    let said = |on: &str| evaluate(&src(on)).diags.iter().find(|d| d.code == "E0641").map(|d| d.message.clone());
+    assert!(said("p.a.top, p.b.bottom toward -z").expect("it is refused").contains("`p.b.bottom` does not face this push"));
+    assert_eq!(said("p.a.top, p.b.top toward -z"), None);
+    // What sits in a slot pushes on one side of it.
+    assert_eq!(said("p.slot.side(+y), p.slot.side(-y) toward +y"), None);
+}

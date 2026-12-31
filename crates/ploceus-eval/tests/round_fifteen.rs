@@ -143,14 +143,18 @@ fn a_load_that_goes_on_a_level_neighbour_too_is_said() {
     let says = |load: &str, b: &str| built(&src(load, b)).0.diags.iter().find(|d| d.code == "W0641").map(|d| d.message.clone());
     let beside = "box(6, 30, h: 30) at {x: -12, y: 0, z: 10}";
     let said = says("load 6 kN on s.a.top toward +z", beside).expect("it goes on `b` too");
-    assert!(said.contains("43% of the load") && said.contains("level with `b`"), "{said}");
+    assert!(said.contains("44% of the load") && said.contains("level with `b`"), "{said}");
     assert!(says("pressure 1 MPa on s.a.top", beside).is_some());
     assert_eq!(says("load 6 kN on s.a.top within x -15..15, y -15..-9 toward +z", beside), None);
     assert_eq!(says("load 6 kN on s.b.top toward +z", beside), None);
     assert_eq!(says("load 6 kN on s.a.top, s.b.top toward +z", beside), None);
-    // Lower, it is a face of its own; and round about the same middle, the load is where it was named.
+    // Lower, it is a face of its own.
     assert_eq!(says("load 6 kN on s.a.top toward +z", "box(6, 30, h: 28) at {x: -12, y: 0, z: 10}"), None);
-    assert_eq!(says("load 6 kN on s.a.top toward +z", "box(6, 30, h: 30) at {x: 0, y: -12, z: 10}"), None);
+    // Round about the same middle it bends the part less: two thirds of the stress of a beam held at both ends.
+    let beam = |on: &str| format!("part p material s355 {{\n  pad = box(20, 20, h: 10)\n  beam = add box(280, 20, h: 10)\n}}\nfixed p.beam.side(-x), p.beam.side(+x)\nload 1000 N on {on} toward -z\n");
+    let of = |on: &str| built(&beam(on)).0.diags.iter().find(|d| d.code == "W0641").map(|d| d.message.clone());
+    assert!(of("p.pad.top").expect("it is said").contains("93% of the load"));
+    assert_eq!(of("p.pad.top within x -10..10"), None);
 }
 
 #[test]

@@ -461,6 +461,9 @@ enum Spot {
     Point(usize, Vec3),
 }
 
+/// How much larger than a face was made its stretch of the face it is one with now may be.
+const OWN: f64 = 1.35;
+
 struct Resolver<'a> {
     ev: &'a Ev,
     meshes: HashMap<usize, Mesh>,
@@ -545,29 +548,42 @@ impl Resolver<'_> {
                 leaning = ways.first().filter(|w| w.0 > 0.6).map(|w| body.faces[w.1].tag.role.clone());
             }
         }
-        // A face flush with a neighbour's is one face with it, under the neighbour's name: this
-        // feature's stretch of it.
-        if picked.is_empty() && roles.is_some() {
-            let joined: Vec<(usize, ploceus_kernel::Tag)> = body.faces.iter().enumerate().filter_map(|(k, f)| Some((k, f.merged.iter().find(|t| sel.has(t))?.clone()))).collect();
+        // A face flush with a neighbour's is one face with it, under the neighbour's name: this feature's stretch of it, beside
+        // what goes by its own name still. (Looked for only where nothing did: a pressure on a pocket whose floor was level
+        // with the next one's went on its walls alone, and a floor with 95 MPa in it passed with 0.7.)
+        let joined: Vec<(usize, ploceus_kernel::Tag)> = body.faces.iter().enumerate().filter(|(k, _)| !picked.contains(k)).flat_map(|(k, f)| f.merged.iter().filter(|t| sel.has(t)).map(move |t| (k, t.clone()))).collect();
+        let mut stretches: Vec<FacePatch> = Vec::new();
+        if !joined.is_empty() {
             let insts = self.ev.parts[i].feats.iter().find(|f| f.name == sel.feature).map(|f| f.instances.clone()).unwrap_or_default();
             let whole = self.ev.parts[i].features.iter().find(|f| f.name == sel.feature).and_then(|f| f.extent);
             let m = self.mesh(i).expect("the part has a body");
-            let mut out: Option<FacePatch> = None;
             for (k, t) in &joined {
-                let mut p = FacePatch::from_mesh(m, |f| f == *k, vec![format!("{}.{}", t.feature, t.role)]);
-                if let Some((lo, hi)) = insts.iter().find(|x| x.number == t.instance).and_then(|x| x.extent).or(whole) {
-                    p = p.within([(0, lo.x, hi.x), (1, lo.y, hi.y), (2, lo.z, hi.z)].into_iter().map(|(a, lo, hi)| (a, lo - 1e-3, hi + 1e-3)).collect());
+                let all = FacePatch::from_mesh(m, |f| f == *k, vec![format!("{}.{}", t.feature, t.role)]);
+                let inst = insts.iter().find(|x| x.number == t.instance);
+                let room = inst.and_then(|x| x.extent).or(whole);
+                let p = match room {
+                    Some((lo, hi)) => all.within([(0, lo.x, hi.x), (1, lo.y, hi.y), (2, lo.z, hi.z)].into_iter().map(|(a, lo, hi)| (a, lo - 1e-3, hi + 1e-3)).collect()),
+                    None => all,
+                };
+                // (A stretch goes along the axes. Of an arm that stands at an angle it took in the plate beside its root, and
+                // half of what should bend the arm lay on that. The square round a round face is 1.27 of it.)
+                let made = inst.and_then(|x| x.faces.iter().find(|f| f.0 == t.role)?.1.as_ref()).map(|f| f.area);
+                if room.is_none() && !(picked.is_empty() && joined.len() == 1) || made.is_some_and(|a| p.area > OWN * a) {
+                    let with = format!("{part}.{}.{}", body.faces[*k].tag.feature, body.faces[*k].tag.role);
+                    return Err(Some(located(
+                        "E0641",
+                        format!("`{part}.{}.{}` is level with `{with}` and one face with it, and which stretch of that is its own cannot be told, as it does not lie straight along the axes", t.feature, t.role),
+                        span,
+                        format!("let it stand a little proud of `{with}` (0.02 mm will do), so that it has a face of its own, or name `{with}` and the stretch meant with `within`"),
+                    )));
                 }
-                if p.area > 0.0 && out.is_none() {
-                    out = Some(p);
-                } else if p.area > 0.0 {
-                    out = None;
-                    break;
+                if p.area > 0.0 {
+                    stretches.push(p);
                 }
             }
-            if let Some(p) = out {
-                return Ok(p);
-            }
+        }
+        if picked.is_empty() && !stretches.is_empty() {
+            return Ok(FacePatch::joined(stretches));
         }
         if picked.is_empty() {
             let base = sel.feature.clone();
@@ -614,7 +630,7 @@ impl Resolver<'_> {
         if p.area <= 0.0 {
             return Err(Some(located("E0641", format!("`{what}` has no area"), span, "name a face, not an edge")));
         }
-        Ok(p)
+        Ok(if stretches.is_empty() { p } else { FacePatch::joined(std::iter::once(p).chain(stretches).collect()) })
     }
 
     /// A point, put on the surface of the nearest made part.
@@ -926,9 +942,8 @@ struct Shared<'a> {
 }
 
 fn shared<'a>(ev: &'a Ev, part: &str, patch: &'a FacePatch) -> Option<Shared<'a>> {
-    if !patch.stretches.is_empty() {
-        return None;
-    }
+    // (A stretch is what was named, and nothing more. One of them in a list said nothing of the rest of it.)
+    let whole = |k: usize| patch.stretches.iter().all(|s| !s.faces.contains(&k));
     let pm = ev.parts.iter().find(|p| p.name == part)?;
     let body = pm.body.as_ref()?;
     let mut others: Vec<&str> = Vec::new();
@@ -936,6 +951,7 @@ fn shared<'a>(ev: &'a Ev, part: &str, patch: &'a FacePatch) -> Option<Shared<'a>
     let mut faces = patch.face_of.clone();
     faces.sort_unstable();
     faces.dedup();
+    faces.retain(|&k| whole(k));
     for &k in &faces {
         let f = &body.faces[k];
         own.push(&f.tag.feature);
@@ -958,15 +974,26 @@ fn shared<'a>(ev: &'a Ev, part: &str, patch: &'a FacePatch) -> Option<Shared<'a>
     let hollow = |p: Vec3| ring.is_some_and(|d| { let v = p - (boxes[0].0 + boxes[0].1) * 0.5; (v - patch.normal * v.dot(patch.normal)).length() < 0.5 * d - 0.05 });
     let inside = |p: Vec3| !hollow(p) && boxes.iter().any(|(lo, hi)| (0..3).all(|k| along(p, k) >= along(*lo, k) - 0.01 && along(p, k) <= along(*hi, k) + 0.01));
     let (mut mine, mut all, mut middle) = (0.0, 0.0, Vec3::ZERO);
-    for (t, a) in patch.triangles.iter().zip(&patch.areas) {
-        // (By pieces: a flat face has triangles that reach right across it.)
+    // (Cut first where its own room ends: a flat face has triangles that reach right across it, and a pad of 20 on a beam of 280
+    // was missed by every spot looked at.)
+    const CUT: usize = 60;
+    let mut cut: Vec<([Vec3; 3], f64, bool)> = Vec::new();
+    for ((t, a), k) in patch.triangles.iter().zip(&patch.areas).zip(&patch.face_of) {
+        let mut m = Mesh { positions: t.to_vec(), triangles: vec![[0, 1, 2]], tri_face: vec![ploceus_kernel::FaceId(0)] };
+        if whole(*k) && boxes.len() <= CUT {
+            boxes.iter().for_each(|(lo, hi)| cut_mesh(&mut m, &[(0, lo.x, hi.x), (1, lo.y, hi.y), (2, lo.z, hi.z)]));
+        }
+        let of = m.triangles.iter().map(|t| t.map(|i| m.positions[i as usize]));
+        cut.extend(of.map(|q| (q, a * tri_area(&q) / tri_area(t).max(1e-300), !whole(*k))));
+    }
+    for (t, a, named) in cut {
         const N: usize = 6;
         let (mut hit, mut sum) = (0, Vec3::ZERO);
         for i in 0..N {
             for j in 0..N - i {
                 let (u, v) = ((i as f64 + 1.0 / 3.0) / N as f64, (j as f64 + 1.0 / 3.0) / N as f64);
                 let p = t[0] + (t[1] - t[0]) * u + (t[2] - t[0]) * v;
-                if inside(p) {
+                if named || inside(p) {
                     hit += 1;
                     sum = sum + p;
                 }
@@ -987,19 +1014,20 @@ fn pushed_beside(ev: &Ev, l: &Load) -> Option<Diag> {
     let Shared { own, others, boxes, more, middle, .. } = shared(ev, &l.part, f)?;
     let off = (f.centroid - middle).length();
     let long = boxes.iter().map(|(lo, hi)| { let d = *hi - *lo; (0..3).filter(|k| along(f.normal, *k).abs() < 0.9).map(|k| along(d, k).powi(2)).sum::<f64>().sqrt() }).fold(0.0, f64::max);
-    // (Round about the same middle, it is the same load, only softer.)
+    // (Round about the same middle it bends the part less: a beam held at both ends had two thirds of the stress.)
+    let beside = off > 0.1 * long;
     let much = match l.kind {
         LoadKind::Pressure => more > 0.1,
-        _ => more > 0.1 && off > 0.1 * long,
+        _ => more > 0.1 && beside || more > 0.3,
     };
     if !much {
         return None;
     }
     let with = others.iter().map(|o| format!("`{o}`")).collect::<Vec<_>>().join(", ");
-    let moved = if l.kind == LoadKind::Pressure { String::new() } else { format!(", and its middle is {} mm from that of `{}`", trim((off * 10.0).round() / 10.0), own[0]) };
+    let moved = if l.kind == LoadKind::Pressure { String::new() } else if !beside { ", and spread so far it bends the part less".into() } else { format!(", and its middle is {} mm from that of `{}`", trim((off * 10.0).round() / 10.0), own[0]) };
     Some(
         Diag::warning("W0641", format!("`{}` is loaded further than it names: that face is level with {with} and one with it, so {}% of the load goes on what is not `{}`{moved}", l.what, (100.0 * more).round(), own[0]), l.span)
-            .fix(format!("load only its own stretch, with `within {}` on the line; where the load does rest on all of it, `accept W0641 {}` with that", stretch_in(&boxes, f.normal), l.part)),
+            .fix(format!("load only its own stretch, with `within {}` on the line; where the load does rest on all of it, `accept W0641 {}` with that", stretch_in(&boxes, f.normal), l.part).replace("load only its own stretch, with", if f.stretches.is_empty() { "load only its own stretch, with" } else { "load only its own stretch, on a line of its own with its share, with" })),
     )
 }
 
@@ -1232,6 +1260,7 @@ fn resolve_line(r: &mut Resolver, l: &LoadLine) -> Result<Resolved, Vec<Diag>> {
                     return Err(vec![Diag::error("E0640", format!("`{kind}` needs where it acts"), l.kind.span).fix(format!("e.g. `{ex}`"))]);
                 }
             };
+            let mut items: Vec<(&Expr, FacePatch)> = Vec::new();
             let spot = match &target.kind {
                 ExprKind::List(v) if spread => {
                     let (mut part, mut all) = (None, Vec::new());
@@ -1242,6 +1271,7 @@ fn resolve_line(r: &mut Resolver, l: &LoadLine) -> Result<Resolved, Vec<Diag>> {
                             }
                             Spot::Faces(i, f) => {
                                 part = Some(i);
+                                items.push((e, f.clone()));
                                 all.push(f);
                             }
                             Spot::Point(..) => return Err(vec![Diag::error("E0641", "several places on one line are faces, not points", e.span).fix("name faces, or write a line for each point, with its share of the load")]),
@@ -1321,6 +1351,17 @@ fn resolve_line(r: &mut Resolver, l: &LoadLine) -> Result<Resolved, Vec<Diag>> {
                 "torque" => LoadKind::Torque,
                 _ => LoadKind::Force,
             };
+            // What sits in a hole pushes on one side of it alone. But of faces of two features, one of them turned from the push,
+            // nothing went on that one, unsaid: an arm pushed from below passed as if it were not loaded.
+            if kind == LoadKind::Force && faces.as_ref().is_some_and(|f| f.pushed(direction).is_some()) {
+                let of = |f: &FacePatch| f.names.first().and_then(|n| n.split('.').next()).map(str::to_string);
+                let turned = |f: &FacePatch| f.normals.iter().all(|n| n.dot(direction) > -1e-6);
+                if let Some((e, _)) = items.iter().find(|x| turned(&x.1) && items.iter().any(|y| !turned(&y.1) && of(&y.1) != of(&x.1))) {
+                    let what = crate::expr::render(e);
+                    let way = dir_text(direction);
+                    return Err(vec![Diag::error("E0641", format!("`{what}` does not face this push, so none of it would go there, and all of it on the others"), e.span).fix(format!("where it is pulled that way, write a line of its own with its share: `load … on {what} toward {way}`; else leave it out"))]);
+                }
+            }
             let high = match clause("height") {
                 None => Vec3::ZERO,
                 Some(e) if kind != LoadKind::Force || moved.is_some() => return Err(vec![Diag::error("E0640", format!("`height` is how far off the face a weight or a force acts, and this is {}", if moved.is_some() { "how far it is pushed".to_string() } else { if kind == LoadKind::Torque { "a torque".into() } else { "a pressure".into() } }), e.span).fix("`load 1.2 kg on deck.top height 35 mm`, `load 20 N on deck.top height 35 mm toward +x`")]),
