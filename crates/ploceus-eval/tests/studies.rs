@@ -1248,3 +1248,25 @@ fn a_coped_tube_is_welded_along_its_seam() {
     let (t, _) = told("part brace material S355 { o = cylinder(d: 40, h: 90) at {x: 0, y: 0, z: 10}\n  i = cut cylinder(d: 32, h: 120) at {x: 0, y: 0, z: 0}\n  s = cut cylinder(d: 80, h: 200) at {x: -100, y: 0, z: 0} along +x }\npart chord material S355 { o = cylinder(d: 80, h: 200) at {x: -100, y: 0, z: 0} along +x\n  i = cut cylinder(d: 68, h: 220) at {x: -110, y: 0, z: 0} along +x }\nweld chord to brace fillet 4 mm\nfixed chord.o.bottom\nfixed chord.o.top\nload 10000 N on brace.o.top toward +z\ncheck weld_safety(brace) >= 1\n", "weld_safety");
     near(t.unwrap(), s.unwrap(), 1e-3, "the other way about");
 }
+
+/// A tightened screw beside a weld presses all the time: what comes and goes on the weld is the load alone.
+#[test]
+fn a_tightened_screw_does_not_tire_the_weld_beside_it() {
+    let strap = |hole: &str, screw: &str| told(&format!("part base material S355 {{ p = box(120, 80, h: 20) at {{x: 0, y: 0, z: -20}}\n  t = cut hole(M12 tap, depth: 18) on p.top at {{x: 0, y: 0}} }}\npart strap material S355 {{ s = box(80, 24, h: 8)\n{hole} }}\nweld strap to base fillet 4 mm on strap.s.side(+y), strap.s.side(-y)\n{screw}fixed base.p.bottom\nload 1000 N on strap.s.side(+x) toward +x\ncheck weld_fatigue(strap, cycles: 2000000) >= 1\n"), "weld_fatigue").0.unwrap();
+    let hole = "  h = cut hole(M12 clearance) on s.top at {x: 0, y: 0} through";
+    let (with, without) = (strap(hole, "hardware M12x25 hex x1 at strap.h\n"), strap(hole, ""));
+    assert!(with > 0.8 * without && with < 1.5 * without, "{with} with the screw, {without} without");
+}
+
+/// EN 1993-1-9, table 8.5: a plate welded right through onto a block tires sooner the thicker that is. And which part a weld
+/// names first says nothing about which of them stands.
+#[test]
+fn a_tee_on_a_thick_block_tires_sooner() {
+    let tee = |thick: f64, way: &str| told(&format!("part base material S355 {{ p = box(140, 60, h: {thick}) at {{x: 0, y: 0, z: -{thick}}} }}\npart post material S355 {{ s = box(12, 60, h: 80) }}\nweld {way} butt checked\nfixed base.p.bottom\nload 30000 N on post.s.top toward +z\ncheck weld_fatigue(post, cycles: 2000000) >= 1\n"), "weld_fatigue").0.unwrap();
+    for (thick, class) in [(30.0, 71.0), (90.0, 63.0), (110.0, 56.0), (140.0, 56.0)] {
+        near(tee(thick, "post to base"), class / 1.15 / (30000.0 / 720.0), 0.1, "a tee");
+    }
+    near(tee(110.0, "base to post"), tee(110.0, "post to base"), 1e-3, "named the other way about");
+    let foot = |way: &str| told(&format!("part base material S355 {{ p = box(140, 60, h: 30) at {{x: 0, y: 0, z: -30}} }}\npart post material S355 {{ s = box(8, 60, h: 80) }}\nweld {way} fillet 8 mm\nfixed base.p.bottom\nload 500 N on post.s.top toward +x\ncheck weld_fatigue(post, cycles: 2000000) >= 1\n"), "weld_fatigue").0.unwrap();
+    near(foot("base to post"), foot("post to base"), 0.01, "a fillet named the other way about");
+}

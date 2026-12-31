@@ -174,7 +174,7 @@ https://www.phd.eng.br/wp-content/uploads/2015/12/en.1993.1.9.2005-1.pdf (printe
 | Transverse attachment, toe (not load-carrying) | 80 (l <= 50 mm), 71 (50-80) | 8.4 p.24 |
 | Longitudinal attachment by length | 80 (<= 50), 71 (<= 80), 63 (<= 100), 56 (> 100) | 8.4 p.24 |
 | Gusset welded to the edge of a plate or flange, no round at its end | 40 | 8.4 p.24 |
-| Load-carrying cruciform/tee, toe | 80 (< 50), 71 (50-80), 63 (80-100), 56 (100-120), down to 40 | 8.5 p.25 |
+| Load-carrying cruciform/tee, toe | 80 (< 50), 71 (50-80), 63 (80-100), 56 (100-120); past 120: 56 for plates up to 20 thick, 50 (to 200 long, or to 30 thick), 45 (to 300 long, or to 50 thick), 40 | 8.5 p.25 |
 | Load-carrying fillet or partial-pen **root**, stress on throat | 36; shear along the weld 80, m = 5 | 8.5 p.25 |
 | Fillet lap joint, overlapping plates | 45 | 8.5 p.25 |
 

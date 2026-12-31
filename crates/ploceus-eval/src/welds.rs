@@ -1177,7 +1177,12 @@ pub(crate) fn work(shop: &Shop, part: &str, case: &str, cycles: Option<f64>, all
     }
     // (What the metal beside a weld takes is looked at only where the heat softens it or it tires.)
     let forces = cycles.is_none() && shop.welds.iter().all(|w| w.rule.soft.is_none());
-    let t = studies::hold(shop, part, case, &Glued::None, None, if forces { Asked::Forces } else { Asked::Stress })?;
+    let asked = if forces { Asked::Forces } else { Asked::Stress };
+    // (What a screw presses with is there all the time and tires nothing: with it in place but not drawn up, the weld takes the most of
+    // what comes and goes. A strap under 1 kN beside an M12 lasted 0.22 times for 4.3, by the 17.5 kN the screw presses with. Where
+    // something comes loose so, or there is no screw, it is as it is.)
+    let slack = cycles.and_then(|_| studies::hold(shop, part, case, &Glued::None, Some(1.0), asked).ok()).filter(|t| t.result.loose.is_empty());
+    let t = slack.map_or_else(|| studies::hold(shop, part, case, &Glued::None, None, asked), Ok)?;
     judged(shop, part, case, t, cycles, all)
 }
 
@@ -1393,7 +1398,12 @@ pub(crate) fn judged(shop: &Shop, part: &str, case: &str, t: Together, cycles: O
                         u.stress = (t.whole(), if butt { w.rule.butt } else { w.rule.holds });
                     }
                     if let Some(c) = cycles {
-                        let how = match w.kind { Kind::Butt { checked } => Tires::Butt { checked }, _ => Tires::Root };
+                        // (One that stands on a thick block tires as what goes right through it: table 8.5, and no better than 71.)
+                        let how = match w.kind {
+                            Kind::Butt { checked: true } => behind_it(bodies, bead).filter(|l| *l >= 80.0).map_or(Tires::Butt { checked: true }, |l| Tires::Toe(l, w.thick.0)),
+                            Kind::Butt { checked } => Tires::Butt { checked },
+                            _ => Tires::Root,
+                        };
                         let s = how.takes(t, c, w.rule.aluminium);
                         much = 1.0 / s;
                         if u.tires.is_none_or(|x| s < x.0) {
@@ -1409,7 +1419,10 @@ pub(crate) fn judged(shop: &Shop, part: &str, case: &str, t: Together, cycles: O
         // What the parts themselves carry beside it, past the bead: of the same solve. Each place is
         // told by the bead it is nearest to.
         let leg = if let Kind::Fillet(l) = w.kind { l } else { 0.5 * w.thick.0 };
-        for (k, p, thick) in [(a, w.parts.0, w.thick.0), (b, w.parts.1, w.thick.1)] {
+        // (`thick` has what stands first, whichever is named first.)
+        let turned = own.iter().filter(|b| stands_first(bodies, &b.0, leg) == Some(false)).count() > own.len() / 2;
+        let thick = if turned { (w.thick.1, w.thick.0) } else { w.thick };
+        for (k, p, thick) in [(a, w.parts.0, thick.0), (b, w.parts.1, thick.1)] {
             let r = &t.result.bodies[k];
             let top = r.max_von_mises_away_from_sharp_edges.unwrap_or(r.max_von_mises).value * 1.000001;
             let soft = w.rule.soft.map(|holds| (holds, Rule::soft_for(thick)));
@@ -1430,7 +1443,7 @@ pub(crate) fn judged(shop: &Shop, part: &str, case: &str, t: Together, cycles: O
                     let (b, way) = (&own[bead].0, |x: [f64; 3]| vec(x).dot(dir).abs());
                     let (along, out, up) = (way(b.along()), way(b.out), way(b.up));
                     let of = if up > along.max(out) { None } else { ways[bead][(out > along) as usize] };
-                    1.0 / of.unwrap_or_else(|| Tires::Toe(length_along(&own, own[bead].1, leg, dir))).takes(ploceus_sim::welds::Throat { pull: s, ..Default::default() }, c, w.rule.aluminium)
+                    1.0 / of.unwrap_or_else(|| Tires::Toe(length_along(&own, own[bead].1, leg, dir), thick)).takes(ploceus_sim::welds::Throat { pull: s, ..Default::default() }, c, w.rule.aluminium)
                 });
                 Some((bead, once, tired))
             });
@@ -1467,7 +1480,9 @@ pub(crate) fn judged(shop: &Shop, part: &str, case: &str, t: Together, cycles: O
                 }
             }
             if let Some(c) = cycles.filter(|_| matches!(w.kind, Kind::Fillet(_))) {
-                let safe = Tires::Toe(length_along(&own, *patch, leg, up)).takes(rules::Throat { pull: s, ..Default::default() }, c, w.rule.aluminium);
+                // (Pulled away from what it stands on, that is what goes right through, with a bead on each side of it.)
+                let long = own.iter().filter(|b| b.1 == *patch).filter_map(|b| behind_it(bodies, &b.0)).fold(length_along(&own, *patch, leg, up), |l, t| l.max(t + 2.0 * leg));
+                let safe = Tires::Toe(long, w.thick.0).takes(rules::Throat { pull: s, ..Default::default() }, c, w.rule.aluminium);
                 much = 1.0 / safe;
                 if u.tires.is_none_or(|x| safe < x.0) {
                     u.tires = Some((safe, at, true));
@@ -1546,6 +1561,22 @@ fn length_along(beads: &[&(Bead, usize)], place: usize, leg: f64, way: Vec3) -> 
     });
     let (lo, hi) = on.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| (lo.min(p.dot(way)), hi.max(p.dot(way))));
     (hi - lo).max(0.0)
+}
+
+/// Whether the first of two parts is the one that stands at this bead.
+fn stands_first(bodies: [Option<&Body>; 2], b: &Bead, leg: f64) -> Option<bool> {
+    let p = vec(b.at(0.5)) + vec(b.up) * (0.5 * leg) - vec(b.out) * 0.35;
+    bodies.iter().position(|x| x.is_some_and(|x| crate::inside_body(x, p))).map(|k| k == 0)
+}
+
+/// How thick what a bead stands on is, mm, where that goes on past what stands there (two plates end to end do not).
+fn behind_it(bodies: [Option<&Body>; 2], b: &Bead) -> Option<f64> {
+    let (mid, up, out) = (vec(b.at(0.5)), vec(b.up), vec(b.out));
+    [1.0, -1.0].into_iter().find_map(|way| {
+        let past = mid + out * 1.0 - up * (0.3 * way);
+        let base = bodies.into_iter().flatten().find(|x| crate::inside_body(x, past))?;
+        deep(base, mid - out * 0.35, up * -way)
+    })
 }
 
 /// How far a point is from a bead's line.

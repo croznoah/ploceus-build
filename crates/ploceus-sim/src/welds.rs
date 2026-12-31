@@ -312,8 +312,8 @@ pub enum Tires {
     Root,
     /// Through a butt weld: whether it is looked through (X-ray, ultrasound) for gaps.
     Butt { checked: bool },
-    /// Beside it, in the part, where a stretch of this length is attached, mm.
-    Toe(f64),
+    /// Beside it, in the part, where a stretch of this length is attached, and how thick the part is, mm.
+    Toe(f64, f64),
     /// Beside it, in a plate with something welded to its edge that goes on along it (EN 1993-1-9, table 8.4, a gusset
     /// without a round at its end).
     Edge,
@@ -328,13 +328,15 @@ impl Tires {
             (Tires::Root, false) => (36.0, 3.0),
             (Tires::Butt { checked: false }, false) => (36.0, 3.0),
             (Tires::Butt { checked: true }, false) => (71.0, 3.0),
-            (Tires::Toe(l), false) => ([(50.0, 80.0), (80.0, 71.0), (100.0, 63.0), (120.0, 56.0)].iter().find(|x| l < x.0).map_or(40.0, |x| x.1), 3.0),
+            // (Longer than 120: the thicker and the longer the lower, table 8.5.)
+            (Tires::Toe(l, t), false) => ([(50.0, 80.0), (80.0, 71.0), (100.0, 63.0), (120.0, 56.0)].iter().find(|x| l < x.0).map_or(
+                if t <= 20.0 { 56.0 } else if l <= 200.0 || t <= 30.0 { 50.0 } else if l <= 300.0 || t <= 50.0 { 45.0 } else { 40.0 }, |x| x.1), 3.0),
             (Tires::Edge, false) => (40.0, 3.0),
             (Tires::Lap, false) => (45.0, 3.0),
             // EN 1999-1-3.
             (Tires::Root, true) => (25.0, 3.4),
             (Tires::Butt { .. }, true) => (36.0, 4.3),
-            (Tires::Toe(_) | Tires::Edge | Tires::Lap, true) => (23.0, 3.4),
+            (Tires::Toe(..) | Tires::Edge | Tires::Lap, true) => (23.0, 3.4),
         }
     }
 
@@ -449,6 +451,10 @@ mod tests {
         assert!(Tires::Butt { checked: true }.takes(pulled(36.0), 2e6, false) > 1.7);
         near(Tires::Edge.takes(pulled(40.0), 2e6, false), 1.0 / 1.15, "a gusset on an edge");
         near(Tires::Lap.takes(pulled(45.0), 2e6, false), 1.0 / 1.15, "a lap");
-        assert!(Tires::Toe(20.0).takes(pulled(50.0), 1e6, true) < Tires::Toe(20.0).takes(pulled(50.0), 1e6, false));
+        // EN 1993-1-9, table 8.5: by how long what is attached is, and past 120 mm by how thick the plate is.
+        for (l, t, class) in [(40.0, 60.0, 80.0), (110.0, 60.0, 56.0), (150.0, 20.0, 56.0), (150.0, 60.0, 50.0), (250.0, 25.0, 50.0), (250.0, 60.0, 45.0), (400.0, 40.0, 45.0), (400.0, 60.0, 40.0)] {
+            near(Tires::Toe(l, t).takes(pulled(50.0), 2e6, false), class / FATIGUE_FACTOR / 50.0, "beside a long one");
+        }
+        assert!(Tires::Toe(20.0, 8.0).takes(pulled(50.0), 1e6, true) < Tires::Toe(20.0, 8.0).takes(pulled(50.0), 1e6, false));
     }
 }
