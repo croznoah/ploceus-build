@@ -314,6 +314,12 @@ impl Endurance {
     }
 }
 
+/// The stress each node of a solve counts with where the load comes and goes, MPa: what `fatigue(part)` goes by, and
+/// beside a held edge or in a groove more than the von Mises stress.
+pub fn tires(r: &ploceus_sim::fea::FeaResult) -> Vec<f32> {
+    r.stress.iter().map(|s| ploceus_sim::fea::tires(s) as f32).collect()
+}
+
 /// How strong the material is the way each node of a solve is most stressed, of its strength along
 /// the layers.
 pub fn holds(model: &crate::Model, part: &str, r: &ploceus_sim::fea::FeaResult) -> Option<Vec<f32>> {

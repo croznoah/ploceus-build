@@ -187,6 +187,8 @@ pub struct Field {
     /// How strong the material is the way each node is most stressed, of the most it is.
     #[serde(default)]
     pub(super) holds: Vec<f32>,
+    /// The stress each node counts with where the load comes and goes, MPa.
+    pub(super) tires: Vec<f32>,
     /// The nodes right at sharp edges, as the build tells them: a solve has no finite stress there. Empty: not told.
     #[serde(default)]
     pub(super) spikes: Vec<bool>,
@@ -504,12 +506,12 @@ impl Field {
     /// crack takes some depth of it to start in.
     /// Whether that is news.
     pub fn wear(&mut self, model: &ploceus_eval::Model, part: &crate::real::Part, of: &Lasting) -> bool {
-        if self.wear.as_ref().is_some_and(|w| w.of == *of) || self.holds.len() != self.nodes.len() {
+        if self.wear.as_ref().is_some_and(|w| w.of == *of) || self.holds.len() != self.nodes.len() || self.tires.len() != self.nodes.len() {
             return false;
         }
         let Some(e) = ploceus_eval::sim::fea::endurance(model, of.part, &of.case, of.cycles, of.reversed) else { return false };
         let says = (of.says as f32).min(MOST);
-        let used: Vec<f32> = self.nodes.iter().zip(&self.holds).map(|(n, h)| ((100. * e.used(n.values[0] as f64, *h as f64)) as f32).min(says)).collect();
+        let used: Vec<f32> = self.tires.iter().zip(&self.holds).map(|(s, h)| ((100. * e.used(*s as f64, *h as f64)) as f32).min(says)).collect();
         let near = self.near_sharp(part);
         let mut places = self.find_places(4, |i| if near[i] { 0. } else { used[i] });
         if let Some(at) = of.at {
@@ -605,6 +607,7 @@ impl Field {
     pub(super) fn solve(model: &ploceus_eval::Model, part: &str, case: &str) -> Result<Self, String> {
         let r = ploceus_eval::sim::fea::field(model, part, case)?;
         let holds = ploceus_eval::sim::fea::holds(model, part, &r).unwrap_or_default();
+        let tires = ploceus_eval::sim::fea::tires(&r);
         let point = |v: [f64; 3]| Vec3::from_array(v.map(|x| x as f32));
         let nodes: Vec<_> = r
             .mesh
@@ -657,7 +660,7 @@ impl Field {
         let stats = format!("{} elements · {} nodes · {:.1}% estimated error", r.stats.tets, nodes.len(), r.error_estimate * 100.);
         let mut forces = vec![("Applied".into(), r.applied_total)];
         forces.extend(r.reactions.into_iter().map(|a| (a.support, a.force)));
-        Ok(Self { forces, nodes, triangles, range, peaks, notes, stats, solver, holds, spikes, ..Default::default() })
+        Ok(Self { forces, nodes, triangles, range, peaks, notes, stats, solver, holds, tires, spikes, ..Default::default() })
     }
 
     /// The heat of the parts a solve took, on their own faces.

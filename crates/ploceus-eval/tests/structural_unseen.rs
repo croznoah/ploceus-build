@@ -154,6 +154,30 @@ fn fatigue_of_a_printed_part_is_by_its_highest_stress() {
     near(value(&m.checks[2]), allowed / s, 0.05, "fatigue factor, reversed");
 }
 
+/// The colours of a part whose load comes and goes, beside its worst place, against the check: a wide arm is pulled
+/// crosswise too where it is held, and a crack goes by the highest pull. They had the von Mises stress, a sixth less.
+#[test]
+fn the_colours_of_repeated_loads_say_what_the_check_does() {
+    let _g = one();
+    let m = evaluate(
+        "part arm material al6061 { b = box(100, 60, h: 8) }
+fixed arm.b.side(-x)
+load 60 N on arm.b.side(+x) toward -z
+check fatigue(arm, cycles: 1000000) >= 1
+",
+    );
+    let says = 1.0 / value(&m.checks[0]);
+    let case = &m.loads[0].name;
+    let r = ploceus_eval::sim::fea::field(&m, "arm", case).unwrap();
+    let (tires, holds) = (ploceus_eval::sim::fea::tires(&r), ploceus_eval::sim::fea::holds(&m, "arm", &r).unwrap());
+    let e = ploceus_eval::sim::fea::endurance(&m, "arm", case, 1e6, false).unwrap();
+    // (By the middle of the held side, a little off it.)
+    let by = |p: &[f64; 3]| (p[0] + 47.0).abs() < 1.5 && p[1].abs() < 15.0 && (p[2] - 8.0).abs() < 1e-6;
+    let most = |v: &dyn Fn(usize) -> f64| (0..tires.len()).filter(|&i| by(&r.mesh.nodes[i])).map(|i| e.used(v(i), holds[i] as f64)).fold(0.0, f64::max);
+    let (now, was) = (most(&|i| tires[i] as f64), most(&|i| r.von_mises[i]));
+    assert!(now > 0.9 * says && now < 1.05 * says && was < 0.93 * now, "{now} (von Mises {was}) against {says}");
+}
+
 #[test]
 fn an_insert_named_by_its_thread_has_its_common_length() {
     let _g = one();
