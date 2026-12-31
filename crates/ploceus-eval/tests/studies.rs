@@ -836,6 +836,18 @@ fn welded_parts_ring_by_their_beads() {
     assert!((0.75..1.0).contains(&cover) && (0.75..1.0).contains(&strip), "{cover} {strip}");
 }
 
+/// A rib held where it is welded on, to look at its own strength, rings held by its weld. (It could not be worked out at all.)
+#[test]
+fn a_hold_under_a_weld_is_the_welds() {
+    let hz = |more: &str| {
+        let m = built(&format!("part base material S355 {{ p = box(120, 60, h: 10) at {{x: 0, y: 0, z: -10}} }}\npart up material S355 {{ s = box(100, 8, h: 80) }}\nweld up to base fillet 5 mm\nfixed base.p.bottom\n{more}check natural_frequency(up) >= 10 Hz\n"));
+        let c = check(&m, "natural_frequency");
+        assert_eq!(c.detail.contains("which holds it where `fixed up.s.bottom` is said"), !more.is_empty(), "{}", c.detail);
+        value(c)
+    };
+    near(hz("fixed up.s.bottom\n"), hz(""), 1e-9, "the same with it and without");
+}
+
 #[test]
 fn a_butt_weld_is_as_strong_as_its_plate() {
     let m = built("part a material S355 { p = box(100, 50, h: 8) at {x: -50, y: 0, z: 0} }

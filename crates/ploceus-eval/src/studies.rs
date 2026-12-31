@@ -238,6 +238,18 @@ impl<'a> Shop<'a> {
         }
         out
     }
+    /// The holds of these parts that are where another of them is welded on (`fixed rib.r.bottom`, to look at the rib by itself):
+    /// as one piece, the weld holds it there and nothing else does.
+    pub fn welded_over<'c>(&self, names: &[&str], case: &'c LoadCase) -> Vec<&'c str> {
+        let others = |part: &str| names.iter().filter(|n| **n != part).filter_map(|n| self.part(n).ok()?.body.as_ref()).collect::<Vec<_>>();
+        let covered = |s: &crate::loads::Support| {
+            let others = others(&s.part);
+            let f = &s.faces;
+            let on: f64 = (0..f.triangles.len()).filter(|&i| { let t = f.triangles[i]; let p = (t[0] + t[1] + t[2]) * (1.0 / 3.0) + f.normals[i] * 0.1; others.iter().any(|b| crate::inside_body(b, p)) }).map(|i| f.areas[i]).sum();
+            on > 0.98 * f.areas.iter().sum::<f64>()
+        };
+        case.supports.iter().filter(|s| names.contains(&s.part.as_str()) && !s.faces.triangles.is_empty() && covered(s)).map(|s| s.what.as_str()).collect()
+    }
     /// Two parts are one where they touch: welded or glued.
     fn one(&self, a: &str, b: &str) -> bool {
         crate::welds::joined(self.welds, a, b) || crate::glues::joined(self.glues, a, b).is_some()
@@ -524,7 +536,8 @@ impl Piece {
         let member = |n: &str| names.iter().position(|m| *m == n);
         let mut case = shop.case(case)?.clone();
         let rides = shop.riders(&names, &case);
-        case.supports = case.supports.iter().filter_map(|s| member(&s.part).map(|k| crate::loads::Support { part: part.into(), faces: patch(k, &s.faces), ..s.clone() })).collect();
+        let over = shop.welded_over(&names, &case);
+        case.supports = case.supports.iter().filter(|s| !over.contains(&s.what.as_str())).filter_map(|s| member(&s.part).map(|k| crate::loads::Support { part: part.into(), faces: patch(k, &s.faces), ..s.clone() })).collect();
         case.loads = case.loads.iter().filter_map(|l| member(&l.part).map(|k| crate::loads::Load { part: part.into(), faces: l.faces.as_ref().map(|f| patch(k, f)), ..l.clone() })).collect();
         if let Some(g) = &mut case.gravity {
             for p in &mut g.parts {

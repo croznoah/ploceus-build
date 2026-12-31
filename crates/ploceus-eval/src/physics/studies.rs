@@ -235,7 +235,14 @@ impl Asked<'_, '_> {
     fn piece(&self) -> String {
         match &self.shop.piece(self.part)[1..] {
             [] => String::new(),
-            with => format!("; one piece with {}, welded to it", with.iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(" and ")),
+            with => {
+                let names = self.shop.piece(self.part);
+                let mut over: Vec<&str> = self.shop.loads.iter().filter(|c| self.case.is_none_or(|n| c.name == n)).flat_map(|c| self.shop.welded_over(&names, c)).collect();
+                over.sort_unstable();
+                over.dedup();
+                let over = if over.is_empty() { String::new() } else { format!(", which hold{} it where {} said", if with.len() == 1 { "s" } else { "" }, over.iter().map(|w| format!("`fixed {w}`")).collect::<Vec<_>>().join(" and ") + if over.len() == 1 { " is" } else { " are" }) };
+                format!("; one piece with {}, welded to it{over}", with.iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(" and "))
+            }
         }
     }
 
