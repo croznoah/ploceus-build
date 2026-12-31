@@ -218,3 +218,23 @@ fn a_load_at_a_row_is_on_all_of_it() {
         assert!((1.1..1.3).contains(&at) && (at - on).abs() < 0.02 * on, "{name}: {at} and {on} mm");
     }
 }
+
+/// The middle of a U's top is in the air between its arms. A load there went on the web, the nearest of it: 0.019 mm for 0.106, and
+/// 1950 MPa for 73 in the web's edge. It rests on all of the U, as `on` has it. (In the middle of a plate's hole it still rests all round the hole.)
+#[test]
+fn a_load_at_the_middle_of_a_u_is_on_its_arms_too() {
+    let _one = ploceus_eval::sim::fea::test_turn();
+    let of = |how: &str, plate: &str| {
+        let m = ploceus_eval::evaluate(&format!("part u material s355 {{\n{plate}\n}}\nfixed u.p.side(-x)\nload 500 N {how} u.p.top toward -z\ncheck deflection(u) <= 5 mm\n"));
+        assert_eq!(m.errors(), 0, "{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
+        let d = &m.checks[0].detail;
+        d.split(" is ").nth(1).and_then(|t| t.split(' ').next()).and_then(|t| t.parse::<f64>().ok()).unwrap_or_else(|| panic!("{d}"))
+    };
+    let u = "  p = polygon([0, -30], [50, -30], [50, -20], [10, -20], [10, 20], [50, 20], [50, 30], [0, 30], h: 5)";
+    let (at, on) = (of("at", u), of("on", u));
+    assert!((at - on).abs() < 0.03 * on && on > 0.09, "{at} and {on} mm");
+    // A plate of 100 by 60 with a hole in its middle bends less by a load at that than by one all over it, which reaches the far end.
+    let holed = "  p = box(100, 60, h: 10)\n  eye = cut hole(d: 16) on p.top through";
+    let (at, on) = (of("at", holed), of("on", holed));
+    assert!(at < 0.95 * on && at > 0.7 * on, "{at} and {on} mm");
+}

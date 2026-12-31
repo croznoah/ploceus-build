@@ -2320,7 +2320,13 @@ pub(crate) fn build_model_of(problem: &FeaProblem, size: &SizeGrid, mesh_deadlin
                     // Round the hole its middle is in. But what is put across several pieces, as the prongs of a fork, rests on all of
                     // each, as it does with `on`: a thin one further off has its share. (Which was nearest hung on the mesh, and the
                     // same fork bent 0.6 mm at one prong or 0.17.)
-                    let r = if let [one] = &pieces[..] { within(one).1 } else { f64::INFINITY };
+                    // (And of one piece on all of it as well, where what is nearest is all to one side, as the web of a U is: a push rests
+                    // on what is all round it. There it bent a ninth of what the whole of the U did.)
+                    let r = match &pieces[..] {
+                        [one] => Some(within(one).1).filter(|&r| all_round(*point, faces.iter().filter(|x| x.2 <= r).map(|x| face_area_normal(&mesh.boundary[x.0], &mesh.nodes)))),
+                        _ => None,
+                    };
+                    let r = r.unwrap_or(f64::INFINITY);
                     chosen.extend(faces.iter().filter(|x| x.2 <= r).map(|x| (x.0, x.1)));
                 }
                 // (Added up in one order, whichever way they were found.)
@@ -3222,6 +3228,24 @@ pub(crate) fn pulled(s: &[f64; 6]) -> P3 {
     let n = [cross(r[0], r[1]), cross(r[1], r[2]), cross(r[2], r[0])];
     let best = n.into_iter().max_by(|p, q| dot3(*p, *p).total_cmp(&dot3(*q, *q))).expect("three");
     if dot3(best, best) > 1e-24 * (1.0 + x.abs()).powi(4) { unit(best) } else { [1.0, 0.0, 0.0] }
+}
+
+/// Whether a point has flat faces (each its area, which way it looks and its middle) all round it: no half of the plane they are in
+/// is without. (Of faces that look many ways: yes.)
+fn all_round(point: P3, faces: impl Iterator<Item = (f64, P3, P3)>) -> bool {
+    let faces: Vec<_> = faces.collect();
+    let n = faces.iter().fold([0.0; 3], |s, f| add(s, scale(f.1, f.0)));
+    if norm(n) < 0.99 * faces.iter().map(|f| f.0).sum::<f64>() {
+        return true;
+    }
+    let n = unit(n);
+    let u = unit(cross(n, if n[0].abs() < 0.6 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] }));
+    let v = cross(n, u);
+    let mut way: Vec<f64> = faces.iter().map(|f| sub(f.2, point)).map(|d| dot3(d, v).datan2(dot3(d, u))).collect();
+    way.sort_by(f64::total_cmp);
+    let (Some(first), Some(last)) = (way.first(), way.last()) else { return true };
+    let gap = way.windows(2).map(|w| w[1] - w[0]).fold(first + std::f64::consts::TAU - last, f64::max);
+    gap < std::f64::consts::PI
 }
 
 /// A point load is spread over a patch of a size set by the part (`volume`), not by the mesh: spread
