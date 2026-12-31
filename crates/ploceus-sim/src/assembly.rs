@@ -199,6 +199,16 @@ pub struct Buckled {
     pub adds: Vec<f64>,
     /// And what it does to each.
     pub leans: Vec<crate::buckling::Leans>,
+    /// The stress each part was judged by where this was looked for, MPa.
+    pub under: Vec<f64>,
+}
+
+impl Buckled {
+    /// Whether the parts that buckle are stressed about as they were then. (At the edge of a seat a coarse mesh had 1295 MPa for
+    /// 150: that edge wrinkled by itself at 15 times the loads, and a block as wide as it is high was said to buckle.)
+    fn still(&self, reads: &[Read]) -> bool {
+        self.under.iter().zip(reads).zip(&self.goes).all(|((was, r), goes)| *goes <= STAYS || *was <= 1.5 * r.figures.vm.peak.value)
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -1398,7 +1408,8 @@ fn solve_all(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[H
         // (Large ones one at a time: each takes gigabytes, and has all the threads. The next has more
         // elements than the one before.)
         // (How it buckles settles long before the stress at a corner does.)
-        let known = before.as_ref().and_then(|b| b.0.buckles.clone()).filter(|b| b.as_ref().is_ok_and(|b| b.at_least || b.will_do || b.factor.is_infinite() || b.change.is_some_and(|c| c <= SETTLED)));
+        let known = before.as_ref().and_then(|b| b.0.buckles.clone()).filter(|b| b.as_ref().is_ok_and(|b| b.at_least || b.will_do || b.factor.is_infinite() || b.change.is_some_and(|c| c <= SETTLED)))
+            .filter(|b| before.as_ref().is_none_or(|(_, reads)| b.as_ref().is_ok_and(|b| b.still(reads))));
         let enough = opts.enough.filter(|_| known.is_none());
         let mut one = || once(denser.0.as_deref().unwrap_or(bodies), joints, bolts, heads, opts, &judges, sizes.take(), before.as_ref().map(|b| &b.0).filter(|b| b.loose.is_empty()), enough, steps, start);
         let done = if made > fea::ALONE_TETS / 2 { crate::pool::alone(one) } else { one() };
@@ -1431,6 +1442,9 @@ fn solve_all(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[H
             break;
         }
         now.refinements = step;
+        if let (None, Some(Ok(b))) = (&known, &mut now.buckles) {
+            b.under = reads.iter().map(|r| r.figures.vm.peak.value).collect();
+        }
         if known.is_some() {
             now.buckles = known;
         } else if let (Some(Ok(n)), Some(Some(Ok(w)))) = (&mut now.buckles, before.as_ref().map(|b| &b.0.buckles)) {
@@ -2093,6 +2107,7 @@ fn buckles(models: &[&Model], bodies: &[FeaProblem], heads: &[Head], judges: &[J
         goes,
         adds,
         leans,
+        under: Vec::new(),
     })
 }
 
