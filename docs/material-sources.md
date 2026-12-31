@@ -424,6 +424,7 @@ Friction is dry vs steel. Shrinkage %. Wall mm.
 | Fatigue | 30% of MOR survives 1e6 cycles or more; failures start at 40%, rapid at 50% |
 | In-plane tension, planar shear strength, highest service temperature | not found |
 
+- Used since 2026-12-31: means of the eight mills (table 12-6): bending 33.0 MPa, E 3,670 MPa, internal bond 1.07 MPa; screws 1,835 N in the face, 1,430 N in the edge. The table's minimums are no longer used.
 - Source, EN 622-5 Table 3 minimums: https://www.swisskrono.com/pl-en/products/interiors/mdf-boards/technical-data/ and Finsa, https://cdn.shopify.com/s/files/1/0882/9314/files/MDF_3.2_MM_DATA_SHEET.pdf
 - Source, typical: Wood Handbook FPL-GTR-190 ch. 12, https://research.fs.usda.gov/download/treesearch/37420.pdf
 - Source, elastic constants: Laval University, https://giref.ulaval.ca/~deteix/bois/rapport/article2_complete_15janv.pdf

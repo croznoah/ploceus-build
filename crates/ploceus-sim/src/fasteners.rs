@@ -488,6 +488,22 @@ pub fn self_tapping(mat: &Material, d: f64, pitch: f64, length: f64) -> ScrewHol
     ScrewHold { pullout: f, strip_torque: t, tighten_torque: 0.5 * t, shear_area: area, notes }
 }
 
+/// What a thread of `d` holds of a sheet of wood for each mm² of its cylinder, MPa: out of the `edge` of the sheet or its face.
+/// (What pulls its layers apart, 0.55 MPa of MDF, says nothing of that: an M5 12 deep held 54 N.) MDF: 1835 N in the face and 1430 in
+/// the edge, the mean of boards of eight mills with a No. 10 screw (Wood Handbook FPL-GTR-190, table 12-6), taken as 25 mm deep.
+/// Plywood: as solid wood, `108.25 G² D L` (eq. 8-10), less the 25% it gives for nails, and by a quarter less into end grain.
+pub fn board_thread(mat: &Material, edge: bool) -> Option<f64> {
+    if mat.grain != Grain::Sheet || mat.class != Class::Wood {
+        return None;
+    }
+    if mat.name == "MDF" {
+        return Some(if edge { 1430.0 } else { 1835.0 } / (std::f64::consts::PI * 4.83 * 25.4));
+    }
+    // (By its weight dry: 12% damp here.)
+    let dry = mat.density / 1.1;
+    Some(0.75 * if edge { 0.75 } else { 1.0 } * 108.25 * dry * dry / std::f64::consts::PI)
+}
+
 /// Machine screw in a printed (tapped or modelled) internal thread: thread-stripping area
 /// 0.875·π·d·L.
 pub fn internal_thread(mat: &Material, d: f64, pitch: f64, length: f64) -> ScrewHold {

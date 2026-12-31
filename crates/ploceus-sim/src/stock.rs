@@ -656,11 +656,11 @@ fn rows() -> Vec<Material> {
         Material {
             name: "MDF",
             aliases: &["mdf", "fibreboard", "fiberboard"],
-            density: 0.74, e_xy: 2200.0, e_z: 59.9, tensile_xy: 20.0, yield_xy: 20.0, tensile_z: 0.55,
-            elongation_xy: 0.0091, elongation_z: 0.0092, poisson: 0.25, poisson_z: Some(0.0086), g_z: Some(135.7), thermal_conductivity: 0.125,
-            specific_heat: 1200.0, cte: 13.7e-6, fatigue: flexed(20.0, 6.0, 1e6), creep: settles(2.25, 20.0), warm: (66.0, 66.0), grain: Grain::Sheet,
+            density: 0.74, e_xy: 3670.0, e_z: 59.9, tensile_xy: 33.0, yield_xy: 33.0, tensile_z: 1.07,
+            elongation_xy: 0.009, elongation_z: 0.0179, poisson: 0.25, poisson_z: Some(0.0086), g_z: Some(135.7), thermal_conductivity: 0.125,
+            specific_heat: 1200.0, cte: 13.7e-6, fatigue: flexed(33.0, 9.9, 1e6), creep: settles(2.25, 33.0), warm: (66.0, 66.0), grain: Grain::Sheet,
             made: Made::Cut, brittle: true,
-            sources: "12 to 19 mm, EN 622-5 (least strengths, in bending); through the thickness, Laval University; specific heat Oak Ridge (OSTI 6059532); expansion MTX, a treated board; fatigue Bao and Eckelman; 66 °C as solid wood",
+            sources: "mean of boards of eight mills, strength in bending: Wood Handbook FPL-GTR-190, table 12-6; stiffness through the thickness, Laval University; specific heat Oak Ridge (OSTI 6059532); expansion MTX, a treated board; fatigue Bao and Eckelman; 66 °C as solid wood",
             ..blank(Class::Wood)
         },
         // Composites

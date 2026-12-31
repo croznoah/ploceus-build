@@ -393,3 +393,18 @@ fn a_fork_is_told_by_one_side() {
     assert!(fork.contains("through 5 mm") && fork.contains("through 2 sides of it") && fork.contains("`load: 300 N`"), "{fork}");
     assert!(!of("").contains("sides of it"));
 }
+
+/// Screws in boards hold what screws pulled out of boards did, and not by what pulls the board's layers apart (54 N of an M5 in MDF).
+#[test]
+fn screws_in_boards_hold_as_they_were_measured() {
+    let of = |mat: &str, side: &str, long: f64| {
+        let hole = if side == "top" { "on b.top at {x: 0, y: 0}" } else { "on b.side(+x) at {y: 0, z: 20}" };
+        let lid = if side == "top" { "p = box(x: 40, y: 40, z: 4) at {x: 0, y: 0, z: 40}\n h = cut hole(M5 clearance) on p.top at {x: 0, y: 0} through" } else { "p = box(x: 4, y: 40, z: 40) at {x: 42, y: 0, z: 0}\n h = cut hole(M5 clearance) on p.side(+x) at {y: 0, z: 20} through" };
+        let m = evaluate(&format!("part block material {mat} {{ b = box(x: 80, y: 80, z: 40)\n h = cut hole(M5 tap, depth: 30) {hole} }}\npart lid material {mat} {{ {lid} }}\nhardware M5x{} pan x1 at lid.h\ncheck pullout(lid.h) >= 100 N\n", long + 4.0));
+        value(&check(&m, "pullout"))
+    };
+    near(of("mdf", "top", 12.0), 1835.0 * (5.0 * 12.0) / (4.83 * 25.4), 0.03, "MDF, face");
+    near(of("mdf", "side", 12.0), 1430.0 * (5.0 * 12.0) / (4.83 * 25.4), 0.03, "MDF, edge");
+    let ply = of("plywood", "top", 12.0);
+    assert!(ply > 1500.0 && ply < 2300.0, "{ply}");
+}

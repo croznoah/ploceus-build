@@ -608,6 +608,14 @@ fn one(ev: &Ev, sim: &mut Sim, (n, f, words, specs): (&str, &str, &[String], &[S
         hold.strip_torque *= 0.75;
         hold.tighten_torque *= 0.75;
     }
+    if let Some(tau) = ploceus_sim::fasteners::board_thread(&m.m, dir.dot(m.up).abs() < 0.7) {
+        let held = std::f64::consts::PI * bite * tau * if insert { 0.6 * knurl } else { d };
+        let more = held / hold.pullout;
+        hold.pullout = held;
+        hold.strip_torque *= more;
+        hold.tighten_torque *= more;
+        hold.notes = vec![format!("holds by {} MPa over its thread, as screws pulled out of such boards do (Wood Handbook)", g(tau))];
+    }
     // (What an insert is made of says nothing of the screw in it.)
     let grade = if insert { None } else { crate::hardware::grade(words.iter().map(String::as_str).chain(specs.iter().map(String::as_str)), d) }.unwrap_or_else(ploceus_sim::fasteners::Grade::usual);
     if let Some(w) = &grade.unknown {
