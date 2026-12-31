@@ -1630,6 +1630,9 @@ const BORNE: f64 = 0.6;
 /// beside the hole, 1.4 of it from there, carries the part and counts in full.
 const UNDER: (f64, f64) = (2.23, 0.9);
 
+/// How far to either side a strip's pressure is taken over, of half its width.
+const STEEP: f64 = 0.25;
+
 /// In how many slices along a round face it is looked at how hard each is pressed.
 const SLICES: usize = 8;
 
@@ -1694,14 +1697,8 @@ fn strips(points: &[Point], joints: &[Joint], got: &[JointResult], ways: &[f64],
         let push = of.iter().fold([0.0; 3], |t, p| std::array::from_fn(|k| t[k] + press(p) * p.n[k] * p.area));
         let way = unit(push);
         let seen = of.iter().map(|p| dot(p.n, way).max(0.0) * p.area).sum::<f64>();
-        // (As a patch of it carries it, as in [`JointResult::hardest`].)
         let held: Vec<(P3, f64, f64)> = of.iter().filter(|p| press(p) > 0.0).map(|p| (p.at, p.area, press(p))).collect();
-        let reach = PATCH * held.iter().map(|h| h.1).sum::<f64>().sqrt();
-        let patch = |i: usize| {
-            let (area, all) = held.iter().filter(|h| (0..3).all(|k| (h.0[k] - held[i].0[k]).abs() <= reach)).fold((0.0, 0.0), |t, h| (t.0 + h.1, t.1 + h.1 * h.2));
-            all / area
-        };
-        let patches = crate::pool::runs(held.len(), 64, patch);
+        let patches = by_patches(&held, axis_of(&of), (STEEP * round.iter().fold(0.0, |t, r| r.max(t))).max(0.5 * cell));
         let hardest = patches.iter().zip(&held).fold((0.0, [0.0; 3]), |t, (&x, h)| if x > t.0 { (x, h.0) } else { t });
         let whole = if seen > 0.0 { norm(push) / seen / BORNE } else { f64::INFINITY };
         let skin = (hardest.0 / PRESSED).max(whole);
@@ -1770,14 +1767,24 @@ fn narrow(of: &[&Point], press: &dyn Fn(&Point) -> f64, u: &[f64], radius: f64, 
     Some(((hard / PRESSED).max(borne), half, at))
 }
 
-/// How hard a round face is pressed (as [`Strips::counts`]) if the push lay evenly on as much of its length as is in balance with
-/// it, twice as long as the push is from the nearer end, seen along the push; and how long that is. What is in balance and nowhere
-/// over what the metal bears holds, however it lay before it gave, and the pin is bent no more by it, as the push stays where
-/// it is. `patches`: how hard each spot that presses is pressed. No limit where it is pressed two ways, as by a pin that rocks:
-/// that takes more than balance along the push.
-fn balanced(of: &[&Point], press: &dyn Fn(&Point) -> f64, patches: &[f64], push: P3, radius: f64) -> (f64, f64) {
-    let none = (f64::INFINITY, 0.0);
-    // Its axis is what no spot of it faces along.
+/// How hard each spot that presses (where, how much of the face it is, how hard) is pressed as a patch round it carries it, as
+/// in [`JointResult::hardest`]. But across the strip, which goes along `axis`, no farther than `beside`, where the pressure is still
+/// within a fiftieth of that in the middle: a strip 100 long and 3 wide was read over all of its width, a fifth too low.
+fn by_patches(held: &[(P3, f64, f64)], axis: P3, beside: f64) -> Vec<f64> {
+    let reach = PATCH * held.iter().map(|h| h.1).sum::<f64>().sqrt();
+    crate::pool::runs(held.len(), 64, |i| {
+        let near = |h: &&(P3, f64, f64)| {
+            let d = sub(h.0, held[i].0);
+            let along = dot(d, axis);
+            d.iter().all(|x| x.abs() <= reach) && dot(d, d) - along * along <= beside * beside
+        };
+        let (area, all) = held.iter().filter(near).fold((0.0, 0.0), |t, h| (t.0 + h.1, t.1 + h.1 * h.2));
+        all / area
+    })
+}
+
+/// The axis of a round face: what no spot of it faces along.
+fn axis_of(of: &[&Point]) -> P3 {
     let mut n = [0.0; 6];
     for p in of {
         for (k, (i, j)) in [(0, 0), (1, 1), (2, 2), (1, 2), (0, 2), (0, 1)].into_iter().enumerate() {
@@ -1786,7 +1793,17 @@ fn balanced(of: &[&Point], press: &dyn Fn(&Point) -> f64, patches: &[f64], push:
     }
     let (w, v) = fea::sym_eigen(3, &[n[0], n[5], n[4], n[5], n[1], n[3], n[4], n[3], n[2]]);
     let least = (0..3).min_by(|&a, &b| w[a].total_cmp(&w[b])).expect("three");
-    let axis: P3 = std::array::from_fn(|k| v[least][k]);
+    std::array::from_fn(|k| v[least][k])
+}
+
+/// How hard a round face is pressed (as [`Strips::counts`]) if the push lay evenly on as much of its length as is in balance with
+/// it, twice as long as the push is from the nearer end, seen along the push; and how long that is. What is in balance and nowhere
+/// over what the metal bears holds, however it lay before it gave, and the pin is bent no more by it, as the push stays where
+/// it is. `patches`: how hard each spot that presses is pressed. No limit where it is pressed two ways, as by a pin that rocks:
+/// that takes more than balance along the push.
+fn balanced(of: &[&Point], press: &dyn Fn(&Point) -> f64, patches: &[f64], push: P3, radius: f64) -> (f64, f64) {
+    let none = (f64::INFINITY, 0.0);
+    let axis = axis_of(of);
     let (force, way) = (norm(push), unit(push));
     if !(force > 0.0) || dot(way, axis).abs() > 0.1 {
         return none;
@@ -1806,7 +1823,7 @@ fn balanced(of: &[&Point], press: &dyn Fn(&Point) -> f64, patches: &[f64], push:
         return none;
     }
     // How hard its skin is pressed goes as the root of what each mm of it carries (Hertz, for a round face on a round one): by what
-    // that comes to slice by slice, each as it is loaded. (At the edge itself it is more, and that is what gives.)
+    // that comes to in the slice in the middle of them all, by what they carry. (At the edge itself it is more, and that is what gives.)
     let mut slices = [(0.0, 0.0f64); SLICES];
     let thick = (to - from) / SLICES as f64;
     for (p, &hard) in of.iter().filter(|p| press(p) > 0.0).zip(patches) {
@@ -1814,8 +1831,14 @@ fn balanced(of: &[&Point], press: &dyn Fn(&Point) -> f64, patches: &[f64], push:
         s.0 += press(p) * p.area * dot(p.n, way) / thick;
         s.1 = s.1.max(hard);
     }
-    let (sum, all) = slices.iter().filter(|s| s.0 > 0.0).fold((0.0, 0.0), |t, s| (t.0 + s.0 * s.1 / s.0.sqrt(), t.1 + s.0));
-    let skin = sum / all * (force / long).sqrt();
+    let mut each: Vec<(f64, f64)> = slices.iter().filter(|s| s.0 > 0.0).map(|s| (s.1 / s.0.sqrt(), s.0)).collect();
+    each.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut left = 0.5 * each.iter().map(|e| e.1).sum::<f64>();
+    let middle = each.iter().find(|e| {
+        left -= e.1;
+        left <= 0.0
+    });
+    let skin = middle.map_or(0.0, |e| e.0) * (force / long).sqrt();
     ((force / (2.0 * radius * long) / BORNE).max(skin / PRESSED), long)
 }
 
@@ -3154,6 +3177,17 @@ mod tests {
         let on = [[0.1, -3.0, 0.1], [0.5, -3.0, 0.1], [0.0, -3.0, 3.5]];
         let got = with_beside(vec![([1.07, -2.91, 0.45], 0.13)], &on);
         assert_eq!(got, [([1.07, -2.91, 0.45], 0.13), (on[0], 0.13), (on[1], 0.13)]);
+    }
+
+    /// However long a pin is, its hole is pressed in the middle of the strip as Hertz has it. (Over a patch as wide as the strip
+    /// is long it read 21% low from 35 mm on.)
+    #[test]
+    fn a_long_strip_is_read_in_its_middle() {
+        for long in [10, 100, 400] {
+            let held: Vec<(P3, f64, f64)> = (-15..15).flat_map(|k| (0..4 * long).map(move |j| (0.1 * (k as f64 + 0.5), 0.25 * j as f64))).map(|(x, z)| ([x, 0.0, z], 0.025, 100.0 * (1.0 - (x / 1.5).powi(2)).sqrt())).collect();
+            let most = by_patches(&held, [0.0, 0.0, 1.0], STEEP * 1.5).into_iter().fold(0.0, f64::max);
+            assert!((98.0..=100.0).contains(&most), "{most} with {long}");
+        }
     }
 
     #[test]
