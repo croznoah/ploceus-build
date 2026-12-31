@@ -515,7 +515,8 @@ fn warming_ends_where_the_settled_heat_does() {
     assert!((settled - late).abs() < 0.3 && settled > 45.0, "{settled} {late}");
 }
 
-const BOLTED: &str = "part base material PETG { plate = box(60, 40, h: 10)
+const BOLTED: &str = "printer { infill: 100 }
+part base material PETG { plate = box(60, 40, h: 10)
   hole = cut hole(M5 clearance) on plate.top at {x: 0, y: 0} through
   trap = cut hex(M5 nut) on plate.bottom at {x: 0, y: 0} }
 part arm material PETG { bar = box(x: 90, y: 20, z: 8) at {x: 25, y: 0, z: 10}
@@ -537,7 +538,7 @@ fn a_bolt_into_a_captive_nut_holds_what_it_goes_through() {
 }
 
 /// What the plate of [`BOLTED`] holds with a thread in place of its nut.
-const TAPPED: f64 = 1.68;
+const TAPPED: f64 = 3.93;
 
 #[test]
 fn a_bolt_into_a_tapped_hole_holds_as_well_as_it_did() {
@@ -568,8 +569,8 @@ check assembly_safety(pin) >= 2
 #[test]
 fn a_sunk_bolt_presses_on_the_floor_of_its_counterbore() {
     let thick = BOLTED.replace("z: 8) at {x: 25, y: 0, z: 10}", "z: 12) at {x: 25, y: 0, z: 10}").replace("M5x20", "M5x25");
-    // (The same bolt with its head on top: 1.57, half an hour to solve again.)
-    let flush = 1.57;
+    // (The same bolt with its head on top: 5.03, three quarters of an hour to solve again.)
+    let flush = 5.03;
     let sunk = check(&built(&thick.replace("hole(M5 clearance) on bar.top", "hole(M5 clearance, cbore: 10, cbore_depth: 5) on bar.top")), "assembly_safety").clone();
     assert!(sunk.detail.contains("1 screw tightened"), "{}", sunk.detail);
     // (Weaker, with 7 mm under the head in place of 12, but nowhere near what a rim would give.)
@@ -577,7 +578,8 @@ fn a_sunk_bolt_presses_on_the_floor_of_its_counterbore() {
     assert!((0.35..1.0).contains(&of), "{of}: {}", sunk.detail);
 }
 
-const STACKED: &str = "part a material PETG { p = box(30, 30, h: 5) }
+const STACKED: &str = "printer { infill: 100 }
+part a material PETG { p = box(30, 30, h: 5) }
 part b material PETG { p = box(30, 30, h: 5) at {x: 0, y: 0, z: 5} }
 part d material PETG { p = box(5, 5, h: 5) at {x: 100, y: 0, z: 0} }
 fixed a.p.bottom
