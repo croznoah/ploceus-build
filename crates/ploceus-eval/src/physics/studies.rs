@@ -636,6 +636,8 @@ impl Asked<'_, '_> {
             let others = if r.welds.len() > 1 { format!("; the others: {}", r.welds.iter().filter(|o| o.weld != u.weld).map(|o| format!("{} {}×", self.shop.welds[o.weld].title(), g(of(o)))).collect::<Vec<_>>().join(", ")) } else { String::new() };
             let head = format!("weld {}, {}, passes on {} N", w.title(), w.said(), g(u.force));
             let care = w.rule.care.iter().map(|c| format!("; {c}")).collect::<String>() + &u.over_webs.map_or(String::new(), |l| format!("; what it is on is thin beside the web behind it, so only {} mm of it, over that, carry what pulls (EN 1993-1-8, 4.10): stiffeners behind the rest of it let all of it do so", g(l)));
+            // (Said, and not refused: a bead that short holds, where it is welded well.)
+            let short = w.short().filter(|_| !tiring).map_or(String::new(), |(l, least)| format!("; but a run of its bead is {} mm long as the code counts it, and the code relies on none under {}: weld it all round, or longer, where much hangs on it", g(l), g(least)));
             let grow = |by: f64| match w.kind {
                 // (A bead much larger than the parts are thick is none.)
                 crate::welds::Kind::Fillet(l) if l * by > 1.2 * w.thick.0.min(w.thick.1).max(l) => {
@@ -667,7 +669,7 @@ impl Asked<'_, '_> {
                     _ => format!("stressed to {} MPa across its throat, where the code allows {}", g(u.stress.0), g(u.stress.1)),
                 };
                 let code = if w.rule.aluminium { "EN 1999-1-1" } else { "EN 1993-1-8" };
-                more(s, format!(" at {}: {head}: {what}{}{others}{care} [{code}, {}, for loads as given: it asks for 1.35 to 1.5 on those; {}; the parts solved as one piece along their welds, {} quadratic tets]", pt(at), self.fix(s, |l| if beside { "make the part thicker beside the weld, or move the weld to where it is stressed less".into() } else { grow(l / s) }), if matches!(w.kind, crate::welds::Kind::Butt { .. }) { "as strong as the weaker part" } else { "its own 1.25 in it" }, w.rule.judged, r.together.result.bodies.iter().map(|b| b.stats.tets).sum::<usize>()))
+                more(s, format!(" at {}: {head}: {what}{}{others}{care}{short} [{code}, {}, for loads as given: it asks for 1.35 to 1.5 on those; {}; the parts solved as one piece along their welds, {} quadratic tets]", pt(at), self.fix(s, |l| if beside { "make the part thicker beside the weld, or move the weld to where it is stressed less".into() } else { grow(l / s) }), if matches!(w.kind, crate::welds::Kind::Butt { .. }) { "as strong as the weaker part" } else { "its own 1.25 in it" }, w.rule.judged, r.together.result.bodies.iter().map(|b| b.stats.tets).sum::<usize>()))
             })
         })
     }

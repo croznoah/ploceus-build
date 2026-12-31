@@ -1337,6 +1337,19 @@ fn a_hole_past_a_lap_is_not_beside_its_weld() {
     assert!((with / without - 1.0).abs() < 0.1, "{with} with, {without} without");
 }
 
+/// A bead shorter than the code relies on (EN 1993-1-8, 4.5.1 (2): 30 mm, with its two ends off) is told of, and one that goes
+/// round is not.
+#[test]
+fn a_bead_too_short_for_the_code_is_told_of() {
+    let of = |wide: f64, on: &str| told(&format!("part base material S355 {{ p = box(120, 80, h: 20) at {{x: 0, y: 0, z: -20}} }}\npart tab material S355 {{ t = box({wide}, 8, h: 40) }}\nweld tab to base fillet 5 mm{on}\nfixed base.p.bottom\nload 5000 N on tab.t.top toward +z\ncheck weld_safety(tab) >= 1\n"), "weld_safety").1;
+    let sides = " on tab.t.side(+y), tab.t.side(-y)";
+    let short = of(20.0, sides);
+    assert!(short.contains("a run of its bead is 12.9 mm long") && short.contains("none under 30"), "{short}");
+    for (wide, on) in [(40.0, sides), (20.0, "")] {
+        assert!(!of(wide, on).contains("a run of its bead"), "{wide}{on}: {}", of(wide, on));
+    }
+}
+
 /// A butt weld holds a load on a short stretch of it by that stretch, one at the end of a bar by less, and one across a thin
 /// tube by what is over its walls. (Rails: no more than three plastic hinges bring, 3.1, and one, 1.33. The lug: EN 1993-1-8,
 /// table 7.13, 0.85.) And a fillet at the end of a bar: 0.92 by one hinge.

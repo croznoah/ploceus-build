@@ -86,6 +86,24 @@ impl Weld {
             Kind::Butt { checked } => format!("butt, right through{}, {} mm thick", if checked { " and checked" } else { "" }, trim((10.0 * self.thick.0).round() / 10.0)),
         }
     }
+    /// How long the longest of its runs of bead is that are too short for the code to give them any strength, as it counts them:
+    /// under 30 mm or six throats (EN 1993-1-8, 4.5.1 (2)); and that least length. It holds as said, where it is welded well:
+    /// what it loses where it starts and stops is off already.
+    pub fn short(&self) -> Option<(f64, f64)> {
+        if self.rule.aluminium || !matches!(self.kind, Kind::Fillet(_)) {
+            return None;
+        }
+        let beads: Vec<Bead> = self.beads.iter().map(|b| b.0).collect();
+        let run = runs(&beads);
+        let of = |r: usize| (0..beads.len()).filter(|&i| run[i] == r).collect::<Vec<_>>();
+        let each = (0..beads.len()).map(of).filter(|of| !of.is_empty());
+        let too = each.filter_map(|of| {
+            let long = of.iter().map(|&i| beads[i].length() * beads[i].counts).sum::<f64>();
+            let least = of.iter().map(|&i| 6.0 * beads[i].throat).fold(30.0, f64::max);
+            (long < least - 0.05).then_some((long, least))
+        });
+        too.max_by(|a, b| a.0.total_cmp(&b.0))
+    }
     /// All of its bead is along one straight line, which it bends about.
     pub fn one_line(&self) -> bool {
         let Some((first, _)) = self.beads.first() else { return false };
