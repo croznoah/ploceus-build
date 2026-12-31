@@ -1363,6 +1363,15 @@ fn a_wall_bent_by_itself_bends_its_weld() {
     assert!(all > 0.95 * two && all < 1.6 * two, "{all} all round, {two} on two sides");
 }
 
+/// A snap arm that cracks the first time it bends fails, however much the limit lets it.
+#[test]
+fn a_snap_arm_that_cracks_the_first_time_never_passes() {
+    let of = |l: f64| { let m = built(&format!("printer {{ material: PLA }}\npart lid {{ plate = box(30, 30, h: 3)\n  clip = add snap_hook(w: 8, overlap: 1.5, l: {l}) on plate.top at {{x: 0, y: 0}} toward +y }}\ncheck snap_strain(lid.clip) <= 0.03\n")); check(&m, "snap_strain").clone() };
+    let (short, long) = (of(14.0), of(40.0));
+    assert!(short.pass == Some(false) && short.detail.contains("cracks the first time"), "{short:?}");
+    assert!(long.pass == Some(true), "{long:?}");
+}
+
 /// A bead shorter than the code relies on (EN 1993-1-8, 4.5.1 (2): 30 mm, with its two ends off) is told of, and one that goes
 /// round is not.
 #[test]

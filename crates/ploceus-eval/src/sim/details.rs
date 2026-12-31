@@ -107,11 +107,15 @@ fn snap(ev: &Ev, sim: &mut Sim, args: &[Arg]) -> Result<Measured, String> {
         let l_new = (l * (r.strain / r.allowed_strain.max(1e-9)).sqrt().max(1.0) * 2.0).ceil() / 2.0;
         format!("{f}; the longer arm: `{f_name} = add snap_hook(w: {}, overlap: {}, t: {}, l: {}) …` (keep its `on`, `at` and `toward`)", g(width), g(undercut), g(t), g(l_new), f_name = fr.name)
     });
-    // (Past what it takes even once is W0586 already, check or no check.)
-    if r.strain <= m.frame().strain_single_along(dir) {
+    // (Past what it takes even once is W0586 already in a build, check or no check; and no limit lets that pass.)
+    let single = m.frame().strain_single_along(dir);
+    let cracks = r.strain > 1.001 * single;
+    if cracks {
+        detail += &format!("; it cracks the first time: {} takes {}% once {}", m.m.name, g(100.0 * single), m.way(dir));
+    } else {
         past(sim, args, &format!("`{}.{f}` bends", pm.name), (r.strain, r.allowed_strain), m.m.name, !once, fix.as_deref());
     }
-    Ok(Measured { value: r.strain, dim: Dim::NONE, detail, fix, fails: false })
+    Ok(Measured { value: r.strain, dim: Dim::NONE, detail, fix, fails: cracks })
 }
 
 /// A strain past what the material takes is one whatever limit the check gives.
@@ -189,7 +193,12 @@ fn hinge(ev: &Ev, sim: &mut Sim, args: &[Arg]) -> Result<Measured, String> {
     if short {
         detail += &format!("; that is short of the {} folds asked for", ploceus_sim::fatigue::cycles_fmt(cycles.unwrap_or(0.0)));
     }
-    Ok(Measured { value: r.strain, dim: Dim::NONE, detail, fix: r.fix, fails: short })
+    let single = m.frame().strain_single_along(along).max(r.allowed_strain);
+    let cracks = r.strain > 1.001 * single;
+    if cracks {
+        detail += &format!("; it cracks the first time: {} takes {}% once {}", m.m.name, g(100.0 * single), m.way(along));
+    }
+    Ok(Measured { value: r.strain, dim: Dim::NONE, detail, fix: r.fix, fails: short || cracks })
 }
 
 /// How a thin web folds: the way across its fold line, how thin it gets, how long a web of that thickness all along would
