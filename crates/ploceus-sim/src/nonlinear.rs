@@ -434,6 +434,8 @@ pub struct Aside {
 /// Elements the two meshes are to have on which it is looked for. (A block of rubber 45 wide and 30 high: 3289 N with 990, 3240 with
 /// 3029 and 3068 with 7508, where its sharp foot stops it sooner.)
 const LOOKED: [usize; 2] = [1500, 4500];
+/// By how much of itself those three differ: what is said of one mesh alone.
+const APART: f64 = 0.07;
 /// From so much gone on, it was that which stopped it.
 const ALL_BUT: f64 = 0.95;
 
@@ -452,6 +454,11 @@ pub fn goes_aside(problem: &FeaProblem, law: Law, most: f64, budget: Duration) -
         }
         let times = most * r.aside.unwrap_or(1.0);
         found = Some(Aside { times, change: found.map_or(f64::INFINITY, |f| (f.times - times).abs() / times.max(1e-300)), seen: r.aside.is_some() && r.lost >= ALL_BUT });
+        // (Grooves and small rounds ask for so many that the next mesh would be the same one: this one is fine enough.)
+        if r.mesh.tets.len() > 2 * LOOKED[1] {
+            found = found.map(|f| Aside { change: if f.change.is_finite() { f.change } else { APART }, ..f });
+            break;
+        }
     }
     Ok(found.expect("two meshes"))
 }

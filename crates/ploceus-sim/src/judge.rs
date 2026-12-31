@@ -37,6 +37,8 @@ const OFF_ENDS: f64 = 0.1;
 /// (thin plates, one edge held and one free: the lowest power of the distance from the corner that the moments go by;
 /// Williams 1952 has 95 for 0.3).
 const LEANS_OUT: f64 = 0.05;
+/// A foot so many times as thick as a wall that stands on it hardly bends with it (how stiff it is goes by the cube).
+const STIFF: f64 = 4.0;
 /// Where else along a joint's edge the wall is looked through for each of them, of the wall.
 const BESIDE: [f64; 4] = [-0.12, -0.06, 0.06, 0.12];
 /// How far the edge of a glued joint disturbs the stress round it, of the wall: as far as the toe of a weld does, which
@@ -231,6 +233,65 @@ struct Section {
     others: Vec<P3>,
     /// Whether it is all of what a band round it would hold: not a tube, an angle or a channel.
     full: bool,
+}
+
+/// A wall that goes round, on a foot of its own part that is much thicker ([`Judge::at_feet`]).
+struct Foot {
+    from: P3,
+    away: P3,
+    section: Section,
+    /// Places all over it, half a wall apart.
+    spots: Vec<P3>,
+    ends: (f64, f64),
+    /// Up to so many times what the section carries such a foot can make of it.
+    clamp: f64,
+    wall: f64,
+    /// How far up from it the wall bends for it.
+    far: f64,
+}
+
+impl Foot {
+    /// The share of a pull over the section that the load itself makes more than statics say: none up to a tenth more than the foot
+    /// can make of it, all from a quarter more on. (A foot that gives nothing makes just that of it, and the sharp edge a little
+    /// more close by: 1.71 for 1.55 a sixth of a wall off, by a fine mesh.)
+    fn by_load(&self, pull: f64, c: f64) -> f64 {
+        ((pull.abs() / c.abs().max(1e-300) / self.clamp - 1.1) / 0.15).clamp(0.0, 1.0)
+    }
+
+    /// The stress at a place of the wall beside the foot without what the wall bends for it. None: it is not there, or has none.
+    fn eased(&self, p: P3, s: &[f64; 6]) -> Option<[f64; 6]> {
+        let up = dot3(sub(p, self.from), self.away);
+        if up > self.far || up < -0.5 * self.wall {
+            return None;
+        }
+        let flat = sub(p, scale(self.away, up));
+        let near = if up < 0.5 * self.wall { 0.5 } else { 1.0 } * self.wall;
+        if self.spots.iter().all(|&c| dist(c, flat) > near) {
+            return None;
+        }
+        let (pull, c) = (pull_over(s, self.away), self.section.at(p));
+        // (Right beside the edge, up the wall or out over the foot, what more there is comes of the edge: the ways through the wall
+        // and through the foot there tell what the load makes of it, and of a twist.)
+        if up < 0.5 * self.wall {
+            return c.is_finite().then(|| with_pull(&[0.0; 6], self.away, c));
+        }
+        if !(pull * c > 0.0 && pull.abs() > c.abs()) {
+            return None;
+        }
+        Some(with_pull(s, self.away, c + self.by_load(pull, c) * (pull - c)))
+    }
+
+    /// What goes over the edge at a place of it, the wall going `into` there: what the section carries, and the shear along the edge.
+    fn over(&self, p: P3, into: P3, s: &[f64; 6]) -> [f64; 6] {
+        let (n, c, pull) = (self.away, self.section.at(p), pull_over(s, self.away));
+        let along = unit(cross(n, into));
+        let shear = dot3(on(s, n), along);
+        let at = |i: usize, j: usize| shear * (along[i] * n[j] + n[i] * along[j]);
+        let twist = [at(0, 0), at(1, 1), at(2, 2), at(1, 2), at(0, 2), at(0, 1)];
+        // (Nor less than anywhere in the section, of the same kind.)
+        let least = if pull < 0.0 { self.ends.0.min(c) } else { self.ends.1.max(c) };
+        with_pull(&twist, n, if least.abs() > c.abs() && least * pull > 0.0 { least } else { c })
+    }
 }
 
 /// How much what a band round these places would hold is.
@@ -983,6 +1044,59 @@ impl<'a> Judge<'a> {
         through.iter().map(|t| at(t).filter(|x| x.0.is_finite())).collect()
     }
 
+    /// The same where a thin wall that goes all the way round, or an open one, stands with all of its section on a foot of its own
+    /// part, [`STIFF`] times as thick and more: such a foot keeps it from getting narrower as a clamp does, and its wall bends for that
+    /// beside the edge. That is stress, but none that carries anything: it is over once the metal has given a little, and codes for
+    /// pressure vessels let it be twice the yield (ASME VIII-2, 5.2: bending at a junction with a head or a flange is secondary).
+    /// (A tube of 25 by 2 on a foot of 16 mm read 235 MPa where M c / I is 164.)
+    fn at_feet(&self, mesh: &QuadMesh, own: &[[[f64; 6]; 4]], through: &[(usize, P3, (P3, P3))]) -> (Vec<Foot>, Vec<Option<usize>>) {
+        let mut feet: Vec<Foot> = Vec::new();
+        if !mesh.through.is_empty() || own.len() != mesh.tets.len() {
+            return (feet, vec![None; through.len()]);
+        }
+        let mut none: Vec<(P3, P3)> = Vec::new();
+        let mut at = |&(l, p, (_, into)): &(usize, P3, (P3, P3))| -> Option<usize> {
+            let line = &self.lines[l];
+            let (a, b) = line.faces.filter(|_| line.kind == Kind::Corner)?;
+            // Out of the foot: of the two faces the one the way through goes along.
+            let away = [a, b].into_iter().find(|n| dot3(*n, into).abs() < 0.05)?;
+            let wall = Some(self.wall(l)).filter(|w| w.is_finite() && *w > 0.0)?;
+            // (How thick it is under a place just over it.)
+            let thick = |q: P3| fea::through(self.problem, add(q, scale(away, -(PAST + 0.05) * wall)), scale(away, -1.0), 0.01).is_some_and(|t| t.1 >= STIFF * wall);
+            let from = add(p, scale(away, PAST * wall));
+            let start = add(from, scale(into, 0.1 * wall));
+            if !thick(start) {
+                return None;
+            }
+            let same = |q: P3, n: P3| dot3(n, away) > 0.99999 && dot3(sub(from, q), away).abs() < 0.5 * PAST * wall;
+            if let Some(k) = feet.iter().position(|f| same(f.from, f.away) && f.section.holds(start)) {
+                return Some(k);
+            }
+            if feet.len() + none.len() >= MOST_SECTIONS || none.iter().any(|&(q, n)| same(q, n) && dist(q, from) < wall) {
+                return None;
+            }
+            // (All of it on the foot, and that as thick under all of it.)
+            // (Its corners are tens of thousands on a fine mesh: one for each half wall will do.)
+            let spread = |s: &Section| -> Vec<P3> {
+                let mut had = std::collections::HashSet::new();
+                s.corners.iter().copied().filter(|c| had.insert(c.map(|x| (x / (0.5 * wall)).floor() as i64))).collect()
+            };
+            let section = Section::cut(mesh, own, from, away, start, PAST * wall).filter(|s| !s.full).map(|s| { let spots = spread(&s); (s, spots) }).filter(|(_, spots)| crate::pool::runs(spots.len(), 16, |i| thick(spots[i])).into_iter().all(|x| x));
+            let Some((section, spots)) = section else {
+                none.push((from, away));
+                return None;
+            };
+            let ends = section.corners.iter().map(|&c| section.at(c)).filter(|x| x.is_finite()).fold((f64::INFINITY, f64::NEG_INFINITY), |e, x| (e.0.min(x), e.1.max(x)));
+            let v = self.problem.material.gets_narrower(away);
+            let round = section.corners.iter().map(|&c| dist(c, section.at)).fold(0.0, f64::max);
+            // (It dies away as exp(-1.29 x / sqrt(r t)): a twenty-fifth is left there.)
+            feet.push(Foot { from, away, section, spots, ends, clamp: 1.0 + v * (3.0 / (1.0 - v * v)).sqrt(), wall, far: 2.5 * (round * wall).sqrt() });
+            Some(feet.len() - 1)
+        };
+        let of = through.iter().map(|t| at(t)).collect();
+        (feet, of)
+    }
+
     /// The stress at the start of each way through a wall as thick as told, from beside an edge at a place, carried on from
     /// `first` walls off it and further. (By the force and the moment the wall has there, which change evenly along an arm that
     /// gets thinner on the way; its stress does not, and carried on by itself was 18% too much at the root of a short one.)
@@ -1178,6 +1292,26 @@ impl<'a> Judge<'a> {
             out
         };
         let carried_there = if cold { self.at_holds(mesh, own, &through) } else { vec![None; through.len()] };
+        let (feet, on_foot) = if cold && !layers && of.iter().any(|f| f.depth.is_none()) { self.at_feet(mesh, own, &through) } else { (Vec::new(), vec![None; through.len()]) };
+        // (And how much of it there the load makes, more than statics say of the section: by what the wall carries evenly through, as
+        // codes tell the two apart. What only bends it comes of the foot, unless that is more than any foot does.)
+        let on_foot: Vec<Option<(usize, f64)>> = {
+            let at: Vec<usize> = (0..through.len()).filter(|&k| on_foot[k].is_some()).collect();
+            let only: Vec<(P3, P3)> = at.iter().map(|&k| through[k].2).collect();
+            let off: Vec<f64> = at.iter().map(|&k| 0.1 * self.wall(through[k].0)).collect();
+            let mut out = vec![None; through.len()];
+            for (&k, a) in at.iter().zip(fea::read(mesh, &evened, self.problem, &only, &off, &vec![f64::INFINITY; at.len()])) {
+                let (foot, (_, p, (_, into))) = (&feet[on_foot[k].expect("one of them")], through[k]);
+                let c = foot.section.at(add(p, scale(into, 0.5 * foot.wall))).abs().max(0.5 * foot.ends.0.abs().max(foot.ends.1.abs()));
+                let load = a.map_or(1.0, |a| {
+                    let (mean, bend) = a.carries();
+                    let (even, all) = (pull_over(&mean, foot.away).abs(), pull_over(&std::array::from_fn(|i| mean[i] + bend[i]), foot.away).abs());
+                    ((even / c.max(1e-300) - 1.1) / 0.15).max((all / c.max(1e-300) / foot.clamp - 1.6) / 0.2).clamp(0.0, 1.0)
+                });
+                out[k] = on_foot[k].map(|f| (f, load));
+            }
+            out
+        };
         // Under a strip, also what it carries at its other face: a pin bends most at the mouth of its hole, and what is
         // pressed on its one side there is pulled as hard on the other.
         let other: Vec<Option<[f64; 6]>> = {
@@ -1235,20 +1369,27 @@ impl<'a> Judge<'a> {
         of.iter()
             .zip(&vals)
             .map(|(Of { f, depth, over, even }, v)| {
+                // (Beside such a foot, without what the wall bends for it.)
+                let ease = |p: P3, s: &[f64; 6], x: f64| feet.iter().filter(|_| depth.is_none()).filter_map(|k| k.eased(p, s)).map(|s| f(&s)).fold(x, f64::min);
+                let eased: Vec<f64>;
+                let whole_v = v;
+                let v = if feet.is_empty() || depth.is_some() { v } else { eased = crate::pool::runs(n, 512, |i| if spikes[i].is_none() { ease(mesh.nodes[i], &stress[i], v[i]) } else { v[i] }); &eased };
                 let top = |keep: &dyn Fn(usize) -> bool| (0..n).filter(|&i| keep(i) && v[i].is_finite()).max_by(|&a, &b| v[a].total_cmp(&v[b]).then(b.cmp(&a)));
                 let raw = top(&|_| true).unwrap_or(0);
                 let peak = |i: usize| Peak { value: v[i], at: mesh.nodes[i] };
-                let mut out = Found { peak: peak(raw), of: stress[raw], at: None, wall: None, goes_on: None, raw: peak(raw), spike: spikes[raw].map(|s| self.lines[s.0].kind) };
+                let highest = (0..n).filter(|&i| whole_v[i].is_finite()).max_by(|&a, &b| whole_v[a].total_cmp(&whole_v[b]).then(b.cmp(&a))).unwrap_or(raw);
+                let mut out = Found { peak: peak(raw), of: stress[raw], at: None, wall: None, goes_on: None, raw: Peak { value: whole_v[highest], at: mesh.nodes[highest] }, spike: spikes[highest].map(|s| self.lines[s.0].kind) };
                 // (With a depth, the smooth places after the sharp ones: most need no look then.)
                 let mut best = if depth.is_none() { top(&|i| spikes[i].is_none()).map(|i| (peak(i), None, None, stress[i])) } else { None };
                 if depth.is_none() {
                     for &(i, j, t) in &edge {
                         let (a, b) = (&stress[i as usize], &stress[j as usize]);
                         let s: [f64; 6] = std::array::from_fn(|c| (1.0 - t) * a[c] + t * b[c]);
-                        let x = f(&s);
+                        let (a, b) = (mesh.nodes[i as usize], mesh.nodes[j as usize]);
+                        let p = add(a, scale(sub(b, a), t));
+                        let x = ease(p, &s, f(&s));
                         if x.is_finite() && best.is_none_or(|b| x > b.0.value) {
-                            let (a, b) = (mesh.nodes[i as usize], mesh.nodes[j as usize]);
-                            best = Some((Peak { value: x, at: add(a, scale(sub(b, a), t)) }, None, None, s));
+                            best = Some((Peak { value: x, at: p }, None, None, s));
                         }
                     }
                 }
@@ -1261,7 +1402,9 @@ impl<'a> Judge<'a> {
                         best = Some((Peak { value: x, at: p }, Some(self.lines[l].kind), Some(self.wall(l).min(depth.unwrap_or(f64::INFINITY))), s));
                     }
                 };
-                for ((((t, s), o), beside), there) in through.iter().zip(&whole).zip(&other).zip(&beside).zip(&carried_there) {
+                for (((((t, s), o), beside), there), foot) in through.iter().zip(&whole).zip(&other).zip(&beside).zip(&carried_there).zip(&on_foot) {
+                    let foot = foot.filter(|_| depth.is_none()).map(|(k, load)| (&feet[k], load));
+                    let there = *there;
                     let line = &self.lines[t.0];
                     let Some(s) = s.as_ref().filter(|_| depth.is_none() || line.faces.is_none()) else { continue };
                     // (What a wall carries right under a strip is the strip's own pressure too.)
@@ -1299,6 +1442,13 @@ impl<'a> Judge<'a> {
                             let s = over(n);
                             count(f(&s), t.0, t.1, s);
                         }
+                        // (What is more than such a foot can make of it comes from the load, and all of it counts.)
+                        None if foot.is_some_and(|k| k.0.section.at(t.1).is_finite()) => {
+                            let (k, load) = foot.expect("just looked");
+                            let without = k.over(t.1, t.2.1, s);
+                            let y = f(&without);
+                            count(y + load * (x - y).max(0.0), t.0, t.1, without);
+                        }
                         n => count(n.map_or(x, |n| x.max(f(&over(n)))), t.0, t.1, *s),
                     }
                     if let Some(o) = o {
@@ -1309,6 +1459,13 @@ impl<'a> Judge<'a> {
                 if !even {
                     for &(l, p, s) in &corners {
                         let s = if !strips.is_empty() && self.lines[l].presses && under(p) { fea::pull_and_its_shear(&s) } else { s };
+                        let foot = if depth.is_none() { through.iter().zip(&on_foot).find(|(t, k)| k.is_some() && t.0 == l && dist(t.1, p) < 1e-9).map(|(t, k)| (t.2.1, k.expect("just looked"))) } else { None };
+                        if let Some((into, (k, load))) = foot.filter(|k| feet[k.1.0].section.at(p).is_finite()) {
+                            let without = feet[k].over(p, into, &s);
+                            let y = f(&without);
+                            count(y + load * (f(&s) - y).max(0.0), l, p, without);
+                            continue;
+                        }
                         count(f(&s), l, p, s);
                     }
                 }

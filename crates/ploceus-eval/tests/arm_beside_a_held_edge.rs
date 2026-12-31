@@ -265,3 +265,16 @@ fn a_wide_shelf_pushed_at_one_spot_has_no_beam_formula() {
         assert_eq!((d.contains("cantilever beam"), d.contains("flat plate")), (beam, !beam), "{long}: {d}");
     }
 }
+
+/// A thin tube on a thick foot of its own part: the foot keeps it from getting narrower, and its wall bends for that just there.
+/// That carries nothing, and is over once the metal gives a little: what counts is M c / I, 163.6 MPa. (It read 225.)
+#[test]
+fn a_tube_on_a_thick_foot_is_judged_by_what_it_carries() {
+    let read = {
+        let m = evaluate("part stand material s235 {\n  foot = box(60, 60, h: 16)\n  col = add tube(od: 25, id: 21, h: 180) at {x: 0, y: 0, z: 16}\n}\nfixed stand.foot.bottom\nload 700 N on stand.col.top toward +y\ncheck stress(stand) <= 235 MPa\n");
+        assert_eq!(m.errors(), 0, "{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
+        let d = m.checks[0].detail.clone();
+        d.split("is ").nth(1).unwrap_or_else(|| panic!("{d}")).chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect::<String>().parse::<f64>().unwrap_or_else(|_| panic!("{d}"))
+    };
+    assert!((158.0..177.0).contains(&read), "{read}");
+}

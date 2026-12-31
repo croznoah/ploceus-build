@@ -314,7 +314,7 @@ pub(crate) fn part_print(pm: &PartModel, loads: &[LoadCase], seed: Option<&Mesh>
             }
             let paths = if ps.len() == 1 { "path" } else { "paths" };
             let runs = if ps.len() == 1 { "runs" } else { "run" };
-            format!("the load {paths} from {} to `{to}` {runs} along the layers (the strong way)", froms.join(", "))
+            format!("the load {paths} from {} to `{to}` {runs} along the layers (the strong way for what pulls or bends it that way, not for what pulls them apart)", froms.join(", "))
         } else {
             let better = SIDES.iter().filter(|s| across(&ps, s) < 0.25).min_by(|a, b| {
                 let sa = sides.iter().find(|x| x.0 == **a).map_or(f64::MAX, |x| x.1);
