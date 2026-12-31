@@ -191,3 +191,13 @@ fn the_bend_at_faces_counts_what_is_level_with_a_neighbour() {
     let (own, there) = (bend("pad = add box(10, 20, h: 10) at {x: 170, y: 0, z: 14}", "p.pad.top"), bend("pad = add box(10, 20, h: 10) at {x: 170, y: 0, z: 14}", "{x: 170, y: 0, z: 24}"));
     assert!((own - there).abs() < 0.02 && own > 1.5, "{own} {there}");
 }
+
+/// What bends says whose stiffness it took.
+#[test]
+fn a_bend_names_the_material_and_how_stiff_it_is() {
+    let _one = ploceus_eval::sim::fea::test_turn();
+    for (material, said) in [("s355", "; Steel S355, 210 GPa stiff"), ("PLA", " GPa stiff along its layers and ")] {
+        let m = ploceus_eval::evaluate(&format!("part p material {material} {{\n  beam = box(60, 10, h: 4) at {{x: 30, y: 0, z: 0}}\n}}\nfixed p.beam.side(-x)\nload 2 N on p.beam.side(+x) toward -z\ncheck deflection(p) <= 2 mm\n"));
+        assert!(m.checks[0].detail.contains(said), "{}", m.checks[0].detail);
+    }
+}

@@ -1552,6 +1552,12 @@ fn structural(ev: &Ev, sim: &mut Sim, cases: &[LoadCase], n: &str, args: &[Arg],
     if a.fea && let Some(n0) = a.notes.iter().find(|x| x.starts_with("at a sharp inside edge") || x.starts_with("the peak is under the point load at")) {
         detail += &format!("; {n0}");
     }
+    // (What bends or goes aside by how stiff it is names what that was. The others name what the stress is held against.)
+    if matches!(n, "deflection" | "creep" | "buckling") {
+        let (along, across) = (cold.m.e_xy / 1000.0, cold.m.e_z / 1000.0);
+        let layers = if cold.printed && g(along) != g(across) { format!(" along its layers and {} across", g(across)) } else { String::new() };
+        detail += &format!("; {}, {} GPa stiff{layers}", cold.m.name, g(along));
+    }
     detail += &warmest;
     if let Some(n0) = mat::inside_note(&ev.parts[i], &cold) {
         detail += &format!("; assumes {n0}");

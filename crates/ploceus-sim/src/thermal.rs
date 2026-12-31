@@ -578,7 +578,7 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
     };
     let held = setup.boundaries.iter().filter_map(|b| if let Boundary::Held { on, .. } = b { Some(on) } else { None });
     for &(k, from, to) in setup.face_sources.iter().map(|s| &s.on).chain(held).flat_map(|on| &on.within) {
-        [from, to].map(|x| grid.split_at(k, x));
+        [from, to].into_iter().for_each(|x| grid.split_at(k, x));
     }
     // (How many cells there are across its thinnest way, where it is flat.)
     let has_own = |p: &ThermalPart, t: f64| {
