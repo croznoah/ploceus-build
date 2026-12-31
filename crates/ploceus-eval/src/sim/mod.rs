@@ -1166,7 +1166,9 @@ fn cases_of<'a>(ev: &Ev, cases: &'a [LoadCase], i: usize, args: &[Arg]) -> Resul
             let there = if ev.sources.files.is_empty() { "" } else { " (the `fixed`, `rests` and `load` lines of a file that is included or used stay in it: write those wanted again here)" };
             format!("nothing holds `{p}` where it is loaded: add the faces it is held by, `fixed {p}.<feature>.<face>`{there}; or, where only its screws, a weld or glue hold it, ask it with what they hold it to, `assembly_safety({p})`")
         } else {
-            format!("nothing loads `{p}`: add what pushes on it and what holds it, `load 20 N at {p}.<feature>.top toward -z` and `fixed {p}.<feature>.<face>`")
+            // (A tube that stands fixed, with the load on a fin welded to it.)
+            let through = if cases.iter().any(|c| held(c) && !c.loads.is_empty()) { format!("; or, where a part that is joined to it hands its load on, ask them together, `assembly_safety({p})`") } else { String::new() };
+            format!("nothing loads `{p}`: add what pushes on it and what holds it, `load 20 N at {p}.<feature>.top toward -z` and `fixed {p}.<feature>.<face>`{through}")
         });
     }
     if let Some(why) = crate::loads::amiss(p, cases).or_else(|| crate::loads::elsewhere(p, cases)).or_else(|| crate::loads::reached(&[p], cases, None)) {
