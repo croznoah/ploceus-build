@@ -165,6 +165,25 @@ load 25 N on post.body.top toward +x
     assert!((value(c) / holds - 1.0).abs() < 0.12 && c.detail.contains("buckle"), "{holds} {}", c.detail);
 }
 
+/// A thin arch of rubber snaps through at 10.9 to 11.0 N, by how it pushes back when its top is moved down step by step: 1.82 times its
+/// 6 N. (The linear sum says 3.3. Followed in steps by how strong it is, not by the load, it was 1.65 for the one and 1.84 for the other.)
+#[test]
+fn a_flat_arch_of_rubber_snaps_through_as_soon_however_strong_it_is() {
+    for strong in [1.93, 2.15] {
+        let m = built(&format!(
+            "material gum from nbr {{ yield: {strong} MPa }}
+part a material gum {{
+  b = polygon([0, 0], [40, 11], [80, 0], [80, 6], [40, 17], [0, 6], h: 30) at {{x: 0, y: 15, z: 0}} along -y
+}}
+fixed a.b.side(3), a.b.side(6)
+load 6 N on a.b.side(4), a.b.side(5) toward -z within x 34..46
+check buckling(a) >= 1.5
+"
+        ));
+        near(&m.checks[0], 1.82, 0.05);
+    }
+}
+
 /// A block of rubber less high than it is wide is a third shorter, and as much wider, before it goes aside: CalculiX,
 /// pushing it a little sideways meanwhile, finds nothing left against that at 3.0 to 3.2 kN. As it was made, by the linear sum,
 /// it would at 1.85.

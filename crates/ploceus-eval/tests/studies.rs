@@ -528,14 +528,21 @@ check assembly_safety(arm) >= 1
 
 #[test]
 fn a_bolt_into_a_captive_nut_holds_what_it_goes_through() {
-    let c = |src: &str| check(&built(src), "assembly_safety").clone();
-    let nut = c(BOLTED);
+    let nut = check(&built(BOLTED), "assembly_safety").clone();
     assert!(nut.pass == Some(true) && nut.detail.contains("1 screw tightened"), "{}", nut.detail);
-    // Not as well as the same bolt in a tapped hole: a nut pulls straight against the rim of the hole,
-    // where a thread pulls all along its length. But not far from it.
-    let tapped = c(&BOLTED.replace("hole(M5 clearance) on plate.top", "hole(M5 tap) on plate.top").replace("  trap = cut hex(M5 nut) on plate.bottom at {x: 0, y: 0} }", "}").replace(" nut: base.trap", ""));
-    let of = value(&nut) / value(&tapped);
+    // Not as well as the same bolt in a tapped hole ([`a_bolt_into_a_tapped_hole_holds_as_well_as_it_did`]): a nut pulls straight
+    // against the rim of the hole, where a thread pulls all along its length. But not far from it.
+    let of = value(&nut) / TAPPED;
     assert!((0.4..1.1).contains(&of), "{of}: {}", nut.detail);
+}
+
+/// What the plate of [`BOLTED`] holds with a thread in place of its nut.
+const TAPPED: f64 = 1.68;
+
+#[test]
+fn a_bolt_into_a_tapped_hole_holds_as_well_as_it_did() {
+    let tapped = check(&built(&BOLTED.replace("hole(M5 clearance) on plate.top", "hole(M5 tap) on plate.top").replace("  trap = cut hex(M5 nut) on plate.bottom at {x: 0, y: 0} }", "}").replace(" nut: base.trap", "")), "assembly_safety").clone();
+    assert!((value(&tapped) / TAPPED - 1.0).abs() < 0.05, "{}", tapped.detail);
 }
 
 /// The head of a sunk bolt presses on the floor of its counterbore, not on the rim round it.

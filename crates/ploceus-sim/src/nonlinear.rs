@@ -436,6 +436,8 @@ pub struct Aside {
 const LOOKED: [usize; 2] = [1500, 4500];
 /// By how much of itself those three differ: what is said of one mesh alone.
 const APART: f64 = 0.07;
+/// How near each other the loads are to be, of the higher, between which it goes aside.
+const NEAR: f64 = 0.06;
 /// From so much gone on, it was that which stopped it.
 const ALL_BUT: f64 = 0.95;
 
@@ -445,6 +447,7 @@ const ALL_BUT: f64 = 0.95;
 pub fn goes_aside(problem: &FeaProblem, law: Law, most: f64, budget: Duration) -> Result<Aside, FeaError> {
     let start = Instant::now();
     let mut found: Option<Aside> = None;
+    let mut was = 0;
     for tets in LOOKED {
         let mut p = problem.clone();
         (p.options.size, p.options.initial_tets, p.options.adaptive) = (None, tets, false);
@@ -454,6 +457,9 @@ pub fn goes_aside(problem: &FeaProblem, law: Law, most: f64, budget: Duration) -
         }
         let times = most * r.aside.unwrap_or(1.0);
         found = Some(Aside { times, change: found.map_or(f64::INFINITY, |f| (f.times - times).abs() / times.max(1e-300)), seen: r.aside.is_some() && r.lost >= ALL_BUT });
+        // (Nor does as good as the same mesh once more say how far off either is: walls so thin that they set how small all are.)
+        let same = std::mem::replace(&mut was, r.mesh.tets.len()) * 3 > 2 * r.mesh.tets.len();
+        found = found.map(|f| if same && f.change.is_finite() { Aside { change: f.change.max(APART), ..f } } else { f });
         // (Grooves and small rounds ask for so many that the next mesh would be the same one: this one is fine enough.)
         if r.mesh.tets.len() > 2 * LOOKED[1] {
             found = found.map(|f| Aside { change: if f.change.is_finite() { f.change } else { APART }, ..f });
@@ -683,6 +689,8 @@ pub fn bend(problem: &FeaProblem, opts: &LargeOptions) -> Result<LargeResult, Fe
     // How stiff it is as made; and of that, how much is gone for the way it gives most easily, at the step before.
     let made = if opts.aside { tangent(&u, 0.0) } else { Vec::new() };
     let (mut gone, mut aside) = (0.0, None);
+    // A load at which more than all was gone, and how much.
+    let mut over: Option<(f64, f64)> = None;
     while load < 1.0 - 1e-9 {
         // (A step takes about as long as the one before.)
         if load > 0.0 && Instant::now() > deadline {
@@ -838,7 +846,10 @@ pub fn bend(problem: &FeaProblem, opts: &LargeOptions) -> Result<LargeResult, Fe
         }
         let Some(rounds) = settled else {
             step *= 0.5;
-            if step < 1.0 / 128.0 {
+            // (Where it goes aside, by how far it has come: steps by the whole of what is looked at left it a tenth too low where that
+            // is ten times as much, and another the stronger what it is made of.)
+            let least = if opts.aside { (load / 64.0).clamp(1.0 / 2048.0, 1.0 / 128.0) } else { 1.0 / 128.0 };
+            if step < least {
                 break;
             }
             // (Not on as it went, then: it is folding.)
@@ -885,15 +896,34 @@ pub fn bend(problem: &FeaProblem, opts: &LargeOptions) -> Result<LargeResult, Fe
             if std::env::var_os("PLOCEUS_SIM_DEBUG").is_some() {
                 eprintln!("    bend: at {load:.4} {now:.4} of its stiffness is gone for the way it gives most easily, {} steps, stretched {strain:.3}", found.steps);
             }
+            // (Between two steps it is taken to go evenly, so they are to be near each other: one step went from 2.4 times the loads
+            // with nine tenths gone to 4.7 with more than all.)
+            let goes = |from: f64, gone: f64, to: f64, now: f64| from + (to - from) * (1.0 - gone) / (now - gone);
             if now >= 1.0 {
-                let from = before.as_ref().map_or(0.0, |b| b.0);
-                aside = Some(from + (load - from) * (1.0 - gone) / (now - gone));
+                let (from, back) = before.take().map_or((0.0, None), |b| (b.0, Some((b.1, b.2))));
+                match back.filter(|_| load - from > NEAR * load) {
+                    Some(b) => {
+                        over = Some((load, now));
+                        step = 0.5 * (load - from);
+                        (load, (u, pushes)) = (from, b);
+                        continue;
+                    }
+                    None => aside = Some(goes(from, gone, load, now)),
+                }
+            } else if let Some((to, past)) = over {
+                step = 0.5 * (to - load);
+                if to - load <= NEAR * to {
+                    aside = Some(goes(load, now, to, past));
+                }
             }
-            gone = now;
+            gone = if aside.is_some() { now.max(over.map_or(0.0, |o| o.1)) } else { now };
         }
         done.push(Step { load, moved: displacement.iter().map(|d| norm(*d)).fold(0.0, f64::max), strain, force, displacement, stretched: at_nodes(mesh, &strains) });
         if aside.is_some() {
             break;
+        }
+        if over.is_some() {
+            continue;
         }
         if rounds <= 4 {
             step *= 1.6;

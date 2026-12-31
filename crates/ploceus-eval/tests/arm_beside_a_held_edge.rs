@@ -278,3 +278,13 @@ fn a_tube_on_a_thick_foot_is_judged_by_what_it_carries() {
     };
     assert!((158.0..177.0).contains(&read), "{read}");
 }
+
+/// The same with a groove round it just above the foot: what the foot makes of the wall ends where the wall changes. The bending in the
+/// groove is 2300 N x 53.5 mm x 11.96 mm / 6523 mm4 = 226 MPa, and the groove's own peak 1.22 times that by plane finite elements
+/// round the axis (276). It passed at 185, by the section at the foot.
+#[test]
+fn a_groove_just_above_a_thick_foot_counts_for_itself() {
+    let m = evaluate("part stand material s235 {\n  foot = box(44, 44, h: 10)\n  col = add revolve(polygon([10.5, 0], [12.5, 0], [12.5, 3], [11.8, 6.5, r: 8], [12.5, 10], [12.5, 60], [10.5, 60])) at {x: 0, y: 0, z: 10}\n}\nfixed stand.foot.bottom\nload 2300 N on stand.col.top toward +y\ncheck stress(stand) <= 235 MPa\ncheck stress(stand) >= 255 MPa\ncheck stress(stand) <= 295 MPa\n");
+    let ok: Vec<Option<bool>> = m.checks.iter().map(|c| c.pass).collect();
+    assert_eq!(ok, [Some(false), Some(true), Some(true)], "{:?}", m.checks.iter().map(|c| &c.detail).collect::<Vec<_>>());
+}

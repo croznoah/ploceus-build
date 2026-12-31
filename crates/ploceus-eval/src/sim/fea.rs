@@ -1327,8 +1327,10 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
                         let law = ploceus_sim::nonlinear::Law::Rubber { e: mat.m.e_xy, nu: mat.m.poisson.min(0.48) };
                         match ploceus_sim::nonlinear::goes_aside(&problem, law, most, super::within()) {
                             Ok(a) => {
-                                let times = if a.seen { a.times } else { a.times.max(b) };
-                                (out.buckling, out.buckling_changed) = (Some(times), Some(a.change));
+                                // (Where it could not be followed as far as it buckles by the linear sum, that sum is no answer: it was
+                                // up to 1.8 times what an arch of rubber stands before it snaps through. So far it stands, at least.)
+                                out.buckling_least = !a.seen && a.times < b;
+                                (out.buckling, out.buckling_changed) = (Some(a.times), Some(a.change));
                                 out.notes.push(if a.times >= most { STANDS } else { FOLLOWED }.into());
                             }
                             Err(e) => {

@@ -1357,6 +1357,9 @@ fn solve_all(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[H
             for i in 0..bodies.len() {
                 let p = reads[i].figures.vm.peak.at;
                 eprintln!("    part {i}: {} tets, elements {:.3} there, facets {:?}, moved {:?}", now.bodies[i].stats.tets, used[i].at(p), curved[i].facet_size_near(p, 1.5 * used[i].at(p)), now.moved.get(i));
+                if i < 2 && fea::coarse(&judges[i], &curved[i], &used[i], &reads[i]) {
+                    eprintln!("      too coarse: {}", fea::too_coarse(&judges[i], &curved[i], &used[i], &reads[i]).join("; "));
+                }
             }
         }
         if over {

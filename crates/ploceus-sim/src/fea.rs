@@ -45,7 +45,7 @@
 //! across layers.
 
 use ploceus_geom::math::Math;
-use crate::judge::{Found, Judge, Kind};
+use crate::judge::{Feet, Found, Judge, Kind};
 use crate::multigrid::{Element, Elements, System, upper_index, worth};
 use crate::sparse::{self, BlockCsr, CgOptions};
 use crate::tetmesh::{self, HashMap, MeshError, P3, SizeGrid, TetMesh, TetMeshOptions, add, cross, dist, dot3, norm, scale, sub, unit};
@@ -2841,11 +2841,11 @@ pub(crate) struct Figures {
 
 impl Figures {
     pub(crate) fn read(judge: &Judge, problem: &FeaProblem, mesh: &QuadMesh, stress: &[[f64; 6]], own: &[[[f64; 6]; 4]]) -> Figures {
-        Figures::read_under(judge, problem, mesh, stress, own, &[])
+        Figures::read_under(judge, problem, mesh, stress, own, &[]).0
     }
 
-    /// The same, where the spots `under` and as near them as each says count with [`pull_and_its_shear`].
-    fn read_under(judge: &Judge, problem: &FeaProblem, mesh: &QuadMesh, stress: &[[f64; 6]], own: &[[[f64; 6]; 4]], under: &[(P3, f64)]) -> Figures {
+    /// The same with the feet of the part, where the spots `under` and as near them as each says count with [`pull_and_its_shear`].
+    fn read_under(judge: &Judge, problem: &FeaProblem, mesh: &QuadMesh, stress: &[[f64; 6]], own: &[[[f64; 6]; 4]], under: &[(P3, f64)]) -> (Figures, Feet) {
         let axis = problem.material.axis();
         let pull = |s: &[f64; 6]| axis.map_or(0.0, |a| across_axis(s, a));
         let (p1, p3) = (|s: &[f64; 6]| principal(s)[0], |s: &[f64; 6]| -principal(s)[2]);
@@ -2874,10 +2874,12 @@ impl Figures {
         if lasts.is_some() {
             of.push(Of::new(&tires, lasts));
         }
-        let mut got = judge.most(mesh, stress, own, &of, under).into_iter();
+        let (got, feet) = judge.most(mesh, stress, own, &of, under);
+        let mut got = got.into_iter();
         let mut next = || got.next().expect("one for each");
         let (vm, p1, p3) = (next(), next().peak, next().peak);
-        Figures { vm, p1, p3: Peak { value: -p3.value, at: p3.at }, lt: axis.map(|_| next()), ways: parts.is_some().then(|| std::array::from_fn(|_| next())), weak: weak.is_some().then(&mut next), last: lasts.map(|_| next()) }
+        let figures = Figures { vm, p1, p3: Peak { value: -p3.value, at: p3.at }, lt: axis.map(|_| next()), ways: parts.is_some().then(|| std::array::from_fn(|_| next())), weak: weak.is_some().then(&mut next), last: lasts.map(|_| next()) };
+        (figures, feet)
     }
 
     /// What of `takes` each of [`Figures::judged`] goes by.
@@ -2902,29 +2904,31 @@ impl Figures {
 
     /// The places stressed nearly as much as each of [`Figures::judged`] is, by a line that sets how fine
     /// a mesh has to be there. (The peak hops along such an edge from one mesh to the next.)
-    fn hot(&self, judge: &Judge, problem: &FeaProblem, mesh: &QuadMesh, stress: &[[f64; 6]]) -> Vec<Vec<P3>> {
+    fn hot(&self, judge: &Judge, feet: &Feet, problem: &FeaProblem, mesh: &QuadMesh, stress: &[[f64; 6]]) -> Vec<Vec<P3>> {
         // (Sheet one element through bends as a whole: what it carries at a rim is read right through it.)
         if problem.options.layer.is_some() {
             return vec![Vec::new(); self.judged().len()];
         }
         let counts = judge.counts(mesh, &stress.iter().map(von_mises).collect::<Vec<_>>());
         let axis = problem.material.axis();
-        let near = |of: &(dyn Fn(&[f64; 6]) -> f64 + Sync), peak: f64| -> Vec<P3> {
-            (0..stress.len()).filter(|&i| counts[i] && of(&stress[i]) >= HOT * peak).map(|i| mesh.nodes[i]).filter(|p| judge.fine_enough(*p).is_some()).collect()
+        // (What the wall bends for its foot is no more judged than what lies in a spike.)
+        let none = Feet::default();
+        let near = |of: &(dyn Fn(&[f64; 6]) -> f64 + Sync), peak: f64, feet: &Feet| -> Vec<P3> {
+            (0..stress.len()).filter(|&i| counts[i] && of(&stress[i]) >= HOT * peak).filter(|&i| feet.may_be(mesh.nodes[i], &stress[i], of, HOT * peak)).map(|i| mesh.nodes[i]).filter(|p| judge.fine_enough(*p).is_some()).collect()
         };
         // (One far from what the material takes that way decides nothing, wherever its peak hops.)
         let used = |f: &Found, i: usize| problem.options.takes.map_or(1.0, |t| f.peak.value.abs() / t[i]);
-        let mut out = vec![near(&von_mises, self.vm.peak.value)];
+        let mut out = vec![near(&von_mises, self.vm.peak.value, if problem.options.carries.is_none() { feet } else { &none })];
         if let (Some(a), Some(l)) = (axis, self.lt) {
-            out.push(if used(&l, 1) > 0.5 * used(&self.vm, 0) { near(&|s| across_axis(s, a), l.peak.value) } else { Vec::new() });
+            out.push(if used(&l, 1) > 0.5 * used(&self.vm, 0) { near(&|s| across_axis(s, a), l.peak.value, &none) } else { Vec::new() });
         }
         out.resize(self.judged().len(), Vec::new());
         if let (Some(l), Some(w)) = (self.weak, problem.options.weak.as_ref()) {
             let i = out.len() - 1 - self.last.is_some() as usize;
-            out[i] = near(&|s| von_mises(s) / w.0(s).max(1e-6), l.peak.value);
+            out[i] = near(&|s| von_mises(s) / w.0(s).max(1e-6), l.peak.value, &none);
         }
         if let (Some(l), Some(o)) = (self.last, out.last_mut()) {
-            *o = near(&von_mises, l.peak.value);
+            *o = near(&von_mises, l.peak.value, &none);
         }
         // (And where it is what a wall carries, that place itself: beside it the stress of a spot may be far less.)
         for (o, f) in out.iter_mut().zip(self.judged()) {
@@ -3122,6 +3126,27 @@ pub(crate) fn coarse(judge: &Judge, curved: &CurvedFacets, size: &SizeGrid, read
             let h = size.at(p);
             h > 1.6 * fine.max(curved.facet_size_near(p, 1.5 * h).unwrap_or(0.0))
         })
+}
+
+/// What makes a mesh [`coarse`], for whoever looks: which of what it is judged by, where, how large the elements are and what
+/// is asked of them.
+pub(crate) fn too_coarse(judge: &Judge, curved: &CurvedFacets, size: &SizeGrid, read: &Read) -> Vec<String> {
+    let mut out = Vec::new();
+    for i in 0..read.hot.len().max(read.figures.judged().len()) {
+        for &p in read.hot.get(i).into_iter().flatten() {
+            let (h, fine) = (size.at(p), judge.fine_enough(p));
+            if h > 1.6 * fine.unwrap_or(0.0).max(curved.facet_size_near(p, 1.5 * h).unwrap_or(0.0)) {
+                out.push(format!("hot {i} at {}: {h:.3} for {fine:.3?} by {}", fmt_p(p), judge.by_line(p)));
+            }
+        }
+        if let Some(f) = read.figures.judged().get(i) {
+            let h = size.at(f.peak.at);
+            out.push(format!("judged {i} at {}: {h:.3} for spot {:.3?}, enough {:.3?}, wall {:.3?}", fmt_p(f.peak.at), read.spot(f.peak.at, h), judge.fine_enough(f.peak.at), f.wall));
+        }
+    }
+    out.extend(read.pressed.iter().map(|&(p, fine)| (p, fine, size.at(p))).filter(|x| x.2 > 1.6 * x.1).map(|(p, fine, h)| format!("pressed at {}: {h:.3} for {fine:.3}", fmt_p(p))));
+    out.truncate(12);
+    out
 }
 
 /// The same for the one of [`Figures::judged`] at `i`.
@@ -3440,6 +3465,36 @@ pub(crate) fn bbox(v: &[P3]) -> (P3, P3) {
     (lo, hi)
 }
 
+/// A crease between two facets of a surface hollow that way ([`SharpEdges::hollow`]).
+#[derive(Clone, Copy)]
+pub(crate) struct Hollow {
+    a: P3,
+    b: P3,
+    /// How far over the surface the next crease is.
+    wide: f64,
+    pub radius: f64,
+    /// Out of the part.
+    out: P3,
+}
+
+impl Hollow {
+    /// How far off it a place of the surface it stands for can be.
+    pub fn far(&self) -> f64 {
+        0.6 * self.wide
+    }
+    pub fn ends(&self) -> [P3; 2] {
+        [self.a, self.b]
+    }
+    /// Whether `p` is on that surface, not only near it. (The facets of a tube's bore were 4 mm wide and its wall 2: spots of its outside
+    /// went for the bore's.)
+    pub fn holds(&self, p: P3) -> bool {
+        let off = seg_dist(p, self.a, self.b);
+        // (A hollow comes round towards who stands in it: beside the crease it is that much further out than right at it.)
+        let deep = 0.5 * off * off / self.radius - dot3(sub(p, self.a), self.out);
+        off < self.far() && deep < 0.125 * self.wide * self.wide / self.radius + 0.02 * self.radius
+    }
+}
+
 /// Sharp inside (re-entrant) edges of the input surface: where two faces meet at a concave
 /// angle of more than 25 degrees, or of more than 8 where the exact faces are known. Stress at such an
 /// edge is singular in linear elasticity. (Elements half as large show a twentieth more of it at 8 degrees,
@@ -3452,7 +3507,7 @@ pub(crate) struct SharpEdges {
     pub between: Vec<Option<(u32, u32)>>,
     /// The creases between the facets of a surface hollow that way (a hole's wall, an inside round),
     /// how near one a point of it is, and how large a round they stand for by how far they turn there.
-    pub hollow: Vec<(P3, P3, f64, f64)>,
+    pub hollow: Vec<Hollow>,
 }
 
 impl SharpEdges {
@@ -3498,7 +3553,7 @@ impl SharpEdges {
                 if exact.unwrap_or_else(|| dot3(n1, sub(qb, pa)) > 0.0) {
                     let wide = seg_dist(qa, pa, pb).max(seg_dist(qb, pa, pb));
                     // (A chord is twice the radius by the sine of half of how far the next one turns.)
-                    hollow.push((pa, pb, 0.6 * wide, wide / dist(n1, n2).max(1e-9)));
+                    hollow.push(Hollow { a: pa, b: pb, wide, radius: wide / dist(n1, n2).max(1e-9), out: n });
                 }
             }
             if one == Some(true) {
@@ -4371,7 +4426,7 @@ pub(crate) fn result_under(model: &Model, problem: &FeaProblem, judge: &Judge, s
     if mesh.through.is_empty() {
         calm(problem, size, mesh, &es, &mut rec.stress);
     }
-    let mut figures = Figures::read(judge, problem, mesh, &rec.stress, &es);
+    let (mut figures, feet) = Figures::read_under(judge, problem, mesh, &rec.stress, &es, &[]);
     // A metal that gives is not used up where the skin under a pin is at yield: it is shut in there and lies the
     // better for it. Under the strip what pulls counts, and how hard the strip is pressed; or the stress as it is,
     // where that is less. (So that more load never counts for less.)
@@ -4379,7 +4434,7 @@ pub(crate) fn result_under(model: &Model, problem: &FeaProblem, judge: &Judge, s
     if let Some(counts) = strips.counts.filter(|_| problem.options.carries.is_none() && !strips.spots.is_empty()) {
         let under = crate::judge::under(&strips.spots);
         let cut: Vec<[f64; 6]> = crate::pool::runs(mesh.nodes.len(), 256, |i| if under(mesh.nodes[i]) { pull_and_its_shear(&rec.stress[i]) } else { rec.stress[i] });
-        let mut vm = Figures::read_under(judge, problem, mesh, &rec.stress, &es, &strips.spots).vm;
+        let mut vm = Figures::read_under(judge, problem, mesh, &rec.stress, &es, &strips.spots).0.vm;
         let by_press = counts.value > vm.peak.value;
         if by_press {
             (vm.peak, vm.at, vm.wall) = (counts, None, None);
@@ -4400,12 +4455,13 @@ pub(crate) fn result_under(model: &Model, problem: &FeaProblem, judge: &Judge, s
     } else {
         let v: Vec<f64> = stress.iter().map(von_mises).collect();
         let on = judge.counts(mesh, &v);
-        let hot = (0..v.len()).filter(|&i| v[i] >= HOT * figures.vm.peak.value && on[i]).map(|i| mesh.nodes[i]);
+        let least = HOT * figures.vm.peak.value;
+        let hot = (0..v.len()).filter(|&i| v[i] >= least && on[i] && (problem.options.carries.is_some() || feet.may_be(mesh.nodes[i], &stress[i], &von_mises, least))).map(|i| mesh.nodes[i]);
         // (And the place it is judged at, which may be between them: a lug read 395 MPa where the edge of its hole
         // leaves off, with no node near it that hot and a coarse pin against it, and 316 with a fine one.)
         hot.chain((judged.is_some() && hard.is_empty()).then_some(figures.vm.peak.at)).collect()
     };
-    let read = Read { hot: figures.hot(judge, problem, mesh, stress), pressed: Vec::new(), nearly, hard, figures, errs: rec.elem_err.clone(), total: rec.total_err };
+    let read = Read { hot: figures.hot(judge, &feet, problem, mesh, stress), pressed: Vec::new(), nearly, hard, figures, errs: rec.elem_err.clone(), total: rec.total_err };
     let mut result = result(model, problem, &std::sync::Arc::new(size.clone()), judge, &read.figures, displacement, es, rec, cg, u);
     result.by_its_strips = by_strips;
     (result, read)
@@ -4549,8 +4605,8 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
             notes.push(format!("note: the solver did not converge on refinement {iteration} (residual {:.1e}); reporting the previous mesh", s.cg.rel_residual));
             break;
         }
-        let figures = Figures::read(&judge, problem, mesh, &rec.stress, &es);
-        let read = Read { hot: figures.hot(&judge, problem, mesh, &rec.stress), pressed: Vec::new(), nearly: Vec::new(), hard: Vec::new(), figures, errs: rec.elem_err.clone(), total: rec.total_err };
+        let (figures, feet) = Figures::read_under(&judge, problem, mesh, &rec.stress, &es, &[]);
+        let read = Read { hot: figures.hot(&judge, &feet, problem, mesh, &rec.stress), pressed: Vec::new(), nearly: Vec::new(), hard: Vec::new(), figures, errs: rec.elem_err.clone(), total: rec.total_err };
         let spiked = (problem.material.axis().is_none() && problem.options.layer.is_none()).then(|| read.figures.beside_spikes(&judge, mesh, &rec.stress));
         let mut now = result(&s.model, problem, &std::sync::Arc::new(size.clone()), &judge, &read.figures, up, es, rec, &s.cg, &s.u);
         let stats = &mut now.stats;
@@ -4703,6 +4759,19 @@ pub(crate) mod tests {
     /// Two facets of a round rod make a dent where the edge between them runs the wrong way over it. Taken
     /// for a hole's wall, that dent had a corner beside it read closer up: the same part turned by a
     /// right angle was a quarter stronger.
+    #[test]
+    fn the_outside_of_a_tube_is_not_the_wall_of_its_bore() {
+        // A bore of 21 in facets of 4.4 mm, in a wall of 2.
+        let turn = 24f64.to_radians();
+        let at = |r: f64, a: f64, z: f64| [r * a.dcos(), r * a.dsin(), z];
+        let wide = 21.0 * (0.5 * turn).dsin();
+        let crease = Hollow { a: at(10.5, 0.0, 0.0), b: at(10.5, 0.0, 5.0), wide, radius: 10.5, out: [-1.0, 0.0, 0.0] };
+        for a in [-0.5, -0.2, 0.0, 0.3, 0.5] {
+            assert!(crease.holds(at(10.5, a * turn, 2.0)), "{a}");
+            assert!(!crease.holds(at(12.5, a * turn, 2.0)) && !crease.holds(at(12.1, a * turn, 2.0)), "{a}");
+        }
+    }
+
     #[test]
     fn a_dent_between_the_facets_of_a_rod_is_no_hole() {
         struct Rod(f64);
