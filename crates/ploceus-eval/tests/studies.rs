@@ -1196,6 +1196,14 @@ fn a_load_that_comes_through_another_part_is_not_left_out() {
         // (In a case of its own the note of the other is right as it is.)
         assert!(loads.contains("loadcase") || note.is_some_and(|n| n.text.contains("6000 N on `cap`")), "{:?}", m.notes.iter().map(|n| &n.text).collect::<Vec<_>>());
     }
+    // (Nor is one that only lies against something, one held far off and loaded over the arm, or a small one a long way out.)
+    let big = "part arm material S355 { a = box(600, 30, h: 20) at {x: 300, y: 0, z: -10} }\npart cap material S355 { c = box(30, 30, h: 10) at {x: 585, y: 0, z: 10} }\nfixed arm.a.side(-x)\nload 60000 N on arm.a.top toward -z within x 2..12\nload 1100 N on cap.c.top toward -z\n";
+    let beam = arm.replace("part cap material S355 { c = box(30, 30, h: 10) at {x: 105", "part cap material S355 { c = box(400, 30, h: 20) at {x: 290");
+    for src in [format!("{arm}{own}rests cap.c.side(+x)\nload 6000 N on cap.c.top toward -z\n"), format!("{beam}{own}fixed cap.c.side(+x)\nload 6000 N on cap.c.top toward -z within x 100..130\n"), big.to_string()] {
+        let m = built(&format!("{src}check safety_factor(arm) >= 1\n"));
+        let c = check(&m, "safety_factor(arm)");
+        assert!(c.pass.is_none() && c.detail.contains("through `cap`"), "{}", c.detail);
+    }
     // (One with nothing on it, and one that is held itself, change nothing. Nor does one that is not near.)
     for more in ["", "fixed cap.c.top\nload 10 N on cap.c.side(+x) toward -x\n", "part far material S355 { f = box(30, 30, h: 10) at {x: 105, y: 0, z: 40} }\nload 6000 N on far.f.top toward -z\n"] {
         let c = built(&format!("{arm}{own}{more}check safety_factor(arm) >= 1\n"));
@@ -1282,4 +1290,41 @@ fn a_slotted_rod_has_one_weld_round_it() {
     near(slotted.welds[0].length, whole.welds[0].length, 0.1, "as long as round a whole one");
     let value = |m: &Model| check(m, "weld_safety").detail.split("weld_safety is ").nth(1).and_then(|t| t.split(' ').next()?.parse::<f64>().ok()).unwrap();
     near(value(&slotted), value(&whole), 0.15, "and as strong");
+}
+
+/// The floor of a tray bends between its two beads, however high its walls are (a plane model with the fillets drawn: 1.9 and 2.6
+/// for floors of 4 and 6, and 4.6 for 10, some 15% under the model the rule is from).
+#[test]
+fn a_trays_floor_lets_its_beads_bend() {
+    let of = |floor: f64| told(&format!("part base material S355 {{ p = box(120, 120, h: 20) at {{x: 0, y: 0, z: -20}} }}\npart tray material S355 {{ o = box(60, 100, h: 40)\n  i = cut box(44, 120, h: 60) at {{x: 0, y: 0, z: {floor}}} }}\nweld tray to base fillet 6 mm on tray.o.side(+x), tray.o.side(-x)\nfixed base.p.bottom\nload 20000 N on tray.o.top toward +z\ncheck weld_safety(tray) >= 1\n"), "weld_safety").0.unwrap();
+    for (floor, plane) in [(4.0, 1.9), (6.0, 2.6), (10.0, 4.6)] {
+        let s = of(floor);
+        assert!(s > plane && s < 1.3 * plane, "{floor}: {s} for {plane}");
+    }
+}
+
+/// A rod welded right through to a plate it goes through is sheared off that where it is pushed along itself.
+#[test]
+fn a_rod_butt_welded_in_its_hole_is_sheared() {
+    let s = told("part plate material S355 { p = box(80, 80, h: 10)\n  h = cut hole(d: 20) on p.top through }\npart rod material S355 { r = cylinder(d: 20, h: 60) at {x: 0, y: 0, z: -10} }\nweld rod to plate butt\nfixed plate.p.side(+x), plate.p.side(-x), plate.p.side(+y), plate.p.side(-y)\nload 50000 N on rod.r.top toward -z\ncheck weld_safety(rod) >= 1\n", "weld_safety").0.unwrap();
+    let by_hand = 355.0 / (3f64.sqrt() * 50_000.0 / (std::f64::consts::PI * 20.0 * 10.0));
+    assert!((s / by_hand - 1.0).abs() < 0.03, "{s} for {by_hand}");
+}
+
+/// What a butt weld stands on tires beside it as beside a fillet, and one of thick plates sooner than one of thin.
+#[test]
+fn a_butt_weld_tires_what_it_stands_on_and_sooner_where_thick() {
+    let edge = told("part plate material S355 { p = box(300, 10, h: 80) }\npart gus material S355 { g = box(100, 8, h: 50) at {x: 0, y: 0, z: 80} }\nweld gus to plate butt checked\nfixed plate.p.side(-x)\nload 60000 N on plate.p.side(+x) toward +x\ncheck weld_fatigue(gus, cycles: 2000000) >= 1\n", "weld_fatigue").0.unwrap();
+    let by_hand = 40.0 / 1.15 / 75.0;
+    assert!(edge < 1.05 * by_hand && edge > 0.75 * by_hand, "{edge} for {by_hand} on the edge of a pulled plate");
+    let thick = told("part a material S355 { p = box(200, 100, h: 100) at {x: -100, y: 0, z: 0} }\npart b material S355 { p = box(200, 100, h: 100) at {x: 100, y: 0, z: 0} }\nweld a to b butt checked\nfixed a.p.side(-x)\nload 500000 N on b.p.side(+x) toward +x\ncheck weld_fatigue(b, cycles: 2000000) >= 1\n", "weld_fatigue").0.unwrap();
+    assert!((thick / (71.0 / 1.15 / 50.0 * 0.25f64.powf(0.2)) - 1.0).abs() < 0.03, "{thick}");
+}
+
+/// A hole a good way past a lap is not beside its weld: a strap is as thick as it is high.
+#[test]
+fn a_hole_past_a_lap_is_not_beside_its_weld() {
+    let of = |hole: &str| told(&format!("part base material S355 {{ p = box(80, 70, h: 20) at {{x: 0, y: 0, z: -20}} }}\npart strap material S355 {{ s = box(140, 40, h: 10) at {{x: 40, y: 0, z: 0}}\n{hole} }}\nweld strap to base fillet 6 mm\nfixed base.p.bottom\nload 10000 N on strap.s.side(+x) toward +x\ncheck weld_fatigue(strap, cycles: 2000000) >= 1\n"), "weld_fatigue").0.unwrap();
+    let (with, without) = (of("  h = cut cylinder(d: 20, h: 30) at {x: 80, y: 0, z: -5}"), of(""));
+    assert!((with / without - 1.0).abs() < 0.1, "{with} with, {without} without");
 }

@@ -1294,7 +1294,9 @@ pub(crate) fn judged(shop: &Shop, part: &str, case: &str, t: Together, cycles: O
                         if !solid([a, b], mid - back, &all[i], t - 0.6) {
                             return 0.0;
                         }
-                        let high = stands([a, b], &all[i]).and_then(|s| deep(s, mid - back + up * (0.5 * leg), up)).map_or(f64::INFINITY, |h| h + 0.5 * leg);
+                        // (Where it is thinnest between the two: the floor of a tray bends, however high its walls are.)
+                        let out = vec(all[i].out);
+                        let high = stands([a, b], &all[i]).map_or(0.0, |s| (0..9).map(|k| deep(s, mid - back - out * ((t - 0.6) * k as f64 / 8.0) + up * (0.5 * leg), up).map_or(f64::INFINITY, |h| h + 0.5 * leg)).fold(f64::INFINITY, f64::min));
                         (high / leg - 1.0).clamp(0.0, 1.0)
                     });
                     let straight = backed * 0.5 * HOLDS * leg * (f / l).dot(up).max(0.0);
@@ -1366,7 +1368,8 @@ pub(crate) fn judged(shop: &Shop, part: &str, case: &str, t: Together, cycles: O
                 let bead = &own[n].0;
                 for (e, k) in [(0, 0.0), (2, 0.5), (1, 1.0)] {
                     let (at, mut t) = (vec(bead.at(k)), match &line {
-                        _ if butt => c.butt(bead.at(k), bead.up),
+                        // (A rod in a hole is welded to it round its side: pushed along itself, it is sheared off.)
+                        _ if butt => c.butt(bead.at(k), if w.places[*patch].round.is_some() { bead.out } else { bead.up }),
                         Some((c, on)) => if on[place] { c.throat(bead, k) } else { rules::Throat::default() },
                         None => c.throat(bead, k),
                     });
@@ -1409,7 +1412,10 @@ pub(crate) fn judged(shop: &Shop, part: &str, case: &str, t: Together, cycles: O
                             Kind::Butt { checked } => Tires::Butt { checked },
                             _ => Tires::Root,
                         };
-                        let s = how.takes(t, c, w.rule.aluminium);
+                        // (A butt weld of thick plates sooner than one of thin: EN 1993-1-9, table 8.3.)
+                        let thin = w.thick.0.min(w.thick.1);
+                        let size = if matches!(how, Tires::Butt { checked: true }) && thin > 25.0 { (25.0 / thin).dpowf(0.2) } else { 1.0 };
+                        let s = size * how.takes(t, c, w.rule.aluminium);
                         much = 1.0 / s;
                         if u.tires.is_none_or(|x| s < x.0) {
                             u.tires = Some((s, at, false));
@@ -1429,12 +1435,19 @@ pub(crate) fn judged(shop: &Shop, part: &str, case: &str, t: Together, cycles: O
         let thick = if turned { (w.thick.1, w.thick.0) } else { w.thick };
         for (k, p, thick) in [(a, w.parts.0, thick.0), (b, w.parts.1, thick.1)] {
             let r = &t.result.bodies[k];
+            let body = shop.parts[p].body.as_ref();
+            // (One that lies flat on the other is as thick as it is high, not as it is wide: a hole 40 mm past a lap of 10 mm was
+            // beside its weld.)
+            let thick = middle(own.iter().filter_map(|b| lies(body?, &b.0, leg)).collect()).map_or(thick, |h| h.min(thick));
+            let butt = matches!(w.kind, Kind::Butt { .. });
+            // (Two plates end to end: the class of their weld has the metal beside it in it. What a plate stands on has its own: a rib
+            // welded right through to one that is pulled tires that as a fillet does.)
+            let under: Vec<Option<Bead>> = own.iter().map(|b| stood_on(body?, &b.0)).collect();
             let top = r.max_von_mises_away_from_sharp_edges.unwrap_or(r.max_von_mises).value * 1.000001;
             let soft = w.rule.soft.map(|holds| (holds, Rule::soft_for(thick)));
-            // (The class of a butt weld has the metal beside it in it.)
-            let toe = cycles.filter(|_| matches!(w.kind, Kind::Fillet(_))).map(|c| (c, leg + thick.max(2.0)));
+            let toe = cycles.filter(|_| !butt || under.iter().any(Option::is_some)).map(|c| (c, leg + thick.max(2.0)));
             let reach = soft.map_or(0.0, |s| s.1).max(toe.map_or(0.0, |t| t.1));
-            let ways: Vec<[Option<Tires>; 2]> = if toe.is_some() { own.iter().map(|b| beside(shop, &own, b, p, leg)).collect() } else { Vec::new() };
+            let ways: Vec<[Option<Tires>; 2]> = if toe.is_some() { own.iter().zip(&under).map(|(b, u)| beside(shop, &own, &(u.filter(|_| butt).unwrap_or(b.0), b.1), p, leg)).collect() } else { Vec::new() };
             // For each place: the bead by it, and how much of what it takes is used, softened and tired.
             let found = ploceus_sim::pool::map(r.mesh.nodes.len(), |n| {
                 let s = r.von_mises[n];
@@ -1443,7 +1456,7 @@ pub(crate) fn judged(shop: &Shop, part: &str, case: &str, t: Together, cycles: O
                     return None;
                 }
                 let once = soft.filter(|x| d <= x.1).map_or(0.0, |x| s / x.0);
-                let tired = toe.filter(|x| d <= x.1).map_or(0.0, |(c, _)| {
+                let tired = toe.filter(|x| d <= x.1 && (!butt || under[bead].is_some())).map_or(0.0, |(c, _)| {
                     let dir = crate::sim::fea::principal_dir(&r.stress[n]);
                     let (b, way) = (&own[bead].0, |x: [f64; 3]| vec(x).dot(dir).abs());
                     let (along, out, up) = (way(b.along()), way(b.out), way(b.up));
@@ -1542,10 +1555,7 @@ fn beside(shop: &Shop, own: &[&(Bead, usize)], bead: &(Bead, usize), part: usize
     let wide = |p: Vec3, d: Vec3| Some(deep(body, p, d)? + deep(body, p, -d)?);
     if crate::inside_body(body, mid + up * (0.5 * leg) - out * 0.3) {
         // What stands on the other, or lies on it: flat, it hands its pull on in its own plane.
-        let high = deep(body, mid - out * 0.3 + up * 0.01, up);
-        let across = deep(body, mid + up * 0.3, -out);
-        let flat = high.zip(across).is_some_and(|(h, a)| a > 2.0 * h);
-        return [flat.then_some(Tires::Lap); 2];
+        return [lies(body, b, leg).map(|_| Tires::Lap); 2];
     }
     // The other: is it a plate that this is on the edge of, and longer along the pull than it is thick?
     let edge = |pull: Vec3, side: Vec3| {
@@ -1556,6 +1566,22 @@ fn beside(shop: &Shop, own: &[&(Bead, usize)], bead: &(Bead, usize), part: usize
         t < 0.7 * d && same && length_along(own, k, leg, pull) > length_along(own, k, leg, side)
     };
     [(along, out), (out, along)].map(|(pull, side)| edge(pull, side).then_some(Tires::Edge))
+}
+
+/// How high a body is that lies flat on the other at this bead, mm: more than twice as far across as that.
+fn lies(body: &Body, b: &Bead, leg: f64) -> Option<f64> {
+    let (mid, up, out) = (vec(b.at(0.5)), vec(b.up), vec(b.out));
+    if !crate::inside_body(body, mid + up * (0.5 * leg) - out * 0.3) {
+        return None;
+    }
+    let high = deep(body, mid - out * 0.3 + up * 0.01, up)?;
+    deep(body, mid + up * 0.3, -out).filter(|a| *a > 2.0 * high).map(|_| high)
+}
+
+/// The bead, looking up from this body, where the other stands on it and it goes on past that.
+fn stood_on(body: &Body, b: &Bead) -> Option<Bead> {
+    let (mid, up, out) = (vec(b.at(0.5)), vec(b.up), vec(b.out));
+    [1.0, -1.0].into_iter().find(|way| crate::inside_body(body, mid + out - up * (0.3 * way)) && !crate::inside_body(body, mid + out + up * (0.3 * way))).map(|way| Bead { up: p3(up * way), ..*b })
 }
 
 /// How long what is welded on is along `way`, mm, by the beads of one place: the longer, the more

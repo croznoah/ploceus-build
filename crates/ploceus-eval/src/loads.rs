@@ -1124,39 +1124,80 @@ pub(crate) fn read(ev: &Ev, file: &File) -> (Vec<LoadCase>, Vec<Diag>) {
     (out, diags)
 }
 
-/// What pushes on each part through others: a load (or the weight) of one that nothing holds goes on into all it lies on, is
-/// screwed to or welded to, and through those of them that nothing holds either.
+/// What pushes on each part through others: a load (or the weight) of one that nothing holds, or that only lies against
+/// something, goes on into all it lies on, is screwed to or welded to, and through those of them that nothing holds either. One
+/// that is held hands on what is nearer to where the two meet than to where it is held. (A beam fixed at its far end that lay on
+/// the tip of an arm and was loaded there left the arm 135 times safe, for 0.39.)
 fn through(ev: &Ev, case: &LoadCase) -> Vec<(String, String, f64)> {
     // (As near as parts count as touching where they are solved together.)
     const NEAR: f64 = 0.5;
-    let held = |p: &crate::PartModel| p.fixed || case.supports.iter().any(|s| s.part == p.name);
-    let weight = |name: &str| case.gravity.as_ref().and_then(|g| g.parts.iter().find(|p| p.0 == name).map(|p| p.1 * g.accel.length())).unwrap_or(0.0);
-    let on = |name: &str| case.loads.iter().filter(|l| l.part == name).map(|l| if l.kind == LoadKind::Torque { 0.0 } else { l.resultant().length() }).sum::<f64>() + weight(name);
-    let turned = |name: &str| case.loads.iter().any(|l| l.part == name && l.kind == LoadKind::Torque && l.magnitude != 0.0);
+    let held = |p: &crate::PartModel| p.fixed || case.supports.iter().any(|s| s.part == p.name && !s.pushes);
     let mut out = Vec::new();
     if case.supports.is_empty() {
         return out;
     }
     let n = ev.parts.len();
+    let turned = |name: &str| case.loads.iter().any(|l| l.part == name && l.kind == LoadKind::Torque && l.magnitude != 0.0);
+    // Each push on a part, how hard and where: its loads and its weight.
+    let pushes = |name: &str| -> Vec<(f64, Vec3)> {
+        let own = case.loads.iter().filter(|l| l.part == name && l.kind != LoadKind::Torque).map(|l| (l.resultant().length(), l.point));
+        let weight = case.gravity.as_ref().and_then(|g| g.parts.iter().find(|p| p.0 == name).map(|p| (p.1 * g.accel.length(), p.2)));
+        own.chain(weight).collect()
+    };
+    let bounds = |i: usize| ev.parts[i].body.as_ref().and_then(|b| b.bounds());
+    // How far a place is from what holds a part, or from what holds anything where that has none of its own.
+    let from_hold = |i: usize, p: Vec3| {
+        let far = |own: bool| case.supports.iter().filter(|s| !own || s.part == ev.parts[i].name).map(|s| (s.faces.nearest(p) - p).length()).fold(f64::INFINITY, f64::min);
+        let d = far(true);
+        if d.is_finite() { d } else { far(false) }
+    };
+    // What a push does to a part goes by how far out it is as well. (1100 N at the end of a long arm beside 60 kN next to its
+    // wall was left out as a fiftieth of it, and is a sixth of what bends it.)
+    let does = |i: usize, pushes: &[(f64, Vec3)]| {
+        let size = bounds(i).map_or(0.0, |(l, h)| (h - l).length());
+        pushes.iter().map(|(f, p)| f * (from_hold(i, *p).min(1e6) + 0.1 * size)).sum::<f64>()
+    };
     let screwed = |a: usize, b: usize| ev.screwed.iter().any(|(x, y)| (*x == ev.parts[a].name && *y == ev.parts[b].name) || (*y == ev.parts[a].name && *x == ev.parts[b].name));
-    for from in (0..n).filter(|&i| ev.parts[i].body.is_some() && !held(&ev.parts[i])) {
-        let much = on(&ev.parts[from].name);
-        if much < 1e-9 && !turned(&ev.parts[from].name) {
+    let touch = |a: usize, b: usize| screwed(a, b) || crate::near(ev, a, b, NEAR);
+    // How far a place is from where two parts meet, by the boxes round them.
+    let from_joint = |a: usize, b: usize, p: Vec3| {
+        let (Some((l, h)), Some((m, k))) = (bounds(a), bounds(b)) else { return f64::INFINITY };
+        (0..3).map(|c| { let (x, y) = (l[c].max(m[c]), h[c].min(k[c])); (p[c] - p[c].clamp(x.min(y), x.max(y))).powi(2) }).sum::<f64>().sqrt()
+    };
+    for from in (0..n).filter(|&i| ev.parts[i].body.is_some()) {
+        let name = &ev.parts[from].name;
+        let (all, twists, own) = (pushes(name), turned(name), held(&ev.parts[from]));
+        let much = all.iter().map(|x| x.0).sum::<f64>();
+        if much < 1e-9 && (!twists || own) {
             continue;
         }
-        let (mut seen, mut k) = (vec![from], 0);
-        while k < seen.len() {
-            for j in (0..n).filter(|&j| ev.parts[j].body.is_some()) {
-                if !seen.contains(&j) && (k == 0 || !held(&ev.parts[seen[k]])) && (screwed(seen[k], j) || crate::near(ev, seen[k], j, NEAR)) {
-                    seen.push(j);
-                }
+        // Where what is on it goes on to: of one that is held, only what is nearer to where they meet.
+        let on = |j: usize| -> Vec<(f64, Vec3)> { all.iter().copied().filter(|(_, p)| !own || !ev.parts[from].fixed && from_joint(from, j, *p) < 0.9 * from_hold(from, *p)).collect() };
+        for first in (0..n).filter(|&j| j != from && ev.parts[j].body.is_some() && touch(from, j)) {
+            let goes = on(first);
+            let much = goes.iter().map(|x| x.0).sum::<f64>();
+            if much < 1e-9 && (!twists || own) {
+                continue;
             }
-            k += 1;
-        }
-        for &j in &seen[1..] {
-            // (A cover that weighs a hundredth of what is on the part itself is not what it breaks by.)
-            if turned(&ev.parts[from].name) || much > 0.02 * on(&ev.parts[j].name) {
-                out.push((ev.parts[j].name.clone(), ev.parts[from].name.clone(), much));
+            let (mut seen, mut k) = (vec![from, first], 1);
+            while k < seen.len() {
+                for j in (0..n).filter(|&j| ev.parts[j].body.is_some()) {
+                    if !seen.contains(&j) && !held(&ev.parts[seen[k]]) && touch(seen[k], j) {
+                        seen.push(j);
+                    }
+                }
+                k += 1;
+            }
+            // (What hangs on a held one alone takes nothing off it.)
+            if own && !seen[1..].iter().any(|&j| ev.parts[j].fixed || case.supports.iter().any(|s| s.part == ev.parts[j].name)) {
+                continue;
+            }
+            for &j in &seen[1..] {
+                let to = &ev.parts[j].name;
+                // (A cover that weighs a hundredth of what is on the part itself is not what it breaks by.)
+                if !out.iter().any(|(a, b, _)| a == to && b == name) && (twists && !own || does(j, &goes) > 0.02 * does(j, &pushes(to))) {
+                    out.push((to.clone(), name.clone(), much));
+                }
             }
         }
     }
@@ -1167,7 +1208,7 @@ fn through(ev: &Ev, case: &LoadCase) -> Vec<(String, String, f64)> {
 pub(crate) fn reached(parts: &[&str], cases: &[LoadCase], named: Option<&str>) -> Option<String> {
     let (c, t) = cases.iter().filter(|c| named.is_none_or(|n| c.name == n)).find_map(|c| c.through.iter().filter(|t| parts.contains(&t.0.as_str()) && !parts.contains(&t.1.as_str())).max_by(|a, b| a.2.total_cmp(&b.2)).map(|t| (c, t)))?;
     let (p, by) = (&t.0, &t.1);
-    Some(format!("case {} also pushes on `{p}` through `{by}`, which nothing else holds ({} N on that), and a check of one part does not see it: ask it with what is on it, `assembly_safety({p})`, or write what `{by}` does to it as a load on `{p}`, in a case without `{by}`, and ask of that, `case: …`", c.name, trim((t.2 * 10.0).round() / 10.0)))
+    Some(format!("case {} also pushes on `{p}` through `{by}` ({} N on that), and a check of one part does not see it: ask it with what is on it, `assembly_safety({p})`, or write what `{by}` does to it as a load on `{p}`, in a case without `{by}`, and ask of that, `case: …`", c.name, trim((t.2 * 10.0).round() / 10.0)))
 }
 
 /// Why `part` seems not to be loaded or held at all: a line naming it could not be read.
