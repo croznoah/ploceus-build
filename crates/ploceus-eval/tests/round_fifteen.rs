@@ -128,33 +128,33 @@ fn a_support_that_did_not_build_is_not_left_out_quietly() {
     assert!(c.pass.is_none() && c.detail.contains("could not be read"), "{}", c.detail);
 }
 
+/// A face level with a neighbour's is one face with it. What is named is what was made, not all of that: it was held or loaded
+/// all over, with a word of warning at most.
 #[test]
-fn a_face_held_with_its_level_neighbour_is_said() {
-    let src = |held: &str| format!("part spring material PETG {{\n  hub = cylinder(d: 20, h: 5) at {{x: 0, y: 0}}\n  arm = add box(60, 8, h: 5) at {{x: 35}}\n}}\nfixed {held}\nload 5 N on spring.arm.side(+x) toward -z\ncheck safety_factor(spring) >= 0.1\n");
-    let says = |held: &str| built(&src(held)).0.diags.iter().any(|d| d.code == "W0641");
-    assert!(says("spring.hub.top"));
-    assert!(!says("spring.hub.top within x -10..5"));
+fn what_is_held_of_a_face_shared_with_a_neighbour_is_what_was_named() {
+    let src = |held: &str| format!("part spring material PETG {{\n  hub = box(20, 20, h: 5) at {{x: 0, y: 0}}\n  arm = add box(60, 8, h: 5) at {{x: 35}}\n}}\nfixed {held}\nload 5 N on spring.arm.side(+x) toward -z\ncheck safety_factor(spring) >= 0.1\n");
+    let of = |held: &str| { let m = built(&src(held)).0; assert!(!m.diags.iter().any(|d| d.code == "W0641")); m.loads[0].supports.iter().map(|s| s.faces.area).sum::<f64>() };
+    assert!((of("spring.hub.top") - 400.0).abs() < 0.1);
+    // (Of the arm, 5 mm of 60 are in the hub, and its top too.)
+    assert!((of("spring.arm.top") - 480.0).abs() < 0.1);
+    assert!((of("spring.hub.top, spring.arm.top") - 880.0).abs() < 0.2);
 }
 
 #[test]
-fn a_load_that_goes_on_a_level_neighbour_too_is_said() {
-    // A post in a corner with another beside it, level: the face goes by the first one's name.
+fn what_is_loaded_of_a_face_shared_with_a_neighbour_is_what_was_named() {
+    // A post in a corner with another beside it, level.
     let src = |load: &str, b: &str| format!("part s material s235 {{\n  foot = box(44, 44, h: 10)\n  a = add box(30, 6, h: 30) at {{x: 0, y: -12, z: 10}}\n  b = add {b}\n}}\nfixed s.foot.bottom\n{load}\n");
-    let says = |load: &str, b: &str| built(&src(load, b)).0.diags.iter().find(|d| d.code == "W0641").map(|d| d.message.clone());
+    let of = |load: &str, b: &str| { let m = built(&src(load, b)).0; assert!(!m.diags.iter().any(|d| d.code == "W0641"), "{load}"); m.loads[0].loads[0].faces.as_ref().unwrap().area };
     let beside = "box(6, 30, h: 30) at {x: -12, y: 0, z: 10}";
-    let said = says("load 6 kN on s.a.top toward +z", beside).expect("it goes on `b` too");
-    assert!(said.contains("44% of the load") && said.contains("level with `b`"), "{said}");
-    assert!(says("pressure 1 MPa on s.a.top", beside).is_some());
-    assert_eq!(says("load 6 kN on s.a.top within x -15..15, y -15..-9 toward +z", beside), None);
-    assert_eq!(says("load 6 kN on s.b.top toward +z", beside), None);
-    assert_eq!(says("load 6 kN on s.a.top, s.b.top toward +z", beside), None);
-    // Lower, it is a face of its own.
-    assert_eq!(says("load 6 kN on s.a.top toward +z", "box(6, 30, h: 28) at {x: -12, y: 0, z: 10}"), None);
-    // Round about the same middle it bends the part less: two thirds of the stress of a beam held at both ends.
-    let beam = |on: &str| format!("part p material s355 {{\n  pad = box(20, 20, h: 10)\n  beam = add box(280, 20, h: 10)\n}}\nfixed p.beam.side(-x), p.beam.side(+x)\nload 1000 N on {on} toward -z\n");
-    let of = |on: &str| built(&beam(on)).0.diags.iter().find(|d| d.code == "W0641").map(|d| d.message.clone());
-    assert!(of("p.pad.top").expect("it is said").contains("93% of the load"));
-    assert_eq!(of("p.pad.top within x -10..10"), None);
+    for on in ["load 6 kN on s.a.top toward +z", "load 6 kN on s.b.top toward +z", "pressure 1 MPa on s.a.top", "load 6 kN on s.a.top within x -15..15, y -15..-9 toward +z"] {
+        assert!((of(on, beside) - 180.0).abs() < 0.2, "{on}: {}", of(on, beside));
+    }
+    // (Both, less the 6 by 6 they share.)
+    assert!((of("load 6 kN on s.a.top, s.b.top toward +z", beside) - 324.0).abs() < 0.2);
+    assert!((of("load 6 kN on s.a.top toward +z", "box(6, 30, h: 28) at {x: -12, y: 0, z: 10}") - 180.0).abs() < 0.1);
+    // A pad in the middle of a beam it is level with.
+    let beam = "part p material s355 {\n  pad = box(20, 20, h: 10)\n  beam = add box(280, 20, h: 10)\n}\nfixed p.beam.side(-x), p.beam.side(+x)\nload 1000 N on p.pad.top toward -z\n";
+    assert!((built(beam).0.loads[0].loads[0].faces.as_ref().unwrap().area - 400.0).abs() < 0.1);
 }
 
 #[test]

@@ -85,12 +85,12 @@ fn a_room_to_turn_in_may_be_opened() {
     assert!(!said(&evaluate(&src(40.4)), "W0731").is_empty());
 }
 
-/// Ribs that end level with the rim a lid rests on rest there too: said where the support is.
+/// Ribs that end level with the rim a lid rests on may rest there too: said where the support is.
 #[test]
 fn what_ends_level_with_a_support_is_named() {
     let src = |h: f64| format!("design t\npart lid material ABS {{\n  body = box(60, 40, h: 8) at {{x: 0, y: 0, z: 0}}\n  hollow = cut box(56, 36, depth: 6) on body.bottom\n  ribs = add box(56, 2, h: {h}) at {{x: 0, y: 0, z: {}}}\n}}\nrests lid.body.bottom\nload 20 N on lid.body.top toward -z\ncheck deflection(lid) <= 1 mm\n", 6.0 - h);
-    assert!(loads_of(&src(6.0)).contains("with the ends of `ribs` level with it: they rest there too"));
-    assert!(!loads_of(&src(5.0)).contains("with the ends of"));
+    assert!(loads_of(&src(6.0)).contains("without `lid.ribs.bottom`, level with it: name what of that rests there too"), "{}", loads_of(&src(6.0)));
+    assert!(!loads_of(&src(5.0)).contains("level with it"));
 }
 
 /// A folded tray with 68 vent slots had no strength at all: more elements than it was let have.

@@ -110,6 +110,15 @@ pub struct Face {
     pub merged: Vec<Tag>,
 }
 
+/// What a flat face went round before another level with it became one with it: its name says that much of the face, and
+/// no more.
+#[derive(Clone, Debug)]
+pub struct Made {
+    pub tag: Tag,
+    /// Its outer loop and its holes, as points in order (curves by short straight pieces).
+    pub rings: std::sync::Arc<Vec<Vec<Vec3>>>,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Shell {
     pub faces: Vec<FaceId>,
@@ -129,6 +138,9 @@ pub struct Body {
     pub loops: Arena<Loop>,
     pub faces: Arena<Face>,
     pub shells: Arena<Shell>,
+    /// Of every flat face that is one with others now, what it was. A name in [`Face::merged`] that is not here is another
+    /// name of the same face, or one whose outline was lost as the body was bent.
+    pub made: Vec<Made>,
     /// The body's box, and the content it was worked out for. (Public so that code hashing a
     /// body can name every field: this one says nothing the others do not.)
     #[doc(hidden)]
@@ -160,6 +172,19 @@ impl Clone for Boxed {
     }
 }
 
+/// Whether two planes are one, whichever way each looks.
+fn level(a: (Vec3, f64), b: (Vec3, f64)) -> bool {
+    let s = a.0.dot(b.0);
+    s.abs() > 1.0 - 1e-9 && (a.1 - b.1 * s.signum()).abs() < 1e-5
+}
+
+impl Made {
+    /// Whether it lies in the plane with this normal, that far along it.
+    pub fn lies_in(&self, n: Vec3, d: f64) -> bool {
+        self.rings.iter().flatten().all(|q| (n.dot(*q) - d).abs() < 1e-4)
+    }
+}
+
 impl Body {
     /// The body moved rigidly: `p` (orthonormal, right-handed) takes its coordinates to world.
     pub fn placed(&self, p: &ploceus_geom::Frame) -> Body {
@@ -177,7 +202,67 @@ impl Body {
         for c in &mut b.coedges {
             c.pcurve = c.pcurve.placed_with(m);
         }
+        b.move_made(|q| p.to_world(q));
         b
+    }
+
+    fn move_made(&mut self, to: impl Fn(Vec3) -> Vec3) {
+        for m in &mut self.made {
+            m.rings = std::sync::Arc::new(m.rings.iter().map(|r| r.iter().map(|q| to(*q)).collect()).collect());
+        }
+    }
+
+    /// The outline of a face, as [`Made::rings`] has it.
+    fn rings(&self, f: &Face) -> Vec<Vec<Vec3>> {
+        const PIECES: usize = 48;
+        let ring = |l: &LoopId| {
+            let mut out = Vec::new();
+            for c in &self.loops[l.ix()].coedges {
+                let c = &self.coedges[c.ix()];
+                let e = &self.edges[c.edge.ix()];
+                let n = if matches!(e.curve, Curve::Line { .. }) { 1 } else { PIECES };
+                out.extend((0..n).map(|k| {
+                    let s = k as f64 / n as f64;
+                    e.curve.eval(if c.forward { e.t0 + (e.t1 - e.t0) * s } else { e.t1 + (e.t0 - e.t1) * s })
+                }));
+            }
+            out
+        };
+        f.loops.iter().map(ring).collect()
+    }
+
+    /// Note what the flat faces of `a` and `b` that are one with others in this body were (it was made of those two).
+    pub(crate) fn note_made(&mut self, a: &Body, b: &Body) {
+        let mut made: Vec<Made> = a.made.iter().chain(&b.made).cloned().collect();
+        let mut seen: Vec<(&Tag, Vec3, f64)> = Vec::new();
+        for f in &self.faces {
+            // (One that goes by several names by itself, or was one with others before, is as it was.)
+            let as_it_was = || a.faces.iter().chain(&b.faces).any(|g| g.tag == f.tag && g.merged == f.merged);
+            let Some((n, d)) = self.plane_of(f).filter(|_| !f.merged.is_empty() && !as_it_was()) else { continue };
+            for t in std::iter::once(&f.tag).chain(&f.merged) {
+                if seen.iter().any(|s| s.0 == t && level((s.1, s.2), (n, d))) {
+                    continue;
+                }
+                seen.push((t, n, d));
+                for of in [a, b] {
+                    if of.made.iter().any(|m| m.tag == *t && m.lies_in(n, d)) {
+                        continue;
+                    }
+                    let was = of.faces.iter().filter(|g| (g.tag == *t || g.merged.contains(t)) && of.plane_of(g).is_some_and(|p| level(p, (n, d))));
+                    made.extend(was.map(|g| Made { tag: t.clone(), rings: std::sync::Arc::new(of.rings(g)) }));
+                }
+            }
+        }
+        made.retain(|m| self.faces.iter().any(|f| !f.merged.is_empty() && (f.tag == m.tag || f.merged.contains(&m.tag))));
+        self.made = made;
+    }
+
+    /// A flat face's plane: its normal, and how far along that it lies.
+    fn plane_of(&self, f: &Face) -> Option<(Vec3, f64)> {
+        match &self.surfaces[f.surface.ix()] {
+            Surface::Plane { frame } => Some((frame.z, frame.z.dot(frame.origin))),
+            _ => None,
+        }
     }
 
     /// The body's mirror image in a plane: a valid solid, every loop reversed so it still runs
@@ -216,6 +301,7 @@ impl Body {
         for l in &mut b.loops {
             l.coedges.reverse();
         }
+        b.move_made(|q| m.point(q));
         b
     }
 

@@ -189,6 +189,16 @@ fn a_kink_where_a_round_meets_its_flanks_does_not_hide_the_round() {
     assert!((158.0..182.0).contains(&got), "{got} MPa: {d}");
 }
 
+/// The same with so short an arc between the kinks (34 degrees) that what was left out for either met: 46 MPa. Smooth it has 160.
+#[test]
+fn a_short_round_between_two_kinks_is_judged() {
+    let _one = ploceus_eval::sim::fea::test_turn();
+    let m = evaluate("part p material s355 {\n  b = box(30, 4, h: 120) at {x: 15, y: 0, z: 0}\n  n = cut polygon([-1, 69.824452], [4.956305, 60.292372], spline([4.970678, 60.240382], [4.982228, 60.187693], [4.990919, 60.134458], [4.996728, 60.080832], [4.999636, 60.026970], [4.999636, 59.973030], [4.996728, 59.919168], [4.990919, 59.865542], [4.982228, 59.812307], [4.970678, 59.759618]), [4.956305, 59.707628], [-1, 50.175548], h: 4) at {x: 0, y: 2, z: 0} along -y\n}\nfixed p.b.bottom\nload 3000 N on p.b.top toward +z\ncheck stress(p) <= 60 MPa\n");
+    let d = &m.checks[0].detail;
+    let got = d.split("stress(p) is ").nth(1).and_then(|t| t.split(' ').next()).and_then(|t| t.parse::<f64>().ok()).unwrap_or_else(|| panic!("{d}"));
+    assert!((150.0..182.0).contains(&got), "{got} MPa: {d}");
+}
+
 /// The same at a round of 0.05 mm, which no mesh fits: solved on elements as flat as the nick, it ran for hours, or read 3 GPa for 1.2.
 #[test]
 fn a_nick_no_mesh_fits_is_told_with_its_place() {
@@ -270,7 +280,7 @@ fn a_load_near_one_spot_of_a_held_edge_counts_in_full() {
 #[test]
 fn the_tips_of_a_held_flange_are_judged() {
     let _one = ploceus_eval::sim::fea::test_turn();
-    let m = evaluate("part p material steel {\n  web = box(4, 40, h: 160)\n  top = add box(40, 4, h: 160) at {x: 0, y: 22, z: 0}\n  bot = add box(40, 4, h: 160) at {x: 0, y: -22, z: 0}\n}\nfixed p.web.bottom, p.top.bottom, p.bot.bottom\nload 1346 N on p.web.top toward +x\ncheck stress(p) <= 93 MPa\n");
+    let m = evaluate("part p material steel {\n  web = box(4, 40, h: 160)\n  top = add box(40, 4, h: 160) at {x: 0, y: 22, z: 0}\n  bot = add box(40, 4, h: 160) at {x: 0, y: -22, z: 0}\n}\nfixed p.web.bottom, p.top.bottom, p.bot.bottom\nload 1346 N on p.web.top, p.top.top, p.bot.top toward +x\ncheck stress(p) <= 93 MPa\n");
     assert_eq!(m.errors(), 0);
     let d = &m.checks[0].detail;
     let v = d.split("stress(p) is ").nth(1).and_then(|t| t.split(' ').next()).and_then(|t| t.parse::<f64>().ok()).unwrap_or_else(|| panic!("{d}"));

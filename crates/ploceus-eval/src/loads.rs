@@ -20,7 +20,8 @@
 
 use crate::value::{FaceSel, PartRef, Value};
 use crate::{Ev, Fail};
-use ploceus_geom::{Vec3, v3};
+use ploceus_geom::outline::along;
+use ploceus_geom::{Vec3, Within, v3};
 use ploceus_kernel::{Mesh, MeshParams};
 use ploceus_lang::ast::{Expr, ExprKind, File, Item, LoadLine};
 use ploceus_lang::diag::{Diag, Span, suggest};
@@ -156,76 +157,120 @@ pub struct FacePatch {
 #[derive(Clone, Debug)]
 pub struct Stretch {
     pub faces: Vec<usize>,
-    /// Axis (0 to 2), from, to.
-    pub within: Vec<(usize, f64, f64)>,
-}
-
-fn along(p: Vec3, axis: usize) -> f64 {
-    [p.x, p.y, p.z][axis]
-}
-
-/// Whether `p` lies in the stretch.
-pub(crate) fn in_stretch(p: Vec3, within: &[(usize, f64, f64)]) -> bool {
-    within.iter().all(|&(k, lo, hi)| (lo..=hi).contains(&along(p, k)))
+    pub within: Within,
 }
 
 /// What of these triangles lies in the stretch.
-pub(crate) fn of_stretch(tris: &[[Vec3; 3]], within: &[(usize, f64, f64)]) -> Vec<[Vec3; 3]> {
+pub(crate) fn of_stretch(tris: &[[Vec3; 3]], within: &Within) -> Vec<[Vec3; 3]> {
     let mut m = Mesh { positions: tris.concat(), triangles: (0..tris.len() as u32).map(|i| [3 * i, 3 * i + 1, 3 * i + 2]).collect(), tri_face: vec![ploceus_kernel::FaceId(0); tris.len()] };
     cut_mesh(&mut m, within);
     let cut = m.triangles.iter().map(|t| t.map(|i| m.positions[i as usize]));
-    cut.filter(|t| tri_area(t) > 1e-14 && in_stretch((t[0] + t[1] + t[2]) * (1.0 / 3.0), within)).collect()
+    cut.filter(|t| tri_area(t) > 1e-14 && within.has((t[0] + t[1] + t[2]) * (1.0 / 3.0))).collect()
 }
 
 /// Cut a mesh's triangles where the ends of a stretch cross them (the mesh stays closed), so
 /// that each lies inside or outside it. A corner within 0.02 mm of an end counts as on it.
-pub(crate) fn cut_mesh(m: &mut Mesh, within: &[(usize, f64, f64)]) {
-    for &(k, lo, hi) in within {
+pub(crate) fn cut_mesh(m: &mut Mesh, within: &Within) {
+    cut_faces(m, within, |_| true);
+}
+
+/// The same for the triangles of some faces alone; those beside them only get the corners that puts on their sides. (Cut right
+/// through, a lid resting on its rim was in strips on top as well: four times the elements, and past what is solved at once.)
+fn cut_faces(m: &mut Mesh, within: &Within, on: impl Fn(usize) -> bool) {
+    for &(k, lo, hi) in &within.axes {
         for at in [lo, hi] {
-            let off = |p: Vec3| {
-                let d = along(p, k) - at;
-                if d.abs() < 0.02 { 0.0 } else { d }
-            };
-            let mut made: HashMap<(u32, u32), u32> = HashMap::new();
-            let (mut tris, mut faces) = (Vec::with_capacity(m.triangles.len()), Vec::with_capacity(m.triangles.len()));
-            for (t, f) in std::mem::take(&mut m.triangles).into_iter().zip(std::mem::take(&mut m.tri_face)) {
-                let d = t.map(|i| off(m.positions[i as usize]));
-                if !(d.iter().any(|x| *x > 0.0) && d.iter().any(|x| *x < 0.0)) {
-                    tris.push(t);
-                    faces.push(f);
-                    continue;
-                }
-                // The corners of its part above and its part below, in order.
-                let (mut up, mut down) = (Vec::new(), Vec::new());
+            cut_at(m, |p| along(p, k) - at, |_, f| on(f));
+        }
+    }
+    for o in &within.outlines {
+        let flat = |p: Vec3| (along(p, o.axes.0), along(p, o.axes.1));
+        for [a, b] in &o.across {
+            let d = (b.0 - a.0, b.1 - a.1);
+            let long = (d.0 * d.0 + d.1 * d.1).sqrt();
+            // (Only what that piece of it goes through. The line it lies on goes right across the face.)
+            let goes_through = |t: [Vec3; 3]| {
+                let t = t.map(flat);
+                let turn = ((t[1].0 - t[0].0) * (t[2].1 - t[0].1) - (t[1].1 - t[0].1) * (t[2].0 - t[0].0)).signum();
+                let (mut from, mut to) = (0.0f64, 1.0f64);
                 for i in 0..3 {
-                    let j = (i + 1) % 3;
+                    let (p, q) = (t[i], t[(i + 1) % 3]);
+                    let side = |x: (f64, f64)| turn * ((q.0 - p.0) * (x.1 - p.1) - (q.1 - p.1) * (x.0 - p.0));
+                    let (sa, sb) = (side(*a), side(*b));
+                    match (sa >= 0.0, sb >= 0.0) {
+                        (false, false) => return false,
+                        (true, false) => to = to.min(sa / (sa - sb)),
+                        (false, true) => from = from.max(sa / (sa - sb)),
+                        _ => {}
+                    }
+                }
+                (to - from) * long > 1e-4
+            };
+            cut_at(m, |p| { let q = flat(p); (d.0 * (q.1 - a.1) - d.1 * (q.0 - a.0)) / long }, |t, f| on(f) && goes_through(t));
+        }
+    }
+}
+
+/// Cut the triangles `on` says (by its corners and its face) where they cross a plane; `far` is how far a place is from that.
+fn cut_at(m: &mut Mesh, far: impl Fn(Vec3) -> f64, on: impl Fn([Vec3; 3], usize) -> bool) {
+    let off = |p: Vec3| {
+        let d = far(p);
+        if d.abs() < 0.02 { 0.0 } else { d }
+    };
+    // The corners on the sides that are cut, by the side.
+    let mut made: HashMap<(u32, u32), u32> = HashMap::new();
+    let cut: Vec<bool> = m.triangles.iter().zip(&m.tri_face).map(|(t, f)| on(t.map(|i| m.positions[i as usize]), f.ix())).collect();
+    for (t, _) in m.triangles.iter().zip(&cut).filter(|x| *x.1) {
+        let d = t.map(|i| off(m.positions[i as usize]));
+        for i in 0..3 {
+            let j = (i + 1) % 3;
+            if d[i] * d[j] < 0.0 {
+                let (a, b, da, db) = if t[i] < t[j] { (t[i], t[j], d[i], d[j]) } else { (t[j], t[i], d[j], d[i]) };
+                made.entry((a, b)).or_insert_with(|| {
+                    let (p, q) = (m.positions[a as usize], m.positions[b as usize]);
+                    m.positions.push(p + (q - p) * (da / (da - db)));
+                    m.positions.len() as u32 - 1
+                });
+            }
+        }
+    }
+    let (mut tris, mut faces) = (Vec::with_capacity(m.triangles.len()), Vec::with_capacity(m.triangles.len()));
+    for (t, f) in std::mem::take(&mut m.triangles).into_iter().zip(std::mem::take(&mut m.tri_face)) {
+        let new: [Option<u32>; 3] = std::array::from_fn(|i| { let (a, b) = (t[i], t[(i + 1) % 3]); made.get(&(a.min(b), a.max(b))).copied() });
+        let d = t.map(|i| off(m.positions[i as usize]));
+        let (mut up, mut down) = (Vec::new(), Vec::new());
+        match new.iter().flatten().count() {
+            0 => up.extend(t),
+            // From the corner across: the line goes through that, or ends here.
+            1 => {
+                let i = (0..3).find(|&i| new[i].is_some()).expect("one of them");
+                let v = new[i].expect("found");
+                up.extend([t[(i + 2) % 3], t[i], v]);
+                down.extend([t[(i + 2) % 3], v, t[(i + 1) % 3]]);
+            }
+            // The corners of its part above and its part below, in order.
+            _ => {
+                for i in 0..3 {
                     if d[i] >= 0.0 {
                         up.push(t[i]);
                     }
                     if d[i] <= 0.0 {
                         down.push(t[i]);
                     }
-                    if d[i] * d[j] < 0.0 {
-                        let (a, b, da, db) = if t[i] < t[j] { (t[i], t[j], d[i], d[j]) } else { (t[j], t[i], d[j], d[i]) };
-                        let v = *made.entry((a, b)).or_insert_with(|| {
-                            let (p, q) = (m.positions[a as usize], m.positions[b as usize]);
-                            m.positions.push(p + (q - p) * (da / (da - db)));
-                            m.positions.len() as u32 - 1
-                        });
+                    if let Some(v) = new[i] {
                         up.push(v);
                         down.push(v);
                     }
                 }
-                for part in [up, down] {
-                    for w in part[1..].windows(2) {
-                        tris.push([part[0], w[0], w[1]]);
-                        faces.push(f);
-                    }
-                }
             }
-            (m.triangles, m.tri_face) = (tris, faces);
+        }
+        for part in [up, down].iter().filter(|p| p.len() > 2) {
+            for w in part[1..].windows(2) {
+                tris.push([part[0], w[0], w[1]]);
+                faces.push(f);
+            }
         }
     }
+    (m.triangles, m.tri_face) = (tris, faces);
 }
 
 fn tri_area(t: &[Vec3; 3]) -> f64 {
@@ -257,12 +302,13 @@ impl FacePatch {
         self.triangles.iter().map(tri_area).sum()
     }
 
-    /// What of it lies in a stretch along the axes.
-    fn within(&self, stretch: Vec<(usize, f64, f64)>) -> FacePatch {
+    /// What of it lies in a stretch along the axes, or in an outline.
+    fn within(&self, stretch: impl Into<Within>) -> FacePatch {
+        let stretch = stretch.into();
         let mut p = FacePatch { names: self.names.clone(), ..FacePatch::default() };
-        p.take(self, |_| vec![&stretch], |_, mid| in_stretch(mid, &stretch));
+        p.take(self, |_| vec![&stretch], |_, mid| stretch.has(mid));
         // (Of a face that was in it by a stretch already, what is in both.)
-        p.stretches = self.stretches.iter().map(|s| Stretch { faces: s.faces.clone(), within: [&s.within[..], &stretch].concat() }).collect();
+        p.stretches = self.stretches.iter().map(|s| Stretch { faces: s.faces.clone(), within: s.within.and(&stretch) }).collect();
         let mut whole: Vec<usize> = self.face_of.iter().copied().filter(|f| self.stretches.iter().all(|s| !s.faces.contains(f))).collect();
         whole.sort_unstable();
         whole.dedup();
@@ -274,7 +320,7 @@ impl FacePatch {
 
     /// Add what of `q` is to be kept, by its face and its middle, with its triangles cut first at the ends of the stretches told for
     /// their face.
-    fn take<'a>(&mut self, q: &FacePatch, cuts: impl Fn(usize) -> Vec<&'a Vec<(usize, f64, f64)>>, keep: impl Fn(usize, Vec3) -> bool) {
+    fn take<'a>(&mut self, q: &FacePatch, cuts: impl Fn(usize) -> Vec<&'a Within>, keep: impl Fn(usize, Vec3) -> bool) {
         let (mut c, mut n) = (self.centroid * self.area, self.normal_sum());
         for (i, t) in q.triangles.iter().enumerate() {
             let (k, f) = (q.areas[i] / tri_area(t), q.face_of[i]);
@@ -314,12 +360,12 @@ impl FacePatch {
     /// Whether a place of face `f`, which is one of its own, is in it.
     pub(crate) fn has(&self, f: usize, mid: Vec3) -> bool {
         let mut of = self.stretches.iter().filter(|s| s.faces.contains(&f)).peekable();
-        of.peek().is_none() || of.any(|s| in_stretch(mid, &s.within))
+        of.peek().is_none() || of.any(|s| s.within.has(mid))
     }
 
     /// Cut a mesh of the part so that each triangle is in it or not.
     pub(crate) fn cut(&self, m: &mut Mesh) {
-        self.stretches.iter().for_each(|s| cut_mesh(m, &s.within));
+        self.stretches.iter().for_each(|s| cut_faces(m, &s.within, |f| s.faces.contains(&f)));
     }
 
     /// The same triangles, with the exact area and centroid of the faces `faces` of `b`.
@@ -409,6 +455,27 @@ impl FacePatch {
         p
     }
 
+    /// Whether it is several pieces that do not touch, as the posts of a row.
+    fn apart(&self) -> bool {
+        let mut names: HashMap<[i64; 3], usize> = HashMap::new();
+        let mut up: Vec<usize> = Vec::new();
+        fn top(up: &mut [usize], mut i: usize) -> usize {
+            while up[i] != i {
+                up[i] = up[up[i]];
+                i = up[i];
+            }
+            i
+        }
+        for t in &self.triangles {
+            let of = t.map(|p| *names.entry([p.x, p.y, p.z].map(|v| (v * 1e4).round() as i64)).or_insert_with(|| { up.push(up.len()); up.len() - 1 }));
+            for k in &of[1..] {
+                let (a, b) = (top(&mut up, of[0]), top(&mut up, *k));
+                up[a.max(b)] = a.min(b);
+            }
+        }
+        (0..up.len()).any(|i| top(&mut up, i) != 0)
+    }
+
     /// The point of the patch nearest `q`.
     pub fn nearest(&self, q: Vec3) -> Vec3 {
         let mut best = (f64::INFINITY, q);
@@ -461,8 +528,56 @@ enum Spot {
     Point(usize, Vec3),
 }
 
-/// How much larger than a face was made its stretch of the face it is one with now may be.
-const OWN: f64 = 1.35;
+/// What of `whole`, a flat face that looks along `n`, lies within an outline.
+fn of_outline(whole: &FacePatch, rings: &[Vec<Vec3>], n: Vec3) -> Vec<FacePatch> {
+    // Seen along the axis it looks along most.
+    let drop = (0..3).fold(0, |m, k| if along(n, k).abs() > along(n, m).abs() { k } else { m });
+    let (u, v) = ((drop + 1) % 3, (drop + 2) % 3);
+    // Straight along the axes: by stretches.
+    let ends = |k: usize| {
+        let mut x: Vec<f64> = rings.iter().flatten().map(|p| along(*p, k)).collect();
+        x.sort_by(f64::total_cmp);
+        x.dedup_by(|a, b| *a - *b < 1e-3);
+        x
+    };
+    const CORNERS: usize = 24;
+    let square = rings.iter().all(|r| r.iter().enumerate().all(|(i, a)| { let d = r[(i + 1) % r.len()] - *a; along(d, u).abs() < 1e-4 || along(d, v).abs() < 1e-4 }));
+    let (us, vs) = (ends(u), ends(v));
+    if !square || us.len().max(vs.len()) > CORNERS {
+        // (Its edge: the sides only one of its triangles has.)
+        let mut sides: HashMap<[[u64; 3]; 2], (usize, [Vec3; 2])> = HashMap::new();
+        for t in &whole.triangles {
+            for i in 0..3 {
+                let s = [t[i], t[(i + 1) % 3]];
+                let mut key = s.map(|p| [p.x, p.y, p.z].map(f64::to_bits));
+                key.sort_unstable();
+                sides.entry(key).or_insert((0, s)).0 += 1;
+            }
+        }
+        let edge: Vec<[Vec3; 2]> = sides.into_values().filter(|s| s.0 == 1).map(|s| s.1).collect();
+        return vec![whole.within(Within { axes: Vec::new(), outlines: vec![std::sync::Arc::new(ploceus_geom::Outline::new(rings, n, &edge))] })];
+    }
+    let flat = ploceus_geom::Outline { axes: (u, v), rings: rings.iter().map(|r| r.iter().map(|q| (along(*q, u), along(*q, v))).collect()).collect(), across: Vec::new() };
+    let inside = |x: f64, y: f64| { let mut p = [0.0; 3]; (p[u], p[v]) = (x, y); flat.has(v3(p[0], p[1], p[2])) };
+    // Row by row what is in it, and a row as wide as the one below it one with that.
+    let mut boxes: Vec<[f64; 4]> = Vec::new();
+    for y in vs.windows(2) {
+        let mut row: Vec<[f64; 4]> = Vec::new();
+        for x in us.windows(2).filter(|x| inside(0.5 * (x[0] + x[1]), 0.5 * (y[0] + y[1]))) {
+            match row.last_mut() {
+                Some(b) if b[1] == x[0] => b[1] = x[1],
+                _ => row.push([x[0], x[1], y[0], y[1]]),
+            }
+        }
+        for r in row {
+            match boxes.iter_mut().find(|b| b[3] == r[2] && b[0] == r[0] && b[1] == r[1]) {
+                Some(b) => b[3] = r[3],
+                None => boxes.push(r),
+            }
+        }
+    }
+    boxes.iter().map(|b| whole.within(vec![(u, b[0] - 1e-3, b[1] + 1e-3), (v, b[2] - 1e-3, b[3] + 1e-3)])).collect()
+}
 
 struct Resolver<'a> {
     ev: &'a Ev,
@@ -534,53 +649,83 @@ impl Resolver<'_> {
             return Err(Some(located("E0641", format!("`{part}` did not build, so `{what}` has no faces"), span, "fix the part first")));
         };
         let sel = FaceSel::of(feat, roles.clone());
-        let mut picked: Vec<usize> = body.faces.iter().enumerate().filter(|(_, f)| sel.has(&f.tag)).map(|(k, _)| k).collect();
+        let tags = |f: &'_ ploceus_kernel::topo::Face| -> Vec<ploceus_kernel::Tag> { std::iter::once(&f.tag).chain(&f.merged).cloned().collect() };
+        // Of each face, the names that are meant.
+        let mut named: Vec<(usize, Vec<ploceus_kernel::Tag>)> = body.faces.iter().enumerate().map(|(k, f)| (k, tags(f).into_iter().filter(|t| sel.has(t)).collect())).filter(|x: &(usize, Vec<_>)| !x.1.is_empty()).collect();
         // `side(-y)` of an outline whose sides have numbers or names of their own: the one that
         // faces that way.
         let mut leaning: Option<String> = None;
         let ev = self.ev;
-        if picked.is_empty()
+        if named.is_empty()
             && let Some(m) = self.mesh(i)
             && let Some(ways) = turned_to(&ev.parts[i], &body, m, &sel, roles.as_deref())
         {
-            picked = ways.iter().filter(|w| w.0 > FACES).map(|w| w.1).collect();
-            if picked.is_empty() {
-                leaning = ways.first().filter(|w| w.0 > 0.6).map(|w| body.faces[w.1].tag.role.clone());
+            let ours = |k: usize| tags(&body.faces[k]).into_iter().filter(|t| t.feature == sel.feature && crate::value::is_copy(t.instance, sel.copy)).collect::<Vec<_>>();
+            named = ways.iter().filter(|w| w.0 > FACES).map(|w| (w.1, ours(w.1))).collect();
+            if named.is_empty() {
+                leaning = ways.first().filter(|w| w.0 > 0.6).map(|w| ours(w.1)[0].role.clone());
             }
         }
-        // A face flush with a neighbour's is one face with it, under the neighbour's name: this feature's stretch of it, beside
-        // what goes by its own name still. (Looked for only where nothing did: a pressure on a pocket whose floor was level
-        // with the next one's went on its walls alone, and a floor with 95 MPa in it passed with 0.7.)
-        let joined: Vec<(usize, ploceus_kernel::Tag)> = body.faces.iter().enumerate().filter(|(k, _)| !picked.contains(k)).flat_map(|(k, f)| f.merged.iter().filter(|t| sel.has(t)).map(move |t| (k, t.clone()))).collect();
+        // A face level with a neighbour's is one face with it, under the name of one of them, and a name means what it was made
+        // for: its own stretch of that face. (A pressure on a pocket whose floor was level with the next one's went on its walls
+        // alone, and a floor with 95 MPa in it passed with 0.7; `feet[1]` held both feet where a rail joined them.)
+        let mut picked: Vec<usize> = Vec::new();
         let mut stretches: Vec<FacePatch> = Vec::new();
-        if !joined.is_empty() {
-            let insts = self.ev.parts[i].feats.iter().find(|f| f.name == sel.feature).map(|f| f.instances.clone()).unwrap_or_default();
-            let whole = self.ev.parts[i].features.iter().find(|f| f.name == sel.feature).and_then(|f| f.extent);
+        for (k, meant) in &named {
+            let f = &body.faces[*k];
+            let all = tags(f);
+            let one = |t: &ploceus_kernel::Tag| t.feature == f.tag.feature && t.instance == f.tag.instance;
+            let plane = match body.surface_of(ploceus_kernel::FaceId(*k as u32)) {
+                ploceus_geom::Surface::Plane { frame } => Some((frame.z, frame.z.dot(frame.origin))),
+                _ => None,
+            };
+            let made: Vec<&ploceus_kernel::topo::Made> = body.made.iter().filter(|m| all.contains(&m.tag) && plane.is_some_and(|(n, d)| m.lies_in(n, d))).collect();
+            // (Several names of one face, not of several.)
+            if meant.len() == all.len() || made.is_empty() && all.iter().all(one) {
+                picked.push(*k);
+                continue;
+            }
             let m = self.mesh(i).expect("the part has a body");
-            for (k, t) in &joined {
-                let all = FacePatch::from_mesh(m, |f| f == *k, vec![format!("{}.{}", t.feature, t.role)]);
-                let inst = insts.iter().find(|x| x.number == t.instance);
-                let room = inst.and_then(|x| x.extent).or(whole);
-                let p = match room {
-                    Some((lo, hi)) => all.within([(0, lo.x, hi.x), (1, lo.y, hi.y), (2, lo.z, hi.z)].into_iter().map(|(a, lo, hi)| (a, lo - 1e-3, hi + 1e-3)).collect()),
-                    None => all,
+            let name = |t: &ploceus_kernel::Tag| if t.instance > 0 { format!("{}.{}[{}]", t.feature, t.role, t.instance) } else { format!("{}.{}", t.feature, t.role) };
+            let whole = FacePatch::from_mesh(m, |f| f == *k, Vec::new());
+            let mut own: Vec<FacePatch> = Vec::new();
+            for t in meant {
+                let took = match plane {
+                    Some((n, _)) => {
+                        let of: Vec<_> = made.iter().filter(|m| m.tag == *t).collect();
+                        (!of.is_empty()).then(|| of.iter().flat_map(|m| of_outline(&whole, &m.rings, n)).collect::<Vec<_>>())
+                    }
+                    // (A round face: by the room its feature takes up.)
+                    None if *t == f.tag => None,
+                    None => {
+                        let pm = &self.ev.parts[i];
+                        let room = pm.feats.iter().find(|f| f.name == sel.feature).and_then(|f| f.instances.iter().find(|x| x.number == t.instance)?.extent).or(pm.features.iter().find(|f| f.name == sel.feature).and_then(|f| f.extent));
+                        Some(match room {
+                            Some((lo, hi)) => vec![whole.within([(0, lo.x, hi.x), (1, lo.y, hi.y), (2, lo.z, hi.z)].into_iter().map(|(a, lo, hi)| (a, lo - 1e-3, hi + 1e-3)).collect::<Vec<_>>())],
+                            None => vec![whole.clone()],
+                        })
+                    }
                 };
-                // (A stretch goes along the axes. Of an arm that stands at an angle it took in the plate beside its root, and
-                // half of what should bend the arm lay on that. The square round a round face is 1.27 of it.)
-                let made = inst.and_then(|x| x.faces.iter().find(|f| f.0 == t.role)?.1.as_ref()).map(|f| f.area);
-                if room.is_none() && !(picked.is_empty() && joined.len() == 1) || made.is_some_and(|a| p.area > OWN * a) {
-                    let with = format!("{part}.{}.{}", body.faces[*k].tag.feature, body.faces[*k].tag.role);
-                    return Err(Some(located(
-                        "E0641",
-                        format!("`{part}.{}.{}` is level with `{with}` and one face with it, and which stretch of that is its own cannot be told, as it does not lie straight along the axes", t.feature, t.role),
-                        span,
-                        format!("let it stand a little proud of `{with}` (0.02 mm will do), so that it has a face of its own, or name `{with}` and the stretch meant with `within`"),
-                    )));
-                }
-                if p.area > 0.0 {
-                    stretches.push(p);
+                match took {
+                    Some(v) => own.extend(v.into_iter().filter(|p| p.area > 0.0).map(|p| FacePatch { names: vec![name(t)], ..p })),
+                    // (Under its own name all of it is taken, and what that adds is warned of.)
+                    None if *t == f.tag => own.push(whole.clone()),
+                    None => {
+                        let with = format!("{part}.{}.{}", f.tag.feature, f.tag.role);
+                        return Err(Some(located(
+                            "E0641",
+                            format!("`{part}.{}.{}` is level with `{with}` and one face with it, and which stretch of that is its own cannot be told: the part was bent after that", t.feature, t.role),
+                            span,
+                            format!("let it stand a little proud of `{with}` (0.02 mm will do), so that it has a face of its own, or name `{with}` and the stretch meant with `within`"),
+                        )));
+                    }
                 }
             }
+            if own.is_empty() {
+                continue;
+            }
+            let own = FacePatch::joined(own);
+            if own.area > 0.9995 * whole.area { picked.push(*k) } else { stretches.push(own) }
         }
         if picked.is_empty() && !stretches.is_empty() {
             return Ok(FacePatch::joined(stretches));
@@ -623,7 +768,13 @@ impl Resolver<'_> {
             };
             return Err(Some(located("E0641", msg, span, fix)));
         }
-        let mut names: Vec<String> = picked.iter().map(|&k| format!("{}.{}", body.faces[k].tag.feature, body.faces[k].tag.role)).collect();
+        // (By the name that was meant: a face can be all of a foot, and go by the web that stands on it.)
+        let called = |k: usize| {
+            let own = &body.faces[k].tag;
+            let t = named.iter().find(|x| x.0 == k).filter(|x| !x.1.contains(own)).map_or(own, |x| &x.1[0]);
+            format!("{}.{}", t.feature, t.role)
+        };
+        let mut names: Vec<String> = picked.iter().map(|&k| called(k)).collect();
         names.dedup();
         let m = self.mesh(i).expect("the part has a body");
         let p = FacePatch::from_mesh(m, |f| picked.contains(&f), names).exact(&body, &picked);
@@ -981,7 +1132,7 @@ fn shared<'a>(ev: &'a Ev, part: &str, patch: &'a FacePatch) -> Option<Shared<'a>
     for ((t, a), k) in patch.triangles.iter().zip(&patch.areas).zip(&patch.face_of) {
         let mut m = Mesh { positions: t.to_vec(), triangles: vec![[0, 1, 2]], tri_face: vec![ploceus_kernel::FaceId(0)] };
         if whole(*k) && boxes.len() <= CUT {
-            boxes.iter().for_each(|(lo, hi)| cut_mesh(&mut m, &[(0, lo.x, hi.x), (1, lo.y, hi.y), (2, lo.z, hi.z)]));
+            boxes.iter().for_each(|(lo, hi)| cut_mesh(&mut m, &vec![(0, lo.x, hi.x), (1, lo.y, hi.y), (2, lo.z, hi.z)].into()));
         }
         let of = m.triangles.iter().map(|t| t.map(|i| m.positions[i as usize]));
         cut.extend(of.map(|q| (q, a * tri_area(&q) / tri_area(t).max(1e-300), !whole(*k))));
@@ -1018,7 +1169,7 @@ fn pushed_beside(ev: &Ev, l: &Load) -> Option<Diag> {
     let beside = off > 0.1 * long;
     let much = match l.kind {
         LoadKind::Pressure => more > 0.1,
-        _ => more > 0.1 && beside || more > 0.3,
+        _ => more > 0.1,
     };
     if !much {
         return None;
@@ -1046,7 +1197,7 @@ fn one_with_more(ev: &Ev, s: &Support, loads: &[Load]) -> Option<Diag> {
     let names: Vec<&str> = loads.iter().filter(|l| l.part == s.part).filter_map(|l| l.faces.as_ref()).flat_map(|f| &f.names).filter_map(|n| n.split('.').next()).collect();
     let on = |f: &[&str]| names.iter().any(|n| f.contains(n));
     // (Loaded on what it names, it is most likely held there all over, as a plate taped to a wall is.)
-    if !on(&others) && on(&own) || more < if on(&others) { 0.1 } else { 0.5 } {
+    if !on(&others) && on(&own) || more < 0.1 {
         return None;
     }
     // (Of a round one, the square inside it: the corners of the one round it lie on the rest.)
@@ -1153,7 +1304,10 @@ fn resolve_line(r: &mut Resolver, l: &LoadLine) -> Result<Resolved, Vec<Diag>> {
         for q in f.triangles.iter().flatten() {
             b = (b.0.min(*q), b.1.max(*q));
         }
-        Err(vec![Diag::error("E0641", format!("nothing of `{what}` lies within that stretch of `{}`", r.ev.parts[i].name), *span).fix(format!("it runs from {} to {}", crate::checks::pt(b.0), crate::checks::pt(b.1)))])
+        // (What is there instead, on a face level with it.)
+        let there: Vec<String> = r.ev.parts[i].body.iter().flat_map(|body| f.stretches.iter().flat_map(|s| &s.faces).flat_map(|&k| std::iter::once(&body.faces[k].tag).chain(&body.faces[k].merged))).map(|t| format!("{}.{}", t.feature, t.role)).filter(|n| !f.names.iter().any(|x| x.split('[').next() == Some(n))).fold(Vec::new(), |mut v, n| { if !v.contains(&n) { v.push(n) } v });
+        let level = if there.is_empty() { String::new() } else { format!(". Level with it {} {}: is that what is meant?", if there.len() == 1 { "is" } else { "are" }, there.iter().map(|n| format!("`{}.{n}`", r.ev.parts[i].name)).collect::<Vec<_>>().join(", ")) };
+        Err(vec![Diag::error("E0641", format!("nothing of `{what}` lies within that stretch of `{}`", r.ev.parts[i].name), *span).fix(format!("it runs from {} to {}{level}", crate::checks::pt(b.0), crate::checks::pt(b.1)))])
     };
     match kind {
         "fixed" | "rests" => {
@@ -1288,7 +1442,8 @@ fn resolve_line(r: &mut Resolver, l: &LoadLine) -> Result<Resolved, Vec<Diag>> {
                     let f = part_of(i, f, &crate::expr::render(target), r)?;
                     // (Of a flat face its middle, also where that is in a hole: what goes through the hole
                     // pushes all round it, not on the nearest spot of its rim.)
-                    let at = if f.normals.iter().all(|n| n.dot(f.normal) > 0.999) { f.centroid } else { f.nearest(f.centroid) };
+                    // (Nor of a row of posts on the one that happens to be nearest: it is on all of them.)
+                    let at = if f.normals.iter().all(|n| n.dot(f.normal) > 0.999) || f.apart() { f.centroid } else { f.nearest(f.centroid) };
                     (i, at, Some(f))
                 }
                 Spot::Point(i, p) => (i, p, None),
@@ -1383,8 +1538,8 @@ fn resolve_line(r: &mut Resolver, l: &LoadLine) -> Result<Resolved, Vec<Diag>> {
     }
 }
 
-/// The other features that end in a flat support's faces, joined to them: held there too, though
-/// only one was named.
+/// The other features that end in a flat support's faces: held there too, though only one was named, or left out where the face
+/// is known to be shared.
 fn ends_there(m: &crate::Model, s: &Support) -> String {
     let (Some(pm), n) = (m.parts.iter().find(|p| p.name == s.part), s.faces.normal) else { return String::new() };
     let Some(first) = s.faces.triangles.first().filter(|_| n.length() > 0.5) else { return String::new() };
@@ -1403,6 +1558,17 @@ fn ends_there(m: &crate::Model, s: &Support) -> String {
         })
         .map(|f| format!("`{}`", f.name))
         .collect();
+    // What is one face with it and is not named is not held, and may well be meant: the ribs under a lid that rests on its rim.
+    // (Not what another line holds, and each neighbour once, whatever its side is called.)
+    let held: Vec<&str> = m.loads.iter().filter(|c| c.supports.iter().any(|x| std::ptr::eq(x, s))).flat_map(|c| &c.supports).filter(|x| x.part == s.part).flat_map(|x| &x.faces.names).map(|x| x.split(['.', '[']).next().unwrap_or(x)).collect();
+    let mut level: Vec<&ploceus_kernel::Tag> = pm.body.iter().flat_map(|b| s.faces.stretches.iter().flat_map(|x| &x.faces).flat_map(|&k| std::iter::once(&b.faces[k].tag).chain(&b.faces[k].merged))).filter(|t| t.role != "opening" && !held.contains(&t.feature.as_str())).collect();
+    level.sort_by(|a, b| (&a.feature, &a.role).cmp(&(&b.feature, &b.role)));
+    level.dedup_by(|a, b| a.feature == b.feature);
+    let beside: Vec<String> = level.iter().map(|t| format!("`{}.{}.{}`", s.part, t.feature, t.role)).collect();
+    if !beside.is_empty() {
+        let does = if s.pushes { "rests" } else { "is held" };
+        return format!(", without {}, level with it: name what of that {does} there too", beside.join(", "));
+    }
     if ends.is_empty() { String::new() } else { format!(", with the ends of {} level with it: {} there too", ends.join(", "), if s.pushes { "they rest" } else { "they are held" }) }
 }
 
@@ -1504,7 +1670,9 @@ pub(crate) const FACES: f64 = 0.999;
 pub(crate) fn turned_to(pm: &crate::PartModel, body: &ploceus_kernel::Body, m: &ploceus_kernel::Mesh, sel: &FaceSel, roles: Option<&[String]>) -> Option<Vec<(f64, usize)>> {
     let [role] = roles? else { return None };
     let want = world_way(role.strip_prefix("side(")?.strip_suffix(')')?)?;
-    let of: Vec<usize> = body.faces.iter().enumerate().filter(|(_, f)| f.tag.feature == sel.feature).map(|(k, _)| k).collect();
+    let ours = |t: &ploceus_kernel::Tag| t.feature == sel.feature && crate::value::is_copy(t.instance, sel.copy);
+    // (Those that are one with a neighbour's too: of two treads the far one, level with the block beside it, was left out.)
+    let of: Vec<usize> = body.faces.iter().enumerate().filter(|(_, f)| ours(&f.tag) || f.merged.iter().any(ours)).map(|(k, _)| k).collect();
     // Of a cut, `side(-z)` is the wall on its -z side, as its `side(-y)` is the one on its
     // -y side: that one faces into the cut, the other way.
     let cut = of.iter().any(|&k| matches!(body.faces[k].tag.role.as_str(), "floor" | "opening")) || pm.feats.iter().find(|f| f.name == crate::value::split_copy(&sel.feature).0).is_some_and(|f| f.instances[0].faces.iter().any(|(r, _)| r == "opening"));

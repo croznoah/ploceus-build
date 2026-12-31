@@ -180,8 +180,8 @@ pub(crate) struct Source {
     pub region: ploceus_sim::thermal::Region,
     /// The faces it goes in by, if it was put on faces (`region` is then only about where they are).
     pub on: Vec<[Vec3; 3]>,
-    /// Only this stretch of them, if not all: axis (0 to 2), from, to.
-    pub within: Vec<(usize, f64, f64)>,
+    /// Only this of them, if not all.
+    pub within: ploceus_geom::Within,
     pub text: String,
 }
 
@@ -189,8 +189,8 @@ pub(crate) struct Source {
 pub(crate) struct Held {
     pub part: usize,
     pub on: Vec<[Vec3; 3]>,
-    /// Only this stretch of them, if not all: axis (0 to 2), from, to.
-    pub within: Vec<(usize, f64, f64)>,
+    /// Only this of them, if not all.
+    pub within: ploceus_geom::Within,
     pub temp_c: f64,
     pub text: String,
 }
@@ -342,25 +342,21 @@ impl<'a> Cx<'a> {
         let b = p.body.as_ref().ok_or_else(|| format!("`{}` did not build", p.name))?;
         let sel = FaceSel::of(feat, roles.clone());
         let mut picked: Vec<bool> = b.faces.iter().map(|f| sel.has(&f.tag)).collect();
-        // (A side of an outline by the way it faces, as loads take it.)
-        if !picked.iter().any(|x| *x)
-            && let Some(m) = self.mesh(i)
-            && let Some(ways) = crate::loads::turned_to(p, b, &m, &sel, roles.as_deref())
-        {
-            ways.iter().filter(|w| w.0 > crate::loads::FACES).for_each(|w| picked[w.1] = true);
-        }
-        // What is level with a neighbour and one face with it: this feature's stretch of it, as loads take it. (Heat on a pocket
-        // whose floor was level with the next one's went in by its walls alone.)
+        // Where one of them is level with a neighbour and one face with it: this feature's stretch of it, as loads take it. (Heat
+        // on a pocket whose floor was level with the next one's went in by its walls alone.) And a side of an outline by the way
+        // it faces.
         let mut stretches: Vec<OfFace> = Vec::new();
-        if b.faces.iter().zip(&picked).any(|(f, on)| !on && f.merged.iter().any(|t| sel.has(t))) {
+        let ours = |t: &ploceus_kernel::Tag| t.feature == sel.feature && crate::value::is_copy(t.instance, sel.copy);
+        if b.faces.iter().any(|f| !f.merged.is_empty() && (ours(&f.tag) || f.merged.iter().any(ours))) || !picked.iter().any(|x| *x) && b.faces.iter().any(|f| ours(&f.tag)) {
             let (_, p) = crate::loads::faces_named(self.ev, e).map_err(|d| d.map_or_else(|| format!("`{what}` depends on something that failed"), |d| d.message))?;
+            picked = (0..b.faces.len()).map(|k| p.face_of.contains(&k) && p.stretches.iter().all(|s| !s.faces.contains(&k))).collect();
             let m = self.mesh(i).ok_or_else(|| format!("`{}` did not build", self.ev.parts[i].name))?;
             for s in &p.stretches {
                 let on: Vec<[Vec3; 3]> = m.triangles.iter().zip(&m.tri_face).filter(|(_, f)| s.faces.contains(&f.ix())).map(|(t, _)| t.map(|k| m.positions[k as usize])).collect();
                 // (Only the ends that cut it. The heat solve's cells are steps: across a floor the side of one may lie half a
                 // cell beside the floor, and by the floor's own height none was of it.)
                 let cuts = |&&(k, lo, hi): &&(usize, f64, f64)| on.iter().flatten().any(|q| !(lo - 0.02..=hi + 0.02).contains(&[q.x, q.y, q.z][k]));
-                stretches.push((on.clone(), s.within.iter().filter(cuts).copied().collect()));
+                stretches.push((on.clone(), ploceus_geom::Within { axes: s.within.axes.iter().filter(cuts).copied().collect(), outlines: s.within.outlines.clone() }));
             }
         }
         if !picked.iter().any(|x| *x) && stretches.is_empty() {
@@ -417,8 +413,8 @@ impl<'a> Cx<'a> {
     }
 }
 
-/// The triangles of a face, and the stretch of it that is meant: axis (0 to 2), from, to.
-pub(crate) type OfFace = (Vec<[Vec3; 3]>, Vec<(usize, f64, f64)>);
+/// The triangles of a face, and what of it is meant.
+pub(crate) type OfFace = (Vec<[Vec3; 3]>, ploceus_geom::Within);
 
 /// Faces of a part (or a point on it), with their extent and mean outward normal.
 #[derive(Clone, Debug)]

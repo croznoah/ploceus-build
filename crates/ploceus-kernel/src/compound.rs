@@ -54,6 +54,7 @@ pub fn append(a: &mut Body, b: &Body) {
         f.shell = ShellId(f.shell.0 + nsh);
         f
     }));
+    a.made.extend(b.made.iter().cloned());
     a.shells.extend(b.shells.iter().map(|s| {
         let mut s = s.clone();
         s.faces = s.faces.iter().map(|f| FaceId(f.0 + nf)).collect();

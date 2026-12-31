@@ -201,3 +201,20 @@ fn a_bend_names_the_material_and_how_stiff_it_is() {
         assert!(m.checks[0].detail.contains(said), "{}", m.checks[0].detail);
     }
 }
+
+/// A row of posts, or of holes, named whole: a load `at` it is at the middle of all of them, 100 mm out. It was put at the first
+/// one and solved on all, and the answer refused as a fault of the solver.
+#[test]
+fn a_load_at_a_row_is_on_all_of_it() {
+    let _one = ploceus_eval::sim::fea::test_turn();
+    for (row, name) in [("posts = add cylinder(d: 10, h: 20) on beam.top at row(2, 160)", "p.posts"), ("holes = cut hole(8) on beam.side(-y) at row(2, 160) through", "p.holes.bore")] {
+        let of = |how: &str| {
+            let m = ploceus_eval::evaluate(&format!("part p material s355 {{\n  beam = box(200, 20, h: 14) at {{x: 100, y: 0, z: 0}}\n  {row}\n}}\nfixed p.beam.side(-x)\nload 1000 N {how} {name} toward -z\ncheck deflection(p) <= 5 mm\n"));
+            assert_eq!(m.errors(), 0, "{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
+            let d = &m.checks[0].detail;
+            d.split(" is ").nth(1).and_then(|t| t.split(' ').next()).and_then(|t| t.parse::<f64>().ok()).unwrap_or_else(|| panic!("{d}"))
+        };
+        let (at, on) = (of("at"), of("on"));
+        assert!((1.1..1.3).contains(&at) && (at - on).abs() < 0.02 * on, "{name}: {at} and {on} mm");
+    }
+}

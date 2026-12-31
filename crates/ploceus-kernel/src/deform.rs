@@ -388,6 +388,8 @@ fn deform_inner(b: &Body, w: &dyn Warp, tol: f64) -> Result<(Body, DeformReport)
     if report.min_stretch == f64::INFINITY {
         report.min_stretch = 1.0;
     }
+    // (What its faces were went round the shape it had.)
+    out.made.clear();
     Ok((out, report))
 }
 
@@ -625,9 +627,6 @@ fn imprint_wrapped_in(b: &Body, tool: &Body, cut: bool, may_move_seam: Option<&[
     let u0 = if u0.is_finite() { u0 } else { 0.0 };
 
     let mut out = b.clone();
-    for f in &mut out.faces {
-        f.merged.clear();
-    }
     let mut tb = tb;
     for f in &mut tb.faces {
         f.merged.clear();

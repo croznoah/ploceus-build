@@ -228,10 +228,56 @@ fn what_is_level_with_a_neighbour_is_loaded_beside_what_is_not() {
 #[test]
 fn a_level_face_that_lies_askew_is_not_guessed() {
     let src = |turn: &str, z: &str| format!("part p material s355 {{\n  plate = box(60, 200, h: 12) at {{x: -30, y: 0, z: 0}}\n  arm = add box(140, 14, h: {z}) at {{x: 40, y: 40, z: 0}}{turn}\n}}\nfixed p.plate.side(-x)\nload 1000 N on p.arm.top toward -z\n");
-    let said = |src: String| evaluate(&src).diags.iter().find(|d| d.code == "E0641").map(|d| d.message.clone());
-    assert!(said(src(" spin 45", "12")).expect("it is refused").contains("cannot be told"));
-    assert_eq!(said(src("", "12")), None);
-    assert_eq!(said(src(" spin 45", "12.02")), None);
+    for (turn, z) in [(" spin 45", "12"), ("", "12"), (" spin 45", "12.02")] {
+        let m = evaluate(&src(turn, z));
+        assert_eq!(m.errors(), 0, "{turn} {z}: {:?}", m.diags);
+        close(m.loads[0].loads[0].faces.as_ref().expect("faces").area, 1960.0, 1.0);
+        close(m.loads[0].loads[0].point.x, 40.0, 0.05);
+    }
+}
+
+/// Whose a stretch of a shared face is was told by the boxes of the features there. An audit found a dozen ways round that, each a
+/// part that passed with its load or its hold beside where it belongs.
+#[test]
+fn a_name_takes_the_outline_it_was_made_with() {
+    let made = |parts: &str, line: &str| { let src = format!("{parts}\n{line}\n"); let m = evaluate(&src); (m.errors() == 0).then(|| m.loads[0].loads.first().and_then(|l| l.faces.as_ref()).map_or_else(|| m.loads[0].supports[0].faces.area, |f| f.area)).ok_or_else(|| rendered(&m, &src)) };
+    let is = |parts: &str, line: &str, area: f64| { let got = made(parts, line).unwrap_or_else(|e| panic!("{e}")); assert!((got - area).abs() < 0.002 * area, "{line}: {got} for {area}") };
+    let beam = "  beam = box(200, 20, h: 14) at {x: 100, y: 0, z: 0}\n";
+    let part = |more: &str| format!("part p material s355 {{\n{more}}}");
+    // One copy of several that touch, or that a rail joins.
+    is(&part(&format!("{beam}  pads = add box(40, 20, h: 5) at [{{x: 170, y: 0, z: 14}}, {{x: 130, y: 0, z: 14}}]\n")), "load 1000 N on p.pads[1].top toward -z", 800.0);
+    let feet = part("  feet = box(20, 20, h: 10) at [{x: 10, y: 0, z: 0}, {x: 190, y: 0, z: 0}]\n  rail = add box(160, 2, h: 10) at {x: 100, y: 0, z: 0}\n");
+    is(&feet, "fixed p.feet[1].bottom", 400.0);
+    is(&feet, "fixed p.feet.bottom", 800.0);
+    // The far one of two treads, level with a block.
+    is(&part(&format!("{beam}  tip = add box(10, 20, h: 5) at {{x: 195, y: 0, z: 14}}\n  step = add polygon([0, 0], [170, 0], [170, 5], [20, 5], [20, 10], [0, 10], h: 20) at {{x: 20, y: 10, z: 14}} along -y\n")), "load 1000 N on p.step.side(+z) toward -z", 3400.0);
+    // An outline with a corner out of it.
+    is(&part("  pad = polygon([0, -10], [200, -10], [200, 10], [180, 10], [180, -8], [0, -8], h: 14) at {x: 0, y: 0, z: 0}\n  fill = add box(180, 18, h: 14) at {x: 90, y: 1, z: 0}\n"), "load 1000 N on p.pad.top toward -z", 760.0);
+    // What a component is made of.
+    is("component lever(l) {\n  bar = box(l, 20, h: 14) at {x: l/2, y: 0, z: 0}\n  tip = add box(20, 30, h: 14) at {x: l - 10, y: 0, z: 0}\n}\npart p material s355 {\n  a = lever(200)\n}", "load 1000 N on p.a.tip.top toward -z", 600.0);
+    // A word cut in a round face after that; a part turned; and one bent, where it is not known any more.
+    let pads = format!("{beam}  stop = add box(10, 20, h: 10) at {{x: 180, y: 0, z: 14}}\n  pads = add box(10, 20, h: 10) on beam.top at row(2, 140)\n");
+    is(&part(&format!("{pads}  boss = add cylinder(d: 18, h: 40) at {{x: 100, y: 0, z: 14}}\n  words = cut text(\"AB\", 8, depth: 0.5) on boss.side at {{angle: 270, z: 20}}\n")), "load 1000 N on p.pads.top toward -z", 400.0);
+    let bent = made(&part(&format!("{pads}  curl = bend(20, toward: +z, at: 100)\n")), "load 1000 N on p.pads.top toward -z");
+    assert!(bent.as_ref().is_err_and(|e| e.contains("the part was bent after that")), "{bent:?}");
+    // A foot that is all of the face it shares with the web on it: nothing to warn of.
+    let foot = part("  web = box(60, 10, h: 40) at {x: 0, y: 0, z: 0}\n  foot = add box(100, 40, h: 8) at {x: 0, y: 0, z: 0}\n");
+    let m = evaluate(&format!("{foot}\nrests p.foot.bottom\nload 100 N on p.web.top toward -z\n"));
+    assert!(!m.diags.iter().any(|d| d.code == "W0641") && (m.loads[0].supports[0].faces.area - 4000.0).abs() < 1.0, "{:?}", m.diags);
+    // And a stretch where only the neighbour is.
+    let beside = made(&foot, "load 100 N on p.web.bottom within x 40..50 toward -z");
+    assert!(beside.as_ref().is_err_and(|e| e.contains("Level with it is `p.foot.bottom`")), "{beside:?}");
+    // An arm at an angle, level with a plate that grooves cut in three: all of it but the groove across it.
+    is(&part("  plate = box(60, 120, h: 10) at {x: -30, y: 0, z: 0}\n  arm = add box(100, 10, h: 10) at {x: 0, y: 0, z: 0} spin 45\n  g1 = cut box(60, 1, h: 1) at {x: -30, y: 8, z: 9}\n  g2 = cut box(60, 1, h: 1) at {x: -30, y: -8, z: 9}\n"), "load 1000 N on p.arm.top toward -z", 1000.0 - 10.0 * 2.0f64.sqrt());
+    // Round ones: the tip of a crank, one that is half on its hub, and a ring.
+    let crank = |x: f64| part(&format!("  hub = cylinder(d: 18, h: 9) at {{x: 0, y: 0, z: 0}}\n  arm = add box({x}, 8, h: 9) at {{x: {}, y: 0, z: 0}}\n  tip = add cylinder(d: 13, h: 9) at {{x: {x}, y: 0, z: 0}}\n", x / 2.0));
+    for x in [35.0, 9.0] {
+        let (src, disc) = (crank(x), 169.0 * std::f64::consts::PI / 4.0);
+        let got = made(&src, "load 20 N on p.tip.top toward -z").unwrap_or_else(|e| panic!("{e}"));
+        assert!((0.985..1.002).contains(&(got / disc)), "{x}: {got} for {disc}");
+    }
+    let got = made(&part("  plate = box(60, 60, h: 5) at {x: 0, y: 0, z: 0}\n  ring = add tube(od: 40, id: 20, h: 5) at {x: 20, y: 0, z: 0}\n"), "load 20 N on p.ring.top toward -z").unwrap_or_else(|e| panic!("{e}"));
+    assert!((0.985..1.01).contains(&(got / (300.0 * std::f64::consts::PI))), "{got}");
 }
 
 /// Of two features' faces that look opposite ways, one got nothing, and passed as if it were not loaded.

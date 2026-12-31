@@ -163,11 +163,12 @@ fn run_mended(op: BoolOp, make: impl Fn() -> Result<Fuse, KernelError>) -> Resul
 }
 
 fn run_on(a: &Body, b: &Body, op: BoolOp, shells: bool) -> Result<Body, KernelError> {
-    let r = run_mended(op, || {
+    let mut r = run_mended(op, || {
         let mut f = Fuse::new(a, b, Some(op))?;
         f.shells = shells;
         Ok(f)
     })?;
+    r.note_made(a, b);
     match crate::near::inside_out(a, b, &r) {
         Some(e) => Err(e),
         None => Ok(r),
@@ -200,7 +201,9 @@ pub fn split_by_plane(a: &Body, origin: Vec3, normal: Vec3) -> Result<Body, Kern
     let block = crate::extrude::extrude(&fr, &crate::profile::Profile::rect(2.0 * reach, 2.0 * reach), reach, &names)?;
     let mut f = Fuse::new(a, &block, None)?;
     f.imprint = true;
-    f.run(BoolOp::Union).map_err(|e| e.op(crate::FaultOp::Imprint))
+    let mut r = f.run(BoolOp::Union).map_err(|e| e.op(crate::FaultOp::Imprint))?;
+    r.made = a.made.clone();
+    Ok(r)
 }
 
 /// A kernel failure between faces a hair apart is reported as that (`near::refusal`).
@@ -225,6 +228,10 @@ pub fn boolean_touching(a: &Body, b: &Body, op: BoolOp, touching: &[(Surface, Su
         let mut f = Fuse::new(a, b, Some(op))?;
         f.touching = touching.to_vec();
         Ok(f)
+    })
+    .map(|mut r| {
+        r.note_made(a, b);
+        r
     })
     .map_err(|e| near_touch_or(e, a, b))
 }

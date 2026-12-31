@@ -148,6 +148,7 @@ pub fn glue(a: &Body, fa: FaceId, b: &Body, fb: FaceId) -> Result<Body, KernelEr
         let f = out.add_face(shell, ploceus_geom_surf(sb0, face.surface), face.sense, face.tag.clone(), loops);
         out.faces[f.ix()].merged = face.merged.clone();
     }
+    out.made = a.made.iter().chain(&b.made).cloned().collect();
     // Every shared edge is used twice again: once by a's face beside it, once by b's.
     let uses = out.edge_uses();
     if let Some(e) = (0..a.edges.len()).find(|&e| !uses[e].is_empty() && uses[e].len() != 2) {
@@ -173,7 +174,7 @@ fn compact(b: Body) -> Body {
         }
     }
     let mut vnew = vec![u32::MAX; b.vertices.len()];
-    let mut out = Body { surfaces: b.surfaces, ..Body::default() };
+    let mut out = Body { surfaces: b.surfaces, made: b.made, ..Body::default() };
     for (i, v) in b.vertices.into_iter().enumerate() {
         if keep_v[i] {
             vnew[i] = out.vertices.len() as u32;

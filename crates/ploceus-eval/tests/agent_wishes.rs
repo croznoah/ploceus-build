@@ -416,7 +416,7 @@ fn faces_and_features_by_their_plain_names() {
     let m = built("part rail material PETG {\n  plate = box(80, 10, h: 60)\n  shelf = add box(80, 40, h: 5) at {y: -20, z: 55}\n}\nfixed rail.plate.side(+y)\nload 20 N on rail.shelf.top toward -z\ncheck safety_factor(rail) >= 2\n");
     let load = &m.loads[0].loads[0];
     let within = &load.faces.as_ref().unwrap().stretches[0].within;
-    assert!(!within.is_empty(), "the load goes on the shelf's stretch of the top alone");
+    assert!(!within.axes.is_empty(), "the load goes on the shelf's stretch of the top alone");
     assert_eq!(m.checks[0].pass, Some(true), "{}", m.checks[0].detail);
     let m = built("part body material PETG {\n  plate = box(60, 40, h: 6)\n  taps = cut hole(d: 3) through on plate.top at {x: 10, y: 0}\n}\nfixed body.plate.side(+x)\nload 20 N on body.plate.side(-x) toward -z\ncheck safety_factor(body, ignore: [taps]) >= 2\n");
     assert!(m.checks[0].detail.contains("solved without `taps`"), "{}", m.checks[0].detail);

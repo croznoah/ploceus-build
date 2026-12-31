@@ -98,6 +98,21 @@ pub fn save(b: &Body) -> String {
         w.ints(s.faces.iter().map(|f| f.ix()));
         w.nl();
     }
+    // (Only of a body that has any: the file of any other is as it always was.)
+    if !b.made.is_empty() {
+        w.word("made");
+        w.int(b.made.len());
+        w.nl();
+        for m in &b.made {
+            w.tag(&m.tag);
+            w.int(m.rings.len());
+            for r in m.rings.iter() {
+                w.int(r.len());
+                r.iter().for_each(|q| w.vec3(*q));
+            }
+            w.nl();
+        }
+    }
     w.word("end");
     w.nl();
     w.0
@@ -153,6 +168,20 @@ pub fn load(text: &str) -> Result<Body, String> {
     r.expect("shells")?;
     for _ in 0..r.int()? {
         b.shells.push(Shell { faces: r.ints()?.into_iter().map(|i| FaceId(i as u32)).collect() });
+    }
+    let at = r.at;
+    if r.expect("made").is_err() {
+        r.at = at;
+    } else {
+        for _ in 0..r.int()? {
+            let tag = r.tag()?;
+            let mut rings = Vec::new();
+            for _ in 0..r.int()? {
+                let n = r.int()?;
+                rings.push((0..n).map(|_| r.vec3()).collect::<Result<Vec<_>, _>>()?);
+            }
+            b.made.push(crate::topo::Made { tag, rings: Arc::new(rings) });
+        }
     }
     r.expect("end")?;
     check_ids(&b)?;

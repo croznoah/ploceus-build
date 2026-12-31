@@ -707,7 +707,15 @@ impl<'a> Judge<'a> {
         // (And at a corner no more either: where a round meets its flank with a kink of 15 degrees, the peak of the round is as wide
         // as without, and a notch with 165 MPa in it passed with 42. Nor more than the step there is high makes: with a nick of 0.00003 mm at the root of a round of 0.5 all of
         // that round was left out, and a bar with 420 MPa there passed with 275.)
-        round.map_or(far, |r| far.min(match self.lines[i].kind { Kind::Rim(_) => 0.5 * r, Kind::Corner => (0.3 * r).min(STEPS_OFF * self.low(i, far)), Kind::Joint => far }))
+        round.map_or(far, |r| far.min(match self.lines[i].kind { Kind::Rim(_) => 0.5 * r, Kind::Corner => (0.3 * r * self.sharp(i)).min(STEPS_OFF * self.low(i, far)), Kind::Joint => far }))
+    }
+
+    /// How sharp an inside edge is: how fast the stress falls away from it, of how fast it does at a square one. (A round with a kink
+    /// of 15 degrees at either end was left out for 0.3 of its radius from each, and of an arc of 34 degrees nothing was left:
+    /// a notch with 160 MPa in it passed with 46.)
+    fn sharp(&self, i: usize) -> f64 {
+        const SQUARE: f64 = 0.4555;
+        self.lines[i].faces.map_or(1.0, |(a, b)| (falls(a, b) / SQUARE).min(1.0))
     }
 
     /// How high the lower of the two faces at a sharp inside edge stands: how far along it the part goes on beside it. `far`: all of

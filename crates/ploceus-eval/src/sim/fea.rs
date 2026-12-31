@@ -646,7 +646,7 @@ pub(crate) fn sound(part: &str, case: &LoadCase, r: &ploceus_sim::fea::FeaResult
             (LoadKind::Force, _) => {
                 all += l.resultant();
                 size += l.magnitude.abs();
-                turn += (l.faces.as_ref().map_or(l.point, |f| f.centroid) - mid).cross(l.resultant());
+                turn += (l.faces.as_ref().filter(|_| l.spread).map_or(l.point, |f| f.centroid) - mid).cross(l.resultant());
             }
             (LoadKind::Torque, _) => {
                 turn += l.direction * l.magnitude;

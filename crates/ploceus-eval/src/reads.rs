@@ -537,8 +537,8 @@ pub(crate) fn body_key(b: &Body) -> Key {
     use ploceus_kernel::topo::{Coedge, Edge, Face, Loop, Shell, Vertex};
     let mut h = Fp::new("body");
     // (`boxed` is worked out from the rest.)
-    let Body { surfaces, vertices, edges, coedges, loops, faces, shells, boxed: _ } = b;
-    for n in [surfaces.len(), vertices.len(), edges.len(), coedges.len(), loops.len(), faces.len(), shells.len()] {
+    let Body { surfaces, vertices, edges, coedges, loops, faces, shells, made, boxed: _ } = b;
+    for n in [surfaces.len(), vertices.len(), edges.len(), coedges.len(), loops.len(), faces.len(), shells.len(), made.len()] {
         h.int(n);
     }
     for s in surfaces {
@@ -567,6 +567,15 @@ pub(crate) fn body_key(b: &Body) -> Key {
         for t in std::iter::once(tag).chain(merged) {
             let ploceus_kernel::Tag { feature, role, instance } = t;
             h.str(feature).str(role).int(*instance as usize);
+        }
+    }
+    for ploceus_kernel::topo::Made { tag: ploceus_kernel::Tag { feature, role, instance }, rings } in made {
+        h.str(feature).str(role).int(*instance as usize).int(rings.len());
+        for r in rings.iter() {
+            h.int(r.len());
+            for q in r {
+                h.of(q);
+            }
         }
     }
     for Shell { faces } in shells {

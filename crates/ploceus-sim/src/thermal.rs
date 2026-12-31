@@ -104,14 +104,14 @@ pub struct Named {
     pub own: Option<Vec<bool>>,
     /// Their triangles.
     pub tris: Vec<[Vec3; 3]>,
-    /// Only this stretch of them, if not all: axis (0 to 2), from, to.
-    pub within: Vec<(usize, f64, f64)>,
+    /// Only this of them, if not all.
+    pub within: ploceus_geom::Within,
 }
 
 impl Named {
     /// Whether what is at `p` is of their stretch.
     fn holds(&self, p: Vec3) -> bool {
-        self.within.iter().all(|&(k, lo, hi)| (lo..=hi).contains(&[p.x, p.y, p.z][k]))
+        self.within.has(p)
     }
 
     /// Whether they lie within `far` of `p`, or for faces of a part not solved for, within that of it and against
@@ -577,7 +577,7 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
         (Planes::even(lo - v3(cell, cell, cell), cell, n), cell)
     };
     let held = setup.boundaries.iter().filter_map(|b| if let Boundary::Held { on, .. } = b { Some(on) } else { None });
-    for &(k, from, to) in setup.face_sources.iter().map(|s| &s.on).chain(held).flat_map(|on| &on.within) {
+    for (k, from, to) in setup.face_sources.iter().map(|s| &s.on).chain(held).flat_map(|on| on.within.ends()) {
         [from, to].into_iter().for_each(|x| grid.split_at(k, x));
     }
     // (How many cells there are across its thinnest way, where it is flat.)

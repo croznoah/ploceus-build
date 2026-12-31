@@ -92,14 +92,19 @@ fn a_case_without_an_answer_is_told_beside_one_that_holds() {
     assert!(pass.is_none() && said.contains("case drag has no answer") && said.contains("the worst is main"), "{said}");
 }
 
-/// Only the middle ring is named, and the plate inside it is level with it: it all rests.
+/// Only the ring is named, and the plate inside it is level with it: the ring rests, and the design is told of the plate.
 #[test]
-fn a_plate_level_with_its_rim_does_not_rest_on_the_rim_alone() {
+fn a_plate_level_with_its_rim_is_told_of_where_the_rim_rests() {
     let of = |h: f64| {
-        warned(&built(&format!("part cover material PETG {{\n  seat = tube(od: 98, id: 82, h: 4)\n  grate = add cylinder(d: 82.01, h: {h}) at {{x: 0, y: 0, z: {}}}\n  holes = cut cylinder(d: 2.8, h: 9) at hexgrid(9, d: 74)\n}}\nrests cover.seat.bottom\nload 800 N on cover.grate.top toward -z\n", 4.0 - h)), "W0641").len()
+        let src = format!("part cover material PETG {{\n  seat = tube(od: 98, id: 82, h: 4)\n  grate = add cylinder(d: 82.01, h: {h}) at {{x: 0, y: 0, z: {}}}\n  holes = cut cylinder(d: 2.8, h: 9) at hexgrid(9, d: 74)\n}}\nrests cover.seat.bottom\nload 800 N on cover.grate.top toward -z\n", 4.0 - h);
+        let m = built(&src);
+        assert!(warned(&m, "W0641").is_empty());
+        // (The ring: 98 round 82.)
+        assert!((m.loads[0].supports[0].faces.area / 2261.9 - 1.0).abs() < 0.01, "{}", m.loads[0].supports[0].faces.area);
+        ploceus_eval::digest(&m, &src, "t.weave").contains("without `cover.grate.bottom`, level with it: name what of that rests there too")
     };
-    assert_eq!(of(4.0), 1);
-    assert_eq!(of(3.8), 0);
+    assert!(of(4.0));
+    assert!(!of(3.8));
 }
 
 /// `edges(lug, hoop.outside)` with the lug's ends level with the hoop's: only where they meet.

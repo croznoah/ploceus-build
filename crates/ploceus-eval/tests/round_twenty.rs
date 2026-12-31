@@ -98,9 +98,9 @@ fn a_push_on_faces_that_cancel_asks_which_way() {
     for l in ["20 N on bar.rib.top toward -z", "20 N on bar.bore toward -z", "2 kg on bar.bore", "20 N on bar.rib toward -z"] {
         assert!(said(&with(l), "E0642").is_empty(), "{l}: {:?}", with(l).diags);
     }
-    // A feature's name takes in its sides, and the digest says so.
+    // A feature's name takes in its sides, also those level with the bar's, and the digest says so.
     let text = ploceus_eval::digest(&with("20 N on bar.rib toward -z"), "", "t.weave");
-    assert!(text.contains("3 faces: `rib.side(+x)`, `rib.side(-x)`, `rib.top`"), "{text}");
+    assert!(text.contains("(536 mm², 5 faces: `rib.side(+x)`, `rib.side(-x)`, `rib.top`, `rib.side(-y)`, `rib.side(+y)`)"), "{text}");
 }
 
 /// Deeper is no cure for a hole in the wrong place.

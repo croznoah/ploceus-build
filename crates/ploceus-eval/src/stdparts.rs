@@ -186,6 +186,8 @@ pub(crate) fn move_part(pm: &mut PartModel, by: &Frame) {
             let ploceus_geom::Surface::Plane { frame } = *b.surface_of(ploceus_kernel::FaceId(i as u32)) else { continue };
             let n = if b.faces[i].sense { frame.z } else { -frame.z };
             if let Some(name) = side_name(n) {
+                let d = frame.z.dot(frame.origin);
+                b.made.iter_mut().filter(|m| is_side(&m.tag.role) && m.lies_in(frame.z, d)).for_each(|m| m.tag.role = name.clone());
                 if is_side(&b.faces[i].tag.role) {
                     b.faces[i].tag.role = name.clone();
                 }

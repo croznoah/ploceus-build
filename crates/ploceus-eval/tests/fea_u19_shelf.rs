@@ -163,14 +163,13 @@ fn the_shelf_point_load_gives_a_sensible_stable_safety_factor() {
         assert!(mpa(&n, "stress") >= mpa(&n, "pulls its layers apart at"), "{n}");
         sf.push(value(&c.detail));
     }
-    // `shelf.seat.bottom` is the whole underside (seat and deck are one face), so the 300 g
-    // presses straight into a held face: about 3 N on the ~7 mm patch the point load is spread
-    // over, 0.02-0.1 MPa under it, a safety factor in the hundreds (a 0.000 MPa peak once gave
-    // 890 to 1237, and a one-element spread 79 to 220, moving with the mesh)
+    // The deck, level with the seat and one face with it, is not held: it carries 3 N out past the leg on a brace, some 0.6 MPa in
+    // PLA. (Taken for held as well, the load pressed straight into what held it, and it had a factor in the hundreds; a 0.000
+    // MPa peak once gave 890 to 1237, and a one-element spread 79 to 220, moving with the mesh.)
     for s in &sf {
-        assert!((100.0..=5000.0).contains(s), "{sf:?}");
+        assert!((60.0..=100.0).contains(s), "{sf:?}");
     }
-    assert!(sf[0] / sf[1] < 3.0 && sf[1] / sf[0] < 3.0, "{sf:?}");
+    assert!(sf[0] / sf[1] < 1.2 && sf[1] / sf[0] < 1.2, "{sf:?}");
 }
 
 /// A wall hook pulled sideways near its tip by a point load: refinement chased the stress

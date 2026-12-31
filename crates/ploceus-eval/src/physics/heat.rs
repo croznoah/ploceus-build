@@ -122,7 +122,7 @@ pub(crate) fn read_line(cx: &Cx, l: &LoadLine, c: &mut Climate) -> Result<(), Di
             let mut spot = cx.spot(target).map_err(|m| err(m, target.span, "name a part (`in board`), faces (`on board.chip.top`) or a point on a part"))?;
             // The faces it goes in by, each lot with the stretch of it that is meant. (None: the whole part, or a point.)
             let whole = std::mem::take(&mut spot.tris);
-            let mut on: Vec<super::OfFace> = if whole.is_empty() { Vec::new() } else { vec![(whole, Vec::new())] };
+            let mut on: Vec<super::OfFace> = if whole.is_empty() { Vec::new() } else { vec![(whole, Default::default())] };
             on.append(&mut spot.stretches);
             // `heat 10 W on plate.top within x -5..5`: that stretch of the faces alone.
             if let Some(w) = clause("within") {
@@ -130,7 +130,7 @@ pub(crate) fn read_line(cx: &Cx, l: &LoadLine, c: &mut Climate) -> Result<(), Di
                     return Err(err("`within` is of the faces the heat goes `on`", w.span, "`heat 10 W on plate.top within x -5..5`"));
                 }
                 let within = crate::loads::stretch_of(w, &|e| cx.eval(e).map_err(|m| vec![err(m, e.span, "e.g. `within x -5..5`")])).map_err(|mut d| d.remove(0))?;
-                on.iter_mut().for_each(|o| o.1.extend(&within));
+                on.iter_mut().for_each(|o| o.1.axes.extend(&within));
                 on.retain(|(tris, within)| !crate::loads::of_stretch(tris, within).is_empty());
                 if on.is_empty() {
                     let (lo, hi) = (crate::checks::pt(spot.lo), crate::checks::pt(spot.hi));
@@ -154,7 +154,7 @@ pub(crate) fn read_line(cx: &Cx, l: &LoadLine, c: &mut Climate) -> Result<(), Di
             }
             if in_part || on.is_empty() {
                 let region = if in_part { Region::Whole } else { spot.region(1.5) };
-                c.sources.push(Source { part: spot.part, watts: w, region, on: Vec::new(), within: Vec::new(), text });
+                c.sources.push(Source { part: spot.part, watts: w, region, on: Vec::new(), within: Default::default(), text });
                 return Ok(());
             }
             // (Evenly over all of them.)
@@ -339,13 +339,13 @@ fn holds_of(p: &crate::PartModel) -> Res<f64> {
 }
 
 /// Faces of a part as the solver takes them; without its mesh, of one that is not solved for.
-fn faces_of(mesh: Option<&ploceus_sim::solidmesh::SolidMesh>, tris: &[[Vec3; 3]], within: &[(usize, f64, f64)]) -> std::sync::Arc<Named> {
+fn faces_of(mesh: Option<&ploceus_sim::solidmesh::SolidMesh>, tris: &[[Vec3; 3]], within: &ploceus_geom::Within) -> std::sync::Arc<Named> {
     let bits = |t: &[Vec3; 3]| t.map(|p| [p.x, p.y, p.z].map(f64::to_bits));
     let own = mesh.map(|m| {
         let all: std::collections::HashSet<_> = tris.iter().map(bits).collect();
         m.triangles.iter().map(|t| all.contains(&bits(&t.map(|i| m.positions[i as usize])))).collect()
     });
-    std::sync::Arc::new(Named { own, tris: tris.to_vec(), within: within.to_vec() })
+    std::sync::Arc::new(Named { own, tris: tris.to_vec(), within: within.clone() })
 }
 
 /// How many cells heat is solved on at most, the first time and each time finer.

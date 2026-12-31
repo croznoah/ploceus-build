@@ -2620,6 +2620,7 @@ impl Ev {
         };
         built
             .map(|(mut b, gear, mut marks)| {
+                b.made.iter_mut().for_each(|m| m.tag.feature = feature.to_string());
                 for f in &mut b.faces {
                     f.tag.feature = feature.to_string();
                     for m in &mut f.merged {
@@ -2699,6 +2700,7 @@ impl Ev {
                     }
                     t.instance = 0;
                 };
+                b.made.iter_mut().for_each(|m| rename(&mut m.tag));
                 for f in &mut b.faces {
                     rename(&mut f.tag);
                     for m in &mut f.merged {

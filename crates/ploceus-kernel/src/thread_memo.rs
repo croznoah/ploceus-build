@@ -31,6 +31,7 @@ fn key(d: f64, pitch: f64, core: (f64, f64), ridge: (f64, f64), tol: f64) -> Key
 /// The body with every name of `from` changed to `to`.
 fn renamed(mut b: Body, from: &str, to: &str) -> Body {
     if from != to {
+        b.made.iter_mut().filter(|m| m.tag.feature == from).for_each(|m| m.tag.feature = to.to_string());
         for f in &mut b.faces {
             if f.tag.feature == from {
                 f.tag.feature = to.to_string();
