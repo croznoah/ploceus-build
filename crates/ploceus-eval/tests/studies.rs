@@ -1273,3 +1273,13 @@ fn a_tee_on_a_thick_block_tires_sooner() {
     let foot = |way: &str| told(&format!("part base material S355 {{ p = box(140, 60, h: 30) at {{x: 0, y: 0, z: -30}} }}\npart post material S355 {{ s = box(8, 60, h: 80) }}\nweld {way} fillet 8 mm\nfixed base.p.bottom\nload 500 N on post.s.top toward +x\ncheck weld_fatigue(post, cycles: 2000000) >= 1\n"), "weld_fatigue").0.unwrap();
     near(foot("base to post"), foot("post to base"), 0.01, "a fillet named the other way about");
 }
+
+/// A rod with a slot down each side has two round faces: the rim of its hole met both, and its weld was told twice as long.
+#[test]
+fn a_slotted_rod_has_one_weld_round_it() {
+    let rod = |slots: &str| built(&format!("part base material S355 {{ p = box(60, 60, h: 12)\n  h = cut cylinder(d: 20, h: 40) at {{x: 0, y: 0, z: -10}} }}\npart rod material S355 {{ a = cylinder(d: 20, h: 60)\n{slots} }}\nweld rod to base fillet 5 mm on base.p.top\nfixed base.p.bottom\nload 30000 N on rod.a.top toward +z\ncheck weld_safety(rod) >= 1\n"));
+    let (whole, slotted) = (rod(""), rod("  g1 = cut box(2, 4, h: 80) at {x: 0, y: 10, z: -5}\n  g2 = cut box(2, 4, h: 80) at {x: 0, y: -10, z: -5}\n"));
+    near(slotted.welds[0].length, whole.welds[0].length, 0.1, "as long as round a whole one");
+    let value = |m: &Model| check(m, "weld_safety").detail.split("weld_safety is ").nth(1).and_then(|t| t.split(' ').next()?.parse::<f64>().ok()).unwrap();
+    near(value(&slotted), value(&whole), 0.15, "and as strong");
+}

@@ -736,6 +736,11 @@ fn edges(a: &Body, b: &Body) -> (Vec<Edge>, Vec<Place>) {
                             let at = |k: f64| { let t = std::f64::consts::TAU * k / n as f64; ca.x * t.dcos() + ca.y * t.dsin() };
                             let p = |k: f64| ca.origin + ca.z * z + at(k) * rad;
                             let round = at(k as f64 + 0.5);
+                            // (Once: a rod with a slot down each side has two round faces, and the whole rim met each of them.)
+                            let there = |e: &Edge| (e.ends[0] - p(k as f64)).length() < 1e-6 && (e.ends[1] - p(k as f64 + 1.0)).length() < 1e-6 && e.up.dot(ca.z * way) > 0.0;
+                            if out[..from].iter().any(there) {
+                                continue;
+                            }
                             // The rod stands on the hole's part, or that stands on the rod's end.
                             out.push(Edge { ends: [p(k as f64), p(k as f64 + 1.0)], up: ca.z * way, out: if hole_ends { round } else { -round }, first: hole_ends == rod, bore: false, flush, curls: 0.0, patch });
                         }
