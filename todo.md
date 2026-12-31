@@ -75,7 +75,7 @@ The random tester shows that answers are consistent, not that they're right. It 
 - [x] The same for pinned parts.
 - [x] And for bolted parts, with bolts modelled as solids.
 - [x] Compare verdicts as well as numbers, with limits set close to the answer. (Single and glued: 67 designs with limits 5, 10 and 20% away from CalculiX's answer. Of 334 answers none is wrong and 19 are "not proven", 13 of them where the part is 5% past its limit. Left out: 14 designs that buckle first and three prints, which are judged by direction.)
-- [ ] Try stiffer contact in CalculiX too, so its own settings aren't mistaken for the truth.
+- [x] Try stiffer contact in CalculiX too, so its own settings aren't mistaken for the truth. (Three pinned designs with its contact a quarter as stiff as we set it, as we set it, and for two of them four times as stiff: what we compare with moves by at most 1.1% and 0.3%. Its highest single spot under the pin goes up by 4 to 8% with every step, and is not compared.)
 
 **Cluster:** one small job per design.
 
