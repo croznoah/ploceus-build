@@ -1303,7 +1303,24 @@ pub(crate) fn bend(shop: &Shop, part: &str, case: &str, level: Level) -> Res<Ben
     let mut on = vec![false; mesh.nodes.len()];
     mesh.boundary.iter().filter(|f| pushed_on.contains(&f.source_tri)).for_each(|f| f.v.iter().for_each(|&v| on[v as usize] = true));
     let p = ploceus_sim::fea::peak_off_edges(&s.problem, mesh, &result.strain, &|i| on[i]);
-    Ok(Bent { result, stretched: (p.value, vec(p.at)), pushed, soft, takes: (mat.m.strain_repeated, mat.m.strain_single), material: mat.name.clone(), skipped: Vec::new() })
+    // (Across its layers a print takes less: what it takes goes by the place that is nearest to that, and by the way it is
+    // stretched there. By the way along them alone an arm that stood up from the bed passed at 1.6% where it cracks at 1.1.)
+    let frame = mat.frame();
+    let share = |i: usize| frame.elongation_along(most_pulled(&result.stress[i])) / mat.m.elongation_xy;
+    let near: Vec<f64> = (0..result.strain.len()).map(|i| result.strain[i] / share(i).max(1e-3)).collect();
+    let worst = ploceus_sim::fea::peak_off_edges(&s.problem, mesh, &near, &|i| on[i]);
+    let least = if worst.value > 0.0 { (p.value / worst.value).min(1.0) } else { 1.0 };
+    Ok(Bent { result, stretched: (p.value, vec(p.at)), pushed, soft, takes: (mat.m.strain_repeated * least, mat.m.strain_single * least), material: mat.name.clone(), skipped: Vec::new() })
+}
+
+/// The way a stress (xx, yy, zz, yz, zx, xy) pulls hardest.
+fn most_pulled(s: &[f64; 6]) -> Vec3 {
+    let l = ploceus_sim::fea::principal(s).into_iter().fold(f64::NEG_INFINITY, f64::max);
+    let rows = [Vec3 { x: s[0] - l, y: s[5], z: s[4] }, Vec3 { x: s[5], y: s[1] - l, z: s[3] }, Vec3 { x: s[4], y: s[3], z: s[2] - l }];
+    let all = [rows[0].cross(rows[1]), rows[1].cross(rows[2]), rows[2].cross(rows[0])];
+    let big = all.into_iter().max_by(|a, b| a.length().total_cmp(&b.length())).unwrap_or(Vec3::ZERO);
+    // (Pulled alike two ways, or not at all: neither is the one.)
+    big.try_normalized().unwrap_or(Vec3::X)
 }
 
 /// A face pushed evenly goes its way in the middle of it. Where it is in pieces on arms of their

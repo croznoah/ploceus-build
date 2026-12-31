@@ -58,6 +58,10 @@ impl Hook {
         let lead = if run > 1e-6 { (overlap / run).datan().to_degrees().round() } else { 30.0 };
         Some(Hook { w, t, l, overlap, lead, release })
     }
+    /// How far it is strained at its root as it goes on, near enough to tell two of a kind apart.
+    pub(crate) fn strain(&self) -> f64 {
+        1.5 * self.t * self.overlap / (self.l * self.l)
+    }
     /// How far the holding face slopes down the arm (0 for a square one).
     fn hold(&self) -> f64 {
         if self.release >= 89.999 { 0.0 } else { self.overlap / self.release.to_radians().dtan() }
@@ -74,6 +78,55 @@ pub(crate) fn true_frame(body: Option<&ploceus_kernel::Body>, f: &Frame, h: &Hoo
     }
     let flipped = Frame { origin: f.origin, x: -f.x, y: -f.y, z: f.z };
     if probe(&flipped) { flipped } else { *f }
+}
+
+/// A hook as its arm bends in the body it ended up in: one of the same width, as thick and as long as an even arm that is
+/// strained as much and takes as much to bend. What is grown against it, a rib down its back, a lip it runs through or a
+/// slot cut in it are read off the body: by its section every so far along, bent by a push at its tip.
+pub(crate) fn as_built(body: Option<&ploceus_kernel::Body>, f: &Frame, h: &Hook) -> Hook {
+    let Some(b) = body else { return h.clone() };
+    let f = true_frame(body, f, h);
+    const FAR: f64 = 1000.0;
+    const UP: usize = 56;
+    const WIDE: usize = 12;
+    let (dz, dy) = (h.l / UP as f64, h.w / WIDE as f64);
+    // How far the tip goes, and how far it is strained at most, for one push.
+    let mut even = (0.0, 0.0f64);
+    let of = |i: f64, c: f64, arm: f64, so: &mut (f64, f64)| {
+        so.0 += arm * arm / i * dz;
+        so.1 = so.1.max(arm * c / i);
+    };
+    let mut so = (0.0, 0.0f64);
+    for k in 0..UP {
+        let z = (k as f64 + 0.5) * dz;
+        let arm = h.l - z;
+        of(h.w * h.t.powi(3) / 12.0, 0.5 * h.t, arm, &mut even);
+        let strips: Vec<(f64, f64)> = (0..WIDE)
+            .filter_map(|j| {
+                let from = f.to_world(v3(-FAR, (j as f64 + 0.5) * dy - 0.5 * h.w, z));
+                let mut at: Vec<f64> = ploceus_kernel::ray_hits(b, from, f.x).into_iter().map(|x| x.0 - FAR).collect();
+                at.sort_by(f64::total_cmp);
+                at.dedup_by(|a, b| (*a - *b).abs() < 1e-7);
+                at.chunks(2).filter(|c| c.len() == 2).map(|c| (c[0], c[1])).find(|s| s.0 < -0.2 * h.t && s.1 > -0.8 * h.t)
+            })
+            .collect();
+        let area: f64 = strips.iter().map(|s| s.1 - s.0).sum();
+        if area <= 1e-9 {
+            return h.clone();
+        }
+        let mid = strips.iter().map(|s| 0.5 * (s.1 * s.1 - s.0 * s.0)).sum::<f64>() / area;
+        let i = dy * strips.iter().map(|s| ((s.1 - mid).powi(3) - (s.0 - mid).powi(3)) / 3.0).sum::<f64>();
+        let c = strips.iter().map(|s| (s.1 - mid).max(mid - s.0)).fold(0.0, f64::max);
+        of(i, c, arm, &mut so);
+    }
+    let (goes, strained) = so;
+    let (strain, force) = ((strained / goes) / (even.1 / even.0), even.0 / goes);
+    if (strain - 1.0).abs() < 0.03 && (force - 1.0).abs() < 0.05 {
+        return h.clone();
+    }
+    // (Strain goes by t / l², force by t³ / l³.)
+    let slim = force.cbrt();
+    Hook { t: h.t * slim * slim / strain, l: h.l * slim / strain, ..h.clone() }
 }
 
 fn r1(x: f64) -> String {
@@ -202,7 +255,8 @@ pub(crate) fn facts(ev: &mut Ev, file: &File, model: &Model) -> Vec<crate::Note>
             let side = crate::printing::side_for(pm, &model.loads, None).0;
             let up = print_up(&side);
             let fr = true_frame(pm.body.as_ref(), &first.frame, &h);
-            let r = sim(&h, &fr, material, up);
+            let built = fi.instances.iter().take(24).map(|i| as_built(pm.body.as_ref(), &i.frame, &h)).max_by(|a, b| a.strain().total_cmp(&b.strain())).unwrap_or_else(|| h.clone());
+            let r = sim(&built, &fr, material, up);
             let rep = repeated(material, up, fr.z);
             let across = layered && fr.z.dot(up).abs() > 0.7;
             let n = fi.instances.len();
@@ -274,7 +328,7 @@ pub(crate) fn facts(ev: &mut Ev, file: &File, model: &Model) -> Vec<crate::Note>
                         crate::feat_span(file, &pm.name, &f.name),
                     )
                     .path(format!("{}.{}", pm.name, f.name))
-                    .fix(format!("{turn}make the arm longer (`l: {}`), thinner (`t: {}`), or the catch shallower (`overlap: {}`)", trim(need_l), trim(need_t.max(0.4)), trim(((h.overlap / k * 0.98) * 100.0).floor() / 100.0))),
+                    .fix(if (built.l, built.t) != (h.l, h.t) { format!("{turn}leave more of the arm free of what is grown against it") } else { format!("{turn}make the arm longer (`l: {}`), thinner (`t: {}`), or the catch shallower (`overlap: {}`)", trim(need_l), trim(need_t.max(0.4)), trim(((h.overlap / k * 0.98) * 100.0).floor() / 100.0)) }),
                 );
             }
         }

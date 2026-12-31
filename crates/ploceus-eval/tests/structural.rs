@@ -303,3 +303,81 @@ fn a_pin_with_play_bends_by_itself_until_it_touches() {
     // 32 F L / (pi d³) = 47.7 MPa where it is held; it bends 0.03 mm.
     assert!(c.pass == Some(true) && (41.0..53.0).contains(&peak) && c.detail.contains("apart"), "{}", c.detail);
 }
+
+/// A living hinge folds across its web, whichever way that lies: the box round its feature had a groove at 45 degrees 60 mm
+/// long, and three grooves in one feature 52.
+#[test]
+fn a_hinge_is_as_long_as_its_web() {
+    let of = |body: &str, ask: &str| {
+        let src = format!("printer {{ material: PETG, infill: 100 }}\npart one {{ {body} }}\ncheck hinge_strain(one.hinge, {ask}) <= 0.05\n");
+        let m = evaluate(&src);
+        check(&m, "hinge_strain").clone()
+    };
+    let full = 0.4 * 0.5 * std::f64::consts::PI / (2.0 * 1.5);
+    for body in [
+        "b = box(60, 60, h: 3)\n hinge = cut box(1.5, 90, h: 2.6) on b.top at {x: 0, y: 0} spin 45",
+        "b = box(80, 80, h: 3)\n hinge = cut box(1.5, 80, h: 2.6) on b.top at row(3, 25)",
+        "b = box(60, 30, h: 3)\n hinge = cut polygon([-10, 0], [10, 0], [10, -1], [0.75, -1], [0.75, -2.6], [-0.75, -2.6], [-0.75, -1], [-10, -1], depth: 30) on b.side(-y) at {x: 0, z: 3}",
+    ] {
+        near(value(&of(body, "angle: 90 deg")), full, 0.02, body);
+    }
+    // Slits close together share the fold; a strap longer than it is wide folds along itself.
+    near(value(&of("b = box(80, 30, h: 3)\n hinge = cut box(1, 30, h: 2.6) on b.top at row(16, 2.5)", "angle: 90 deg")), 0.0196, 0.03, "sixteen slits");
+    near(value(&of("b = box(60, 5, h: 3)\n hinge = cut box(20, 5, h: 2) on b.top at {x: 0, y: 0}", "angle: 90 deg")), 0.0393, 0.06, "a strap");
+    // And asked to last a hundred thousand folds it has to.
+    let body = "b = box(80, 30, h: 3)\n hinge = cut box(10, 30, h: 2.6) on b.top at {x: 0, y: 0}";
+    assert_eq!(of(body, "angle: 55 deg").pass, Some(true));
+    let often = of(body, "angle: 55 deg, cycles: 100000");
+    assert!(often.pass == Some(false) && often.detail.contains("short of the"), "{}", often.detail);
+}
+
+/// Screws hold as the weakest of them does, wherever it is in the list, and those that go into nothing hold nothing.
+#[test]
+fn each_screw_is_looked_at_for_itself() {
+    let four = |at: &str| {
+        let m = evaluate(&format!("printer {{ material: PETG, infill: 100 }}\npart box {{ b = box(60, 40, h: 2) at {{x: 0, y: 0, z: 0}}\n boss = add box(14, 14, h: 10) on b.bottom at {{x: -20, y: -10}}\n h = cut hole(M3 tap, depth: 11) on b.top at {at} }}\npart lid {{ p = box(60, 40, h: 3) at {{x: 0, y: 0, z: 2}}\n h = cut hole(M3 clearance) on p.top at {at} through }}\nhardware M3x12 pan x4 at lid.h\ncheck pullout(lid.h) >= 100 N\ncheck strip_torque(lid.h) >= 0.1 N*m\n"));
+        (value(check(&m, "pullout")), value(check(&m, "strip_torque")))
+    };
+    let (first, last) = (four("{x: -20, y: -10}, {x: 20, y: -10}, {x: -20, y: 10}, {x: 20, y: 10}"), four("{x: 20, y: -10}, {x: -20, y: 10}, {x: 20, y: 10}, {x: -20, y: -10}"));
+    near(first.0, last.0, 1e-3, "in either order");
+    near(first.1, last.1, 1e-3, "and to strip");
+    near(first.0, 1242.0, 0.02, "four of 2 mm");
+    let m = evaluate("printer { material: PETG, infill: 100 }\npart box { b = box(20, 20, h: 12) at {x: -20, y: -10, z: 0}\n h = cut hole(M3 tap, depth: 11) on b.top at {x: -20, y: -10} }\npart lid { p = box(60, 40, h: 3) at {x: 0, y: 0, z: 12}\n h = cut hole(M3 clearance) on p.top at {x: -20, y: -10}, {x: 20, y: -10}, {x: -20, y: 10}, {x: 20, y: 10} through }\nhardware M3x12 pan x4 at lid.h\ncheck pullout(lid.h) >= 3000 N\n");
+    let c = check(&m, "pullout");
+    near(value(c), 1397.0, 0.02, "one of four");
+    assert!(c.detail.contains("3 of the 4 go into nothing"), "{}", c.detail);
+}
+
+/// An insert holds by what of it is in plastic, and a screw by where its head sits.
+#[test]
+fn an_insert_and_a_sunk_head_go_by_what_is_there() {
+    let pull = |src: &str| { let m = evaluate(src); value(check(&m, "pullout")) };
+    let plate = |h: f64| pull(&format!("printer {{ material: PETG, infill: 100 }}\npart a {{ b = box(30, 30, h: {h})\n h = cut hole(d: 4) on b.top at {{x: 0, y: 0}} through }}\nhardware M3 insert x1 at a.h\ncheck pullout(a.h) >= 100 N\n"));
+    near(plate(2.0) / plate(7.0), 2.0 / 5.7, 0.02, "2 mm of 5.7");
+    let lid = |hole: &str, h: f64| pull(&format!("printer {{ material: PETG, infill: 100 }}\npart box {{ b = box(30, 30, h: 20) at {{x: 0, y: 0, z: 0}}\n h = cut hole(M3 tap, depth: 16) on b.top at {{x: 0, y: 0}} }}\npart lid {{ p = box(30, 30, h: {h}) at {{x: 0, y: 0, z: 20}}\n h = cut hole(M3 {hole}) on p.top at {{x: 0, y: 0}} through }}\nhardware M3x12 socket x1 at lid.h\ncheck pullout(lid.h) >= 100 N\n"));
+    near(lid("counterbore", 10.0), 825.0, 0.03, "5.3 mm of thread under a sunk head");
+    near(lid("clearance", 6.0), 932.0, 0.02, "6 mm under one on the face");
+}
+
+/// A bolt that pulls on a plate goes by the side it pulls to, by how deep its hole is, by the plate that is there round a
+/// hole too wide for it, and by the thinner strip beside it.
+#[test]
+fn a_bolt_bears_on_what_is_there() {
+    let of = |body: &str, more: &str, ask: &str| { let m = evaluate(&format!("printer {{ material: PLA, infill: 100 }}\npart s {{ {body} }}\n{more}\ncheck bearing(s.h, {ask}) >= 1\n")); value(check(&m, "bearing")) };
+    let step = "b = box(60, 30, h: 6) at {x: 0, y: 0, z: 0}\n pad = add box(30, 30, h: 5.9) on b.top at {x: 15, y: 0}\n h = cut hole(d: 6) at {x: 0, y: 0, z: 0} through";
+    near(of(step, "", "load: 900 N, toward: -x"), 2.0, 0.02, "to the thin side");
+    near(of(step, "", "load: 900 N, toward: +x"), 3.97, 0.02, "to the thick one");
+    near(of("b = box(60, 30, h: 10)\n h = cut hole(d: 6, depth: 6) on b.top at {x: 10, y: 0}", "", "load: 900 N, toward: +x"), 2.0, 0.02, "a blind hole");
+    near(of("b = box(60, 14, h: 5)\n h = cut hole(d: 8) on b.top at {x: 24, y: 0} through", "hardware M4x10 socket x1 at s.h", "load: 300 N, toward: +x"), 1.15, 0.03, "2 mm ahead of a wide hole");
+    near(of("b = box(60, 40, h: 5)\n h = cut hole(d: 6) on b.top at {x: 15, y: 16.5} through", "", "load: 300 N, toward: +x"), 0.83, 0.03, "half a millimetre beside it");
+}
+
+/// A snap arm bends by what of it is free, and an arm that stands across its layers takes what they do.
+#[test]
+fn a_snap_arm_is_as_it_is_built() {
+    let lid = |more: &str| { let m = evaluate(&format!("part lid material PETG infill: 100 print: +x {{ p = box(40, 40, h: 4)\n clip = add snap_hook(w: 8, overlap: 0.8, t: 1.6, l: 14) on p.top at {{x: 0, y: 0}} toward +y\n{more} }}\ncheck snap_strain(lid.clip) <= 0.02\n")); check(&m, "snap_strain").clone() };
+    near(value(&lid("")), 1.5 * 1.6 * 0.8 / (14.0 * 14.0), 0.01, "by hand");
+    let held = lid(" wall = add box(20, 12, h: 8) on p.top at {x: 0, y: -6}");
+    near(value(&held), 1.5 * 1.6 * 0.8 / 36.0, 0.06, "its lower 8 mm held");
+    assert!(held.pass == Some(false) && held.detail.contains("grown against"), "{}", held.detail);
+}

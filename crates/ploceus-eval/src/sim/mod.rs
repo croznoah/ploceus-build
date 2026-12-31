@@ -884,6 +884,8 @@ struct Measured {
     dim: Dim,
     detail: String,
     fix: Option<String>,
+    /// It does not hold, whatever the limit it is checked against.
+    fails: bool,
 }
 
 /// The design with one part built without some of its features, and the loads on it read again.
@@ -1069,6 +1071,7 @@ fn found(ev: &mut Ev, sim: &mut Sim, cases: &[LoadCase], e: &Expr) -> CheckRepor
     let shown = format!("{} is {}{}", crate::expr::check_text(lhs), value, m.detail);
     match crate::expr::binary(*op, Value::Num(m.value, Some(m.dim)), limit_v.clone(), e.span) {
         Ok(Value::Bool(b)) => {
+            let b = b && !m.fails;
             let detail = match (&m.fix, b) {
                 (Some(f), false) => format!("{shown}; fix: {f}"),
                 _ => shown,
@@ -1308,10 +1311,10 @@ fn structural(ev: &Ev, sim: &mut Sim, cases: &[LoadCase], n: &str, args: &[Arg],
                 let fix = format!("make the section through {} deeper in the direction it bends (stress goes as 1/depth²) or wider, or shorten the reach from it to the load", fmt_pt(b.centre));
                 let not_proven = match (n, limit) {
                     ("stress", Some(l)) if less && b.stress > l => {
-                        return Ok(Measured { value: b.stress, dim: Dim::PRESSURE, detail: format!(" at least, in case {} ({}) [bound at one section; {why}]", c.name, b.text()), fix: Some(fix) });
+                        return Ok(Measured { value: b.stress, dim: Dim::PRESSURE, detail: format!(" at least, in case {} ({}) [bound at one section; {why}]", c.name, b.text()), fix: Some(fix), fails: false });
                     }
                     ("safety_factor", Some(l)) if !less && sf < l => {
-                        return Ok(Measured { value: sf, dim: Dim::NONE, detail: format!(" at most, in case {} ({}) [bound at one section; {why}]", c.name, b.text()), fix: Some(fix) });
+                        return Ok(Measured { value: sf, dim: Dim::NONE, detail: format!(" at most, in case {} ({}) [bound at one section; {why}]", c.name, b.text()), fix: Some(fix), fails: false });
                     }
                     // Within the limit is no proof: a corner, a thin wall or a branch past that
                     // section can still be the weak place.
@@ -1576,7 +1579,7 @@ fn structural(ev: &Ev, sim: &mut Sim, cases: &[LoadCase], n: &str, args: &[Arg],
     if let Some(n0) = mat::inside_note(&ev.parts[i], &cold) {
         detail += &format!("; assumes {n0}");
     }
-    Ok(Measured { value: v, dim, detail, fix })
+    Ok(Measured { value: v, dim, detail, fix, fails: false })
 }
 
 /// What to change when a part bends or strains too much: deepen the section where it peaks
