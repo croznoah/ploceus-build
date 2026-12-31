@@ -803,6 +803,12 @@ impl Asked<'_, '_> {
                         } else {
                             LETS_GO
                         }.into());
+                        // (Where a screw of it is pulled out, that is why: with nothing pressing any more, nothing holds it sideways.)
+                        let gave = gone.iter().map(|&k| &t.strength[k]).filter(|s| n == "assembly_safety" && s.0 < 1.0 && self.limit.is_none_or(|l| s.0 < l) && s.3.starts_with("the ") && s.3.contains(" screw `")).min_by(|a, b| a.0.total_cmp(&b.0));
+                        if let Some((v, _, at, why)) = gave {
+                            let fix = self.fix(*v, |_| "more or larger screws, or longer ones that go deeper into what holds them".into());
+                            return Ok(more(*v, dim, format!(" at {}: {why}: it gives, and {who} comes loose{fix}{tier}", pt(*at))));
+                        }
                         return Ok(more(v, dim, format!(" as {who} comes loose: nothing holds it against what pushes on it{fix}{tier}")));
                     }
                     // What holds it is part of how strong it is: a weld gives as a screw does.
