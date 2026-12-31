@@ -1597,23 +1597,72 @@ impl<'a> Nearest<'a> {
     }
 }
 
-/// What a joint carries at its spots (where, how much of it, how hard it presses and what goes sideways), over those within
-/// `reach` of one: how hard they press and how hard they are sheared.
-fn over_patch(held: &[(P3, f64, f64, P3)], i: usize, reach: f64) -> (f64, f64) {
-    let (mut area, mut press, mut side) = (0.0, 0.0, [0.0; 3]);
-    for h in held.iter().filter(|h| (0..3).all(|k| (h.0[k] - held[i].0[k]).abs() <= reach)) {
-        area += h.1;
-        press += h.1 * h.2;
-        (0..3).for_each(|k| side[k] += h.1 * h.3[k]);
+/// What a joint carries at its spots (where, how much of it, how hard it presses and what goes sideways), by small cells of
+/// where they are: to sum over a patch, one that is all inside counts as it is. (Each spot was held against all others: of
+/// 170,000 of them that took a third of the solve.)
+struct Cells<'a> {
+    held: &'a [(P3, f64, f64, P3)],
+    reach: f64,
+    wide: f64,
+    of: std::collections::BTreeMap<[i64; 3], Cell>,
+}
+
+/// Its spots, the box they are in, and what they come to.
+struct Cell {
+    spots: Vec<u32>,
+    lo: P3,
+    hi: P3,
+    sum: (f64, f64, P3),
+}
+
+impl Cells<'_> {
+    fn of(held: &[(P3, f64, f64, P3)], reach: f64) -> Cells<'_> {
+        let wide = (reach / 6.0).max(1e-6);
+        let mut of: std::collections::BTreeMap<[i64; 3], Cell> = Default::default();
+        for (i, h) in held.iter().enumerate() {
+            let c = of.entry(h.0.map(|x| (x / wide).floor() as i64)).or_insert(Cell { spots: Vec::new(), lo: h.0, hi: h.0, sum: (0.0, 0.0, [0.0; 3]) });
+            c.spots.push(i as u32);
+            (0..3).for_each(|k| (c.lo[k], c.hi[k]) = (c.lo[k].min(h.0[k]), c.hi[k].max(h.0[k])));
+            add(&mut c.sum, &(h.1, h.1 * h.2, h.3.map(|x| h.1 * x)));
+        }
+        Cells { held, reach, wide, of }
     }
-    (press / area, norm(side) / area)
+    /// How hard they press and how hard they are sheared within `reach` of one, along each axis.
+    fn over_patch(&self, i: usize) -> (f64, f64) {
+        let (p, held) = (self.held[i].0, self.held);
+        let on = |q: &P3| (0..3).all(|k| (q[k] - p[k]).abs() <= self.reach);
+        // (A cell more all round: which one a spot is in is rounded one way, how far off it is another.)
+        let [lo, hi] = [-1.0, 1.0].map(|s| p.map(|x| ((x + s * self.reach) / self.wide).floor() as i64 + s as i64));
+        let mut t = (0.0, 0.0, [0.0; 3]);
+        for x in lo[0]..=hi[0] {
+            for y in lo[1]..=hi[1] {
+                for c in self.of.range([x, y, lo[2]]..=[x, y, hi[2]]).map(|c| c.1) {
+                    if on(&c.lo) && on(&c.hi) {
+                        add(&mut t, &c.sum);
+                    } else {
+                        for h in c.spots.iter().map(|n| &held[*n as usize]).filter(|h| on(&h.0)) {
+                            add(&mut t, &(h.1, h.1 * h.2, h.3.map(|x| h.1 * x)));
+                        }
+                    }
+                }
+            }
+        }
+        (t.1 / t.0, norm(t.2) / t.0)
+    }
+}
+
+fn add(t: &mut (f64, f64, P3), x: &(f64, f64, P3)) {
+    t.0 += x.0;
+    t.1 += x.1;
+    (0..3).for_each(|k| t.2[k] += x.2[k]);
 }
 
 /// How hard glue is pulled and sheared where that is most, and where, as its data sheet counts it. `area`: of the joint.
 fn glue(held: &[(P3, f64, f64, P3)], area: f64) -> (f64, P3) {
     let wide = area.sqrt();
     let (pulled, sheared) = ((PATCH * wide).min(SHEET), (SHEARED * wide).min(SHEET));
-    let at = |i: usize| ((-over_patch(held, i, pulled).0).max(0.0).powi(2) + over_patch(held, i, sheared).1.powi(2)).sqrt();
+    let by = [pulled, sheared].map(|reach| Cells::of(held, reach));
+    let at = |i: usize| ((-by[0].over_patch(i).0).max(0.0).powi(2) + by[1].over_patch(i).1.powi(2)).sqrt();
     crate::pool::runs(held.len(), 64, at).into_iter().zip(held).fold((0.0, [0.0; 3]), |t, (x, h)| if x > t.0 { (x, h.0) } else { t })
 }
 
@@ -3024,7 +3073,8 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head],
             r.shear = norm(sideways);
             // (How hard, as a patch of the joint carries it: at one point it hangs on how the two meshes meet.)
             let reach = PATCH * r.area.1.sqrt();
-            for (i, press) in crate::pool::runs(held.len(), 64, |i| over_patch(&held, i, reach).0).into_iter().enumerate() {
+            let by = Cells::of(&held, reach);
+            for (i, press) in crate::pool::runs(held.len(), 64, |i| by.over_patch(i).0).into_iter().enumerate() {
                 if press > r.hardest.0 {
                     r.hardest = (press, held[i].0);
                 }
@@ -3145,6 +3195,24 @@ mod tests {
         fn project(&self, face: u32, p: P3) -> Option<P3> {
             let past = 0.5 * (p[0] + p[2] - 10.0);
             Some(if face == 0 { [p[0], p[1], 0.0] } else { [p[0] - past, p[1], p[2] - past] })
+        }
+    }
+
+    /// What a patch of a joint carries is the same by cells as spot by spot.
+    #[test]
+    fn a_patch_by_cells_is_the_same_as_spot_by_spot() {
+        let at = |i: usize, k: f64| ((i as f64 * k).dsin() * 43758.5453).fract();
+        let held: Vec<(P3, f64, f64, P3)> = (0..3000).map(|i| ([40.0 * at(i, 1.3), 25.0 * at(i, 2.7), 2.0 * at(i, 0.7)], 1.0 + at(i, 3.1).abs(), 30.0 * at(i, 5.9), [at(i, 7.7), at(i, 0.3), at(i, 9.1)])).collect();
+        for reach in [0.4, 3.0, 12.0, 200.0] {
+            let by = Cells::of(&held, reach);
+            for i in (0..held.len()).step_by(37) {
+                let mut t = (0.0, 0.0, [0.0; 3]);
+                for h in held.iter().filter(|h| (0..3).all(|k| (h.0[k] - held[i].0[k]).abs() <= reach)) {
+                    add(&mut t, &(h.1, h.1 * h.2, h.3.map(|x| h.1 * x)));
+                }
+                let (a, b) = (by.over_patch(i), (t.1 / t.0, norm(t.2) / t.0));
+                assert!((a.0 - b.0).abs() < 1e-10 && (a.1 - b.1).abs() < 1e-10, "{reach} {i}: {a:?} {b:?}");
+            }
         }
     }
 
