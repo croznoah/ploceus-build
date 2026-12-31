@@ -144,6 +144,41 @@ fn a_small_round_beside_what_holds_a_shaft_counts() {
     assert!((185.0..250.0).contains(&v), "{d}");
 }
 
+/// A bar pulled along, with a notch of radius `r` cut out by a wedge that ends `past` mm past that round.
+fn nicked(r: f64, past: f64) -> String {
+    let (sin, cos) = 7.5f64.to_radians().sin_cos();
+    let (x, y) = (4.0 + r - (r + past) * cos, (r + past) * sin);
+    let wide = y + 0.1317 * (10.0 - x);
+    let m = evaluate(&format!(
+        "part p material s355 {{\n  b = box(18, 1.5, h: 40)\n  s = cut polygon([{x:.7}, {:.7}], [10, {:.6}], [10, {:.6}], [{x:.7}, {:.7}], h: 40) at {{x: 0, y: 20, z: 0}} along -y\n  c = cut cylinder(d: {}, h: 40) at {{x: {}, y: 20, z: 20}} along -y\n}}\nfixed p.b.bottom\nload 1000 N on p.b.top toward +z\ncheck stress(p) <= 350 MPa\n",
+        20.0 + y, 20.0 + wide, 20.0 - wide, 20.0 - y, 2.0 * r, 4.0 + r
+    ));
+    assert_eq!(m.errors(), 0, "{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
+    assert_ne!(m.checks[0].pass, Some(true), "{}", m.checks[0].detail);
+    m.checks[0].detail.clone()
+}
+
+/// A wedge that ends 0.00003 mm past a round of 0.5: the nick is nothing, but its edges are sharp, all of the round was taken for
+/// their spike, and the bar passed with 275 MPa. Without the nick it has 420.
+#[test]
+fn a_nick_at_the_root_of_a_notch_does_not_hide_the_notch() {
+    let _one = ploceus_eval::sim::fea::test_turn();
+    let of = |past: f64| {
+        let d = nicked(0.5, past);
+        d.split("stress(p) is ").nth(1).and_then(|t| t.split(' ').next()).and_then(|t| t.parse::<f64>().ok()).unwrap_or_else(|| panic!("{d}"))
+    };
+    let (clean, nicked) = (of(-0.01), of(0.00003));
+    assert!((0.95..1.1).contains(&(nicked / clean)), "{nicked} MPa with the nick, {clean} without");
+}
+
+/// The same at a round of 0.05 mm, which no mesh fits: solved on elements as flat as the nick, it ran for hours, or read 3 GPa for 1.2.
+#[test]
+fn a_nick_no_mesh_fits_is_told_with_its_place() {
+    let _one = ploceus_eval::sim::fea::test_turn();
+    let d = nicked(0.05, 0.0002);
+    assert!(d.contains("a strip of its surface is only") && d.contains("near (4, ") && d.contains("no mesh fits that"), "{d}");
+}
+
 /// What a rigid clamp does to a thin or hollow end is no more than statics have the whole section carry there, with what von
 /// Mises makes of the pull along the edge. By hand: a flat bar and a wide plate of 100 MPa, a leaf spring of 469, a square
 /// tube of 52.2, that read 115, 111, 551 and 64.

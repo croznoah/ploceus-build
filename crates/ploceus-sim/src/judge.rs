@@ -26,6 +26,9 @@ const REACH: f64 = 0.25;
 const REACH_AT_ROUND: f64 = 0.1;
 /// How far past the line the wall is looked through, of the wall.
 const PAST: f64 = 0.02;
+/// How far a sharp edge at the foot of a low step disturbs the stress of an inside round it is on, of how high the step is: a
+/// crack as deep adds a sixteenth at twice its depth ahead of it, to what is there without it.
+const STEPS_OFF: f64 = 2.0;
 /// The same where the face curves away there, and the wall gets thicker with every step.
 const PAST_ROUND: f64 = 0.05;
 /// The places along such lines looked at, the hottest first.
@@ -167,6 +170,8 @@ struct Line {
     even_at_joint: OnceLock<f64>,
     /// Of a rim: how near it nothing counts at all, once asked.
     core: OnceLock<f64>,
+    /// Of a sharp inside edge: how high the lower of its two faces stands there, once asked.
+    low: OnceLock<f64>,
     /// The exact faces it is between, where they are known: the next stretch of the same edge has the same.
     between: Option<(u32, u32)>,
     /// The part's triangles as near as its spike reaches, once asked.
@@ -509,7 +514,7 @@ impl<'a> Judge<'a> {
         let mut lines: Vec<Line> = Vec::new();
         for ((&(a, b), &(n1, n2)), &between) in sharp.segs.iter().zip(&sharp.normals).zip(&sharp.between) {
             // Through the wall under each of the two faces, from beside the edge.
-            lines.push(Line { a, b, kind: Kind::Corner, walls: vec![(along(n2, n1), level(scale(n1, -1.0), n2)), (along(n1, n2), level(scale(n2, -1.0), n1))], faces: Some((n1, n2)), over: None, sag: 0.0, past: None, wall: OnceLock::new(), even: OnceLock::new(), even_at_joint: OnceLock::new(), core: OnceLock::new(), near: OnceLock::new(), between, glued: false, presses: false, under: None });
+            lines.push(Line { a, b, kind: Kind::Corner, walls: vec![(along(n2, n1), level(scale(n1, -1.0), n2)), (along(n1, n2), level(scale(n2, -1.0), n1))], faces: Some((n1, n2)), over: None, sag: 0.0, past: None, wall: OnceLock::new(), even: OnceLock::new(), even_at_joint: OnceLock::new(), core: OnceLock::new(), low: OnceLock::new(), near: OnceLock::new(), between, glued: false, presses: false, under: None });
         }
         let nrm = |t: &[u32; 3]| {
             let p = t.map(|i| problem.vertices[i as usize]);
@@ -543,7 +548,7 @@ impl<'a> Judge<'a> {
                         continue;
                     }
                     let between = problem.options.surface.as_ref().map(|q| (q.0.face_of(t), q.0.face_of(o))).map(|(x, y)| (x.min(y), x.max(y)));
-                    lines.push(Line { a, b, kind: Kind::Rim(s), walls: vec![if dot3(n, free) > 0.7 { (scale(n, -1.0), scale(free, -1.0)) } else { (along(scale(n, -1.0), free), along(scale(free, -1.0), n)) }], faces: None, over: Some(if dot3(n, free) > 0.7 { unit(cross(sub(b, a), n)) } else { n }), sag: s1.max(s2), past: (dot3(n, free) > 0.7).then(|| unit(cross(sub(b, a), n))), wall: OnceLock::new(), even: OnceLock::new(), even_at_joint: OnceLock::new(), core: OnceLock::new(), near: OnceLock::new(), between, glued: false, presses: false, under: None });
+                    lines.push(Line { a, b, kind: Kind::Rim(s), walls: vec![if dot3(n, free) > 0.7 { (scale(n, -1.0), scale(free, -1.0)) } else { (along(scale(n, -1.0), free), along(scale(free, -1.0), n)) }], faces: None, over: Some(if dot3(n, free) > 0.7 { unit(cross(sub(b, a), n)) } else { n }), sag: s1.max(s2), past: (dot3(n, free) > 0.7).then(|| unit(cross(sub(b, a), n))), wall: OnceLock::new(), even: OnceLock::new(), even_at_joint: OnceLock::new(), core: OnceLock::new(), low: OnceLock::new(), near: OnceLock::new(), between, glued: false, presses: false, under: None });
                 }
             }
         }
@@ -554,7 +559,7 @@ impl<'a> Judge<'a> {
                 let out = unit(cross(sub(j.b, j.a), j.joined));
                 walls = vec![(out, scale(j.free, -1.0))];
             }
-            lines.push(Line { a: j.a, b: j.b, kind: Kind::Joint, walls, faces: None, over: None, sag: j.sag, past: (dot3(j.joined, j.free) > 0.5).then(|| unit(cross(sub(j.b, j.a), j.joined))), wall: OnceLock::new(), even: OnceLock::new(), even_at_joint: OnceLock::new(), core: OnceLock::new(), near: OnceLock::new(), between: None, glued: j.glued && dot3(j.joined, j.free) <= 0.5, presses: !j.glued, under: (!j.glued && j.ring && dot3(j.joined, j.free) <= 0.5).then(|| (along(scale(j.free, -1.0), j.joined), along(scale(j.joined, -1.0), j.free))) });
+            lines.push(Line { a: j.a, b: j.b, kind: Kind::Joint, walls, faces: None, over: None, sag: j.sag, past: (dot3(j.joined, j.free) > 0.5).then(|| unit(cross(sub(j.b, j.a), j.joined))), wall: OnceLock::new(), even: OnceLock::new(), even_at_joint: OnceLock::new(), core: OnceLock::new(), low: OnceLock::new(), near: OnceLock::new(), between: None, glued: j.glued && dot3(j.joined, j.free) <= 0.5, presses: !j.glued, under: (!j.glued && j.ring && dot3(j.joined, j.free) <= 0.5).then(|| (along(scale(j.free, -1.0), j.joined), along(scale(j.joined, -1.0), j.free))) });
         }
         let mut judge = Judge { problem, lines, hollow: sharp.hollow, grid: HashMap::default(), rounds: HashMap::default(), cell: 1.0 };
         let reach = crate::pool::runs(judge.lines.len(), 16, |i| judge.stretch(i, REACH));
@@ -699,7 +704,29 @@ impl<'a> Judge<'a> {
     /// The same, by the round it is on.
     fn hides_on(&self, i: usize, round: Option<f64>) -> f64 {
         let far = self.stretch(i, if round.is_some() { REACH_AT_ROUND } else { REACH });
-        round.filter(|_| matches!(self.lines[i].kind, Kind::Rim(_))).map_or(far, |r| far.min(0.5 * r))
+        // (And at a corner no more than the step there is high makes: with a nick of 0.00003 mm at the root of a round of 0.5 all of
+        // that round was left out, and a bar with 420 MPa there passed with 275.)
+        round.map_or(far, |r| far.min(match self.lines[i].kind { Kind::Rim(_) => 0.5 * r, Kind::Corner => STEPS_OFF * self.low(i, far), Kind::Joint => far }))
+    }
+
+    /// How high the lower of the two faces at a sharp inside edge stands: how far along it the part goes on beside it. `far`: all of
+    /// the way that is of use.
+    fn low(&self, i: usize, far: f64) -> f64 {
+        let l = &self.lines[i];
+        *l.low.get_or_init(|| {
+            let mid = scale(add(l.a, l.b), 0.5);
+            // (A face that curves in has more of the part behind it, not less.)
+            let ends = |(off, into): (P3, P3), s: f64| !fea::inside(self.problem, add(add(mid, scale(off, s)), scale(into, 0.1 * s + 2.0 * l.sag)), into);
+            let mut s = far / STEPS_OFF;
+            let mut least = f64::INFINITY;
+            while s > 1e-6 {
+                if l.walls.iter().any(|&w| ends(w, s)) {
+                    least = s;
+                }
+                s *= 0.7;
+            }
+            least
+        })
     }
 
     /// The line whose spike reaches `p` most, and how far off it is of how far it reaches.
@@ -828,6 +855,10 @@ impl<'a> Judge<'a> {
         let o = &self.problem.options;
         let depth = o.carries.map_or(0.0, |d| o.carries_across.into_iter().chain(o.lasts).fold(d, f64::min).min(self.wall(i)));
         let l = &self.lines[i];
+        // (Beside a low step on a round it is the round that counts, which is as wide as it is without the step.)
+        if l.kind == Kind::Corner && self.round(p).is_some() && self.hides(i, p) < self.stretch(i, REACH_AT_ROUND) {
+            return None;
+        }
         (reach > 0.0 && seg_dist(p, l.a, l.b) < 1.5 * self.hides(i, p)).then_some((reach / if l.kind == Kind::Joint && l.past.is_some() && !l.presses { ACROSS_AT_JOINT } else { 3.0 }).max(depth / 6.0))
     }
 

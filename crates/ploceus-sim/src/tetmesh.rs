@@ -566,6 +566,8 @@ pub enum MeshError {
     TooManyElements { estimated: usize, cap: usize, suggested_size: f64 },
     /// The surface could not be recovered in the tetrahedra.
     NotConforming { volume_error: f64, missing: usize },
+    /// The surface has a strip lower than a step ([`lowest`]) that no mesh would take on: how wide and where.
+    Hair { wide: f64, at: P3 },
     /// The deadline passed before a mesh was ready: what it was doing, and where the surface
     /// was not yet recovered (if it got that far).
     Budget { stage: &'static str, missing: usize, at: Option<P3> },
@@ -590,6 +592,7 @@ impl std::fmt::Display for MeshError {
                 "could not recover the surface in the volume mesh ({missing} surface triangles missing, volume off by {:.2}%)",
                 volume_error * 100.0
             ),
+            MeshError::Hair { wide, at } => write!(f, "its surface has a strip only {wide:.1e} mm wide near ({:.2}, {:.2}, {:.2}), which no mesh fits", at[0], at[1], at[2]),
             MeshError::Budget { stage, missing, at } => {
                 write!(f, "ran out of time {stage}")?;
                 if let Some(p) = at {
@@ -2269,6 +2272,7 @@ pub fn tetrahedralize(vertices: &[P3], triangles: &[[u32; 3]], size: &SizeGrid, 
     };
     let mut rounds = 0;
     let mut missing_before = usize::MAX;
+    let mut grown = 0;
     let mut started = None;
     let mut judged = Judged::default();
     loop {
@@ -2310,7 +2314,13 @@ pub fn tetrahedralize(vertices: &[P3], triangles: &[[u32; 3]], size: &SizeGrid, 
             let gap = off_faces.iter().map(|&c| index.distance(c)).fold(0.0, f64::max);
             gap <= 1e-5 * scale_len && (volume(&mesh) - svol).abs() <= 1e-7 * svol
         };
+        grown = if uncovered.len() > missing_before { grown + 1 } else { 0 };
         missing_before = uncovered.len();
+        // (Not where it is a hair of the part's own: elements as flat as that gave a bar of 1.2 GPa anything from 3 to 9.
+        // Two rounds tell, where thousands are missing: each takes three times as long as the one before.)
+        if (runaway || grown >= 2 && uncovered.len() > 1000) && let Some((wide, at)) = hair(&vertices, &triangles, uncovered.iter().map(|&t| surf.tris[t as usize].map(|i| surf.pts[i as usize]))) {
+            return Err(MeshError::Hair { wide, at });
+        }
         if done || runaway || rounds >= opts.max_rounds {
             return finish(mesh, off_faces, uncovered.len(), rounds, done);
         }
@@ -2465,14 +2475,33 @@ fn wall_thickness(index: &TriIndex, p: P3, n: P3, limit: f64) -> Option<f64> {
 /// A step in a surface lower than this, mm, is none: two faces meant to be one, their places rounded.
 const STEP: f64 = 1e-3;
 
-/// The corners `v` of a closed surface with its lowest steps closed ([`STEP`], and a hundred-thousandth of the part
-/// at most): where an edge is that short, one end of it is put on the other. None where there are none. (Elements
+/// How low a step in a surface with these corners is none: [`STEP`], and a hundred-thousandth of the part at most.
+fn lowest(v: &[P3]) -> f64 {
+    let (lo, hi) = crate::fea::bbox(v);
+    STEP.min(1e-5 * dist(lo, hi))
+}
+
+/// The narrowest triangle of a surface that is no wider than its lowest steps and that one of `missing` lies on: how wide it is, and where.
+fn hair(v: &[P3], t: &[[u32; 3]], missing: impl Iterator<Item = [P3; 3]>) -> Option<(f64, P3)> {
+    let step = lowest(v);
+    let thin: Vec<(f64, [P3; 3])> = t
+        .iter()
+        .map(|f| f.map(|i| v[i as usize]))
+        .map(|f| (norm(cross(sub(f[1], f[0]), sub(f[2], f[0]))) / dist(f[0], f[1]).max(dist(f[1], f[2])).max(dist(f[2], f[0])), f))
+        .filter(|f| f.0 < step)
+        .collect();
+    let mid = |f: [P3; 3]| scale(add(add(f[0], f[1]), f[2]), 1.0 / 3.0);
+    let near = |p: P3, f: &[P3; 3]| (0..3).all(|k| (f.iter().map(|q| q[k]).fold(f64::INFINITY, f64::min) - step..=f.iter().map(|q| q[k]).fold(f64::NEG_INFINITY, f64::max) + step).contains(&p[k]));
+    let on = if thin.is_empty() { Vec::new() } else { missing.map(mid).collect::<Vec<_>>() };
+    thin.into_iter().filter(|f| on.iter().any(|&p| near(p, &f.1))).min_by(|a, b| a.0.total_cmp(&b.0)).map(|(wide, f)| (wide, mid(f)))
+}
+
+/// The corners `v` of a closed surface with its lowest steps closed ([`lowest`]): where an edge is that short, one end of it is put on the other. None where there are none. (Elements
 /// beside a step are as thin as it is high, thousands of times stiffer than those round them, and with a few of them
 /// the solver gets nowhere.)
 pub(crate) fn without_steps(v: &[P3], t: &[[u32; 3]]) -> Option<Vec<P3>> {
     let (at, tris, _) = weld_of(v, t);
-    let (lo, hi) = crate::fea::bbox(v);
-    let step = STEP.min(1e-5 * dist(lo, hi));
+    let step = lowest(v);
     let mut short: Vec<(f64, u32, u32)> = Vec::new();
     for f in &tris {
         for (a, b) in [(f[0], f[1]), (f[1], f[2]), (f[2], f[0])] {

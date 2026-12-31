@@ -76,6 +76,7 @@ mod tests {
     use super::*;
 
     const HOOK: &str = "design d \"d\"
+printer { infill: 100 }
 part coat_hook material PETG {
   plate = box(32, 6, h: 60) at {x: 0, y: 0, z: 0}
   arm = add box(14, 8, h: 45) on plate.side(+y) at {x: 0, z: 40}

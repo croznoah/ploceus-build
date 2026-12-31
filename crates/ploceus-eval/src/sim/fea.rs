@@ -1217,6 +1217,15 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
                     for_good.set(false);
                     return Failed::Msg(format!("FEA of `{}` was stopped{}", pm.name, super::short_of_processor()));
                 }
+                FeaError::Mesh(MeshError::Hair { wide, at }) => {
+                    let p = v3(at[0], at[1], at[2]);
+                    let face = face_at(pm, body, &mesh, *at).map(|f| format!(" at `{f}`")).unwrap_or_default();
+                    return Failed::Msg(format!(
+                        "FEA of `{}` has no answer: a strip of its surface is only {wide:.1e} mm wide{face}, near {}, and no mesh fits that. Two faces nearly line up or graze each other there: make them meet exactly, or move one 0.05 mm",
+                        pm.name,
+                        super::fmt_pt(p)
+                    ));
+                }
                 _ => {}
             }
             Failed::Msg(format!("FEA could not run: {e}"))

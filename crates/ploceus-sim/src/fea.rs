@@ -4572,7 +4572,7 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
             Ok(s) => s,
             // (A refinement cut short is no result, and the mesh before it would make the answer
             // hang on how busy the machine is.)
-            Err(e) if first || matches!(e, FeaError::Mesh(MeshError::Budget { .. })) => return Err(e),
+            Err(e) if first || matches!(e, FeaError::Mesh(MeshError::Budget { .. } | MeshError::Hair { .. })) => return Err(e),
             // (No room for it: finer only where the part is judged.)
             Err(FeaError::Mesh(MeshError::TooManyElements { .. })) if from.is_some() => {
                 let ((was, read, moved), (b, _)) = (from.take().expect("just seen"), best.as_ref().expect("not the first"));
