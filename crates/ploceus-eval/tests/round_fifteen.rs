@@ -137,6 +137,23 @@ fn a_face_held_with_its_level_neighbour_is_said() {
 }
 
 #[test]
+fn a_load_that_goes_on_a_level_neighbour_too_is_said() {
+    // A post in a corner with another beside it, level: the face goes by the first one's name.
+    let src = |load: &str, b: &str| format!("part s material s235 {{\n  foot = box(44, 44, h: 10)\n  a = add box(30, 6, h: 30) at {{x: 0, y: -12, z: 10}}\n  b = add {b}\n}}\nfixed s.foot.bottom\n{load}\n");
+    let says = |load: &str, b: &str| built(&src(load, b)).0.diags.iter().find(|d| d.code == "W0641").map(|d| d.message.clone());
+    let beside = "box(6, 30, h: 30) at {x: -12, y: 0, z: 10}";
+    let said = says("load 6 kN on s.a.top toward +z", beside).expect("it goes on `b` too");
+    assert!(said.contains("43% of the load") && said.contains("level with `b`"), "{said}");
+    assert!(says("pressure 1 MPa on s.a.top", beside).is_some());
+    assert_eq!(says("load 6 kN on s.a.top within x -15..15, y -15..-9 toward +z", beside), None);
+    assert_eq!(says("load 6 kN on s.b.top toward +z", beside), None);
+    assert_eq!(says("load 6 kN on s.a.top, s.b.top toward +z", beside), None);
+    // Lower, it is a face of its own; and round about the same middle, the load is where it was named.
+    assert_eq!(says("load 6 kN on s.a.top toward +z", "box(6, 30, h: 28) at {x: -12, y: 0, z: 10}"), None);
+    assert_eq!(says("load 6 kN on s.a.top toward +z", "box(6, 30, h: 30) at {x: 0, y: -12, z: 10}"), None);
+}
+
+#[test]
 fn a_param_may_have_a_list_of_values() {
     let m = |v: &str| evaluate(&format!("param belt = {v} in [9, 15]\nparam screw_size = \"M4\" in [\"M4\", \"M5\"]\npart a material PLA {{\n  b = box(belt, 20, h: 10)\n}}\n"));
     // (`1.5 cm in [9, 15]` is 9 and 15 cm.)

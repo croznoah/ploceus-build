@@ -317,7 +317,7 @@ pub const CODES: &[(&str, &str)] = &[
     ("W0722", "a closed loop that cannot be put together as built, cannot move, or is left loose by its driver"),
     ("W0730", "a screw that ends inside the stack it passes through with nothing to bite into (no thread, nut or part): it holds nothing"),
     ("W0731", "a cut (before or after the hole) that breaks into, or leaves under 1 mm of, the wall of a hole a bolt, screw or hinge goes through"),
-    ("W0641", "a `fixed` face is one with a neighbour level with it, so much more is held than the line names"),
+    ("W0641", "a face that is held or loaded is one with a neighbour level with it, so more is held than the line names, or the load goes elsewhere"),
     ("W0647", "`…` is pushed on and held still at once: … of this load goes straight into what holds it and strains nothing"),
     ("W0648", "two loads of one case push the same place opposite ways, so they cancel and nothing is solved of either"),
     ("W0649", "what bends (a clip, a hinge, a bent part) is stretched past what its material takes, though the check may hold"),

@@ -815,6 +815,11 @@ pub(crate) fn read(ev: &Ev, file: &File) -> (Vec<LoadCase>, Vec<Diag>) {
                 diags.push(d);
             }
         }
+        for l in &case.loads {
+            if let Some(d) = pushed_beside(ev, l).filter(|d| !diags.iter().any(|x: &Diag| x.code == d.code && x.span == d.span)) {
+                diags.push(d);
+            }
+        }
         // Nothing holds the parts: a solver has nothing to push against.
         // (Standing on something is enough while the loads press it down.)
         let pressed = |s: &Support| case.loads.iter().any(|l| l.part == s.part && l.resultant().dot(s.faces.normal) > 1e-9) || case.gravity.as_ref().is_some_and(|g| g.accel.dot(s.faces.normal) > 0.0);
@@ -906,17 +911,29 @@ pub(crate) fn no_case(want: &str, cases: &[LoadCase]) -> String {
     format!("no load case `{want}`; the cases are {}", cases.iter().map(|c| c.name.as_str()).collect::<Vec<_>>().join(", "))
 }
 
-/// A held face that is one with a neighbour level with it, where that holds much more than was
-/// named, or a part of the design that is loaded.
-fn one_with_more(ev: &Ev, s: &Support, loads: &[Load]) -> Option<Diag> {
-    if !s.faces.stretches.is_empty() {
+/// A face that is one with a neighbour level with it, and so goes further than its name says.
+struct Shared<'a> {
+    /// The features it is named after, and those level with them.
+    own: Vec<&'a str>,
+    others: Vec<&'a str>,
+    /// The room its own features take up.
+    boxes: Vec<(Vec3, Vec3)>,
+    /// The bore of the tube it is the end of, whose middle is another's.
+    ring: Option<f64>,
+    /// The share of it that is the neighbours', and the middle of the rest.
+    more: f64,
+    middle: Vec3,
+}
+
+fn shared<'a>(ev: &'a Ev, part: &str, patch: &'a FacePatch) -> Option<Shared<'a>> {
+    if !patch.stretches.is_empty() {
         return None;
     }
-    let pm = ev.parts.iter().find(|p| p.name == s.part)?;
+    let pm = ev.parts.iter().find(|p| p.name == part)?;
     let body = pm.body.as_ref()?;
     let mut others: Vec<&str> = Vec::new();
     let mut own: Vec<&str> = Vec::new();
-    let mut faces = s.faces.face_of.clone();
+    let mut faces = patch.face_of.clone();
     faces.sort_unstable();
     faces.dedup();
     for &k in &faces {
@@ -924,6 +941,8 @@ fn one_with_more(ev: &Ev, s: &Support, loads: &[Load]) -> Option<Diag> {
         own.push(&f.tag.feature);
         others.extend(f.merged.iter().map(|t| t.feature.as_str()));
     }
+    // (One line can name several of them.)
+    own.extend(patch.names.iter().filter_map(|n| n.split('.').next()).filter(|n| others.contains(n)));
     others.retain(|o| !own.contains(o));
     others.sort_unstable();
     others.dedup();
@@ -936,44 +955,84 @@ fn one_with_more(ev: &Ev, s: &Support, loads: &[Load]) -> Option<Diag> {
     }
     // (Of a tube, only its ring: what is in the middle is another's.)
     let ring = pm.features.iter().find(|f| f.name == own[0]).filter(|_| own.len() == 1 && boxes.len() == 1).and_then(|f| f.summary.strip_prefix("tube d")?.split_once('/')?.1.split(' ').next()?.parse::<f64>().ok());
-    let hollow = |p: Vec3| ring.is_some_and(|d| { let v = p - (boxes[0].0 + boxes[0].1) * 0.5; (v - s.faces.normal * v.dot(s.faces.normal)).length() < 0.5 * d - 0.05 });
+    let hollow = |p: Vec3| ring.is_some_and(|d| { let v = p - (boxes[0].0 + boxes[0].1) * 0.5; (v - patch.normal * v.dot(patch.normal)).length() < 0.5 * d - 0.05 });
     let inside = |p: Vec3| !hollow(p) && boxes.iter().any(|(lo, hi)| (0..3).all(|k| along(p, k) >= along(*lo, k) - 0.01 && along(p, k) <= along(*hi, k) + 0.01));
-    let (mut mine, mut all) = (0.0, 0.0);
-    for (t, a) in s.faces.triangles.iter().zip(&s.faces.areas) {
+    let (mut mine, mut all, mut middle) = (0.0, 0.0, Vec3::ZERO);
+    for (t, a) in patch.triangles.iter().zip(&patch.areas) {
         // (By pieces: a flat face has triangles that reach right across it.)
         const N: usize = 6;
-        let mut hit = 0;
+        let (mut hit, mut sum) = (0, Vec3::ZERO);
         for i in 0..N {
             for j in 0..N - i {
                 let (u, v) = ((i as f64 + 1.0 / 3.0) / N as f64, (j as f64 + 1.0 / 3.0) / N as f64);
-                hit += inside(t[0] + (t[1] - t[0]) * u + (t[2] - t[0]) * v) as usize;
+                let p = t[0] + (t[1] - t[0]) * u + (t[2] - t[0]) * v;
+                if inside(p) {
+                    hit += 1;
+                    sum = sum + p;
+                }
             }
         }
-        mine += a * hit as f64 / (N * (N + 1) / 2) as f64;
+        let each = a / (N * (N + 1) / 2) as f64;
+        mine += each * hit as f64;
+        middle = middle + sum * each;
         all += a;
     }
     let more = 1.0 - mine / f64::max(all, 1e-12);
+    (mine > 0.0).then(|| Shared { own, others, boxes, ring, more, middle: middle * (1.0 / mine) })
+}
+
+/// A load on a face that is one with a level neighbour, where that puts it somewhere else than was named.
+fn pushed_beside(ev: &Ev, l: &Load) -> Option<Diag> {
+    let f = l.faces.as_ref().filter(|_| l.spread && !l.of_height)?;
+    let Shared { own, others, boxes, more, middle, .. } = shared(ev, &l.part, f)?;
+    let off = (f.centroid - middle).length();
+    let long = boxes.iter().map(|(lo, hi)| { let d = *hi - *lo; (0..3).filter(|k| along(f.normal, *k).abs() < 0.9).map(|k| along(d, k).powi(2)).sum::<f64>().sqrt() }).fold(0.0, f64::max);
+    // (Round about the same middle, it is the same load, only softer.)
+    let much = match l.kind {
+        LoadKind::Pressure => more > 0.1,
+        _ => more > 0.1 && off > 0.1 * long,
+    };
+    if !much {
+        return None;
+    }
+    let with = others.iter().map(|o| format!("`{o}`")).collect::<Vec<_>>().join(", ");
+    let moved = if l.kind == LoadKind::Pressure { String::new() } else { format!(", and its middle is {} mm from that of `{}`", trim((off * 10.0).round() / 10.0), own[0]) };
+    Some(
+        Diag::warning("W0641", format!("`{}` is loaded further than it names: that face is level with {with} and one with it, so {}% of the load goes on what is not `{}`{moved}", l.what, (100.0 * more).round(), own[0]), l.span)
+            .fix(format!("load only its own stretch, with `within {}` on the line; where the load does rest on all of it, `accept W0641 {}` with that", stretch_in(&boxes, f.normal), l.part)),
+    )
+}
+
+/// The stretch some boxes take up of a face that looks along `n`, as a line has it.
+fn stretch_in(boxes: &[(Vec3, Vec3)], n: Vec3) -> String {
+    let (lo, hi) = boxes.iter().fold(boxes[0], |b, x| (b.0.min(x.0), b.1.max(x.1)));
+    let ways: Vec<String> = [("x", 0), ("y", 1), ("z", 2)].iter().filter(|w| along(n, w.1).abs() < 0.9).map(|(w, k)| format!("{w} {}..{}", trim((along(lo, *k) * 100.0).round() / 100.0), trim((along(hi, *k) * 100.0).round() / 100.0))).collect();
+    ways.join(", ")
+}
+
+/// A held face that is one with a neighbour level with it, where that holds much more than was
+/// named, or a part of the design that is loaded.
+fn one_with_more(ev: &Ev, s: &Support, loads: &[Load]) -> Option<Diag> {
+    let pm = ev.parts.iter().find(|p| p.name == s.part)?;
+    let Shared { own, others, mut boxes, ring, more, .. } = shared(ev, &s.part, &s.faces)?;
     let names: Vec<&str> = loads.iter().filter(|l| l.part == s.part).filter_map(|l| l.faces.as_ref()).flat_map(|f| &f.names).filter_map(|n| n.split('.').next()).collect();
     let on = |f: &[&str]| names.iter().any(|n| f.contains(n));
     // (Loaded on what it names, it is most likely held there all over, as a plate taped to a wall is.)
     if !on(&others) && on(&own) || more < if on(&others) { 0.1 } else { 0.5 } {
         return None;
     }
-    let (mut lo, mut hi) = boxes.iter().fold(boxes[0], |b, x| (b.0.min(x.0), b.1.max(x.1)));
-    let n = s.faces.normal;
     // (Of a round one, the square inside it: the corners of the one round it lie on the rest.)
     if boxes.len() == 1 && pm.features.iter().any(|f| f.name == own[0] && ["cylinder", "tube", "cone"].iter().any(|w| f.summary.starts_with(w))) {
-        let (mid, half) = ((lo + hi) * 0.5, (hi - lo) * 0.5);
-        (lo, hi) = (mid - half * 0.7, mid + half * 0.7);
+        let (mid, half) = ((boxes[0].0 + boxes[0].1) * 0.5, (boxes[0].1 - boxes[0].0) * 0.5);
+        boxes[0] = (mid - half * 0.7, mid + half * 0.7);
     }
-    let ways: Vec<String> = [("x", 0), ("y", 1), ("z", 2)].iter().filter(|w| along(n, w.1).abs() < 0.9).map(|(w, k)| format!("{w} {}..{}", trim((along(lo, *k) * 100.0).round() / 100.0), trim((along(hi, *k) * 100.0).round() / 100.0))).collect();
     let with: Vec<String> = others.iter().map(|o| format!("`{o}`")).collect();
     Some(
         Diag::warning("W0641", format!("`{}` holds more than it names: that face is level with {} and one with it, so {}% of what is held is not `{}`, and nothing there can bend", s.what, with.join(", "), (100.0 * more).round(), own[0]), s.span)
             .fix(if ring.is_some() {
                 format!("let {} end a little short of it (0.1 mm will do), so that only the ring is held", with.join(", "))
             } else {
-                format!("hold only its own stretch, `{} {} within {}`, or a face that is not level with the rest; where all of it is truly held (glued or taped down), `accept W0641 {}` with that", if s.pushes { "rests" } else { "fixed" }, s.what, ways.join(", "), s.part)
+                format!("hold only its own stretch, `{} {} within {}`, or a face that is not level with the rest; where all of it is truly held (glued or taped down), `accept W0641 {}` with that", if s.pushes { "rests" } else { "fixed" }, s.what, stretch_in(&boxes, s.faces.normal), s.part)
             }),
     )
 }
