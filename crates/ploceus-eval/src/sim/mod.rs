@@ -472,13 +472,13 @@ fn structural_part(ev: &Ev, e: &Expr) -> Option<usize> {
 }
 
 /// The part and point a `deflection(part, at: …)` or `creep(part, at: …)` check asks about.
-fn probe_of(ev: &Ev, e: &Expr) -> Option<(usize, Vec3)> {
+fn probe_of(ev: &Ev, e: &Expr) -> Option<(usize, Vec<Vec3>)> {
     let ExprKind::Binary { lhs, .. } = &e.kind else { return None };
     let ExprKind::Call { args, .. } = &lhs.kind else { return None };
     let at = named(args, "at")?;
     let ExprKind::Name(p) = &args.iter().find(|a| a.name.is_none())?.value.kind else { return None };
     let i = *ev.part_index.get(p)?;
-    Some((i, point_of(ev, at).ok()?))
+    Some((i, points_of(ev, at).ok()?))
 }
 
 /// The part whose buckling factor a check hangs on.
@@ -649,10 +649,12 @@ fn probes_of(ev: &mut Ev, checks: &[Deferred]) -> HashMap<usize, Vec<Vec3>> {
     let saved = ev.vars.clone();
     for d in checks {
         ev.vars = d.vars.clone();
-        if let Some((i, p)) = probe_of(ev, &d.expr) {
+        if let Some((i, ps)) = probe_of(ev, &d.expr) {
             let v = probes.entry(i).or_default();
-            if !v.iter().any(|q| (*q - p).length() < 1e-9) {
-                v.push(p);
+            for p in ps {
+                if !v.iter().any(|q| (*q - p).length() < 1e-9) {
+                    v.push(p);
+                }
             }
         }
     }
@@ -1103,21 +1105,22 @@ fn part_of(ev: &Ev, args: &[Arg], n: &str) -> Result<usize, String> {
     }
 }
 
-/// A point named by an expression: a point, or the middle of faces.
-pub(crate) fn point_of(ev: &Ev, e: &Expr) -> Result<Vec3, String> {
+/// The points an expression names: a point, or the middle of faces, of each copy's by itself. (Of two wings on a beam the
+/// middle between them was read, 1 mm where the outer one goes 2.5.)
+pub(crate) fn points_of(ev: &Ev, e: &Expr) -> Result<Vec<Vec3>, String> {
     match ev.eval(e, None, false) {
-        Ok(Value::Point(p)) => Ok(p),
+        Ok(Value::Point(p)) => Ok(vec![p]),
         Ok(Value::Record(fs)) => {
             let gt = |k: &str| fs.iter().find(|(n, _)| n == k).and_then(|(_, v)| if let Value::Num(x, _) = v { Some(*x) } else { None });
             match (gt("x"), gt("y"), gt("z")) {
-                (Some(x), Some(y), Some(z)) => Ok(v3(x, y, z)),
+                (Some(x), Some(y), Some(z)) => Ok(vec![v3(x, y, z)]),
                 _ => Err("a point needs x, y and z: `at: {x: 0, y: 60, z: 61}`, or name a face: `at: bracket.lip.top`".into()),
             }
         }
         // (As loads find them, what is level with a neighbour too: of two pads on a beam only the one near its held end was
         // read, 0.13 mm for a millimetre and more at the other.)
-        Ok(Value::Faces(PartRef::Other(_), ..) | Value::Feature(PartRef::Other(_), _)) => match crate::loads::faces_named(ev, e) {
-            Ok((_, p)) => Ok(p.centroid),
+        Ok(Value::Faces(PartRef::Other(_), ..) | Value::Feature(PartRef::Other(_), _)) => match crate::loads::middles(ev, e) {
+            Ok(p) => Ok(p),
             Err(Some(d)) => Err(d.message),
             Err(None) => Err(format!("`{}` depends on something that failed", crate::expr::render(e))),
         },
@@ -1235,18 +1238,22 @@ fn structural(ev: &Ev, sim: &mut Sim, cases: &[LoadCase], n: &str, args: &[Arg],
     let i = part_of(ev, args, n)?;
     let pname = ev.parts[i].name.clone();
     let cs = cases_of(ev, cases, i, args)?;
-    let at = match named(args, "at") {
-        Some(e) => Some(point_of(ev, e)?),
-        None => None,
+    let probes: Vec<Vec3> = match named(args, "at") {
+        Some(e) => points_of(ev, e)?,
+        None => Vec::new(),
+    };
+    // (Of several the one that is worst for the check.)
+    let worst_at = |a: &Answer| {
+        let of = |p: &Vec3| { let (v, peak) = a.deflection_at(*p); (peak, if less { -v } else { v }) };
+        probes.iter().copied().min_by(|p, q| { let (p, q) = (of(p), of(q)); p.0.cmp(&q.0).then(p.1.total_cmp(&q.1)) })
     };
     // The point must be on the part: elsewhere its deflection is not this part's.
-    if let (Some(p), Some((lo, hi))) = (at, ev.parts[i].body.as_ref().and_then(|b| b.bounds())) {
+    for (p, (lo, hi)) in probes.iter().filter_map(|p| Some((*p, ev.parts[i].body.as_ref().and_then(|b| b.bounds())?))) {
         let out = (0..3).map(|k| (lo[k] - p[k]).max(p[k] - hi[k]).max(0.0)).fold(0.0f64, f64::max);
         if out > 0.5 {
             return Err(format!("{} is {} mm outside `{pname}`: `at` names a point or face on the part (`at: {pname}.<feature>.<face>`)", fmt_pt(p), g(out)));
         }
     }
-    let probes: Vec<Vec3> = at.into_iter().collect();
     let cold = sim.mat(ev, i)?;
     // The value each case gives, by the tier the rule picks.
     let mut worst: Option<(f64, String, Answer, String, Option<String>)> = None;
@@ -1257,7 +1264,7 @@ fn structural(ev: &Ev, sim: &mut Sim, cases: &[LoadCase], n: &str, args: &[Arg],
         let m = cold.clone().in_room(c.room.as_ref());
         let (cyc, hours) = sim.case_extra.get(&c.name).cloned().unwrap_or((None, None));
         let metric: Box<dyn Fn(&Answer) -> Option<f64>> = match n {
-            "deflection" => Box::new(move |a: &Answer| Some(match at {
+            "deflection" => Box::new(|a: &Answer| Some(match worst_at(a) {
                 Some(p) => a.deflection_at(p).0,
                 None => a.max_defl,
             })),
@@ -1341,6 +1348,7 @@ fn structural(ev: &Ev, sim: &mut Sim, cases: &[LoadCase], n: &str, args: &[Arg],
         let stressed = |b: f64| if b.is_finite() { leans.stressed(b, 1.0) } else { 1.0 };
         let (bends, strains) = (bent(factor), stressed(factor));
         let near = |k: f64| if k > 1.02 { format!("; {}× what the loads alone give, as {} times them would buckle it", g(k), g(factor)) } else { String::new() };
+        let at = worst_at(&a);
         let (v, extra, fix): (f64, String, Option<String>) = match n {
             // (What only bends, however far, does not buckle: it is past what a linear solve can say.)
             "deflection" | "stress" | "fatigue" | "creep" if factor <= 1.0 && factor * a.max_defl > 0.1 * long => {

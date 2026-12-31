@@ -628,6 +628,25 @@ pub(crate) fn faces_named(ev: &Ev, e: &Expr) -> Result<(usize, FacePatch), Optio
     }
 }
 
+/// The middle of the faces an expression names, or of each copy's where it names several.
+pub(crate) fn middles(ev: &Ev, e: &Expr) -> Result<Vec<Vec3>, Option<Diag>> {
+    let mut r = Resolver { ev, meshes: HashMap::new(), only: None };
+    let (i, feat, roles) = match r.eval(e)? {
+        Value::Faces(PartRef::Other(i), feat, roles) => (i, feat, Some(roles)),
+        Value::Feature(PartRef::Other(i), feat) => (i, feat, None),
+        _ => return faces_named(ev, e).map(|p| vec![p.1.centroid]),
+    };
+    let what = crate::expr::render(e);
+    let copies: Vec<u32> = if crate::value::split_copy(&feat).1.is_some() { Vec::new() } else { ev.parts[i].feats.iter().find(|f| f.name == feat).map_or(Vec::new(), |f| f.instances.iter().map(|x| x.number).collect()) };
+    if copies.len() > 1 {
+        let each: Vec<Vec3> = copies.iter().filter_map(|k| Some(r.faces(i, &format!("{feat}[{k}]"), roles.clone(), e.span, &what).ok()?.centroid)).collect();
+        if !each.is_empty() {
+            return Ok(each);
+        }
+    }
+    r.faces(i, &feat, roles, e.span, &what).map(|p| vec![p.centroid])
+}
+
 fn located(code: &'static str, msg: impl Into<String>, span: Span, fix: impl Into<String>) -> Diag {
     Diag::error(code, msg, span).fix(fix)
 }
@@ -695,6 +714,12 @@ impl Resolver<'_> {
         {
             let ours = |k: usize| tags(&body.faces[k]).into_iter().filter(|t| t.feature == sel.feature && crate::value::is_copy(t.instance, sel.copy)).collect::<Vec<_>>();
             named = ways.iter().filter(|w| w.0 > FACES).map(|w| (w.1, ours(w.1))).collect();
+            // (Of a component it is a side of its first line, as its name has it, where that has one. A bracket laid along y
+            // was held by the whole length of its arm for the end of its foot: 0 mm for 0.5.)
+            let first: Vec<(usize, Vec<ploceus_kernel::Tag>)> = named.iter().map(|(k, ts)| (*k, ts.iter().filter(|t| inner(&t.role).is_empty()).cloned().collect())).filter(|x: &(usize, Vec<_>)| !x.1.is_empty()).collect();
+            if !first.is_empty() {
+                named = first;
+            }
             if named.is_empty() {
                 leaning = ways.first().filter(|w| w.0 > 0.6).map(|w| ours(w.1)[0].role.clone());
             }
@@ -736,12 +761,17 @@ impl Resolver<'_> {
                 let took = match surface {
                     ploceus_geom::Surface::Plane { .. } if of.is_empty() => None,
                     ploceus_geom::Surface::Plane { frame } => Some(of.iter().flat_map(|m| m.left.iter().fold(of_outline(&whole, &m.rings, frame.z), |all, left| all.iter().flat_map(|p| of_outline(p, left, frame.z)).collect())).collect::<Vec<_>>()),
-                    ploceus_geom::Surface::Cylinder { frame, radius } if !of.is_empty() && let Some(w) = of.iter().map(|m| on_round(frame, *radius, &m.rings)).collect::<Option<Vec<_>>>() => Some(w.into_iter().map(|w| whole.within(w)).collect()),
+                    ploceus_geom::Surface::Cylinder { frame, radius } if !of.is_empty() && let Some(w) = of.iter().map(|m| Some((on_round(frame, *radius, &m.rings)?, *m))).collect::<Option<Vec<_>>>() => Some(w.into_iter().flat_map(|(w, m)| {
+                        // (What was left of it when it was cut and filled again: each piece of that by itself.)
+                        m.left.iter().fold(vec![whole.within(w)], |all, left| all.iter().flat_map(|p| left.iter().filter_map(|one| Some(p.within(on_round(frame, *radius, std::slice::from_ref(one))?)))).collect())
+                    }).collect()),
                     // (Any other round face: by the room its feature takes up.)
                     _ if *t == f.tag => None,
                     _ => {
                         let pm = &self.ev.parts[i];
-                        let room = pm.feats.iter().find(|f| f.name == sel.feature).and_then(|f| f.instances.iter().find(|x| x.number == t.instance)?.extent).or(pm.features.iter().find(|f| f.name == sel.feature).and_then(|f| f.extent)).filter(|_| inner(&t.role).is_empty());
+                        // (Of what it was made with, where that is known: of what is left of it there may be no more than an end.)
+                        let was = of.iter().flat_map(|m| m.rings.iter().flatten()).fold(None, |b: Option<(Vec3, Vec3)>, p| Some(b.map_or((*p, *p), |(l, h)| (v3(l.x.min(p.x), l.y.min(p.y), l.z.min(p.z)), v3(h.x.max(p.x), h.y.max(p.y), h.z.max(p.z))))));
+                        let room = if let Some(was) = was { Some(was) } else { pm.feats.iter().find(|f| f.name == sel.feature).and_then(|f| f.instances.iter().find(|x| x.number == t.instance)?.extent).or(pm.features.iter().find(|f| f.name == sel.feature).and_then(|f| f.extent)).filter(|_| inner(&t.role).is_empty()) };
                         if room.is_none() {
                             more.extend(beside(f, t));
                         }

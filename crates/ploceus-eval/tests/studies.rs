@@ -730,6 +730,58 @@ fn a_welded_plate_uses_its_beads_as_worked_out_by_hand() {
     assert!(value(check(&one, "weld_safety")) < 0.4 * value(check(&m, "weld_safety(rib, case: up)")));
 }
 
+/// A weld holds along its bead, not over all that touches. A cover welded round its rim and pushed up in its middle is a
+/// plate held at its edge: 540 MPa by the plate formula, where it passed with 45 as one block with what it is on. A strip
+/// welded at its two ends is a beam held at both, and pulls each bead open.
+#[test]
+fn a_fillet_holds_along_its_bead_and_not_all_over() {
+    let cover = |way: &str| built(&format!("part base material S355 {{ p = box(180, 180, h: 30) at {{x: 0, y: 0, z: -30}} }}\npart cover material S355 {{ s = box(120, 120, h: 6) }}\nweld cover to base fillet 5 mm\nfixed base.p.bottom\nload 16000 N on cover.s.top toward {way} within x -8..8, y -8..8\ncheck assembly_stress(cover) <= 355 MPa\ncheck weld_safety(cover) >= 1.5\n"));
+    let up = cover("+z");
+    near(value(check(&up, "assembly_stress")), 540.0, 0.05, "as a plate held at its edge");
+    assert!(check(&up, "assembly_stress").detail.contains("away from the beads"), "{}", check(&up, "assembly_stress").detail);
+    // (By what goes through all of it, 480 mm for 16 kN, it had 31.)
+    let v = value(check(&up, "weld_safety"));
+    assert!(v > 0.6 && v < 1.0, "{v}");
+    // Pushed down it lies on what is under it.
+    assert!(value(check(&cover("-z"), "assembly_stress")) < 70.0);
+    let strap = built("part base material S355 { p = box(260, 80, h: 40) at {x: 0, y: 0, z: -40} }\npart strap material S355 { s = box(200, 30, h: 6) }\nweld strap to base fillet 5 mm on strap.s.side(+x), strap.s.side(-x)\nfixed base.p.bottom\nload 4000 N on strap.s.top toward +z within x -8..8\ncheck assembly_stress(strap) <= 355 MPa\ncheck weld_safety(strap) >= 1\n");
+    // F L / 8 with ends that do not give, F L / 4 with ends that turn: 555 and 1111 MPa.
+    let v = value(check(&strap, "assembly_stress"));
+    assert!(v > 540.0 && v < 1111.0, "{v}");
+    let v = value(check(&strap, "weld_safety"));
+    assert!(v > 0.15 && v < 0.35, "{v}");
+}
+
+/// A bead goes where there is room for one and somebody gets to it, and only once.
+#[test]
+fn a_bead_is_counted_where_one_can_be() {
+    let of = |src: &str| {
+        let m = evaluate(src);
+        let said: Vec<String> = m.diags.iter().filter(|d| d.code.ends_with("0645")).map(|d| format!("{}: {}", d.code, d.message)).collect();
+        (m.welds.iter().map(|w| w.length).collect::<Vec<_>>(), said.join("\n"))
+    };
+    let base = "part base material S355 { p = box(100, 100, h: 12) }\npart lug material S355 { r = box(60, 10, h: 60) at {x: 0, y: 6, z: 12} }\nweld lug to base fillet 5 mm\n";
+    let (long, said) = of(base);
+    assert!((long[0] - 140.0).abs() < 0.1 && said.is_empty(), "{long:?} {said}");
+    // Another lug 2 mm beside it, or a bar in the corner.
+    for (name, other) in [("twin", "box(60, 10, h: 60) at {x: 0, y: -6, z: 12}"), ("bar", "box(60, 20, h: 20) at {x: 0, y: -9, z: 12}")] {
+        let (long, said) = of(&format!("{base}part {name} material S355 {{ r = {other} }}\nweld {name} to base fillet 5 mm\n"));
+        assert!((long[0] - 80.0).abs() < 0.1 && said.contains(&format!("60 mm of its 140 mm has no room for a 5 mm bead: `{name}` is in the corner")), "{long:?} {said}");
+    }
+    // One that is not welded comes after the bead, and has to clear it.
+    let (long, said) = of(&format!("{base}part board material S355 {{ r = box(60, 10, h: 60) at {{x: 0, y: -6, z: 12}} }}\n"));
+    assert!((long[0] - 140.0).abs() < 0.1 && said.contains("a 5 mm bead runs into `board`"), "{long:?} {said}");
+    // A bar through a closed box: outside only.
+    let (long, said) = of("part tube material S355 {\n  body = box(60, 120, h: 60)\n  room = cut box(48, 108, h: 48) at {x: 0, y: 0, z: 6}\n  eye = cut cylinder(d: 20, h: 80) at {x: -40, y: 0, z: 30} along +x\n}\npart rod material S355 { bar = cylinder(d: 20, h: 200) at {x: -40, y: 0, z: 30} along +x }\nweld rod to tube fillet 5 mm\n");
+    near(long[0], 2.0 * std::f64::consts::PI * 20.0, 0.01, "outside, at both walls");
+    assert!(said.contains("shut in between the two"), "{said}");
+    // Written twice, whichever is named first.
+    let (long, said) = of(&format!("{base}weld base to lug fillet 5 mm\n"));
+    assert!(long.len() == 1 && said.contains("E0645: weld base to lug: another line welds 140 mm of that corner already"), "{long:?} {said}");
+    let (long, _) = of(&format!("{base}weld lug to base fillet 8 mm on lug.r.side(+y)\n"));
+    assert!((long[0] - 80.0).abs() < 0.1 && (long[1] - 60.0).abs() < 0.1, "{long:?}");
+}
+
 /// Three square tubes, 40 × 40 × 3, welded into a gate 320 high and 360 wide, its feet held.
 fn gate(end: f64) -> String {
     let tube = |name: &str, h: f64, at: &str| format!("part {name} material S235 {{ b = box(40, 40, h: {h}) at {at}\n c = cut box(34, 34, h: {h}) at {at} }}\n");

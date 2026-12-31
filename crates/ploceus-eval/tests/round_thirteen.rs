@@ -306,3 +306,24 @@ fn a_screw_in_a_hollow_print_strips_at_what_its_wall_holds() {
     let (solid, hollow) = (of(100.0), of(15.0));
     assert!(hollow[0] < 0.4 * solid[0] && (hollow[0] / solid[0] / (hollow[1] / solid[1]) - 1.0).abs() < 0.02, "{hollow:?} of {solid:?}");
 }
+
+/// A side of a component is a side of its first line, though another line of it is level with that; what fills a gap in a
+/// round bar is not the bar; and a deflection asked for at copies is that of the one that goes farthest.
+#[test]
+fn a_side_of_a_component_a_filled_gap_in_a_bar_and_the_farthest_copy() {
+    let area = |src: &str| evaluate(src).loads[0].supports[0].faces.area;
+    let bracket = "component bracket(l) {\n  foot = box(20, 20, h: 10) at {x: 10, y: 0, z: 0}\n  arm = add box(l, 20, h: 10) at {x: 20 + l/2, y: 0, z: 0}\n}\npart p material S355 { a = bracket(100) at {x: 0, y: 0, z: 0} along +y }\nload 500 N on p.a.arm.side(+x) toward +y\n";
+    for face in ["side(-y)", "bottom"] {
+        let a = area(&format!("{bracket}fixed p.a.{face}\n"));
+        assert!((a - 400.0).abs() < 1.0, "{face}: {a}");
+    }
+    let bar = "part p material S355 {\n  rod = cylinder(d: 20, h: 100) along +x\n  tip = add cylinder(d: 20, h: 100) at {x: 100, y: 0, z: 0} along +x\n  gap = cut box(60, 30, h: 30) at {x: 70, y: 0, z: -15}\n  plug = add cylinder(d: 20, h: 60) at {x: 40, y: 0, z: 0} along +x\n}\nload 500 N on p.tip.top toward -z\nfixed p.rod.side\n";
+    let a = area(bar);
+    assert!((a - std::f64::consts::PI * 20.0 * 40.0).abs() < 5.0, "{a}");
+    let wings = |at: &str| {
+        let (m, _) = built(&format!("part p material S355 {{\n  beam = box(200, 20, h: 14) at {{x: 100, y: 0, z: 0}}\n  wings = add box(16, 40, h: 14) at [{{x: 190, y: 0, z: 0}}, {{x: 30, y: 0, z: 0}}]\n}}\nfixed p.beam.side(-x)\nload 1000 N on p.beam.side(+x) toward -z\ncheck deflection(p, at: {at}) <= 1.5 mm\n"));
+        m.checks[0].detail.clone()
+    };
+    let (both, far) = (wings("p.wings.top"), wings("p.wings[1].top"));
+    assert!(both.contains("at (190, 0, 14)") && far.contains("at (190, 0, 14)"), "{both}\n{far}");
+}

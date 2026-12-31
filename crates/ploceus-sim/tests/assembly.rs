@@ -20,7 +20,7 @@ fn opts() -> AssemblyOptions {
 }
 
 fn touching(friction: f64) -> Joint {
-    Joint { parts: (0, 1), glued: false, friction }
+    Joint { parts: (0, 1), glued: false, friction, seam: None }
 }
 
 #[test]

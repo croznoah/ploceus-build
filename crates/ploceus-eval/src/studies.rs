@@ -1606,7 +1606,14 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
             if touch(i, j) {
                 let (x, y) = (&shop.parts[i].name, &shop.parts[j].name);
                 let glue = glued.is(x, y) || shop.one(x, y);
-                joints.push(Joint { parts: (a, b), glued: glue, friction: rubs * mats[a].m.friction.min(mats[b].m.friction).clamp(0.05, 0.6) });
+                let friction = rubs * mats[a].m.friction.min(mats[b].m.friction).clamp(0.05, 0.6);
+                // (What is welded is held along its beads. Where those are far apart, the rest of what touches only presses.)
+                let glues = glued.is(x, y) || crate::glues::joined(shop.glues, x, y).is_some();
+                let seam = if glues { None } else { crate::welds::seam(shop.welds, x, y).map(Arc::new) };
+                joints.push(Joint { parts: (a, b), glued: glue, friction, seam: seam.clone() });
+                if seam.is_some() {
+                    joints.push(Joint { parts: (a, b), glued: false, friction, seam });
+                }
             }
         }
     }

@@ -299,6 +299,12 @@ impl Body {
                         for m in had.iter_mut().filter(|m| m.tag == *t && m.lies_on(s) && ploceus_geom::outline::runs_into(&left, &m.rings, frame.z)) {
                             m.left.push(left.clone());
                         }
+                    } else {
+                        // (Of a round face each piece that is left goes by itself, as one ring of all its edges.)
+                        let left: Rings = std::sync::Arc::new(was.map(|r| r.concat()).collect());
+                        for m in had.iter_mut().filter(|m| m.tag == *t && m.lies_on(s) && m.left.last().is_none_or(|l| *l != left)) {
+                            m.left.push(left.clone());
+                        }
                     }
                 }
             }

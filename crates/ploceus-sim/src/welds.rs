@@ -139,6 +139,16 @@ pub struct Throat {
 }
 
 impl Throat {
+    /// Of a fillet, under this force and what bends it open about its own line, for each mm of it (N/mm, N).
+    pub fn of(b: &Bead, q: P3, bends: f64) -> Throat {
+        // The throat runs from the corner out between the two faces: half of what lifts and half
+        // of what pushes out pulls on it, half shears it.
+        let (up, out) = (dot(q, b.up), dot(q, b.out));
+        let half = std::f64::consts::FRAC_1_SQRT_2 / b.throat;
+        // (Bent open as a plate as thick as it: `6 m / a^2`.)
+        let pull = half * (up - out);
+        Throat { pull: pull + (6.0 * bends.abs() / b.throat.powi(2)).copysign(pull), across: half * (up + out), along: dot(q, b.along()) / b.throat }
+    }
     /// All of it as one stress: `sqrt(s^2 + 3 (t^2 + t^2))` (EN 1993-1-8, eq. 4.1).
     pub fn whole(&self) -> f64 {
         (self.pull.powi(2) + 3.0 * (self.across.powi(2) + self.along.powi(2))).sqrt()
@@ -152,16 +162,9 @@ impl Throat {
 impl Carry {
     /// A fillet's throat, at a share `k` of the way along the bead.
     pub fn throat(&self, b: &Bead, k: f64) -> Throat {
-        let (q, t) = (self.at(b.at(k)), b.along());
-        // The throat runs from the corner out between the two faces: half of what lifts and half
-        // of what pushes out pulls on it, half shears it.
-        let (up, out) = (dot(q, b.up), dot(q, b.out));
-        let half = std::f64::consts::FRAC_1_SQRT_2 / b.throat;
-        // (A line by itself, welded on one side only, bends open as a plate as thick as it does:
-        // `6 m / a^2`, of `m = turned · a^2 / 12`.)
-        let bends = if self.lone { 0.5 * dot(self.turned, t).abs() } else { 0.0 };
-        let pull = half * (up - out);
-        Throat { pull: pull + bends.copysign(pull), across: half * (up + out), along: dot(q, t) / b.throat }
+        // (A line by itself, welded on one side only, bends open about itself: `m = turned · a^2 / 12`.)
+        let bends = if self.lone { dot(self.turned, b.along()) * b.throat.powi(2) / 12.0 } else { 0.0 };
+        Throat::of(b, self.at(b.at(k)), bends)
     }
     /// A butt weld's, at a place of the face it fills; `up`: square to that face.
     pub fn butt(&self, at: P3, up: P3) -> Throat {

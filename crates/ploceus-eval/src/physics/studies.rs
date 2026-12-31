@@ -585,7 +585,7 @@ impl Asked<'_, '_> {
             let grow = |by: f64| match w.kind {
                 // (A bead much larger than the parts are thick is none.)
                 crate::welds::Kind::Fillet(l) if l * by > 1.2 * w.thick.0.min(w.thick.1).max(l) => {
-                    let more = if w.one_line() { "it is in one line and bends about that: a bead on the other side too, where the part it stands on goes on past it, or `butt`" } else { "bead further apart (a wider part, a plate or a gusset in the corner), or `butt`" };
+                    let more = if w.one_line() { "it is in one line and bends about that: a bead on the other side too, where the part it stands on goes on past it, or `butt`" } else if crate::welds::open(&[w]).contains(&true) { "it does not go all round, so each run of it bends open at its root: `butt`, which takes the sides where the two end flush as well, or bead round all of it" } else { "bead further apart (a wider part, a plate or a gusset in the corner), or `butt`" };
                     format!("{more}; a larger one alone does not do it")
                 }
                 crate::welds::Kind::Fillet(l) => format!("a longer bead (more of the corner, or a wider part), or a larger one (`fillet {} mm`)", trim((l * by).ceil())),
@@ -613,7 +613,7 @@ impl Asked<'_, '_> {
                     _ => format!("stressed to {} MPa across its throat, where the code allows {}", g(u.stress.0), g(u.stress.1)),
                 };
                 let code = if w.rule.aluminium { "EN 1999-1-1" } else { "EN 1993-1-8" };
-                more(s, format!(" at {}: {head}: {what}{}{others}{care} [{code}, {}, for loads as given: it asks for 1.35 to 1.5 on those; {}; the parts solved as one piece where they are welded, {} quadratic tets]", pt(at), self.fix(s, |l| if beside { "make the part thicker beside the weld, or move the weld to where it is stressed less".into() } else { grow(l / s) }), if matches!(w.kind, crate::welds::Kind::Butt { .. }) { "as strong as the weaker part" } else { "its own 1.25 in it" }, w.rule.judged, r.together.result.bodies.iter().map(|b| b.stats.tets).sum::<usize>()))
+                more(s, format!(" at {}: {head}: {what}{}{others}{care} [{code}, {}, for loads as given: it asks for 1.35 to 1.5 on those; {}; the parts solved as one piece along their welds, {} quadratic tets]", pt(at), self.fix(s, |l| if beside { "make the part thicker beside the weld, or move the weld to where it is stressed less".into() } else { grow(l / s) }), if matches!(w.kind, crate::welds::Kind::Butt { .. }) { "as strong as the weaker part" } else { "its own 1.25 in it" }, w.rule.judged, r.together.result.bodies.iter().map(|b| b.stats.tets).sum::<usize>()))
             })
         })
     }
@@ -703,6 +703,7 @@ impl Asked<'_, '_> {
                 let how = match j.glued {
                     true if crate::welds::joined(self.shop.welds, named(j.parts.0), named(j.parts.1)) => "welded".to_string(),
                     true => format!("glued, the glue pulled at up to {} MPa{}", g(j.glue), match crate::glues::joined(self.shop.glues, named(j.parts.0), named(j.parts.1)).and_then(|x| x.takes) { Some(t) => format!(", and it takes {}", g(t)), None => " (compare with your glue's strength)".into() }),
+                    false if crate::welds::joined(self.shop.welds, named(j.parts.0), named(j.parts.1)) => if j.area.1 < 1e-9 { "away from the beads apart".into() } else { format!("away from the beads pressed with {} N", g(j.press)) },
                     false if j.area.1 < 1e-9 => "apart".into(),
                     false => format!("pressed with {} N{}, {}", g(j.press), t.rubs.iter().find(|r| r.0 == j.parts).map(|r| format!(", friction {}", g(r.1))).unwrap_or_default(), if j.slides > 0.9 { "sliding".to_string() } else if j.slides > 0.02 { format!("{}% of that slipping", g((100.0 * j.slides).round())) } else { "not slipping".into() }),
                 };
@@ -732,7 +733,7 @@ impl Asked<'_, '_> {
             Ok(match (self.name, other) {
                 ("joint_gap", Some(o)) => {
                     let k = t.parts.iter().position(|&p| p == o).ok_or_else(|| format!("`{}` does not touch `{}`, straight or through others", self.cx.ev.parts[o].name, self.part))?;
-                    let j = r.joints.iter().find(|j| (j.parts == (me, k) || j.parts == (k, me)) && j.area.0 > 0.0).ok_or_else(|| format!("{} and {} do not lie against each other", name(me), name(k)))?;
+                    let j = r.joints.iter().filter(|j| (j.parts == (me, k) || j.parts == (k, me)) && j.area.0 > 0.0).max_by(|x, y| x.opened.total_cmp(&y.opened)).ok_or_else(|| format!("{} and {} do not lie against each other", name(me), name(k)))?;
                     // (A screw that breaks or strips holds nothing shut.)
                     let gives = [me, k].iter().map(|&k| &t.strength[k]).find(|s| s.0 < 1.0 && s.3.contains(": drawn up with ")).map(|s| s.3.clone());
                     let value = if off || r.loose.contains(&k) || gives.is_some() { f64::INFINITY } else { j.opened };

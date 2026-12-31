@@ -9,9 +9,10 @@
 //! ```
 //!
 //! Where a bead goes is read off the shapes: the edge of where the two lie on each other, as far as
-//! there is a corner with room for one. The parts are then solved as one piece where they meet
-//! ([`crate::studies::hold`]), what goes through each joint is shared out along its beads, and
-//! those are judged by the standard's own formulas ([`ploceus_sim::welds`]).
+//! there is a corner with room for one. The parts are then solved as one piece
+//! along their beads, and all through where those are near ([`seam`], [`crate::studies::hold`]). What
+//! goes through each joint, and through each run of bead by itself, is shared out along it, and
+//! judged by the standard's own formulas ([`ploceus_sim::welds`]).
 
 use crate::Ev;
 use crate::studies::{self, Asked, Glued, Shop, Together};
@@ -49,8 +50,19 @@ pub struct Weld {
     /// How thick the two are where it is, mm: the one that stands and the one it stands on, or of
     /// a butt weld how thick that is.
     pub thick: (f64, f64),
+    /// The places the two touch.
+    pub places: Vec<Place>,
     pub rule: Rule,
     pub span: Span,
+}
+
+/// A place two welded parts touch.
+#[derive(Clone, Debug)]
+pub struct Place {
+    /// Out of the first of them there (by their order in the design); of a round place, nothing.
+    up: Option<Vec3>,
+    /// Points all over it.
+    at: Vec<Vec3>,
 }
 
 impl Weld {
@@ -77,6 +89,48 @@ impl Weld {
 
 pub(crate) fn joined(welds: &[Weld], a: &str, b: &str) -> bool {
     welds.iter().any(|w| w.joins(a, b))
+}
+
+/// Two parts whose faces go on touching this many legs in from their beads are not one piece in between.
+const THROUGH: f64 = 2.0;
+/// There a bead holds them this far in from the corner, of its leg.
+const HOLDS: f64 = 0.5;
+
+/// Which of the places two parts touch are too wide for their beads to hold them together all through.
+pub(crate) fn open(welds: &[&Weld]) -> Vec<bool> {
+    let Some(first) = welds.first() else { return Vec::new() };
+    if welds.iter().any(|w| matches!(w.kind, Kind::Butt { .. })) {
+        return vec![false; first.places.len()];
+    }
+    (0..first.places.len())
+        .map(|k| {
+            let here: Vec<&Bead> = welds.iter().flat_map(|w| &w.beads).filter(|b| b.1 == k).map(|b| &b.0).collect();
+            let leg = here.iter().map(|b| b.throat * std::f64::consts::SQRT_2).fold(0.0, f64::max);
+            let far = |p: &Vec3| here.iter().map(|b| off(p3(*p), b)).fold(f64::INFINITY, f64::min);
+            first.places[k].up.is_some() && first.places[k].at.iter().any(|p| far(p) > THROUGH * leg)
+        })
+        .collect()
+}
+
+/// Where their beads hold two parts, where that is not all over what touches (`a` before `b` in the design).
+pub(crate) fn seam(welds: &[Weld], a: &str, b: &str) -> Option<ploceus_sim::assembly::Seam> {
+    let welds: Vec<&Weld> = welds.iter().filter(|w| w.joins(a, b)).collect();
+    let open = open(&welds);
+    if !open.contains(&true) {
+        return None;
+    }
+    // (All of a place they hold together all through, and a little: it is known by points of it.)
+    let far = |k: usize| {
+        let here: Vec<&Bead> = welds.iter().flat_map(|w| &w.beads).filter(|b| b.1 == k).map(|b| &b.0).collect();
+        0.5 + 1.1 * welds[0].places[k].at.iter().map(|p| here.iter().map(|b| off(p3(*p), b)).fold(f64::INFINITY, f64::min)).fold(0.0, f64::max)
+    };
+    let far: Vec<f64> = (0..open.len()).map(|k| if open[k] { 0.0 } else { far(k) }).collect();
+    let beads = welds.iter().flat_map(|w| w.beads.iter().map(|(b, k)| {
+        let place = &welds[0].places[*k];
+        let reach = if open[*k] { HOLDS * std::f64::consts::SQRT_2 * b.throat } else { far[*k] };
+        ploceus_sim::assembly::Held { ends: b.ends, out: b.out, up: place.up.map_or(b.up, p3), reach, open: open[*k] }
+    }));
+    Some(ploceus_sim::assembly::Seam { beads: beads.collect() })
 }
 
 // ---- Where a bead goes ---------------------------------------------------------------------
@@ -227,8 +281,8 @@ fn cut(mine: &[Vec<[f64; 2]>], other: &[Vec<[f64; 2]>]) -> Vec<([f64; 2], [f64; 
 }
 
 /// The edges of every place two parts lie on each other.
-fn edges(a: &Body, b: &Body) -> Vec<Edge> {
-    let mut out: Vec<Edge> = Vec::new();
+fn edges(a: &Body, b: &Body) -> (Vec<Edge>, Vec<Place>) {
+    let (mut out, mut places): (Vec<Edge>, Vec<Place>) = Default::default();
     let mut patch = 0;
     let (ba, bb) = (a.all_face_bounds(), b.all_face_bounds());
     let of = |b: &Body| (0..b.faces.len()).map(|i| flat(b, FaceId(i as u32))).collect::<Vec<_>>();
@@ -263,7 +317,14 @@ fn edges(a: &Body, b: &Body) -> Vec<Edge> {
                             out.push(Edge { ends: [s(p), s(q)], up, out: d.cross(na), first, bore: ring > 0, flush, patch });
                         }
                     }
-                    patch += (out.len() > from) as usize;
+                    if out.len() > from {
+                        patch += 1;
+                        let (lo, hi) = ra.iter().flatten().fold(([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]), |(l, h), p| ([l[0].min(p[0]), l[1].min(p[1])], [h[0].max(p[0]), h[1].max(p[1])]));
+                        const N: usize = 60;
+                        let at = (0..N * N).map(|i| [0, 1].map(|k| lo[k] + (hi[k] - lo[k]) * ([i / N, i % N][k] as f64 + 0.5) / N as f64));
+                        let at = at.filter(|p| within(&ra, *p).0 && within(&rb, *p).0).map(|p| o + x * p[0] + y * p[1]).collect();
+                        places.push(Place { up: Some(na), at });
+                    }
                 }
                 // A round part through a hole, or in one.
                 (Surface::Cylinder { frame: ca, radius: r }, Surface::Cylinder { frame: cb, radius: s }) => {
@@ -294,13 +355,27 @@ fn edges(a: &Body, b: &Body) -> Vec<Edge> {
                             out.push(Edge { ends: [p(k as f64), p(k as f64 + 1.0)], up: ca.z * way, out: if hole_ends { round } else { -round }, first: hole_ends == rod, bore: false, flush, patch });
                         }
                     }
-                    patch += (out.len() > from) as usize;
+                    if out.len() > from {
+                        patch += 1;
+                        places.push(Place { up: None, at: (0..24).flat_map(|k| { let t = std::f64::consts::TAU * k as f64 / 24.0; [ends.0, 0.5 * (ends.0 + ends.1), ends.1].map(|z| ca.origin + ca.z * z + (ca.x * t.dcos() + ca.y * t.dsin()) * rad) }).collect() });
+                    }
                 }
                 _ => {}
             }
         }
     }
-    out
+    (out, places)
+}
+
+/// Whether anybody gets to the corner of two parts with a torch: some way out of it goes past them both.
+fn reached(a: &Body, b: &Body, at: Vec3, e: &Edge) -> bool {
+    let along = e.up.cross(e.out);
+    [0.0f64, 1.0, -1.0, 2.5, -2.5].iter().any(|k| {
+        [1.0, 0.4, 2.5, 0.1, 10.0].iter().any(|s| {
+            let way = (e.up * *s + e.out + along * *k).normalized();
+            [a, b].iter().all(|b| !ploceus_kernel::ray_hits(b, at, way).iter().any(|h| h.0 > 1e-6))
+        })
+    })
 }
 
 /// How thick a body is from its surface at `p` going in along `d`.
@@ -323,11 +398,12 @@ fn middle(mut v: Vec<f64>) -> Option<f64> {
 /// A bead as long as this at most is judged as one.
 const STEP: f64 = 6.0;
 
-/// The beads of a fillet of this leg, with how much of the corner has less room than that, mm.
-fn fillet(a: &Body, b: &Body, leg: f64, on: Option<&[crate::loads::FacePatch]>) -> (Vec<(Bead, usize)>, f64) {
+/// The beads of a fillet of this leg, with how much of the corner has less room than that, mm, how much nobody
+/// gets to, and which of the `others` are in its way: those that are welded too, and those that can be taken off for it.
+fn fillet(a: &Body, b: &Body, es: &[Edge], leg: f64, on: Option<&[crate::loads::FacePatch]>, others: &[(usize, bool, &Body, (Vec3, Vec3))]) -> (Vec<(Bead, usize)>, f64, f64, [Vec<usize>; 2]) {
     let inside = crate::inside_body;
-    let (mut beads, mut tight) = (Vec::new(), 0.0);
-    for e in edges(a, b).into_iter().filter(|e| !e.flush) {
+    let (mut beads, mut tight, mut shut, mut full) = (Vec::new(), 0.0, 0.0, [Vec::new(), Vec::new()]);
+    for e in es.iter().filter(|e| !e.flush) {
         let (stands, base) = if e.first { (a, b) } else { (b, a) };
         let (from, d) = (e.ends[0], e.ends[1] - e.ends[0]);
         let n = (d.length() / STEP).ceil().max(1.0);
@@ -346,10 +422,33 @@ fn fillet(a: &Body, b: &Body, leg: f64, on: Option<&[crate::loads::FacePatch]>) 
                     && inside(stands, mid + e.up * (0.97 * l) - e.out * IN.min(0.45 * leg))
                     && ![stands, base].iter().any(|b| inside(b, mid + (e.out + e.up) * (0.4 * l)))
             };
+            // (Not where another part fills the corner that is welded in as well: that lies there before a bead does.
+            // A board slid on a welded pin comes after it, and has to clear the bead.)
+            let fills = |(_, _, o, (lo, hi)): &&(usize, bool, &Body, (Vec3, Vec3))| {
+                [(0.5, 0.45), (0.9, 0.05), (0.05, 0.9)].iter().map(|(x, y)| mid + e.out * (x * leg) + e.up * (y * leg)).any(|p| {
+                    p.x > lo.x && p.y > lo.y && p.z > lo.z && p.x < hi.x && p.y < hi.y && p.z < hi.z && inside(o, p)
+                })
+            };
+            let mut filled = false;
+            for (i, welded, ..) in others.iter().filter(fills) {
+                filled |= *welded;
+                let of = &mut full[!*welded as usize];
+                if !of.contains(i) {
+                    of.push(*i);
+                }
+            }
+            if filled {
+                tight += (q - p).length();
+                continue;
+            }
             let Some(l) = [1.0, 0.8, 0.6, 0.4].into_iter().map(|k| k * leg).find(|l| room(*l)) else {
                 tight += (q - p).length();
                 continue;
             };
+            if !reached(a, b, mid + (e.out + e.up) * (0.55 * l), e) {
+                shut += (q - p).length();
+                continue;
+            }
             if l < leg {
                 tight += (q - p).length();
             }
@@ -357,7 +456,22 @@ fn fillet(a: &Body, b: &Body, leg: f64, on: Option<&[crate::loads::FacePatch]>) 
         }
     }
     count(&mut beads);
-    (beads, tight)
+    (beads, tight, shut, full)
+}
+
+/// Which run each bead is of: those that go on from one another.
+fn runs(beads: &[Bead]) -> Vec<usize> {
+    let near = |a: [f64; 3], b: [f64; 3]| (vec(a) - vec(b)).length() < 0.05;
+    let mut run: Vec<usize> = (0..beads.len()).collect();
+    for i in 0..beads.len() {
+        for j in 0..i {
+            if run[i] != run[j] && beads[i].ends.iter().any(|&e| beads[j].ends.iter().any(|&f| near(e, f))) {
+                let (x, y) = (run[i], run[j]);
+                run.iter_mut().filter(|r| **r == x.max(y)).for_each(|r| *r = x.min(y));
+            }
+        }
+    }
+    run
 }
 
 /// A run of weld that starts and stops is not full size for a throat's length at each end (EN
@@ -394,17 +508,20 @@ fn count(beads: &mut [(Bead, usize)]) {
 /// Every `weld` line against the built parts, and the problems with them.
 pub(crate) fn read(ev: &Ev, file: &File) -> (Vec<Weld>, Vec<Diag>) {
     let (mut out, mut diags) = (Vec::new(), Vec::new());
+    let of = |e: &Expr| if let Ok(Value::Part(i)) = ev.eval(e, None, false) { Some(i) } else { None };
+    let welded: Vec<usize> = file.items.iter().filter_map(|it| if let Item::Weld { a, b, .. } = it { Some([of(a), of(b)]) } else { None }).flatten().flatten().collect();
     for it in &file.items {
         let Item::Weld { a, b, kind, size, checked, on, span } = it else { continue };
-        if let Err(d) = line(ev, (a, b), &kind.name, size.as_ref(), *checked, on.as_ref(), *span, &mut diags).map(|w| out.push(w)) {
+        if let Err(d) = line(ev, (a, b), &kind.name, size.as_ref(), *checked, on.as_ref(), *span, &welded, &mut diags).map(|w| out.push(w)) {
             diags.extend(d);
         }
     }
+    once(&mut out, &mut diags);
     (out, diags)
 }
 
 #[allow(clippy::too_many_arguments)]
-fn line(ev: &Ev, (a, b): (&Expr, &Expr), kind: &str, size: Option<&Expr>, checked: bool, on: Option<&Expr>, span: Span, warn: &mut Vec<Diag>) -> Result<Weld, Option<Diag>> {
+fn line(ev: &Ev, (a, b): (&Expr, &Expr), kind: &str, size: Option<&Expr>, checked: bool, on: Option<&Expr>, span: Span, welded: &[usize], warn: &mut Vec<Diag>) -> Result<Weld, Option<Diag>> {
     let bad = |m: String, fix: String| Some(Diag::error("E0645", m, span).fix(fix));
     let value = |e: &Expr| ev.eval(e, None, false).map_err(|f| if let crate::Fail::D(d) = f { Some(d) } else { None });
     let part = |e: &Expr| -> Result<usize, Option<Diag>> {
@@ -422,12 +539,15 @@ fn line(ev: &Ev, (a, b): (&Expr, &Expr), kind: &str, size: Option<&Expr>, checke
     let (Some(ba), Some(bb)) = (&pa.body, &pb.body) else { return Err(None) };
     let mat = |p: &crate::PartModel| crate::material::of(p).map(|o| o.row.clone()).ok_or(None);
     let rule = Rule::of(&mat(pa)?, &mat(pb)?).map_err(|why| bad(format!("`{}` and `{}` cannot be welded: {why}", pa.name, pb.name), "give both a steel (`material S235`), both stainless (`material ss304`) or both aluminium (`material al6061`, 6082, 6063, 5052 or 3003), or join them with screws".into()))?;
-    let mut w = Weld { parts: (i, j), names: (pa.name.clone(), pb.name.clone()), kind: Kind::Butt { checked }, beads: Vec::new(), length: 0.0, thick: (0.0, 0.0), rule, span };
+    let mut w = Weld { parts: (i, j), names: (pa.name.clone(), pb.name.clone()), kind: Kind::Butt { checked }, beads: Vec::new(), length: 0.0, thick: (0.0, 0.0), places: Vec::new(), rule, span };
+    // (Whichever of them is named first, the places they touch are told the same way.)
+    let (ba, bb) = if i < j { (ba, bb) } else { (bb, ba) };
+    let (es, places) = edges(ba, bb);
+    w.places = places;
     let apart = || bad(format!("`{}` and `{}` do not lie on each other, so there is nothing to weld", w.names.0, w.names.1), "move one until a face of it lies on a flat face of the other, or its round end goes through a hole that fits it".into());
     let title = w.title();
     let mut warned = |m: String, fix: String| warn.push(Diag::warning("W0645", format!("weld {title}: {m}"), span).path(pa.name.clone()).fix(fix));
     if kind == "butt" {
-        let es = edges(ba, bb);
         if es.is_empty() {
             return Err(apart());
         }
@@ -460,9 +580,10 @@ fn line(ev: &Ev, (a, b): (&Expr, &Expr), kind: &str, size: Option<&Expr>, checke
         each.into_iter().map(|e| crate::loads::faces_named(ev, e).map(|x| x.1)).collect()
     }).transpose()?;
     w.kind = Kind::Fillet(leg);
-    let (beads, tight) = fillet(ba, bb, leg, on.as_deref());
+    let others: Vec<(usize, bool, &Body, (Vec3, Vec3))> = ev.parts.iter().enumerate().filter(|(k, _)| *k != i && *k != j).filter_map(|(k, p)| Some((k, welded.contains(&k), p.body.as_ref()?, p.body.as_ref()?.bounds()?))).collect();
+    let (beads, tight, shut, [full, bumps]) = fillet(ba, bb, &es, leg, on.as_deref(), &others);
     if beads.is_empty() {
-        if edges(ba, bb).is_empty() {
+        if es.is_empty() {
             return Err(apart());
         }
         return Err(bad(
@@ -491,14 +612,70 @@ fn line(ev: &Ev, (a, b): (&Expr, &Expr), kind: &str, size: Option<&Expr>, checke
     } else if leg > 1.2 * thinner + 0.01 {
         warned(format!("a {} mm bead is large for a part {} mm thick: it melts through or warps it, and adds nothing to its strength", mm(leg), mm(thinner)), format!("`fillet {} mm`", mm(thinner.max(1.0))));
     }
-    let flush: f64 = edges(ba, bb).iter().filter(|e| e.flush && !e.bore).map(|e| (e.ends[1] - e.ends[0]).length()).sum();
+    let flush: f64 = es.iter().filter(|e| e.flush && !e.bore).map(|e| (e.ends[1] - e.ends[0]).length()).sum();
     if on.is_none() && flush > 0.5 && w.one_line() {
         warned(format!("the two are flush for {} mm of where they touch, which leaves a corner on one side only: {} mm of bead in one line, which bends open about that line", mm(flush), mm(w.length)), "let the one it stands on go on past it by a few mm more than the bead, so that there is a corner on both sides, or weld it right through: `butt`".into());
     }
-    if tight > 0.02 * (w.length + tight) {
-        warned(format!("{} mm of its {} mm has no room for a {} mm bead", mm(tight), mm(w.length + tight), mm(leg)), "make the bead smaller, or leave room for it: the part it lies on has to go on for a leg's length past the corner, and the other to stand as high. By a rounded corner (a tube's) there is a groove, not a corner, and its weld is not counted: put the edge on the flat of the wall".into());
+    // (One warning a line is shown: all of it in one.)
+    let whole = w.length + tight + shut;
+    let mut lost: Vec<String> = Vec::new();
+    let mut fix: Vec<&str> = Vec::new();
+    // (Where three plates meet, each bead ends a leg short of the third: nothing to tell.)
+    if tight > if full.is_empty() { 0.02 } else { 0.1 } * whole {
+        let by = if full.is_empty() { String::new() } else { format!(": {} {} in the corner", full.iter().map(|k| format!("`{}`", ev.parts[*k].name)).collect::<Vec<_>>().join(" and "), if full.len() == 1 { "is" } else { "are" }) };
+        lost.push(format!("{} mm of its {} mm has no room for a {} mm bead{by}", mm(tight), mm(whole), mm(leg)));
+        fix.push(if full.is_empty() { "make the bead smaller, or leave room for it: the part it lies on has to go on for a leg's length past the corner, and the other to stand as high. By a rounded corner (a tube's) there is a groove, not a corner, and its weld is not counted: put the edge on the flat of the wall" } else { "move what is in the way off by more than the bead is large, or weld on the sides that are free: `on <part>.<feature>.<face>`" });
+    }
+    if shut > 0.5 {
+        lost.push(format!("{} mm of its {} mm is shut in between the two, where nobody gets to weld, and is not counted", mm(shut), mm(whole)));
+        fix.push("open a side to get in by, or make the bead that is outside do");
+    }
+    if !bumps.is_empty() {
+        let names = bumps.iter().map(|k| format!("`{}`", ev.parts[*k].name)).collect::<Vec<_>>().join(" and ");
+        lost.push(format!("a {} mm bead runs into {names}, nearer to that corner than it is large", mm(leg)));
+        fix.push("leave room for it there, or cut its edge back");
+    }
+    if !lost.is_empty() {
+        warned(lost.join("; "), fix.join("; "));
     }
     Ok(w)
+}
+
+/// Where two lines weld the same corner, only the larger bead is there.
+fn once(welds: &mut Vec<Weld>, diags: &mut Vec<Diag>) {
+    for i in (0..welds.len()).rev() {
+        let w = &welds[i];
+        if matches!(w.kind, Kind::Butt { .. }) {
+            continue;
+        }
+        let mid = |b: &Bead| vec(b.at(0.5));
+        let twice = |b: &Bead| welds.iter().enumerate().filter(|(k, o)| *k != i && matches!(o.kind, Kind::Fillet(_)) && o.joins(&w.names.0, &w.names.1)).any(|(k, o)| {
+            o.beads.iter().any(|(c, _)| off(p3(mid(b)), c) < 0.05 && (c.throat > b.throat + 1e-9 || c.throat > b.throat - 1e-9 && k < i))
+        });
+        let mut left: Vec<(Bead, usize)> = w.beads.iter().filter(|b| !twice(&b.0)).copied().collect();
+        let long: f64 = left.iter().map(|b| b.0.length()).sum();
+        if left.len() == w.beads.len() {
+            continue;
+        }
+        let said = format!("weld {}: another line welds {} mm of that corner already, and one bead goes there, not two", w.title(), trim((w.length - long).round()));
+        let fix = "leave one of the two out, or say after `on` which faces each goes by";
+        if left.is_empty() {
+            diags.push(Diag::error("E0645", said, w.span).path(w.names.0.clone()).fix(fix.to_string()));
+            welds.remove(i);
+            continue;
+        }
+        diags.push(Diag::warning("W0645", format!("{said}: the larger counts"), w.span).path(w.names.0.clone()).fix(fix.to_string()));
+        (welds[i].beads, welds[i].length) = (left, long);
+        // (Where one's bead stops and the other's goes on, that is no end of it.)
+        let names = welds[i].names.clone();
+        let same: Vec<usize> = (0..welds.len()).filter(|&k| matches!(welds[k].kind, Kind::Fillet(_)) && welds[k].joins(&names.0, &names.1)).collect();
+        let mut all: Vec<(Bead, usize)> = same.iter().flat_map(|&k| welds[k].beads.iter().copied()).collect();
+        count(&mut all);
+        let mut from = all.into_iter();
+        for k in same {
+            welds[k].beads.iter_mut().zip(&mut from).for_each(|(b, n)| *b = n);
+        }
+    }
 }
 
 // ---- How hard it works ---------------------------------------------------------------------
@@ -576,14 +753,17 @@ pub(crate) fn judged(shop: &Shop, part: &str, case: &str, t: Together, cycles: O
         let w = &shop.welds[i];
         let place = |p: usize| t.parts.iter().position(|&m| m == p).ok_or_else(|| format!("`{}` is not among the parts solved", shop.parts[p].name));
         let (a, b) = (place(w.parts.0)?, place(w.parts.1)?);
-        let j = t.result.joints.iter().find(|j| j.parts == (a, b) || j.parts == (b, a)).ok_or_else(|| format!("nothing goes through weld {}", w.title()))?;
+        let js: Vec<_> = t.result.joints.iter().filter(|j| j.parts == (a, b) || j.parts == (b, a)).collect();
+        if js.is_empty() {
+            return Err(format!("nothing goes through weld {}", w.title()));
+        }
         // Each place they touch by itself: what goes through it is what is nearest to its beads.
         // (Two welds between the same parts share what goes through.)
         let twins: Vec<&Weld> = shop.welds.iter().filter(|o| o.joins(&w.names.0, &w.names.1)).collect();
         let beads: Vec<(Bead, usize, bool)> = twins.iter().enumerate().flat_map(|(k, o)| o.beads.iter().map(move |b| (b.0, b.1, std::ptr::eq(*o, w), k))).map(|(b, p, own, _)| (b, p, own)).collect();
         let whose = |at: Vec3| beads.iter().min_by(|x, y| (vec(x.0.at(0.5)) - at).length().total_cmp(&(vec(y.0.at(0.5)) - at).length())).map_or(0, |b| b.1);
         let mut through: std::collections::BTreeMap<usize, (Vec3, Vec3, Vec<([f64; 3], f64)>)> = Default::default();
-        for s in &j.spots {
+        for s in js.iter().flat_map(|j| &j.spots) {
             let e = through.entry(whose(vec(s.at))).or_insert((Vec3::ZERO, Vec3::ZERO, Vec::new()));
             let f = vec(s.push);
             e.0 += f;
@@ -595,14 +775,65 @@ pub(crate) fn judged(shop: &Shop, part: &str, case: &str, t: Together, cycles: O
         let own: Vec<&(Bead, usize)> = w.beads.iter().collect();
         let mut u = Use { weld: i, used: vec![[0.0; 2]; own.len()], safety: (f64::INFINITY, vec(own[0].0.at(0.5))), stress: (0.0, w.rule.holds), force: 0.0, beside: None, tires: None };
         let mut worst = 0.0f64;
+        // What goes through each place as a whole, and where its beads are far apart what each run of them holds
+        // by itself. (A strip welded at its two ends pulls on each as a beam does, which the sum of the two says
+        // nothing of.)
+        let all: Vec<Bead> = beads.iter().map(|b| b.0).collect();
+        let runs = runs(&all);
+        let mut sets: Vec<(usize, Vec<usize>, Vec3, Vec3, Vec<([f64; 3], f64)>, Vec<(Vec3, f64)>)> = Vec::new();
         for (patch, (f, m, face)) in &through {
             u.force += f.length();
-            let here: Vec<Bead> = beads.iter().filter(|b| b.1 == *patch).map(|b| b.0).collect();
+            sets.push((*patch, (0..beads.len()).filter(|&i| beads[i].1 == *patch).collect(), *f, *m, face.clone(), Vec::new()));
+        }
+        for (patch, _) in open(&twins).iter().enumerate().filter(|o| *o.1) {
+            let here: Vec<usize> = (0..beads.len()).filter(|&i| beads[i].1 == patch).collect();
+            let mut each: std::collections::BTreeMap<usize, (Vec3, Vec3)> = Default::default();
+            // (What goes through each, N, and how much it is bent open about its own line, N mm: what is held in from
+            // it pulled apart.)
+            let mut own = vec![(Vec3::ZERO, 0.0); beads.len()];
+            for s in js.iter().filter(|j| j.glued).flat_map(|j| &j.spots) {
+                let near = |i: usize| off(s.at, &all[i]);
+                let Some(&i) = here.iter().min_by(|x, y| near(**x).total_cmp(&near(**y))) else { continue };
+                if near(i) > 2.0 * HOLDS * std::f64::consts::SQRT_2 * all[i].throat {
+                    continue;
+                }
+                let (f, e) = (vec(s.push), each.entry(runs[i]).or_insert((Vec3::ZERO, Vec3::ZERO)));
+                e.0 += f;
+                e.1 += vec(s.at).cross(f);
+                own[i].0 += f;
+                own[i].1 -= s.press * s.area * near(i);
+            }
+            for (run, (f, m)) in each {
+                let of: Vec<usize> = here.iter().copied().filter(|&i| runs[i] == run).collect();
+                // (For each mm, over a stretch of it, and not by single spots of the mesh.)
+                let each = of.iter().map(|&i| {
+                    let reach = STEP.max(4.0 * all[i].throat);
+                    let by = of.iter().filter(|&&k| (vec(all[k].at(0.5)) - vec(all[i].at(0.5))).length() <= reach);
+                    let (f, m, l) = by.fold((Vec3::ZERO, 0.0, 1e-9), |(f, m, l), &k| (f + own[k].0, m + own[k].1, l + all[k].length() * all[k].counts));
+                    (f / l, (m / l).max(0.0))
+                }).collect();
+                sets.push((patch, of, f, m, Vec::new(), each));
+            }
+        }
+        let first = beads.iter().position(|b| b.2).unwrap_or(0);
+        for (_, of, f, m, face, each) in &sets {
+            let here: Vec<Bead> = of.iter().map(|&i| all[i]).collect();
             let butt = matches!(w.kind, Kind::Butt { .. });
             let c = if butt { rules::carry_face(face, p3(*f), p3(*m), [0.0; 3]) } else { rules::carry(&here, p3(*f), p3(*m), [0.0; 3]) };
-            for (n, (bead, _)) in own.iter().enumerate().filter(|b| b.1.1 == *patch) {
+            for (place, n) in of.iter().enumerate().filter(|i| beads[*i.1].2).map(|(p, i)| (p, i - first)) {
+                let bead = &own[n].0;
                 for (e, k) in [(0, 0.0), (2, 0.5), (1, 1.0)] {
-                    let (at, t) = (vec(bead.at(k)), if butt { c.butt(bead.at(k), bead.up) } else { c.throat(bead, k) });
+                    let (at, mut t) = (vec(bead.at(k)), if butt { c.butt(bead.at(k), bead.up) } else { c.throat(bead, k) });
+                    // (All round a cover that is pushed up in its middle the forces along the bead undo each other, and
+                    // each stretch still has its own. Along itself a bead evens out what it carries before it gives, so
+                    // that goes by all of it; what bends it open at its root counts: EN 1993-1-8, 2.5 and 4.12.)
+                    if let Some((q, m)) = each.get(place) {
+                        let here = rules::Throat::of(bead, p3(*q), *m);
+                        let here = rules::Throat { along: t.along, ..here };
+                        if here.whole() > t.whole() {
+                            t = here;
+                        }
+                    }
                     let used = if butt { t.whole() / w.rule.butt } else { t.used(&w.rule) };
                     let mut much = used;
                     if used > worst {

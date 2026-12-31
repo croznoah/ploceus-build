@@ -28,7 +28,7 @@ fn stood(h: f64, finer: usize) -> f64 {
     block.supports.push(Support::fixed("floor", at(&block, |q| q[2] == 0.0)));
     let push = even * PI * (outer * outer - inner * inner);
     tube.loads.push(Load::force("top", at(&tube, |q| q[2] == 20.0 + long), [0.0, 0.0, -push]));
-    let glued = Joint { parts: (0, 1), glued: true, friction: 0.0 };
+    let glued = Joint { parts: (0, 1), glued: true, friction: 0.0, seam: None };
     let r = solve(&[block, tube], &[glued], &[], &AssemblyOptions { max_refinements: finer, ..Default::default() }).unwrap();
     let tube = &r.bodies[1];
     tube.max_von_mises_away_from_sharp_edges.unwrap_or(tube.max_von_mises).value / even

@@ -33,6 +33,45 @@ pub struct Joint {
     pub glued: bool,
     /// What it slides at, of what presses it.
     pub friction: f64,
+    /// Welded in the corner, and too wide to be one piece all through: `glued`, only along these beads are they
+    /// held; not, only the rest of where they touch presses.
+    pub seam: Option<std::sync::Arc<Seam>>,
+}
+
+/// The beads that hold two parts which lie on each other.
+#[derive(Clone, Debug)]
+pub struct Seam {
+    pub beads: Vec<Held>,
+}
+
+/// A stretch of bead, and how far in from it the two are one piece.
+#[derive(Clone, Copy, Debug)]
+pub struct Held {
+    pub ends: [P3; 2],
+    /// Along the faces, away from what they share.
+    pub out: P3,
+    /// Out of the first part's face there.
+    pub up: P3,
+    pub reach: f64,
+    /// The faces go on touching past that.
+    pub open: bool,
+}
+
+impl Seam {
+    /// How much farther than a bead holds a place is off it: less than 0 where it is held.
+    fn past(&self, p: P3) -> f64 {
+        self.beads.iter().map(|b| closest_on_tri(p, b.ends[0], b.ends[1], b.ends[1])).zip(&self.beads).map(|(q, b)| norm(sub(p, q)) - b.reach).fold(f64::INFINITY, f64::min)
+    }
+    /// Where what is held ends and the faces go on touching: an edge of the joint, for the first part or the second.
+    fn rims(&self, first: bool) -> impl Iterator<Item = JointRim> + '_ {
+        self.beads.iter().filter(|b| b.open).map(move |b| {
+            let n = if first { b.up } else { b.up.map(|x| -x) };
+            let [s, e] = b.ends.map(|p| -> P3 { std::array::from_fn(|k| p[k] - b.reach * b.out[k]) });
+            // (Out of what is held is in from the bead.)
+            let (a, b) = if dot(cross(sub(e, s), n), b.out) < 0.0 { (s, e) } else { (e, s) };
+            JointRim { a, b, glued: true, joined: n, free: n, ring: false, sag: 0.0 }
+        })
+    }
 }
 
 /// A screw through one part into another.
@@ -822,7 +861,7 @@ fn overlap(t: &[P3; 3], normal: P3, b: &[P3; 3]) -> Vec<P3> {
 
 /// Where faces of `a` lie across from faces of `b`.
 #[allow(clippy::too_many_arguments)]
-fn across(joint: usize, a: &Model, b: &Model, from: (u32, u32), k: f64, reach: f64, deadline: Instant) -> Result<Vec<Point>, ()> {
+fn across(joint: usize, a: &Model, b: &Model, from: (u32, u32), k: f64, reach: f64, seam: Option<(&Seam, bool)>, deadline: Instant) -> Result<Vec<Point>, ()> {
     let corners = |m: &Model, f: &fea::Face6| -> [P3; 3] { std::array::from_fn(|i| m.mesh.nodes[f.v[i] as usize]) };
     let boxed = |t: &[P3; 3]| -> (P3, P3) { (std::array::from_fn(|k| t.iter().map(|p| p[k]).fold(f64::INFINITY, f64::min)), std::array::from_fn(|k| t.iter().map(|p| p[k]).fold(f64::NEG_INFINITY, f64::max))) };
     let (alo, ahi) = fea::bbox(&a.mesh.nodes);
@@ -900,8 +939,23 @@ fn across(joint: usize, a: &Model, b: &Model, from: (u32, u32), k: f64, reach: f
                 continue;
             }
             let piece = overlap(&t, normal, &o.0);
-            for j in 2..piece.len() {
-                let tri = [piece[0], piece[j - 1], piece[j]];
+            // (Where a bead's hold ends in one of them, it is cut up until it does not.)
+            let mut pieces: Vec<([P3; 3], usize)> = (2..piece.len()).map(|j| ([piece[0], piece[j - 1], piece[j]], 0)).collect();
+            while let Some((tri, cuts)) = pieces.pop() {
+                if let Some((s, held)) = seam {
+                    let mid = place(std::array::from_fn(|k| tri.iter().map(|c| c[k] / 3.0).sum()));
+                    let far = tri.iter().map(|c| norm(sub(place(*c), mid))).fold(0.0, f64::max);
+                    let past = s.past(mid);
+                    if past.abs() < far && cuts < 2 {
+                        let half = |i: usize, j: usize| -> P3 { std::array::from_fn(|k| 0.5 * (tri[i][k] + tri[j][k])) };
+                        let (x, y, z) = (half(0, 1), half(1, 2), half(2, 0));
+                        pieces.extend([[tri[0], x, z], [x, tri[1], y], [z, y, tri[2]], [x, y, z]].map(|t| (t, cuts + 1)));
+                        continue;
+                    }
+                    if (past <= 0.0) != held {
+                        continue;
+                    }
+                }
                 let [u, v] = [1, 2].map(|k| sub(tri[k], tri[0]));
                 // (Of the whole face: by two of its three shares, which are flat over it.)
                 let part = (u[0] * v[1] - u[1] * v[0]).abs();
@@ -1199,7 +1253,7 @@ pub fn solve(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Ass
         let rubs = joints.iter().filter(|j| !j.glued && (j.parts.0 == h.on || j.parts.1 == h.on)).map(|j| j.friction).reduce(f64::min).unwrap_or(0.3);
         opts.aside.push(h.part);
         all.push(shape.clone());
-        meet.push(Joint { parts: (h.on, h.part), glued: false, friction: rubs });
+        meet.push(Joint { parts: (h.on, h.part), glued: false, friction: rubs, seam: None });
     }
     let heads: Vec<Head> = heads.into_iter().map(|h| h.0).collect();
     let n = bodies.len();
@@ -1310,8 +1364,17 @@ fn solve_all(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[H
                 let on = if j.glued { opts.reach.min(GLUED) } else { ON };
                 rims(&bodies[a], &bodies[b], on, if j.glued { on } else { opts.reach }, j.glued)
             };
-            ends[a].extend(on_a);
-            ends[b].extend(on_b);
+            let Some(s) = &j.seam else {
+                ends[a].extend(on_a);
+                ends[b].extend(on_b);
+                continue;
+            };
+            let mine = |r: &JointRim| (s.past(std::array::from_fn(|k| 0.5 * (r.a[k] + r.b[k]))) <= 0.0) == j.glued;
+            if j.glued {
+                ends[a].extend(s.rims((a, b) == j.parts));
+            }
+            ends[a].extend(on_a.into_iter().filter(mine));
+            ends[b].extend(on_b.into_iter().filter(mine));
         }
     }
     let judges: Vec<Judge> = bodies.iter().zip(&ends).map(|(b, e)| Judge::new(b, e)).collect();
@@ -2041,18 +2104,19 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head],
         let (a, b) = if mean(models[a]) <= mean(models[b]) { (a, b) } else { (b, a) };
         ways.push(if a == joint.parts.0 { 1.0 } else { -1.0 });
         let k = FIRM * stiff[a].min(stiff[b]);
-        let mut found = across(j, models[a], models[b], (from[a], from[b]), k, if joint.glued { opts.reach.min(GLUED) } else { opts.reach }, deadline).map_err(|_| out_of_time("finding where the parts meet"))?;
+        let mut found = across(j, models[a], models[b], (from[a], from[b]), k, if joint.glued { opts.reach.min(GLUED) } else { opts.reach }, joint.seam.as_deref().map(|s| (s, joint.glued)), deadline).map_err(|_| out_of_time("finding where the parts meet"))?;
         if !joint.glued {
             true_gaps(&mut found, &bodies[a], &bodies[b]);
         }
-        // (On a finer mesh: what pressed on the one before, most of it does again.)
+        // (On a finer mesh: what pressed on the one before, most of it does again. Beside a weld, which holds them
+        // anyway, nothing does to begin with: begun with all of it pressed, a cover pulled up peeled off ring by ring.)
         let was = before.filter(|_| !joint.glued).map(|b| Nearest::of(&b.joints[j].spots));
         // (By how large the elements were asked to be, which changes little from one to the next: by each
         // one's own size the firmer spots took a third more of an even pressure.)
         for p in &mut found {
             p.k /= made[a].1.at(p.at).max(made[b].1.at(p.at));
             let was = was.as_ref().and_then(|w| w.at(p.at));
-            (p.on, p.grip) = if joint.glued { (true, 1.0) } else { was.map_or((p.gap <= TOUCH, joint.friction), |s| if tightened { s.tight } else { s.end }) };
+            (p.on, p.grip) = if joint.glued { (true, 1.0) } else { was.map_or((p.gap <= TOUCH && joint.seam.is_none(), joint.friction), |s| if tightened { s.tight } else { s.end }) };
             p.ends = was.map(|s| s.end);
             p.held = joint.glued || p.gap <= TOUCH;
             // (In as many steps as now: what pressed at the end of the one of those that has as much on, or more.)
@@ -2261,7 +2325,8 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head],
     let pushes: f64 = load.chunks(3).map(|f| norm([f[0], f[1], f[2]])).sum();
     let mut cg = CgReport { iterations: 0, rel_residual: 1.0, converged: false, timed_out: false };
     // (Of a welded frame, what only lies on it settles as soon without a soft start.)
-    let mostly_glued = joints.iter().all(|j| j.glued) || rods.is_empty() && 5 * points.iter().filter(|p| !joints[p.joint].glued).count() <= points.len();
+    // (Nor where all that presses is welded together beside that.)
+    let mostly_glued = joints.iter().all(|j| j.glued || j.seam.is_some()) && rods.is_empty() || rods.is_empty() && 5 * points.iter().filter(|p| !joints[p.joint].glued).count() <= points.len();
     // Whether the loads went on in steps, and whether that was found out only with all of them on.
     let (mut stepped, mut again) = (false, false);
     // Whether the springs are set by where the parts are: not where they were taken from the mesh before, or
@@ -2697,7 +2762,7 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head],
                 // (Nor of what lies against a part on screws: that goes until its shanks meet their holes, and takes it along. A
                 // block under a strap that holds it with a quarter to spare was thrown off a six-hundredth of its size on.)
                 let by_screwed = |i: usize| joints.iter().any(|j| j.parts.0 == i && screwed[j.parts.1] || j.parts.1 == i && screwed[j.parts.0]);
-                let runs = |i: usize| farther[i] >= 12 && past.len() == 13 && each[i] > 4.0 * past[0][i] && !points.iter().any(|p| !p.on && p.gap > TOUCH && { let j = &joints[p.joint]; !j.glued && (j.parts.0 == i || j.parts.1 == i) }) && !screwed[i] && !by_screwed(i);
+                let runs = |i: usize| farther[i] >= 12 && past.len() == 13 && each[i] > 4.0 * past[0][i] && !points.iter().any(|p| !p.on && p.gap > TOUCH && { let j = &joints[p.joint]; !j.glued && (j.parts.0 == i || j.parts.1 == i) }) && !screwed[i] && !by_screwed(i) && !glued_on[i];
                 // (Rubbed no harder however far it goes, one with nothing in its way is past half its size in a
                 // round or two, not in eight: it is gone if all the way there was downhill still, with every
                 // shank and all that it could come to press on counted, or if it is four times its size off.)
@@ -2968,7 +3033,7 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head],
     // (Held back by more than friction gives: it slides away, however far the last round took it.)
     for (r, joint) in joints.iter().zip(joints_given).filter(|j| !heads.iter().any(|h| h.part == j.1.parts.1)) {
         let r: &JointResult = r;
-        if !joint.glued && r.press > 0.0 && r.shear > 1.1 * joint.friction * r.press {
+        if !joint.glued && joint.seam.is_none() && r.press > 0.0 && r.shear > 1.1 * joint.friction * r.press {
             for i in [joint.parts.0, joint.parts.1] {
                 if made[i].2.supports.is_empty() && !loose.contains(&i) {
                     loose.push(i);

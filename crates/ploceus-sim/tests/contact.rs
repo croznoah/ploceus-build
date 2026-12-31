@@ -18,7 +18,7 @@ fn made((vertices, triangles): (Vec<P3>, Vec<[u32; 3]>), options: FeaOptions) ->
 }
 
 fn touching(friction: f64) -> Joint {
-    Joint { parts: (0, 1), glued: false, friction }
+    Joint { parts: (0, 1), glued: false, friction, seam: None }
 }
 
 /// Round faces along y about `mid`, by the way each triangle faces: of these radii, or flat.
