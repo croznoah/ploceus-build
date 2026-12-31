@@ -160,6 +160,12 @@ impl Throat {
 }
 
 impl Carry {
+    /// What bends one line about itself is told some other way: by what is held in from it, which knows whether that
+    /// opens its root or presses it shut.
+    pub fn no_bending(mut self) -> Carry {
+        self.lone = false;
+        self
+    }
     /// A fillet's throat, at a share `k` of the way along the bead.
     pub fn throat(&self, b: &Bead, k: f64) -> Throat {
         // (A line by itself, welded on one side only, bends open about itself: `m = turned · a^2 / 12`.)

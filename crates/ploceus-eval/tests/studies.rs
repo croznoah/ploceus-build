@@ -862,8 +862,26 @@ fn a_bead_on_one_side_only_is_pointed_out() {
     let said: Vec<_> = m.diags.iter().filter(|d| d.code == "W0645").collect();
     assert!(said.iter().any(|d| d.message.contains("a corner on one side only")), "{said:?}");
     let c = check(&m, "weld_safety(a)");
+    // (Pushed this way the bead on `a` is pulled and the far wall leans on the rail: 135 N m over the 38 mm between them. It was
+    // told 0.045, as if the bead alone were bent by that.)
     assert_eq!(c.pass, Some(false));
-    assert!(c.detail.contains("one line") && c.detail.contains("`butt`") && !c.detail.contains("(`fillet"), "{}", c.detail);
+    assert!(told(&(gate(0.0) + "check weld_safety(a) >= 1\n"), "weld_safety").0.is_some_and(|s| s > 1.0 && s < 2.0), "{}", c.detail);
+}
+
+/// A post on a plate's edge with a bead on its inner side only. Pushed towards the bead it turns about it, which bends the bead open
+/// at its root: `6 M / a^2`. Pushed away, the bead is only pulled, and the far edge of the post leans on the plate.
+#[test]
+fn a_bead_on_one_side_is_bent_open_one_way_only() {
+    let post = |load: f64, to: &str| told(&format!("part plate material S235 {{ b = box(60, 40, h: 10) at {{x: 0, y: 0, z: 0}} }}\npart post material S235 {{ b = box(10, 40, h: 60) at {{x: -25, y: 0, z: 10}} }}\nweld post to plate fillet 5 mm\nfixed plate.b.bottom\nload {load} N on post.b.top toward {to}\ncheck weld_safety(post) >= 1.5\n"), "weld_safety");
+    let (root, a) = (300.0 * 60.0 / 40.0, 5.0 / 2f64.sqrt());
+    // (What pulls square to the throat may be 0.9 fu / 1.25, of S235's 360 MPa.)
+    let by_hand = 0.9 * 360.0 / 1.25 / (6.0 * root / (a * a));
+    let open = post(300.0, "+x").0.unwrap();
+    assert!(open > 0.7 * by_hand && open < 1.05 * by_hand, "{open}, {by_hand} by hand");
+    let shut = post(300.0, "-x").0.unwrap();
+    assert!(shut > 3.0 * open, "{shut}, and {open} the other way");
+    let far = post(3000.0, "+x").1;
+    assert!(far.contains("one line") && far.contains("`butt`") && !far.contains("(`fillet"), "{far}");
 }
 
 /// Welded parts ring as what their beads make of them: a cover as a plate held at its rim, a strip welded at its ends as a
@@ -1133,5 +1151,21 @@ fn hot_metal_holds_less() {
     let (cool, warm) = ("loadcase cool { ambient 20 degC }\n", "loadcase warm { ambient 100 degC }\n");
     for d in [order(cool, warm), order(warm, cool)] {
         assert!(d.contains("in case heavy") && d.contains("100 °C room"), "{d}");
+    }
+}
+
+/// Two plates lapped over a third and pulled till a weld broke (University of Alberta: Ng and others 2002, T20; Deng and others 2003,
+/// L1 and F1): welded across the pull, along it, and at 45 degrees. By the hand formula they held 1.6, 1.7 and 2.2 times what the
+/// code has without its 1.25. (They held 10, 3.3 and 18 times what was told: the plates lean on each other behind the bead, and
+/// the bead was asked to hold that as well.)
+#[test]
+fn a_lapped_plate_holds_as_it_was_measured() {
+    for (what, hand, src) in [
+        ("across", 1.63, "part main material S355 { p = box(180, 76, h: 25.4) at {x: 91.5, y: 0, z: -12.7} }\npart up material S355 { s = box(76, 76, h: 15.9) at {x: 38, y: 0, z: 12.7} }\npart low material S355 { s = box(76, 76, h: 15.9) at {x: 38, y: 0, z: -28.6} }\nweld up to main fillet 13.45 mm on up.s.side(+x)\nweld low to main fillet 13.45 mm on low.s.side(+x)\nfixed up.s.side(-x), low.s.side(-x)\nload 870000 N on main.p.side(+x) toward +x\ncheck weld_safety(main) >= 1\n"),
+        ("along", 1.65, "part main material S355 { p = box(200, 95.3, h: 31.8) at {x: 100, y: 0, z: -15.9} }\npart up material S355 { s = box(89.4, 50.8, h: 31.8) at {x: 4.699999999999999, y: 0, z: 15.9} }\npart low material S355 { s = box(89.4, 50.8, h: 31.8) at {x: 4.699999999999999, y: 0, z: -47.7} }\nweld up to main fillet 10.74 mm on up.s.side(+y), up.s.side(-y)\nweld low to main fillet 10.74 mm on low.s.side(+y), low.s.side(-y)\nfixed up.s.side(-x), low.s.side(-x)\nload 744000 N on main.p.side(+x) toward +x\ncheck weld_safety(main) >= 1\n"),
+        ("slanted", 2.23, "part main material S355 { p = box(200, 51.407, h: 50.8) at {x: 101.6, y: 0, z: -25.4} }\npart up material S355 { s = polygon([0, -25.703], [70, -25.703], [121.407, 25.703], [0, 25.703], h: 25.4) at {x: 0, y: 0, z: 25.4} }\npart low material S355 { s = polygon([0, -25.703], [70, -25.703], [121.407, 25.703], [0, 25.703], h: 25.4) at {x: 0, y: 0, z: -50.8} }\nweld up to main fillet 10.08 mm on up.s.side(2)\nweld low to main fillet 10.08 mm on low.s.side(2)\nfixed up.s.side(-x), low.s.side(-x)\nload 765000 N on main.p.side(+x) toward +x\ncheck weld_safety(main) >= 1\n"),
+    ] {
+        let held = 1.0 / (1.25 * told(src, "weld_safety").0.unwrap());
+        assert!(held > hand && held < 1.8 * hand, "{what}: held {held} times what is told, {hand} by the hand formula");
     }
 }
