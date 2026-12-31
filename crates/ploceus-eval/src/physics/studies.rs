@@ -638,6 +638,8 @@ impl Asked<'_, '_> {
             let care = w.rule.care.iter().map(|c| format!("; {c}")).collect::<String>() + &u.over_webs.map_or(String::new(), |l| format!("; what it is on is thin beside the web behind it, so only {} mm of it, over that, carry what pulls (EN 1993-1-8, 4.10): stiffeners behind the rest of it let all of it do so", g(l)));
             // (Said, and not refused: a bead that short holds, where it is welded well.)
             let short = w.short().filter(|_| !tiring).map_or(String::new(), |(l, least)| format!("; but a run of its bead is {} mm long as the code counts it, and the code relies on none under {}: weld it all round, or longer, where much hangs on it", g(l), g(least)));
+            // (Pulled, a rod gives before 0.43 of its thickness of weld round it does: `d / 4 = t / sqrt(3)`.)
+            let short = short + &w.deep().filter(|d| d.0 > d.1 + 0.05).map_or(String::new(), |(deep, wide)| format!("; all {} mm down the hole count as welded, where a groove from its end only gets so far: one {} mm deep holds a pull as well as the rod does, if both are of one metal", g(deep), g(0.5 * wide)));
             let grow = |by: f64| match w.kind {
                 // (A bead much larger than the parts are thick is none.)
                 crate::welds::Kind::Fillet(l) if l * by > 1.2 * w.thick.0.min(w.thick.1).max(l) => {

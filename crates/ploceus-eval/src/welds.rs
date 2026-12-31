@@ -83,6 +83,7 @@ impl Weld {
     pub fn said(&self) -> String {
         match self.kind {
             Kind::Fillet(leg) => format!("fillet {} mm (throat {} mm), {} mm long", trim(leg), trim((leg * 7.071).round() / 10.0), trim(self.length.round())),
+            Kind::Butt { checked } if self.deep().is_some() => format!("butt, right through{}, {} mm deep round a rod", if checked { " and checked" } else { "" }, trim((10.0 * self.deep().map_or(0.0, |d| d.0)).round() / 10.0)),
             Kind::Butt { checked } => format!("butt, right through{}, {} mm thick", if checked { " and checked" } else { "" }, trim((10.0 * self.thick.0).round() / 10.0)),
         }
     }
@@ -103,6 +104,21 @@ impl Weld {
             (long < least - 0.05).then_some((long, least))
         });
         too.max_by(|a, b| a.0.total_cmp(&b.0))
+    }
+    /// Of a butt weld round a rod in a hole: how deep it goes along the rod, all of which counts, and how thick the rod is, mm. (The
+    /// deepest, where there are more.)
+    pub fn deep(&self) -> Option<(f64, f64)> {
+        if !matches!(self.kind, Kind::Butt { .. }) {
+            return None;
+        }
+        let of = |p: &Place| {
+            let (o, z, _) = p.round?;
+            let along = |q: &Vec3| (*q - o).dot(z);
+            let (lo, hi) = p.at.iter().map(along).fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), x| (a.min(x), b.max(x)));
+            let wide = p.at.iter().map(|q| 2.0 * (*q - o - z * along(q)).length()).fold(0.0, f64::max);
+            (hi > lo).then_some((hi - lo, wide))
+        };
+        self.places.iter().filter_map(of).max_by(|a, b| a.0.total_cmp(&b.0))
     }
     /// All of its bead is along one straight line, which it bends about.
     pub fn one_line(&self) -> bool {

@@ -1372,6 +1372,17 @@ fn a_snap_arm_that_cracks_the_first_time_never_passes() {
     assert!(long.pass == Some(true), "{long:?}");
 }
 
+/// A butt weld round a rod in a hole says how deep it is counted, and where that is deeper than a groove gets to.
+#[test]
+fn a_butt_weld_round_a_rod_says_how_deep_it_counts() {
+    let rod = |deep: f64| told(&format!("part base material S355 {{ p = box(80, 80, h: {deep})\n  h = cut cylinder(d: 20, h: 100) at {{x: 0, y: 0, z: -10}} }}\npart rod material S355 {{ a = cylinder(d: 20, h: {}) }}\nweld rod to base butt\nfixed base.p.side(-x), base.p.side(+x)\nload 60000 N on rod.a.top toward +z\ncheck weld_safety(rod) >= 1\n", deep + 40.0), "weld_safety");
+    let ((thin, says), (_, far)) = (rod(10.0), rod(60.0));
+    // `sqrt(3) F / (pi d t)`
+    near(thin.unwrap(), 355.0 / (3f64.sqrt() * 60000.0 / (std::f64::consts::PI * 200.0)), 0.03, "10 mm deep");
+    assert!(says.contains("10 mm deep round a rod") && !says.contains("down the hole"), "{says}");
+    assert!(far.contains("60 mm deep round a rod") && far.contains("all 60 mm down the hole count"), "{far}");
+}
+
 /// A bead shorter than the code relies on (EN 1993-1-8, 4.5.1 (2): 30 mm, with its two ends off) is told of, and one that goes
 /// round is not.
 #[test]
