@@ -71,6 +71,8 @@ pub struct Place {
     gap: f64,
     /// Of a rod in a hole: a point of the axis, which way that goes, and whether the first of the two is the rod.
     round: Option<(Vec3, Vec3, bool)>,
+    /// A tube cut to sit on a round one, or a rod in a groove: the first of the two is the one that is cut.
+    coped: Option<bool>,
 }
 
 impl Weld {
@@ -109,15 +111,21 @@ const HOLDS: f64 = 0.5;
 
 /// How long a stretch of weld evens out what goes through it, of how thick the thinner part is, and at least this many mm.
 const EVENS: (f64, f64) = (12.0, 40.0);
+/// And no longer than this many times how high the part stands there, or how deep it goes back (half way to the bead across from this), and five legs: a load
+/// spreads down a bar at about 45 degrees, and past that the bar bends and tears off its weld from the load outwards. (As a beam with
+/// three plastic hinges it brings to the weld what the load is long and 2.2 times its height: `4 sqrt(M w) + w s`. A bar 15 high and
+/// 30 thick was held by 540 mm, 6.6 times over for once at most.)
+const STANDS: (f64, f64) = (2.5, 5.0);
 /// What a stretch may take more than the whole would have it, before that counts: the codes share what a joint holds as if both
 /// parts were stiff, and leave out what gathers at its ends.
 const ENDS: f64 = 1.25;
 
 /// What each bead of a long joint holds, by what goes through the stretch it is in: what pulls and pushes across it, and turns
 /// it about its own line. (A load on 40 mm of a rail was held by all of its 1000 mm of weld: 15.8 for about 2.)
-fn stretches(beads: &[Bead], pushes: &[(Vec3, Vec3)], thick: f64, paired: bool, rule: &Rule) -> Vec<Option<rules::Throat>> {
+fn stretches(beads: &[Bead], pushes: &[(Vec3, Vec3)], thick: f64, high: f64, paired: bool, rule: &Rule) -> Vec<Option<rules::Throat>> {
     let mut out: Vec<Option<rules::Throat>> = vec![None; beads.len()];
-    let long = (EVENS.0 * thick).max(EVENS.1);
+    let leg = beads.iter().map(leg_of).fold(0.0, f64::max);
+    let long = (EVENS.0 * thick).max(EVENS.1).min((STANDS.0 * high).max(STANDS.1 * leg));
     let mut ways: Vec<Vec3> = Vec::new();
     for b in beads {
         let d = vec(b.along());
@@ -370,6 +378,8 @@ pub(crate) fn seam(welds: &[Weld], a: &str, b: &str) -> Option<ploceus_sim::asse
             let r = (r - z * r.dot(z)).normalized();
             (b.up, p3(if first { r } else { -r }))
         });
+        // (Out of the first part's face: into the one that is cut.)
+        let up = if place.coped == Some(true) { p3(-vec(b.up)) } else { up };
         ploceus_sim::assembly::Held { ends: b.ends, out, up, reach, open: open[*k] }
     }));
     Some(ploceus_sim::assembly::Seam { beads: beads.collect() })
@@ -553,6 +563,8 @@ struct Edge {
     bore: bool,
     /// Neither goes on past it: they end flush.
     flush: bool,
+    /// How the face that goes on past it curves away: by this much times how far out squared.
+    curls: f64,
     patch: usize,
 }
 
@@ -642,7 +654,7 @@ fn edges(a: &Body, b: &Body) -> (Vec<Edge>, Vec<Place>) {
                             }
                             let s = |p: [f64; 2]| o + x * p[0] + y * p[1];
                             let d = (s(q) - s(p)).normalized();
-                            out.push(Edge { ends: [s(p), s(q)], up, out: d.cross(na), first, bore: ring > 0, flush, patch });
+                            out.push(Edge { ends: [s(p), s(q)], up, out: d.cross(na), first, bore: ring > 0, flush, curls: 0.0, patch });
                         }
                     }
                     if out.len() > from || gap > ON {
@@ -655,7 +667,7 @@ fn edges(a: &Body, b: &Body) -> (Vec<Edge>, Vec<Place>) {
                         let at: Vec<Vec3> = at.filter(|p| within(&ra, *p).0 && within(&rb, *p).0).map(|p| o + x * p[0] + y * p[1]).collect();
                         if gap <= ON || !at.is_empty() {
                             patch += 1;
-                            places.push(Place { up: Some(na), at, open: false, paired: false, gap: if gap > ON { gap } else { 0.0 }, round: None });
+                            places.push(Place { up: Some(na), at, open: false, paired: false, gap: if gap > ON { gap } else { 0.0 }, round: None, coped: None });
                         }
                     }
                 }
@@ -674,6 +686,46 @@ fn edges(a: &Body, b: &Body) -> (Vec<Edge>, Vec<Place>) {
                     }
                     let (rod, rad) = (inner(b, j), 0.5 * (r + s));
                     let from = out.len();
+                    // One that does not go all round is no hole: its own edge, on the other, is where they meet.
+                    let (hollow, face, other) = if rod { (b, fb, a) } else { (a, fa, b) };
+                    let (cx, cy) = (ca.x, ca.y);
+                    let turn = |p: Vec3| { let v = p - ca.origin; v.dot(cy).datan2(v.dot(cx)) };
+                    let round = |p: Vec3| { let v = p - ca.origin; (v - ca.z * v.dot(ca.z)).normalized() };
+                    let rings = loops(hollow, face);
+                    // (By which way its edges are seen from the axis: a hole's two rims may be one loop.)
+                    const WAYS: usize = 24;
+                    let mut seen = [false; WAYS];
+                    rings.iter().flatten().for_each(|p| seen[((turn(*p) / std::f64::consts::TAU + 0.5) * WAYS as f64) as usize % WAYS] = true);
+                    if seen.contains(&false) {
+                        let on = |p: Vec3, up: Vec3| crate::inside_body(hollow, p + up * 0.1) && crate::inside_body(other, p - up * 0.1);
+                        for (n, l) in rings.iter().enumerate() {
+                            for i in 0..l.len() {
+                                let (p, q) = (l[i], l[(i + 1) % l.len()]);
+                                if (q - p).length() < 1e-6 {
+                                    continue;
+                                }
+                                let (mid, up) = ((p + q) * 0.5, round((p + q) * 0.5));
+                                let side = (q - p).normalized().cross(up).normalized();
+                                let mid = mid + up * (rad - (mid - ca.origin).dot(up));
+                                let out_ = if on(mid - side * 0.15, up) { side } else if on(mid + side * 0.15, up) { -side } else { continue };
+                                // (Where another face of the same goes on from this one, it is no edge.)
+                                if crate::inside_body(hollow, mid + out_ * 0.15 + up * 0.1) {
+                                    continue;
+                                }
+                                let flush = !crate::inside_body(other, mid + out_ * 0.15 - up * 0.1);
+                                out.push(Edge { ends: [p, q], up, out: out_, first: !rod, bore: n > 0, flush, curls: 0.5 / rad, patch });
+                            }
+                        }
+                        if out.len() > from {
+                            let (lo, hi) = rings.iter().flatten().fold((f64::INFINITY, f64::NEG_INFINITY), |m, p| { let z = (*p - ca.origin).dot(ca.z); (m.0.min(z), m.1.max(z)) });
+                            const N: usize = 48;
+                            let at = (0..N * N).map(|k| { let (t, z) = (std::f64::consts::TAU * (k % N) as f64 / N as f64, lo + (hi - lo) * ((k / N) as f64 + 0.5) / N as f64); (ca.origin + ca.z * z, cx * t.dcos() + cy * t.dsin()) });
+                            let at: Vec<Vec3> = at.map(|(o, up)| (o + up * rad, up)).filter(|(p, up)| on(*p, *up)).map(|x| x.0).collect();
+                            patch += 1;
+                            places.push(Place { up: None, at, open: false, paired: false, gap: 0.0, round: None, coped: Some(!rod) });
+                        }
+                        continue;
+                    }
                     for (z, way, hole_ends) in [(ends.0, -1.0, zb.0 >= za.0), (ends.1, 1.0, zb.1 <= za.1)] {
                         // Which of the two ends there: the hole's part (the rod goes on out of it), or
                         // the rod's (inside the hole).
@@ -685,12 +737,12 @@ fn edges(a: &Body, b: &Body) -> (Vec<Edge>, Vec<Place>) {
                             let p = |k: f64| ca.origin + ca.z * z + at(k) * rad;
                             let round = at(k as f64 + 0.5);
                             // The rod stands on the hole's part, or that stands on the rod's end.
-                            out.push(Edge { ends: [p(k as f64), p(k as f64 + 1.0)], up: ca.z * way, out: if hole_ends { round } else { -round }, first: hole_ends == rod, bore: false, flush, patch });
+                            out.push(Edge { ends: [p(k as f64), p(k as f64 + 1.0)], up: ca.z * way, out: if hole_ends { round } else { -round }, first: hole_ends == rod, bore: false, flush, curls: 0.0, patch });
                         }
                     }
                     if out.len() > from {
                         patch += 1;
-                        places.push(Place { up: None, at: (0..24).flat_map(|k| { let t = std::f64::consts::TAU * k as f64 / 24.0; [ends.0, 0.5 * (ends.0 + ends.1), ends.1].map(|z| ca.origin + ca.z * z + (ca.x * t.dcos() + ca.y * t.dsin()) * rad) }).collect(), open: false, paired: false, gap: 0.0, round: Some((ca.origin, ca.z, rod)) });
+                        places.push(Place { up: None, at: (0..24).flat_map(|k| { let t = std::f64::consts::TAU * k as f64 / 24.0; [ends.0, 0.5 * (ends.0 + ends.1), ends.1].map(|z| ca.origin + ca.z * z + (ca.x * t.dcos() + ca.y * t.dsin()) * rad) }).collect(), open: false, paired: false, gap: 0.0, round: Some((ca.origin, ca.z, rod)), coped: None });
                     }
                 }
                 _ => {}
@@ -754,7 +806,7 @@ fn fillet(a: &Body, b: &Body, es: &[Edge], leg: f64, on: Option<&[crate::loads::
             // 120 degrees (EN 1993-1-8, 4.3.2.1).
             let lean = |l: f64| [0.0, 0.15, -0.15, 0.3, -0.3, 0.45, -0.45, 0.58, -0.58].into_iter().find(|k| inside(stands, mid + e.up * (0.97 * l) - e.out * (IN.min(0.45 * leg) + k * l)));
             let room = |l: f64| {
-                inside(base, mid + e.out * (0.97 * l) - e.up * 0.05)
+                inside(base, mid + e.out * (0.97 * l) - e.up * (0.05 + e.curls * l * l))
                     && lean(l).is_some()
                     && ![stands, base].iter().any(|b| inside(b, mid + (e.out + e.up) * (0.4 * l)))
             };
@@ -1146,6 +1198,7 @@ pub(crate) fn judged(shop: &Shop, part: &str, case: &str, t: Together, cycles: O
         let place = |p: usize| t.parts.iter().position(|&m| m == p).ok_or_else(|| format!("`{}` is not among the parts solved", shop.parts[p].name));
         let (a, b) = (place(w.parts.0)?, place(w.parts.1)?);
         let both: Vec<_> = t.result.joints.iter().filter(|j| j.parts == (a, b) || j.parts == (b, a)).collect();
+        let bodies = [w.parts.0, w.parts.1].map(|p| shop.parts[p].body.as_ref());
         let mut js = both.clone();
         // (What goes through the beads, and not what the two press on each other with beside them, or at another place: the beads
         // of a slanted lap had to hold all that turns it, half of which it leans on the other with.)
@@ -1209,6 +1262,7 @@ pub(crate) fn judged(shop: &Shop, part: &str, case: &str, t: Together, cycles: O
                 own[i].0 += f;
                 own[i].1 -= s.press * s.area * near(i);
             }
+            let set: Vec<Bead> = here.iter().map(|&i| all[i]).collect();
             for (run, (f, m)) in each {
                 let of: Vec<usize> = here.iter().copied().filter(|&i| runs[i] == run).collect();
                 // (For each mm, over a stretch of it, and not by single spots of the mesh.)
@@ -1220,14 +1274,27 @@ pub(crate) fn judged(shop: &Shop, part: &str, case: &str, t: Together, cycles: O
                     let mut so_far = 0.0;
                     let by = by.iter().take_while(|x| { let on = so_far < 2.0 * reach || x.0 <= reach; so_far += all[x.1].length(); on });
                     let (f, m, l) = by.fold((Vec3::ZERO, 0.0, 1e-9), |(f, m, l), &(_, k)| (f + own[k].0, m + own[k].1, l + all[k].length() * all[k].counts));
-                    (f / l, (m / l).max(0.0))
+                    // (It is taken to hold half a leg in from the corner, and the bead is outside of that. What pulls straight up on it
+                    // bends it about the corner by that alone: with a bead across from it, what stands there takes that, being so
+                    // much stiffer than a bead (plane models with the fillet drawn and its root open, pads 26 to 120 wide and 5 to 20 high). One by itself has nothing else to take it, and nor has a tube's wall.)
+                    let mid = vec(all[i].at(0.5));
+                    let (up, back, leg) = (vec(all[i].up), vec(all[i].out) * 0.3, leg_of(&all[i]));
+                    // (None of it for what is no thicker than the bead's leg, which bends as easily; all of it from twice that.)
+                    let backed = across(&set, mid, &all[i]).zip(bodies[0].zip(bodies[1])).map_or(0.0, |(t, (a, b))| {
+                        if !solid([a, b], mid - back, &all[i], t - 0.6) {
+                            return 0.0;
+                        }
+                        let high = stands([a, b], &all[i]).and_then(|s| deep(s, mid - back + up * (0.5 * leg), up)).map_or(f64::INFINITY, |h| h + 0.5 * leg);
+                        (high / leg - 1.0).clamp(0.0, 1.0)
+                    });
+                    let straight = backed * 0.5 * HOLDS * leg * (f / l).dot(up).max(0.0);
+                    (f / l, (m / l - straight).max(0.0))
                 }).collect();
                 sets.push((patch, of, f, m, Vec::new(), each));
             }
         }
         let first = beads.iter().position(|b| b.2).unwrap_or(0);
         // (As the code has it only where the parts, solved, do gather it there: a flange that lies on something does not.)
-        let bodies = [w.parts.0, w.parts.1].map(|p| shop.parts[p].body.as_ref());
         let mut gathered: Vec<Option<rules::Throat>> = vec![None; 3 * beads.len()];
         let behind: Vec<&Body> = shop.welds.iter().filter_map(|o| {
             let two = [o.parts.0, o.parts.1];
@@ -1267,8 +1334,14 @@ pub(crate) fn judged(shop: &Shop, part: &str, case: &str, t: Together, cycles: O
         for (patch, of, f, m, face, each) in &sets {
             let here: Vec<Bead> = of.iter().map(|&i| all[i]).collect();
             // (Of one held all through: stretch by stretch as well, where it is long.)
+            let high = middle(here.iter().filter_map(|b| {
+                let [Some(one), Some(two)] = bodies else { return None };
+                let (body, p) = (stands([one, two], b)?, vec(b.at(0.5)) + vec(b.up) * (0.5 * leg_of(b)));
+                let back = across(&here, vec(b.at(0.5)), b).map(|t| 0.5 * t).or_else(|| deep(body, p, -vec(b.out))).unwrap_or(f64::INFINITY);
+                Some((deep(body, p - vec(b.out) * 0.5, vec(b.up)).unwrap_or(f64::INFINITY) + 0.5 * leg_of(b)).max(back))
+            }).collect()).unwrap_or(f64::INFINITY);
             let locals = match (w.kind, each.is_empty() && !w.places[*patch].open) {
-                (Kind::Fillet(_), true) => stretches(&here, pushes.get(patch).map_or(&[], |p| p), w.thick.0.min(w.thick.1), w.places[*patch].paired, &w.rule),
+                (Kind::Fillet(_), true) => stretches(&here, pushes.get(patch).map_or(&[], |p| p), w.thick.0.min(w.thick.1), high, w.places[*patch].paired, &w.rule),
                 _ => vec![None; here.len()],
             };
             let butt = matches!(w.kind, Kind::Butt { .. });

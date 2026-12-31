@@ -208,7 +208,7 @@ impl<'a> Shop<'a> {
         let both: Vec<&LoadCase> = held.iter().copied().filter(is).collect();
         match (loaded, both.is_empty()) {
             (true, true) => Err(unread().unwrap_or_else(|| format!("nothing loads `{part}`: add what pushes on it, `load 20 N at {part}.<feature>.top toward -z`"))),
-            (true, false) => match crate::loads::elsewhere(part, self.loads).filter(|_| named.is_none()) {
+            (true, false) => match crate::loads::elsewhere(part, self.loads).filter(|_| named.is_none()).or_else(|| crate::loads::reached(&[part], self.loads, named)) {
                 Some(why) => Err(why),
                 None => Ok(both),
             },
@@ -891,6 +891,8 @@ pub(crate) fn shake(shop: &Shop, part: &str, case: &str, by: &Shaking, level: Le
     // (That one finer where it is judged until it settles, as for its strength.)
     let (mat, mut s) = shop.setting(part, case, finer(14_000, level))?;
     s.problem.options.adaptive = true;
+    // (How it swings and how it rests are of other loads, and added up node by node: one mesh for both.)
+    s.problem.options.areas = Some(ploceus_sim::fea::outlines(&[&s.problem]));
     let swallows = by.damping.unwrap_or_else(|| damping(&mat.m));
     let mut k = key(26, &s);
     k.text("finer where judged");
@@ -939,6 +941,9 @@ pub(crate) fn shake(shop: &Shop, part: &str, case: &str, by: &Shaking, level: Le
             // (Loads at a point make the mesh finer round them. Then both on the first mesh, which is the same.)
             if r.mesh.tets != swing.mesh.tets {
                 (swing, r) = (solve(loads.clone(), plain())?, solve(rest.clone(), plain())?);
+            }
+            if r.mesh.tets != swing.mesh.tets {
+                return Err(format!("not proven: how `{part}` rests and how it swings came out on two meshes, and cannot be added up"));
             }
             rests = Some(Arc::new(r));
         }
@@ -1675,7 +1680,9 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
                 let glue = glued.is(x, y) || shop.one(x, y);
                 let friction = rubs * mats[a].m.friction.min(mats[b].m.friction).clamp(0.05, 0.6);
                 // (What is welded is held along its beads. Where those are far apart, the rest of what touches only presses.)
-                let glues = glued.is(x, y) || crate::glues::joined(shop.glues, x, y).is_some();
+                // (Glue between two that are welded is not counted: the bead is far stiffer and takes it all, and what the glue would
+                // have to take was never judged.)
+                let glues = glued.is(x, y) || crate::glues::joined(shop.glues, x, y).is_some() && !crate::welds::joined(shop.welds, x, y);
                 let seam = if glues { None } else { crate::welds::seam(shop.welds, x, y).map(Arc::new) };
                 joints.push(Joint { parts: (a, b), glued: glue, friction, seam: seam.clone() });
                 if seam.is_some() {

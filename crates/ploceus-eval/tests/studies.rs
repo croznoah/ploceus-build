@@ -1169,3 +1169,82 @@ fn a_lapped_plate_holds_as_it_was_measured() {
         assert!(held > hand && held < 1.8 * hand, "{what}: held {held} times what is told, {hand} by the hand formula");
     }
 }
+
+/// A bar pulled off its weld over a short stretch: it bends, and the weld tears from there outwards. No more can hold than the bar
+/// as a beam with three plastic hinges brings to it, `4 sqrt(M w) + w s`, and no less than what is within its own height of the load.
+#[test]
+fn a_low_bar_is_held_by_the_weld_near_its_load() {
+    for (most, src) in [(1.03, "part base material S355 { p = box(560, 100, h: 40) at {x: 0, y: 0, z: -40} }\npart bar material S355 { r = box(500, 30, h: 15) }\nweld bar to base fillet 8 mm\nfixed base.p.bottom\nload 270000 N on bar.r.top toward +z within x -15..15\ncheck weld_safety(bar) >= 1\ncheck assembly_safety(bar) >= 1\n"), (1.01, "part base material S355 { p = box(260, 60, h: 30) at {x: 0, y: 0, z: -30} }\npart rail material S355 { r = box(200, 12, h: 12) }\nweld rail to base fillet 3 mm\nfixed base.p.bottom\nload 80000 N on rail.r.top toward +z within x -10..10\ncheck weld_safety(rail) >= 1\ncheck assembly_safety(rail) >= 1\n"), (1.19, "part base material S355 { p = box(460, 60, h: 30) at {x: 0, y: 0, z: -30} }\npart rail material S355 { r = box(400, 12, h: 12) }\nweld rail to base fillet 5 mm\nfixed base.p.bottom\nload 120000 N on rail.r.top toward +z within x -17..17\ncheck weld_safety(rail) >= 1\ncheck assembly_safety(rail) >= 1\n")] {
+        let s = told(src, "weld_safety").0.unwrap();
+        assert!(s < most && s > 0.55 * most, "{s}, {most} at most");
+    }
+}
+
+/// What is on a part that only lies on another pushes on that too: asked of the one alone, it is said and not left out.
+#[test]
+fn a_load_that_comes_through_another_part_is_not_left_out() {
+    let arm = "part arm material S355 { a = box(120, 30, h: 10) at {x: 60, y: 0, z: -5} }\npart cap material S355 { c = box(30, 30, h: 10) at {x: 105, y: 0, z: 5} }\n";
+    let own = "fixed arm.a.side(-x)\nload 20 N on arm.a.top toward -z within x 80..90\n";
+    let asked = "check safety_factor(arm) >= 1\ncheck stress(arm) <= 355 MPa\ncheck shake_safety(arm, at: 600 rpm) >= 1\ncheck heat_safety(arm, at: 60 degC) >= 1\n";
+    for loads in [format!("{own}load 6000 N on cap.c.top toward -z\n"), format!("loadcase small {{ {own} }}\nloadcase big {{ fixed arm.a.side(-x)\nload 6000 N on cap.c.top toward -z }}\n")] {
+        let m = built(&format!("{arm}{loads}{asked}"));
+        for n in ["safety_factor(arm)", "stress(arm)", "shake_safety(arm", "heat_safety(arm"] {
+            let c = check(&m, n);
+            assert!(c.pass.is_none() && c.detail.contains("through `cap`"), "{n}: {}", c.detail);
+        }
+    }
+    // (One with nothing on it, and one that is held itself, change nothing. Nor does one that is not near.)
+    for more in ["", "fixed cap.c.top\nload 10 N on cap.c.side(+x) toward -x\n", "part far material S355 { f = box(30, 30, h: 10) at {x: 105, y: 0, z: 40} }\nload 6000 N on far.f.top toward -z\n"] {
+        let c = built(&format!("{arm}{own}{more}check safety_factor(arm) >= 1\n"));
+        assert_eq!(check(&c, "safety_factor(arm)").pass, Some(true), "{}", check(&c, "safety_factor(arm)").detail);
+    }
+}
+
+/// Glue between two parts that are welded too counts for nothing: it held a cover up all over, and was never judged.
+#[test]
+fn glue_beside_a_weld_is_not_counted() {
+    let with = "part base material S355 { p = box(200, 200, h: 20) at {x: 0, y: 0, z: -20}\n  h = cut cylinder(d: 20, h: 40) at {x: 0, y: 0, z: -30} }\npart cover material S355 { s = box(120, 120, h: 4) }\nweld cover to base fillet 4 mm\nglue cover to base 0.1 MPa\nfixed base.p.bottom\nload 7000 N on cover.s.bottom toward +z within x -9..9, y -9..9\ncheck weld_safety(cover) >= 1\ncheck assembly_safety(cover) >= 1\n";
+    let (a, b) = (told(with, "assembly_safety").0.unwrap(), told(&with.replace("glue cover to base 0.1 MPa\n", ""), "assembly_safety").0.unwrap());
+    assert!((a / b - 1.0).abs() < 1e-6 && a < 0.75, "{a} with, {b} without");
+}
+
+/// A bar held at both ends is pulled as it shrinks: a load that says nothing of heat is tried in the coldest room too.
+#[test]
+fn the_coldest_room_counts_too() {
+    let s = told("part bar material al6061 { b = box(100, 20, h: 10) }\nfixed bar.b.side(-x)\nfixed bar.b.side(+x)\nload 10 N on bar.b.top toward -z\nloadcase frost { ambient -40 degC }\nloadcase summer { ambient 40 degC }\nloadcase heavy { load 4500 N on bar.b.top toward -z within x -10..10 }\ncheck heat_safety(bar) >= 1\ncheck heat_safety(bar, case: heavy) >= 1\n", "heat_safety").0.unwrap();
+    assert!((s - 0.748).abs() < 0.02, "{s}");
+}
+
+/// What shakes it is put on the mesh it rings on, whatever stretch of a face it is on.
+#[test]
+fn a_welded_arm_shaken_on_a_stretch_is_answered() {
+    let at = |within: &str| told(&format!("part wall material S355 {{ p = box(20, 100, h: 100) at {{x: -10, y: 0, z: -50}} }}\npart arm material S355 {{ a = box(120, 30, h: 10) at {{x: 60, y: 0, z: -5}} }}\nweld arm to wall fillet 5 mm\nfixed wall.p.side(-x)\nload 20 N on arm.a.top toward -z{within}\ncheck shake_safety(arm, at: 600 rpm) >= 1\n"), "shake_safety").0.unwrap();
+    // (At 85 mm, and at 60 on average.)
+    let (far, all) = (at(" within x 80..90"), at(""));
+    assert!((all / far - 85.0 / 60.0).abs() < 0.2, "{far} {all}");
+}
+
+/// Thick pieces pulled straight up off beads down their sides: how far those are bent open, by a plane model with the fillet drawn
+/// and its root open (the pads), and one of a square tube, whose walls have only air between them.
+#[test]
+fn a_pad_pulled_straight_up_hardly_bends_its_beads() {
+    let pad = |w: f64, h: f64| told(&format!("part base material S355 {{ p = box(80, 70, h: 20) at {{x: 0, y: 0, z: -20}} }}\npart pad material S355 {{ s = box({w}, 30, h: {h}) }}\nweld pad to base fillet 6 mm on pad.s.side(+x), pad.s.side(-x)\nfixed base.p.bottom\nload 12000 N on pad.s.side(+y), pad.s.side(-y) toward +z\ncheck weld_safety(pad) >= 1\n"), "weld_safety").0.unwrap();
+    for (w, h, by_plane) in [(26.0, 12.0, 3.37), (40.0, 12.0, 2.68)] {
+        near(pad(w, h), by_plane, 0.2, "a pad");
+    }
+    let tube = "part wall material S355 { p = box(x: 10, y: 40, z: 300) at {x: -5, y: 0, z: -150} }\npart arm material S355 { p = box(x: 200, y: 40, z: 40) at {x: 100, y: 0, z: -20}\n h = cut box(x: 220, y: 34, z: 34) at {x: 100, y: 0, z: -17} }\nweld arm to wall fillet 3 mm\nfixed wall.p.side(-x)\nload 500 N on arm.p.side(+x) toward -z\ncheck weld_safety(arm) >= 1\n";
+    let s = told(tube, "weld_safety").0.unwrap();
+    assert!(s < 3.3, "{s}: by its two beads alone 3.3");
+}
+
+/// A tube cut to sit on a round one: its bead goes along the seam between the two, 128 mm here, not round the one it sits on.
+#[test]
+fn a_coped_tube_is_welded_along_its_seam() {
+    let up = "part chord material S355 { o = cylinder(d: 80, h: 200) at {x: -100, y: 0, z: 0} along +x\n  i = cut cylinder(d: 68, h: 220) at {x: -110, y: 0, z: 0} along +x }\npart brace material S355 { o = cylinder(d: 40, h: 90) at {x: 0, y: 0, z: 10}\n  i = cut cylinder(d: 32, h: 120) at {x: 0, y: 0, z: 0}\n  s = cut cylinder(d: 80, h: 200) at {x: -100, y: 0, z: 0} along +x }\nweld brace to chord fillet 4 mm\nfixed chord.o.bottom\nfixed chord.o.top\nload 10000 N on brace.o.top toward +z\ncheck weld_safety(brace) >= 1\n";
+    let (s, said) = told(up, "weld_safety");
+    assert!(said.contains("128 mm long"), "{said}");
+    // (10 kN over that, with a throat of 2.83 mm: 39 MPa.)
+    near(s.unwrap(), 418.0 / 39.0, 0.2, "pulled");
+    let (t, _) = told("part brace material S355 { o = cylinder(d: 40, h: 90) at {x: 0, y: 0, z: 10}\n  i = cut cylinder(d: 32, h: 120) at {x: 0, y: 0, z: 0}\n  s = cut cylinder(d: 80, h: 200) at {x: -100, y: 0, z: 0} along +x }\npart chord material S355 { o = cylinder(d: 80, h: 200) at {x: -100, y: 0, z: 0} along +x\n  i = cut cylinder(d: 68, h: 220) at {x: -110, y: 0, z: 0} along +x }\nweld chord to brace fillet 4 mm\nfixed chord.o.bottom\nfixed chord.o.top\nload 10000 N on brace.o.top toward +z\ncheck weld_safety(brace) >= 1\n", "weld_safety");
+    near(t.unwrap(), s.unwrap(), 1e-3, "the other way about");
+}

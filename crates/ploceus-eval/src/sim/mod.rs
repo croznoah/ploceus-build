@@ -1145,6 +1145,9 @@ fn cases_of<'a>(ev: &Ev, cases: &'a [LoadCase], i: usize, args: &[Arg]) -> Resul
         if !loads_it(c) || !held(c) {
             return Err(format!("load case `{want}` does not both load and hold `{p}`"));
         }
+        if let Some(why) = crate::loads::reached(&[p], cases, Some(&want)) {
+            return Err(why);
+        }
         return Ok(vec![c]);
     }
     let v: Vec<&LoadCase> = cases.iter().filter(|c| loads_it(c) && held(c)).collect();
@@ -1160,7 +1163,7 @@ fn cases_of<'a>(ev: &Ev, cases: &'a [LoadCase], i: usize, args: &[Arg]) -> Resul
             format!("nothing loads `{p}`: add what pushes on it and what holds it, `load 20 N at {p}.<feature>.top toward -z` and `fixed {p}.<feature>.<face>`")
         });
     }
-    if let Some(why) = crate::loads::amiss(p, cases).or_else(|| crate::loads::elsewhere(p, cases)) {
+    if let Some(why) = crate::loads::amiss(p, cases).or_else(|| crate::loads::elsewhere(p, cases)).or_else(|| crate::loads::reached(&[p], cases, None)) {
         return Err(why);
     }
     Ok(v)

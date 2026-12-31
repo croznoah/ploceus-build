@@ -487,6 +487,8 @@ pub struct FeaOptions {
     pub lasts: Option<f64>,
     /// As small as another solve of the same part ended with ([`FeaResult::sizes`]), for the same mesh.
     pub sizes: Option<std::sync::Arc<SizeGrid>>,
+    /// Which area each triangle is of, where that is not to be read off the supports and loads: see [`outlines`].
+    pub areas: Option<std::sync::Arc<Vec<u32>>>,
 }
 
 /// The exact surface behind an input triangulation (the kernel's B-rep faces).
@@ -534,6 +536,7 @@ impl Default for FeaOptions {
             carries_across: None,
             lasts: None,
             sizes: None,
+            areas: None,
             grips: false,
             surface: None,
             layer: None,
@@ -1862,17 +1865,28 @@ fn meshing(problem: &FeaProblem, deadline: Option<Instant>, max_tets: usize) -> 
 /// What each triangle is of: all that is held or pushed on by the same supports and loads is one area.
 /// (Empty: it is all one.)
 fn areas_of(problem: &FeaProblem) -> Vec<u32> {
+    match &problem.options.areas {
+        Some(a) => a.to_vec(),
+        None => outlines(&[problem]).to_vec(),
+    }
+}
+
+/// The areas of all these together, for [`FeaOptions::areas`]: elements end along the rim of what is held or pushed on, so
+/// solves of one part under different loads are only of one mesh where each has the rims of all.
+pub fn outlines(problems: &[&FeaProblem]) -> std::sync::Arc<Vec<u32>> {
+    let Some(first) = problems.first() else { return Default::default() };
     let of = |l: &Load| match l {
         Load::Force { triangles, .. } | Load::Pressure { triangles, .. } | Load::Torque { triangles, .. } => triangles.clone(),
         Load::Point { .. } | Load::Gravity { .. } | Load::Warmth(_) | Load::Pull(_) => Vec::new(),
     };
-    let mut on: Vec<Vec<u32>> = vec![Vec::new(); problem.triangles.len()];
-    for (i, tris) in problem.supports.iter().map(|s| s.triangles.clone()).chain(problem.loads.iter().map(of)).enumerate() {
-        tris.iter().for_each(|&t| on[t as usize].push(i as u32));
+    let mut on: Vec<Vec<u32>> = vec![Vec::new(); first.triangles.len()];
+    for (i, tris) in problems.iter().flat_map(|p| p.supports.iter().map(|s| s.triangles.clone()).chain(p.loads.iter().map(of))).enumerate() {
+        // (One that is not there is said where the loads are put on.)
+        tris.iter().filter(|t| (**t as usize) < first.triangles.len()).for_each(|&t| on[t as usize].push(i as u32));
     }
     let mut kinds: HashMap<&[u32], u32> = HashMap::default();
     let areas: Vec<u32> = on.iter().map(|o| { let n = kinds.len() as u32; *kinds.entry(o).or_insert(n) }).collect();
-    if kinds.len() > 1 { areas } else { Vec::new() }
+    std::sync::Arc::new(if kinds.len() > 1 { areas } else { Vec::new() })
 }
 
 /// How many elements a mesh of these sizes has. (It is kept, for solving on it.)

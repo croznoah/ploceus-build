@@ -87,6 +87,8 @@ Parts together (every part it touches or is screwed to, solved at once: faces pr
 friction and come apart; screws through one part into another are found and tightened):
   check assembly_safety(arm) >= 2              only one of them needs `fixed`
   check assembly_stress(base) <= 20 MPa
+  A load on a part that only lies on, is screwed or welded to `arm` reaches `arm` too. A check of `arm`
+  alone (`safety_factor`, `stress`, `shake_safety`, …) does not see that and says so: ask this instead.
   Where a pin lies in a hole of metal, the skin under it may give a little: there what pulls counts, and
   the pressure over 2.5 (EN 1993-1-8). Snug or loose, what is beside the hole counts in full.
   check joint_gap(lid, box) <= 0.1 mm          how far the joint opens under the loads
@@ -94,6 +96,7 @@ friction and come apart; screws through one part into another are found and tigh
   (its lap shear strength: epoxy on metal 10 to 20, wood glue 5 to 10). `assembly_safety` judges it,
   and without a strength does not pass. The edges of a joint carry the most: past about 25 mm along
   the pull more glue hardly helps, a wider joint does. Peeling, ageing and how thick it lies are not in it.
+  Glue between two parts that are welded as well counts for nothing.
   `tight: 300 N` is each screw's tension: say it, as whether a joint holds hangs on it (else a
   careful guess for its size and material, said on the check's line). It needs screws that hold:
   a bolt right through wants its nut on its line (`nut: lock`). Each screw (class 8.8, or what its

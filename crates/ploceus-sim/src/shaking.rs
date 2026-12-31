@@ -188,7 +188,11 @@ impl Rung {
     pub fn new(problem: &FeaProblem, carried: &[Carried], reach: f64, budget: Duration) -> Result<Rung, FeaError> {
         let start = Instant::now();
         let deadline = start + budget;
-        Rung::of(problem, Arc::new(Ringing::new(problem, carried, deadline)?), reach, start, deadline, None)
+        // (What pushes on it is put on the mesh it rings on, which is made without that: with its rims all the same.)
+        let areas = problem.options.areas.clone().unwrap_or_else(|| fea::outlines(&[problem]));
+        let mut problem = problem.clone();
+        problem.options.areas = Some(areas);
+        Rung::of(&problem, Arc::new(Ringing::new(&problem, carried, deadline)?), reach, start, deadline, None)
     }
     /// The same, on to `reach` Hz: from where this one stopped, to what it comes to from the start.
     pub fn further(&self, reach: f64, budget: Duration) -> Result<Rung, FeaError> {
@@ -297,6 +301,9 @@ pub fn shake_rung(rung: &Rung, opts: &ShakeOptions) -> Result<ShakeResult, FeaEr
         By::Speeds { sway: Sway::Loads(l), .. } => {
             let p = FeaProblem { loads: l.clone(), ..problem.clone() };
             let f: Vec<f64> = fea::build_model(&p, &r.size, Some(deadline), p.options.max_tets)?.0.f.iter().map(|x| 1e3 * x).collect();
+            if f.len() != 3 * r.model.mesh.nodes.len() {
+                return Err(FeaError::Material("what pushes on it came out on another mesh than it rings on".into()));
+            }
             let (catches, left) = rung.pushed(&f, deadline)?;
             (vec![Way { along: None, catches }], vec![left])
         }

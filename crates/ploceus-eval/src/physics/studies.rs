@@ -397,6 +397,12 @@ impl Asked<'_, '_> {
                 cases = some;
             }
         }
+        // (Its loads shake it, and so does what is on something that lies on it.)
+        if matches!(by.by, ShakenBy::Loads(_))
+            && let Some(why) = crate::loads::reached(&all, self.shop.loads, self.case)
+        {
+            return Err(why);
+        }
         self.worst(&cases, self.name == "shake_safety", |c, level| {
             crate::kept::about(&said);
             self.asks(c, Ask::Shakes(by.clone()));
@@ -440,13 +446,13 @@ impl Asked<'_, '_> {
     // ---- Hot
 
     /// How warm it is in a case: `at:`, or the heat solve, or the room.
-    fn warm(&self, case: &LoadCase) -> Res<(Warm, String, WarmedBy)> {
+    fn warm(&self, case: &LoadCase, under: Option<&(String, Climate)>) -> Res<(Warm, String, WarmedBy)> {
         if let Some(e) = self.arg("at") {
             let t = self.cx.num(e, Dim::TEMPERATURE, "at")? - ZERO_C;
             return Ok((Warm::Even(t), format!("all of it at {} °C", g(t)), WarmedBy::Even(t)));
         }
         let cl = &self.cx.climates;
-        let (name, c): (String, Climate) = cl.iter().find(|(n, _)| *n == case.name).cloned().or_else(|| self.warmest()).unwrap_or_default();
+        let (name, c): (String, Climate) = cl.iter().find(|(n, _)| *n == case.name).or(under).cloned().unwrap_or_default();
         if c.sources.is_empty() && c.held.is_empty() {
             let Some((t, what)) = &c.ambient else {
                 return Err(format!("nothing heats `{0}`: say how warm it gets, `{1}({0}, at: 60 degC)`, or what heats it, `heat 5 W in <part>`, `heat 80 degC on {0}.<feature>.<face>`, `ambient car`", self.part, self.name));
@@ -460,8 +466,9 @@ impl Asked<'_, '_> {
     }
 
     /// The heat a case is under that says nothing of it: what is written outside the cases, or in one that only says how warm it
-    /// is. The warmest of those: which was written first says nothing.
-    fn warmest(&self) -> Option<(String, Climate)> {
+    /// is. The warmest of those, and the coldest too: what is held at both ends is pulled as it shrinks, and forty degrees of frost
+    /// are further from the 23 °C it was made at than forty of heat.
+    fn warmest(&self) -> Vec<(String, Climate)> {
         let cl = &self.cx.climates;
         let alone: Vec<&(String, Climate)> = cl.iter().filter(|(n, _)| n == "main" || !self.shop.loads.iter().any(|c| c.name == *n)).collect();
         let of = if alone.is_empty() { cl.iter().collect() } else { alone };
@@ -473,8 +480,13 @@ impl Asked<'_, '_> {
             // (One that has no answer is the one to ask about.)
             run.as_ref().as_ref().ok().and_then(|h| Some(h.r.parts[h.parts.iter().position(|&p| p == self.i)?].max_c)).unwrap_or(f64::INFINITY)
         };
+        if of.len() < 2 {
+            return of.into_iter().cloned().collect();
+        }
         // (Of two as warm the first.)
-        if of.len() < 2 { of.first().map(|c| (*c).clone()) } else { of.into_iter().rev().map(|c| (warm(c), c)).max_by(|a, b| a.0.total_cmp(&b.0)).map(|c| c.1.clone()) }
+        let of: Vec<(f64, &(String, Climate))> = of.into_iter().map(|c| (warm(c), c)).collect();
+        let (hot, cold) = (of.iter().rev().max_by(|a, b| a.0.total_cmp(&b.0)), of.iter().min_by(|a, b| a.0.total_cmp(&b.0)));
+        hot.into_iter().chain(cold.filter(|c| hot.is_some_and(|h| h.0 != c.0))).map(|c| c.1.clone()).collect()
     }
 
     /// Each case that holds it, with the heat it is under: a case with heat, air or a room alone
@@ -500,11 +512,23 @@ impl Asked<'_, '_> {
     }
 
     fn hot(&self) -> Res<Found> {
-        let with_heat = self.warmed()?;
-        let cases: Vec<&LoadCase> = with_heat.iter().collect();
+        let mut with_heat: Vec<(LoadCase, Option<(String, Climate)>)> = Vec::new();
+        let others = if self.arg("at").is_some() { Vec::new() } else { self.warmest() };
+        for c in self.warmed()? {
+            if let Some(why) = crate::loads::reached(&[self.part], std::slice::from_ref(&c), None) {
+                return Err(why);
+            }
+            if others.is_empty() || self.cx.climates.iter().any(|(n, _)| *n == c.name) {
+                with_heat.push((c, None));
+                continue;
+            }
+            // (Each named, so that the answers of the two are kept apart.)
+            with_heat.extend(others.iter().map(|o| (LoadCase { room: Some((0.0, format!("as in `{}`", o.0))), ..c.clone() }, Some(o.clone()))));
+        }
+        let cases: Vec<&LoadCase> = with_heat.iter().map(|c| &c.0).collect();
         let known = |c: &LoadCase| self.shop.loads.iter().any(|l| l.name == c.name);
         let found = self.worst(&cases, self.name == "heat_safety", |c, level| {
-            let (warm, how, by) = self.warm(c)?;
+            let (warm, how, by) = self.warm(c, with_heat.iter().find(|x| std::ptr::eq(&x.0, c)).and_then(|x| x.1.as_ref()))?;
             // (The same loads as outside the cases, for the solve.)
             let main = LoadCase { name: "main".into(), ..c.clone() };
             let c = if known(c) { c } else { &main };

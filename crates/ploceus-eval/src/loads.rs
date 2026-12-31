@@ -44,6 +44,8 @@ pub struct LoadCase {
     pub room: Option<(f64, String)>,
     /// Something in it gives off heat or is held warm (`heat`), so that each place is as warm as it gets.
     pub heated: bool,
+    /// What pushes on a part through others: that part, the one it is on that nothing else holds, and how hard, N.
+    pub through: Vec<(String, String, f64)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1040,7 +1042,7 @@ pub(crate) fn read(ev: &Ev, file: &File) -> (Vec<LoadCase>, Vec<Diag>) {
     cases.extend(named.iter().map(|(n, _, ls)| (n.clone(), common.iter().copied().chain(ls.iter().copied()).collect())));
     let mut out = Vec::new();
     for (name, lines) in cases {
-        let mut case = LoadCase { name: name.clone(), loads: Vec::new(), supports: Vec::new(), gravity: None, refused: None, room: None, heated: false };
+        let mut case = LoadCase { name: name.clone(), loads: Vec::new(), supports: Vec::new(), gravity: None, refused: None, room: None, heated: false, through: Vec::new() };
         (case.room, case.heated) = crate::stated::room(ev, file, &name, &named.iter().map(|n| n.0.as_str()).collect::<Vec<_>>());
         // (A `fixed` line that could not be read says so itself.)
         let lost = lines.iter().any(|l| matches!(l.kind.name.as_str(), "fixed" | "rests") && resolved.get(&(*l as *const LoadLine)).is_none_or(|r| r.is_none()));
@@ -1116,9 +1118,56 @@ pub(crate) fn read(ev: &Ev, file: &File) -> (Vec<LoadCase>, Vec<Diag>) {
                 }
             }
         }
+        case.through = through(ev, &case);
         out.push(case);
     }
     (out, diags)
+}
+
+/// What pushes on each part through others: a load (or the weight) of one that nothing holds goes on into all it lies on, is
+/// screwed to or welded to, and through those of them that nothing holds either.
+fn through(ev: &Ev, case: &LoadCase) -> Vec<(String, String, f64)> {
+    // (As near as parts count as touching where they are solved together.)
+    const NEAR: f64 = 0.5;
+    let held = |p: &crate::PartModel| p.fixed || case.supports.iter().any(|s| s.part == p.name);
+    let weight = |name: &str| case.gravity.as_ref().and_then(|g| g.parts.iter().find(|p| p.0 == name).map(|p| p.1 * g.accel.length())).unwrap_or(0.0);
+    let on = |name: &str| case.loads.iter().filter(|l| l.part == name).map(|l| if l.kind == LoadKind::Torque { 0.0 } else { l.resultant().length() }).sum::<f64>() + weight(name);
+    let turned = |name: &str| case.loads.iter().any(|l| l.part == name && l.kind == LoadKind::Torque && l.magnitude != 0.0);
+    let mut out = Vec::new();
+    if case.supports.is_empty() {
+        return out;
+    }
+    let n = ev.parts.len();
+    let screwed = |a: usize, b: usize| ev.screwed.iter().any(|(x, y)| (*x == ev.parts[a].name && *y == ev.parts[b].name) || (*y == ev.parts[a].name && *x == ev.parts[b].name));
+    for from in (0..n).filter(|&i| ev.parts[i].body.is_some() && !held(&ev.parts[i])) {
+        let much = on(&ev.parts[from].name);
+        if much < 1e-9 && !turned(&ev.parts[from].name) {
+            continue;
+        }
+        let (mut seen, mut k) = (vec![from], 0);
+        while k < seen.len() {
+            for j in (0..n).filter(|&j| ev.parts[j].body.is_some()) {
+                if !seen.contains(&j) && (k == 0 || !held(&ev.parts[seen[k]])) && (screwed(seen[k], j) || crate::near(ev, seen[k], j, NEAR)) {
+                    seen.push(j);
+                }
+            }
+            k += 1;
+        }
+        for &j in &seen[1..] {
+            // (A cover that weighs a hundredth of what is on the part itself is not what it breaks by.)
+            if turned(&ev.parts[from].name) || much > 0.02 * on(&ev.parts[j].name) {
+                out.push((ev.parts[j].name.clone(), ev.parts[from].name.clone(), much));
+            }
+        }
+    }
+    out
+}
+
+/// Why the loads written on these parts (one, or all of a welded piece) are not all that pushes on them, in the case asked for or any.
+pub(crate) fn reached(parts: &[&str], cases: &[LoadCase], named: Option<&str>) -> Option<String> {
+    let (c, t) = cases.iter().filter(|c| named.is_none_or(|n| c.name == n)).find_map(|c| c.through.iter().filter(|t| parts.contains(&t.0.as_str()) && !parts.contains(&t.1.as_str())).max_by(|a, b| a.2.total_cmp(&b.2)).map(|t| (c, t)))?;
+    let (p, by) = (&t.0, &t.1);
+    Some(format!("case {} also pushes on `{p}` through `{by}`, which nothing else holds ({} N on that), and a check of one part does not see it: ask it with what is on it, `assembly_safety({p})`, or write what `{by}` does to it as a load on `{p}`, in a case without `{by}`, and ask of that, `case: …`", c.name, trim((t.2 * 10.0).round() / 10.0)))
 }
 
 /// Why `part` seems not to be loaded or held at all: a line naming it could not be read.

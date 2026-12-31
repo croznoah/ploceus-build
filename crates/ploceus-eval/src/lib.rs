@@ -1292,6 +1292,22 @@ fn gaps(ev: &Ev) -> Vec<String> {
 
 const TOUCH: f64 = 0.03;
 
+/// Whether two parts come within `gap` mm of each other somewhere: what is on the one can lean on the other there.
+pub(crate) fn near(ev: &Ev, i: usize, j: usize, gap: f64) -> bool {
+    let key = |_: &()| reads::Fp::new("near").key(ev.parts.body(i)).key(ev.parts.body(j)).num(gap).end();
+    cache::memo_all(&[()], key, |_| {
+        let params = ploceus_kernel::MeshParams { chord_tol: 0.01, max_angle: 0.1 };
+        let of = |k: usize| ev.parts[k].body.as_ref().filter(|b| b.bounds().is_some()).map(|b| ploceus_kernel::tessellate(b, &params));
+        let (Some(a), Some(b)) = (of(i), of(j)) else { return false };
+        let (Some(ba), Some(bb)) = (mesh_box(&a), mesh_box(&b)) else { return false };
+        if box_gap(&ba, &bb) > gap {
+            return false;
+        }
+        let mut on = Vec::new();
+        nearest_with(&edge_points(&a), &tree_of(&b), bb, gap, &mut on).0 <= gap || nearest_with(&edge_points(&b), &tree_of(&a), ba, gap, &mut on).0 <= gap
+    })[0]
+}
+
 /// Where two parts touch, from the mesh points that lie on the other part: the separate
 /// patches (points within 3 mm of each other) and each one's extent.
 fn contact_areas(pts: &[Vec3]) -> String {

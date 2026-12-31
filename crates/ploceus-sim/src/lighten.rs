@@ -169,8 +169,11 @@ pub fn lighten(cases: &[FeaProblem], allowed: &[Allowed], opts: &LightenOptions)
     let longest = (0..3).map(|k| hi[k] - lo[k]).fold(0.0, f64::max);
     let size = SizeGrid::uniform(lo, hi, h, ((longest / (h * 0.5)).ceil() as usize).clamp(4, 96));
     let mut models: Vec<Model> = Vec::new();
+    // (Element by element the same in every case, whatever each is loaded on.)
+    let areas = fea::outlines(&cases.iter().collect::<Vec<_>>());
     for c in cases {
         let mut c = c.clone();
+        c.options.areas = Some(areas.clone());
         c.options.surface = None;
         // (What only pushes is taken to stay on.)
         for s in &mut c.supports {
