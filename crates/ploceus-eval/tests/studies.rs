@@ -752,6 +752,26 @@ fn a_fillet_holds_along_its_bead_and_not_all_over() {
     assert!(v > 0.15 && v < 0.35, "{v}");
 }
 
+/// Plates welded to a wall down both sides and pushed down at a lever arm, tried until the weld broke (Beaulieu and Picard 1985,
+/// in Kwan and Grondin 2008, table 3.6): thickness, length, lever arm, mean leg (mm), and what broke it (N). A plate as thick as
+/// that tips about neither bead, so none is bent open at its root: judged so, the thick one held eleven times what was told.
+#[test]
+fn a_thick_plate_welded_down_both_sides_holds_as_it_was_measured() {
+    for (thick, long, arm, leg, broke) in [(40.7, 248.4, 75.0, 8.7, 1_393_000.0), (40.7, 249.0, 375.0, 12.1, 416_000.0), (19.7, 249.8, 375.0, 7.7, 226_000.0)] {
+        let m = built(&format!("part wall material S355 {{ p = box(x: 40, y: 200, z: {0}) at {{x: -20, y: 0, z: -{1}}} }}\npart arm material S355 {{ p = box(x: {2}, y: {thick}, z: {long}) at {{x: {3}, y: 0, z: -{4}}} }}\nweld arm to wall fillet {leg} mm on arm.p.side(+y), arm.p.side(-y)\nfixed wall.p.side(-x)\nload {broke} N on arm.p.top within x {5}..{6} toward -z\ncheck weld_safety(arm) >= 1\n", long + 150.0, 0.5 * long + 75.0, arm + 30.0, 0.5 * arm + 15.0, 0.5 * long, arm - 20.0, arm + 20.0));
+        // (The 1.25 of the code taken out. It goes by the first of the bead to give; all of it holds 1.5 to 2 times that.)
+        let over = 1.0 / (1.25 * value(check(&m, "weld_safety")));
+        assert!(over > 1.3 && over < 3.2, "{thick} thick, {arm} out: broke at {over} of what is told");
+    }
+    // Pulled straight off, as the code has it: `sqrt(2) F / (2 a L)` for beads down both sides, and all round for more of it.
+    let block = |high: f64, on: &str| value(check(&built(&format!("part wall material S355 {{ p = box(x: 20, y: 200, z: 300) at {{x: -10, y: 0, z: -150}} }}\npart arm material S355 {{ p = box(x: {high}, y: 40, z: 200) at {{x: {}, y: 0, z: -100}} }}\nweld arm to wall fillet 6 mm{on}\nfixed wall.p.side(-x)\nload 20000 N on arm.p.side(+x) toward +x\ncheck weld_safety(arm) >= 1\n", 0.5 * high)), "weld_safety"));
+    near(block(100.0, " on arm.p.side(+y), arm.p.side(-y)"), 24.0, 0.03, "beads down both sides");
+    near(block(100.0, ""), 30.1, 0.03, "a bead all round");
+    near(block(30.0, ""), 30.1, 0.03, "a lower block, still stout");
+    // A bead on one side only is bent open: the pull is 20 from it.
+    assert!(block(100.0, " on arm.p.side(+y)") < 0.6);
+}
+
 /// A bead goes where there is room for one and somebody gets to it, and only once.
 #[test]
 fn a_bead_is_counted_where_one_can_be() {

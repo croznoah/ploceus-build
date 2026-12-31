@@ -63,6 +63,8 @@ pub struct Place {
     up: Option<Vec3>,
     /// Points all over it.
     at: Vec<Vec3>,
+    /// What stands there is solid between its beads and stout: it can neither bend nor tip between them. See [`braced`].
+    braced: bool,
 }
 
 impl Weld {
@@ -107,9 +109,47 @@ pub(crate) fn open(welds: &[&Weld]) -> Vec<bool> {
             let here: Vec<&Bead> = welds.iter().flat_map(|w| &w.beads).filter(|b| b.1 == k).map(|b| &b.0).collect();
             let leg = here.iter().map(|b| b.throat * std::f64::consts::SQRT_2).fold(0.0, f64::max);
             let far = |p: &Vec3| here.iter().map(|b| off(p3(*p), b)).fold(f64::INFINITY, f64::min);
-            first.places[k].up.is_some() && first.places[k].at.iter().any(|p| far(p) > THROUGH * leg)
+            first.places[k].up.is_some() && !first.places[k].braced && first.places[k].at.iter().any(|p| far(p) > THROUGH * leg)
         })
         .collect()
+}
+
+/// This high over how far its beads are apart, what stands between them does not bend enough to open them: its ends turn as a
+/// beam's do and the bead's throat with them, which adds 6% to its stress (at half as high 17%, as high as wide 3%).
+const STOUT: f64 = 0.7;
+
+/// Whether what stands on this place (`bodies`: of the design) is held on both its sides and too stout to bend or tip between:
+/// a thick plate with a bead down each side. Its beads pull on each other's far side, and none is bent open at its own root,
+/// as a tube's wall with its one bead is, or the edge of a cover (EN 1993-1-8, 4.12). Judged as open, plates 40 thick broke
+/// at eleven times what came out here, for two to three times (Beaulieu and Picard, 1985).
+fn braced(place: &Place, beads: &[Bead], bodies: [&Body; 2]) -> bool {
+    let leg = beads.iter().map(|b| b.throat * std::f64::consts::SQRT_2).fold(0.0, f64::max);
+    let stands = |b: &Bead| bodies.into_iter().find(|body| crate::inside_body(body, vec(b.at(0.5)) + vec(b.up) * (0.5 * leg) - vec(b.out) * 0.3));
+    // How far it is from here to a bead across from this one, going in from it.
+    let across = |p: Vec3, from: &Bead| {
+        let far = |b: &Bead| (p - vec(b.at(0.5))).dot(vec(from.out));
+        let faces = |b: &&Bead| vec(b.out).dot(vec(from.out)) < -0.99 && vec(b.up).dot(vec(from.up)) > 0.99;
+        beads.iter().filter(faces).map(|b| (far(b), b)).filter(|(t, b)| *t > 0.0 && off(p3(p - vec(from.out) * *t), b) < 1.0).map(|x| x.0).min_by(f64::total_cmp)
+    };
+    // Solid behind each bead, for as far as the parts would have to be open to be so.
+    let backed = beads.iter().all(|b| {
+        let (mid, up, out) = (vec(b.at(0.5)), vec(b.up), vec(b.out));
+        let far = across(mid, b).unwrap_or(f64::INFINITY).min(2.0 * THROUGH * leg);
+        stands(b).is_some_and(|body| (1..8).all(|k| crate::inside_body(body, mid + up * (0.5 * leg) - out * (far * k as f64 / 8.0))))
+    });
+    let wide: Vec<Vec3> = place.at.iter().copied().filter(|p| beads.iter().all(|b| off(p3(*p), b) > THROUGH * leg)).collect();
+    backed
+        && wide.iter().step_by(wide.len() / 150 + 1).all(|&p| {
+            // (Across the way its beads are nearest to each other.)
+            let near = |b: &Bead| {
+                let t = (vec(b.at(0.5)) - p).dot(vec(b.out));
+                (t > 0.0 && off(p3(p + vec(b.out) * t), b) < 1.0).then_some(t)
+            };
+            let both = beads.iter().filter_map(|b| Some((near(b)? + across(p, b)?, b)));
+            let Some((wide, b)) = both.min_by(|x, y| x.0.total_cmp(&y.0)) else { return false };
+            let Some(body) = stands(b) else { return false };
+            (1..=4).all(|k| crate::inside_body(body, p + vec(b.up) * (STOUT * wide * k as f64 / 4.0)))
+        })
 }
 
 /// Where their beads hold two parts, where that is not all over what touches (`a` before `b` in the design).
@@ -405,7 +445,7 @@ fn edges(a: &Body, b: &Body) -> (Vec<Edge>, Vec<Place>) {
                         const N: usize = 60;
                         let at = (0..N * N).map(|i| [0, 1].map(|k| lo[k] + (hi[k] - lo[k]) * ([i / N, i % N][k] as f64 + 0.5) / N as f64));
                         let at = at.filter(|p| within(&ra, *p).0 && within(&rb, *p).0).map(|p| o + x * p[0] + y * p[1]).collect();
-                        places.push(Place { up: Some(na), at });
+                        places.push(Place { up: Some(na), at, braced: false });
                     }
                 }
                 // A round part through a hole, or in one.
@@ -439,7 +479,7 @@ fn edges(a: &Body, b: &Body) -> (Vec<Edge>, Vec<Place>) {
                     }
                     if out.len() > from {
                         patch += 1;
-                        places.push(Place { up: None, at: (0..24).flat_map(|k| { let t = std::f64::consts::TAU * k as f64 / 24.0; [ends.0, 0.5 * (ends.0 + ends.1), ends.1].map(|z| ca.origin + ca.z * z + (ca.x * t.dcos() + ca.y * t.dsin()) * rad) }).collect() });
+                        places.push(Place { up: None, at: (0..24).flat_map(|k| { let t = std::f64::consts::TAU * k as f64 / 24.0; [ends.0, 0.5 * (ends.0 + ends.1), ends.1].map(|z| ca.origin + ca.z * z + (ca.x * t.dcos() + ca.y * t.dsin()) * rad) }).collect(), braced: false });
                     }
                 }
                 _ => {}
@@ -599,6 +639,14 @@ pub(crate) fn read(ev: &Ev, file: &File) -> (Vec<Weld>, Vec<Diag>) {
         }
     }
     once(&mut out, &mut diags);
+    // (By all the lines that weld the same two.)
+    for i in 0..out.len() {
+        let (Some(a), Some(b)) = (&ev.parts[out[i].parts.0].body, &ev.parts[out[i].parts.1].body) else { continue };
+        for k in 0..out[i].places.len() {
+            let beads: Vec<Bead> = out.iter().filter(|w| w.joins(&out[i].names.0, &out[i].names.1)).flat_map(|w| &w.beads).filter(|b| b.1 == k).map(|b| b.0).collect();
+            out[i].places[k].braced = out[i].places[k].up.is_some() && !beads.is_empty() && braced(&out[i].places[k], &beads, [a, b]);
+        }
+    }
     (out, diags)
 }
 

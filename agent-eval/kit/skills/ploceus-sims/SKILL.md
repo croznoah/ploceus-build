@@ -127,7 +127,8 @@ Welds (one line for each pair that is welded; the build finds the corner between
   430; aluminium 6061, 6082, 6063, 5052, 3003. A fillet wants a leg
   of at least 3 mm (5 above 6 mm thick, 6 above 13) or the thinner part's thickness, and at most 1.2 times that. A fillet holds
   only along its bead: a cover welded round its rim is a plate held at its edge, a strip welded at its two
-  ends a beam, and between the beads they only press on each other. A tube as wide as
+  ends a beam, and between the beads they only press on each other (a solid plate or block about as
+  high as its beads are apart stays one piece with what it is on). A tube as wide as
   the one it stands on has a corner on two sides only, and those bend open at their roots: `butt` takes all
   four. No bead is counted where another part
   is in the corner, or where it is shut in and nobody gets to it (W0645). They ring and
