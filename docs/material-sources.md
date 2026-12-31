@@ -198,6 +198,7 @@ Per material:
   - AZoM's 310/565 matches a hot-rolled condition, not cold drawn.
   - Normalised: 300 / 570–700 / 14 (voestalpine).
 - 4140 fatigue: 520 (Swiss Steel, at Rm 1130, stronger than this row) vs 414 (weak trade source).
+- 4140 and 430 fatigue, changed 2026-12-30: NRIM Special Report 93-02 (S. Nishijima, tables A3, read by eye; https://mdr.nims.go.jp/filesets/d791e182-a91a-4308-8a33-237c10063c16/download) has mean curves, half of the bars lasting longer. SCM440 tempered at 600 °C, 15 batches of 1047 MPa: 553 MPa bent as it turns and 568 pulled to and fro, 0.53 and 0.54 of its strength (this row had 0.46). SUS430 annealed, nine batches of 494 MPa: 302 and 300, 0.61 of it (this row had 0.35, the least a maker's rule of thumb gives). Two other tests agree on 430: 323 of 519 MPa for a close grade, and sheet pulled from a tenth, about 0.6 by Goodman's line. Pulled from nothing the same bars held 222 (430) and 447 MPa (SCM440) each way, a fifth more than Goodman's line gives, so parts that are only ever pulled are still judged on the safe side. S45C has 0.52 tempered; our 1045 is cold drawn and stays. SUS304 has 0.37 where our row has 0.34 by another test, and stays.
 - 1095/1075 strip: strength depends on thickness. Alleima 20C runs from UTS 2100 / YS 1900 below 0.125 mm to 1600 / 1450 at 1 mm and over.
 - 304:
   - Typical YS 215 (ASM) vs 290 (Cliffs); UTS 505 vs 655; A 70 vs 55.

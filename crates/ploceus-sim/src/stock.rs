@@ -264,8 +264,8 @@ fn rows() -> Vec<Material> {
             name: "Steel 4140 (pre-hardened)",
             aliases: &["4140", "aisi4140", "42crmo4", "chromoly", "alloysteel"],
             density: 7.85, e_xy: 210000.0, poisson: 0.29, yield_xy: 850.0, tensile_xy: 1000.0, elongation_xy: 0.12,
-            thermal_conductivity: 42.6, specific_heat: 470.0, cte: 11.6e-6, fatigue: cut(1000.0, 460.0, 1e7, true), warm: (150.0, 150.0),
-            sources: "hardened and tempered, 269 to 331 HB: the middle of voestalpine's 930 to 1080 MPa, yield by what was measured at that strength (0.83 to 0.89 of it; voestalpine promises 740); thermal and fatigue Swiss Steel 42CrMoS4, by its share of the strength; 150 °C MIL-HDBK-5J Fig 2.3.1.1.1",
+            thermal_conductivity: 42.6, specific_heat: 470.0, cte: 11.6e-6, fatigue: pulled(1000.0, 542.0, 9.3e5, 27.0, true), warm: (150.0, 150.0),
+            sources: "hardened and tempered, 269 to 331 HB: the middle of voestalpine's 930 to 1080 MPa, yield by what was measured at that strength (0.83 to 0.89 of it; voestalpine promises 740); thermal Swiss Steel 42CrMoS4; fatigue the mean of the same steel (SCM440) tempered at 600 °C and pulled to and fro, NRIM Special Report 93-02, by its share of the strength; 150 °C MIL-HDBK-5J Fig 2.3.1.1.1",
             ..blank(Class::Steel)
         },
         Material {
@@ -338,8 +338,8 @@ fn rows() -> Vec<Material> {
             name: "Stainless 430",
             aliases: &["ss430", "430", "stainless430", "ferriticstainless"],
             density: 7.7, e_xy: 200000.0, poisson: 0.29, yield_xy: 310.0, tensile_xy: 483.0, elongation_xy: 0.28,
-            thermal_conductivity: 23.9, specific_heat: 460.0, cte: 10.4e-6, fatigue: cut(483.0, 169.0, 1e7, true), warm: (340.0, 340.0), bend: Some(0.5),
-            sources: "Cleveland-Cliffs (annealed); conductivity and fatigue ATI (35 % of its strength at 1e7, the least it gives); bend Aperam; 340 °C Austral Wright",
+            thermal_conductivity: 23.9, specific_heat: 460.0, cte: 10.4e-6, fatigue: pulled(483.0, 293.0, 3.3e6, 55.0, true), warm: (340.0, 340.0), bend: Some(0.5),
+            sources: "Cleveland-Cliffs (annealed); conductivity ATI; fatigue the mean of nine batches pulled to and fro, NRIM Special Report 93-02, by its share of the strength; bend Aperam; 340 °C Austral Wright",
             ..blank(Class::Stainless)
         },
         // Other metals
