@@ -789,6 +789,9 @@ pub(crate) fn run(ev: &mut Ev, file: &File, model: &mut Model) {
                     sim.root(ev, i, c).map(|b| format!(" but a bound: {}", b.text())).unwrap_or_default()
                 ),
             };
+            // (What comes to it through another part is not in any of these figures.)
+            let left: Vec<String> = c.through.iter().filter(|t| t.0 == p).map(|t| format!("{} N on `{}`", g(t.2), t.1)).collect();
+            let text = if left.is_empty() { text } else { format!("{text}; WITHOUT what comes to it through another part ({}): `assembly_safety({p})` has that", left.join(", ")) };
             model.notes.push(crate::Note::new("N0600", text));
             model.strength.push(Strength {
                 part: p.clone(),

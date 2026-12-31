@@ -249,7 +249,7 @@ Seventh audit of welds, load cases and heat (2026-12-31), all of it run again be
 - [x] What a screw's tightening alone does to a weld beside it no longer counts as coming and going (`weld_fatigue` of the strap with an M12: 0.22 to about what it is without the screw). `weld_safety` still counts it, which is strict.
 - [x] Welds on or beside something longer than 120 mm tire by how thick the plate is (EN 1993-1-9, table 8.5: 56 to 40; it was 40 for all), and a checked butt weld onto a block over 80 mm thick tires as class 63 or 56, not 71. Which part a weld names first no longer changes how thick each is taken to be.
 - [x] Laps over 150 throats long (EN 1993-1-8, 4.11): looked at, nothing to change. Straps 240 to 600 mm long pulled along their two beads, on a base that is held flat, read 1.0 to 1.5 times stricter than the code's formula with its own reduction for length in it, as the loaded end is judged by itself. Where the base is free to bend, or the strap is pulled along its underside, the end is really peeled up, and it reads much lower.
-- [ ] `assembly_safety` of a coped tube takes over a minute and a half.
+- [ ] `assembly_safety` of a coped tube took 5.4 minutes and takes 3.6 since each point of a joint is no longer held against all others; its last mesh changes the answer by 0.4% and takes over a third of that.
 
 Drops (`survives_drop`) take all of the energy into the 10 mm round a corner. No test or theory stands behind that figure, so it now reads as an estimate and is no pass.
 

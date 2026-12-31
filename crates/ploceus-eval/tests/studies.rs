@@ -1192,6 +1192,9 @@ fn a_load_that_comes_through_another_part_is_not_left_out() {
             let c = check(&m, n);
             assert!(c.pass.is_none() && c.detail.contains("through `cap`"), "{n}: {}", c.detail);
         }
+        let note = m.notes.iter().find(|n| n.text.contains("structural: `arm`") && n.text.contains("WITHOUT"));
+        // (In a case of its own the note of the other is right as it is.)
+        assert!(loads.contains("loadcase") || note.is_some_and(|n| n.text.contains("6000 N on `cap`")), "{:?}", m.notes.iter().map(|n| &n.text).collect::<Vec<_>>());
     }
     // (One with nothing on it, and one that is held itself, change nothing. Nor does one that is not near.)
     for more in ["", "fixed cap.c.top\nload 10 N on cap.c.side(+x) toward -x\n", "part far material S355 { f = box(30, 30, h: 10) at {x: 105, y: 0, z: 40} }\nload 6000 N on far.f.top toward -z\n"] {
