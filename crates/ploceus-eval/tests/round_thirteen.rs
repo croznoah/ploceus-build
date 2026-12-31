@@ -174,3 +174,20 @@ fn a_load_at_the_middle_of_several_tops_is_on_the_tops() {
     let got = d.split(" is ").nth(1).and_then(|t| t.split(' ').next()).and_then(|t| t.parse::<f64>().ok()).unwrap_or_else(|| panic!("{d}"));
     assert!((175.0..205.0).contains(&got), "{got} MPa");
 }
+
+/// Of two pads the outer one is level with a block, and one face with it: the bend `at` both was read at the inner one alone,
+/// 0.13 mm where the middle of the beam moves more and its end 2.7.
+#[test]
+fn the_bend_at_faces_counts_what_is_level_with_a_neighbour() {
+    let _one = ploceus_eval::sim::fea::test_turn();
+    let bend = |pads: &str, on: &str| {
+        let m = ploceus_eval::evaluate(&format!("part p material s355 {{\n  beam = box(200, 20, h: 14) at {{x: 100, y: 0, z: 0}}\n  stop = add box(10, 20, h: 10) at {{x: 180, y: 0, z: 14}}\n  {pads}\n}}\nfixed p.beam.side(-x)\nload 1000 N on p.beam.side(+x) toward -z\ncheck deflection(p, at: {on}) <= 0.1 mm\n"));
+        assert_eq!(m.errors(), 0, "{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
+        let d = &m.checks[0].detail;
+        d.split(" is ").nth(1).and_then(|t| t.split(' ').next()).and_then(|t| t.parse::<f64>().ok()).unwrap_or_else(|| panic!("{d}"))
+    };
+    assert!(bend("pads = add box(10, 20, h: 10) on beam.top at row(2, 140)", "p.pads.top") > 1.0);
+    // The outer one by itself is where it is.
+    let (own, there) = (bend("pad = add box(10, 20, h: 10) at {x: 170, y: 0, z: 14}", "p.pad.top"), bend("pad = add box(10, 20, h: 10) at {x: 170, y: 0, z: 14}", "{x: 170, y: 0, z: 24}"));
+    assert!((own - there).abs() < 0.02 && own > 1.5, "{own} {there}");
+}

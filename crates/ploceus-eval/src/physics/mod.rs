@@ -318,8 +318,8 @@ impl<'a> Cx<'a> {
     pub fn spot(&self, e: &Expr) -> Res<Spot> {
         let what = crate::expr::render(e);
         match self.eval(e)? {
-            Value::Faces(PartRef::Other(i), feat, roles) => self.faces(i, &feat, Some(roles), &what),
-            Value::Feature(PartRef::Other(i), feat) => self.faces(i, &feat, None, &what),
+            Value::Faces(PartRef::Other(i), feat, roles) => self.faces(i, &feat, Some(roles), e),
+            Value::Feature(PartRef::Other(i), feat) => self.faces(i, &feat, None, e),
             Value::Part(i) => {
                 let m = self.mesh(i).ok_or_else(|| format!("`{what}` did not build"))?;
                 Ok(Spot::from_tris(i, m.triangles.iter().map(|t| t.map(|k| m.positions[k as usize])).collect()))
@@ -336,7 +336,8 @@ impl<'a> Cx<'a> {
         }
     }
 
-    fn faces(&self, i: usize, feat: &str, roles: Option<Vec<String>>, what: &str) -> Res<Spot> {
+    fn faces(&self, i: usize, feat: &str, roles: Option<Vec<String>>, e: &Expr) -> Res<Spot> {
+        let what = crate::expr::render(e);
         let p = &self.ev.parts[i];
         let b = p.body.as_ref().ok_or_else(|| format!("`{}` did not build", p.name))?;
         let sel = FaceSel::of(feat, roles.clone());
@@ -348,7 +349,21 @@ impl<'a> Cx<'a> {
         {
             ways.iter().filter(|w| w.0 > crate::loads::FACES).for_each(|w| picked[w.1] = true);
         }
-        if !picked.iter().any(|x| *x) {
+        // What is level with a neighbour and one face with it: this feature's stretch of it, as loads take it. (Heat on a pocket
+        // whose floor was level with the next one's went in by its walls alone.)
+        let mut stretches: Vec<OfFace> = Vec::new();
+        if b.faces.iter().zip(&picked).any(|(f, on)| !on && f.merged.iter().any(|t| sel.has(t))) {
+            let (_, p) = crate::loads::faces_named(self.ev, e).map_err(|d| d.map_or_else(|| format!("`{what}` depends on something that failed"), |d| d.message))?;
+            let m = self.mesh(i).ok_or_else(|| format!("`{}` did not build", self.ev.parts[i].name))?;
+            for s in &p.stretches {
+                let on: Vec<[Vec3; 3]> = m.triangles.iter().zip(&m.tri_face).filter(|(_, f)| s.faces.contains(&f.ix())).map(|(t, _)| t.map(|k| m.positions[k as usize])).collect();
+                // (Only the ends that cut it. The heat solve's cells are steps: across a floor the side of one may lie half a
+                // cell beside the floor, and by the floor's own height none was of it.)
+                let cuts = |&&(k, lo, hi): &&(usize, f64, f64)| on.iter().flatten().any(|q| !(lo - 0.02..=hi + 0.02).contains(&[q.x, q.y, q.z][k]));
+                stretches.push((on.clone(), s.within.iter().filter(cuts).copied().collect()));
+            }
+        }
+        if !picked.iter().any(|x| *x) && stretches.is_empty() {
             let mut present: Vec<String> = b.faces.iter().filter(|f| f.tag.feature == sel.feature).map(|f| format!("{}.{}.{}", p.name, f.tag.feature, f.tag.role)).collect();
             present.sort();
             present.dedup();
@@ -356,7 +371,8 @@ impl<'a> Cx<'a> {
         }
         let m = self.mesh(i).ok_or_else(|| format!("`{}` did not build", p.name))?;
         let tris: Vec<[Vec3; 3]> = m.triangles.iter().zip(&m.tri_face).filter(|(_, f)| picked[f.ix()]).map(|(t, _)| t.map(|k| m.positions[k as usize])).collect();
-        Ok(Spot::from_tris(i, tris))
+        let all = tris.iter().copied().chain(stretches.iter().flat_map(|(on, within)| crate::loads::of_stretch(on, within))).collect();
+        Ok(Spot { tris, stretches, ..Spot::from_tris(i, all) })
     }
 
     fn point(&self, q: Vec3, what: &str) -> Res<Spot> {
@@ -374,7 +390,7 @@ impl<'a> Cx<'a> {
             }
         }
         match best {
-            Some((d, i)) if d <= 1.0 => Ok(Spot { part: i, tris: Vec::new(), point: q, normal: Vec3::ZERO, lo: q, hi: q }),
+            Some((d, i)) if d <= 1.0 => Ok(Spot { part: i, tris: Vec::new(), stretches: Vec::new(), point: q, normal: Vec3::ZERO, lo: q, hi: q }),
             Some((d, i)) => Err(format!("`{what}` ({}) is {} mm from the nearest part, `{}`: put it on or in a part", crate::checks::pt(q), trim((d * 10.0).round() / 10.0), self.ev.parts[i].name)),
             None => Err("there is no part for the point to be on".into()),
         }
@@ -401,11 +417,16 @@ impl<'a> Cx<'a> {
     }
 }
 
+/// The triangles of a face, and the stretch of it that is meant: axis (0 to 2), from, to.
+pub(crate) type OfFace = (Vec<[Vec3; 3]>, Vec<(usize, f64, f64)>);
+
 /// Faces of a part (or a point on it), with their extent and mean outward normal.
 #[derive(Clone, Debug)]
 pub(crate) struct Spot {
     pub part: usize,
     pub tris: Vec<[Vec3; 3]>,
+    /// Stretches of other faces that are theirs too: all of each face, and what of it.
+    pub stretches: Vec<OfFace>,
     /// Their area centroid (or the point given), mean outward normal (zero when they face
     /// every way), and box.
     pub point: Vec3,
@@ -431,7 +452,12 @@ impl Spot {
         }
         let point = if area > 0.0 { c / area } else { lo };
         let normal = if n.length() > 1e-6 * area.max(1e-12) { n.normalized() } else { Vec3::ZERO };
-        Spot { part, tris, point, normal, lo, hi }
+        Spot { part, tris, stretches: Vec::new(), point, normal, lo, hi }
+    }
+
+    /// The area of its triangles, mm².
+    pub fn area(&self) -> f64 {
+        self.tris.iter().map(|t| (t[1] - t[0]).cross(t[2] - t[0]).length() / 2.0).sum()
     }
 
     /// As a region of cells for the heat solver: the faces' box grown by `grow`, or a ball

@@ -1114,30 +1114,17 @@ pub(crate) fn point_of(ev: &Ev, e: &Expr) -> Result<Vec3, String> {
                 _ => Err("a point needs x, y and z: `at: {x: 0, y: 60, z: 61}`, or name a face: `at: bracket.lip.top`".into()),
             }
         }
-        Ok(Value::Faces(PartRef::Other(i), feat, roles)) => faces_middle(ev, i, &feat, Some(roles)),
-        Ok(Value::Feature(PartRef::Other(i), feat)) => faces_middle(ev, i, &feat, None),
+        // (As loads find them, what is level with a neighbour too: of two pads on a beam only the one near its held end was
+        // read, 0.13 mm for a millimetre and more at the other.)
+        Ok(Value::Faces(PartRef::Other(_), ..) | Value::Feature(PartRef::Other(_), _)) => match crate::loads::faces_named(ev, e) {
+            Ok((_, p)) => Ok(p.centroid),
+            Err(Some(d)) => Err(d.message),
+            Err(None) => Err(format!("`{}` depends on something that failed", crate::expr::render(e))),
+        },
         Ok(v) => Err(format!("`at` takes a point or a face, got {}", v.describe())),
         Err(crate::Fail::D(d)) => Err(d.message),
         Err(crate::Fail::Cascade(f)) => Err(format!("depends on `{f}`, which failed")),
     }
-}
-
-fn faces_middle(ev: &Ev, i: usize, feat: &str, roles: Option<Vec<String>>) -> Result<Vec3, String> {
-    let pm = &ev.parts[i];
-    let b = pm.body.as_ref().ok_or_else(|| format!("`{}` did not build", pm.name))?;
-    let sel = crate::value::FaceSel::of(feat, roles);
-    let (mut a, mut c) = (0.0, Vec3::ZERO);
-    for (k, f) in b.faces.iter().enumerate() {
-        if sel.has(&f.tag) {
-            let (fa, fc) = ploceus_kernel::face_area_centroid(b, ploceus_kernel::FaceId(k as u32));
-            a += fa.abs();
-            c = c + fc * fa.abs();
-        }
-    }
-    if a <= 0.0 {
-        return Err(format!("`{}.{feat}` has no faces left", pm.name));
-    }
-    Ok(c * (1.0 / a))
 }
 
 /// The cases that load and hold part `i` (or the one named by `case:`).

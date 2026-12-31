@@ -118,3 +118,18 @@ fn heat_goes_into_the_side_of_an_outline_that_faces_a_way() {
     };
     assert_eq!(of("side(-x)", "side(+x)").replace("side(-x)", "side(4)").replace("side(+x)", "side(2)"), of("side(4)", "side(2)"));
 }
+
+/// Of two pads one is level with a block beside it, and one face with that. Heat went into the other alone, and a beam held at 90 °C
+/// by both was 11 °C too cool. With the block a millimetre lower each pad has a face of its own, and it is as warm.
+#[test]
+fn heat_goes_into_what_is_level_with_a_neighbour_too() {
+    let mean = |stop: &str, heat: &str| {
+        let c = checks(&format!("part p material al6061 {{\n  beam = box(200, 20, h: 14) at {{x: 100, y: 0, z: 0}}\n  stop = add box(10, 20, h: {stop}) at {{x: 180, y: 0, z: 14}}\n  pads = add box(10, 20, h: 10) on beam.top at row(2, 140)\n}}\nambient 20 degC\nheat 60 degC on p.beam.side(-x)\nheat {heat}\ncheck temperature(p) <= 80 degC\n")).remove(0);
+        assert_eq!(c.detail.matches("p.pads.top").count(), 1, "{}", c.detail);
+        c.detail.split("(mean ").nth(1).and_then(|t| t.split(' ').next()).and_then(|t| t.parse::<f64>().ok()).unwrap_or_else(|| panic!("{}", c.detail))
+    };
+    for heat in ["90 degC on p.pads.top", "30 W on p.pads.top", "90 degC on p.pads.top within x 160..190"] {
+        let (level, lower) = (mean("10", heat), mean("9", heat));
+        assert!((level - lower).abs() < 1.0, "{heat}: {level} for {lower}");
+    }
+}

@@ -120,27 +120,28 @@ pub(crate) fn read_line(cx: &Cx, l: &LoadLine, c: &mut Climate) -> Result<(), Di
             };
             let in_part = clause("in").is_some();
             let mut spot = cx.spot(target).map_err(|m| err(m, target.span, "name a part (`in board`), faces (`on board.chip.top`) or a point on a part"))?;
-            let mut on = std::mem::take(&mut spot.tris);
+            // The faces it goes in by, each lot with the stretch of it that is meant. (None: the whole part, or a point.)
+            let whole = std::mem::take(&mut spot.tris);
+            let mut on: Vec<super::OfFace> = if whole.is_empty() { Vec::new() } else { vec![(whole, Vec::new())] };
+            on.append(&mut spot.stretches);
             // `heat 10 W on plate.top within x -5..5`: that stretch of the faces alone.
-            let mut within = Vec::new();
             if let Some(w) = clause("within") {
                 if clause("on").is_none() || on.is_empty() {
                     return Err(err("`within` is of the faces the heat goes `on`", w.span, "`heat 10 W on plate.top within x -5..5`"));
                 }
-                within = crate::loads::stretch_of(w, &|e| cx.eval(e).map_err(|m| vec![err(m, e.span, "e.g. `within x -5..5`")])).map_err(|mut d| d.remove(0))?;
-                let of = crate::loads::of_stretch(&on, &within);
-                if of.is_empty() {
+                let within = crate::loads::stretch_of(w, &|e| cx.eval(e).map_err(|m| vec![err(m, e.span, "e.g. `within x -5..5`")])).map_err(|mut d| d.remove(0))?;
+                on.iter_mut().for_each(|o| o.1.extend(&within));
+                on.retain(|(tris, within)| !crate::loads::of_stretch(tris, within).is_empty());
+                if on.is_empty() {
                     let (lo, hi) = (crate::checks::pt(spot.lo), crate::checks::pt(spot.hi));
                     return Err(err(format!("nothing of `{}` is within {}", crate::expr::render(target), crate::loads::said_of(w)), w.span, format!("it runs from {lo} to {hi}")));
                 }
-                spot = super::Spot::from_tris(spot.part, of);
             }
-            spot.tris = std::mem::take(&mut on);
             if let Some(t) = held {
-                if spot.tris.is_empty() || in_part {
+                if on.is_empty() || in_part {
                     return Err(err("a held temperature is on faces", target.span, format!("`heat {} degC on <faces>`: the faces that touch the hot thing", trim(t))));
                 }
-                c.held.push(Held { part: spot.part, on: spot.tris, within, temp_c: t, text });
+                c.held.extend(on.into_iter().map(|(on, within)| Held { part: spot.part, on, within, temp_c: t, text: text.clone() }));
                 return Ok(());
             }
             let w = watts.expect("a power");
@@ -151,8 +152,17 @@ pub(crate) fn read_line(cx: &Cx, l: &LoadLine, c: &mut Climate) -> Result<(), Di
             if !(w > 0.0) {
                 return Err(err("a heat source gives off heat: its power is not below 0 W", value.span, "e.g. `heat 2 W in board`"));
             }
-            let region = if in_part { Region::Whole } else { spot.region(1.5) };
-            c.sources.push(Source { part: spot.part, watts: w, region, on: if in_part { Vec::new() } else { spot.tris }, within, text });
+            if in_part || on.is_empty() {
+                let region = if in_part { Region::Whole } else { spot.region(1.5) };
+                c.sources.push(Source { part: spot.part, watts: w, region, on: Vec::new(), within: Vec::new(), text });
+                return Ok(());
+            }
+            // (Evenly over all of them.)
+            let lots: Vec<_> = on.into_iter().map(|o| (super::Spot::from_tris(spot.part, crate::loads::of_stretch(&o.0, &o.1)), o)).collect();
+            let all: f64 = lots.iter().map(|l| l.0.area()).sum();
+            for (of, (on, within)) in lots {
+                c.sources.push(Source { part: spot.part, watts: w * of.area() / all, region: of.region(1.5), on, within, text: text.clone() });
+            }
             Ok(())
         }
         _ => {
@@ -630,6 +640,8 @@ pub(crate) fn temperature(cx: &Cx, args: &[ploceus_lang::ast::Arg], least: bool)
 pub(crate) fn heat_list(c: &Climate) -> String {
     let mut v: Vec<String> = c.sources.iter().map(|s| format!("`{}`", s.text)).collect();
     v.extend(c.held.iter().map(|h| format!("`{}`", h.text)));
+    // (One line can be on several lots of faces.)
+    v.dedup();
     v.join(", ")
 }
 
