@@ -1205,6 +1205,12 @@ fn a_load_that_comes_through_another_part_is_not_left_out() {
         let c = check(&m, "safety_factor(arm)");
         assert!(c.pass.is_none() && c.detail.contains("through `cap`"), "{}", c.detail);
     }
+    // (Nor is one pushed off what it lies on, unless it is welded to it.)
+    let up = format!("{beam}{own}fixed cap.c.side(+x)\nload 6000 N on cap.c.top toward +z within x 100..130\n");
+    for (more, told) in [("", false), ("weld cap to arm fillet 4 mm\n", true)] {
+        let m = built(&format!("{up}{more}check safety_factor(arm) >= 1\n"));
+        assert_eq!(check(&m, "safety_factor(arm)").detail.contains("through `cap`"), told, "{more}: {}", check(&m, "safety_factor(arm)").detail);
+    }
     // (One with nothing on it, and one that is held itself, change nothing. Nor does one that is not near.)
     for more in ["", "fixed cap.c.top\nload 10 N on cap.c.side(+x) toward -x\n", "part far material S355 { f = box(30, 30, h: 10) at {x: 105, y: 0, z: 40} }\nload 6000 N on far.f.top toward -z\n"] {
         let c = built(&format!("{arm}{own}{more}check safety_factor(arm) >= 1\n"));
@@ -1353,6 +1359,43 @@ fn a_short_load_that_comes_and_goes_tires_the_weld_under_it() {
     let (butt, fillet) = (of("butt", 40000.0), of("fillet 4 mm", 20000.0));
     assert!(butt > 0.7 && butt < 0.86, "{butt}");
     assert!(fillet > 0.65 && fillet < 0.9, "{fillet}");
+}
+
+/// Each wall of what stands there is judged by itself, by how high and thick it is there, the way it runs there, whichever part is named
+/// first. (Audit of 2026-12-31: slices straight across the whole joint passed all of these several times over.)
+#[test]
+fn a_weld_is_judged_wall_by_wall() {
+    let of = |src: String, check: &str| told(&format!("{src}\n{check} >= 1\n"), check.split(['(', ' ']).nth(1).unwrap()).0.unwrap();
+    let near = |got: f64, want: f64, by: f64, what: &str| assert!((got / want - 1.0).abs() < by, "{what}: {got} for {want}");
+    let base = |x: f64, y: f64, t: f64| format!("part base material S355 {{ p = box({x}, {y}, h: {t}) at {{x: 0, y: 0, z: -{t}}} }}\nfixed base.p.bottom\n");
+    // The long wall of a box pushed outward by itself: 0.566 by the two solved together, 0.564 of that wall standing alone.
+    let boxed = format!("{}part tube material S355 {{ r = box(300, 100, h: 40)\n  c = cut box(290, 90, h: 120) at {{x: 0, y: 0, z: -10}} }}\nweld tube to base butt\nload 8000 N on tube.r.side(+y) toward +y within x -20..20, z 25..40\n", base(400.0, 200.0, 40.0));
+    near(of(boxed, "check weld_safety(tube)"), 0.566, 0.12, "a wall of a box");
+    // A tooth cut free by slots almost down to the weld: 0.88 as a beam with hinges.
+    let comb = format!("{}part rail material S355 {{ r = box(400, 12, h: 60)\n  a = cut box(4, 20, h: 60) at {{x: -12, y: 0, z: 6}}\n  b = cut box(4, 20, h: 60) at {{x: 12, y: 0, z: 6}} }}\nweld rail to base fillet 3 mm\nload 60000 N on rail.r.top toward +z within x -10..10\n", base(500.0, 100.0, 40.0));
+    let s = of(comb, "check weld_safety(rail)");
+    assert!(s > 0.6 && s < 1.0, "a tooth: {s}");
+    // A ring, the same wherever on it the load is.
+    let ring = |at: &str| of(format!("{}part ring material S355 {{ r = cylinder(d: 300, h: 15)\n  c = cut cylinder(d: 276, h: 40) at {{x: 0, y: 0, z: -10}} }}\nweld ring to base butt\nload 58000 N on ring.r.top toward +z within {at}\n", base(400.0, 400.0, 40.0)), "check weld_safety(ring)");
+    let (x, y) = (ring("x 130..151, y -15..15"), ring("y 130..151, x -15..15"));
+    near(x, y, 0.03, "a ring");
+    // Two plates end to end, whichever is named first.
+    let parts = ["part big material S355 { p = box(150, 300, h: 10) at {x: 75, y: 0, z: 0} }\n", "part strip material S355 { p = box(20, 300, h: 10) at {x: -10, y: 0, z: 0} }\n"];
+    let ends = [[0, 1], [1, 0]].map(|o| of(format!("{}{}weld strip to big butt checked\nfixed big.p.side(+x)\nload 25000 N on strip.p.side(-x) toward -x within y -10..10\n", parts[o[0]], parts[o[1]]), "check weld_safety(strip)"));
+    near(ends[0], ends[1], 0.03, "end to end");
+    // A square tube with a thick wall pulled straight up: `sqrt(2) F / (l a)`, 4.32.
+    let square = format!("{}part tube material S355 {{ r = box(100, 100, h: 100)\n  c = cut box(88, 88, h: 200) at {{x: 0, y: 0, z: -10}} }}\nweld tube to base fillet 3 mm\nload 58000 N on tube.r.top toward +z\n", base(200.0, 200.0, 40.0));
+    near(of(square, "check weld_safety(tube)"), 4.32, 0.05, "a square tube");
+    // A plate across the middle of a square tube's face: 12 of its 60 mm hold (EN 1993-1-8, table 7.13), 0.75 without its ends.
+    let lug = "part rhs material S355 { o = box(400, 100, h: 100) at {x: 0, y: 0, z: -100}\n  i = cut box(420, 92, h: 92) at {x: 0, y: 0, z: -96} }\npart lug material S355 { l = box(8, 60, h: 60) }\nweld lug to rhs fillet 3 mm\nfixed rhs.o.bottom\nload 20000 N on lug.l.top toward +z\n".to_string();
+    near(of(lug, "check weld_safety(lug)"), 0.8, 0.1, "across a tube's face");
+}
+
+/// A beam held at its far end that lies on an arm and is loaded half way: a third of that is the arm's, and its own check says so.
+#[test]
+fn a_beam_that_leans_on_an_arm_is_told_of() {
+    let (_, said) = told("part arm material S355 { a = box(200, 30, h: 10) at {x: 100, y: 0, z: -10} }\npart beam material S355 { b = box(400, 30, h: 20) at {x: 390, y: 0, z: 0} }\nfixed arm.a.side(-x)\nfixed beam.b.side(+x)\nload 20 N on arm.a.top toward -z within x 100..120\nload 6000 N on beam.b.top toward -z within x 375..405\ncheck safety_factor(arm) >= 1\n", "safety_factor");
+    assert!(said.contains("through `beam`"), "{said}");
 }
 
 /// Round a tube cut to sit on another one the corner narrows here and there: such a bead has not to hold as much for each mm as the

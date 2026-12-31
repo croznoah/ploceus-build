@@ -1,7 +1,7 @@
 //! pass single_solid(base, hub, ring, cross, tray, clamp)
-//! pass safety_factor(jaw0) >= 2
-//! pass safety_factor(clamp) >= 2
-//! FAIL safety_factor(tray, ignore: …) >= 2
+//! skip safety_factor(jaw0) >= 2
+//! skip safety_factor(clamp) >= 2
+//! skip safety_factor(tray, ignore: …) >= 2
 //! pass assembly_order()
 //! FAIL min_wall(base, hub, ring, cross, tray, clamp) >= 1.2
 //! pass fits_bed(base, hub, ring, cross, tray, clamp, bed: size(220, 220, 250))

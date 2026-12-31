@@ -1118,7 +1118,7 @@ pub(crate) fn read(ev: &Ev, file: &File) -> (Vec<LoadCase>, Vec<Diag>) {
                 }
             }
         }
-        case.through = through(ev, &case);
+        case.through = through(ev, file, &case);
         out.push(case);
     }
     (out, diags)
@@ -1128,7 +1128,7 @@ pub(crate) fn read(ev: &Ev, file: &File) -> (Vec<LoadCase>, Vec<Diag>) {
 /// something, goes on into all it lies on, is screwed to or welded to, and through those of them that nothing holds either. One
 /// that is held hands on what is nearer to where the two meet than to where it is held. (A beam fixed at its far end that lay on
 /// the tip of an arm and was loaded there left the arm 135 times safe, for 0.39.)
-fn through(ev: &Ev, case: &LoadCase) -> Vec<(String, String, f64)> {
+fn through(ev: &Ev, file: &File, case: &LoadCase) -> Vec<(String, String, f64)> {
     // (As near as parts count as touching where they are solved together.)
     const NEAR: f64 = 0.5;
     let held = |p: &crate::PartModel| p.fixed || case.supports.iter().any(|s| s.part == p.name && !s.pushes);
@@ -1138,31 +1138,65 @@ fn through(ev: &Ev, case: &LoadCase) -> Vec<(String, String, f64)> {
     }
     let n = ev.parts.len();
     let turned = |name: &str| case.loads.iter().any(|l| l.part == name && l.kind == LoadKind::Torque && l.magnitude != 0.0);
-    // Each push on a part, how hard and where: its loads and its weight.
-    let pushes = |name: &str| -> Vec<(f64, Vec3)> {
-        let own = case.loads.iter().filter(|l| l.part == name && l.kind != LoadKind::Torque).map(|l| (l.resultant().length(), l.point));
-        let weight = case.gravity.as_ref().and_then(|g| g.parts.iter().find(|p| p.0 == name).map(|p| (p.1 * g.accel.length(), p.2)));
+    // Each push on a part, how hard, where and which way: its loads and its weight.
+    let pushes = |name: &str| -> Vec<(f64, Vec3, Vec3)> {
+        let own = case.loads.iter().filter(|l| l.part == name && l.kind != LoadKind::Torque).map(|l| (l.resultant().length(), l.point, l.resultant()));
+        let weight = case.gravity.as_ref().and_then(|g| g.parts.iter().find(|p| p.0 == name).map(|p| (p.1 * g.accel.length(), p.2, g.accel)));
         own.chain(weight).collect()
     };
     let bounds = |i: usize| ev.parts[i].body.as_ref().and_then(|b| b.bounds());
-    // How far a place is from what holds a part, or from what holds anything where that has none of its own.
-    let from_hold = |i: usize, p: Vec3| {
-        let far = |own: bool| case.supports.iter().filter(|s| !own || s.part == ev.parts[i].name).map(|s| (s.faces.nearest(p) - p).length()).fold(f64::INFINITY, f64::min);
-        let d = far(true);
-        if d.is_finite() { d } else { far(false) }
+    // What holds a part nearest to a place, or what holds anything where that has none of its own; and how far that is.
+    let hold_by = |i: usize, p: Vec3| {
+        let by = |own: bool| case.supports.iter().filter(|s| !own || s.part == ev.parts[i].name).map(|s| s.faces.nearest(p)).min_by(|a, b| (*a - p).length().total_cmp(&(*b - p).length()));
+        by(true).or_else(|| by(false))
     };
+    let from_hold = |i: usize, p: Vec3| hold_by(i, p).map_or(f64::INFINITY, |h| (h - p).length());
     // What a push does to a part goes by how far out it is as well. (1100 N at the end of a long arm beside 60 kN next to its
     // wall was left out as a fiftieth of it, and is a sixth of what bends it.)
-    let does = |i: usize, pushes: &[(f64, Vec3)]| {
+    let does = |i: usize, pushes: &[(f64, Vec3, Vec3)]| {
         let size = bounds(i).map_or(0.0, |(l, h)| (h - l).length());
-        pushes.iter().map(|(f, p)| f * (from_hold(i, *p).min(1e6) + 0.1 * size)).sum::<f64>()
+        pushes.iter().map(|(f, p, _)| f * (from_hold(i, *p).min(1e6) + 0.1 * size)).sum::<f64>()
     };
     let screwed = |a: usize, b: usize| ev.screwed.iter().any(|(x, y)| (*x == ev.parts[a].name && *y == ev.parts[b].name) || (*y == ev.parts[a].name && *x == ev.parts[b].name));
     let touch = |a: usize, b: usize| screwed(a, b) || crate::near(ev, a, b, NEAR);
-    // How far a place is from where two parts meet, by the boxes round them.
-    let from_joint = |a: usize, b: usize, p: Vec3| {
-        let (Some((l, h)), Some((m, k))) = (bounds(a), bounds(b)) else { return f64::INFINITY };
-        (0..3).map(|c| { let (x, y) = (l[c].max(m[c]), h[c].min(k[c])); (p[c] - p[c].clamp(x.min(y), x.max(y))).powi(2) }).sum::<f64>().sqrt()
+    // The nearest to a place of where two parts meet, by the boxes round them; and how far that is.
+    let joint_by = |a: usize, b: usize, p: Vec3| {
+        let ((l, h), (m, k)) = (bounds(a)?, bounds(b)?);
+        let near = [0, 1, 2].map(|c| { let (x, y) = (l[c].max(m[c]), h[c].min(k[c])); p[c].clamp(x.min(y), x.max(y)) });
+        Some(Vec3 { x: near[0], y: near[1], z: near[2] })
+    };
+    let from_joint = |a: usize, b: usize, p: Vec3| joint_by(a, b, p).map_or(f64::INFINITY, |q| (q - p).length());
+    // Whether more than a tenth of a push goes on to there: of a beam held at its one end and propped at the other, as much as
+    // `a² (3 l − a) / 2 l³` of what is `a` from where it is held. (By which of the two is nearer, a load at half its length was not told
+    // of, and brings a third.)
+    // (A beam, with the push between what holds it and where they meet, and not a block that is held right beside the push: that
+    // by which is nearer.)
+    let leans = |i: usize, j: usize, p: Vec3| {
+        let (joint, hold) = (from_joint(i, j, p), from_hold(i, p));
+        let (l, size) = (joint + hold, bounds(i).map_or(0.0, |(l, h)| (h - l).length()));
+        // (And they meet at one place of it, not all along it: a clamp that slides on a tray is held by its screw.)
+        let small = || bounds(i).zip(bounds(j)).is_some_and(|((a, b), (c, d))| (0..3).map(|k| (b[k].min(d[k]) - a[k].max(c[k])).max(0.0).powi(2)).sum::<f64>().sqrt() < 0.5 * l);
+        let between = || hold_by(i, p).zip(joint_by(i, j, p)).is_some_and(|(a, b)| (a - b).length() > 0.9 * l);
+        joint < 0.9 * hold || hold > 0.25 * size && hold * hold * (3.0 * l - hold) > 0.2 * l.powi(3) && small() && between()
+    };
+    // (One that is held and pushed away from all of another that only lies against it hands nothing on to it: the lip of a clamp,
+    // pushed off the phone it grips, was said to press on the phone and on all that lies under it.)
+    // (Welded or glued by what the lines say, whichever of its copies they name: read before those are worked out.)
+    let stem = |name: &str| name.rsplit('.').next().unwrap_or(name).trim_end_matches(|c: char| c.is_ascii_digit() || c == '_').to_string();
+    let lines: Vec<(String, String)> = file.items.iter().filter_map(|it| match it {
+        Item::Weld { a, b, .. } | Item::Glue { a, b, .. } => Some((crate::expr::render(a), crate::expr::render(b))),
+        _ => None,
+    }).collect();
+    let bonded = |a: &str, b: &str| {
+        let is = |text: &str, name: &str| text.contains(&stem(name)) || !ev.parts.iter().any(|p| text.contains(&stem(&p.name)));
+        lines.iter().any(|(x, y)| is(x, a) && is(y, b) || is(x, b) && is(y, a))
+    };
+    let away = |i: usize, j: usize, p: Vec3, way: Vec3| {
+        let (a, b, l) = (&ev.parts[i].name, &ev.parts[j].name, way.length());
+        !screwed(i, j) && !bonded(a, b) && l > 0.0 && bounds(j).is_some_and(|(m, k)| (0..8).all(|c| {
+            let corner = Vec3 { x: if c & 1 == 0 { m[0] } else { k[0] }, y: if c & 2 == 0 { m[1] } else { k[1] }, z: if c & 4 == 0 { m[2] } else { k[2] } };
+            (corner - p).dot(way) <= NEAR * l
+        }))
     };
     for from in (0..n).filter(|&i| ev.parts[i].body.is_some()) {
         let name = &ev.parts[from].name;
@@ -1172,7 +1206,7 @@ fn through(ev: &Ev, case: &LoadCase) -> Vec<(String, String, f64)> {
             continue;
         }
         // Where what is on it goes on to: of one that is held, only what is nearer to where they meet.
-        let on = |j: usize| -> Vec<(f64, Vec3)> { all.iter().copied().filter(|(_, p)| !own || !ev.parts[from].fixed && from_joint(from, j, *p) < 0.9 * from_hold(from, *p)).collect() };
+        let on = |j: usize| -> Vec<(f64, Vec3, Vec3)> { all.iter().copied().filter(|(_, p, way)| !own || !ev.parts[from].fixed && leans(from, j, *p) && !away(from, j, *p, *way)).collect() };
         for first in (0..n).filter(|&j| j != from && ev.parts[j].body.is_some() && touch(from, j)) {
             let goes = on(first);
             let much = goes.iter().map(|x| x.0).sum::<f64>();
