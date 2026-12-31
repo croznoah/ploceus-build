@@ -650,7 +650,7 @@ fn rows() -> Vec<Material> {
             elongation_xy: 0.004, elongation_z: 0.0071, g_z: Some(170.0), shear_z: Some(2.22), thermal_conductivity: 0.147, specific_heat: 1620.0,
             cte: 5e-6, fatigue: flexed(35.0, 10.5, 3e7), creep: settles(0.8, 35.0), warm: (100.0, 100.0), grain: Grain::Sheet, made: Made::Cut,
             brittle: true,
-            sources: "12 mm, Handbook of Finnish Plywood (least strengths, the weaker way of the sheet); through the thickness, yellow birch in the Wood Handbook; heat held and fatigue as solid wood; expansion as wood along its grain",
+            sources: "12 mm, Handbook of Finnish Plywood; its strength is that of the sheet at 45° to its grain, where boards broke at 33 MPa on average and at 66 to 70 along either (Eur. J. Wood Prod. 82 (2024) 341); through the thickness, yellow birch in the Wood Handbook; heat held and fatigue as solid wood; expansion as wood along its grain",
             ..blank(Class::Wood)
         },
         Material {
