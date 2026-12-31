@@ -347,9 +347,10 @@ pub enum Load {
     /// Pressure (MPa) pushing into the faces (along minus the outward normal).
     Pressure { name: String, triangles: Vec<u32>, pressure: f64 },
     /// Force (N) at a point on the surface, spread over the surface within `radius` mm
-    /// (default: about one element), so it does not make a singular spike. `gap`: the point is in the air
-    /// between what it pushes on, as the middle of a fork's end is: on all of that round it, not one side.
-    Point { name: String, point: P3, force: P3, radius: Option<f64>, gap: bool },
+    /// (default: about one element), so it does not make a singular spike. `over`: where the point is in
+    /// the air, as the middle of a fork's end is, the triangles of what it pushes on (indices into
+    /// `FeaProblem::triangles`): round the hole it is in, or on all of them where they are several pieces.
+    Point { name: String, point: P3, force: P3, radius: Option<f64>, over: Vec<u32> },
     /// A twist (N mm, right hand about its direction) over the faces, with no push on the whole:
     /// each bit is pushed sideways to its arm from the faces' middle and as hard as that is long,
     /// as a stiff thing glued there would.
@@ -416,7 +417,7 @@ impl Load {
         Load::Pressure { name: name.into(), triangles, pressure }
     }
     pub fn point(name: &str, point: P3, force: P3) -> Load {
-        Load::Point { name: name.into(), point, force, radius: None, gap: false }
+        Load::Point { name: name.into(), point, force, radius: None, over: Vec::new() }
     }
     pub fn gravity(g: P3) -> Load {
         Load::Gravity { g }
@@ -2256,55 +2257,74 @@ pub(crate) fn build_model_of(problem: &FeaProblem, size: &SizeGrid, mesh_deadlin
                     applied_size += norm(push);
                 }
             }
-            Load::Point { point, force, radius, gap, .. } => {
+            Load::Point { point, force, radius, over, .. } => {
                 // spread over boundary faces near the point
-                let mut best = (f64::INFINITY, 0usize);
+                // (Of a face whose middle is in the air, over that face alone: what lies nearer under it is not what was named.
+                // A push at the tops of four posts went on the plate they stand on, and 183 MPa passed as 3.)
+                let named: std::collections::HashSet<u32> = over.iter().copied().collect();
                 let mut faces: Vec<(usize, f64, f64)> = Vec::new(); // (face, area, distance)
-                let mut edge_sum = 0.0;
-                for (fi, face) in mesh.boundary.iter().enumerate() {
+                for (fi, face) in mesh.boundary.iter().enumerate().filter(|x| named.is_empty() || named.contains(&x.1.source_tri)) {
                     let (a, _, cen) = face_area_normal(face, &mesh.nodes);
-                    let d = dist(cen, *point);
-                    if d < best.0 {
-                        best = (d, fi);
-                    }
-                    faces.push((fi, a, d));
-                    edge_sum += a.sqrt();
+                    faces.push((fi, a, dist(cen, *point)));
                 }
-                let h_local = {
-                    let face = &mesh.boundary[best.1];
-                    let (a, _, _) = face_area_normal(face, &mesh.nodes);
-                    (2.0 * a).sqrt().max(edge_sum / faces.len().max(1) as f64 * 0.5)
-                };
-                // (In the middle of a hole there is nothing to push on: what goes through it pushes all round
-                // its rim, not on the one spot of it that happens to be nearest.)
-                let r = radius.unwrap_or(1.5 * h_local);
-                let r = r.max(best.0 + 0.5 * r);
-                // only the faces joined to the nearest one within the patch: a patch wider than a
-                // thin prong must not reach across a slot onto the next one (with the point in the slot, on both:
-                // which was nearest hung on the mesh, and the same fork bent 0.6 mm at one prong or 0.17)
-                let near: Vec<(usize, f64)> = faces.iter().filter(|x| x.2 <= r).map(|x| (x.0, x.1)).collect();
+                if faces.is_empty() {
+                    return Err(FeaError::EmptySet { name: l.name().to_string() });
+                }
+                let mean = faces.iter().map(|x| x.1.sqrt()).sum::<f64>() / faces.len() as f64;
                 let mut by_node: HashMap<u32, Vec<usize>> = HashMap::default();
-                for (k, &(fi, _)) in near.iter().enumerate() {
+                for (k, &(fi, ..)) in faces.iter().enumerate() {
                     for &v in &mesh.boundary[fi].v[..3] {
                         by_node.entry(v).or_default().push(k);
                     }
                 }
-                let mut joined = vec![*gap; near.len()];
-                let mut stack: Vec<usize> = near.iter().position(|x| x.0 == best.1).filter(|_| !gap).into_iter().collect();
-                for &k in &stack {
-                    joined[k] = true;
-                }
-                while let Some(k) = stack.pop() {
-                    for &v in &mesh.boundary[near[k].0].v[..3] {
-                        for &j in &by_node[&v] {
-                            if !joined[j] {
-                                joined[j] = true;
-                                stack.push(j);
+                // Those of `faces` that hang together with `k`, through such as `may`.
+                let joined = |k: usize, may: &dyn Fn(usize) -> bool, had: &mut Vec<bool>| {
+                    let (mut out, mut stack) = (vec![k], vec![k]);
+                    had[k] = true;
+                    while let Some(k) = stack.pop() {
+                        for &v in &mesh.boundary[faces[k].0].v[..3] {
+                            for &j in &by_node[&v] {
+                                if !had[j] && may(j) {
+                                    had[j] = true;
+                                    out.push(j);
+                                    stack.push(j);
+                                }
                             }
                         }
                     }
+                    out
+                };
+                // (In the middle of a hole there is nothing to push on: what goes through it pushes all round
+                // its rim, not on the one spot of it that happens to be nearest.)
+                let within = |of: &[usize]| -> (usize, f64) {
+                    let near = of.iter().copied().min_by(|&a, &b| faces[a].2.total_cmp(&faces[b].2)).expect("one at the least");
+                    let h_local = (2.0 * faces[near].1).sqrt().max(mean * 0.5);
+                    let r = radius.unwrap_or(1.5 * h_local);
+                    (near, r.max(faces[near].2 + 0.5 * r))
+                };
+                let mut chosen: Vec<(usize, f64)> = Vec::new();
+                if named.is_empty() {
+                    // only the faces joined to the nearest one within the patch: a patch wider than a
+                    // thin prong must not reach across a slot onto the next one
+                    let (near, r) = within(&(0..faces.len()).collect::<Vec<_>>());
+                    let on = joined(near, &|j| faces[j].2 <= r, &mut vec![false; faces.len()]);
+                    chosen.extend(on.into_iter().map(|k| (faces[k].0, faces[k].1)));
+                } else {
+                    let mut had = vec![false; faces.len()];
+                    let mut pieces: Vec<Vec<usize>> = Vec::new();
+                    for k in 0..faces.len() {
+                        if !had[k] {
+                            pieces.push(joined(k, &|_| true, &mut had));
+                        }
+                    }
+                    // Round the hole its middle is in. But what is put across several pieces, as the prongs of a fork, rests on all of
+                    // each, as it does with `on`: a thin one further off has its share. (Which was nearest hung on the mesh, and the
+                    // same fork bent 0.6 mm at one prong or 0.17.)
+                    let r = if let [one] = &pieces[..] { within(one).1 } else { f64::INFINITY };
+                    chosen.extend(faces.iter().filter(|x| x.2 <= r).map(|x| (x.0, x.1)));
                 }
-                let chosen: Vec<(usize, f64)> = near.iter().zip(&joined).filter(|x| *x.1).map(|x| *x.0).collect();
+                // (Added up in one order, whichever way they were found.)
+                chosen.sort_unstable_by_key(|x| x.0);
                 let area: f64 = chosen.iter().map(|x| x.1).sum();
                 let t = scale(*force, 1.0 / area);
                 let mut own = vec![0.0; f.len()];
@@ -3209,7 +3229,7 @@ pub(crate) fn pulled(s: &[f64; 6]) -> P3 {
 pub(crate) fn patched(problem: &FeaProblem, volume: f64) -> Option<FeaProblem> {
     let wide = 1.5 * auto_size(volume, PATCH_TETS);
     let spread = |l: &Load| match l {
-        Load::Point { name, point, force, radius: None, gap } => Load::Point { name: name.clone(), point: *point, force: *force, radius: Some(wide), gap: *gap },
+        Load::Point { name, point, force, radius: None, over } => Load::Point { name: name.clone(), point: *point, force: *force, radius: Some(wide), over: over.clone() },
         l => l.clone(),
     };
     problem.loads.iter().any(|l| matches!(l, Load::Point { radius: None, .. })).then(|| FeaProblem { loads: problem.loads.iter().map(spread).collect(), ..problem.clone() })
@@ -5113,7 +5133,7 @@ pub(crate) mod tests {
     fn a_twist_is_in_balance() {
         let (v, t) = tetmesh::box_surface([0.0; 3], [10.0, 10.0, 30.0]);
         let on = |k: usize, at: f64| t.iter().enumerate().filter(|(_, x)| x.iter().all(|&i| v[i as usize][k] == at)).map(|x| x.0 as u32).collect::<Vec<u32>>();
-        let push = |x: f64, y: f64| Load::Point { name: format!("at {x}"), point: [x, 5.0, 28.0], force: [0.0, y, 0.0], radius: Some(3.0), gap: false };
+        let push = |x: f64, y: f64| Load::Point { name: format!("at {x}"), point: [x, 5.0, 28.0], force: [0.0, y, 0.0], radius: Some(3.0), over: Vec::new() };
         let run = |loads: Vec<Load>| {
             solve(&FeaProblem {
                 vertices: v.clone(),

@@ -979,7 +979,7 @@ fn times(l: Load, by: f64) -> Load {
     match l {
         Load::Force { name, triangles, force } => Load::Force { name, triangles, force: of(force) },
         Load::Pressure { name, triangles, pressure } => Load::Pressure { name, triangles, pressure: pressure * by },
-        Load::Point { name, point, force, radius, gap } => Load::Point { name, point, force: of(force), radius, gap },
+        Load::Point { name, point, force, radius, over } => Load::Point { name, point, force: of(force), radius, over },
         Load::Torque { name, triangles, torque } => Load::Torque { name, triangles, torque: of(torque) },
         l => l,
     }

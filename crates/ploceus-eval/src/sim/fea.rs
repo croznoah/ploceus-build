@@ -783,9 +783,12 @@ fn given(pm: &crate::PartModel, body: &Body, case: &LoadCase, mut mesh: ploceus_
                 h.bytes(b"point");
                 h.v(l.point);
                 h.v(l.direction * (l.magnitude / load));
-                // (The middle of a face may be in the air.)
-                let gap = of.as_ref().is_some_and(|f| (f.nearest(l.point) - l.point).length() > 1e-3);
-                loads.push(Load::Point { name: l.what.clone(), point: p3(l.point), force: p3(l.direction * l.magnitude), radius: None, gap });
+                // (The middle of a face may be in the air: then it goes on what of that face is round it, and on nothing else.)
+                let over = of.as_ref().filter(|f| (f.nearest(l.point) - l.point).length() > 1e-3).map(&tris_of).unwrap_or_default();
+                for t in &over {
+                    h.bytes(&t.to_le_bytes());
+                }
+                loads.push(Load::Point { name: l.what.clone(), point: p3(l.point), force: p3(l.direction * l.magnitude), radius: None, over });
             }
             (LoadKind::Pressure, Some(f)) => {
                 h.bytes(b"pressure");

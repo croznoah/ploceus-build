@@ -162,3 +162,15 @@ fn a_load_at_a_point_in_a_gap_rests_on_both_sides_of_it() {
     let (a, b) = (of(6.0), of(-6.0));
     assert!((0.29..0.35).contains(&a) && (a - b).abs() < 0.01, "{a} and {b} mm");
 }
+
+/// The middle of four posts' tops is in the air, and nearest to it is the plate they stand on. The load went there: 3.4 MPa, and
+/// nothing moved. By hand 183 MPa at each post's root.
+#[test]
+fn a_load_at_the_middle_of_several_tops_is_on_the_tops() {
+    let _one = ploceus_eval::sim::fea::test_turn();
+    let m = ploceus_eval::evaluate("part p material s355 {\n  base = box(80, 80, h: 12)\n  posts = add cylinder(d: 10, h: 60) on base.top at corners(60, 60)\n}\nfixed p.base.bottom\nload 1200 N at p.posts.top toward +x\ncheck stress(p) <= 100 MPa\n");
+    assert_eq!(m.errors(), 0, "{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
+    let d = &m.checks[0].detail;
+    let got = d.split(" is ").nth(1).and_then(|t| t.split(' ').next()).and_then(|t| t.parse::<f64>().ok()).unwrap_or_else(|| panic!("{d}"));
+    assert!((175.0..205.0).contains(&got), "{got} MPa");
+}
