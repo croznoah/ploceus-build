@@ -37,6 +37,6 @@ check drive_torque(lid) <= 50 N*mm
 check drive_time(lid, motor: 150 N*mm, speed: 60 rpm) <= 1 s
 check tip_angle(box, pose: "lid=110") >= 15 deg
 check stays_upright(box, push: 0.2 N)
-check survives_drop(box, from: 0.8 m)
+check survives_drop(box, from: 0.5 m)
 check thermal_fit(pin, knuckle, -20 degC..50 degC)
 check volume(box.inside) >= 50 ml

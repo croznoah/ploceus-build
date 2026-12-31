@@ -429,12 +429,43 @@ pub(crate) fn stays_put(cx: &Cx, args: &[Arg]) -> Res<Answer> {
     Ok(Answer::Verdict(pass, detail))
 }
 
+/// The same of a print that is not solid: its walls, and of the infill behind them what that carries of solid plastic.
+/// (A cube with 15% infill was given all of its corner, 587 mm³, and survived a drop that cracks it.)
+fn printed_near(m: &ploceus_kernel::Mesh, core: &ploceus_sim::infill::Core, c: Vec3, radius: f64) -> f64 {
+    const STEP: f64 = 0.4;
+    let deep = core.sides.max(core.flats);
+    let near: Vec<([Vec3; 3], f64)> = m
+        .triangles
+        .iter()
+        .map(|t| t.map(|k| m.positions[k as usize]))
+        .filter(|[a, b, d]| (crate::loads::closest_on_triangle(c, *a, *b, *d) - c).length() < radius + deep)
+        .filter_map(|t| {
+            let n = (t[1] - t[0]).cross(t[2] - t[0]);
+            (n.length() > 1e-12).then(|| (t, core.wall([n.x, n.y, n.z].map(|x| x / n.length()))))
+        })
+        .collect();
+    let n = (2.0 * radius / STEP).ceil() as usize;
+    let low = c - v3(1.0, 1.0, 1.0) * (0.5 * STEP * n as f64);
+    let mesh = super::solid_mesh(m);
+    let cols = mesh.column_crossings(low.x, low.y, STEP, n, n);
+    let rows = ploceus_kernel::par::map(&(0..n * n).collect::<Vec<_>>(), |&k| {
+        let inside = ploceus_sim::solidmesh::solid_intervals(&cols[k]);
+        let at = |l: usize| low + v3(((k % n) as f64 + 0.5) * STEP, ((k / n) as f64 + 0.5) * STEP, (l as f64 + 0.5) * STEP);
+        (0..n).map(at).filter(|p| (*p - c).length() <= radius && inside.iter().any(|&(a, b)| (a..=b).contains(&p.z))).map(|p| {
+            let wall = near.iter().any(|([a, b, d], wall)| (crate::loads::closest_on_triangle(p, *a, *b, *d) - p).length() <= *wall);
+            if wall { 1.0 } else { core.stiff }
+        }).sum::<f64>()
+    });
+    rows.iter().sum::<f64>() * STEP.powi(3)
+}
+
 /// Volume of a part within `radius` of `c` (mm³), from its mesh's columns.
 fn volume_near(m: &ploceus_kernel::Mesh, c: Vec3, radius: f64) -> f64 {
     let mesh = super::solid_mesh(m);
     let cell = (radius / 12.0).max(0.25);
-    let n = (2.0 * radius / cell).ceil() as usize + 1;
-    let (x0, y0) = (c.x - radius, c.y - radius);
+    let n = (2.0 * radius / cell).ceil() as usize;
+    // (Each column stands in the middle of its cell. On their edges, a corner of 524 mm³ had 587.)
+    let (x0, y0) = (c.x - 0.5 * cell * (n as f64 - 1.0), c.y - 0.5 * cell * (n as f64 - 1.0));
     let cols = mesh.column_crossings(x0, y0, cell, n, n);
     let mut v = 0.0;
     for j in 0..n {
@@ -512,10 +543,15 @@ pub(crate) fn survives_drop(cx: &Cx, args: &[Arg]) -> Res<Answer> {
         }
     }
     let starts: Vec<usize> = g.parts.iter().scan(0, |at, &k| { let was = *at; *at += cx.mesh(k).map_or(0, |m| m.positions.len()); Some(was) }).collect();
+    let cores: Vec<_> = g.parts.iter().map(|&k| crate::printing::core_of(&cx.ev.parts[k])).collect();
     let mut worst: Option<(f64, usize, f64, Vec3)> = None;
     for &n in &spots {
         let i = g.parts[starts.partition_point(|s| *s <= n) - 1];
-        let near = volume_near(&*cx.mesh(i).ok_or("did not build")?, g.mesh.positions[n], 10.0);
+        let (mesh, at) = (cx.mesh(i).ok_or("did not build")?, g.mesh.positions[n]);
+        let near = match &cores[g.parts.iter().position(|k| *k == i).expect("one of them")] {
+            Some(core) => printed_near(&mesh, core, at, 10.0),
+            None => volume_near(&mesh, at, 10.0),
+        };
         let can = breaks_at(&super::made_of(&cx.ev.parts[i])?.0) * near;
         if worst.as_ref().is_none_or(|w| can < w.0) {
             worst = Some((can, i, near, g.mesh.positions[n]));

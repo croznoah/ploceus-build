@@ -1,5 +1,5 @@
-//! pass safety_factor(a) >= 2.0
-//! pass safety_factor(b) >= 2.0
+//! pass safety_factor(a) >= 2
+//! pass safety_factor(b) >= 2
 design two_spikes "an arm held at a pin's hole, with a sharp-cornered letter at its end"
 // The letter's inside corners spike highest; the hole's rim, held, spikes too, and is no better to judge by.
 printer { infill: 100 }
