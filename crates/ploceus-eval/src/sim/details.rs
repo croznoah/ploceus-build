@@ -703,6 +703,8 @@ fn bearing(ev: &Ev, sim: &mut Sim, args: &[Arg]) -> Result<Measured, String> {
                 (sp.0 < 0.3).then(|| (a, sp.1 - sp.0, fr.origin - a * (sp.0 - 0.05 + 0.5 * (sp.1 - sp.0))))
             })
             .ok_or("no material at the hole on the side it is pulled to")?;
+        // (The two sides of a fork, or two walls of a tube: how they share it is for what sits between them or beside them to say.)
+        let sides = spans(b, fr.origin + axis * 0.05 + side, -axis).iter().filter(|s| !crate::inside_body(b, fr.origin + axis * 0.05 - axis * (0.5 * (s.0 + s.1)))).count();
         let pull = (dir - axis * dir.dot(axis)).try_normalized().ok_or("the pull runs along the bolt: that is pull-out, `pullout(…)`")?;
         let across = axis.cross(pull);
         let edge = spans(b, mid, pull).first().map(|s| s.1).ok_or("no edge toward the pull")?;
@@ -722,8 +724,9 @@ fn bearing(ev: &Ev, sim: &mut Sim, args: &[Arg]) -> Result<Measured, String> {
         let r = ploceus_sim::fasteners::bolt_bearing_in(&m.frame(), m.core.as_ref(), pull, axis, bolt, t, edge - 0.5 * play, bolt + (width - play - bolt) / line as f64, load / k)?;
         if worst.as_ref().is_none_or(|w| r.safety < w.0) {
             let at = if frames.len() > 1 { format!(", worst at the one at {}", crate::checks::pt(fr.origin)) } else { String::new() };
+            let alone = if sides > 1 { format!("; the bolt goes through {sides} sides of it, and one is taken to hold it all: where what pulls sits between two of them each has half, `load: {} N`", g(0.5 * load)) } else { String::new() };
             let shared = if line > 1 { format!(" and {line} in line on it") } else { String::new() };
-            worst = Some((r.safety, format!(" ({} N on each of {} bolts ⌀{} through {} mm of {}{at}, {} mm to the edge, {} mm across{shared}: {})", g(load / k), k, g(bolt), g(t), m.name, g(edge), g(width), r.facts().first().cloned().unwrap_or_default()), r.fix));
+            worst = Some((r.safety, format!(" ({} N on each of {} bolts ⌀{} through {} mm of {}{at}, {} mm to the edge, {} mm across{shared}: {}{alone})", g(load / k), k, g(bolt), g(t), m.name, g(edge), g(width), r.facts().first().cloned().unwrap_or_default()), r.fix));
         }
     }
     let (value, detail, fix) = worst.expect("there is a hole");

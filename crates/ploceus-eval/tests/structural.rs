@@ -380,4 +380,16 @@ fn a_snap_arm_is_as_it_is_built() {
     let held = lid(" wall = add box(20, 12, h: 8) on p.top at {x: 0, y: -6}");
     near(value(&held), 1.5 * 1.6 * 0.8 / 36.0, 0.06, "its lower 8 mm held");
     assert!(held.pass == Some(false) && held.detail.contains("grown against"), "{}", held.detail);
+    // A rib down its back is pressed, and its front is what is pulled (Bayer): 1.3% by the solve that follows it, for 3.9.
+    let rib = value(&lid(" rib = add box(1.6, 3, h: 14) on p.top at {x: 0, y: -3}"));
+    assert!(rib > 0.012 && rib < 0.019, "{rib}");
+}
+
+/// A bolt through both sides of a fork: one is taken to hold it all, and it is said how to ask where they share.
+#[test]
+fn a_fork_is_told_by_one_side() {
+    let of = |gap: &str| { let m = evaluate(&format!("part fork material PLA infill: 100 {{ b = box(x: 60, y: 20, z: 20)\n{gap} h = cut hole(d: 6) on b.side(+y) at {{x: 20, z: 10}} through }}\ncheck bearing(fork.h, load: 600 N, toward: +x) >= 2\n")); check(&m, "bearing").detail.clone() };
+    let fork = of(" gap = cut box(30, 10, h: 20) on b.top at {x: 20, y: 0}\n");
+    assert!(fork.contains("through 5 mm") && fork.contains("through 2 sides of it") && fork.contains("`load: 300 N`"), "{fork}");
+    assert!(!of("").contains("sides of it"));
 }

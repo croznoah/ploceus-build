@@ -116,7 +116,9 @@ pub(crate) fn as_built(body: Option<&ploceus_kernel::Body>, f: &Frame, h: &Hook)
         }
         let mid = strips.iter().map(|s| 0.5 * (s.1 * s.1 - s.0 * s.0)).sum::<f64>() / area;
         let i = dy * strips.iter().map(|s| ((s.1 - mid).powi(3) - (s.0 - mid).powi(3)) / 3.0).sum::<f64>();
-        let c = strips.iter().map(|s| (s.1 - mid).max(mid - s.0)).fold(0.0, f64::max);
+        // (It bends away from what it catches, so its front is pulled and what is on its back pressed: Bayer, Snap-Fit Joints for
+        // Plastics, has the surface that is pulled count. By a rib down its back it was strained three times what it is.)
+        let c = strips.iter().map(|s| s.1 - mid).fold(0.0, f64::max);
         of(i, c, arm, &mut so);
     }
     let (goes, strained) = so;
