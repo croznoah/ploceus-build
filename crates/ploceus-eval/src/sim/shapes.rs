@@ -19,7 +19,7 @@ pub(crate) fn plate(pm: &crate::PartModel, body: &Body, mesh: &Mesh, case: &Load
         return Err(format!("{} × {} × {} mm is not a thin plate (8 times wider than thick)", g(l), g(w), g(t)));
     }
     let loads: Vec<_> = case.loads.iter().filter(|x| x.part == pm.name).collect();
-    if case.supports.iter().any(|s| s.part == pm.name && !s.faces.within.is_empty()) || loads.iter().any(|l| l.faces.as_ref().is_some_and(|f| !f.within.is_empty())) {
+    if case.supports.iter().any(|s| s.part == pm.name && !s.faces.stretches.is_empty()) || loads.iter().any(|l| l.faces.as_ref().is_some_and(|f| !f.stretches.is_empty())) {
         return Err("only a stretch of its faces is held or pushed on (`within`)".into());
     }
     if loads.is_empty() {
@@ -126,7 +126,7 @@ pub(crate) fn plate(pm: &crate::PartModel, body: &Body, mesh: &Mesh, case: &Load
 /// A round hollow part with a pressure over its whole inside.
 pub(crate) fn vessel(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat) -> Result<Answer, String> {
     let loads: Vec<_> = case.loads.iter().filter(|x| x.part == pm.name).collect();
-    if case.supports.iter().any(|s| s.part == pm.name && !s.faces.within.is_empty()) || loads.iter().any(|l| l.faces.as_ref().is_some_and(|f| !f.within.is_empty())) {
+    if case.supports.iter().any(|s| s.part == pm.name && !s.faces.stretches.is_empty()) || loads.iter().any(|l| l.faces.as_ref().is_some_and(|f| !f.stretches.is_empty())) {
         return Err("only a stretch of its faces is held or pushed on (`within`)".into());
     }
     if loads.is_empty() || loads.iter().any(|x| x.kind != LoadKind::Pressure) || loads.len() > 1 {

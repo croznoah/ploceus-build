@@ -508,7 +508,8 @@ impl Piece {
             let mut all: Vec<usize> = p.face_of.clone();
             all.sort_unstable();
             all.dedup();
-            crate::loads::FacePatch { face_of: all.into_iter().flat_map(|f| now(k, f)).collect(), ..p.clone() }
+            let stretches = p.stretches.iter().map(|s| crate::loads::Stretch { faces: s.faces.iter().flat_map(|&f| now(k, f)).collect(), within: s.within.clone() }).collect();
+            crate::loads::FacePatch { face_of: all.into_iter().flat_map(|f| now(k, f)).collect(), stretches, ..p.clone() }
         };
         let member = |n: &str| names.iter().position(|m| *m == n);
         let mut case = shop.case(case)?.clone();

@@ -147,7 +147,16 @@ pub struct FacePatch {
     /// Area-weighted mean outward normal (unit; zero when the faces face every way, like a
     /// whole cylinder's side).
     pub normal: Vec3,
-    /// Only this stretch of the faces (`within x -90..-30`): axis (0 to 2), from, to.
+    /// The stretches of faces that are not in it as a whole. (Several can be of one face: what two features have of the
+    /// face they share.)
+    pub stretches: Vec<Stretch>,
+}
+
+/// A stretch of some faces (`within x -90..-30`).
+#[derive(Clone, Debug)]
+pub struct Stretch {
+    pub faces: Vec<usize>,
+    /// Axis (0 to 2), from, to.
     pub within: Vec<(usize, f64, f64)>,
 }
 
@@ -251,33 +260,66 @@ impl FacePatch {
     /// What of it lies in a stretch along the axes.
     fn within(&self, stretch: Vec<(usize, f64, f64)>) -> FacePatch {
         let mut p = FacePatch { names: self.names.clone(), ..FacePatch::default() };
-        let (mut c, mut n) = (Vec3::ZERO, Vec3::ZERO);
-        for (i, t) in self.triangles.iter().enumerate() {
-            let k = self.areas[i] / tri_area(t);
-            let mut m = Mesh { positions: t.to_vec(), triangles: vec![[0, 1, 2]], tri_face: vec![ploceus_kernel::FaceId(self.face_of[i] as u32)] };
-            cut_mesh(&mut m, &stretch);
+        p.take(self, |_| vec![&stretch], |_, mid| in_stretch(mid, &stretch));
+        // (Of a face that was in it by a stretch already, what is in both.)
+        p.stretches = self.stretches.iter().map(|s| Stretch { faces: s.faces.clone(), within: [&s.within[..], &stretch].concat() }).collect();
+        let mut whole: Vec<usize> = self.face_of.iter().copied().filter(|f| self.stretches.iter().all(|s| !s.faces.contains(f))).collect();
+        whole.sort_unstable();
+        whole.dedup();
+        if !whole.is_empty() {
+            p.stretches.push(Stretch { faces: whole, within: stretch });
+        }
+        p
+    }
+
+    /// Add what of `q` is to be kept, by its face and its middle, with its triangles cut first at the ends of the stretches told for
+    /// their face.
+    fn take<'a>(&mut self, q: &FacePatch, cuts: impl Fn(usize) -> Vec<&'a Vec<(usize, f64, f64)>>, keep: impl Fn(usize, Vec3) -> bool) {
+        let (mut c, mut n) = (self.centroid * self.area, self.normal_sum());
+        for (i, t) in q.triangles.iter().enumerate() {
+            let (k, f) = (q.areas[i] / tri_area(t), q.face_of[i]);
+            let mut m = Mesh { positions: t.to_vec(), triangles: vec![[0, 1, 2]], tri_face: vec![ploceus_kernel::FaceId(f as u32)] };
+            cuts(f).into_iter().for_each(|w| cut_mesh(&mut m, w));
             for t in &m.triangles {
                 let t = t.map(|i| m.positions[i as usize]);
                 let mid = (t[0] + t[1] + t[2]) * (1.0 / 3.0);
                 let a = tri_area(&t) * k;
-                if a <= 1e-14 || !in_stretch(mid, &stretch) {
+                if a <= 1e-14 || !keep(f, mid) {
                     continue;
                 }
-                p.area += a;
+                self.area += a;
                 c = c + mid * a;
-                n = n + self.normals[i] * a;
-                p.triangles.push(t);
-                p.normals.push(self.normals[i]);
-                p.face_of.push(self.face_of[i]);
-                p.areas.push(a);
+                n = n + q.normals[i] * a;
+                self.triangles.push(t);
+                self.normals.push(q.normals[i]);
+                self.face_of.push(f);
+                self.areas.push(a);
             }
         }
-        if p.area > 0.0 {
-            p.centroid = c * (1.0 / p.area);
-            p.normal = if n.length() > 1e-6 * p.area { n.normalized() } else { Vec3::ZERO };
+        self.even(c, n);
+    }
+
+    fn normal_sum(&self) -> Vec3 {
+        self.normals.iter().zip(&self.areas).fold(Vec3::ZERO, |s, (n, a)| s + *n * *a)
+    }
+
+    /// Its middle and which way it faces, from the sums over its area.
+    fn even(&mut self, c: Vec3, n: Vec3) {
+        if self.area > 0.0 {
+            self.centroid = c * (1.0 / self.area);
+            self.normal = if n.length() > 1e-6 * self.area { n.normalized() } else { Vec3::ZERO };
         }
-        p.within = stretch;
-        p
+    }
+
+    /// Whether a place of face `f`, which is one of its own, is in it.
+    pub(crate) fn has(&self, f: usize, mid: Vec3) -> bool {
+        let mut of = self.stretches.iter().filter(|s| s.faces.contains(&f)).peekable();
+        of.peek().is_none() || of.any(|s| in_stretch(mid, &s.within))
+    }
+
+    /// Cut a mesh of the part so that each triangle is in it or not.
+    pub(crate) fn cut(&self, m: &mut Mesh) {
+        self.stretches.iter().for_each(|s| cut_mesh(m, &s.within));
     }
 
     /// The same triangles, with the exact area and centroid of the faces `faces` of `b`.
@@ -305,34 +347,35 @@ impl FacePatch {
         self
     }
 
-    /// Several as one (a face named twice counts once).
+    /// Several of one part as one (what is named twice counts once).
     fn joined(all: Vec<FacePatch>) -> FacePatch {
         let mut p = FacePatch::default();
-        let (mut c, mut n) = (Vec3::ZERO, Vec3::ZERO);
-        let mut seen = std::collections::HashSet::new();
         for q in all {
-            let fresh: Vec<usize> = (0..q.triangles.len()).filter(|&i| seen.insert(corner_bits(&q.triangles[i]))).collect();
-            if fresh.is_empty() {
+            let faces: std::collections::HashSet<usize> = p.face_of.iter().copied().collect();
+            if !q.face_of.iter().any(|f| faces.contains(f)) {
+                // (Its middle as worked out exactly, as all of it counts.)
+                let (c, n) = (p.centroid * p.area + q.centroid * q.area, p.normal_sum() + q.normal_sum());
+                p.area += q.area;
+                p.triangles.extend(q.triangles);
+                p.normals.extend(q.normals);
+                p.face_of.extend(q.face_of);
+                p.areas.extend(q.areas);
+                p.even(c, n);
+            } else {
+                let had = p.clone();
+                p.take(&q, |f| had.stretches.iter().filter(|s| s.faces.contains(&f)).map(|s| &s.within).collect(), |f, mid| !faces.contains(&f) || !had.has(f, mid));
+                // (A face that one of them has all of is in it as a whole.)
+                let whole = |of: &FacePatch, f: &usize| of.face_of.contains(f) && of.stretches.iter().all(|s| !s.faces.contains(f));
+                p.stretches.iter_mut().for_each(|s| s.faces.retain(|f| !whole(&q, f)));
+                let mut more = q.stretches.clone();
+                more.iter_mut().for_each(|s| s.faces.retain(|f| !whole(&had, f)));
+                p.stretches.extend(more);
+                p.stretches.retain(|s| !s.faces.is_empty());
+                p.names.extend(q.names);
                 continue;
             }
-            // (Its middle as worked out exactly, when all of it counts.)
-            let whole = fresh.len() == q.triangles.len();
-            let area: f64 = if whole { q.area } else { fresh.iter().map(|&i| q.areas[i]).sum() };
-            c = c + if whole { q.centroid * q.area } else { fresh.iter().fold(Vec3::ZERO, |s, &i| s + (q.triangles[i][0] + q.triangles[i][1] + q.triangles[i][2]) * (q.areas[i] / 3.0)) };
-            p.area += area;
-            for i in fresh {
-                n = n + q.normals[i] * q.areas[i];
-                p.triangles.push(q.triangles[i]);
-                p.normals.push(q.normals[i]);
-                p.face_of.push(q.face_of[i]);
-                p.areas.push(q.areas[i]);
-            }
+            p.stretches.extend(q.stretches);
             p.names.extend(q.names);
-            p.within = q.within;
-        }
-        if p.area > 0.0 {
-            p.centroid = c * (1.0 / p.area);
-            p.normal = if n.length() > 1e-6 * p.area { n.normalized() } else { Vec3::ZERO };
         }
         p
     }
@@ -866,7 +909,7 @@ pub(crate) fn no_case(want: &str, cases: &[LoadCase]) -> String {
 /// A held face that is one with a neighbour level with it, where that holds much more than was
 /// named, or a part of the design that is loaded.
 fn one_with_more(ev: &Ev, s: &Support, loads: &[Load]) -> Option<Diag> {
-    if !s.faces.within.is_empty() {
+    if !s.faces.stretches.is_empty() {
         return None;
     }
     let pm = ev.parts.iter().find(|p| p.name == s.part)?;

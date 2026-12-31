@@ -26,6 +26,31 @@ fn a_load_goes_on_several_faces_at_once() {
     assert!(m.errors() > 0);
 }
 
+/// Two boxes with one flat top between them, one of 30 by 6 and one of 6 by 30, over each other in a corner. The face goes
+/// by the first one's name, and the other's stands for its own stretch of it. (Named together, the load went on that stretch alone, or by
+/// how the two were ordered on all of it.)
+#[test]
+fn a_load_on_faces_that_are_one_goes_on_all_that_is_named() {
+    let on = |what: &str| {
+        let (m, said) = built(&format!("part s material s235 {{\n  foot = box(44, 44, h: 10)\n  a = add box(30, 6, h: 30) at {{x: 0, y: -12, z: 10}}\n  b = add box(6, 30, h: 30) at {{x: -12, y: 0, z: 10}}\n}}\nfixed s.foot.bottom\nload 6 kN on {what} toward +z\ncheck stress(s) <= 235 MPa\n"));
+        // (That the solver was given the same: it says so where it is turned otherwise.)
+        assert_eq!(m.checks[0].pass, Some(true), "{what}: {said} {}", m.checks[0].detail);
+        let f = m.loads[0].loads[0].faces.clone().expect("on faces");
+        (f.area, f.centroid.x, f.centroid.y, f.mesh_area())
+    };
+    let near = |what: &str, want: (f64, f64, f64)| {
+        let got = on(what);
+        assert!((got.0 - want.0).abs() < 0.2 && (got.1 - want.1).abs() < 0.02 && (got.2 - want.2).abs() < 0.02 && (got.3 - got.0).abs() < 0.2, "{what}: {got:?} not {want:?}");
+    };
+    let both = 5.0 + 1.0 / 3.0;
+    near("s.a.top, s.b.top", (324.0, -both, -both));
+    near("s.b.top, s.a.top", (324.0, -both, -both));
+    near("s.a.top, s.b.top, s.a.top", (324.0, -both, -both));
+    near("s.b.top", (180.0, -12.0, 0.0));
+    // A stretch of a stretch: what is in both.
+    near("s.b.top within y 0..40", (90.0, -12.0, 7.5));
+}
+
 #[test]
 fn loads_that_cancel_or_only_drag_are_told() {
     let both = format!("{POST}load 120 N on p.post.side(+x) toward +x\nload 120 N on p.post.side(+x) toward -x\ncheck safety_factor(p) >= 2\n");

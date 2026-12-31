@@ -715,7 +715,7 @@ fn given(pm: &crate::PartModel, body: &Body, case: &LoadCase, mut mesh: ploceus_
     // The ends of the stretches held or pushed on (`within`) become edges of the mesh.
     let patches = case.supports.iter().filter(|s| s.part == pm.name).map(|s| &s.faces).chain(case.loads.iter().filter(|l| l.part == pm.name).filter_map(|l| l.faces.as_ref()));
     for f in patches {
-        crate::loads::cut_mesh(&mut mesh, &f.within);
+        f.cut(&mut mesh);
     }
     ploceus_kernel::tidy(&mut mesh, if merge > 0.0 { merge * h0 } else { (0.02 * h0).clamp(0.01, 0.1) }, 1e-3);
     if std::env::var_os("PLOCEUS_SIM_DEBUG").is_some() {
@@ -730,13 +730,12 @@ fn given(pm: &crate::PartModel, body: &Body, case: &LoadCase, mut mesh: ploceus_
     let triangles = mesh.triangles.clone();
     // The triangles of a patch: those of its faces, in its stretch.
     let tris_of = |f: &crate::loads::FacePatch| -> Vec<u32> {
-        let mut faces = f.face_of.clone();
-        faces.dedup();
         let mid = |i: usize| {
             let [a, b, c] = mesh.triangles[i].map(|k| mesh.positions[k as usize]);
             (a + b + c) * (1.0 / 3.0)
         };
-        mesh.tri_face.iter().enumerate().filter(|(i, g)| faces.contains(&g.ix()) && (f.within.is_empty() || crate::loads::in_stretch(mid(*i), &f.within))).map(|(i, _)| i as u32).collect()
+        let on: std::collections::HashSet<usize> = f.face_of.iter().copied().collect();
+        mesh.tri_face.iter().enumerate().filter(|(i, g)| on.contains(&g.ix()) && f.has(g.ix(), mid(*i))).map(|(i, _)| i as u32).collect()
     };
     let mut h = Hash::new();
     // 2: peaks under point loads and within one element of sharp edges are filtered anew.
@@ -860,7 +859,8 @@ impl Setting {
             let [a, b, c] = p.triangles[i].map(|k| { let v = p.vertices[k as usize]; v3(v[0], v[1], v[2]) });
             (a + b + c) * (1.0 / 3.0)
         };
-        self.face_of.iter().enumerate().filter(|(i, g)| f.face_of.contains(&(**g as usize)) && (f.within.is_empty() || crate::loads::in_stretch(mid(*i), &f.within))).map(|(i, _)| i as u32).collect()
+        let on: std::collections::HashSet<usize> = f.face_of.iter().copied().collect();
+        self.face_of.iter().enumerate().filter(|(i, g)| on.contains(&(**g as usize)) && f.has(**g as usize, mid(*i))).map(|(i, _)| i as u32).collect()
     }
 }
 
