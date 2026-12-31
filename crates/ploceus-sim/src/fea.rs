@@ -163,6 +163,14 @@ impl Elastic {
         }
     }
 
+    /// Its Young's modulus along `way`, MPa; of a print, of the two the nearer.
+    pub fn stiff_along(&self, way: P3) -> f64 {
+        match self.kind {
+            ElasticKind::Isotropic { e, .. } => e,
+            ElasticKind::TransverselyIsotropic { e_plane, e_axis, axis, .. } => if dot3(unit(axis), way).abs() > 0.7 { e_axis } else { e_plane },
+        }
+    }
+
     /// Its Poisson's ratio: how much narrower it gets, of how much longer it is pulled that way.
     pub fn gets_narrower(&self, way: P3) -> f64 {
         match self.kind {
