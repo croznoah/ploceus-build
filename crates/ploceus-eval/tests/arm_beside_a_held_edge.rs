@@ -171,6 +171,24 @@ fn a_nick_at_the_root_of_a_notch_does_not_hide_the_notch() {
     assert!((0.95..1.1).contains(&(nicked / clean)), "{nicked} MPa with the nick, {clean} without");
 }
 
+/// A notch whose round ends 15 degrees short of its flanks: at that kink both faces go on, and all of the round was left out for it,
+/// 42 MPa for 165. The peak of the round is as high as without (by a solve of the flat shape 171 with the kink, 169 without).
+#[test]
+fn a_kink_where_a_round_meets_its_flanks_does_not_hide_the_round() {
+    let _one = ploceus_eval::sim::fea::test_turn();
+    let on = |deg: f64| { let (sin, cos) = deg.to_radians().sin_cos(); (4.0 + cos, sin) };
+    let (x, y) = on(30.0);
+    let round: Vec<String> = (1..15).map(|k| on(30.0 - 4.0 * k as f64)).map(|(x, y)| format!("[{x:.6}, {:.6}]", 60.0 + y)).collect();
+    let m = evaluate(&format!(
+        "part p material s355 {{\n  b = box(30, 4, h: 120) at {{x: 15, y: 0, z: 0}}\n  n = cut polygon([-1, {:.6}], [{x:.6}, {:.6}], spline({}), [{x:.6}, {:.6}], [-1, {:.6}], h: 4) at {{x: 0, y: 2, z: 0}} along -y\n}}\nfixed p.b.bottom\nload 3000 N on p.b.top toward +z\ncheck stress(p) <= 60 MPa\n",
+        61.0 + y + x, 60.0 + y, round.join(", "), 60.0 - y, 59.0 - y - x
+    ));
+    assert_eq!(m.errors(), 0, "{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
+    let d = &m.checks[0].detail;
+    let got = d.split("stress(p) is ").nth(1).and_then(|t| t.split(' ').next()).and_then(|t| t.parse::<f64>().ok()).unwrap_or_else(|| panic!("{d}"));
+    assert!((158.0..182.0).contains(&got), "{got} MPa: {d}");
+}
+
 /// The same at a round of 0.05 mm, which no mesh fits: solved on elements as flat as the nick, it ran for hours, or read 3 GPa for 1.2.
 #[test]
 fn a_nick_no_mesh_fits_is_told_with_its_place() {

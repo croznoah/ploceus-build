@@ -704,9 +704,10 @@ impl<'a> Judge<'a> {
     /// The same, by the round it is on.
     fn hides_on(&self, i: usize, round: Option<f64>) -> f64 {
         let far = self.stretch(i, if round.is_some() { REACH_AT_ROUND } else { REACH });
-        // (And at a corner no more than the step there is high makes: with a nick of 0.00003 mm at the root of a round of 0.5 all of
+        // (And at a corner no more either: where a round meets its flank with a kink of 15 degrees, the peak of the round is as wide
+        // as without, and a notch with 165 MPa in it passed with 42. Nor more than the step there is high makes: with a nick of 0.00003 mm at the root of a round of 0.5 all of
         // that round was left out, and a bar with 420 MPa there passed with 275.)
-        round.map_or(far, |r| far.min(match self.lines[i].kind { Kind::Rim(_) => 0.5 * r, Kind::Corner => STEPS_OFF * self.low(i, far), Kind::Joint => far }))
+        round.map_or(far, |r| far.min(match self.lines[i].kind { Kind::Rim(_) => 0.5 * r, Kind::Corner => (0.3 * r).min(STEPS_OFF * self.low(i, far)), Kind::Joint => far }))
     }
 
     /// How high the lower of the two faces at a sharp inside edge stands: how far along it the part goes on beside it. `far`: all of
