@@ -2056,6 +2056,11 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head],
     if bodies.iter().all(|b| b.supports.is_empty()) {
         return Err(FeaError::NoSupports);
     }
+    let grips = fea::grips_of(bodies);
+    // (Nothing outside does more than push, and nothing presses them on that.)
+    if bodies.iter().flat_map(|b| &b.supports).all(|s| s.kind == fea::SupportKind::Pushes) && grips.iter().flatten().all(|g| *g == 0.0) {
+        return Err(FeaError::NoSupports);
+    }
     // Each part's mesh, finer round its screws.
     let made = crate::pool::map(bodies.len(), |i| {
         let p = &bodies[i];
@@ -2083,11 +2088,11 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head],
         }
         size.limit_gradation(0.6);
         let mut q = p.clone();
-        match fea::build_model_of(&q, &size, Some(deadline), opts.max_tets, true) {
+        match fea::build_model_of(&q, &size, Some(deadline), opts.max_tets, Some(&grips[i])) {
             // (No sheet after all: as the solid it is.)
             Err(FeaError::Mesh(_)) if q.options.layer.is_some() => {
                 q.options.layer = None;
-                fea::build_model_of(&q, &size, Some(deadline), opts.max_tets, true)
+                fea::build_model_of(&q, &size, Some(deadline), opts.max_tets, Some(&grips[i]))
             }
             m => m,
         }
@@ -2267,6 +2272,8 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head],
         })
         .collect();
     let mut resting = vec![true; rests.len()];
+    // What nothing outside holds: guides and walls only push on it, and it may slide along them.
+    let unheld: Vec<bool> = (0..models.len()).map(|i| made[i].2.supports.iter().zip(&grips[i]).all(|(s, g)| s.kind == fea::SupportKind::Pushes && *g == 0.0)).collect();
 
     // Parts moved about as a whole by more than half of their size, or never held.
     let mut far: Vec<f64> = models.iter().map(|m| { let (lo, hi) = fea::bbox(&m.mesh.nodes); norm(sub(hi, lo)) }).collect();
@@ -2318,7 +2325,7 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head],
     let mut holds: Vec<(u32, [f64; 9])> = Vec::new();
     // What is held, straight or through others.
     let kept = |points: &[Point]| -> Vec<bool> {
-        let mut kept: Vec<bool> = made.iter().map(|m| !m.2.supports.is_empty()).collect();
+        let mut kept: Vec<bool> = unheld.iter().map(|u| !u).collect();
         let ties: std::collections::HashSet<(usize, usize)> = points.iter().filter(|p| p.on).map(|p| joints[p.joint].parts).chain(bolts.iter().map(|b| b.parts)).chain(heads.iter().map(|h| (h.on, h.part))).collect();
         while let Some(i) = ties.iter().find_map(|&(a, b)| if kept[a] == kept[b] { None } else if kept[a] { Some(b) } else { Some(a) }) {
             kept[i] = true;
@@ -2790,7 +2797,7 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head],
                 // round or two, not in eight: it is gone if all the way there was downhill still, with every
                 // shank and all that it could come to press on counted, or if it is four times its size off.)
                 let flies = |i: usize| (farther[i] >= 2 && each[i] > 4.0 || downhill && !caught[i] && each[i] > 0.5 && each[i] > before_it[i]) && !glued_on[i];
-                let slides: Vec<usize> = (0..models.len()).filter(|&i| !off[i] && made[i].2.supports.is_empty() && (farther[i] >= AWAY && each[i] > if over && screwed[i] { 0.2 } else { 0.5 } || flies(i) || over && runs(i))).collect();
+                let slides: Vec<usize> = (0..models.len()).filter(|&i| !off[i] && unheld[i] && (farther[i] >= AWAY && each[i] > if over && screwed[i] { 0.2 } else { 0.5 } || flies(i) || over && runs(i))).collect();
                 if dbg && loaded {
                     eprintln!("  assembly: goes as far as {goes:.3e} of its size");
                 }
@@ -2851,7 +2858,7 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head],
                         // every part does: farther than half its size, as a whole or about itself, it is gone,
                         // and the rest settles without it.)
                         let flown = gone(&u);
-                        let more: Vec<usize> = (0..models.len()).filter(|&i| loaded && !off[i] && !caught[i] && made[i].2.supports.is_empty() && (flown.contains(&i) || before_it[i] > 0.5 && !glued_on[i])).collect();
+                        let more: Vec<usize> = (0..models.len()).filter(|&i| loaded && !off[i] && !caught[i] && unheld[i] && (flown.contains(&i) || before_it[i] > 0.5 && !glued_on[i])).collect();
                         if more.is_empty() {
                             break;
                         }
@@ -3058,7 +3065,7 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head],
         let r: &JointResult = r;
         if !joint.glued && joint.seam.is_none() && r.press > 0.0 && r.shear > 1.1 * joint.friction * r.press {
             for i in [joint.parts.0, joint.parts.1] {
-                if made[i].2.supports.is_empty() && !loose.contains(&i) {
+                if unheld[i] && !loose.contains(&i) {
                     loose.push(i);
                 }
             }

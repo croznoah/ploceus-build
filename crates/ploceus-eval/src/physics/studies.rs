@@ -575,6 +575,9 @@ impl Asked<'_, '_> {
         if cases.is_empty() {
             return Err("nothing is held and loaded: `fixed base.<feature>.<face>` and `load 200 N on arm.<feature>.<face> toward -z`".into());
         }
+        if let Some(why) = self.case.map_or_else(|| crate::loads::amiss_of_all(self.part, self.shop.loads), |_| None) {
+            return Err(why);
+        }
         self.worst(&cases, true, |c, _| {
             // (What the beads are is not in the solve.)
             for w in self.shop.welds {
@@ -588,7 +591,7 @@ impl Asked<'_, '_> {
             let w = &self.shop.welds[u.weld];
             let others = if r.welds.len() > 1 { format!("; the others: {}", r.welds.iter().filter(|o| o.weld != u.weld).map(|o| format!("{} {}×", self.shop.welds[o.weld].title(), g(of(o)))).collect::<Vec<_>>().join(", ")) } else { String::new() };
             let head = format!("weld {}, {}, passes on {} N", w.title(), w.said(), g(u.force));
-            let care = w.rule.care.iter().map(|c| format!("; {c}")).collect::<String>();
+            let care = w.rule.care.iter().map(|c| format!("; {c}")).collect::<String>() + &u.over_webs.map_or(String::new(), |l| format!("; what it is on is thin beside the web behind it, so only {} mm of it, over that, carry what pulls (EN 1993-1-8, 4.10): stiffeners behind the rest of it let all of it do so", g(l)));
             let grow = |by: f64| match w.kind {
                 // (A bead much larger than the parts are thick is none.)
                 crate::welds::Kind::Fillet(l) if l * by > 1.2 * w.thick.0.min(w.thick.1).max(l) => {
@@ -674,6 +677,9 @@ impl Asked<'_, '_> {
         let cases: Vec<&LoadCase> = self.shop.loads.iter().filter(|c| named.is_none_or(|n| c.name == n)).filter(|c| !c.supports.is_empty() && (!c.loads.is_empty() || c.gravity.is_some())).collect();
         if cases.is_empty() {
             return Err("nothing is held and loaded: `fixed base.<feature>.<face>` and `load 20 N on lid.<feature>.<face> toward -z`".into());
+        }
+        if let Some(why) = named.map_or_else(|| crate::loads::amiss_of_all(self.part, self.shop.loads), |_| None) {
+            return Err(why);
         }
         self.worst(&cases, self.name == "assembly_safety", |c, _| {
             self.asks(c, Ask::Holds { glued: glued.clone(), tight, between: other.map(|o| self.cx.ev.parts[o].name.clone()) });
@@ -766,7 +772,11 @@ impl Asked<'_, '_> {
                     if off {
                         let who = gone.iter().map(|&k| name(k)).collect::<Vec<_>>().join(" and ");
                         let (v, dim) = if n == "assembly_stress" { (f64::INFINITY, Dim::PRESSURE) } else { (0.0, Dim::NONE) };
-                        let fix = self.fix(v, |_| if t.screws.is_empty() {
+                        // (In a hole of its own size, or a smaller one.)
+                        let pressed = gone.iter().any(|&k| r.joints.iter().filter(|j| j.parts.0 == k || j.parts.1 == k).any(|j| super::expand::fits(self.cx, t.parts[j.parts.0], t.parts[j.parts.1]).iter().any(|(a, b, ..)| (a.r - b.r).abs() < 0.06)));
+                        let fix = self.fix(v, |_| if pressed {
+                            "a pin or bush pressed into a hole of its own size is not held by that here (how tight it sits is not counted): say what keeps it in, with glue (`glue a to b 15 MPa`) or a shoulder, or, where the press fit is known to hold, `glue` with the grip it was tested at"
+                        } else if t.screws.is_empty() {
                             "hold it: screws, a weld or glue between it and what it is on (contact alone only pushes), or `fixed` on the faces that something outside the design holds"
                         } else {
                             LETS_GO

@@ -1141,6 +1141,14 @@ pub(crate) fn amiss(part: &str, cases: &[LoadCase]) -> Option<String> {
     })
 }
 
+/// The same of parts that are solved together, where any of them may be the one held.
+pub(crate) fn amiss_of_all(part: &str, cases: &[LoadCase]) -> Option<String> {
+    amiss(part, cases).or_else(|| {
+        let c = cases.iter().find(|c| c.supports.is_empty() && !c.loads.is_empty() && (c.name != "main" || cases.len() == 1))?;
+        Some(format!("case {0} loads `{1}` and nothing is held in it, so the worst case is not known: add its `fixed` line (outside the cases it counts in all of them), or ask of one case, `case: …`", c.name, c.loads[0].part))
+    })
+}
+
 /// Why the worst of the cases that load and hold `part` is not its worst: another pushes on it too, where
 /// only other parts are held.
 pub(crate) fn elsewhere(part: &str, cases: &[LoadCase]) -> Option<String> {

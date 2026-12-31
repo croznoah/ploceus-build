@@ -255,11 +255,10 @@ fn a_name_takes_the_outline_it_was_made_with() {
     is(&part("  pad = polygon([0, -10], [200, -10], [200, 10], [180, 10], [180, -8], [0, -8], h: 14) at {x: 0, y: 0, z: 0}\n  fill = add box(180, 18, h: 14) at {x: 90, y: 1, z: 0}\n"), "load 1000 N on p.pad.top toward -z", 760.0);
     // What a component is made of.
     is("component lever(l) {\n  bar = box(l, 20, h: 14) at {x: l/2, y: 0, z: 0}\n  tip = add box(20, 30, h: 14) at {x: l - 10, y: 0, z: 0}\n}\npart p material s355 {\n  a = lever(200)\n}", "load 1000 N on p.a.tip.top toward -z", 600.0);
-    // A word cut in a round face after that; a part turned; and one bent, where it is not known any more.
+    // A word cut in a round face after that; a part turned; and one bent.
     let pads = format!("{beam}  stop = add box(10, 20, h: 10) at {{x: 180, y: 0, z: 14}}\n  pads = add box(10, 20, h: 10) on beam.top at row(2, 140)\n");
     is(&part(&format!("{pads}  boss = add cylinder(d: 18, h: 40) at {{x: 100, y: 0, z: 14}}\n  words = cut text(\"AB\", 8, depth: 0.5) on boss.side at {{angle: 270, z: 20}}\n")), "load 1000 N on p.pads.top toward -z", 400.0);
-    let bent = made(&part(&format!("{pads}  curl = bend(20, toward: +z, at: 100)\n")), "load 1000 N on p.pads.top toward -z");
-    assert!(bent.as_ref().is_err_and(|e| e.contains("the part was bent after that")), "{bent:?}");
+    is(&part(&format!("{pads}  curl = bend(20, toward: +z, at: 100)\n")), "load 1000 N on p.pads.top toward -z", 400.0);
     // A foot that is all of the face it shares with the web on it: nothing to warn of.
     let foot = part("  web = box(60, 10, h: 40) at {x: 0, y: 0, z: 0}\n  foot = add box(100, 40, h: 8) at {x: 0, y: 0, z: 0}\n");
     let m = evaluate(&format!("{foot}\nrests p.foot.bottom\nload 100 N on p.web.top toward -z\n"));

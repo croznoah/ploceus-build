@@ -584,6 +584,10 @@ fn said(what: &str, part: &str, e: FeaError) -> String {
     if matches!(e, FeaError::OutOfTime { .. } | FeaError::Mesh(ploceus_sim::tetmesh::MeshError::Budget { .. })) {
         return format!("{what} of `{part}` {STOPPED}{}", crate::sim::short_of_processor());
     }
+    // (Of parts solved together: one alone is looked at before.)
+    if matches!(e, FeaError::NoSupports) {
+        return format!("nothing holds `{part}` and what is on it: a face that `rests` on something only pushes back, and the loads press none of them on. Add what holds it: `fixed` where it is screwed, clamped or glued to something outside, or `rests` on what is under it");
+    }
     // (Only a plainer part helps.)
     if let FeaError::Mesh(ploceus_sim::tetmesh::MeshError::TooManyElements { estimated, .. }) = &e {
         return format!("{what} of `{part}` could not be worked out: it is too thin or finely curved for its size (about {} small pieces to solve): ask it of a plain stand-in, a part of its own with the same walls and lengths and without the small rounds, holes and patterns", crate::digest::thousands(*estimated as f64));

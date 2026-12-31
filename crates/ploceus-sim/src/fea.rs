@@ -2024,11 +2024,11 @@ pub(crate) fn build_model(problem: &FeaProblem, size: &SizeGrid, mesh_deadline: 
     if problem.loads.is_empty() {
         return Err(FeaError::NoLoads);
     }
-    build_model_of(problem, size, mesh_deadline, max_tets, false)
+    build_model_of(problem, size, mesh_deadline, max_tets, None)
 }
 
-/// `one_of_many`: other parts may be all that holds it or pushes it.
-pub(crate) fn build_model_of(problem: &FeaProblem, size: &SizeGrid, mesh_deadline: Option<Instant>, max_tets: usize, one_of_many: bool) -> Result<(Model, std::sync::Arc<TetMesh>), FeaError> {
+/// `one_of_many`: other parts may be all that holds it or pushes it, and how each of its supports grips it: see [`grips_of`].
+pub(crate) fn build_model_of(problem: &FeaProblem, size: &SizeGrid, mesh_deadline: Option<Instant>, max_tets: usize, one_of_many: Option<&[f64]>) -> Result<(Model, std::sync::Arc<TetMesh>), FeaError> {
     problem.material.validate().map_err(FeaError::Material)?;
     let ntri = problem.triangles.len();
     for s in &problem.supports {
@@ -2079,7 +2079,7 @@ pub(crate) fn build_model_of(problem: &FeaProblem, size: &SizeGrid, mesh_deadlin
     let mut springs: std::collections::BTreeMap<u32, (usize, [f64; 9])> = Default::default();
     // Held by nothing else, the part stands there: what it presses on also grips it sideways.
     let stands = problem.supports.iter().all(|s| s.kind == SupportKind::Pushes);
-    let grip = if !stands { 0.0 } else if one_of_many { GRIP } else { grip_of(problem, &mesh, &tri_support) };
+    let grip = if !stands || one_of_many.is_some() { 0.0 } else { grip_of(problem, &mesh, &tri_support) };
     for face in &mesh.boundary {
         let (_, nrm, _) = face_area_normal(face, &mesh.nodes);
         for &si in &tri_support[face.source_tri as usize] {
@@ -2088,6 +2088,7 @@ pub(crate) fn build_model_of(problem: &FeaProblem, size: &SizeGrid, mesh_deadlin
                 // A uniform pressure on a quadratic face is carried by its middles alone, a
                 // third of it each.
                 let k = PUSH_STIFFNESS * problem.material.stiffness()[2][2] * face_area_normal(face, &mesh.nodes).0 / 3.0;
+                let grip = one_of_many.filter(|_| stands).map_or(grip, |g| g[si]);
                 for &v in &face.v[3..] {
                     let on = springs.entry(v).or_insert((si, [0.0; 9]));
                     (0..9).for_each(|t| {
@@ -2178,7 +2179,7 @@ pub(crate) fn build_model_of(problem: &FeaProblem, size: &SizeGrid, mesh_deadlin
         alone
     });
     let springs: Vec<(u32, [f64; 9])> = springs.into_iter().map(|(v, on)| (v, on.1)).collect();
-    let free = if stands || one_of_many { Vec::new() } else { free_rigid_motions(&mesh.nodes, &proj) };
+    let free = if stands || one_of_many.is_some() { Vec::new() } else { free_rigid_motions(&mesh.nodes, &proj) };
     if !free.is_empty() {
         return Err(FeaError::NotHeld { free });
     }
@@ -4228,6 +4229,61 @@ const GRIP: f64 = 0.3;
 /// The least: enough to say where it is, and far too little to keep a beam's feet from spreading.
 const LOOSE: f64 = 1e-5;
 
+/// All that pushes on a part, N, and all that turns it by itself, N mm. None where it is moved so far, by a force nobody knows yet.
+fn pushes_of(problem: &FeaProblem) -> Option<(P3, P3)> {
+    let corner = |t: u32| problem.triangles[t as usize].map(|v| problem.vertices[v as usize]);
+    let (mut push, mut turn) = ([0.0; 3], [0.0; 3]);
+    for l in &problem.loads {
+        match l {
+            Load::Force { force, .. } | Load::Point { force, .. } => push = add(push, *force),
+            Load::Pressure { triangles, pressure, .. } => {
+                for &t in triangles {
+                    let [a, b, c] = corner(t);
+                    push = add(push, scale(cross(sub(b, a), sub(c, a)), -0.5 * pressure));
+                }
+            }
+            Load::Torque { torque, .. } => turn = add(turn, *torque),
+            // (g/cm3 times mm3 is mg.)
+            Load::Gravity { g } => push = add(push, scale(*g, 9.80665e-6 * problem.material.density * crate::tetmesh::enclosed_volume(&problem.vertices, &problem.triangles).abs())),
+            Load::Pull(_) => return None,
+            Load::Warmth(_) => {}
+        }
+    }
+    Some((push, turn))
+}
+
+/// The same of parts that are solved together, for each support of each. Where something else holds any of them, what they rest
+/// on only pushes: gripped as if glued, the guides beside a ram took nine tenths of what it pressed on a plate with. Where all
+/// of it only rests, what the loads press it onto grips it, and nothing else does.
+pub(crate) fn grips_of(parts: &[FeaProblem]) -> Vec<Vec<f64>> {
+    let every = |k: f64| parts.iter().map(|p| vec![k; p.supports.len()]).collect::<Vec<_>>();
+    if parts.iter().flat_map(|p| &p.supports).any(|s| s.kind != SupportKind::Pushes) {
+        return every(0.0);
+    }
+    let Some(all) = parts.iter().map(pushes_of).collect::<Option<Vec<_>>>() else { return every(GRIP) };
+    let (push, turn) = all.iter().fold(([0.0; 3], [0.0; 3]), |s, x| (add(s.0, x.0), add(s.1, x.1)));
+    let mut feet: Vec<P3> = Vec::new();
+    let ways: Vec<Vec<P3>> = parts.iter().map(|p| p.supports.iter().map(|s| {
+        let mut out = [0.0; 3];
+        for &t in &s.triangles {
+            let [a, b, c] = p.triangles[t as usize].map(|v| p.vertices[v as usize]);
+            out = add(out, cross(sub(b, a), sub(c, a)));
+            feet.extend([a, b, c]);
+        }
+        if norm(out) > 0.0 { unit(out) } else { out }
+    }).collect()).collect();
+    let Some(out) = ways.iter().flatten().copied().max_by(|a, b| dot3(push, *a).total_cmp(&dot3(push, *b))) else { return every(0.0) };
+    let into = dot3(push, out);
+    if into <= 1e-9 {
+        // (With nothing on it at all, as where only screws are drawn up, it has to be somewhere.)
+        return every(if norm(push) + norm(turn) > 1e-9 { 0.0 } else { GRIP });
+    }
+    let (lo, hi) = bbox(&feet);
+    let along = norm(sub(push, scale(out, into))) + dot3(turn, out).abs() / (0.5 * norm(sub(hi, lo))).max(1.0);
+    let grip = (0.1 * along / into).clamp(LOOSE, GRIP);
+    ways.iter().map(|w| w.iter().map(|n| if dot3(*n, out) > 0.99 { grip } else { 0.0 }).collect()).collect()
+}
+
 /// How stiffly the faces a part stands on grip it sideways. Friction holds it against what pushes
 /// it along them, not its feet from sliding apart as it bends: a stiff grip there made a shelf on
 /// its ledges three times too stiff. So it goes by how much of what presses it on pushes it along.
@@ -4247,24 +4303,8 @@ fn grip_of(problem: &FeaProblem, mesh: &QuadMesh, tri_support: &[Vec<usize>]) ->
     let out = unit(on);
     let (lo, hi) = bbox(&feet);
     let half = (0.5 * norm(sub(hi, lo))).max(1.0);
-    let corner = |t: u32| problem.triangles[t as usize].map(|v| problem.vertices[v as usize]);
-    let (mut push, mut twist) = ([0.0; 3], 0.0);
-    for l in &problem.loads {
-        match l {
-            Load::Force { force, .. } | Load::Point { force, .. } => push = add(push, *force),
-            Load::Pressure { triangles, pressure, .. } => {
-                for &t in triangles {
-                    let [a, b, c] = corner(t);
-                    push = add(push, scale(cross(sub(b, a), sub(c, a)), -0.5 * pressure));
-                }
-            }
-            Load::Torque { torque, .. } => twist += dot3(*torque, out).abs(),
-            // (g/cm3 times mm3 is mg.)
-            Load::Gravity { g } => push = add(push, scale(*g, 9.80665e-6 * problem.material.density * crate::tetmesh::enclosed_volume(&problem.vertices, &problem.triangles).abs())),
-            Load::Pull(_) => return GRIP,
-            Load::Warmth(_) => {}
-        }
-    }
+    let Some((push, turn)) = pushes_of(problem) else { return GRIP };
+    let twist = dot3(turn, out).abs();
     let into = dot3(push, out);
     let along = norm(sub(push, scale(out, into))) + twist / half;
     if into <= 0.0 { GRIP } else { (0.1 * along / into).clamp(LOOSE, GRIP) }

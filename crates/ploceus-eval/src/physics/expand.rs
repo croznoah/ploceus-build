@@ -16,10 +16,10 @@ use ploceus_sim::softening::ThermalMaterial;
 #[derive(Clone)]
 /// A round face of a part: its axis (point, unit direction), radius, whether it is a shaft
 /// (material inside) or a hole, its extent along the axis, and its name.
-struct Round {
+pub(super) struct Round {
     o: Vec3,
     z: Vec3,
-    r: f64,
+    pub(super) r: f64,
     shaft: bool,
     t0: f64,
     t1: f64,
@@ -54,7 +54,7 @@ fn rounds(cx: &Cx, i: usize) -> Vec<Round> {
 
 /// Round fits between parts `a` and `b`: (shaft round, hole round, shaft part, hole part,
 /// engaged length, a point on the axis in the middle of it).
-fn fits(cx: &Cx, a: usize, b: usize) -> Vec<(Round, Round, usize, usize, f64, Vec3)> {
+pub(super) fn fits(cx: &Cx, a: usize, b: usize) -> Vec<(Round, Round, usize, usize, f64, Vec3)> {
     let (ra, rb) = (rounds(cx, a), rounds(cx, b));
     let mut out: Vec<(Round, Round, usize, usize, f64, Vec3)> = Vec::new();
     for x in &ra {

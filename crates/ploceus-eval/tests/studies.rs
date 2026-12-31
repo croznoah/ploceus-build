@@ -772,6 +772,21 @@ fn a_thick_plate_welded_down_both_sides_holds_as_it_was_measured() {
     assert!(block(100.0, " on arm.p.side(+y)") < 0.6);
 }
 
+/// What guides a part from the side only pushes on it, and takes nothing of what it presses down with: two guides beside a ram
+/// took nine tenths of that, and the plate under it passed for a tenth of its load. Held by nothing but guides, it falls.
+#[test]
+fn guides_beside_a_ram_leave_it_its_push() {
+    let of = |held: &str| built(&format!("part plate material S355 {{ b = box(40, 20, h: 6) at {{x: 0, y: 0, z: 0}} }}\npart ram material S355 {{ w = box(12, 16, h: 40) at {{x: 0, y: 0, z: 6}} }}\n{held}\nload 3400 N on ram.w.top toward -z\ncheck assembly_safety(plate) >= 1\n"));
+    let free = value(check(&of("fixed plate.b.bottom"), "assembly_safety"));
+    for guides in ["rests ram.w.side(+x)", "rests ram.w.side(+x)\nrests ram.w.side(-x)"] {
+        near(value(check(&of(&format!("fixed plate.b.bottom\n{guides}")), "assembly_safety")), free, 0.12, guides);
+    }
+    assert!(check(&of("rests ram.w.side(+x)\nrests ram.w.side(-x)"), "assembly_safety").detail.contains("nothing holds"));
+    // Pulled up instead, it comes off, however gently.
+    let up = built("part plate material S355 { b = box(40, 20, h: 6) at {x: 0, y: 0, z: 0} }\npart ram material S355 { w = box(12, 16, h: 40) at {x: 0, y: 0, z: 6} }\nfixed plate.b.bottom\nrests ram.w.side(+x)\nrests ram.w.side(-x)\nload 50 N on ram.w.top toward +z\ncheck assembly_safety(ram) >= 1\n");
+    assert!(check(&up, "assembly_safety").detail.contains("comes loose"), "{}", check(&up, "assembly_safety").detail);
+}
+
 /// What only stands on the part asked of, and tips or buckles under the load, is said to: not that it is weak.
 #[test]
 fn a_part_that_tips_on_another_is_said_to() {
@@ -939,4 +954,50 @@ fn no_way_of_ringing_is_passed_over() {
     let hz: Vec<f64> = said.split(", ").map(|x| x.parse().unwrap()).collect();
     let right = [1061.5, 1228.5, 2756.8, 3143.8, 6490.8, 6698.7];
     assert!(hz.len() == 6 && hz.iter().zip(right).all(|(a, b)| (a / b - 1.0).abs() < 0.01), "{hz:?}");
+}
+
+/// Where a weld holds went by points laid over the whole of the larger part, by a depth that let a hinge pass for a joint, and by
+/// what was welded and not by what only touched. An audit found parts that passed with a fiftieth of what they take.
+#[test]
+fn a_weld_holds_no_more_for_what_it_is_on() {
+    let safe = |src: &str| check(&built(src), "weld_safety").detail.clone();
+    let is = |src: &str| -> f64 { let d = safe(src); d.split("weld_safety is ").nth(1).and_then(|t| t.split(' ').next()?.parse().ok()).unwrap_or_else(|| panic!("{d}")) };
+    // A strap welded across its end, on a short block and on a long one.
+    let strap = |long: f64| format!("part base material S355 {{ p = box({long}, 100, h: 20) at {{x: 0, y: 0, z: -20}} }}\npart strap material S355 {{ s = box(200, 30, h: 6) at {{x: 0, y: 0, z: 0}} }}\nweld strap to base fillet 5 mm on strap.s.side(+x)\nfixed base.p.bottom\nload 200 N on strap.s.top toward +z within x -100..-80\ncheck weld_safety(strap) >= 1\n");
+    let (short, long) = (is(&strap(240.0)), is(&strap(2400.0)));
+    assert!((long / short - 1.0).abs() < 0.25, "{short} on a short block, {long} on a long one");
+    // A thin cover over an opening it laps by little: its edge turns on its bead. (By hand 1.3 to 2.)
+    let cover = |hole: f64| format!("part base material S355 {{ p = box(110, 110, h: 20) at {{x: 0, y: 0, z: -20}}\n  o = cut box({hole}, {hole}, h: 30) at {{x: 0, y: 0, z: -25}} }}\npart cover material S355 {{ s = box(80, 80, h: 5) }}\nweld cover to base fillet 5 mm\nfixed base.p.bottom\nload 8000 N on cover.s.top toward +z within x -27..27, y -27..27\ncheck weld_safety(cover) >= 1\n");
+    for hole in [54.0, 60.2] {
+        assert!((1.3..2.2).contains(&is(&cover(hole))), "{}", safe(&cover(hole)));
+    }
+    // A plate across a flange with only its web behind it, one with ribs under all of it, and a flange that lies on something.
+    let flange = |more: &str, held: &str| format!("part beam material S355 {{\n  low = box(300, 200, h: 10) at {{x: 0, y: 0, z: -190}}\n  web = add box(300, 6, h: 170) at {{x: 0, y: 0, z: -180}}\n{more}  top = add box(300, 200, h: 10) at {{x: 0, y: 0, z: -10}}\n}}\npart lug material S355 {{ p = box(10, 180, h: 100) }}\nweld lug to beam fillet 5 mm\nfixed beam.{held}.bottom\nload 250000 N on lug.p.top toward +z\ncheck weld_safety(lug) >= 1\n");
+    let bare = flange("", "low");
+    assert!((0.6..0.8).contains(&is(&bare)) && safe(&bare).contains("stiffeners behind"), "{}", safe(&bare));
+    assert!((is(&flange("  ribs = add box(10, 200, h: 170) at {x: 0, y: 0, z: -180}\n", "low")) - 1.59).abs() < 0.05);
+    assert!((is(&flange("", "top")) - 1.59).abs() < 0.05);
+    // A load in a case that holds nothing is not left out.
+    let cases = "part base material S355 { p = box(120, 80, h: 20) at {x: 0, y: 0, z: -20} }\npart lug material S355 { p = box(60, 10, h: 60) }\nweld lug to base fillet 5 mm\nloadcase down { fixed base.p.bottom\n  load 1000 N on lug.p.top toward -z }\nloadcase side { load 20000 N on lug.p.top toward +y }\ncheck weld_safety(lug) >= 1.5\ncheck assembly_safety(lug) >= 1\n";
+    let m = built(cases);
+    for name in ["weld_safety", "assembly_safety"] {
+        assert!(check(&m, name).pass != Some(true) && check(&m, name).detail.contains("case side loads `lug` and nothing is held"), "{}", check(&m, name).detail);
+    }
+    // Nobody fills all that lies under a flat strap.
+    let flat = "part base material S355 { p = box(240, 100, h: 20) at {x: 0, y: 0, z: -20} }\npart strap material S355 { s = box(200, 30, h: 6) at {x: 0, y: 0, z: 0} }\nweld strap to base butt\n";
+    let m = evaluate(flat);
+    assert!(m.diags.iter().any(|d| d.code == "E0645" && d.message.contains("nobody gets to the middle")));
+}
+
+/// Two of a frame that touch and are each welded to something else are not one piece where they touch.
+#[test]
+fn what_only_touches_does_not_ring_as_one() {
+    let rings = |src: &str| -> f64 { let m = built(src); let d = check(&m, "natural_frequency").detail.clone(); d.split("natural_frequency is ").nth(1).and_then(|t| t.split(' ').next()?.parse().ok()).unwrap_or_else(|| panic!("{d}")) };
+    let frame = |gap: f64| format!("part base material S355 {{ p = box(260, 60, h: 30) at {{x: 0, y: 0, z: -60}} }}\npart one material S355 {{ p = box(30, 40, h: 30) at {{x: -100, y: 0, z: -30}} }}\npart two material S355 {{ p = box(30, 40, h: {}) at {{x: 100, y: 0, z: -30}} }}\npart strip material S355 {{ s = box(230, 25, h: 6) }}\nweld one to base fillet 6 mm\nweld two to base fillet 6 mm\nweld strip to one fillet 5 mm\nfixed base.p.bottom\ncheck natural_frequency(strip) >= 10 Hz\n", 30.0 - gap);
+    let (touching, apart) = (rings(&frame(0.0)), rings(&frame(1.0)));
+    assert!((touching / apart - 1.0).abs() < 0.05, "{touching} Hz touching, {apart} Hz apart");
+    // A rib with a bead on one side only hinges on it, just as thick as two legs or a little more.
+    let rib = |thick: f64| format!("part base material S355 {{ p = box(200, 80, h: 20) at {{x: 0, y: 0, z: -20}} }}\npart up material S355 {{ r = box(60, {thick}, h: 80) }}\nweld up to base fillet 5 mm on up.r.side(+y)\nfixed base.p.bottom\ncheck natural_frequency(up) >= 10 Hz\n");
+    let (a, b) = (rings(&rib(10.0)), rings(&rib(11.0)));
+    assert!((a / b - 1.0).abs() < 0.15, "{a} Hz 10 thick, {b} Hz 11 thick");
 }
