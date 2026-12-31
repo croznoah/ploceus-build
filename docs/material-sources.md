@@ -405,7 +405,7 @@ Friction is dry vs steel. Shrinkage %. Wall mm.
 
 - Source: Finnish Forest Industries Federation, Handbook of Finnish Plywood, https://koskisen.fi/wp-content/uploads/materials/Handbook-of-Finnish-Plywood.pdf
 
-- Means, plain birch plywood of the same maker, 30 mm, bent on edge at 65% humidity: 69.9 MPa at 0°, 33.3 at 45°, 66.4 at 90°; E 9.3, 2.0, 8.4 GPa (Table 2, https://link.springer.com/article/10.1007/s00107-023-02014-6). A sheet counts as alike every way in its plane here, so the 35 MPa stays: it is the mean of the weakest way. (No open source for the means in tension.)
+- Means, plain birch plywood of the same maker, 30 mm, bent on edge at 65% humidity: 69.9 MPa at 0°, 33.3 at 45°, 66.4 at 90°; E 9.3, 2.0, 8.4 GPa (Table 2, https://link.springer.com/article/10.1007/s00107-023-02014-6). Since 2026-12-31 a sheet of plywood has two ways, along its straight edges and square to them, and its own shear between them: G 620 MPa (mean) and 9.5 MPa (characteristic) of the handbook. That gives 2.2 GPa at 45°. The 45° bars broke at 33 MPa, so about 16 MPa of shear at their edge: 9.5 is on the safe side until the mean of a panel shear test is found (Construction and Building Materials 340 (2022) 127852 has one, not open).
 
 #### A3 MDF
 | Thickness mm | Bending MPa (min) | E bending MPa (min) | Internal bond MPa (min) | Density: Swiss Krono / Finsa |

@@ -394,6 +394,22 @@ fn a_fork_is_told_by_one_side() {
     assert!(!of("").contains("sides of it"));
 }
 
+/// A square of plywood held at one edge and pushed down along the other: it moves by its shear, which a
+/// sheet gives in far more than an even one as stiff along its plies: 1.2 F l / (G A) + F l³ / (3 E I) =
+/// 0.199 mm with the 620 MPa of the Handbook of Finnish Plywood. The same however it is turned.
+#[test]
+fn a_plywood_panel_gives_in_shear() {
+    let answers = [("", "-y"), (" spin 30", "{x: 0.5, y: -0.8660254, z: 0}")].map(|(turn, way)| {
+        let m = evaluate(&format!("design t\npart wall material plywood made: cut {{ b = box(200, 200, h: 12){turn} }}\nfixed wall.b.side(-x)\nload 1000 N on wall.b.side(+x) toward {way}\ncheck deflection(wall) < 5\ncheck safety_factor(wall) > 1\n"));
+        (value(&check(&m, "deflection")), value(&check(&m, "safety_factor")))
+    });
+    for (moves, safety) in answers {
+        assert!((moves / 0.199 - 1.0).abs() < 0.05, "{moves}");
+        assert!((9.0..16.0).contains(&safety), "{safety}");
+    }
+    assert!((answers[0].0 / answers[1].0 - 1.0).abs() < 0.01, "{answers:?}");
+}
+
 /// Screws in boards hold what screws pulled out of boards did, and not by what pulls the board's layers apart (54 N of an M5 in MDF).
 #[test]
 fn screws_in_boards_hold_as_they_were_measured() {

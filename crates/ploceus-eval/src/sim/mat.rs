@@ -22,6 +22,8 @@ pub(crate) struct SimMat {
     /// The way it is not as the others: up off the bed, across the layers; along the grain; through
     /// a sheet.
     pub up: Vec3,
+    /// Of plywood, one of the two ways its plies run.
+    pub plies: Option<Vec3>,
     /// How it is made and lies, for the digest: "printed on its -y side (`print: -y`)".
     pub lies: String,
     /// The infill inside its walls; `None` for a part that is solid.
@@ -71,7 +73,7 @@ impl SimMat {
         for (x, k) in [(&mut m.e_xy, stiff), (&mut m.e_z, stiff), (&mut m.tensile_xy, k), (&mut m.tensile_z, k), (&mut m.yield_xy, k)] {
             *x *= k;
         }
-        for (x, k) in [(&mut m.g_z, stiff), (&mut m.shear_z, k)] {
+        for (x, k) in [(&mut m.g_z, stiff), (&mut m.shear_z, k), (&mut m.g_plane, stiff), (&mut m.shear_plane, k)] {
             *x = x.map(|x| x * k);
         }
         m.fatigue = m.fatigue.map(|f| ploceus_sim::material::SnCurve { sf: f.sf * k, ..f });
@@ -86,7 +88,8 @@ impl SimMat {
         self.warmed.as_ref().map_or(String::new(), |w| format!("; {}", w.1))
     }
     pub fn frame(&self) -> PrintFrame<'_> {
-        self.m.printed(self.up)
+        let f = self.m.printed(self.up);
+        self.plies.map_or(f.clone(), |w| f.laid(w))
     }
     /// Yield strength for stress along `dir`, after print orientation (MPa).
     pub fn yield_along(&self, dir: Vec3) -> f64 {
@@ -139,13 +142,17 @@ impl SimMat {
         let along = t.dot(a);
         let slide = t - a * along;
         // The two pulls in the plane across it.
-        let u: Vec3 = if a.x.abs() < 0.9 { Vec3::X } else { Vec3::Y }.cross(a).normalized();
+        let u: Vec3 = if let Some(w) = self.plies { w } else { if a.x.abs() < 0.9 { Vec3::X } else { Vec3::Y }.cross(a).normalized() };
         let w = a.cross(u);
         let on = |p: Vec3, q: Vec3| -> f64 {
             let m = v3(s[0] * p.x + s[5] * p.y + s[4] * p.z, s[5] * p.x + s[1] * p.y + s[3] * p.z, s[4] * p.x + s[3] * p.y + s[2] * p.z);
             m.dot(q)
         };
         let (uu, ww, uw) = (on(u, u), on(w, w), on(u, w));
+        // (Of plywood, along its plies either way, and its shear between them by how little of that it holds.)
+        if let Some(s) = self.m.shear_plane.filter(|_| self.plies.is_some()) {
+            return [along.abs(), uu.abs().max(ww.abs()).max(uw.abs() * self.m.yield_xy / s), slide.length()];
+        }
         let r: f64 = (0.25 * (uu - ww) * (uu - ww) + uw * uw).sqrt();
         [along.abs(), (0.5 * (uu + ww)).abs() + r, slide.length()]
     }
@@ -164,6 +171,9 @@ impl SimMat {
     /// Whether a plate facing `n` is as strong and stiff all ways in its plane, as the plate models
     /// take it: a board with its grain in that plane is not, by many times.
     pub fn even_across(&self, n: Vec3) -> Result<(), String> {
+        if self.m.g_plane.is_some() {
+            return Err("it is plywood, much softer sheared in its plane than along its plies: the plate models take a plate the same all ways".into());
+        }
         if self.m.grain != Grain::Along || self.up.dot(n).abs() > 0.9 {
             return Ok(());
         }
@@ -208,7 +218,28 @@ pub(crate) fn of(pm: &PartModel, pr: &crate::printer::Printer, side: &str, how: 
     // (A gyroid or lattice core is the part's own inside.)
     let i = Inside::of(&pr.for_part(pm));
     let core = if printed && !crate::infill::has_core(pm) { Core::new(i.infill, [up.x, up.y, up.z], i.sides, i.flats) } else { None };
-    Ok(SimMat { m, name: shown, printed, up, lies, core, inside: printed.then_some(i), warmed: None })
+    let plies = m.g_plane.map(|_| plies_of(pm, up));
+    Ok(SimMat { m, name: shown, printed, up, plies, lies, core, inside: printed.then_some(i), warmed: None })
+}
+
+/// Which way the plies of a part cut from plywood lie, that is thin along `up`: the way most of its
+/// straight edges run, or square to it, as boards are cut along the sheet; else an axis.
+fn plies_of(pm: &PartModel, up: Vec3) -> Vec3 {
+    let flat = |v: Vec3| (v - up * v.dot(up)).try_normalized();
+    let axis = [Vec3::X, Vec3::Y, Vec3::Z].into_iter().filter(|a| a.dot(up).abs() < 0.6).find_map(flat).unwrap_or_else(|| up.any_perpendicular());
+    let mut ways: Vec<(Vec3, f64)> = vec![(axis, 0.0)];
+    let Some(b) = pm.body.as_ref() else { return axis };
+    for e in &b.edges {
+        let Curve::Line { dir, .. } = e.curve else { continue };
+        let Some(d) = dir.try_normalized().filter(|d| d.dot(up).abs() < 0.02).and_then(flat) else { continue };
+        let long = b.vertices[e.end.ix()].point.distance(b.vertices[e.start.ix()].point);
+        // (Within a degree of it, or of square to it.)
+        match ways.iter_mut().find(|w| { let c = w.0.dot(d).abs(); !(0.0175..=0.99985).contains(&c) }) {
+            Some(w) => w.1 += long,
+            None => ways.push((d, long)),
+        }
+    }
+    ways.into_iter().fold((axis, 0.0), |m, w| if w.1 > 1.001 * m.1 { w } else { m }).0
 }
 
 /// Which way a part's grain runs, or its sheet is thin, as the digest calls that, and whether the

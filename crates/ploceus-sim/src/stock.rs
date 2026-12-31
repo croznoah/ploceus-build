@@ -73,6 +73,8 @@ pub fn blank(class: Class) -> Material {
         grain: Grain::Even,
         g_z: None,
         shear_z: None,
+        g_plane: None,
+        shear_plane: None,
         poisson_z: None,
         warm: (f64::INFINITY, f64::INFINITY),
         semi_crystalline: false,
@@ -647,10 +649,10 @@ fn rows() -> Vec<Material> {
             name: "Birch plywood",
             aliases: &["plywood", "ply", "birchplywood", "birchply"],
             density: 0.68, e_xy: 8750.0, e_z: 890.0, tensile_xy: 35.0, yield_xy: 35.0, tensile_z: 6.3,
-            elongation_xy: 0.004, elongation_z: 0.0071, g_z: Some(170.0), shear_z: Some(2.22), thermal_conductivity: 0.147, specific_heat: 1620.0,
+            elongation_xy: 0.004, elongation_z: 0.0071, g_z: Some(170.0), shear_z: Some(2.22), g_plane: Some(620.0), shear_plane: Some(9.5), poisson: 0.043, poisson_z: Some(0.0305), thermal_conductivity: 0.147, specific_heat: 1620.0,
             cte: 5e-6, fatigue: flexed(35.0, 10.5, 3e7), creep: settles(0.8, 35.0), warm: (100.0, 100.0), grain: Grain::Sheet, made: Made::Cut,
             brittle: true,
-            sources: "12 mm, Handbook of Finnish Plywood; its strength is that of the sheet at 45° to its grain, where boards broke at 33 MPa on average and at 66 to 70 along either (Eur. J. Wood Prod. 82 (2024) 341); through the thickness, yellow birch in the Wood Handbook; heat held and fatigue as solid wood; expansion as wood along its grain",
+            sources: "12 mm, Handbook of Finnish Plywood (least strengths, the weaker way of the sheet; stiffness and strength in shear within it are the mean and the least); as measured on boards, it is a quarter as stiff at 45° to its plies (Eur. J. Wood Prod. 82 (2024) 341); Poisson by its plies' (yellow birch, Wood Handbook), laid crosswise; through the thickness, yellow birch in the Wood Handbook; heat held and fatigue as solid wood; expansion as wood along its grain",
             ..blank(Class::Wood)
         },
         Material {

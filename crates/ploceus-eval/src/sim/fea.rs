@@ -839,7 +839,11 @@ fn elastic(mat: &SimMat) -> Elastic {
     let m = &mat.m;
     let density = m.density * 1000.0;
     if m.grain != Grain::Even {
-        Elastic::transversely_isotropic(m.e_xy, m.poisson, m.e_z, m.nu_z(), m.g_z(), [mat.up.x, mat.up.y, mat.up.z], density)
+        let e = Elastic::transversely_isotropic(m.e_xy, m.poisson, m.e_z, m.nu_z(), m.g_z(), [mat.up.x, mat.up.y, mat.up.z], density);
+        match (m.g_plane, mat.plies) {
+            (Some(g), Some(way)) => e.laid(g, [way.x, way.y, way.z]),
+            _ => e,
+        }
     } else {
         Elastic::isotropic(m.e_xy, m.poisson, density)
     }
@@ -874,7 +878,8 @@ impl Setting {
 pub(crate) fn weakest_way(mat: &SimMat, ways: &[(f64, Vec3); 3]) -> (f64, Vec3, String) {
     let said = if mat.m.grain == Grain::Along { ["along the grain", "across the grain", "splitting along the grain"] } else { ["pulling its plies apart", "along the sheet", "its plies sliding over each other"] };
     let ((x, at), (h, said)) = ways.iter().zip(mat.holds_of().into_iter().zip(said)).min_by(|a, b| (a.1.0 / a.0.0.max(1e-12)).total_cmp(&(b.1.0 / b.0.0.max(1e-12)))).expect("three ways");
-    (if *x > 0.0 { h / x } else { f64::INFINITY }, *at, format!("{said}: {} MPa, and {} holds {} MPa that way", g(*x), mat.m.name, g(h)))
+    let sheared = if said == "along the sheet" { mat.m.shear_plane.map(|s| format!(" (shear within it counted {} times, as it holds {} MPa of that)", g(mat.m.yield_xy / s), g(s))) } else { None };
+    (if *x > 0.0 { h / x } else { f64::INFINITY }, *at, format!("{said}{}: {} MPa, and {} holds {} MPa that way", sheared.unwrap_or_default(), g(*x), mat.m.name, g(h)))
 }
 
 /// How deep the material that breaks is, in words.

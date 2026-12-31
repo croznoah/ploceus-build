@@ -64,7 +64,7 @@ To look at the flat pattern with its bends lettered: `ploceus drawing design.wea
   A notch from an edge: the same shape with its middle on the edge, twice as long as the notch is deep.
 - **Laser** (acrylic, plywood to about 6 mm, thin steel): corners come out sharp; `cut box` is right. The beam takes about 0.1 to 0.2 mm: say so in your reply, the shop offsets for it.
 - Slot width = the other sheet's real thickness + 0.2 (plywood sold as 18 mm is often 17.5: make it a `param`).
-- Wood is strong along its grain only; plywood along its two directions, weak through its thickness.
+- Wood is strong along its grain only; plywood along its two directions, weak through its thickness and a quarter as stiff pulled slantwise between them. A part is taken as cut with most of its straight edges along those directions.
 - Many holes: `at grid(…)`, or a honeycomb: `hexgrid(pitch, d: 80)` (points within a circle) or `hexgrid(pitch, w: 100, h: 60)`,
   one in the middle, `along: y` to turn it, `centre: {x: …, y: …}` to move it. Leave the hole's own size off: `hexgrid(14, d: 80 - 12)`.
   With hexagonal holes, `hex(af: 12)` on `hexgrid(14, …, along: y)` gives even 2 mm bars.

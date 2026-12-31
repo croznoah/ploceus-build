@@ -267,6 +267,10 @@ pub struct Material {
     /// Shear modulus and strength along the layers, plies or grain (MPa), where measured.
     pub g_z: Option<f64>,
     pub shear_z: Option<f64>,
+    /// Of plywood, whose plies run two ways square to each other: how stiff and strong the sheet is
+    /// sheared in its own plane (MPa), far less than an even one of its stiffness along them.
+    pub g_plane: Option<f64>,
+    pub shear_plane: Option<f64>,
     /// Contraction across the odd way when pulled along it, where measured.
     pub poisson_z: Option<f64>,
     /// How warm it may get: under a light load (0.45 MPa) and a heavy one (1.8 MPa), °C. A
@@ -324,6 +328,8 @@ const PRINTED: Material = Material {
     grain: Grain::Layers,
     g_z: None,
     shear_z: None,
+    g_plane: None,
+    shear_plane: None,
     poisson_z: None,
     warm: (0.0, 0.0),
     semi_crystalline: false,
@@ -670,9 +676,9 @@ impl Material {
         words.iter().find(|w| numbered(w) == numbered(self.name)).or(words.first()).map_or_else(|| format!("\"{}\"", self.name), |w| w.to_string())
     }
 
-    /// Shear modulus in the layer plane (MPa), isotropic relation.
+    /// Shear modulus in the layer plane (MPa): isotropic relation, but of plywood.
     pub fn g_xy(&self) -> f64 {
-        self.e_xy / (2.0 * (1.0 + self.poisson))
+        self.g_plane.unwrap_or(self.e_xy / (2.0 * (1.0 + self.poisson)))
     }
     /// Shear modulus across the layers (MPa). Assumption: isotropic relation on the across-layer
     /// modulus, since printed-part shear data is scarce.
@@ -800,7 +806,7 @@ impl Material {
     /// The same material the same every way: a printed plastic moulded or machined instead. As
     /// strong as along its layers, which it does not lose to a bond.
     pub fn evened(&self) -> Material {
-        Material { e_z: self.e_xy, tensile_z: self.tensile_xy, elongation_z: self.elongation_xy, grain: Grain::Even, g_z: None, shear_z: None, poisson_z: None, ..self.clone() }
+        Material { e_z: self.e_xy, tensile_z: self.tensile_xy, elongation_z: self.elongation_xy, grain: Grain::Even, g_z: None, shear_z: None, g_plane: None, shear_plane: None, poisson_z: None, ..self.clone() }
     }
     /// A plastic sold as stock, printed: weaker, and more so across the layers, by as much as the
     /// printed plastics here lose on average.
@@ -845,6 +851,27 @@ impl<'m> PrintFrame<'m> {
         PrintFrame { material, up, a, b }
     }
 
+    /// The same with its plies along `way`, and square to it.
+    pub fn laid(self, way: Vec3) -> PrintFrame<'m> {
+        let Some(a) = (way - self.up * way.dot(self.up)).try_normalized() else { return self };
+        PrintFrame { a, b: self.up.cross(a), ..self }
+    }
+
+    /// Of the pull `dir`, how much of it shears a sheet between its two ways: cos² · cos² of the two.
+    fn between(&self, dir: Vec3) -> f64 {
+        let d = dir.try_normalized().unwrap_or(self.a);
+        let (p, q) = (d.dot(self.a), d.dot(self.b));
+        p * p * q * q
+    }
+
+    /// Shear modulus of a cut square to `n` that slides along `d` (MPa).
+    pub fn shear_modulus(&self, n: Vec3, d: Vec3) -> f64 {
+        let s = self.compliance_world();
+        let t = [2.0 * n.x * d.x, 2.0 * n.y * d.y, 2.0 * n.z * d.z, n.y * d.z + n.z * d.y, n.x * d.z + n.z * d.x, n.x * d.y + n.y * d.x];
+        let give: f64 = (0..6).map(|i| t[i] * (0..6).map(|j| s[i][j] * t[j]).sum::<f64>()).sum();
+        1.0 / give
+    }
+
     /// Cosine squared of the angle between `dir` and the up (across-layer) direction.
     fn cos2_up(&self, dir: Vec3) -> f64 {
         let d = dir.try_normalized().unwrap_or(self.a);
@@ -858,7 +885,10 @@ impl<'m> PrintFrame<'m> {
         let m = self.material;
         let c2 = self.cos2_up(dir);
         let s2 = 1.0 - c2;
-        let inv = s2 * s2 / m.e_xy + c2 * c2 / m.e_z + (1.0 / m.g_z() - 2.0 * m.nu_z() / m.e_z) * s2 * c2;
+        let mut inv = s2 * s2 / m.e_xy + c2 * c2 / m.e_z + (1.0 / m.g_z() - 2.0 * m.nu_z() / m.e_z) * s2 * c2;
+        if let Some(g) = m.g_plane {
+            inv += (1.0 / g - 2.0 * (1.0 + m.poisson) / m.e_xy) * self.between(dir);
+        }
         1.0 / inv
     }
 
@@ -871,7 +901,10 @@ impl<'m> PrintFrame<'m> {
         let (x, z, s) = (m.tensile_xy, m.tensile_z, m.shear_strength_z());
         // (The strength of the stronger way carries the coupling, whichever that is.)
         let strong = x.max(z);
-        let inv = s2 * s2 / (x * x) + c2 * c2 / (z * z) + (1.0 / (s * s) - 1.0 / (strong * strong)) * s2 * c2;
+        let mut inv = s2 * s2 / (x * x) + c2 * c2 / (z * z) + (1.0 / (s * s) - 1.0 / (strong * strong)) * s2 * c2;
+        if let Some(t) = m.shear_plane {
+            inv += (1.0 / (t * t) - 3.0 / (x * x)) * self.between(dir);
+        }
         1.0 / inv.sqrt()
     }
 
@@ -910,7 +943,7 @@ impl<'m> PrintFrame<'m> {
         s[2][1] = -n3;
         s[3][3] = 1.0 / m.g_z();
         s[4][4] = 1.0 / m.g_z();
-        s[5][5] = 2.0 * (1.0 + nu) / e1;
+        s[5][5] = 1.0 / m.g_xy();
         s
     }
 
@@ -1072,6 +1105,29 @@ mod tests {
         let side = m.printed(v3(1.0, 0.0, 0.0));
         assert!((side.strength_along(Vec3::Z) - m.tensile_xy).abs() < 1e-9);
         assert!((side.strength_along(Vec3::X) - m.tensile_z).abs() < 1e-9);
+    }
+
+    /// A sheet of birch plywood against bars of it bent on edge: 9.3 GPa along its face plies, 8.4 across
+    /// them and 2.0 between the two (Eur. J. Wood Prod. 82 (2024) 341, table 2).
+    #[test]
+    fn plywood_is_soft_between_its_plies() {
+        let m = lookup("plywood").unwrap();
+        let up = v3(0.3, -0.5, 0.8).normalized();
+        let f = m.printed(up).laid(v3(1.0, 0.2, 0.0));
+        let near = |got: f64, want: f64, by: f64| assert!((got / want - 1.0).abs() < by, "{got} for {want}");
+        near(f.modulus_along(f.a), 8850.0, 0.06);
+        near(f.modulus_along(f.a + f.b), 2000.0, 0.12);
+        near(f.shear_modulus(f.a, f.b), 620.0, 1e-9);
+        near(f.shear_modulus(up, f.a), 170.0, 1e-9);
+        // Pulled at a slant it holds twice what it holds sheared, at most.
+        assert!(f.strength_along(f.a + f.b) < 19.0 && f.strength_along(f.b) > 34.9);
+        // The same by the whole of its stiffness, any way.
+        let s = f.compliance_world();
+        for n in [f.a + f.b, v3(0.2, 0.7, -0.4), v3(1.0, 0.0, 0.0)].map(|n| n.normalized()) {
+            let e = [n.x * n.x, n.y * n.y, n.z * n.z, n.y * n.z, n.z * n.x, n.x * n.y];
+            let c: f64 = (0..6).map(|i| e[i] * (0..6).map(|j| s[i][j] * e[j]).sum::<f64>()).sum();
+            near(1.0 / c, f.modulus_along(n), 1e-9);
+        }
     }
 
     #[test]

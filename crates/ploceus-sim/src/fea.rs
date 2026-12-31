@@ -76,7 +76,9 @@ pub enum ElasticKind {
     /// - `nu_axis_plane`: in-plane contraction from stress along the axis
     ///   (strain_plane = -nu_axis_plane * stress_axis / e_axis);
     /// - `g_axis`: shear modulus in planes containing the axis.
-    TransverselyIsotropic { e_plane: f64, nu_plane: f64, e_axis: f64, nu_axis_plane: f64, g_axis: f64, axis: P3 },
+    /// - `sheared`: of plywood, its own shear modulus within the plane, and one of the two ways
+    ///   there its plies run.
+    TransverselyIsotropic { e_plane: f64, nu_plane: f64, e_axis: f64, nu_axis_plane: f64, g_axis: f64, axis: P3, sheared: Option<(f64, P3)> },
 }
 
 impl Elastic {
@@ -85,7 +87,15 @@ impl Elastic {
     }
 
     pub fn transversely_isotropic(e_plane: f64, nu_plane: f64, e_axis: f64, nu_axis_plane: f64, g_axis: f64, axis: P3, density: f64) -> Elastic {
-        Elastic { kind: ElasticKind::TransverselyIsotropic { e_plane, nu_plane, e_axis, nu_axis_plane, g_axis, axis }, density, core: None }
+        Elastic { kind: ElasticKind::TransverselyIsotropic { e_plane, nu_plane, e_axis, nu_axis_plane, g_axis, axis, sheared: None }, density, core: None }
+    }
+
+    /// The same, as stiff as `g` sheared within its plane between `way` and square to it.
+    pub fn laid(mut self, g: f64, way: P3) -> Elastic {
+        if let ElasticKind::TransverselyIsotropic { sheared, .. } = &mut self.kind {
+            *sheared = Some((g, way));
+        }
+        self
     }
 
     pub fn printed(self, core: Option<crate::infill::Core>) -> Elastic {
@@ -103,7 +113,10 @@ impl Elastic {
                     return Err(format!("Poisson's ratio must be between -1 and 0.5 (got {nu})"));
                 }
             }
-            ElasticKind::TransverselyIsotropic { e_plane, nu_plane, e_axis, nu_axis_plane, g_axis, axis } => {
+            ElasticKind::TransverselyIsotropic { e_plane, nu_plane, e_axis, nu_axis_plane, g_axis, axis, sheared } => {
+                if sheared.is_some_and(|s| !(s.0 > 0.0) || norm(cross(axis, s.1)) == 0.0) {
+                    return Err("a sheet's shear modulus must be positive, and its plies run in its plane".into());
+                }
                 if !(e_plane > 0.0 && e_axis > 0.0 && g_axis > 0.0) {
                     return Err("moduli must be positive".into());
                 }
@@ -142,7 +155,7 @@ impl Elastic {
                 }
                 d
             }
-            ElasticKind::TransverselyIsotropic { e_plane, nu_plane, e_axis, nu_axis_plane, g_axis, axis } => {
+            ElasticKind::TransverselyIsotropic { e_plane, nu_plane, e_axis, nu_axis_plane, g_axis, axis, sheared } => {
                 // compliance in the local frame (3 = axis)
                 let mut s = [[0.0; 6]; 6];
                 s[0][0] = 1.0 / e_plane;
@@ -156,9 +169,9 @@ impl Elastic {
                 s[2][1] = s[0][2];
                 s[3][3] = 1.0 / g_axis;
                 s[4][4] = 1.0 / g_axis;
-                s[5][5] = 2.0 * (1.0 + nu_plane) / e_plane;
+                s[5][5] = sheared.map_or(2.0 * (1.0 + nu_plane) / e_plane, |x| 1.0 / x.0);
                 let dl = invert6(&s).expect("material compliance not invertible");
-                rotate_stiffness(&dl, axis)
+                rotate_stiffness(&dl, axis, sheared.map(|x| x.1))
             }
         }
     }
@@ -216,11 +229,13 @@ pub(crate) fn tensor_of(d: &[[f64; 6]; 6]) -> [[[[f64; 3]; 3]; 3]; 3] {
     c
 }
 
-/// Rotate a stiffness given in a frame whose third axis is `axis` into world axes.
-fn rotate_stiffness(dl: &[[f64; 6]; 6], axis: P3) -> [[f64; 6]; 6] {
+/// Rotate a stiffness given in a frame whose third axis is `axis`, and whose first is `way` where
+/// that matters, into world axes.
+fn rotate_stiffness(dl: &[[f64; 6]; 6], axis: P3, way: Option<P3>) -> [[f64; 6]; 6] {
     let e3 = unit(axis);
     let helper = if e3[0].abs() < 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] };
-    let e1 = unit(cross(helper, e3));
+    // (Of `way`, the part in the plane.)
+    let e1 = way.map_or_else(|| unit(cross(helper, e3)), |w| unit(cross(cross(e3, w), e3)));
     let e2 = cross(e3, e1);
     let q = [e1, e2, e3]; // q[a][i] = component i of local axis a
     let c = tensor_of(dl);

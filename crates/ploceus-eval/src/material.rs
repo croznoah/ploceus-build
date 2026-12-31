@@ -484,6 +484,7 @@ fn one(ev: &Ev, own: &[&'static Material], name: &Ident, fields: &[(Ident, Expr)
             }
         }
         m.shear_z = m.shear_z.map(|x| x * f);
+        (m.g_plane, m.shear_plane) = (m.g_plane.map(|x| x * fe), m.shear_plane.map(|x| x * f));
     }
     if let Some(x) = get("shear") {
         m.shear_z = Some(x);

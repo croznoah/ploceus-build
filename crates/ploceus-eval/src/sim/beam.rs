@@ -265,7 +265,9 @@ pub(crate) fn solve(pm: &crate::PartModel, body: &Body, mesh: &Mesh, case: &Load
         }
     }
     let e_mod = mat.e_along(e);
-    let g_mod = e_mod / (2.0 * (1.0 + mat.m.poisson));
+    // (How it shears, sliding along the one and the other of the ways across it.)
+    let (g_u, g_v) = (mat.frame().shear_modulus(e, u), mat.frame().shear_modulus(e, v));
+    let g_mod = g_u.min(g_v);
     // Moment, axial force and shear at each section from forces beyond it (and unknowns at the
     // far end for a beam fixed at both).
     // Swept from the far end: the forces beyond section k add up to F and Σ p × f, and their
@@ -299,7 +301,7 @@ pub(crate) fn solve(pm: &crate::PartModel, body: &Body, mesh: &Mesh, case: &Load
                     let ku = (ii[0][0] * a.0 + ii[0][1] * a.1) / e_mod;
                     let kv = (ii[1][0] * a.0 + ii[1][1] * a.1) / e_mod;
                     kap.push(u * ku + v * kv);
-                    gam.push(vv * (1.0 / ((5.0 / 6.0) * g_mod * s.area)));
+                    gam.push((u * (vv.dot(u) / g_u) + v * (vv.dot(v) / g_v)) * (1.0 / ((5.0 / 6.0) * s.area)));
                 }
                 None => {
                     kap.push(Vec3::ZERO);
