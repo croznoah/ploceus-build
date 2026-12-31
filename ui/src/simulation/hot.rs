@@ -76,7 +76,7 @@ pub(super) fn states(m: &Model, a: &Asked, warm: &Warm, h: &HeatStress) -> Vec<S
                 Warm::Solved(Arc::new(r), *i)
             }
         };
-        studies::heat_stress(m, a.part, &a.case, &warm).ok().map(|h| State { at: t, ..State::of(&h) })
+        studies::heat_stress_like(m, a.part, &a.case, &warm, h).ok().map(|h| State { at: t, ..State::of(&h) })
     };
     let last = end(tm, now.at);
     const STEPS: usize = 8;
@@ -497,7 +497,7 @@ fn rest(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, of: &Asked, w:
 mod tests {
     use super::*;
 
-    const ARM: &str = "design d \"d\"\nprinter { nozzle: 0.4 mm, layer: 0.2 mm, material: PETG }\npart arm {\n  plate = box(32, 6, h: 60)\n  arm = add box(14, 8, h: 80) on plate.side(+y) at {x: 0, z: 40}\n}\nfixed arm.plate.side(-y)\nload 10 N on arm.arm.top toward -z\n";
+    const ARM: &str = "design d \"d\"\nprinter { nozzle: 0.4 mm, layer: 0.2 mm, material: PETG, infill: 100 }\npart arm {\n  plate = box(32, 6, h: 60)\n  arm = add box(14, 8, h: 80) on plate.side(+y) at {x: 0, z: 40}\n}\nfixed arm.plate.side(-y)\nload 10 N on arm.arm.top toward -z\n";
 
     fn told(src: &str) -> (Build, Arc<Told>) {
         let b = crate::real::test(src, std::path::Path::new("design.weave"), &[]);

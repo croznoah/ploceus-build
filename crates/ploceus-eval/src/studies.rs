@@ -1071,6 +1071,8 @@ pub struct HeatStress {
     /// By how much of themselves its stress and how far it moves may still be off (`None` of either: not
     /// known). None: where it is weakest is not where the mesh was made finer, and only finer ones tell.
     pub off: Option<(Option<f64>, Option<f64>)>,
+    /// How fine its mesh was started.
+    level: Level,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -1089,6 +1091,13 @@ pub fn heat_stress(model: &Model, part: &str, case: &str, warm: &Warm) -> Res<Ar
         return Ok(first);
     }
     settled(|level| warm_stress(&shop, part, case, warm, level), |r| vec![r.weakest.safety]).map(|r| r.0)
+}
+
+/// The same part more or less warm, on a mesh as fine as `like` came to be settled on: that is known by then, and need not be found
+/// for each place of a curve.
+pub fn heat_stress_like(model: &Model, part: &str, case: &str, warm: &Warm, like: &HeatStress) -> Res<Arc<HeatStress>> {
+    // (The first mesh does where it was made finer at the weakest place. That can be elsewhere at another warmth.)
+    if like.level == 0 { heat_stress(model, part, case, warm) } else { warm_stress(&Shop::of(model), part, case, warm, like.level) }
 }
 
 /// By how much of itself the stress of a warmed part may be off, however alike two meshes are: 74 parts held by whole
@@ -1150,6 +1159,7 @@ pub(crate) fn warm_stress(shop: &Shop, part: &str, case: &str, warm: &Warm, leve
             material: mat.name.clone(),
             off,
             result: r,
+            level,
         }))
     };
     crate::kept::told(&k)?;
