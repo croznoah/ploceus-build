@@ -122,25 +122,18 @@ const ENDS: f64 = 1.25;
 
 /// What each bead of a long joint holds, by what goes through the stretch it is in: what pulls and pushes across it, and turns
 /// it about its own line. (A load on 40 mm of a rail was held by all of its 1000 mm of weld: 15.8 for about 2.)
-fn stretches(beads: &[Bead], pushes: &[(Vec3, Vec3)], thick: f64, high: f64, paired: bool, rule: &Rule) -> Vec<Option<rules::Throat>> {
+fn stretches(beads: &[Bead], pushes: &[(Vec3, Vec3)], thick: f64, high: f64, paired: bool, rule: &Rule, tiring: bool) -> Vec<Option<rules::Throat>> {
     let mut out: Vec<Option<rules::Throat>> = vec![None; beads.len()];
-    let leg = beads.iter().map(leg_of).fold(0.0, f64::max);
-    let long = (EVENS.0 * thick).max(EVENS.1).min((STANDS.0 * high).max(STANDS.1 * leg));
-    let mut ways: Vec<Vec3> = Vec::new();
-    for b in beads {
-        let d = vec(b.along());
-        if !ways.iter().any(|w| w.cross(d).length() < 0.05) {
-            ways.push(d);
-        }
-    }
+    let long = stretch(thick, high, beads.iter().map(leg_of).fold(0.0, f64::max), tiring);
+    let ways = ways(beads);
     for d in ways.into_iter().take(4) {
         let (lo, hi) = beads.iter().flat_map(|b| b.ends).map(|e| vec(e).dot(d)).fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), x| (l.min(x), h.max(x)));
         if hi - lo < 1.5 * long {
             continue;
         }
         let n = ((hi - lo - long) / (0.25 * long)).ceil().max(1.0);
-        for k in 0..=n as usize {
-            let from = lo + (hi - lo - long) * k as f64 / n;
+        for k0 in 0..=n as usize {
+            let from = lo + (hi - lo - long) * k0 as f64 / n;
             let to = from + long;
             let here: Vec<(usize, Bead)> = beads.iter().enumerate().filter_map(|(i, b)| {
                 let (p, q) = (vec(b.ends[0]), vec(b.ends[1]));
@@ -160,6 +153,12 @@ fn stretches(beads: &[Bead], pushes: &[(Vec3, Vec3)], thick: f64, high: f64, pai
             let (f, m) = pushes.iter().filter(|p| (from..to).contains(&p.0.dot(d))).fold((Vec3::ZERO, Vec3::ZERO), |(f, m), (at, push)| (f + *push, m + (*at - mid).cross(*push)));
             let some: Vec<Bead> = here.iter().map(|b| b.1).collect();
             let bends = if paired { Vec3::ZERO } else { d * m.dot(d) };
+            let f = if paired || here.iter().filter(|b| vec(b.1.along()).cross(d).length() < 0.05).map(|b| b.1.length()).sum::<f64>() < 0.8 * here.iter().map(|b| b.1.length()).sum::<f64>() {
+                f
+            } else {
+                let up = vec(here[0].1.up);
+                f + up * (f.dot(up) * (at_an_end(k0, n, f.dot(up), -m.dot(up.cross(d)), long) - 1.0))
+            };
             let c = rules::carry(&some, p3(f), p3(bends), p3(mid));
             // (A short one round the end of a long one makes that no weaker here either.)
             let line = best_line(&some, f, bends + mid.cross(f), rule);
@@ -169,10 +168,86 @@ fn stretches(beads: &[Bead], pushes: &[(Vec3, Vec3)], thick: f64, high: f64, pai
                     Some((c, _)) => c.throat(b, 0.5),
                     None => c.throat(b, 0.5),
                 };
-                let t = rules::Throat { pull: t.pull / ENDS, across: t.across / ENDS, along: t.along / ENDS };
+                let ends = evened(k0 as f64 / n * (hi - lo - long), hi - lo - long, long, tiring);
+                let t = rules::Throat { pull: t.pull / ends, across: t.across / ends, along: t.along / ends };
                 let x = vec(beads[*i].at(0.5)).dot(d);
                 if x >= from - 1e-6 && x <= to + 1e-6 && out[*i].is_none_or(|o| t.whole() > o.whole()) {
                     out[*i] = Some(t);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The ways the beads of a joint run, each once.
+fn ways(beads: &[Bead]) -> Vec<Vec3> {
+    let mut ways: Vec<Vec3> = Vec::new();
+    for b in beads {
+        let d = vec(b.along());
+        if !ways.iter().any(|w| w.cross(d).length() < 0.05) {
+            ways.push(d);
+        }
+    }
+    ways
+}
+
+/// How long a stretch is taken as one. What comes and goes tires the weld where it is stressed most, and nothing gives there
+/// first to even that out: then no longer than a load at the top of what stands there spreads by itself (a rail 60 high under
+/// 20 kN on 10 mm: 1.65 for some 0.85).
+fn stretch(thick: f64, high: f64, leg: f64, tiring: bool) -> f64 {
+    let long = (EVENS.0 * thick).max(EVENS.1).min((STANDS.0 * high).max(STANDS.1 * leg));
+    if tiring { long.min((0.7 * high).max(2.0 * thick)) } else { long }
+}
+
+/// How much more the end of a bar has to hold than the stretch there does on average (`turns`: about its middle, towards the end
+/// `n` of `0..=n`). Past the end there is no weld to help: a bar 40 high loaded over its last 30 mm tears off from there. (With one
+/// plastic hinge it brings 47 mm of a weld as strong as itself, and 40 come out here; half way along it is 110.)
+fn at_an_end(k: usize, n: f64, pull: f64, turns: f64, long: f64) -> f64 {
+    let off = turns / pull;
+    let off = if k == 0 { -off } else if k as f64 >= n { off } else { 0.0 };
+    if off.is_finite() { 1.0 + 6.0 * (off / long).clamp(0.0, 0.5) } else { 1.0 }
+}
+
+/// By how much what a stretch takes is let off, that starts `from` its one end, of the `room` it has.
+fn evened(from: f64, room: f64, long: f64, tiring: bool) -> f64 {
+    if tiring && from.min(room - from) > 0.5 * long { 1.0 } else { ENDS }
+}
+
+/// The same as [`stretches`] of a butt weld, by the face it fills: each place of that, what goes through there and its area. With
+/// where that stretch is: its beads are as long as the plate.
+fn filled(beads: &[Bead], face: &[(Vec3, Vec3, f64)], thick: f64, high: f64, tiring: bool) -> Vec<Option<(rules::Throat, Vec3)>> {
+    let mut out: Vec<Option<(rules::Throat, Vec3)>> = vec![None; beads.len()];
+    let long = stretch(thick, high, 0.5 * thick, tiring);
+    let Some(up) = beads.first().map(|b| vec(b.up)) else { return out };
+    for d in ways(beads).into_iter().take(4) {
+        let over = |way: Vec3| beads.iter().flat_map(|b| b.ends).map(|e| vec(e).dot(way)).fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), x| (l.min(x), h.max(x)));
+        let (lo, hi) = over(d);
+        if hi - lo < 1.5 * long {
+            continue;
+        }
+        // (Bent about its own line only where it is one plate: across a tube or a beam that is what the whole of it does.)
+        let side = up.cross(d);
+        let one = { let (l, h) = over(side); h - l < 1.2 * thick };
+        let n = ((hi - lo - long) / (0.25 * long)).ceil().max(1.0);
+        for k in 0..=n as usize {
+            let from = lo + (hi - lo - long) * k as f64 / n;
+            let here: Vec<&(Vec3, Vec3, f64)> = face.iter().filter(|p| (from..from + long).contains(&p.0.dot(d))).collect();
+            let area: f64 = here.iter().map(|p| p.2).sum();
+            if area < 0.2 * long * thick {
+                continue;
+            }
+            let mid = here.iter().fold(Vec3::ZERO, |m, p| m + p.0 * p.2) / area;
+            let (f, m) = here.iter().fold((Vec3::ZERO, Vec3::ZERO), |(f, m), p| (f + p.1, m + (p.0 - mid).cross(p.1)));
+            let bends = if one { 6.0 * m.dot(d).abs() / (area * thick) } else { 0.0 };
+            // (Away from the ends nothing is let off: it holds as much as the bar itself, which with three plastic hinges brings
+            // it twice its height and what the load is long.)
+            let ends = evened(from - lo, hi - lo - long, long, true);
+            let more = if one { at_an_end(k, n, f.dot(up), -m.dot(side), long) } else { 1.0 };
+            let t = rules::Throat { pull: (more * f.dot(up).abs() / area + bends) / ends, across: f.dot(side).abs() / area / ends, along: 0.0 };
+            for (i, b) in beads.iter().enumerate() {
+                if (from - 1e-6..=from + long + 1e-6).contains(&vec(b.at(0.5)).dot(d)) && out[i].is_none_or(|o| t.whole() > o.0.whole()) {
+                    out[i] = Some((t, mid));
                 }
             }
         }
@@ -285,7 +360,15 @@ fn over_webs(beads: &[&Bead], bodies: [&Body; 2], behind: &[&Body], leg: f64) ->
     }
     let flange = all.iter().map(|a| a.2).fold(f64::INFINITY, f64::min);
     let web = |a: &(Vec3, usize, f64)| a.2 > 2.5 * flange;
-    let reach = 3.5 * flange * (flange / plate).min(1.0);
+    // (A web with the flange on one side of it only, as a box has, brings less: 2.5 times its thickness, which makes the same of a lug across a square tube as EN 1993-1-8, table 7.13.)
+    let reach = |w: &(Vec3, usize, f64)| {
+        let b = beads[w.1];
+        let on = |way: f64| (1..=8).any(|k| {
+            let p = w.0 + vec(b.along()) * (way * flange * k as f64) - vec(b.out) * 0.3;
+            crate::inside_body(bodies[0], p - vec(b.up) * 0.1) ^ crate::inside_body(bodies[1], p - vec(b.up) * 0.1) && bodies.iter().find_map(|x| through(x, p, vec(b.up)).filter(|_| crate::inside_body(x, p - vec(b.up) * 0.1))).is_some_and(|d| d < 2.5 * flange)
+        });
+        (if on(1.0) && on(-1.0) { 3.5 } else { 2.5 }) * flange * (flange / plate).min(1.0)
+    };
     let mut webs: Vec<(Vec3, usize, f64)> = all.iter().filter(|a| web(a)).copied().collect();
     if webs.len() == all.len() {
         return None;
@@ -299,7 +382,7 @@ fn over_webs(beads: &[&Bead], bodies: [&Body; 2], behind: &[&Body], leg: f64) ->
                 continue;
             }
             let mut x = 0.5;
-            while x <= reach {
+            while x <= 3.5 * flange * (flange / plate).min(1.0) {
                 let p = end + way * x;
                 let Some(d) = through(base, p - vec(b.out) * 0.3, vec(b.up)).filter(|_| crate::inside_body(base, p - vec(b.up) * 0.1)) else { break };
                 if d > 2.5 * flange {
@@ -313,15 +396,16 @@ fn over_webs(beads: &[&Bead], bodies: [&Body; 2], behind: &[&Body], leg: f64) ->
     if webs.is_empty() {
         return None;
     }
+    let reaches: Vec<f64> = webs.iter().map(reach).collect();
     let line = |a: &(Vec3, usize, f64), w: &(Vec3, usize, f64)| { let d = vec(beads[a.1].along()); (w.0 - a.0).cross(d).length() < 0.1 && vec(beads[w.1].along()).cross(d).length() < 0.01 };
     let out: Vec<(Vec3, usize, bool)> = all.iter().map(|a| {
-        let mut near = webs.iter().filter(|w| line(a, w)).map(|w| (w.0 - a.0).length()).peekable();
+        let mut near = webs.iter().zip(&reaches).filter(|w| line(a, w.0)).map(|(w, r)| (w.0 - a.0).length() <= *r).peekable();
         if near.peek().is_some() {
-            return (a.0, a.1, near.any(|d| d <= reach));
+            return (a.0, a.1, near.any(|on| on));
         }
         // (Round the end of a plate, it goes with that end.)
         let long = all.iter().filter(|o| line(a, o)).map(|o| (o.0 - a.0).length()).fold(0.0, f64::max);
-        (a.0, a.1, long > 2.5 * plate || webs.iter().any(|w| (w.0 - a.0).length() <= reach + leg))
+        (a.0, a.1, long > 2.5 * plate || webs.iter().zip(&reaches).any(|(w, r)| (w.0 - a.0).length() <= r + leg))
     }).collect();
     out.iter().any(|o| !o.2).then_some(out)
 }
@@ -780,6 +864,14 @@ fn vec(p: [f64; 3]) -> Vec3 {
     Vec3 { x: p[0], y: p[1], z: p[2] }
 }
 
+/// The middle of these, each as often as it is long. (Of a butt weld the two short ends of a rail are as many as its sides.)
+fn middle_by(mut v: Vec<(f64, f64)>) -> Option<f64> {
+    v.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let half = 0.5 * v.iter().map(|x| x.1).sum::<f64>();
+    let mut so_far = 0.0;
+    v.iter().find(|x| { so_far += x.1; so_far >= half }).map(|x| x.0)
+}
+
 fn middle(mut v: Vec<f64>) -> Option<f64> {
     v.sort_by(f64::total_cmp);
     v.get(v.len() / 2).copied()
@@ -1225,6 +1317,7 @@ pub(crate) fn judged(shop: &Shop, part: &str, case: &str, t: Together, cycles: O
         let whose = |at: Vec3| beads.iter().min_by(|x, y| (vec(x.0.at(0.5)) - at).length().total_cmp(&(vec(y.0.at(0.5)) - at).length())).map_or(0, |b| b.1);
         let mut through: std::collections::BTreeMap<usize, (Vec3, Vec3, Vec<([f64; 3], f64)>)> = Default::default();
         let mut pushes: std::collections::BTreeMap<usize, Vec<(Vec3, Vec3)>> = Default::default();
+        let mut fills: std::collections::BTreeMap<usize, Vec<(Vec3, Vec3, f64)>> = Default::default();
         for s in js.iter().flat_map(|j| &j.spots) {
             pushes.entry(whose(vec(s.at))).or_default().push((vec(s.at), vec(s.push)));
             let e = through.entry(whose(vec(s.at))).or_insert((Vec3::ZERO, Vec3::ZERO, Vec::new()));
@@ -1233,6 +1326,7 @@ pub(crate) fn judged(shop: &Shop, part: &str, case: &str, t: Together, cycles: O
             e.1 += vec(s.at).cross(f);
             if s.gap.abs() <= ON {
                 e.2.push((s.at, s.area));
+                fills.entry(whose(vec(s.at))).or_default().push((vec(s.at), f, s.area));
             }
         }
         // (What is said to go through the joint is all of it, with what the two lean on each other with.)
@@ -1240,7 +1334,14 @@ pub(crate) fn judged(shop: &Shop, part: &str, case: &str, t: Together, cycles: O
         for s in both.iter().flat_map(|j| &j.spots) {
             *passes.entry(whose(vec(s.at))).or_insert(Vec3::ZERO) += vec(s.push);
         }
-        let own: Vec<&(Bead, usize)> = w.beads.iter().collect();
+        // (Round a tube cut to sit on another the corner narrows here and there, and a bead with it. Under a steady load such a short
+        // small one gives and the rest takes over: it counts for so much less of the length, and not as one that has to hold as much
+        // for each mm as the rest. One of 1.7 mm had all of a brace at half of what it holds.)
+        let full = if let Kind::Fillet(leg) = w.kind { leg * std::f64::consts::FRAC_1_SQRT_2 } else { 0.0 };
+        let evens = |b: &Bead, patch: usize| if cycles.is_none() && w.places[patch].coped.is_some() && b.throat < full { Bead { throat: full, counts: b.counts * b.throat / full, ..*b } } else { *b };
+        let beads: Vec<(Bead, usize, bool)> = beads.iter().map(|b| (evens(&b.0, b.1), b.1, b.2)).collect();
+        let evened: Vec<(Bead, usize)> = w.beads.iter().map(|b| (evens(&b.0, b.1), b.1)).collect();
+        let own: Vec<&(Bead, usize)> = evened.iter().collect();
         let mut u = Use { weld: i, used: vec![[0.0; 2]; own.len()], safety: (f64::INFINITY, vec(own[0].0.at(0.5))), stress: (0.0, w.rule.holds), force: 0.0, beside: None, tires: None, over_webs: None };
         let mut worst = 0.0f64;
         // What goes through each place as a whole, and where its beads are far apart what each run of them holds
@@ -1313,10 +1414,15 @@ pub(crate) fn judged(shop: &Shop, part: &str, case: &str, t: Together, cycles: O
             let mine = |p: usize| p == w.parts.0 || p == w.parts.1;
             two.into_iter().find(|p| !mine(*p)).filter(|_| two.iter().any(|p| mine(*p)))
         }).filter_map(|p| shop.parts[p].body.as_ref()).collect();
-        for (patch, (f, m, _)) in &through {
+        for (patch, (f, m, face)) in &through {
             let here: Vec<usize> = (0..beads.len()).filter(|&i| beads[i].1 == *patch).collect();
             let of: Vec<&Bead> = here.iter().map(|&i| &all[i]).collect();
-            let (Kind::Fillet(leg), [Some(a), Some(b)], Some(up)) = (w.kind, bodies, of.first().map(|b| vec(b.up))) else { continue };
+            let ([Some(a), Some(b)], Some(up)) = (bodies, of.first().map(|b| vec(b.up)).filter(|_| w.places[*patch].up.is_some())) else { continue };
+            // (Of a butt weld, a mm of its edge has so much of the face it fills.)
+            let (leg, filled) = match w.kind {
+                Kind::Fillet(leg) => (leg, None),
+                Kind::Butt { .. } => (2.0, Some(face.iter().map(|x| x.1).sum::<f64>() / of.iter().map(|b| b.length()).sum::<f64>().max(1e-9))),
+            };
             let Some(points) = over_webs(&of, [a, b], &behind, leg) else { continue };
             let counts = |i: usize| { let (n, k) = points.iter().filter(|p| p.1 == i).fold((0, 0), |(n, k), p| (n + 1, k + p.2 as usize)); k as f64 / n.max(1) as f64 };
             let there: Vec<Bead> = of.iter().enumerate().map(|(i, b)| Bead { counts: b.counts * counts(i), ..**b }).collect();
@@ -1339,23 +1445,39 @@ pub(crate) fn judged(shop: &Shop, part: &str, case: &str, t: Together, cycles: O
             let (pull, tips) = (up * f.dot(up), *m - mid.cross(*f));
             let c = rules::carry(&there, p3(pull), p3(tips - up * tips.dot(up) + mid.cross(pull)), [0.0; 3]);
             for (i, b) in here.iter().zip(&there).filter(|b| b.1.counts > 0.0) {
-                [0.0, 0.5, 1.0].into_iter().enumerate().for_each(|(k, at)| gathered[3 * i + k] = Some(c.throat(b, at)));
+                [0.0, 0.5, 1.0].into_iter().enumerate().for_each(|(k, at)| gathered[3 * i + k] = Some(match filled {
+                    Some(a) => rules::Throat { pull: vec(c.at(b.at(at))).dot(up).abs() / a, ..Default::default() },
+                    None => c.throat(b, at),
+                }));
             }
             u.over_webs = Some(long(&there));
         }
         for (patch, of, f, m, face, each) in &sets {
             let here: Vec<Bead> = of.iter().map(|&i| all[i]).collect();
             // (Of one held all through: stretch by stretch as well, where it is long.)
-            let high = middle(here.iter().filter_map(|b| {
+            let high = middle_by(here.iter().filter_map(|b| {
                 let [Some(one), Some(two)] = bodies else { return None };
                 let (body, p) = (stands([one, two], b)?, vec(b.at(0.5)) + vec(b.up) * (0.5 * leg_of(b)));
                 let back = across(&here, vec(b.at(0.5)), b).map(|t| 0.5 * t).or_else(|| deep(body, p, -vec(b.out))).unwrap_or(f64::INFINITY);
-                Some((deep(body, p - vec(b.out) * 0.5, vec(b.up)).unwrap_or(f64::INFINITY) + 0.5 * leg_of(b)).max(back))
+                Some(((deep(body, p - vec(b.out) * 0.5, vec(b.up)).unwrap_or(f64::INFINITY) + 0.5 * leg_of(b)).max(back), b.length()))
             }).collect()).unwrap_or(f64::INFINITY);
-            let locals = match (w.kind, each.is_empty() && !w.places[*patch].open) {
-                (Kind::Fillet(_), true) => stretches(&here, pushes.get(patch).map_or(&[], |p| p), w.thick.0.min(w.thick.1), high, w.places[*patch].paired, &w.rule),
+            // (How thick what it sits on is, where that is met squarest: down its flanks a wall of 6 mm is 15 along the bead's way up. A bead's legs are
+            // about as long as the wall on it is thick, which such a slanted cut does not tell.)
+            let thin = w.places[*patch].coped.is_some() && {
+                let under = |b: &Bead| -> Option<f64> {
+                    let [Some(one), Some(two)] = bodies else { return None };
+                    let base = if std::ptr::eq(stands([one, two], b)?, one) { two } else { one };
+                    deep(base, vec(b.at(0.5)) + vec(b.out) * (0.5 * leg_of(b)), -vec(b.up))
+                };
+                here.iter().filter_map(under).fold(f64::INFINITY, f64::min) < 3.0 * here.iter().map(leg_of).fold(0.0, f64::max)
+            };
+            let by_stretch = |tiring: bool| match (w.kind, each.is_empty() && !w.places[*patch].open) {
+                (Kind::Fillet(_), true) => stretches(&here, pushes.get(patch).map_or(&[], |p| p), w.thick.0.min(w.thick.1), high, w.places[*patch].paired, &w.rule, tiring).into_iter().zip(&here).map(|(t, b)| Some((t?, vec(b.at(0.5))))).collect(),
+                (Kind::Butt { .. }, true) if w.places[*patch].up.is_some() => filled(&here, fills.get(patch).map_or(&[], |p| p), w.thick.0, high, tiring),
                 _ => vec![None; here.len()],
             };
+            let locals = by_stretch(false);
+            let tired = if cycles.is_some() { by_stretch(true) } else { vec![None; here.len()] };
             let butt = matches!(w.kind, Kind::Butt { .. });
             let c = if butt { rules::carry_face(face, p3(*f), p3(*m), [0.0; 3]) } else { rules::carry(&here, p3(*f), p3(*m), [0.0; 3]) };
             // (Where the two only lie on each other beside the bead, what bends it open counts, below, and not what presses them
@@ -1373,10 +1495,12 @@ pub(crate) fn judged(shop: &Shop, part: &str, case: &str, t: Together, cycles: O
                         Some((c, on)) => if on[place] { c.throat(bead, k) } else { rules::Throat::default() },
                         None => c.throat(bead, k),
                     });
-                    if let Some(l) = locals[place] {
+                    let mut worst_at = at;
+                    if let Some((l, mid)) = locals[place] {
                         let here = rules::Throat { along: t.along, ..l };
                         if here.whole() > t.whole() {
                             t = here;
+                            worst_at = if butt { mid } else { at };
                         }
                     }
                     // (All round a cover that is pushed up in its middle the forces along the bead undo each other, and
@@ -1396,13 +1520,18 @@ pub(crate) fn judged(shop: &Shop, part: &str, case: &str, t: Together, cycles: O
                         }
                     }
                     if std::env::var_os("PLOCEUS_SIM_DEBUG").is_some() {
-                        eprintln!("  weld {} at {}: {:.0} MPa {t:.0?}; whole {:.0}, stretch {:?}, bent open {:.0?}, over webs {:?}", w.title(), crate::checks::pt(at), t.whole(), c.throat(bead, k).whole(), locals[place].map(|l| l.whole().round()), each.get(place), gathered[3 * of[place] + (2.0 * k) as usize].map(|l| l.whole().round()));
+                        eprintln!("  weld {} at {}: {:.0} MPa {t:.0?}; whole {:.0}, stretch {:?}, bent open {:.0?}, over webs {:?}", w.title(), crate::checks::pt(at), t.whole(), c.throat(bead, k).whole(), locals[place].map(|l| l.0.whole().round()), each.get(place), gathered[3 * of[place] + (2.0 * k) as usize].map(|l| l.whole().round()));
+                    }
+                    // (Round a tube on a thin one all of its length counts, but what pulls across it is taken as what shears it: joints of
+                    // round tubes pulled until their welds broke, and models of 256 more, Tousignant and Packer, 2017 and 2019.)
+                    if thin && !butt && cycles.is_none() {
+                        t = rules::Throat { pull: 0.0, across: (t.pull.powi(2) + t.across.powi(2) + t.along.powi(2)).sqrt(), along: 0.0 };
                     }
                     let used = if butt { t.whole() / w.rule.butt } else { t.used(&w.rule) };
                     let mut much = used;
                     if used > worst {
                         worst = used;
-                        u.safety = (1.0 / used, at);
+                        u.safety = (1.0 / used, worst_at);
                         u.stress = (t.whole(), if butt { w.rule.butt } else { w.rule.holds });
                     }
                     if let Some(c) = cycles {
@@ -1415,10 +1544,12 @@ pub(crate) fn judged(shop: &Shop, part: &str, case: &str, t: Together, cycles: O
                         // (A butt weld of thick plates sooner than one of thin: EN 1993-1-9, table 8.3.)
                         let thin = w.thick.0.min(w.thick.1);
                         let size = if matches!(how, Tires::Butt { checked: true }) && thin > 25.0 { (25.0 / thin).dpowf(0.2) } else { 1.0 };
+                        let by_place = tired[place].map(|(l, mid)| (rules::Throat { along: t.along, ..l }, mid)).filter(|l| l.0.whole() > t.whole());
+                        let (t, worst_at) = by_place.map_or((t, worst_at), |(l, mid)| (l, if butt { mid } else { at }));
                         let s = size * how.takes(t, c, w.rule.aluminium);
                         much = 1.0 / s;
                         if u.tires.is_none_or(|x| s < x.0) {
-                            u.tires = Some((s, at, false));
+                            u.tires = Some((s, worst_at, false));
                         }
                     }
                     if let Some(x) = u.used[n].get_mut(e) {

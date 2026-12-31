@@ -863,9 +863,9 @@ fn a_bead_on_one_side_only_is_pointed_out() {
     assert!(said.iter().any(|d| d.message.contains("a corner on one side only")), "{said:?}");
     let c = check(&m, "weld_safety(a)");
     // (Pushed this way the bead on `a` is pulled and the far wall leans on the rail: 135 N m over the 38 mm between them. It was
-    // told 0.045, as if the bead alone were bent by that.)
+    // told 0.045, as if the bead alone were bent by that. The rail is thin between its walls: 17 of the 40 mm hold, by table 7.13.)
     assert_eq!(c.pass, Some(false));
-    assert!(told(&(gate(0.0) + "check weld_safety(a) >= 1\n"), "weld_safety").0.is_some_and(|s| s > 1.0 && s < 2.0), "{}", c.detail);
+    assert!(told(&(gate(0.0) + "check weld_safety(a) >= 0.5\n"), "weld_safety").0.is_some_and(|s| s > 0.9 && s < 2.0), "{}", c.detail);
 }
 
 /// A post on a plate's edge with a bead on its inner side only. Pushed towards the bead it turns about it, which bends the bead open
@@ -1105,7 +1105,8 @@ fn beads_are_judged_each_by_itself() {
     near(two, one, 0.05, "a flange welded on");
     // And the walls of a box that is a little wider than the plate on it.
     let v = safe("part tube material S355 { o = box(400, 100, h: 100) at {x: 0, y: 0, z: -100}\n  i = cut box(420, 90, h: 90) at {x: 0, y: 0, z: -95} }\npart lug material S355 { p = box(10, 90, h: 80) }\nweld lug to tube fillet 5 mm\nfixed tube.o.bottom\nload 60000 N on lug.p.top toward +z\ncheck weld_safety(lug) >= 1\n");
-    assert!(v > 0.8 && v < 1.05, "{v}");
+    // (EN 1993-1-8, table 7.13: 22.5 mm of the 90, on both sides: 0.785.)
+    assert!(v > 0.72 && v < 0.82, "{v}");
     // A flat foot is not filled all under it because an upright of the same part would be.
     let m = evaluate("part base material S355 { p = box(300, 200, h: 30) at {x: 0, y: 0, z: -30} }\npart brk material S355 {\n  up = box(10, 150, h: 60) at {x: -60, y: 0, z: 0}\n  foot = add box(60, 60, h: 5) at {x: 60, y: 0, z: 0}\n  link = add box(180, 10, h: 10) at {x: 0, y: 0, z: 5}\n}\nweld brk to base butt\n");
     assert!(m.diags.iter().any(|d| d.code == "E0645" && d.message.contains("nobody gets to the middle")));
@@ -1254,8 +1255,9 @@ fn a_coped_tube_is_welded_along_its_seam() {
     let up = "part chord material S355 { o = cylinder(d: 80, h: 200) at {x: -100, y: 0, z: 0} along +x\n  i = cut cylinder(d: 68, h: 220) at {x: -110, y: 0, z: 0} along +x }\npart brace material S355 { o = cylinder(d: 40, h: 90) at {x: 0, y: 0, z: 10}\n  i = cut cylinder(d: 32, h: 120) at {x: 0, y: 0, z: 0}\n  s = cut cylinder(d: 80, h: 200) at {x: -100, y: 0, z: 0} along +x }\nweld brace to chord fillet 4 mm\nfixed chord.o.bottom\nfixed chord.o.top\nload 10000 N on brace.o.top toward +z\ncheck weld_safety(brace) >= 1\n";
     let (s, said) = told(up, "weld_safety");
     assert!(said.contains("128 mm long"), "{said}");
-    // (10 kN over that, with a throat of 2.83 mm: 39 MPa.)
-    near(s.unwrap(), 418.0 / 39.0, 0.2, "pulled");
+    // (10 kN over that, with a throat of 2.83 mm, all as shear: 48 MPa. All of the length counts, by joints of round tubes that were
+    // pulled until their welds broke: Tousignant and Packer. Where the corner narrows the bead counts for less, 13% here.)
+    near(s.unwrap(), 418.0 / 47.8, 0.2, "pulled");
     let (t, _) = told("part brace material S355 { o = cylinder(d: 40, h: 90) at {x: 0, y: 0, z: 10}\n  i = cut cylinder(d: 32, h: 120) at {x: 0, y: 0, z: 0}\n  s = cut cylinder(d: 80, h: 200) at {x: -100, y: 0, z: 0} along +x }\npart chord material S355 { o = cylinder(d: 80, h: 200) at {x: -100, y: 0, z: 0} along +x\n  i = cut cylinder(d: 68, h: 220) at {x: -110, y: 0, z: 0} along +x }\nweld chord to brace fillet 4 mm\nfixed chord.o.bottom\nfixed chord.o.top\nload 10000 N on brace.o.top toward +z\ncheck weld_safety(brace) >= 1\n", "weld_safety");
     near(t.unwrap(), s.unwrap(), 1e-3, "the other way about");
 }
@@ -1327,4 +1329,36 @@ fn a_hole_past_a_lap_is_not_beside_its_weld() {
     let of = |hole: &str| told(&format!("part base material S355 {{ p = box(80, 70, h: 20) at {{x: 0, y: 0, z: -20}} }}\npart strap material S355 {{ s = box(140, 40, h: 10) at {{x: 40, y: 0, z: 0}}\n{hole} }}\nweld strap to base fillet 6 mm\nfixed base.p.bottom\nload 10000 N on strap.s.side(+x) toward +x\ncheck weld_fatigue(strap, cycles: 2000000) >= 1\n"), "weld_fatigue").0.unwrap();
     let (with, without) = (of("  h = cut cylinder(d: 20, h: 30) at {x: 80, y: 0, z: -5}"), of(""));
     assert!((with / without - 1.0).abs() < 0.1, "{with} with, {without} without");
+}
+
+/// A butt weld holds a load on a short stretch of it by that stretch, one at the end of a bar by less, and one across a thin
+/// tube by what is over its walls. (Rails: no more than three plastic hinges bring, 3.1, and one, 1.33. The lug: EN 1993-1-8,
+/// table 7.13, 0.85.) And a fillet at the end of a bar: 0.92 by one hinge.
+#[test]
+fn a_butt_weld_holds_by_what_is_under_the_load() {
+    let rail = |weld: &str, on: &str| told(&format!("part base material S355 {{ p = box(1060, 60, h: 30) at {{x: 0, y: 0, z: -30}} }}\npart rail material S355 {{ r = box(1000, 12, h: 40) }}\nweld rail to base {weld}\nfixed base.p.bottom\nload 150000 N on rail.r.top toward +z within x {on}\ncheck weld_safety(rail) >= 1\n"), "weld_safety").0.unwrap();
+    for (weld, on, hinges) in [("butt", "-15..15", 3.12), ("butt", "470..500", 1.33), ("fillet 6 mm", "470..500", 0.92)] {
+        let s = rail(weld, on);
+        assert!(s < hinges && s > 0.8 * hinges, "{weld} at {on}: {s} for {hinges}");
+    }
+    let lug = told("part tube material S355 { o = box(100, 300, h: 100) at {x: 0, y: 0, z: -100}\n  i = cut box(92, 320, h: 92) at {x: 0, y: 0, z: -96} }\npart lug material S355 { l = box(90, 10, h: 80) }\nweld lug to tube butt\nfixed tube.o.bottom\nload 60000 N on lug.l.top toward +z\ncheck weld_safety(lug) >= 1\n", "weld_safety").0.unwrap();
+    assert!((lug / 0.85 - 1.0).abs() < 0.06, "{lug}");
+}
+
+/// What comes and goes on a short stretch tires the weld where it is stressed most (a plane model of the rail: 77 mm hold it, 0.78
+/// of a butt weld).
+#[test]
+fn a_short_load_that_comes_and_goes_tires_the_weld_under_it() {
+    let of = |weld: &str, f: f64| told(&format!("part base material S355 {{ p = box(460, 80, h: 40) at {{x: 0, y: 0, z: -40}} }}\npart rail material S355 {{ r = box(400, 12, h: 60) }}\nweld rail to base {weld}\nfixed base.p.bottom\nload {f} N on rail.r.top toward +z within x -5..5\ncheck weld_fatigue(rail, cycles: 2000000) >= 1\n"), "weld_fatigue").0.unwrap();
+    let (butt, fillet) = (of("butt", 40000.0), of("fillet 4 mm", 20000.0));
+    assert!(butt > 0.7 && butt < 0.86, "{butt}");
+    assert!(fillet > 0.65 && fillet < 0.9, "{fillet}");
+}
+
+/// Round a tube cut to sit on another one the corner narrows here and there: such a bead has not to hold as much for each mm as the
+/// rest. (Taken so it was 1.56.)
+#[test]
+fn a_small_bead_on_a_coped_tube_is_not_all_of_it() {
+    let s = told("part chord material S355 { o = cylinder(d: 80, h: 200) at {x: -100, y: 0, z: 0} along +x\n  i = cut cylinder(d: 68, h: 220) at {x: -110, y: 0, z: 0} along +x }\npart brace material S355 { o = cylinder(d: 40, h: 90) at {x: 0, y: 15, z: 10}\n  i = cut cylinder(d: 32, h: 120) at {x: 0, y: 15, z: 0}\n  s = cut cylinder(d: 80, h: 200) at {x: -100, y: 0, z: 0} along +x }\nweld brace to chord fillet 4 mm\nfixed chord.o.bottom\nfixed chord.o.top\nload 10000 N on brace.o.top toward +z\ncheck weld_safety(brace) >= 1\n", "weld_safety").0.unwrap();
+    assert!(s > 2.5 && s < 3.8, "{s}");
 }

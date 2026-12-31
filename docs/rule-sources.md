@@ -38,6 +38,9 @@ https://www.phd.eng.br/wp-content/uploads/2015/12/en.1993.1.8.2005-1.pdf (printe
 | gM2 | 1.25 recommended (National Annex may change it) | Table 2.1 note p.18 |
 | Full-penetration butt | strength of the weaker part, if weld metal yield and tensile >= parent | 4.7.1 p.45 |
 | Partial-penetration butt | as a deep-penetration fillet; throat <= penetration achieved | 4.7.2 p.45 |
+| Plate across a thin box wall | works over 2.5 wall thicknesses past each side wall, less where the plate is the thicker; gives the effective width 10/(b/t) of table 7.13 (0.85 for a lug of 90 on a box of 100 x 4) | table 7.13 |
+| Round tube on a round tube, fillet | all of the length counts, all of the force as shear (no gain for being pulled across); 12 welds broken and 256 models: Tousignant and Packer, https://dalspace.library.dal.ca/handle/10222/80528 (abstract read) | - |
+| Load at the end of a long bar | the stretch there holds `1 + 6 e/l` times its mean, at most 4; plastic hinge by hand 47 mm, here 40 (bar 40 high, load on its last 30) | own [C] |
 | T-butt with fillets on top | counts as full penetration if total throat >= t and unwelded gap <= min(t/5, 3 mm) | 4.7.3 p.45 |
 
 ### A2. Stainless, EN 1993-1-4:2006 [R]
