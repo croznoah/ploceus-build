@@ -232,6 +232,45 @@ fn post(b: &Body, p: Vec3, dir: Vec3, r: f64) -> Option<(f64, f64)> {
     Some((area, wide))
 }
 
+/// What tears the wall round a hole out of a print that has infill behind it, N, for a thread or an insert of radius `r` that
+/// goes `bite` mm into the plastic met from `start` along `dir`; and how much of that goes through solid layers. That wall is
+/// what the thread bites, and it hangs in the skins it goes through and in the infill along it. (It was taken for solid: an
+/// M3 in 6 mm of PETG with two walls and 15% infill held 932 N. A maker of inserts pulled an M6 of 7.9 mm out of PLA with 15%
+/// infill at 1.0, 1.5 and 1.9 kN with one, two and three walls, and with two walls at 2.8 kN with 60%; this has 0.66, 0.72,
+/// 0.78 and 1.9, and solid had 2.3 for all: https://www.spirol.com/assets/files/inserts-for-3d-printed-assemblies-us.pdf,
+/// figures 8 and 9.) None for a solid print, and in a post so narrow that its own walls meet those of the hole.
+pub(crate) fn torn_out(body: &Body, m: &super::mat::SimMat, start: Vec3, dir: Vec3, r: f64, bite: f64) -> Option<(f64, f64)> {
+    let core = m.core.as_ref()?;
+    let u = dir.any_perpendicular().normalized();
+    let v = dir.cross(u);
+    let wall = core.wall(u.to_array());
+    let first = free_to(body, start + u * (0.9 * r), dir);
+    if post(body, start + dir * (first + 0.5 * bite), dir, r).is_some_and(|(_, wide)| 0.5 * wide <= r + 2.0 * wall) {
+        return None;
+    }
+    let skin = core.wall(dir.to_array());
+    // (Beside the hole, on the side that has least.)
+    let solid = [u, -u, v, -v]
+        .map(|way| {
+            let (mut left, mut solid) = (bite, 0.0);
+            for (a, z) in spans(body, start + way * (r + 0.5 * wall), dir) {
+                let l = left.min(z - a);
+                // (Its first skin, and the last if the screw gets that far.)
+                let last = (a + l - (z - skin)).max(0.0);
+                solid += (skin.min(l) + last).min(l);
+                left -= l;
+                if left <= 1e-6 {
+                    break;
+                }
+            }
+            solid
+        })
+        .into_iter()
+        .fold(f64::INFINITY, f64::min);
+    let tau = m.frame().strength_along(dir).min(m.frame().strength_along(u)) / 3f64.sqrt();
+    Some((std::f64::consts::TAU * (r + wall) * (solid + core.stiff * (bite - solid).max(0.0)) * tau, solid))
+}
+
 /// `pullout(lid.screws)` (N, all the screws together) and `strip_torque(lid.screws)` (per
 /// screw): what holds the screws of the `hardware` line at those holes in the plastic they bite.
 fn screws(ev: &Ev, sim: &mut Sim, n: &str, args: &[Arg]) -> Result<Measured, String> {
@@ -243,8 +282,9 @@ fn screws(ev: &Ev, sim: &mut Sim, n: &str, args: &[Arg]) -> Result<Measured, Str
     let th = crate::hardware::thing(&words, custom, &own);
     let insert = th.insert.is_some();
     let value = |k: &str| th.item.as_ref().ok().and_then(|it| it.value(k));
+    // (A length no catalogue has counts as written: `M6x7.92 insert` was taken for one of 12 mm.)
     // An insert named by its thread alone (`M3 insert`) is the common length for that thread.
-    let (d, len) = if insert { th.insert.flatten().map(|d| (d, value("l").unwrap_or(2.0 * d))) } else { th.screw }
+    let (d, len) = if insert { th.insert.flatten().map(|d| (d, value("l").or_else(|| crate::hardware::length_said(&words)).unwrap_or(2.0 * d))) } else { th.screw }
         .ok_or_else(|| format!("`{what}` is not a machine screw or insert by its size, like M3x12 or `M3 insert`{}", if what.contains("wood") { ": a wood screw between two boards is judged by `assembly_safety(…)`" } else { "" }))?;
     let knurl = value("od").unwrap_or(1.5 * d);
     let pitch = value("pitch").or_else(|| crate::catalog::thread(&format!("M{}", ploceus_lang::units::trim(d))).map(|t| t.pitch)).unwrap_or(0.15 * d);
@@ -325,20 +365,29 @@ fn screws(ev: &Ev, sim: &mut Sim, n: &str, args: &[Arg]) -> Result<Measured, Str
     let strips = if twists < hold.strip_torque { format!("the screw twists off at {} N·m, before its thread strips", g(twists / 1000.0)) } else { format!("strips at {} N·m", g(hold.strip_torque / 1000.0)) };
     hold.strip_torque = hold.strip_torque.min(twists);
     hold.tighten_torque = hold.tighten_torque.min(grade.torque(d, pitch));
-    if let Some((area, wide)) = bp.body.as_ref().and_then(|b| post(b, fr.origin + dir * (free_to(b, start + side, dir) + 0.5 * bite.min(len)), dir, 0.5 * if insert { knurl } else { d })) {
+    let standing = bp.body.as_ref().and_then(|b| post(b, fr.origin + dir * (free_to(b, start + side, dir) + 0.5 * bite.min(len)), dir, 0.5 * if insert { knurl } else { d }));
+    if let Some((area, wide)) = standing {
         let tears = area * m.frame().strength_along(dir);
         if tears < hold.pullout {
             gives = format!("; the post round it tears off first, at {} N ({} mm across, {} mm² of it left round the hole)", g(tears), g(wide), g(area));
             hold.pullout = tears;
         }
     }
-    if m.core.is_some() {
-        gives += "; taken as solid round the hole: print 4 walls or more";
+    let mut hollow = false;
+    if let (Some(core), Some(body)) = (&m.core, &bp.body)
+        && let Some((tears, solid)) = torn_out(body, &m, start, dir, 0.5 * if insert { knurl } else { d }, bite)
+        && tears < hold.pullout
+    {
+        gives = format!("; the wall round its hole tears out of the print first, at {} N ({} of its {} mm go through solid layers, the rest hangs in {}% infill)", g(tears), g(solid), g(bite), g((core.fill * 100.0).round()));
+        hold.pullout = tears;
+        hollow = true;
     }
     let k = frames.len().max(1) as f64;
     let notes = hold.notes.iter().skip(1).cloned().collect::<Vec<_>>().join("; ");
     let base = format!("{kind} ({} {}), x{}: each pulls out at {} N, {strips}, tighten to {} N·m at most{gives}{}", m.name, m.way(fr.z), k, g(hold.pullout), g(hold.tighten_torque / 1000.0), if notes.is_empty() { String::new() } else { format!("; {notes}") });
-    let fix = if insert {
+    let fix = if hollow {
+        format!("print `{}` more solid (`infill: 100` on its line, or `walls: 4`)", bp.name)
+    } else if insert {
         "use a longer or larger insert, or more of them".to_string()
     } else {
         // The insert goes in the hole the screw bites: this one, or the next part's under it.
@@ -409,7 +458,7 @@ fn bearing(ev: &Ev, sim: &mut Sim, args: &[Arg]) -> Result<Measured, String> {
         let width = beside(1.0) + beside(-1.0);
         // What is left across it carries the holes ahead of it in its line as well.
         let line = 1 + others.iter().filter(|v| v.0 > 0.1 && v.1.abs() < 0.5 * d_hole).count();
-        let r = ploceus_sim::fasteners::bolt_bearing(&m.frame(), pull, axis, bolt, t, edge, bolt + (width - bolt) / line as f64, load / k)?;
+        let r = ploceus_sim::fasteners::bolt_bearing_in(&m.frame(), m.core.as_ref(), pull, axis, bolt, t, edge, bolt + (width - bolt) / line as f64, load / k)?;
         if worst.as_ref().is_none_or(|w| r.safety < w.0) {
             let at = if frames.len() > 1 { format!(", worst at the one at {}", crate::checks::pt(fr.origin)) } else { String::new() };
             let shared = if line > 1 { format!(" and {line} in line on it") } else { String::new() };
@@ -419,7 +468,7 @@ fn bearing(ev: &Ev, sim: &mut Sim, args: &[Arg]) -> Result<Measured, String> {
     let (value, detail, fix) = worst.expect("there is a hole");
     let mut detail = detail;
     if m.core.is_some() {
-        detail += " (taken as solid round the holes: print 4 walls or more)";
+        detail += &format!(" (its walls and solid layers count in full, the {}% infill between them by how stiff it is)", g((m.core.map_or(0.0, |c| c.fill) * 100.0).round()));
     }
     Ok(Measured { value, dim: Dim::NONE, detail, fix })
 }

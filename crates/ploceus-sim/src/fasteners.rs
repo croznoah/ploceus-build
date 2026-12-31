@@ -555,6 +555,21 @@ pub struct BearingResult {
 /// of the pull, `hole_axis` the bolt axis, both in the part's frame.
 #[allow(clippy::too_many_arguments)]
 pub fn bolt_bearing(frame: &PrintFrame, load_dir: Vec3, hole_axis: Vec3, d: f64, t: f64, edge: f64, width: f64, load: f64) -> Result<BearingResult, String> {
+    bolt_bearing_in(frame, None, load_dir, hole_axis, d, t, edge, width, load)
+}
+
+/// How much of a cut through a print is plastic, where it is `across` one pair of its faces with walls `walls.0` thick
+/// under them, and `along` the other with `walls.1`: what lies in the walls counts in full, the infill between them by how
+/// stiff it is.
+pub fn solid_share(core: &crate::infill::Core, across: f64, along: f64, walls: (f64, f64)) -> f64 {
+    let hollow = |len: f64, wall: f64| (1.0 - 2.0 * wall / len.max(1e-9)).max(0.0);
+    1.0 - (1.0 - core.stiff) * hollow(across, walls.0) * hollow(along, walls.1)
+}
+
+/// The same for a print with infill behind its walls. (The wall round the hole carries the bolt as a loop does, by its two
+/// sides.)
+#[allow(clippy::too_many_arguments)]
+pub fn bolt_bearing_in(frame: &PrintFrame, core: Option<&crate::infill::Core>, load_dir: Vec3, hole_axis: Vec3, d: f64, t: f64, edge: f64, width: f64, load: f64) -> Result<BearingResult, String> {
     if !(d > 0.0 && t > 0.0 && edge > d / 2.0 && width > d) {
         return Err(format!("hole ⌀{} needs the edge distance over the radius and the width over the diameter", g(d)));
     }
@@ -566,9 +581,12 @@ pub fn bolt_bearing(frame: &PrintFrame, load_dir: Vec3, hole_axis: Vec3, d: f64,
     } else {
         s_load.min(frame.strength_along(hole_axis)) / 3f64.sqrt()
     };
-    let bearing = d * t * s_load;
-    let shear_out = 2.0 * t * (edge - d / 2.0) * tau;
-    let net = (width - d) * t * s_load;
+    let share = |along: f64, way: Vec3| core.map_or(1.0, |c| solid_share(c, t, along, (c.wall(hole_axis.to_array()), c.wall(way.to_array()))));
+    let side = hole_axis.cross(load_dir);
+    let [t_bearing, t_shear, t_net] = [t * share(d, side), t * share(edge - d / 2.0, load_dir), t * share(0.5 * (width - d), side)];
+    let bearing = d * t_bearing * s_load;
+    let shear_out = 2.0 * t_shear * (edge - d / 2.0) * tau;
+    let net = (width - d) * t_net * s_load;
     let (capacity, mode) = [(bearing, JointMode::Bearing), (shear_out, JointMode::ShearOut), (net, JointMode::NetTension)]
         .into_iter()
         .min_by(|a, b| a.0.total_cmp(&b.0))
@@ -579,9 +597,9 @@ pub fn bolt_bearing(frame: &PrintFrame, load_dir: Vec3, hole_axis: Vec3, d: f64,
     if bearing < 2.0 * load {
         // A thicker plate helps every mode; a bigger bolt only when the edge distance and
         // width left around it still carry the load.
-        let t_need = 2.0 * load / (d * s_load) * 1.01;
-        let d_need = 2.0 * load / (t * s_load) * 1.01;
-        let bolt_ok = 2.0 * t * (edge - d_need / 2.0) * tau >= 2.0 * load.max(0.0) && (width - d_need) * t * s_load >= 2.0 * load;
+        let t_need = 2.0 * load / (d * s_load) * 1.01 * t / t_bearing;
+        let d_need = 2.0 * load / (t_bearing * s_load) * 1.01;
+        let bolt_ok = 2.0 * t_shear * (edge - d_need / 2.0) * tau >= 2.0 * load.max(0.0) && (width - d_need) * t_net * s_load >= 2.0 * load;
         fixes.push(if bolt_ok {
             format!("crushes under the bolt: use a ⌀{} mm bolt or make the plate {} mm thick", g(d_need), g(t_need))
         } else {
@@ -591,12 +609,12 @@ pub fn bolt_bearing(frame: &PrintFrame, load_dir: Vec3, hole_axis: Vec3, d: f64,
     if shear_out < 2.0 * load {
         fixes.push(format!(
             "tears out to the edge: move the hole to {} mm from the edge (now {})",
-            g(d / 2.0 + 2.0 * load / (2.0 * t * tau)),
+            g(d / 2.0 + 2.0 * load / (2.0 * t_shear * tau)),
             g(edge)
         ));
     }
     if net < 2.0 * load {
-        fixes.push(format!("breaks across the hole: widen to {} mm (now {})", g(d + 2.0 * load / (t * s_load)), g(width)));
+        fixes.push(format!("breaks across the hole: widen to {} mm (now {})", g(d + 2.0 * load / (t_net * s_load)), g(width)));
     }
     let fix = (!fixes.is_empty()).then(|| fixes.join("; "));
     Ok(BearingResult { bearing, shear_out, net_tension: net, capacity, mode, safety, fix })
@@ -635,6 +653,22 @@ mod tests {
 
     fn close(a: f64, b: f64, rel: f64) {
         assert!((a - b).abs() <= rel * b.abs(), "{a} vs {b}");
+    }
+
+    /// A bolt through 5 mm of a print with 0.8 mm skins and walls: the infill between counts by its stiffness.
+    #[test]
+    fn a_bolt_in_a_hollow_print_bears_on_its_walls() {
+        let m = lookup("PLA").unwrap().printed(Vec3::Z);
+        let core = crate::infill::Core { stiff: 0.06, fill: 0.15, up: [0.0, 0.0, 1.0], sides: 0.9, flats: 0.8 };
+        let of = |c| bolt_bearing_in(&m, c, Vec3::X, Vec3::Z, 6.0, 5.0, 12.0, 30.0, 100.0).unwrap();
+        let (solid, hollow) = (of(None), of(Some(&core)));
+        // 6 across with 0.9 on either side, 5 deep with 0.8 above and below: 1 - 0.94 (4.2/6)(3.4/5) = 0.553.
+        close(hollow.bearing / solid.bearing, 0.5526, 1e-3);
+        // 9 to the edge: 1 - 0.94 (7.2/9)(3.4/5) = 0.489; 12 either side: 1 - 0.94 (10.2/12)(3.4/5) = 0.457.
+        close(hollow.shear_out / solid.shear_out, 0.4886, 1e-3);
+        close(hollow.net_tension / solid.net_tension, 0.4567, 1e-3);
+        // A plate no thicker than its skins is solid.
+        close(solid_share(&core, 1.6, 100.0, (0.8, 0.9)), 1.0, 1e-12);
     }
 
     #[test]

@@ -175,6 +175,14 @@ fn r1(x: f64) -> f64 {
     (x * 10.0).round() / 10.0
 }
 
+/// The length written in a size that no catalogue has: `M6x7.92`, `M6x7.92-29` -> 7.92.
+pub(crate) fn length_said(words: &[String]) -> Option<f64> {
+    words.iter().find_map(|w| {
+        let (_, l) = w.strip_prefix(['M', 'm'])?.split_once(['x', 'X'])?;
+        l.split(|c: char| !c.is_ascii_digit() && c != '.').next()?.parse().ok().filter(|l| *l > 0.0)
+    })
+}
+
 /// `M3x14` -> (3, 14).
 fn screw_size(words: &[String]) -> Option<(f64, f64)> {
     words.iter().find_map(|w| {

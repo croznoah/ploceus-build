@@ -1482,7 +1482,8 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
     };
     let first = shop.parts.iter().position(|p| p.name == part).expect("found above");
     // Its screws: from each hole's face, through it, into the next part along.
-    struct Screw { from: usize, into: usize, size: String, bolt: Bolt, of: Grade }
+    // (`tears`: what tears its thread out of a print with infill, wall and all, N.)
+    struct Screw { from: usize, into: usize, size: String, bolt: Bolt, of: Grade, tears: f64 }
     let mut screws: Vec<Screw> = Vec::new();
     for x in shop.axes(&counts) {
         let (i, j, d, size, feat, reach, free, deep, bore, of) = (x.from, x.into, &x.d, &x.size, &x.feat, &x.reach, x.free, x.deep, x.bore, &x.of);
@@ -1492,7 +1493,7 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
             let head = std::f64::consts::FRAC_PI_4 * ((1.8 * d).powi(2) - (1.1 * d).powi(2));
             let preload = tight.unwrap_or(if own.m.class.is_metal() && m.m.class.is_metal() { in_metal(own.m.yield_xy.min(m.m.yield_xy), *d, head, of) } else { 0.2 * own.m.yield_xy.min(m.m.yield_xy).min(60.0) * head });
             let bolt = Bolt { name: format!("{}.{feat}", p.name), parts: (i, j), head: p3(fr.origin + way * sunk), way: p3(way), d: *d, seats: shop.seats(&p.name, crate::value::split_copy(feat).0, fr.origin + way * sunk, way, *d, free - sunk), free: (free - sunk).max(0.5), thread: 0.0, bore: 0.0, nut: true, preload, e: of.e, rubs: IN_THREAD, by_hold: false };
-            screws.push(Screw { from: i, into: j, size: size.clone(), bolt, of: of.clone() });
+            screws.push(Screw { from: i, into: j, size: size.clone(), bolt, of: of.clone(), tears: f64::INFINITY });
             continue;
         }
         let (Ok(own), Ok(m)) = ((shop.mat)(p), (shop.mat)(&shop.parts[j])) else { continue };
@@ -1509,6 +1510,7 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
         if thread <= 0.0 {
             continue;
         }
+        let tears = shop.parts[j].body.as_ref().and_then(|b| crate::sim::details::torn_out(b, &m, fr.origin + way * (free - 0.01), way, 0.5 * d.max(bore), thread)).map_or(f64::INFINITY, |t| t.0);
         let preload = tight.unwrap_or_else(|| {
             // Snug: a fifth of what crushes the plastic under its head, and no more than a
             // third of what pulls it out.
@@ -1522,11 +1524,11 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
             if long.is_some() && m.m.class == ploceus_sim::material::Class::Wood && own.m.class == ploceus_sim::material::Class::Wood {
                 return holds_in_wood(*d, thread, own.m.density, m.m.density).0 / 6.0;
             }
-            let pull = ploceus_sim::fasteners::self_tapping(&m.m, d.max(bore), 0.15 * d, thread).pullout;
+            let pull = ploceus_sim::fasteners::self_tapping(&m.m, d.max(bore), 0.15 * d, thread).pullout.min(tears);
             (0.2 * own.m.yield_xy.min(60.0) * head).min(pull / 3.0)
         });
         let bolt = Bolt { name: format!("{}.{feat}", p.name), parts: (i, j), head: p3(fr.origin + way * sunk), way: p3(way), d: *d, seats: shop.seats(&p.name, crate::value::split_copy(feat).0, fr.origin + way * sunk, way, *d, free - sunk), free: (free - sunk).max(0.0), thread, bore, nut: false, preload, e: of.e, rubs: rubs * if bore > 0.0 || m.m.class.is_metal() { IN_THREAD } else { m.m.friction.clamp(0.05, 0.6) }, by_hold: long.is_some() && m.m.class == ploceus_sim::material::Class::Wood && own.m.class == ploceus_sim::material::Class::Wood };
-        screws.push(Screw { from: i, into: j, size: size.clone(), bolt, of: of.clone() });
+        screws.push(Screw { from: i, into: j, size: size.clone(), bolt, of: of.clone(), tears });
     }
     let mut members = vec![first];
     let mut k = 0;
@@ -1731,7 +1733,8 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
                 ploceus_sim::fasteners::internal_thread(m, b.d, pitch, b.thread).pullout
             } else {
                 ploceus_sim::fasteners::self_tapping(m, b.d, pitch, b.thread).pullout
-            };
+            }
+            .min(s.tears);
             let more = (pull.tension - b.preload).max(0.0);
             let left = |takes: f64| if takes > b.preload { more / (takes - b.preload) } else { pull.tension / takes };
             let screw = (left(tears).powi(2) + (pull.shear / shears).powi(2)).sqrt();

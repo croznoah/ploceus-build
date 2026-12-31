@@ -1,0 +1,7 @@
+//! FAIL bearing(strap.h, load: 1000 N, toward: +x) >= 1.2
+design br13 "a bolt through a print with two walls and 15% infill"
+// Solid it crushes at 6 x 5 x 50 = 1500 N; of the 6 x 5 under the bolt 55% is wall, skin or as good: 828 N.
+printer { walls: 2, infill: 15 }
+part strap material PLA { b = box(x: 100, y: 30, z: 5) at {x: 50, y: 0, z: 0}
+ h = cut hole(d: 6) on b.top at {x: 60, y: 0} through }
+check bearing(strap.h, load: 1000 N, toward: +x) >= 1.2

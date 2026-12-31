@@ -20,7 +20,7 @@
 //! toward: +x)`. Each takes `case: name` to read one load case (otherwise the worst).
 
 mod beam;
-mod details;
+pub(crate) mod details;
 pub mod fea;
 pub(crate) mod mat;
 mod plate;
