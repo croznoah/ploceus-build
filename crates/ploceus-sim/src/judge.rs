@@ -633,7 +633,7 @@ impl<'a> Judge<'a> {
         // (Across a hole the straight way between two places of its wall is in the air, and the edge of what presses there may stand off it.)
         let hollow = if l.kind == Kind::Joint { self.round(p).filter(|&r| r >= far).map_or(0.0, |r| far * far / (6.0 * r)) } else { 0.0 };
         let stands = if l.kind == Kind::Joint { off(p).max(off(to)) } else { off(p) };
-        off(mid) <= stands + hollow + 2.0 * l.sag + 0.02 * far || through.is_empty() && fea::inside(self.problem, mid, unit([0.3713, 0.5571, 0.7427]))
+        off(mid) <= stands + hollow + 2.0 * l.sag + 0.02 * far || through.is_empty() && self.surface.inside(mid, unit([0.3713, 0.5571, 0.7427]))
     }
 
     /// How thick the thinner of the walls at a line is.
@@ -683,7 +683,7 @@ impl<'a> Judge<'a> {
             // held by its back took in all within a quarter of its width of each edge, and with it the root of an
             // arm on its front.)
             let gone = |far: f64, (off, into): (P3, P3)| {
-                [0.5, 0.3, 0.7].iter().all(|&t| !fea::inside(self.problem, add(add(add(l.a, scale(sub(l.b, l.a), t)), scale(off, far)), scale(into, 0.5 * far + 2.0 * l.sag)), into))
+                [0.5, 0.3, 0.7].iter().all(|&t| !self.surface.inside(add(add(add(l.a, scale(sub(l.b, l.a), t)), scale(off, far)), scale(into, 0.5 * far + 2.0 * l.sag)), into))
             };
             let thinner = |s: f64, (off, into): (P3, P3)| self.surface.through(add(add(mid, scale(off, s)), scale(into, 2.0 * l.sag)), into, 0.01).is_some_and(|(a, b)| whole * (b - a) < s);
             let ends = |s: f64| l.walls.iter().any(|&w| thinner(s, w) || gone(s / whole, w));
@@ -752,7 +752,7 @@ impl<'a> Judge<'a> {
         *l.low.get_or_init(|| {
             let mid = scale(add(l.a, l.b), 0.5);
             // (A face that curves in has more of the part behind it, not less.)
-            let ends = |(off, into): (P3, P3), s: f64| !fea::inside(self.problem, add(add(mid, scale(off, s)), scale(into, 0.1 * s + 2.0 * l.sag)), into);
+            let ends = |(off, into): (P3, P3), s: f64| !self.surface.inside(add(add(mid, scale(off, s)), scale(into, 0.1 * s + 2.0 * l.sag)), into);
             let mut s = far / STEPS_OFF;
             let mut least = f64::INFINITY;
             while s > 1e-6 {
@@ -1251,7 +1251,7 @@ impl<'a> Judge<'a> {
                 // (No further than the wall goes on unbroken: what is past a hole says nothing of what is before it. A lever
                 // with one close to its horn read 25 to 34 MPa by what lay behind it, by how it was meshed.)
                 // (No deeper than halfway: the other face of an arm that tapers comes in from there.)
-                let room = [0.1, 0.3, 0.5].iter().map(|t| fea::next(self.problem, add(from, scale(into, t * wall)), away, true)).fold(f64::INFINITY, f64::min) + dist(from, p);
+                let room = [0.1, 0.3, 0.5].iter().map(|t| self.surface.next(add(from, scale(into, t * wall)), away, true)).fold(f64::INFINITY, f64::min) + dist(from, p);
                 // (All of them on an arm shorter than that too, clear of its end: with three on one of 0.8 walls it was 12% low.)
                 let last = SECTIONS_TO.min(room / wall - 0.1);
                 // (How thick it is at the edge itself: what a joint calls its wall may be the thinner of two.)

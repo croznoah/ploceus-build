@@ -3798,6 +3798,46 @@ impl<'a> Boxed<'a> {
         }
         in_and_out(hits.into_iter(), h)
     }
+
+    /// Whether `o` is in the part: what is met first from there along `d` is a way out. (By every triangle each time, which spots a rounded edge's spike reaches took longer to find
+    /// than the loads to solve.)
+    pub(crate) fn inside(&self, o: P3, d: P3) -> bool {
+        self.next(o, d, true) < self.next(o, d, false)
+    }
+
+    /// How far from `o` along `d` the part's surface is next come out through (`out`) or gone in by.
+    pub(crate) fn next(&self, o: P3, d: P3, out: bool) -> f64 {
+        // How far along `d` a box begins, where it is met at all.
+        let begins = |b: &Boxes| -> Option<f64> {
+            let (mut from, mut to) = (-1e-6f64, f64::INFINITY);
+            for k in 0..3 {
+                if d[k] == 0.0 {
+                    if o[k] < b.lo[k] || o[k] > b.hi[k] {
+                        return None;
+                    }
+                    continue;
+                }
+                let (s, e) = ((b.lo[k] - o[k]) / d[k], (b.hi[k] - o[k]) / d[k]);
+                from = from.max(s.min(e));
+                to = to.min(s.max(e));
+            }
+            (from <= to).then_some(from)
+        };
+        let (mut least, mut open) = (f64::INFINITY, vec![0u32]);
+        while let Some(i) = open.pop() {
+            let b = &self.boxes[i as usize];
+            if begins(b).is_none_or(|f| f > least) {
+                continue;
+            }
+            if b.within > 0 {
+                open.extend([b.within, b.within + 1]);
+            } else {
+                let of = &self.order[b.of.0 as usize..b.of.1 as usize];
+                least = of.iter().filter_map(|&t| met(self.problem, t, o, d)).filter(|m| m.1 != out && m.0 > 0.0).fold(least, |l, m| l.min(m.0));
+            }
+        }
+        least
+    }
 }
 
 /// Where the way from `o` along `d`, as far as `far`, goes through any of these triangles of the part, and whether out of it.
@@ -3864,13 +3904,9 @@ impl Ball {
     }
 }
 
-/// Whether `o` is in the part: what is met first from there along `d` is a way out.
-pub(crate) fn inside(problem: &FeaProblem, o: P3, d: P3) -> bool {
-    next(problem, o, d, true) < next(problem, o, d, false)
-}
-
-/// How far from `o` along `d` the part's surface is next come out through (`out`) or gone in by.
-pub(crate) fn next(problem: &FeaProblem, o: P3, d: P3, out: bool) -> f64 {
+/// [`Boxed::next`] by every triangle of the part.
+#[cfg(test)]
+fn next(problem: &FeaProblem, o: P3, d: P3, out: bool) -> f64 {
         problem.triangles.iter().filter_map(|t| {
             let [a, b, c] = t.map(|i| problem.vertices[i as usize]);
             let (e1, e2) = (sub(b, a), sub(c, a));
@@ -5007,6 +5043,9 @@ pub(crate) mod tests {
             let corner = tube.vertices[(any() * tube.vertices.len() as f64) as usize];
             let o = match k % 3 { 0 => corner, 1 => [24.0 * any() - 12.0, 24.0 * any() - 12.0, 24.0 * any() - 2.0], _ => scale(add(corner, tube.vertices[k % tube.vertices.len()]), 0.5) };
             let d = match k % 5 { 0 => [0.0, 0.0, 1.0], 1 => [-1.0, 0.0, 0.0], 2 => scale(corner, -1.0 / norm(corner)), _ => { let d = [any() - 0.5, any() - 0.5, any() - 0.5]; scale(d, 1.0 / norm(d)) } };
+            for out in [true, false] {
+                assert_eq!(boxed.next(o, d, out), next(&tube, o, d, out), "next from {o:?} along {d:?}, out {out}");
+            }
             for h in [1e-6, 0.2, 3.0] {
                 let plain = through(&tube, o, d, h);
                 walls += plain.is_some() as usize;
