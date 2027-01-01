@@ -5898,7 +5898,20 @@ fn dir_of(d: &str) -> Vec3 {
     }
 }
 
-/// `+x`, `-z`, … for a unit vector along an axis; otherwise its components.
+/// A direction as it can be written in a design, after `toward`, `around` or `along`: an axis, or `[-0.2679, 0, -1]`.
+/// ([`lean_name`] is for reading: `-z tilted 15° toward -x` typed in as it stood was an error of its own.)
+pub(crate) fn written_dir(v: Vec3) -> String {
+    let most = v.x.abs().max(v.y.abs()).max(v.z.abs());
+    let [x, y, z] = [v.x, v.y, v.z].map(|c| (c / most * 1e4).round() / 1e4);
+    if [x, y, z].iter().filter(|c| **c != 0.0).count() == 1 { nearest_axis(v) } else { format!("[{}, {}, {}]", trim(x), trim(y), trim(z)) }
+}
+
+/// The axis a direction is nearest to: `-z`.
+pub(crate) fn nearest_axis(v: Vec3) -> String {
+    let (d, n) = [(v.x, "x"), (v.y, "y"), (v.z, "z")].into_iter().fold((0.0f64, "z"), |b, c| if c.0.abs() > b.0.abs() { c } else { b });
+    format!("{}{n}", if d > 0.0 { "+" } else { "-" })
+}
+
 /// A direction as an axis, or the nearest axis tilted toward another: "+z tilted 15° toward +y".
 pub(crate) fn lean_name(v: Vec3) -> String {
     let axes = [(Vec3::X, "x"), (Vec3::Y, "y"), (Vec3::Z, "z")];
@@ -5920,6 +5933,7 @@ pub(crate) fn lean_name(v: Vec3) -> String {
     }
 }
 
+/// `+x`, `-z`, … for a unit vector along an axis; otherwise its components.
 fn world_dir_name(v: Vec3) -> String {
     for (a, n) in [(Vec3::X, "x"), (Vec3::Y, "y"), (Vec3::Z, "z")] {
         let d = v.dot(a);

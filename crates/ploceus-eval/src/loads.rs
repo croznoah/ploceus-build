@@ -1956,11 +1956,11 @@ fn resolve_line(r: &mut Resolver, l: &LoadLine) -> Result<Resolved, Vec<Diag>> {
                 // (Never guessed: a force on a face may as well pull on it or drag along it, and which it
                 // is decides whether the part holds.)
                 ("load", None) => return Err(vec![Diag::error("E0642", "which way does it push?", target.span).fix(match normal {
-                    Some(n) => format!("into the face: `toward {}`; or another direction, after where it acts", dir_text(-n)),
+                    Some(n) => format!("into the face: `toward {}`; or another direction, after where it acts", crate::part::written_dir(-n)),
                     None => "add `toward -z` (or another direction) after where it acts".into(),
                 })]),
                 (_, None) => return Err(vec![Diag::error("E0642", "about which axis, and which way round?", target.span).fix(match normal {
-                    Some(n) => format!("add `around {}`, counterclockwise as seen looking at the face, or `around {}`", dir_text(n), dir_text(-n)),
+                    Some(n) => format!("add `around {}`, counterclockwise as seen looking at the face, or `around {}`", crate::part::written_dir(n), crate::part::written_dir(-n)),
                     None => "add `around +z` (or another axis)".into(),
                 })]),
             };

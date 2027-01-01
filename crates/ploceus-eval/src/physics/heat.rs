@@ -183,8 +183,8 @@ pub(crate) fn read_line(cx: &Cx, l: &LoadLine, c: &mut Climate) -> Result<(), Di
             let normal = if spot.normal.length() > 0.5 { spot.normal } else { Vec3::ZERO };
             // (Never guessed: blowing in and drawing out cool what is inside differently.)
             let Some(e) = clause("toward") else {
-                let into = if normal.length() > 0.5 { crate::part::lean_name(-normal) } else { "-z".into() };
-                return Err(Diag::error("E0672", "which way does the fan blow?", l.kind.span).fix(format!("after the opening, `toward {into}`{}", if normal.length() > 0.5 { format!(" to blow in, `toward {}` to draw the air out", crate::part::lean_name(normal)) } else { ": the way the air goes through it".into() })));
+                let into = if normal.length() > 0.5 { crate::part::nearest_axis(-normal) } else { "-z".into() };
+                return Err(Diag::error("E0672", "which way does the fan blow?", l.kind.span).fix(format!("after the opening, `toward {into}`{}", if normal.length() > 0.5 { format!(" to blow in, `toward {}` to draw the air out", crate::part::nearest_axis(normal)) } else { ": the way the air goes through it".into() })));
             };
             let toward = match cx.eval(e) {
                 Ok(Value::Dir(s)) => dir(&s),
@@ -192,7 +192,7 @@ pub(crate) fn read_line(cx: &Cx, l: &LoadLine, c: &mut Climate) -> Result<(), Di
             }
             .ok_or_else(|| Diag::error("E0672", "`toward` takes a direction like +x", e.span).fix("the way the fan blows: `toward -x`"))?;
             if normal.length() > 0.5 && normal.dot(toward).abs() < 0.5 {
-                return Err(Diag::error("E0672", "a fan blows through its opening, not along the face it is in", e.span).fix(format!("`toward {}` to blow in, `toward {}` to draw the air out", crate::part::lean_name(-normal), crate::part::lean_name(normal))));
+                return Err(Diag::error("E0672", "a fan blows through its opening, not along the face it is in", e.span).fix(format!("`toward {}` to blow in, `toward {}` to draw the air out", crate::part::nearest_axis(-normal), crate::part::nearest_axis(normal))));
             }
             c.fans.push(FanLine { size_mm: near, at: spot.point, toward, text, lo: spot.lo, hi: spot.hi, normal });
             Ok(())

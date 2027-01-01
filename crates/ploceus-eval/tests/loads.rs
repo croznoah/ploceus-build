@@ -289,3 +289,16 @@ fn a_face_that_does_not_face_the_push_is_told() {
     // What sits in a slot pushes on one side of it.
     assert_eq!(said("p.slot.side(+y), p.slot.side(-y) toward +y"), None);
 }
+
+/// The way into a slanted face is told as it can be typed in. (`toward -z tilted 20° toward +x`, as the digest says it to be read, was an
+/// error of its own.)
+#[test]
+fn the_way_into_a_slanted_face_can_be_typed_in_as_told() {
+    let of = |way: &str| ploceus_eval::evaluate(&format!("part w material PETG {{ b = polygon([0, 0], [40, 0], [40, 10], [0, 25], h: 20) at {{x: 0, y: 0, z: 0}} along +y }}\nfixed w.b.side(1)\nload 10 N on w.b.side(3) {way}\ncheck safety_factor(w) >= 1\n"));
+    let fix = of("").diags.iter().find(|d| d.code == "E0642").and_then(|d| d.fix.clone()).expect("asks which way");
+    let way = fix.split('`').nth(1).expect("a way in backquotes");
+    assert!(way.starts_with("toward ["), "{fix}");
+    let m = of(way);
+    assert_eq!(m.errors(), 0, "{way}: {:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
+    assert!(!m.diags.iter().any(|d| d.code == "W0654"), "{way} only drags on it");
+}
