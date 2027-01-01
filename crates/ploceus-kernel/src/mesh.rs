@@ -280,6 +280,14 @@ fn tessellate_inner(b: &Body, params: &MeshParams, analysis: Option<Analysis>, f
             })
             .collect()
     });
+    // (A round that only takes the edge off what presses falls away from it: the steps of any round do. In those of what presses, a rim of 0.5
+    // round a bore of 20 was 13,700 triangles and the bore itself 2,100. The mesh beside it had elements of 0.003 mm, and the stress in the
+    // bore was 213, 242, 264, 221 and 376 MPa on finer and finer ones, for 203.)
+    let face_h = face_h.zip(analysis).map(|(mut fh, a)| {
+        let rims: Vec<usize> = (0..fh.len()).filter(|&f| a.meets(f) && fh[f].1).filter(|&f| takes_the_edge_off(b, f, &edge_faces, &|g| a.meets(g) && fh[g].0 > 4.0 * fh[f].0)).collect();
+        rims.into_iter().for_each(|f| fh[f] = face_target_size(b, FaceId(f as u32), &edge_ts, params, params, a.max_edge));
+        fh
+    });
     if let Some(fh) = &face_h
         && std::env::var_os("PLOCEUS_MESH_PROF").is_some()
     {
@@ -1607,6 +1615,25 @@ fn face_target_size(b: &Body, f: FaceId, edge_ts: &[Vec<f64>], params: &MeshPara
     let is_convex = k_out > 1e-9 && k_in <= 0.1 * k_out;
     let h = arc(k_out, if is_convex { convex } else { params }).min(arc(k_in, params));
     (h.clamp(max_edge / 32.0, max_edge), is_convex)
+}
+
+/// Whether face `f` runs smoothly into one that `of` says, along an edge that is not straight: the rim of a bore does. (A cam's nose meets its
+/// flanks along straight ones, and it is the nose that presses.)
+fn takes_the_edge_off(b: &Body, f: usize, edge_faces: &[Vec<u32>], of: &dyn Fn(usize) -> bool) -> bool {
+    let out = |g: usize, c: &crate::topo::Coedge, t: f64| {
+        let uv = c.pcurve.eval(t);
+        b.surface_of(FaceId(g as u32)).normal(uv.x, uv.y) * if b.faces[g].sense { 1.0 } else { -1.0 }
+    };
+    b.faces[f].loops.iter().flat_map(|l| &b.loops[l.ix()].coedges).any(|c| {
+        let own = &b.coedges[c.ix()];
+        let e = &b.edges[own.edge.ix()];
+        let t = 0.5 * (e.t0 + e.t1);
+        let straight = matches!(e.curve, ploceus_geom::Curve::Line { .. });
+        !straight && edge_faces[own.edge.ix()].iter().map(|&g| g as usize).filter(|&g| g != f && of(g)).any(|g| {
+            let theirs = b.faces[g].loops.iter().flat_map(|l| &b.loops[l.ix()].coedges).map(|c| &b.coedges[c.ix()]).find(|c| c.edge == own.edge);
+            theirs.is_some_and(|c| out(f, own, t).dot(out(g, c, t)) > 0.999)
+        })
+    })
 }
 
 /// Grid steps in (u, v) on a spline surface: the parameter step over which the surface

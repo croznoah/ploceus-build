@@ -236,6 +236,16 @@ fn what_is_narrow_hides_no_more_than_its_width() {
     }
 }
 
+/// A hub pressed on its shaft with the rims of its bore rounded holds as well as one with them chamfered, 235 / 203: the mesh beside the
+/// rounds was so fine that its worst stress was another every time, and nothing was proven.
+#[test]
+#[ignore = "nightly: a press fit with rounded rims"]
+fn a_press_fit_with_rounded_rims_settles() {
+    let m = evaluate("part shaft material steel { s = cylinder(d: 20.02, h: 50) at {x: 0, y: 0, z: 0} }\npart hub material steel {\n  h = cylinder(d: 32, h: 20) at {x: 0, y: 0, z: 15}\n  bore = cut cylinder(d: 20, h: 22) at {x: 0, y: 0, z: 14}\n  lead = fillet edges(bore.side, h) 0.5\n}\nfixed shaft.s.bottom\nload 100 N on hub.h.top toward -z\ncheck assembly_safety(hub) >= 1\n");
+    let c = check(&m, "assembly_safety");
+    assert_eq!(c.pass, Some(true), "{c:?}");
+}
+
 /// But what is gripped from two sides bends as it does by hand, 267 MPa: it presses further in as its edges give.
 #[test]
 #[ignore = "nightly: a bar in a slot"]

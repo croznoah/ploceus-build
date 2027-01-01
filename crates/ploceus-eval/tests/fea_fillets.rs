@@ -271,3 +271,31 @@ fn small_rounds_set_small_elements_near_them_not_through_the_part() {
     assert!(tm.tets.len() < 65_000, "{} tets", tm.tets.len());
     assert!((tm.stats.volume - tm.stats.surface_volume).abs() < 1e-6 * vol);
 }
+
+/// A hub pressed on a shaft, the rims of its bore rounded 0.5 mm: they were cut as finely as the bore that presses, into 13,700
+/// triangles each, and the stress beside them was another on every mesh.
+#[test]
+fn a_rounded_rim_beside_what_presses_is_cut_no_finer_than_a_round() {
+    let b = body("part hub material steel {\n  h = cylinder(d: 32, h: 20) at {x: 0, y: 0, z: 15}\n  bore = cut cylinder(d: 20, h: 22) at {x: 0, y: 0, z: 14}\n  lead = fillet edges(bore.side, h) 0.5\n}");
+    let (inside, convex) = (MeshParams { chord_tol: 0.1, max_angle: 0.55 }, MeshParams { chord_tol: 0.35, max_angle: 1.6 });
+    let count = |meets: &[bool]| {
+        let m = ploceus_kernel::tessellate_for_contact(&b, &inside, &convex, 2.7, meets, &MeshParams { chord_tol: 0.1, max_angle: 0.18 });
+        assert!(m.is_watertight());
+        let of = |role: &str| m.tri_face.iter().filter(|f| b.faces[f.ix()].tag.to_string() == role).count();
+        (of("lead.face"), of("bore.side"))
+    };
+    let all: Vec<bool> = b.faces.iter().map(|f| matches!(f.tag.to_string().as_str(), "lead.face" | "bore.side")).collect();
+    let (rims, bore) = count(&all);
+    assert!(rims < 8_000, "{rims} triangles on the rims, {bore} on the bore");
+    // (The bore itself as finely as what presses is.)
+    assert!(bore > 2 * count(&[]).1 / 3, "{bore} on the bore, {} where nothing presses", count(&[]).1);
+
+    // (But a narrow nose beside a rounder flank is what presses: that keeps its steps.)
+    let b = body("part cam material steel { c = cylinder(d: 40, h: 10) at {x: 0, y: 0, z: 0}\n  flat = cut box(50, 20, h: 12) at {x: 0, y: 15, z: -1}\n  nose = fillet edges(flat, c.side) 1 }");
+    let nose = |meets: &[bool]| {
+        let m = ploceus_kernel::tessellate_for_contact(&b, &inside, &convex, 2.7, meets, &MeshParams { chord_tol: 0.1, max_angle: 0.18 });
+        m.tri_face.iter().filter(|f| b.faces[f.ix()].tag.to_string() == "nose.face").count()
+    };
+    let round: Vec<bool> = (0..b.faces.len()).map(|i| !matches!(b.surface_of(ploceus_kernel::FaceId(i as u32)), ploceus_geom::Surface::Plane { .. })).collect();
+    assert!(nose(&round) > 1_000, "{} triangles on the nose", nose(&round));
+}
