@@ -154,6 +154,7 @@ fn a_press_fit_presses_as_lame_says() {
 /// hardly rub by the middle of where they do. (The way through the play counted as sliding: each side was rubbed as hard as friction goes,
 /// away from the middle of where it lies.)
 #[test]
+#[ignore = "nightly: 3 minutes of solving"]
 fn play_is_not_slid_through() {
     let mut good = true;
     for (s, play) in [(1.0, 0.02), (1.0, 0.1), (3.0, 0.3)] {

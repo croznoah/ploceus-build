@@ -61,7 +61,7 @@ Only both together hold everywhere. This is still an experiment, and consistent 
 
 ### 3. Tidy the tests
 Picking tests by name and tier already exists, so this is small. No rewrite.
-- [ ] Split the few giant tests so each part can rerun alone. (The slowest on 2026-12-31: a bolt in a captive nut, 86 minutes, and a sunk bolt, two hours, as prints with the 15% infill that no `printer` line means now. Solid, as they were meant, 27 and 11 minutes on a cluster machine; two glue tests went from 400 seconds to 40.)
+- [x] Split the few giant tests so each part can rerun alone. (Each is one design already: what was giant was the solve. A bolt in a captive nut took 86 minutes and takes 12, a sunk bolt two hours and takes 5, on a cluster machine with 8 cores; the longest is a pin with play, 15. All 276 that solve something come to two and a half hours of such a machine, a quarter of an hour on many. The 14 over two minutes that ran every time are marked nightly.)
 - [x] Add topic names (`scripts/check topic joints`): joints, stress, buckling, heat, motion, printing.
 - [x] Run last time's failures first (on the cluster).
 - [ ] Keep every fault we've found as its own small test. (Done for the ones found since 2026-12-27.)

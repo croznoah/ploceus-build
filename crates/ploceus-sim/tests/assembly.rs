@@ -103,6 +103,7 @@ fn a_block_that_is_squeezed_slides_outward() {
 /// A plate held at one end that rests on a floor, pulled up at the other by a block glued on it: each finer mesh goes on from where
 /// it still lay on the floor. Begun with all of it held down again, it came up a row of elements a round.
 #[test]
+#[ignore = "nightly: 4 minutes of solving"]
 fn what_has_come_up_from_the_floor_stays_up_on_a_finer_mesh() {
     let mut plate = body([0.0; 3], [60.0, 12.0, 4.0], 0.3, 3.0);
     let mut block = body([48.0, 0.0, 4.0], [60.0, 12.0, 12.0], 0.3, 3.0);

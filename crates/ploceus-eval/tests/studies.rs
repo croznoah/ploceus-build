@@ -530,6 +530,7 @@ check assembly_safety(arm) >= 1
 ";
 
 #[test]
+#[ignore = "nightly: 12 minutes of solving"]
 fn a_bolt_into_a_captive_nut_holds_what_it_goes_through() {
     let nut = check(&built(BOLTED), "assembly_safety").clone();
     assert!(nut.pass == Some(true) && nut.detail.contains("1 screw tightened"), "{}", nut.detail);
@@ -544,6 +545,7 @@ fn a_bolt_into_a_captive_nut_holds_what_it_goes_through() {
 const TAPPED: f64 = 4.12;
 
 #[test]
+#[ignore = "nightly: 3 minutes of solving"]
 fn a_bolt_into_a_tapped_hole_holds_as_well_as_it_did() {
     let tapped = check(&built(&BOLTED.replace("hole(M5 clearance) on plate.top", "hole(M5 tap) on plate.top").replace("  trap = cut hex(M5 nut) on plate.bottom at {x: 0, y: 0} }", "}").replace(" nut: base.trap", "")), "assembly_safety").clone();
     assert!((value(&tapped) / TAPPED - 1.0).abs() < 0.05, "{}", tapped.detail);
@@ -570,6 +572,7 @@ check assembly_safety(pin) >= 2
 }
 
 #[test]
+#[ignore = "nightly: 5 minutes of solving"]
 fn a_sunk_bolt_presses_on_the_floor_of_its_counterbore() {
     let thick = BOLTED.replace("z: 8) at {x: 25, y: 0, z: 10}", "z: 12) at {x: 25, y: 0, z: 10}").replace("M5x20", "M5x25");
     // (The same bolt with its head on top: 5.03, three quarters of an hour to solve again.)
@@ -737,6 +740,7 @@ fn a_welded_plate_uses_its_beads_as_worked_out_by_hand() {
 /// plate held at its edge: 540 MPa by the plate formula, where it passed with 45 as one block with what it is on. A strip
 /// welded at its two ends is a beam held at both, and pulls each bead open.
 #[test]
+#[ignore = "nightly: 3 minutes of solving"]
 fn a_fillet_holds_along_its_bead_and_not_all_over() {
     let cover = |way: &str| built(&format!("part base material S355 {{ p = box(180, 180, h: 30) at {{x: 0, y: 0, z: -30}} }}\npart cover material S355 {{ s = box(120, 120, h: 6) }}\nweld cover to base fillet 5 mm\nfixed base.p.bottom\nload 16000 N on cover.s.top toward {way} within x -8..8, y -8..8\ncheck assembly_stress(cover) <= 355 MPa\ncheck weld_safety(cover) >= 1.5\n"));
     let up = cover("+z");
@@ -839,6 +843,7 @@ fn gate(end: f64) -> String {
 }
 
 #[test]
+#[ignore = "nightly: 6 minutes of solving"]
 fn a_welded_frame_of_tubes_is_solved_and_sways_as_a_frame_does() {
     let m = built(&(gate(20.0) + "check weld_safety(a) >= 1.5\ncheck assembly_stress(a) <= 235 MPa\n"));
     assert!(!m.diags.iter().any(|d| d.code == "W0645"), "a corner on both sides");
@@ -929,6 +934,7 @@ check weld_fatigue(b, cycles: 2000000) >= 1
 }
 
 #[test]
+#[ignore = "nightly: 4 minutes of solving"]
 fn a_tube_welded_all_round_breaks_beside_the_weld_in_soft_aluminium() {
     let m = built("part flange material al6061 {
   f = box(80, 80, h: 10)
@@ -1063,6 +1069,7 @@ fn a_long_weld_holds_a_load_where_it_is() {
 
 /// A frame welded by one of its feet is not held by the other, which only stands there, or a hair above.
 #[test]
+#[ignore = "nightly: 3 minutes of solving"]
 fn a_foot_without_a_bead_is_not_welded() {
     let feet = |gap: f64, what: &str, limit: &str| told(&format!("part base material S355 {{ p = box(300, 60, h: 30) at {{x: 0, y: 0, z: -30}} }}\npart arm material S355 {{\n  one = box(8, 40, h: 20) at {{x: -100, y: 0, z: 0}}\n  two = add box(8, 40, h: {}) at {{x: 100, y: 0, z: {gap}}}\n  top = add box(208, 40, h: 8) at {{x: 0, y: 0, z: 20}}\n}}\nweld arm to base fillet 5 mm on arm.one.side(+x), arm.one.side(-x)\nfixed base.p.bottom\nload 500 N on arm.two.side(+x) toward +z\ncheck {what}(arm) {limit}\n", 20.0 - gap), what).0.unwrap();
     let apart = feet(1.0, "assembly_stress", "<= 355 MPa");
@@ -1074,6 +1081,7 @@ fn a_foot_without_a_bead_is_not_welded() {
 
 /// A rod through a deep hole, welded at one end of it, is free down the hole: its neck in there carries all of the pull.
 #[test]
+#[ignore = "nightly: 2 minutes of solving"]
 fn a_rod_is_held_where_its_weld_is() {
     let rod = |neck: f64| told(&format!("part base material S355 {{ p = box(60, 60, h: 60) at {{x: 0, y: 0, z: 0}}\n  h = cut cylinder(d: 20, h: 80) at {{x: 0, y: 0, z: -10}} }}\npart rod material S355 {{ a = cylinder(d: 20, h: 30) at {{x: 0, y: 0, z: -10}}\n  neck = add cylinder(d: {neck}, h: 20) at {{x: 0, y: 0, z: 20}}\n  b = add cylinder(d: 20, h: 60) at {{x: 0, y: 0, z: 40}} }}\nweld rod to base fillet 6 mm on base.p.bottom\nfixed base.p.side(+x)\nload 50000 N on rod.b.top toward +z\ncheck assembly_safety(rod) >= 1\n"), "assembly_safety").0.unwrap();
     // 50 kN over 78.5 mm2: 637 MPa, and a little more where it gets narrow.
@@ -1230,6 +1238,7 @@ fn a_load_that_comes_through_another_part_is_not_left_out() {
 
 /// Glue between two parts that are welded too counts for nothing: it held a cover up all over, and was never judged.
 #[test]
+#[ignore = "nightly: 3 minutes of solving"]
 fn glue_beside_a_weld_is_not_counted() {
     let with = "part base material S355 { p = box(200, 200, h: 20) at {x: 0, y: 0, z: -20}\n  h = cut cylinder(d: 20, h: 40) at {x: 0, y: 0, z: -30} }\npart cover material S355 { s = box(120, 120, h: 4) }\nweld cover to base fillet 4 mm\nglue cover to base 0.1 MPa\nfixed base.p.bottom\nload 7000 N on cover.s.bottom toward +z within x -9..9, y -9..9\ncheck weld_safety(cover) >= 1\ncheck assembly_safety(cover) >= 1\n";
     let (a, b) = (told(with, "assembly_safety").0.unwrap(), told(&with.replace("glue cover to base 0.1 MPa\n", ""), "assembly_safety").0.unwrap());
@@ -1280,6 +1289,7 @@ fn a_coped_tube_is_welded_along_its_seam() {
 
 /// A tightened screw beside a weld presses all the time: what comes and goes on the weld is the load alone.
 #[test]
+#[ignore = "nightly: 3 minutes of solving"]
 fn a_tightened_screw_does_not_tire_the_weld_beside_it() {
     let strap = |hole: &str, screw: &str| told(&format!("part base material S355 {{ p = box(120, 80, h: 20) at {{x: 0, y: 0, z: -20}}\n  t = cut hole(M12 tap, depth: 18) on p.top at {{x: 0, y: 0}} }}\npart strap material S355 {{ s = box(80, 24, h: 8)\n{hole} }}\nweld strap to base fillet 4 mm on strap.s.side(+y), strap.s.side(-y)\n{screw}fixed base.p.bottom\nload 1000 N on strap.s.side(+x) toward +x\ncheck weld_fatigue(strap, cycles: 2000000) >= 1\n"), "weld_fatigue").0.unwrap();
     let hole = "  h = cut hole(M12 clearance) on s.top at {x: 0, y: 0} through";
@@ -1290,6 +1300,7 @@ fn a_tightened_screw_does_not_tire_the_weld_beside_it() {
 /// EN 1993-1-9, table 8.5: a plate welded right through onto a block tires sooner the thicker that is. And which part a weld
 /// names first says nothing about which of them stands.
 #[test]
+#[ignore = "nightly: 4 minutes of solving"]
 fn a_tee_on_a_thick_block_tires_sooner() {
     let tee = |thick: f64, way: &str| told(&format!("part base material S355 {{ p = box(140, 60, h: {thick}) at {{x: 0, y: 0, z: -{thick}}} }}\npart post material S355 {{ s = box(12, 60, h: 80) }}\nweld {way} butt checked\nfixed base.p.bottom\nload 30000 N on post.s.top toward +z\ncheck weld_fatigue(post, cycles: 2000000) >= 1\n"), "weld_fatigue").0.unwrap();
     for (thick, class) in [(30.0, 71.0), (90.0, 63.0), (110.0, 56.0), (140.0, 56.0)] {
@@ -1480,6 +1491,7 @@ fn a_butt_weld_holds_by_what_is_under_the_load() {
 /// What comes and goes on a short stretch tires the weld where it is stressed most (a plane model of the rail: 77 mm hold it, 0.78
 /// of a butt weld).
 #[test]
+#[ignore = "nightly: 4 minutes of solving"]
 fn a_short_load_that_comes_and_goes_tires_the_weld_under_it() {
     let of = |weld: &str, f: f64| told(&format!("part base material S355 {{ p = box(460, 80, h: 40) at {{x: 0, y: 0, z: -40}} }}\npart rail material S355 {{ r = box(400, 12, h: 60) }}\nweld rail to base {weld}\nfixed base.p.bottom\nload {f} N on rail.r.top toward +z within x -5..5\ncheck weld_fatigue(rail, cycles: 2000000) >= 1\n"), "weld_fatigue").0.unwrap();
     let (butt, fillet) = (of("butt", 40000.0), of("fillet 4 mm", 20000.0));
