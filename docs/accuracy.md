@@ -12,6 +12,7 @@ Each kind of check below was compared with [CalculiX](http://www.calculix.de) on
 | Pinned parts, snug or with play | CalculiX; statics by hand | the link within 5%, a lightly loaded fork up to 9% high | 24, each four ways, and 12 with sealed answers |
 | One printed part, solid or hollow | CalculiX; statics by hand | stress within about 4%; thin parts up to 21% high where they are held, the safe side | some of the 60, and 34 with sealed answers |
 | Bolted parts | CalculiX with solid screws; formulas by hand | within about 5%; a hollow part joined to a plate 30% high, the safe side | 18, and 11 with sealed answers |
+| Parts that only press on each other: a rod in a seat (square, chamfered or with a lead-in), a foot on a plate | CalculiX with contact and friction | away from the edge of what presses, seats within 4% and the foot within 2% | 4 |
 | Glued parts | CalculiX | within 1.6%, lightly loaded blocks 5% | 24, each four ways |
 | Vibration | CalculiX; NAFEMS FV32 | within 0.7% | 40 |
 | Buckling | CalculiX | within 0.4% | 32 |

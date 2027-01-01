@@ -11,6 +11,7 @@ pub mod material;   // what parts are made of: the material type, the printed pl
 pub mod stock;      // metals, stock and moulded plastics, wood, composites, rubber
 pub mod tetmesh;    // tetrahedral mesher from a closed triangle mesh
 pub mod fea;        // linear static FEA, quadratic tets, sparse solver, adaptive refinement
+pub(crate) mod near;  // what is near a place, of many spots that each reach some way
 pub mod judge;      // what of a solve counts: found from the part's shape, never from the mesh
 pub mod layer;      // one layer of elements through thin parts
 pub mod sparse;     // sparse matrices, preconditioned CG, Lanczos/eigen
