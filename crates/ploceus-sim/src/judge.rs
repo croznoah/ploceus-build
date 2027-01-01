@@ -553,13 +553,20 @@ impl<'a> Judge<'a> {
             }
         }
         for j in joints {
-            let mut walls = vec![(along(scale(j.joined, -1.0), j.free), along(scale(j.free, -1.0), j.joined))];
+            // What is pressed at the end of a face goes straight in from it, into the same wall whether the edge there is square or has a chamfer:
+            // the chamfer carries nothing. (Only a face that is the same on both sides of the line goes on past what presses on it. A chamfer of 0.5
+            // was taken for one, and the rim of a seat had a spike of 0.05 mm with 25 mm of metal behind it: 76 to 150 MPa on finer and finer
+            // meshes, where the square edge has 17. And down a steep one, as along its slope, a plate of 20 mm was a wall of 0.9.)
+            let meet = dot3(j.joined, j.free);
+            let goes_on = meet > if j.glued { 0.5 } else { 1.0 - 1e-9 };
+            let down = if !j.glued && meet > 1e-6 { scale(j.joined, -1.0) } else { along(scale(j.joined, -1.0), j.free) };
+            let mut walls = vec![(down, along(scale(j.free, -1.0), j.joined))];
             // (A face that goes on past the joint: beside it, not under it.)
-            if dot3(j.joined, j.free) > 0.5 {
+            if goes_on {
                 let out = unit(cross(sub(j.b, j.a), j.joined));
                 walls = vec![(out, scale(j.free, -1.0))];
             }
-            lines.push(Line { a: j.a, b: j.b, kind: Kind::Joint, walls, faces: None, over: None, sag: j.sag, past: (dot3(j.joined, j.free) > 0.5).then(|| unit(cross(sub(j.b, j.a), j.joined))), wall: OnceLock::new(), even: OnceLock::new(), even_at_joint: OnceLock::new(), core: OnceLock::new(), low: OnceLock::new(), near: OnceLock::new(), between: None, glued: j.glued && dot3(j.joined, j.free) <= 0.5, presses: !j.glued, under: (!j.glued && j.ring && dot3(j.joined, j.free) <= 0.5).then(|| (along(scale(j.free, -1.0), j.joined), along(scale(j.joined, -1.0), j.free))) });
+            lines.push(Line { a: j.a, b: j.b, kind: Kind::Joint, walls, faces: None, over: None, sag: j.sag, past: goes_on.then(|| unit(cross(sub(j.b, j.a), j.joined))), wall: OnceLock::new(), even: OnceLock::new(), even_at_joint: OnceLock::new(), core: OnceLock::new(), low: OnceLock::new(), near: OnceLock::new(), between: None, glued: j.glued && !goes_on, presses: !j.glued, under: (!j.glued && j.ring && !goes_on).then(|| (along(scale(j.free, -1.0), j.joined), down)) });
         }
         let mut judge = Judge { problem, lines, hollow: sharp.hollow, grid: HashMap::default(), rounds: HashMap::default(), cell: 1.0 };
         let reach = crate::pool::runs(judge.lines.len(), 16, |i| judge.stretch(i, REACH));
@@ -2040,6 +2047,38 @@ mod tests {
         assert!(got.len() == n as usize && got.iter().all(|w| (w - thick).abs() < 0.01), "{got:?}");
         // (And without it, what it was: all the way out, a different one on each side.)
         assert!(walls(false).iter().any(|w| *w > 5.0 * thick));
+    }
+
+    /// Where the face that is pressed ends, its spike reaches as far whether the edge is square or has a chamfer. (By the chamfer it
+    /// ended after a tenth of it: the rim of a seat was told by the stress of its own edge.)
+    #[test]
+    fn a_chamfer_beside_what_presses_leaves_the_wall_as_thick() {
+        // A block 40 wide, 20 high and 30 long, pressed on all of its top, up to a chamfer along one side of it.
+        let reach = |chamfer: Option<(f64, f64)>, ring: bool| -> (f64, f64) {
+            let (x, z) = chamfer.unwrap_or((0.0, 0.0));
+            let mut outline = vec![[0.0, 0.0], [40.0, 0.0], [40.0, 20.0 - z], [40.0 - x, 20.0], [0.0, 20.0]];
+            if chamfer.is_none() { outline.remove(2); }
+            let n = outline.len() as u32;
+            let vertices: Vec<P3> = [0.0, 30.0].iter().flat_map(|&y| outline.iter().map(move |p| [p[0], y, p[1]])).collect();
+            let mut triangles: Vec<[u32; 3]> = (1..n - 1).flat_map(|k| [[0, k, k + 1], [n, n + k + 1, n + k]]).collect();
+            triangles.extend((0..n).flat_map(|k| { let m = (k + 1) % n; [[k, n + k, n + m], [k, n + m, m]] }));
+            let block = FeaProblem { vertices, triangles, material: fea::Elastic::isotropic(70_000.0, 0.3, 2700.0), supports: vec![], loads: vec![], options: Default::default() };
+            let free = if chamfer.is_some() { unit([z, 0.0, x]) } else { [1.0, 0.0, 0.0] };
+            let rim = JointRim { a: [40.0 - x, 0.0, 20.0], b: [40.0 - x, 30.0, 20.0], glued: false, joined: [0.0, 0.0, 1.0], free, ring, sag: 0.0 };
+            let judge = Judge::new(&block, &[rim]);
+            let i = judge.lines.iter().position(|l| l.kind == Kind::Joint).expect("the rim");
+            assert!(judge.lines[i].past.is_none());
+            (judge.wall(i), judge.reach(i, REACH))
+        };
+        for ring in [false, true] {
+            let (wall, square) = reach(None, ring);
+            assert!((wall - if ring { 20.0 } else { 40.0 }).abs() < 0.01 && square > 4.0, "{wall} {square}");
+            // (At 45 degrees, and leaning less and more.)
+            for chamfer in [(0.5, 0.5), (0.8, 0.4), (2.0, 2.0), (0.4, 0.8), (0.3, 1.0)] {
+                let (w, r) = reach(Some(chamfer), ring);
+                assert!((w - wall).abs() <= 2.01 && (0.9..1.1).contains(&(r / square)), "{chamfer:?}: {w} of {wall}, {r} of {square}");
+            }
+        }
     }
 
     /// What is read off an edge comes to what the parabola through it has at the edge, each part of the
