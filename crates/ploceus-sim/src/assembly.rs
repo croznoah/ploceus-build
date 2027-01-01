@@ -140,6 +140,8 @@ impl Default for AssemblyOptions {
 #[derive(Clone, Copy, Debug)]
 pub struct Spot {
     pub at: P3,
+    /// Out of the joint's second part. (Not of the one that is the second here: that is the coarser of the two, on each mesh anew.)
+    n: P3,
     pub gap: f64,
     pub press: f64,
     /// How much of the face it stands for, mm2, and with what the second part pushes the first
@@ -1868,6 +1870,8 @@ impl AssemblyResult {
 /// The spots of a joint, to find the one nearest a place.
 struct Nearest {
     spots: Vec<P3>,
+    /// Which way each faces (none given: no matter).
+    faces: Vec<P3>,
     /// In cells twice as wide each time.
     grids: [std::cell::OnceCell<std::collections::HashMap<[i64; 3], Vec<u32>>>; 6],
     cell: f64,
@@ -1875,16 +1879,18 @@ struct Nearest {
 
 impl Nearest {
     /// `area`: of the face they lie on.
-    fn of(spots: Vec<P3>, area: f64) -> Nearest {
+    fn of(spots: Vec<P3>, faces: Vec<P3>, area: f64) -> Nearest {
         let cell = (2.0 * (area / spots.len().max(1) as f64).sqrt()).max(1e-6);
-        Nearest { spots, cell, grids: Default::default() }
+        Nearest { spots, faces, cell, grids: Default::default() }
     }
 
     /// The nearest within a cell or two, and further off only where there is none so near. (Cells are as wide as the spots lie
     /// apart on the whole. Away from a hole with a fine mesh round it they lie much further apart: a tenth of the points there
     /// found none, were taken to press and to grip in full, and a strap under a screw took fifteen rounds for two to come off
     /// its plate again.)
-    fn at(&self, p: P3) -> Option<usize> {
+    /// (And of those that face as `n` does: where a lid's rim meets its lip, six points on the lip took after the rim beside them, were
+    /// taken to press, and drew it 0.3 mm across to the wall: 23 rounds to come back from that, and eight without.)
+    fn at(&self, p: P3, n: P3) -> Option<usize> {
         self.grids.iter().enumerate().find_map(|(k, grid)| {
             let cell = self.cell * (1 << k) as f64;
             let key = |p: P3| p.map(|x| (x / cell).floor() as i64);
@@ -1899,6 +1905,9 @@ impl Nearest {
             let mut best: Option<(f64, u32)> = None;
             for d in 0..27 {
                 for &i in grid.get(&[c[0] + d % 3 - 1, c[1] + d / 3 % 3 - 1, c[2] + d / 9 - 1]).into_iter().flatten() {
+                    if self.faces.get(i as usize).is_some_and(|f| dot(*f, n) < 0.7) {
+                        continue;
+                    }
                     let far = norm(sub(self.spots[i as usize], p));
                     if best.is_none_or(|b| (far, i) < b) {
                         best = Some((far, i));
@@ -2685,7 +2694,8 @@ fn once<'a>(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[He
         // (The finer of the two is held against the other.)
         let mean = |m: &Model| m.mesh.boundary.iter().map(|f| fea::face_area_normal(f, &m.mesh.nodes).0).sum::<f64>() / m.mesh.boundary.len() as f64;
         let (a, b) = if mean(models[a]) <= mean(models[b]) { (a, b) } else { (b, a) };
-        ways.push(if a == joint.parts.0 { 1.0 } else { -1.0 });
+        let way = if a == joint.parts.0 { 1.0 } else { -1.0 };
+        ways.push(way);
         let k = FIRM * stiff[a].min(stiff[b]);
         let mut found = across(j, models[a], models[b], (from[a], from[b]), k, if joint.glued { opts.reach.min(GLUED) } else { opts.reach }, joint.seam.as_deref().map(|s| (s, joint.glued)), deadline).map_err(|_| out_of_time("finding where the parts meet"))?;
         if !joint.glued {
@@ -2693,12 +2703,12 @@ fn once<'a>(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[He
         }
         // (On a finer mesh: what pressed on the one before, most of it does again. Beside a weld, which holds them
         // anyway, nothing does to begin with: begun with all of it pressed, a cover pulled up peeled off ring by ring.)
-        let was = before.filter(|_| !joint.glued).map(|b| &b.joints[j].spots).map(|s| (Nearest::of(s.iter().map(|s| s.at).collect(), s.iter().map(|s| s.area).sum()), s));
+        let was = before.filter(|_| !joint.glued).map(|b| &b.joints[j].spots).map(|s| (Nearest::of(s.iter().map(|s| s.at).collect(), s.iter().map(|s| s.n).collect(), s.iter().map(|s| s.area).sum()), s));
         // (By how large the elements were asked to be, which changes little from one to the next: by each
         // one's own size the firmer spots took a third more of an even pressure.)
         for p in &mut found {
             p.k /= made[a].1.at(p.at).max(made[b].1.at(p.at));
-            let was = was.as_ref().and_then(|(near, spots)| near.at(p.at).map(|i| &spots[i]));
+            let was = was.as_ref().and_then(|(near, spots)| near.at(p.at, p.n.map(|x| way * x)).map(|i| &spots[i]));
             (p.on, p.grip) = if joint.glued { (true, 1.0) } else { was.map_or((p.gap <= TOUCH && joint.seam.is_none(), joint.friction), |s| if tightened { s.tight } else { s.end }) };
             p.ends = was.map(|s| s.end);
             p.tight = was.map_or((false, 0.0), |s| s.tight);
@@ -2934,9 +2944,9 @@ fn once<'a>(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[He
         if let Some(b) = before.filter(|b| loaded && !b.rested.is_empty()) {
             let at: Vec<P3> = b.rested.iter().map(|r| r.0).collect();
             let wide: P3 = std::array::from_fn(|k| at.iter().map(|p| p[k]).fold(f64::MIN, f64::max) - at.iter().map(|p| p[k]).fold(f64::MAX, f64::min));
-            let near = Nearest::of(at, (wide[0] * wide[1]).max(wide[1] * wide[2]).max(wide[2] * wide[0]));
+            let near = Nearest::of(at, Vec::new(), (wide[0] * wide[1]).max(wide[1] * wide[2]).max(wide[2] * wide[0]));
             for (r, on) in rests.iter().zip(&mut resting) {
-                *on = near.at(spot_of(r.0)).is_none_or(|i| b.rested[i].1);
+                *on = near.at(spot_of(r.0), [0.0; 3]).is_none_or(|i| b.rested[i].1);
             }
         }
         if loaded && tightened {
@@ -3616,7 +3626,7 @@ fn once<'a>(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[He
                     push[k] += press * p.n[k] * p.area;
                     sideways[k] += side[k] * p.area;
                 });
-                r.spots.push(Spot { at: p.at, gap, press, area: p.area, push: std::array::from_fn(|k| ways[j] * (press * p.n[k] + side[k]) * p.area) , tight: p.tight, end: (p.on, p.grip), steps: p.steps });
+                r.spots.push(Spot { at: p.at, n: p.n.map(|x| ways[j] * x), gap, press, area: p.area, push: std::array::from_fn(|k| ways[j] * (press * p.n[k] + side[k]) * p.area) , tight: p.tight, end: (p.on, p.grip), steps: p.steps });
             }
             r.shear = norm(sideways);
             // (How hard, as a patch of the joint carries it: at one point it hangs on how the two meshes meet.)
@@ -3852,15 +3862,17 @@ mod tests {
     /// A finer mesh finds what was nearest on the one before also where its spots lay far apart.
     #[test]
     fn the_nearest_spot_is_found_where_they_lie_far_apart() {
-        let spot = |x: f64, area: f64| Spot { at: [x, 0.0, 0.0], gap: 0.0, press: 0.0, area, push: [0.0; 3], tight: (false, 0.0), end: (false, 0.0), steps: 0 };
+        let spot = |x: f64, area: f64| Spot { at: [x, 0.0, 0.0], n: [0.0, 0.0, 1.0], gap: 0.0, press: 0.0, area, push: [0.0; 3], tight: (false, 0.0), end: (false, 0.0), steps: 0 };
         // A thousand close to a hole, and ten away from it.
         let spots: Vec<Spot> = (0..1000).map(|i| spot(0.01 * i as f64, 1e-4)).chain((0..10).map(|i| spot(11.0 + i as f64, 1.0))).collect();
-        let near = Nearest::of(spots.iter().map(|s| s.at).collect(), spots.iter().map(|s| s.area).sum());
+        let near = Nearest::of(spots.iter().map(|s| s.at).collect(), spots.iter().map(|s| s.n).collect(), spots.iter().map(|s| s.area).sum());
         for x in [0.123, 9.99, 11.4, 13.45, 17.6, 20.2] {
             let least = spots.iter().map(|s| (s.at[0] - x).abs()).fold(f64::INFINITY, f64::min);
-            assert_eq!(near.at([x, 0.0, 0.0]).map(|i| (spots[i].at[0] - x).abs()), Some(least), "{x}");
+            assert_eq!(near.at([x, 0.0, 0.0], [0.0, 0.0, 1.0]).map(|i| (spots[i].at[0] - x).abs()), Some(least), "{x}");
         }
-        assert!(near.at([1000.0, 0.0, 0.0]).is_none());
+        assert!(near.at([1000.0, 0.0, 0.0], [0.0, 0.0, 1.0]).is_none());
+        // (Nor round a corner, however near.)
+        assert!(near.at([0.123, 0.0, 0.0], [1.0, 0.0, 0.0]).is_none());
     }
 
     /// What a patch of a joint carries is the same by cells as spot by spot.
