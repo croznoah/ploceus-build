@@ -1181,6 +1181,14 @@ fn round(m: &Model, near: impl Fn(P3, P3) -> bool, within: impl Fn(P3) -> bool, 
 /// How far a round face's facets may lie off it, mm.
 const SAG: f64 = 0.2;
 
+/// From how many degrees on a face falls away from what presses beside it.
+const LEAD: f64 = 3.0;
+
+/// How far a point is from the line through these two.
+fn off_line(p: P3, a: P3, b: P3) -> f64 {
+    norm(cross(sub(p, a), unit(sub(b, a))))
+}
+
 /// The edges of `a`'s faces that lie on `b`: where the joint between them ends, for `b` (whose face
 /// goes on past it) and for `a` itself.
 /// (`on`: as near as that they are joined. Glued where one curves away from the other, that goes on
@@ -1205,7 +1213,10 @@ fn rims(a: &FeaProblem, b: &FeaProblem, on: f64, play: f64, glued: bool) -> (Vec
     for ((p, q), two) in &met {
         let [t, o] = two[..] else { continue };
         let (n1, n2) = (nrm(&a.vertices, &a.triangles[t]), nrm(&a.vertices, &a.triangles[o]));
-        if dot(n1, n2) > 25f64.to_radians().dcos() {
+        // (So flat an edge may be between two facets of a round face. Where it is between two faces, a lead is one from `LEAD` on: a cone of
+        // 20 degrees at the end of a seat had what is endless at its edge for its stress, 28 to 185 MPa on finer and finer meshes.)
+        let flat = dot(n1, n2) > 25f64.to_radians().dcos();
+        if flat && (glued || !a.options.surface.as_ref().is_some_and(|s| s.0.face_of(t as u32) != s.0.face_of(o as u32))) {
             continue;
         }
         let (p, q) = (p.map(|x| x as f64 * 1e-6), q.map(|x| x as f64 * 1e-6));
@@ -1240,8 +1251,18 @@ fn rims(a: &FeaProblem, b: &FeaProblem, on: f64, play: f64, glued: bool) -> (Vec
                 }
             }
             let face = index.normals[index.nearest_by(mid, |t| if faces(t) { 0.0 } else { 10.0 * ON }).0 as usize];
-            let Some((mine, free)) = [((n1, t), (n2, o)), ((n2, o), (n1, t))].into_iter().find(|m| dot(m.0.0, face) < -0.9) else { continue };
+            let Some((mine, free)) = [((n1, t), (n2, o)), ((n2, o), (n1, t))].into_iter().filter(|m| dot(m.0.0, face) < -0.9).reduce(|x, y| if dot(y.0.0, face) < dot(x.0.0, face) - 1e-9 && flat { y } else { x }) else { continue };
+            let past = free.1;
             let ((mine, s1), (free, s2)) = (outward(a, mine.1 as u32, mine.0, mid), outward(a, free.1 as u32, free.0, mid));
+            if flat {
+                // (It falls away from there, and from what presses too.)
+                let far = a.triangles[past].map(|i| a.vertices[i as usize]).into_iter().max_by(|x, y| off_line(*x, s, e).total_cmp(&off_line(*y, s, e))).unwrap_or(mid);
+                let in_it: P3 = std::array::from_fn(|k| mid[k] + 0.5 * (far[k] - mid[k]));
+                let falls = 0.5 * off_line(in_it, s, e) * LEAD.to_radians().dsin();
+                if dot(mine, free) > LEAD.to_radians().dcos() || dot(sub(in_it, mid), mine) > -falls || index.distance(in_it) < index.distance(mid) + falls {
+                    continue;
+                }
+            }
             on_a.push(JointRim { a: s, b: e, glued, joined: mine, free, ring: s1 < 1e-6 && s2 >= 1e-6, sag: s1.max(s2) });
             on_b.push(JointRim { a: s, b: e, glued, joined: face, free: face, ring: false, sag: 0.0 });
         }

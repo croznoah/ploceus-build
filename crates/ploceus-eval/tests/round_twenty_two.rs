@@ -123,6 +123,24 @@ fn a_bought_hinge_turns() {
     assert!(m.notes.iter().any(|n| n.code == "N0300" && n.text.contains("moves freely")), "{:#?}", m.notes);
 }
 
+/// What a rod presses into a seat it sticks out of does not hang on how the seat's rim is broken: square, by a chamfer of 0.5, or by
+/// a lead of 20 degrees that leaves 23.5 of its 40 mm. (By the last two it was told by what is endless at the edge: 140 and 185 MPa.)
+#[test]
+#[ignore = "nightly: three seats solved with their rods"]
+fn a_seats_rim_does_not_decide_what_it_holds() {
+    let peak = |rim: &str| {
+        let m = evaluate(&format!("part rod material steel {{ r = cylinder(d: 25, h: 80) at {{x: 0, y: -40, z: 30}} along +y }}\npart block material al6082 made: machined {{\n  b = box(62, 40, h: 30)\n  seat = cut cylinder(d: 25, h: 42) at {{x: 0, y: -21, z: 30}} along +y\n{rim}}}\nfixed block.b.bottom\nload 12000 N on rod.r.side toward -z\ncheck assembly_safety(block) >= 5\n"));
+        let c = check(&m, "assembly_safety(block");
+        assert_eq!(c.pass, Some(true), "{rim}: {c:?}");
+        c.detail.split("peak ").nth(1).and_then(|t| t.split(' ').next()?.parse::<f64>().ok()).unwrap()
+    };
+    let square = peak("");
+    let chamfer = peak("  lead = chamfer edges(seat.side, b) 0.5\n");
+    let cone = peak("  one = cut cone(d1: 31, d2: 25, h: 8.24) at {x: 0, y: -20, z: 30} along +y\n  two = cut cone(d1: 31, d2: 25, h: 8.24) at {x: 0, y: 20, z: 30} along -y\n");
+    assert!((chamfer / square - 1.0).abs() < 0.1, "{chamfer} for {square}");
+    assert!((cone / (square * 40.0 / 23.5) - 1.0).abs() < 0.15, "{cone} for {square}");
+}
+
 /// The gap from a chamfer round a bore to the pin in it was measured square to the chamfer, past its
 /// edge: 0.11 mm into the pin, pressed there at 1100 MPa. (It is 2.0 at the thread, so 2 cannot be proven.)
 #[test]
@@ -151,6 +169,6 @@ check assembly_safety(top, tight: 6250 N) >= 1.5
 ",
     );
     assert_eq!(check(&m, "assembly_safety(bottom").pass, Some(true), "{:?}", check(&m, "assembly_safety(bottom"));
-    // (Not proven: what the pipe presses at the rim of the upper seat, which it sticks out of, has no settled figure yet. On the plan.)
-    assert_ne!(check(&m, "assembly_safety(top").pass, Some(false), "{:?}", check(&m, "assembly_safety(top"));
+    // (4.8. By what has no finite value at the rim of its seat it read 0.63, and never settled.)
+    assert_eq!(check(&m, "assembly_safety(top").pass, Some(true), "{:?}", check(&m, "assembly_safety(top"));
 }
