@@ -273,7 +273,7 @@ fn slips_are_named_for_what_they_are() {
     let own = said("part a material PLA {\n  b = box(40, 40, h: 10)\n  for h in [5, 10] {\n    h = cut hole(d: 4) on b.top at {x: h, y: 0} through\n  }\n}\n", "E0101");
     assert!(own.contains("`h` is what this `for` counts with"), "{own}");
     assert!(said(&format!("{two}assembly {{\n  let q = 5\n  c slide +z range [0, q]\n}}\n"), "E0102").contains("does not go inside `assembly`"));
-    assert!(said(&format!("param n = 4 in 2..8 step 2\n{two}"), "E0102").contains("in [2, 4, 6, 8]"));
+    assert!(said(&format!("param n = 4 step 2 in 2..8\n{two}"), "E0102").contains("`step` stands right behind the range"));
     assert!(said("param on = 1\npart a material PLA {\n  b = box(40, 40, h: 10)\n  if on > 0 { h = cut hole(d: 4) on b.top through }\n}\n", "E0101").contains("for i in 1..1 if on > 0"));
 }
 

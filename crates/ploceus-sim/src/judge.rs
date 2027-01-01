@@ -17,7 +17,7 @@
 
 use crate::fea::{self, FeaProblem, Load, Peak, QuadMesh, SharpEdges, SupportKind, seg_dist};
 use ploceus_geom::math::Math;
-use crate::tetmesh::{HashMap, P3, add, cross, dist, dot3, scale, sub, unit};
+use crate::tetmesh::{HashMap, P3, TriIndex, add, closest_on_tri, cross, dist, dot3, scale, sub, unit};
 use std::sync::OnceLock;
 
 /// How far a sharp edge or a rim disturbs the stress round it, of the wall it is in.
@@ -214,6 +214,43 @@ pub(crate) fn outward(problem: &FeaProblem, t: u32, n: P3, p: P3) -> (P3, f64) {
     let way = sub(add(p, scale(n, 0.3)), q);
     // (Near the end of a face what is nearest is its edge, and no way out.)
     if dot3(way, way) > 1e-4 && dot3(unit(way), n) > 0.95 { (unit(way), dist(on, p)) } else { (n, 0.0) }
+}
+
+/// How far a part's surface goes on from a place on it, the way `into` along it and round its edges, before it is no more of what `on` says
+/// (of a place, and how far along the way that is). None that is not at once is nought.
+pub(crate) fn goes_on_for(own: &TriIndex, on: &dyn Fn(P3, f64) -> bool, from: P3, into: P3) -> f64 {
+    let near = |p: P3| {
+        let t = own.nearest_by(p, |_| 0.0).0;
+        let [a, b, c] = own.t[t as usize].map(|i| own.v[i as usize]);
+        (closest_on_tri(p, a, b, c), own.normals[t as usize])
+    };
+    let most = own.v.iter().fold(0.0f64, |m, p| m.max(dist(*p, from))) * 4.0;
+    // (Just in from the edge it starts at, whose two faces are as near.)
+    let (mut at, mut n) = near(add(from, scale(into, 1e-3)));
+    let (mut way, mut far) = (into, 0.0);
+    let mut step: f64 = 0.02;
+    while far < most {
+        let go = |way: P3, s: f64| {
+            let (q, m) = near(add(at, scale(way, s)));
+            (dist(q, at) > 0.5 * s).then_some((q, m, s))
+        };
+        // Along the face, or where it ends down or up the next one.
+        let on_it = |&(q, _, s): &(P3, P3, f64)| on(q, far + s);
+        let Some((q, m, s)) = [way, scale(n, -1.0), n].into_iter().find_map(|w| go(w, step)).filter(on_it) else {
+            if step <= 0.02 {
+                return far;
+            }
+            step = (0.5 * step).max(0.02);
+            continue;
+        };
+        let to = unit(sub(q, at));
+        let flat = sub(to, scale(m, dot3(to, m)));
+        // (Round an edge it goes on down the next face.)
+        way = if dot3(flat, flat) > 0.25 { unit(flat) } else if dot3(to, n) < 0.0 { scale(n, -1.0) } else { way };
+        (at, n, far) = (q, m, far + s);
+        step = (0.15 * far).max(0.02);
+    }
+    f64::INFINITY
 }
 
 /// One figure of a solve, and what it is of.
@@ -515,6 +552,11 @@ fn cells(cell: f64, a: P3, b: P3, by: f64) -> impl Iterator<Item = (i64, i64, i6
 }
 
 impl<'a> Judge<'a> {
+    /// The same of the same part, with other edges of what is joined to it.
+    pub(crate) fn with(&self, joints: &[JointRim]) -> Judge<'a> {
+        Judge::new(self.problem, joints)
+    }
+
     pub fn new(problem: &'a FeaProblem, joints: &[JointRim]) -> Judge<'a> {
         let sharp = SharpEdges::find(&problem.vertices, &problem.triangles, problem.options.surface.as_ref().map(|s| s.0.as_ref()));
         let mut lines: Vec<Line> = Vec::new();
@@ -535,8 +577,14 @@ impl<'a> Judge<'a> {
                 met.entry((a.min(b), a.max(b))).or_default().push(i as u32);
             }
         }
+        let own = (!problem.supports.is_empty()).then(|| TriIndex::new(&problem.vertices, &problem.triangles));
         for (s, sup) in problem.supports.iter().enumerate() {
             let held: std::collections::HashSet<u32> = sup.triangles.iter().copied().collect();
+            // All that holds as it does, which holds as one.
+            let all: Vec<[u32; 3]> = problem.supports.iter().filter(|q| q.kind == sup.kind).flat_map(|q| &q.triangles).map(|&t| problem.triangles[t as usize]).collect();
+            let holds = (!all.is_empty()).then(|| TriIndex::new(&problem.vertices, &all));
+            let from = lines.len();
+            let mut inward: Vec<P3> = Vec::new();
             for &t in &sup.triangles {
                 let tri = problem.triangles[t as usize];
                 for k in 0..3 {
@@ -555,8 +603,17 @@ impl<'a> Judge<'a> {
                     }
                     let between = problem.options.surface.as_ref().map(|q| (q.0.face_of(t), q.0.face_of(o))).map(|(x, y)| (x.min(y), x.max(y)));
                     lines.push(Line { a, b, kind: Kind::Rim(s), walls: vec![if dot3(n, free) > 0.7 { (scale(n, -1.0), scale(free, -1.0)) } else { (along(scale(n, -1.0), free), along(scale(free, -1.0), n)) }], faces: None, over: Some(if dot3(n, free) > 0.7 { unit(cross(sub(b, a), n)) } else { n }), sag: s1.max(s2), past: (dot3(n, free) > 0.7).then(|| unit(cross(sub(b, a), n))), wall: OnceLock::new(), even: OnceLock::new(), even_at_joint: OnceLock::new(), core: OnceLock::new(), low: OnceLock::new(), near: OnceLock::new(), between, glued: false, presses: false, across: f64::INFINITY, round: 0.0, under: None });
+                    inward.push(unit(cross(n, sub(b, a))));
                 }
             }
+            // (As far as what presses does, and for the same reason: a block of 60 held by its lowest 3 mm on two sides had all within 15 mm of
+            // them left out, and passed at 2.9 with a push that shears those 3 mm off at 0.7.)
+            let (Some(own), Some(holds)) = (&own, &holds) else { continue };
+            let wide = crate::pool::runs(inward.len(), 16, |i| {
+                let l = &lines[from + i];
+                goes_on_for(own, &|p, _| holds.distance(p) < 1e-3, scale(add(l.a, l.b), 0.5), inward[i])
+            });
+            lines[from..].iter_mut().zip(wide).for_each(|(l, w)| l.across = w);
         }
         for j in joints {
             // (Where a round begins, however large it is: it presses less hard there than a sharp edge in the same place would.)

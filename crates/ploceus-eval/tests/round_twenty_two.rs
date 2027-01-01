@@ -217,6 +217,34 @@ fn a_narrow_land_presses_on_what_is_right_under_it() {
     assert_eq!(c.pass, Some(false), "{c:?}");
 }
 
+/// No more is left out beside an edge than what presses or holds there is wide. Each of these passed, at 1.6 to 10, and gives way by hand: a foot
+/// that lies in the middle of an edge, one with three corners, a block held by its lowest 6 mm and pushed at its top, and a wide ram that is
+/// pressed 1 mm from its end.
+#[test]
+#[ignore = "nightly: four small feet and holds"]
+fn what_is_narrow_hides_no_more_than_its_width() {
+    let block = "part block material steel made: machined { b = box(60, 60, h: 60) at {x: 0, y: 0, z: 0} }\nfixed block.b.bottom\ncheck assembly_safety(block) >= 1\n";
+    for (of, src) in [
+        ("assembly_safety", format!("{block}part pad material alloysteel made: machined {{ r = box(3, 3, h: 5) at {{x: 28.5, y: 0, z: 60}} }}\nload 3150 N on pad.r.top toward -z\n")),
+        ("assembly_safety", format!("{block}part pad material alloysteel made: machined {{ r = polygon([27, 30], [30, 27], [30, 30], h: 3) at {{x: 0, y: 0, z: 60}} }}\nload 1575 N on pad.r.top toward -z\n")),
+        ("safety_factor", "part block material steel made: machined { b = box(60, 40, h: 60) at {x: 0, y: 0, z: 0} }\nfixed block.b.side(-x) within z 0..6\nfixed block.b.side(+x) within z 0..6\nload 48000 N on block.b.top toward +x\ncheck safety_factor(block) >= 1\n".into()),
+        ("assembly_safety", "part block material steel made: machined { b = box(60, 10, h: 60) at {x: 0, y: 0, z: 0} }\npart ram material alloysteel made: machined { r = box(60, 10, h: 30) at {x: 0, y: 0, z: 60} }\nfixed block.b.bottom\nload 9000 N on ram.r.top toward -z within x 28..30\ncheck assembly_safety(block) >= 1\n".into()),
+    ] {
+        let m = evaluate(&src);
+        let c = check(&m, of);
+        assert_eq!(c.pass, Some(false), "{src}\n{c:?}");
+    }
+}
+
+/// But what is gripped from two sides bends as it does by hand, 267 MPa: it presses further in as its edges give.
+#[test]
+#[ignore = "nightly: a bar in a slot"]
+fn a_bar_in_a_slot_is_judged_by_how_it_bends() {
+    let m = evaluate("part holder material alloysteel made: machined { u = polygon([-30, -15], [0, -15], [0, -3], [-20, -3], [-20, 3], [0, 3], [0, 15], [-30, 15], h: 10) at {x: 0, y: 0, z: 0} }\npart bar material steel made: machined { b = box(60, 6, h: 10) at {x: 10, y: 0, z: 0} }\nfixed holder.u.bottom\nload 300 N on bar.b.side(+x) toward +y\ncheck assembly_safety(bar) >= 1\n");
+    let c = check(&m, "assembly_safety");
+    assert_eq!(c.pass, Some(true), "{c:?}");
+}
+
 /// Screws that break hold nothing shut, also where the metal under their heads gives before them: four of M5 pulled with 15 kN each, that take 11.
 #[test]
 #[ignore = "nightly: two plates and four screws"]

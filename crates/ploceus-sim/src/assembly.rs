@@ -1208,18 +1208,51 @@ fn falls_round(of: &FeaProblem, t: usize, (a, b): (P3, P3), n: P3, square: &dyn 
     (falls * 2.0 * half / chord, falls * 2.0 * half, unit(std::array::from_fn(|k| across[k] - dot(across, n) * n[k])))
 }
 
+/// Which way what presses at an edge goes on from it, which runs `along`, and whether that may as well be the other way.
+fn way_in(r: &JointRim, along: P3) -> (P3, bool) {
+    let goes_on = dot(r.joined, r.free) > 1.0 - 1e-9;
+    (if goes_on { unit(cross(along, r.joined)) } else { unit(std::array::from_fn(|k| dot(r.free, r.joined) * r.joined[k] - r.free[k])) }, goes_on)
+}
+
+/// How wide it really presses from an edge on, by where it did in a solve: twice as far as the middle of what presses there is off it, as
+/// an off-centre footing on soil is counted (Meyerhof). None where it presses over about all of its width, or goes round a bend.
+/// `spots`: where the parts touch there, and how hard each place presses, N. (A ram 60 wide with its push 1 mm from its end had all within
+/// 15 mm of that left out, and passed at 1.9 with more on that end than it can carry at all.)
+fn pressed_across(r: &JointRim, spots: &[(P3, f64)]) -> Option<f64> {
+    /// As few places as say where the middle is.
+    const FEW: usize = 24;
+    let (mid, along): (P3, P3) = (std::array::from_fn(|k| 0.5 * (r.a[k] + r.b[k])), unit(sub(r.b, r.a)));
+    let (into, either) = way_in(r, along);
+    let near: Vec<(f64, f64, f64, f64)> = spots.iter().map(|(p, f)| { let d = sub(*p, mid); (dot(d, along).abs(), dot(d, into), dot(d, r.joined).abs(), *f) }).collect();
+    let mut beside = 0.5 * norm(sub(r.b, r.a));
+    let most = near.iter().map(|n| n.0).fold(beside, f64::max);
+    while near.iter().filter(|n| n.0 <= beside).count() < FEW && beside < most {
+        beside *= 1.5;
+    }
+    [1.0, -1.0].into_iter().take(if either { 2 } else { 1 }).filter_map(|side| {
+        let (mut all, mut by, mut bent) = (0.0, 0.0, 0.0);
+        for (_, t, off, f) in near.iter().filter(|n| n.0 <= beside && side * n.1 > -0.05 && side * n.1 < 1.05 * r.across) {
+            if *off > 0.2 * t.abs() + 0.3 {
+                bent += f;
+            } else {
+                (all, by) = (all + f, by + f * (side * t).max(0.0));
+            }
+        }
+        (all > 0.0 && bent < 0.1 * all).then(|| 2.0 * by / all)
+    }).reduce(f64::max).filter(|w| *w < 0.8 * r.across)
+}
+
 /// How wide what presses is from each edge of it on, to the next edge that runs as it does: of one joint, on one part. Edges no
 /// further apart than `same` are the same one, of the one part and of the other. `off`: how far what presses is off a place. (Halfway across it is
 /// as near as at the edge: a pin's end half a mm past where its bore's chamfer begins was the other side of a strip so wide, and the pin had
-/// 969 MPa for 128.)
-fn measure_across(rims: &mut [JointRim], same: f64, off: &(dyn Fn(P3) -> f64 + Sync)) {
+/// 969 MPa for 128.) `goes`: how far it goes on from a place the one way, for where no such edge is: a three-cornered foot has none.
+fn measure_across(rims: &mut [JointRim], same: f64, off: &(dyn Fn(P3) -> f64 + Sync), goes: &(dyn Fn(P3, P3) -> f64 + Sync)) {
     let of = |r: &JointRim| -> (P3, P3) { (std::array::from_fn(|k| 0.5 * (r.a[k] + r.b[k])), unit(sub(r.b, r.a))) };
     let all: Vec<(P3, P3)> = rims.iter().map(of).collect();
     let wide = crate::pool::runs(rims.len(), 16, |i| {
         let (r, (mid, along)) = (&rims[i], all[i]);
-        let goes_on = dot(r.joined, r.free) > 1.0 - 1e-9;
         // (Into what is pressed. In the middle of a face which side that is on is not said: whichever is less.)
-        let into = if goes_on { unit(cross(along, r.joined)) } else { unit(std::array::from_fn(|k| dot(r.free, r.joined) * r.joined[k] - r.free[k])) };
+        let (into, goes_on) = way_in(r, along);
         let mut over: Vec<(f64, P3)> = all.iter().zip(rims.iter()).filter_map(|(o, other)| {
             let to: P3 = { let t = dot(sub(mid, o.0), o.1).clamp(-0.5 * norm(sub(other.b, other.a)), 0.5 * norm(sub(other.b, other.a))); std::array::from_fn(|k| o.0[k] + t * o.1[k] - mid[k]) };
             let (far, in_it) = (norm(to), dot(to, into));
@@ -1228,9 +1261,19 @@ fn measure_across(rims: &mut [JointRim], same: f64, off: &(dyn Fn(P3) -> f64 + S
         over.sort_by(|a, b| a.0.total_cmp(&b.0));
         let here = off(mid);
         let on = |t: f64, to: P3| off(std::array::from_fn(|k| mid[k] + t * to[k]));
-        over.into_iter().find(|o| on(0.5, o.1) <= here.min(on(1.0, o.1)) + (0.1 * o.0).min(0.05)).map_or(f64::INFINITY, |o| o.0)
+        over.into_iter().find(|o| on(0.5, o.1) <= here.min(on(1.0, o.1)) + (0.1 * o.0).min(0.05)).map_or_else(|| {
+            // (In the middle of a face by whichever side is pressed.)
+            let back = if goes_on { goes(mid, into.map(|x| -x)) } else { 0.0 };
+            goes(mid, into).max(back)
+        }, |o| o.0)
     });
-    for (r, w) in rims.iter_mut().zip(wide) {
+    // (At the sharp corner of a foot it is as wide as it gets to be along that edge within as far: right at the tip that is nothing, and a
+    // three-cornered foot was read where the stress has no end.)
+    let widest = crate::pool::runs(rims.len(), 16, |i| {
+        let (mid, along) = all[i];
+        all.iter().zip(&wide).filter(|(o, w)| **w > wide[i] && w.is_finite() && dot(along, o.1).abs() > 0.9999 && { let d = norm(sub(o.0, mid)); d <= **w && off_line(o.0, mid, [0, 1, 2].map(|k| mid[k] + along[k])) < 1e-3 * d.max(1.0) }).map(|(_, w)| *w).fold(wide[i], f64::max)
+    });
+    for (r, w) in rims.iter_mut().zip(widest) {
         r.across = w;
     }
 }
@@ -1293,6 +1336,15 @@ fn rims(a: &FeaProblem, b: &FeaProblem, on: f64, play: f64, glued: bool) -> (Vec
                 let round = [side, cross(n, side)].iter().any(|&w| dot(out(w), out(w.map(|x| -x))) < 1.0 - 1e-6);
                 let most = if round { play } else { on };
                 if norm(sub(foot, own)) > most {
+                    continue;
+                }
+                // (Nor past the end of a flat one, which goes on for ever where it is asked what is nearest on it: the edge of a block up to
+                // 0.9 mm past the corner of a foot counted as pressed, with nothing across from it. A foot of 3 by 3 with 350 MPa under it passed
+                // at 3.3 when it was 5 high, and failed at 0.68 when it was 4. A pin's end half a mm past where its hole's chamfer begins is one: it is as
+                // near that edge as the pin is round.)
+                let off = sub(own, crate::tetmesh::closest_on_tri(own, index.v[index.t[near as usize][0] as usize], index.v[index.t[near as usize][1] as usize], index.v[index.t[near as usize][2] as usize]));
+                let up = dot(off, n);
+                if !round && norm(std::array::from_fn(|k| off[k] - up * n[k])) > on + 0.25 * up.abs() {
                     continue;
                 }
             }
@@ -1452,7 +1504,9 @@ fn solve_all(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[H
     let patched: Vec<Option<FeaProblem>> = bodies.iter().map(|b| fea::patched(b, crate::tetmesh::enclosed_volume(&b.vertices, &b.triangles).abs())).collect();
     let bodies = if patched.iter().any(|p| p.is_some()) { &patched.into_iter().zip(bodies).map(|(p, b)| p.unwrap_or_else(|| b.clone())).collect::<Vec<_>>()[..] } else { bodies };
     let mut ends: Vec<Vec<JointRim>> = vec![Vec::new(); bodies.len()];
-    for j in joints {
+    // And of which joint each of them is.
+    let mut of: Vec<Vec<usize>> = vec![Vec::new(); bodies.len()];
+    for (q, j) in joints.iter().enumerate() {
         let before = [j.parts.0, j.parts.1].map(|k| ends[k].len());
         for (a, b) in [j.parts, (j.parts.1, j.parts.0)] {
             let (on_a, on_b) = {
@@ -1471,17 +1525,32 @@ fn solve_all(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[H
             ends[a].extend(on_a.into_iter().filter(mine));
             ends[b].extend(on_b.into_iter().filter(mine));
         }
+        (0..bodies.len()).for_each(|k| of[k].resize(ends[k].len(), q));
         // (Glued too: a bar on the outermost 3 mm of a block 60 deep had all within 24 mm left out, and 300 MPa under it passed. Of a weld
         // the seam says where it ends.)
         if j.seam.is_none() || !j.glued {
             for ((k, o), n) in [j.parts, (j.parts.1, j.parts.0)].into_iter().zip(before) {
                 let [own, on] = [k, o].map(|k| TriIndex::new(&bodies[k].vertices, &bodies[k].triangles));
                 // (Halfway across a strip of a round face the straight way is off both of them.)
-                measure_across(&mut ends[k][n..], ON.max(0.05), &|p| on.distance(p) - own.distance(p));
+                let off = |p: P3| on.distance(p) - own.distance(p);
+                // (As far as what presses there may come to touch: it ends where the other part does, not where there is play between the two.
+                // A pin that leans in its hole was off it from 0.6 mm in, and was read 0.15 mm beside its edge, where nothing settles.)
+                let play = if j.glued { opts.reach.min(GLUED) } else { opts.reach } + SAG;
+                let meets = |p: P3, _: f64| {
+                    let [t, o] = [&own, &on].map(|i| i.nearest_by(p, |_| 0.0).0 as usize);
+                    let n = own.normals[t];
+                    let to = sub(crate::tetmesh::closest_on_tri(p, on.v[on.t[o][0] as usize], on.v[on.t[o][1] as usize], on.v[on.t[o][2] as usize]), p);
+                    let up = dot(to, n);
+                    up.abs() <= play && norm(std::array::from_fn(|k| to[k] - up * n[k])) <= 0.02 + 0.25 * up.abs()
+                };
+                measure_across(&mut ends[k][n..], ON.max(0.05), &off, &|from, into| crate::judge::goes_on_for(&own, &meets, from, into));
             }
         }
     }
-    let judges: Vec<Judge> = bodies.iter().zip(&ends).map(|(b, e)| Judge::new(b, e)).collect();
+    let all: Vec<Judge> = bodies.iter().zip(&ends).map(|(b, e)| Judge::new(b, e)).collect();
+    let edges = Edges { judges: &all, ends: &ends, of: &of };
+    // Those where it turned out to press over less than all of its width.
+    let mut narrow: Vec<Option<Judge>> = bodies.iter().map(|_| None).collect();
     let curved: Vec<CurvedFacets> = bodies.iter().map(|b| CurvedFacets::of(b)).collect();
     let mut floors = vec![1.0; bodies.len()];
     let mut sizes: Option<Vec<SizeGrid>> = None;
@@ -1494,9 +1563,9 @@ fn solve_all(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[H
     let mut over = false;
     // What the sizes asked for now were made from, and how much each figure had moved there.
     let mut from: Option<(Vec<SizeGrid>, Option<Vec<Vec<f64>>>)> = None;
-    let compare = |r: &AssemblyResult, reads: &[Read]| {
+    let compare = |r: &AssemblyResult, reads: &[Read], judges: &[&Judge]| {
         let applied = r.bodies.iter().fold([0.0; 3], |t, b| std::array::from_fn(|k| t[k] + b.applied_total[k]));
-        (0..bodies.len()).for_each(|i| crate::calculix::judge_theirs(&bodies[i], &judges[i], applied, (reads[i].figures.vm.peak, r.bodies[i].max_displacement.value)));
+        (0..bodies.len()).for_each(|i| crate::calculix::judge_theirs(&bodies[i], judges[i], applied, (reads[i].figures.vm.peak, r.bodies[i].max_displacement.value)));
     };
     for step in 0..=opts.max_refinements {
         // (Large ones one at a time: each takes gigabytes, and has all the threads. The next has more
@@ -1508,7 +1577,7 @@ fn solve_all(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[H
         let grids = sizes.take();
         let held = before.as_ref().map(|b| &b.0).filter(|b| b.loose.is_empty());
         let one = |from: Option<&AssemblyResult>| {
-            let solve = || once(denser.0.as_deref().unwrap_or(bodies), joints, bolts, heads, opts, &judges, grids.clone(), from, enough, steps, start);
+            let solve = || once(denser.0.as_deref().unwrap_or(bodies), joints, bolts, heads, opts, &edges, grids.clone(), from, enough, steps, start);
             if made > fea::ALONE_TETS / 2 { crate::pool::alone(solve) } else { solve() }
         };
         let mut done = one(held);
@@ -1523,13 +1592,17 @@ fn solve_all(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[H
             }
         }
         let (mut now, mut reads, used) = match done {
-            Ok(r) => r,
+            Ok((now, reads, used, by)) => {
+                narrow = by;
+                (now, reads, used)
+            }
             // (Past what there is room for: the mesh before answers, and says how far it still moved.)
             // (But first finer only where each part is judged.)
             Err(FeaError::Mesh(crate::tetmesh::MeshError::TooManyElements { .. })) if before.is_some() => {
                 let (Some((was, moved)), Some((b, reads))) = (from.take(), &before) else { break };
+                let judges: Vec<&Judge> = all.iter().zip(&narrow).map(|(a, n)| n.as_ref().unwrap_or(a)).collect();
                 let next: Vec<Option<SizeGrid>> = (0..bodies.len())
-                    .map(|i| fea::finer_by(&bodies[i], &judges[i], &curved[i], &was[i], &b.bodies[i].mesh, &reads[i], moved.as_ref().map(|m| &m[i][..]), &mut floors[i], 0.5, 0.0))
+                    .map(|i| fea::finer_by(&bodies[i], judges[i], &curved[i], &was[i], &b.bodies[i].mesh, &reads[i], moved.as_ref().map(|m| &m[i][..]), &mut floors[i], 0.5, 0.0))
                     .collect();
                 if next.iter().all(|n| n.is_none()) {
                     break;
@@ -1546,6 +1619,7 @@ fn solve_all(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[H
             }
             Err(e) => return Err(e),
         };
+        let judges: Vec<&Judge> = all.iter().zip(&narrow).map(|(a, n)| n.as_ref().unwrap_or(a)).collect();
         // (The meshes before, over again: nothing was made finer, and nothing is shown by it.)
         if !opts.forces && !over && before.as_ref().is_some_and(|(b, _)| b.bodies.iter().zip(&now.bodies).all(|(b, n)| b.mesh.tets == n.mesh.tets)) {
             break;
@@ -1594,7 +1668,7 @@ fn solve_all(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[H
             let asked = |i: &usize| !opts.aside.contains(i);
             now.change = Some((0..bodies.len()).filter(asked).map(|i| now.moved[i]).fold(pulls, f64::max));
             // (Nor is a part sure while one that presses on it where it is judged is too coarse there.)
-            let coarse: Vec<bool> = (0..bodies.len()).map(|i| fea::coarse(&judges[i], &curved[i], &used[i], &reads[i])).collect();
+            let coarse: Vec<bool> = (0..bodies.len()).map(|i| fea::coarse(judges[i], &curved[i], &used[i], &reads[i])).collect();
             now.sure = (0..bodies.len()).map(|i| now.moved[i] <= SETTLED && !coarse[i] && !under[i].iter().any(|&o| coarse[o]) && !(over && !under[i].is_empty())).collect();
             now.settled = now.change.is_some_and(|c| c <= SETTLED) && (0..bodies.len()).filter(asked).all(|i| now.sure[i]);
             moved = Some(m);
@@ -1605,8 +1679,8 @@ fn solve_all(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[H
             for i in 0..bodies.len() {
                 let p = reads[i].figures.vm.peak.at;
                 eprintln!("    part {i}: {} tets, elements {:.3} there, facets {:?}, moved {:?}", now.bodies[i].stats.tets, used[i].at(p), curved[i].facet_size_near(p, 1.5 * used[i].at(p)), now.moved.get(i));
-                if i < 2 && fea::coarse(&judges[i], &curved[i], &used[i], &reads[i]) {
-                    eprintln!("      too coarse: {}", fea::too_coarse(&judges[i], &curved[i], &used[i], &reads[i]).join("; "));
+                if i < 2 && fea::coarse(judges[i], &curved[i], &used[i], &reads[i]) {
+                    eprintln!("      too coarse: {}", fea::too_coarse(judges[i], &curved[i], &used[i], &reads[i]).join("; "));
                 }
             }
         }
@@ -1617,17 +1691,17 @@ fn solve_all(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[H
         now.settled |= !now.loose.is_empty() && step > 0;
         let still = |g: &(usize, usize)| now.joints.iter().any(|j| (j.parts == *g || j.parts == (g.1, g.0)) && j.opened_otherwise.is_some_and(|c| c <= SETTLED));
         if !now.settled && !over && !opts.gaps.is_empty() && opts.gaps.iter().all(still) {
-            compare(&now, &reads);
+            compare(&now, &reads, &judges);
             return Ok(AssemblyResult { time: start.elapsed(), ..now });
         }
         if now.settled {
-            compare(&now, &reads);
+            compare(&now, &reads, &judges);
             return Ok(AssemblyResult { time: start.elapsed(), ..now });
         }
         let next: Vec<Option<SizeGrid>> = (0..bodies.len())
             .map(|i| {
-                let still = moved.as_ref().is_some_and(|m| m[i].iter().all(|x| *x <= 0.5 * SETTLED)) && !fea::coarse(&judges[i], &curved[i], &used[i], &reads[i]);
-                if still { None } else { fea::finer(&bodies[i], &judges[i], &curved[i], &used[i], &now.bodies[i].mesh, &reads[i], moved.as_ref().map(|m| &m[i][..]), &mut floors[i]) }
+                let still = moved.as_ref().is_some_and(|m| m[i].iter().all(|x| *x <= 0.5 * SETTLED)) && !fea::coarse(judges[i], &curved[i], &used[i], &reads[i]);
+                if still { None } else { fea::finer(&bodies[i], judges[i], &curved[i], &used[i], &now.bodies[i].mesh, &reads[i], moved.as_ref().map(|m| &m[i][..]), &mut floors[i]) }
             })
             .collect();
         let done = next.iter().all(|n| n.is_none());
@@ -1639,7 +1713,7 @@ fn solve_all(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[H
         }
     }
     let (r, reads) = before.expect("at least one solve");
-    compare(&r, &reads);
+    compare(&r, &reads, &all.iter().zip(&narrow).map(|(a, n)| n.as_ref().unwrap_or(a)).collect::<Vec<_>>());
     Ok(AssemblyResult { time: start.elapsed(), ..r })
 }
 
@@ -2194,11 +2268,11 @@ pub const STAYS: f64 = 0.05;
 
 /// How the parts buckle as they are joined at the end of a solve: what presses on each other stays so.
 #[allow(clippy::too_many_arguments)]
-fn buckles(models: &[&Model], bodies: &[FeaProblem], heads: &[Head], judges: &[Judge], from: &[u32], proj: &[[f64; 9]], nodes: &[P3], system: &System, by_factor: &dyn Fn() -> Option<System>, spine: Option<&crate::spine::Spine>, u: &[f64], enough: f64, deadline: Instant, budget: Duration) -> Result<Buckled, FeaError> {
+fn buckles(models: &[&Model], bodies: &[FeaProblem], heads: &[Head], judges: &[&Judge], from: &[u32], proj: &[[f64; 9]], nodes: &[P3], system: &System, by_factor: &dyn Fn() -> Option<System>, spine: Option<&crate::spine::Spine>, u: &[f64], enough: f64, deadline: Instant, budget: Duration) -> Result<Buckled, FeaError> {
     use crate::buckling::{BucklingOptions, Pressed, by_node, furthest, geometric_stiffness, lowest, no_more_than};
     let of = |i: usize| 3 * from[i] as usize..3 * from[i + 1] as usize;
     let stresses = |i: usize, u: &[f64]| fea::element_stresses(&models[i].mesh, &models[i].d, &by_node(&u[of(i)]), models[i].threads);
-    let pressed: Vec<_> = (0..models.len()).map(|i| { let es = stresses(i, u); geometric_stiffness(models[i], &no_more_than(fea::hardest(&judges[i], &bodies[i], &models[i].mesh, &es), es)) }).collect();
+    let pressed: Vec<_> = (0..models.len()).map(|i| { let es = stresses(i, u); geometric_stiffness(models[i], &no_more_than(fea::hardest(judges[i], &bodies[i], &models[i].mesh, &es), es)) }).collect();
     let presses = |x: &[f64], y: &mut [f64]| {
         for (i, k) in pressed.iter().enumerate() {
             crate::sparse::par_mul(k, &x[of(i)], &mut y[of(i)], models[i].threads);
@@ -2226,7 +2300,7 @@ fn buckles(models: &[&Model], bodies: &[FeaProblem], heads: &[Head], judges: &[J
         system.stands(b, &more, spine.is_some().then_some(&aid), &CgOptions { tol: crate::buckling::SHOWN, max_iter: 1500, deadline: Some(deadline), threads: 0 })
     };
     // (Clear of where the strongest of them breaks; none is asked which of a hundred times it is.)
-    let alone: Vec<Option<f64>> = (0..models.len()).map(|i| fea::used(&judges[i], &bodies[i], &models[i].mesh, &stresses(i, u)).map(|x| 1.0 / x.max(1e-300))).collect();
+    let alone: Vec<Option<f64>> = (0..models.len()).map(|i| fea::used(judges[i], &bodies[i], &models[i].mesh, &stresses(i, u)).map(|x| 1.0 / x.max(1e-300))).collect();
     let strongest = alone.iter().flatten().map(|x| x.min(MANY)).fold(1.0, f64::max);
     let found = lowest(&Pressed { presses: &presses, solve: &solve, holds: &|x, y| system.mul(x, y), free: proj, stands: &stands }, u, &BucklingOptions { enough: Some(enough), clear: Some(enough * strongest), tolerance: 3e-3, ..Default::default() }, deadline).map_err(|e| e.with(budget))?;
     if !found.converged || rough.get() > 1e-4 {
@@ -2238,7 +2312,7 @@ fn buckles(models: &[&Model], bodies: &[FeaProblem], heads: &[Head], judges: &[J
     if std::env::var_os("PLOCEUS_SIM_DEBUG").is_some() {
         eprintln!("  assembly: buckles at {:?}{} after {} steps", found.factors, if found.at_least { " or more" } else { "" }, found.steps);
     }
-    let hardest = |i: usize, x: &[f64]| fea::hardest(&judges[i], &bodies[i], &models[i].mesh, &stresses(i, x));
+    let hardest = |i: usize, x: &[f64]| fea::hardest(judges[i], &bodies[i], &models[i].mesh, &stresses(i, x));
     let adds = each(found.leans.as_ref(), &hardest);
     let leans: Vec<crate::buckling::Leans> = (0..models.len())
         .map(|i| {
@@ -2268,9 +2342,33 @@ fn buckles(models: &[&Model], bodies: &[FeaProblem], heads: &[Head], judges: &[J
     })
 }
 
+/// What each part is judged by, the edges of what is joined to it, and of which joint each of those is.
+struct Edges<'b, 'a> {
+    judges: &'b [Judge<'a>],
+    ends: &'b [Vec<JointRim>],
+    of: &'b [Vec<usize>],
+}
+
+impl<'a> Edges<'_, 'a> {
+    /// What part `i` is judged by where some of what presses on it does so over less than all of its width: see [`pressed_across`].
+    /// (Only where nothing but the loads says where that is: one of the two stands on the other, all one way, and nothing else holds it. What is
+    /// gripped from two sides presses further in as its edges give: a tongue in a slot, 267 MPa where it bends, had 1121.)
+    fn narrowed(&self, i: usize, bodies: &[FeaProblem], bolts: &[Bolt], joints: &[JointResult]) -> Option<Judge<'a>> {
+        let ends = &self.ends[i];
+        let stands = |j: usize| {
+            let all = joints[j].spots.iter().fold(([0.0; 3], 0.0), |(t, by): (P3, f64), s| (std::array::from_fn(|k| t[k] + s.push[k]), by + norm(s.push)));
+            let alone = |p: usize| bodies[p].supports.is_empty() && !bolts.iter().any(|b| b.parts.0 == p || b.parts.1 == p) && !joints.iter().enumerate().any(|(o, r)| o != j && (r.parts.0 == p || r.parts.1 == p));
+            norm(all.0) > 0.9 * all.1 && (alone(joints[j].parts.0) || alone(joints[j].parts.1))
+        };
+        let spots: Vec<Vec<(P3, f64)>> = joints.iter().enumerate().map(|(j, r)| if r.glued || !self.of[i].contains(&j) || !stands(j) { Vec::new() } else { r.spots.iter().filter(|s| s.press > 0.0).map(|s| (s.at, s.press * s.area)).collect() }).collect();
+        let less = crate::pool::runs(ends.len(), 4, |k| if ends[k].glued { None } else { pressed_across(&ends[k], &spots[self.of[i][k]]) });
+        less.iter().any(|w| w.is_some()).then(|| self.judges[i].with(&ends.iter().zip(less).map(|(r, w)| JointRim { across: w.unwrap_or(r.across), ..*r }).collect::<Vec<_>>()))
+    }
+}
+
 /// One solve, on meshes of the given sizes. `before`: what came of it on coarser ones.
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
-fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head], opts: &AssemblyOptions, judges: &[Judge], sizes: Option<Vec<SizeGrid>>, before: Option<&AssemblyResult>, enough: Option<f64>, steps: usize, start: Instant) -> Result<(AssemblyResult, Vec<Read>, Vec<SizeGrid>), FeaError> {
+fn once<'a>(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head], opts: &AssemblyOptions, edges: &Edges<'_, 'a>, sizes: Option<Vec<SizeGrid>>, before: Option<&AssemblyResult>, enough: Option<f64>, steps: usize, start: Instant) -> Result<(AssemblyResult, Vec<Read>, Vec<SizeGrid>, Vec<Option<Judge<'a>>>), FeaError> {
     let deadline = start + opts.budget;
     let dbg = std::env::var_os("PLOCEUS_SIM_DEBUG").is_some();
     let out_of_time = |stage: &str| FeaError::OutOfTime { stage: stage.to_string(), budget: opts.budget, used: None };
@@ -3266,9 +3364,11 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head],
         .collect();
     // What came of it.
     let strips = strips(&points, joints_given, &joints, &ways, &u, bodies);
+    let narrow: Vec<Option<Judge>> = (0..models.len()).map(|i| edges.narrowed(i, bodies, bolts, &joints)).collect();
+    let judges: Vec<&Judge> = edges.judges.iter().zip(&narrow).map(|(a, n)| n.as_ref().unwrap_or(a)).collect();
     let (mut results, reads): (Vec<FeaResult>, Vec<Read>) = crate::pool::map(models.len(), |i| {
         let (m, size, p) = &made[i];
-        fea::result_under(m, p, &judges[i], size, &u[3 * from[i] as usize..3 * from[i + 1] as usize], &cg, &strips[i])
+        fea::result_under(m, p, judges[i], size, &u[3 * from[i] as usize..3 * from[i + 1] as usize], &cg, &strips[i])
     })
     .into_iter()
     .unzip();
@@ -3325,7 +3425,7 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head],
         }
         linked.0 = links;
     }
-    let buckles = enough.filter(|_| loose.is_empty()).map(|enough| buckles(&models, bodies, heads, judges, &from, &proj, &nodes, &system, &|| {
+    let buckles = enough.filter(|_| loose.is_empty()).map(|enough| buckles(&models, bodies, heads, &judges, &from, &proj, &nodes, &system, &|| {
         if system.direct() {
             return None;
         }
@@ -3356,7 +3456,7 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head],
         crate::calculix::write_pressed(Some(&to), &models, &meets.into_values().collect::<Vec<_>>(), &shut, &tight, &now, &u);
     }
     let result = AssemblyResult { bodies: results, joints, bolts, buckles, loose, unsettled, rounds, iterations, refinements: 0, change: None, moved: Vec::new(), pulled: None, settled: false, sure: Vec::new(), stepped: stepped.then_some(steps), time: start.elapsed() };
-    Ok((result, reads, made.into_iter().map(|m| m.1).collect()))
+    Ok((result, reads, made.into_iter().map(|m| m.1).collect(), narrow))
 }
 
 #[cfg(test)]
@@ -3431,18 +3531,18 @@ mod tests {
             .chain(edge([0.0, 0.0, 0.0], [2.0, 0.0, 0.0], [0.0, -1.0, 0.0]))
             .chain(edge([2.0, 10.0, 0.0], [0.0, 10.0, 0.0], [0.0, 1.0, 0.0]))
             .collect();
-        measure_across(&mut rims, 0.5, &|_| 0.0);
+        measure_across(&mut rims, 0.5, &|_| 0.0, &|_, _| f64::INFINITY);
         for (i, r) in rims.iter().enumerate() {
             let wide = if i < 20 { 2.0 } else { 10.0 };
             assert!((r.across - wide).abs() < 1e-9, "{i}: {r:?}");
         }
         // Where the two do not touch between two edges, they are not of one strip.
-        measure_across(&mut rims, 0.5, &|p| if (p[0] - 1.0).abs() < 0.9 { 0.2 } else { 0.0 });
+        measure_across(&mut rims, 0.5, &|p| if (p[0] - 1.0).abs() < 0.9 { 0.2 } else { 0.0 }, &|_, _| f64::INFINITY);
         assert!(rims[..20].iter().all(|r| r.across.is_infinite()), "{rims:?}");
         // Half a round seat goes straight down from its edges: nothing lies across from them.
         let at = |k: usize| { let (s, c) = (std::f64::consts::PI * k as f64 / 24.0).dsin_cos(); [10.0 * c, 0.0, -10.0 * s] };
         let mut seat: Vec<JointRim> = [(at(0), [-1.0, 0.0, 0.0]), (at(24), [1.0, 0.0, 0.0])].map(|(p, n)| JointRim { a: p, b: [p[0], 5.0, p[2]], glued: false, joined: n, free: up, ring: false, sag: 0.0, round: None, across: f64::INFINITY }).to_vec();
-        measure_across(&mut seat, 0.5, &|_| 0.0);
+        measure_across(&mut seat, 0.5, &|_| 0.0, &|_, _| f64::INFINITY);
         assert!(seat.iter().all(|r| r.across.is_infinite()), "{seat:?}");
     }
 
