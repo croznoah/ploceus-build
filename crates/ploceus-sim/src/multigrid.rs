@@ -1143,6 +1143,52 @@ const BLOCK: usize = 64;
 /// The edge each middle node (4 to 9) of an element is on.
 pub(crate) const EDGES: [(usize, usize); 6] = [(0, 1), (1, 2), (0, 2), (0, 3), (1, 3), (2, 3)];
 
+/// What is added up at some of many nodes.
+struct Sums {
+    /// Where each node's is, or none.
+    at: Vec<u32>,
+    of: Vec<M3>,
+}
+
+impl Sums {
+    fn of(nodes: usize) -> Sums {
+        Sums { at: vec![u32::MAX; nodes], of: Vec::new() }
+    }
+    fn plus(&mut self, v: u32, m: &M3, f: f64) {
+        let at = &mut self.at[v as usize];
+        if *at == u32::MAX {
+            *at = self.of.len() as u32;
+            self.of.push([0.0; 9]);
+        }
+        let to = &mut self.of[*at as usize];
+        (0..9).for_each(|t| to[t] += f * m[t]);
+    }
+    /// By the nodes' numbers.
+    fn sorted(&self) -> impl Iterator<Item = (u32, &M3)> {
+        self.at.iter().enumerate().filter(|a| *a.1 != u32::MAX).map(|(v, &at)| (v as u32, &self.of[at as usize]))
+    }
+}
+
+/// From how many links on they are added up node by node, on all threads.
+const MANY_LINKS: usize = 2000;
+
+/// The links of each node that has any: each such node with where its own begin, and there the link and which of its nodes it is.
+fn by_node(links: &[Link], nodes: usize) -> (Vec<(u32, u32)>, Vec<(u32, u32)>) {
+    let mut ptr = vec![0u32; nodes + 1];
+    links.iter().flat_map(|l| &l.nodes).for_each(|n| ptr[n.0 as usize + 1] += 1);
+    (0..nodes).for_each(|i| ptr[i + 1] += ptr[i]);
+    let of = (0..nodes).filter(|&i| ptr[i + 1] > ptr[i]).map(|i| (i as u32, ptr[i])).collect();
+    let mut tied = vec![(0, 0); ptr[nodes] as usize];
+    for (q, l) in links.iter().enumerate() {
+        for (k, n) in l.nodes.iter().enumerate() {
+            let to = &mut ptr[n.0 as usize];
+            tied[*to as usize] = (q as u32, k as u32);
+            *to += 1;
+        }
+    }
+    (of, tied)
+}
+
 /// What a system is made from.
 pub struct Elements<'a> {
     pub nodes: usize,
@@ -1552,6 +1598,9 @@ pub struct System {
     /// What ties nodes to each other beside the elements: in the system's own order, and how each
     /// node moves only as it is free to; less what of it is in the matrix.
     links: Vec<Link>,
+    /// Of many links, each node that any has with where in `tied` its own begin; there the link and which of its nodes, in order.
+    ties: Vec<(u32, u32)>,
+    tied: Vec<(u32, u32)>,
     lumps: Vec<(u32, M3)>,
     /// What the blocks that [`Self::relink`] adds to are without it.
     bare: Vec<(Place, M3)>,
@@ -1828,7 +1877,7 @@ impl System {
             eprintln!("    system: {} nodes, {} blocks of {} colours, {threads} threads; elements {:?}", e.nodes, a.parts.len(), order.colours.len(), t.elapsed() - t2);
         }
         let free: Vec<M3> = if !e.changes { Vec::new() } else { order.old.iter().map(|&i| e.free[i as usize]).collect() };
-        System { order, a, corner, ends, held, rigid, threads, ready: Default::default(), plan, factor: Default::default(), before: Default::default(), room: std::sync::Mutex::new(room), open: e.last.len(), links: Vec::new(), lumps: Vec::new(), bare: Vec::new(), free, often: [worth::OFTEN, worth::SEARCH].contains(&e.worth) || !e.last.is_empty(), queue: Default::default(), shape: (!direct).then(|| (e.tets.to_vec(), e.at.to_vec())), late: Default::default(), late_factor: Default::default() }
+        System { order, a, corner, ends, held, rigid, threads, ready: Default::default(), plan, factor: Default::default(), before: Default::default(), room: std::sync::Mutex::new(room), open: e.last.len(), links: Vec::new(), ties: Vec::new(), tied: Vec::new(), lumps: Vec::new(), bare: Vec::new(), free, often: [worth::OFTEN, worth::SEARCH].contains(&e.worth) || !e.last.is_empty(), queue: Default::default(), shape: (!direct).then(|| (e.tets.to_vec(), e.at.to_vec())), late: Default::default(), late_factor: Default::default() }
     }
 
     fn block(&mut self, p: Place) -> &mut M3 {
@@ -1851,28 +1900,24 @@ impl System {
         }
         // Per node. (Of a link, for the sweeps, how stiff it holds each node by itself: no less
         // than all it does, so what is taken off again beside it leaves it positive.)
-        let mut adds: std::collections::BTreeMap<u32, M3> = Default::default();
-        let mut lumps: std::collections::BTreeMap<u32, M3> = Default::default();
-        let plus = |to: &mut std::collections::BTreeMap<u32, M3>, v: u32, m: &M3, f: f64| {
-            let to = to.entry(v).or_insert([0.0; 9]);
-            (0..9).for_each(|t| to[t] += f * m[t]);
-        };
+        // (A table and not a tree: with 900,000 links of a dozen nodes each the trees took as long as the solve between them.)
+        let (mut adds, mut lumps) = (Sums::of(self.free.len()), Sums::of(if self.plan.is_none() { self.free.len() } else { 0 }));
         for (v, m) in springs {
-            plus(&mut adds, self.order.new[*v as usize], m, 1.0);
+            adds.plus(self.order.new[*v as usize], m, 1.0);
         }
         if self.plan.is_none() {
             for l in links {
                 let all: f64 = l.nodes.iter().map(|c| c.1.abs()).sum();
                 for &(v, c) in &l.nodes {
-                    plus(&mut lumps, self.order.new[v as usize], &l.spring, c.abs() * all);
+                    lumps.plus(self.order.new[v as usize], &l.spring, c.abs() * all);
                 }
             }
-            lumps.iter().for_each(|(&v, m)| plus(&mut adds, v, m, 1.0));
+            lumps.sorted().for_each(|(v, m)| adds.plus(v, m, 1.0));
         }
         let within = |p: &M3, m: &M3| mat3_mul(&mat3_mul(p, m), p);
         let part = |m: &Matrix, i: usize| m.from.partition_point(|&f| f <= i) - 1;
         let mut put: Vec<(Place, M3)> = Vec::new();
-        for (&v, m) in &adds {
+        for (v, m) in adds.sorted() {
             let (v, m) = (v as usize, within(&self.free[v as usize], m));
             let k = part(&self.a, v);
             put.push((Place { corner: false, part: k as u32, at: (self.a.parts[k].vals.len() + v - self.a.from[k]) as u32 }, m));
@@ -1909,7 +1954,8 @@ impl System {
             }
         }
         self.links = links.iter().map(|l| Link { nodes: l.nodes.iter().map(|n| (self.order.new[n.0 as usize], n.1)).collect(), spring: l.spring }).collect();
-        self.lumps = lumps.iter().map(|(&v, m)| (v, within(&self.free[v as usize], m))).collect();
+        self.lumps = lumps.sorted().map(|(v, m)| (v, within(&self.free[v as usize], m))).collect();
+        (self.ties, self.tied) = if self.links.len() < MANY_LINKS { Default::default() } else { by_node(&self.links, self.free.len()) };
         // The sweeps: a node's own block is all that is different of the mesh's.
         let Some(mut c) = self.ready.take() else { return };
         let mut of = vec![false; self.corner.parts.len()];
@@ -2004,17 +2050,46 @@ impl System {
         self.a.mul(team, x, y, desk);
         let times = |m: &M3, v: [f64; 3]| -> [f64; 3] { std::array::from_fn(|r| m[3 * r] * v[0] + m[3 * r + 1] * v[1] + m[3 * r + 2] * v[2]) };
         let at = |x: &[f64], i: u32| -> [f64; 3] { std::array::from_fn(|d| x[3 * i as usize + d]) };
-        for l in &self.links {
+        let pull = |l: &Link| -> [f64; 3] {
             let mut apart = [0.0; 3];
             for &(i, c) in &l.nodes {
                 let v = times(&self.free[i as usize], at(x, i));
                 (0..3).for_each(|d| apart[d] += c * v[d]);
             }
-            let f = times(&l.spring, apart);
-            for &(i, c) in &l.nodes {
-                let v = times(&self.free[i as usize], f);
-                (0..3).for_each(|d| y[3 * i as usize + d] += c * v[d]);
+            times(&l.spring, apart)
+        };
+        if self.ties.is_empty() {
+            for l in &self.links {
+                let f = pull(l);
+                for &(i, c) in &l.nodes {
+                    let v = times(&self.free[i as usize], f);
+                    (0..3).for_each(|d| y[3 * i as usize + d] += c * v[d]);
+                }
             }
+        } else {
+            // (Each node adds up its own, in the order of the links: the same to the last bit as one link after another. On one thread the
+            // 900,000 of a hub's bore took two thirds of every step.)
+            let size = self.links.len().div_ceil(1024).max(64);
+            let mut pulls = vec![[0.0; 3]; self.links.len()];
+            let to = Shared::of(&mut pulls);
+            // Safety: each piece writes its own links, and then its own nodes.
+            team.run(self.links.len().div_ceil(size), |k| {
+                for q in k * size..((k + 1) * size).min(self.links.len()) {
+                    unsafe { *to.at(q) = pull(&self.links[q]) };
+                }
+            });
+            let size = self.ties.len().div_ceil(1024).max(16);
+            let to = Shared::of(y);
+            team.run(self.ties.len().div_ceil(size), |k| {
+                for q in k * size..((k + 1) * size).min(self.ties.len()) {
+                    let (i, from) = self.ties[q];
+                    let until = self.ties.get(q + 1).map_or(self.tied.len(), |t| t.1 as usize);
+                    for &(l, c) in &self.tied[from as usize..until] {
+                        let (c, v) = (self.links[l as usize].nodes[c as usize].1, times(&self.free[i as usize], pulls[l as usize]));
+                        (0..3).for_each(|d| unsafe { *to.at(3 * i as usize + d) += c * v[d] });
+                    }
+                }
+            });
         }
         for (i, m) in &self.lumps {
             let v = times(m, at(x, *i));

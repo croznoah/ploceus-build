@@ -2516,7 +2516,13 @@ fn once(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[Head],
     let layered: usize = made.iter().filter(|m| m.2.options.layer.is_some()).map(|m| m.0.mesh.tets.len()).sum();
     let thin = 2 * layered > tets.len();
     // (Every spot that may press at all, so one order does for every round.)
-    let kin_of = |points: &[Point], rods: &[Rod]| Kin::of(points.iter().map(|p| p.c.iter().map(|c| c.0).collect()).chain(rods.iter().map(|r| r.all())).collect());
+    // (Many spots lie between the same few nodes, and for the order each such set says all there is to say once: with 950,000 spots on the two
+    // rounds of a hub's bore it took a minute and a half to find, each time.)
+    let kin_of = |points: &[Point], rods: &[Rod]| {
+        let mut had: std::collections::HashSet<Vec<u32>> = Default::default();
+        let once = points.iter().map(|p| { let mut of: Vec<u32> = p.c.iter().map(|c| c.0).collect(); of.sort_unstable(); of.dedup(); of });
+        Kin::of(once.filter(|of| had.insert(of.clone())).chain(rods.iter().map(|r| r.all())).collect())
+    };
     let system_of = |worth: f64, kin: &Kin| System::new(
         &Elements {
             nodes: n,
