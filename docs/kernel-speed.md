@@ -679,5 +679,14 @@ machine), and its conjugate gradients 106 s for 120.
   twice.
 - Large pages (glibc asking for them, as the allocator does now) took 9, 7 and 2% off three joints, for 5, 12 and 16% more memory. Keeping freed memory instead of
   handing it back did nearly nothing.
+- How the parts move as a whole is now found four products at a time: 0.49 s for 0.95 on a mesh of 637,000 elements. How hard
+  each place presses, with what lies round it, looks only at the cells within reach of it. Together 0 to 5% off three joints,
+  with every digit the same.
+- A finer mesh begins with what pressed on the one before, place by place. The place before was looked for within a cell or
+  two of the spacing on the whole. Away from a hole with a fine mesh round it there often was none so near, and then it was
+  taken to press and to grip in full. On the last mesh of the 6 mm strip that held plates together that should gape, and
+  15 rounds went into letting go again. Looked for further off where none is near it takes 2, and the joint 93 s for 158; the
+  4 mm strip 274 s for 528, the cover 330 for 422.
+  The largest change of 160 figures in other designs was 0.44%, and no check changed sides.
 - The `iter` build leaves small functions of other pieces of a crate as calls. Two of the places that looked slowest in it
   were not in the release build: time only release builds.

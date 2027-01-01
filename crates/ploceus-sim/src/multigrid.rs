@@ -165,6 +165,7 @@ mod four {
 use four::F4;
 
 mod together;
+pub(crate) use together::LANES;
 
 // ---------------------------------------------------------------------------------------
 // Threads that stay for the whole of a solve

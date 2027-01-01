@@ -8,7 +8,7 @@ use ploceus_geom::math::Math;
 use std::collections::VecDeque;
 use std::sync::mpsc::Sender;
 
-const LANES: usize = 4;
+pub(crate) const LANES: usize = 4;
 /// The steps whose rate says how many more a load needs.
 const LATELY: usize = 15;
 /// The same number of each lane.
@@ -818,6 +818,32 @@ impl System {
         kept.into_iter().for_each(|(i, v)| unsafe { put(x, i, v) });
         for of in self.order.colours.iter().rev() {
             team.run(of.len(), |k| unsafe { c.fine[of.start + k].up_wide(fa[of.start + k], b, x) });
+        }
+    }
+}
+
+impl System {
+    /// [`System::mul`] of [`LANES`] at once, `times` over, while no links are in it: each the same to the last bit, in little more than
+    /// the time of one. `x(t, v)` is what node `v` has the `t`th time, and `y` is told that time and how to get at what came out.
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn mul_lanes(&self, times: usize, x: &(dyn Fn(usize, usize) -> [D; 3] + Sync), y: &mut dyn FnMut(usize, &(dyn Fn(usize) -> [D; 3] + Sync))) {
+        assert!(self.links.is_empty());
+        let (old, new) = (&self.order.old, &self.order.new);
+        let v = |n: usize| vec![[0.0; LANES]; n];
+        let (n, wide) = (3 * old.len(), self.a.desk().x.len());
+        let (mut p, mut q, mut desk) = (v(n), v(n), [v(wide), v(wide)]);
+        for t in 0..times {
+            Team::with(self.threads, |team| {
+                let to = Shared::of(&mut p);
+                team.run(old.len().div_ceil(SOME), |k| {
+                    for i in k * SOME..old.len().min((k + 1) * SOME) {
+                        // Safety: each node has its own place.
+                        unsafe { to.part(3 * i..3 * i + 3) }.copy_from_slice(&x(t, old[i] as usize));
+                    }
+                });
+                self.a.mul_wide(team, &p, &mut q, &mut desk);
+            });
+            y(t, &|v| { let i = 3 * new[v] as usize; [q[i], q[i + 1], q[i + 2]] });
         }
     }
 }

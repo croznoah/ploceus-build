@@ -1794,34 +1794,45 @@ impl AssemblyResult {
 /// The spots of a joint, to find the one nearest a place.
 struct Nearest<'a> {
     spots: &'a [Spot],
+    /// In cells twice as wide each time.
+    grids: [std::cell::OnceCell<std::collections::HashMap<[i64; 3], Vec<u32>>>; 6],
     cell: f64,
-    grid: std::collections::HashMap<[i64; 3], Vec<u32>>,
 }
 
 impl<'a> Nearest<'a> {
     fn of(spots: &'a [Spot]) -> Nearest<'a> {
         let area: f64 = spots.iter().map(|s| s.area).sum();
         let cell = (2.0 * (area / spots.len().max(1) as f64).sqrt()).max(1e-6);
-        let mut grid: std::collections::HashMap<[i64; 3], Vec<u32>> = Default::default();
-        for (i, s) in spots.iter().enumerate() {
-            grid.entry(s.at.map(|x| (x / cell).floor() as i64)).or_default().push(i as u32);
-        }
-        Nearest { spots, cell, grid }
+        Nearest { spots, cell, grids: Default::default() }
     }
 
-    /// The nearest within a cell or two.
+    /// The nearest within a cell or two, and further off only where there is none so near. (Cells are as wide as the spots lie
+    /// apart on the whole. Away from a hole with a fine mesh round it they lie much further apart: a tenth of the points there
+    /// found none, were taken to press and to grip in full, and a strap under a screw took fifteen rounds for two to come off
+    /// its plate again.)
     fn at(&self, p: P3) -> Option<&'a Spot> {
-        let c = p.map(|x| (x / self.cell).floor() as i64);
-        let mut best: Option<(f64, u32)> = None;
-        for d in 0..27 {
-            for &i in self.grid.get(&[c[0] + d % 3 - 1, c[1] + d / 3 % 3 - 1, c[2] + d / 9 - 1]).into_iter().flatten() {
-                let far = norm(sub(self.spots[i as usize].at, p));
-                if best.is_none_or(|b| (far, i) < b) {
-                    best = Some((far, i));
+        self.grids.iter().enumerate().find_map(|(k, grid)| {
+            let cell = self.cell * (1 << k) as f64;
+            let key = |p: P3| p.map(|x| (x / cell).floor() as i64);
+            let grid = grid.get_or_init(|| {
+                let mut grid: std::collections::HashMap<[i64; 3], Vec<u32>> = Default::default();
+                for (i, s) in self.spots.iter().enumerate() {
+                    grid.entry(key(s.at)).or_default().push(i as u32);
+                }
+                grid
+            });
+            let c = key(p);
+            let mut best: Option<(f64, u32)> = None;
+            for d in 0..27 {
+                for &i in grid.get(&[c[0] + d % 3 - 1, c[1] + d / 3 % 3 - 1, c[2] + d / 9 - 1]).into_iter().flatten() {
+                    let far = norm(sub(self.spots[i as usize].at, p));
+                    if best.is_none_or(|b| (far, i) < b) {
+                        best = Some((far, i));
+                    }
                 }
             }
-        }
-        best.map(|b| &self.spots[b.1 as usize])
+            best.map(|b| &self.spots[b.1 as usize])
+        })
     }
 }
 
@@ -1855,23 +1866,38 @@ impl Cells<'_> {
         }
         Cells { held, reach, wide, of }
     }
-    /// How hard they press and how hard they are sheared within `reach` of one, along each axis.
-    fn over_patch(&self, i: usize) -> (f64, f64) {
+    /// How hard they press and how hard they are sheared within `reach` of each, along each axis.
+    fn over_patches(&self) -> Vec<(f64, f64)> {
+        let cells: Vec<(&[i64; 3], &Cell)> = self.of.iter().collect();
+        let each = crate::pool::runs(cells.len(), 1, |c| {
+            let (at, cell) = cells[c];
+            // What any of them can reach into. (Two cells more all round: which one a spot is in is rounded one way, how far off it is
+            // another.)
+            let far = (self.reach / self.wide).ceil() as i64 + 2;
+            let mut round: Vec<&Cell> = Vec::new();
+            for x in at[0] - far..=at[0] + far {
+                for y in at[1] - far..=at[1] + far {
+                    round.extend(self.of.range([x, y, at[2] - far]..=[x, y, at[2] + far]).map(|c| c.1));
+                }
+            }
+            cell.spots.iter().map(|&i| self.over_patch(i as usize, &round)).collect::<Vec<_>>()
+        });
+        let mut out = vec![(0.0, 0.0); self.held.len()];
+        for (c, each) in cells.iter().zip(each) {
+            c.1.spots.iter().zip(each).for_each(|(&i, x)| out[i as usize] = x);
+        }
+        out
+    }
+    fn over_patch(&self, i: usize, round: &[&Cell]) -> (f64, f64) {
         let (p, held) = (self.held[i].0, self.held);
         let on = |q: &P3| (0..3).all(|k| (q[k] - p[k]).abs() <= self.reach);
-        // (A cell more all round: which one a spot is in is rounded one way, how far off it is another.)
-        let [lo, hi] = [-1.0, 1.0].map(|s| p.map(|x| ((x + s * self.reach) / self.wide).floor() as i64 + s as i64));
         let mut t = (0.0, 0.0, [0.0; 3]);
-        for x in lo[0]..=hi[0] {
-            for y in lo[1]..=hi[1] {
-                for c in self.of.range([x, y, lo[2]]..=[x, y, hi[2]]).map(|c| c.1) {
-                    if on(&c.lo) && on(&c.hi) {
-                        add(&mut t, &c.sum);
-                    } else {
-                        for h in c.spots.iter().map(|n| &held[*n as usize]).filter(|h| on(&h.0)) {
-                            add(&mut t, &(h.1, h.1 * h.2, h.3.map(|x| h.1 * x)));
-                        }
-                    }
+        for c in round {
+            if on(&c.lo) && on(&c.hi) {
+                add(&mut t, &c.sum);
+            } else if (0..3).all(|k| c.lo[k] - p[k] <= self.reach && p[k] - c.hi[k] <= self.reach) {
+                for h in c.spots.iter().map(|n| &held[*n as usize]).filter(|h| on(&h.0)) {
+                    add(&mut t, &(h.1, h.1 * h.2, h.3.map(|x| h.1 * x)));
                 }
             }
         }
@@ -1889,9 +1915,8 @@ fn add(t: &mut (f64, f64, P3), x: &(f64, f64, P3)) {
 fn glue(held: &[(P3, f64, f64, P3)], area: f64) -> (f64, P3) {
     let wide = area.sqrt();
     let (pulled, sheared) = ((PATCH * wide).min(SHEET), (SHEARED * wide).min(SHEET));
-    let by = [pulled, sheared].map(|reach| Cells::of(held, reach));
-    let at = |i: usize| ((-by[0].over_patch(i).0).max(0.0).powi(2) + by[1].over_patch(i).1.powi(2)).sqrt();
-    crate::pool::runs(held.len(), 64, at).into_iter().zip(held).fold((0.0, [0.0; 3]), |t, (x, h)| if x > t.0 { (x, h.0) } else { t })
+    let [pulled, sheared] = [pulled, sheared].map(|reach| Cells::of(held, reach).over_patches());
+    pulled.iter().zip(&sheared).map(|(p, s)| ((-p.0).max(0.0).powi(2) + s.1.powi(2)).sqrt()).zip(held).fold((0.0, [0.0; 3]), |t, (x, h)| if x > t.0 { (x, h.0) } else { t })
 }
 
 /// How hard a strip of a metal that gives may be pressed, of its yield: the skin under the middle of a strip between
@@ -3463,8 +3488,7 @@ fn once<'a>(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[He
             r.shear = norm(sideways);
             // (How hard, as a patch of the joint carries it: at one point it hangs on how the two meshes meet.)
             let reach = PATCH * r.area.1.sqrt();
-            let by = Cells::of(&held, reach);
-            for (i, press) in crate::pool::runs(held.len(), 64, |i| by.over_patch(i).0).into_iter().enumerate() {
+            for (i, (press, _)) in Cells::of(&held, reach).over_patches().into_iter().enumerate() {
                 if press > r.hardest.0 {
                     r.hardest = (press, held[i].0);
                 }
@@ -3661,19 +3685,33 @@ mod tests {
         assert!(seat.iter().all(|r| r.across.is_infinite()), "{seat:?}");
     }
 
+    /// A finer mesh finds what was nearest on the one before also where its spots lay far apart.
+    #[test]
+    fn the_nearest_spot_is_found_where_they_lie_far_apart() {
+        let spot = |x: f64, area: f64| Spot { at: [x, 0.0, 0.0], gap: 0.0, press: 0.0, area, push: [0.0; 3], tight: (false, 0.0), end: (false, 0.0), steps: 0 };
+        // A thousand close to a hole, and ten away from it.
+        let spots: Vec<Spot> = (0..1000).map(|i| spot(0.01 * i as f64, 1e-4)).chain((0..10).map(|i| spot(11.0 + i as f64, 1.0))).collect();
+        let near = Nearest::of(&spots);
+        for x in [0.123, 9.99, 11.4, 13.45, 17.6, 20.2] {
+            let least = spots.iter().map(|s| (s.at[0] - x).abs()).fold(f64::INFINITY, f64::min);
+            assert_eq!(near.at([x, 0.0, 0.0]).map(|s| (s.at[0] - x).abs()), Some(least), "{x}");
+        }
+        assert!(near.at([1000.0, 0.0, 0.0]).is_none());
+    }
+
     /// What a patch of a joint carries is the same by cells as spot by spot.
     #[test]
     fn a_patch_by_cells_is_the_same_as_spot_by_spot() {
         let at = |i: usize, k: f64| ((i as f64 * k).dsin() * 43758.5453).fract();
         let held: Vec<(P3, f64, f64, P3)> = (0..3000).map(|i| ([40.0 * at(i, 1.3), 25.0 * at(i, 2.7), 2.0 * at(i, 0.7)], 1.0 + at(i, 3.1).abs(), 30.0 * at(i, 5.9), [at(i, 7.7), at(i, 0.3), at(i, 9.1)])).collect();
         for reach in [0.4, 3.0, 12.0, 200.0] {
-            let by = Cells::of(&held, reach);
+            let by = Cells::of(&held, reach).over_patches();
             for i in (0..held.len()).step_by(37) {
                 let mut t = (0.0, 0.0, [0.0; 3]);
                 for h in held.iter().filter(|h| (0..3).all(|k| (h.0[k] - held[i].0[k]).abs() <= reach)) {
                     add(&mut t, &(h.1, h.1 * h.2, h.3.map(|x| h.1 * x)));
                 }
-                let (a, b) = (by.over_patch(i), (t.1 / t.0, norm(t.2) / t.0));
+                let (a, b) = (by[i], (t.1 / t.0, norm(t.2) / t.0));
                 assert!((a.0 - b.0).abs() < 1e-10 && (a.1 - b.1).abs() < 1e-10, "{reach} {i}: {a:?} {b:?}");
             }
         }

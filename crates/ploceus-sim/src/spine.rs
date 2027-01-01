@@ -7,7 +7,7 @@
 //! With this added to it those come out at once.
 
 use crate::fea;
-use crate::multigrid::{Each, System};
+use crate::multigrid::{Each, LANES, System};
 use crate::sparse::cholesky;
 use crate::tetmesh::P3;
 use std::sync::Mutex;
@@ -132,40 +132,45 @@ impl Spine {
     /// The parts' own stiffness between the slices.
     fn own(&self, nodes: &[P3], system: &System) -> Vec<f64> {
         let n = self.size();
-        // (Each of them fills columns of its own.)
-        let columns = crate::pool::map(APART * WAYS, |k| {
-            let (colour, w) = (k / WAYS, k % WAYS);
-            let mine = |s: usize| self.place[s] as usize % APART == colour;
-            let (mut x, mut y) = (vec![0.0; 3 * nodes.len()], vec![0.0; 3 * nodes.len()]);
-            for v in 0..nodes.len() {
-                for (s, ways) in self.node(nodes, v) {
-                    if mine(s) {
-                        (0..3).for_each(|k| x[3 * v + k] += ways[w][k]);
-                    }
-                }
-            }
-            system.mul(&x, &mut y);
-            let mut out = vec![0.0; n];
-            let mut froms = vec![usize::MAX; n];
-            for v in 0..nodes.len() {
-                let f: P3 = [y[3 * v], y[3 * v + 1], y[3 * v + 2]];
-                for (s, ways) in self.node(nodes, v) {
-                    // The one of this colour that is within reach of this slice.
-                    let Some(from) = (s.saturating_sub(2)..=(s + 2).min(self.middle.len() - 1)).find(|&t| mine(t) && self.place[t] as i64 - self.place[s] as i64 == t as i64 - s as i64) else { continue };
-                    for (u, x) in ways.iter().enumerate() {
-                        out[WAYS * s + u] += f[0] * x[0] + f[1] * x[1] + f[2] * x[2];
-                        froms[WAYS * s + u] = WAYS * from + w;
-                    }
-                }
-            }
-            (out, froms)
-        });
-        let mut own = vec![0.0; n * n];
-        for (out, froms) in columns {
-            for (i, (x, from)) in out.into_iter().zip(froms).enumerate().filter(|c| c.1.1 != usize::MAX) {
-                own[i * n + from] = x;
-            }
+        // Each slice's nodes, and which of a node's two it is.
+        let mut held: Vec<Vec<(u32, bool)>> = vec![Vec::new(); self.middle.len()];
+        for (v, (first, _)) in self.of.iter().enumerate() {
+            held[*first as usize].push((v as u32, false));
+            held[*first as usize + 1].push((v as u32, true));
         }
+        let mut own = vec![0.0; n * n];
+        let mine = |s: usize, k: usize| self.place[s] as usize % APART == k / WAYS;
+        // (Each of them fills columns of its own. Several at a time: it is reading the matrix that takes the time.)
+        let some = |t: usize| (t * LANES..((t + 1) * LANES).min(APART * WAYS)).enumerate();
+        let x = |t: usize, v: usize| {
+            let mut x = [[0.0; LANES]; 3];
+            for (s, ways) in self.node(nodes, v) {
+                for (l, k) in some(t).filter(|k| mine(s, k.1)) {
+                    (0..3).for_each(|d| x[d][l] += ways[k % WAYS][d]);
+                }
+            }
+            x
+        };
+        system.mul_lanes((APART * WAYS).div_ceil(LANES), &x, &mut |t, y| {
+            let rows = crate::pool::map(held.len(), |s| {
+                let mut out = [[0.0; LANES]; WAYS];
+                for &(v, second) in &held[s] {
+                    let (v, y) = (v as usize, y(v as usize));
+                    let ways = self.ways(nodes[v], s, self.of[v].1[second as usize]).map(|x| self.free(v, x));
+                    for (out, x) in out.iter_mut().zip(ways) {
+                        (0..LANES).for_each(|l| out[l] += y[0][l] * x[0] + y[1][l] * x[1] + y[2][l] * x[2]);
+                    }
+                }
+                out
+            });
+            for (s, out) in rows.iter().enumerate().filter(|r| !held[r.0].is_empty()) {
+                for (l, k) in some(t) {
+                    // The one of this colour that is within reach of this slice.
+                    let Some(from) = (s.saturating_sub(2)..=(s + 2).min(self.middle.len() - 1)).find(|&t| mine(t, k) && self.place[t] as i64 - self.place[s] as i64 == t as i64 - s as i64) else { continue };
+                    (0..WAYS).for_each(|u| own[(WAYS * s + u) * n + WAYS * from + k % WAYS] = out[u][l]);
+                }
+            }
+        });
         own
     }
 
