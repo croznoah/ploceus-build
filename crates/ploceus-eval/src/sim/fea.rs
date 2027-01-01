@@ -32,6 +32,8 @@ pub(crate) struct FeaOut {
     pub sharp_peak: Option<(f64, Vec3)>,
     /// That is a round's or a hole's own, not the spike of a sharp edge or a clamp.
     pub spot: bool,
+    /// It is what goes sideways through a spot the part is held at, over all of that.
+    pub as_a_whole: bool,
     /// What counts of the stress after many loads, when that was asked.
     pub lasts: Option<(f64, Vec3, Vec3)>,
     pub layer_tension: Option<(f64, Vec3)>,
@@ -1289,6 +1291,7 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
             vm_dir,
             sharp_peak: sharp,
             spot: !r.singular_peak && r.carried_to.is_some_and(|_| r.max_von_mises.value > 1.15 * vm),
+            as_a_whole: r.by_its_patch,
             lasts: r.lasts.map(|p| (p.value, pv(p.at), principal_dir(&r.of.1))),
             layer_tension: r.max_layer_tension.filter(|_| mat.parts_across()).map(|p| (p.value, pv(p.at))),
             tets: r.stats.tets,
@@ -1585,6 +1588,9 @@ pub(crate) fn answer(o: &FeaOut, mat: &SimMat) -> Answer {
     } else {
         format!("against {} yield {} MPa the way it pulls at {}, where it is nearest that, at {} MPa", mat.m.name, g(yld), super::fmt_pt(at), g(vm))
     };
+    if o.as_a_whole {
+        why += crate::studies::AS_A_WHOLE;
+    }
     if let Some((lt, _)) = o.layer_tension
         && lt > 0.0
         && mat.printed
@@ -1747,6 +1753,7 @@ mod tests {
             vm_dir: Vec3::X,
             sharp_peak: Some((40.0, v3(1.0, 1.0, 1.0))),
             spot: true,
+            as_a_whole: false,
             lasts: Some((30.0, v3(1.0, 0.0, 1.0), Vec3::Z)),
             layer_tension: None,
             weakest: Some((12.0, Vec3::Y, Vec3::Z)),

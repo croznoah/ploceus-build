@@ -1641,6 +1641,9 @@ fn structural(ev: &Ev, sim: &mut Sim, cases: &[LoadCase], n: &str, args: &[Arg],
 fn stiffen_fix(ev: &Ev, i: usize, a: &Answer, m: &SimMat, over: f64, power: f64, what: &str) -> String {
     let pm = &ev.parts[i];
     let k = over.max(1.0).dpowf(1.0 / power);
+    if what == "stress" && a.safety_why.contains(crate::studies::AS_A_WHOLE) {
+        return format!("hold `{}` over about {}× as much area there, or at more places further apart", pm.name, g((over.max(1.0) * 100.0).ceil() / 100.0));
+    }
     // (At the edge of a hole a deeper part is stressed there all the same.)
     let corner = if what == "stress" { inside_corner_at(pm, a.stress_at) } else { None };
     let cut = if what == "stress" && corner.is_none() { peak_at_cut(pm, a.stress_at, m.m.carries(m.printed).map_or(0.0, |d| 0.5 * d.min(5.0))) } else { None };

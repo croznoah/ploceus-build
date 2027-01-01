@@ -72,7 +72,7 @@ impl Seam {
             let [s, e] = b.ends.map(|p| -> P3 { std::array::from_fn(|k| p[k] - b.reach * b.out[k]) });
             // (Out of what is held is in from the bead.)
             let (a, b) = if dot(cross(sub(e, s), n), b.out) < 0.0 { (s, e) } else { (e, s) };
-            JointRim { a, b, glued: true, joined: n, free: n, ring: false, sag: 0.0, round: None, across: f64::INFINITY, here: f64::INFINITY, really: None }
+            JointRim { a, b, glued: true, joined: n, free: n, ring: false, sag: 0.0, round: None, across: f64::INFINITY, here: f64::INFINITY, tip: false, really: None }
         })
     }
 }
@@ -1261,6 +1261,9 @@ fn pressed_across(r: &JointRim, spots: &[(P3, f64)]) -> Option<f64> {
     }).reduce(f64::max).filter(|w| *w < 0.8 * r.here)
 }
 
+/// How many times as far as a strip is wide what ends it disturbs the stress along it, at the most.
+const SLENDER: f64 = 3.0;
+
 /// How wide what presses is from each edge of it on, to the next edge that runs as it does: of one joint, on one part. Edges no
 /// further apart than `same` are the same one, of the one part and of the other. `off`: how far what presses is off a place. (Halfway across it is
 /// as near as at the edge: a pin's end half a mm past where its bore's chamfer begins was the other side of a strip so wide, and the pin had
@@ -1284,21 +1287,86 @@ fn measure_across(rims: &mut [JointRim], same: f64, off: &(dyn Fn(P3) -> f64 + S
             // (In the middle of a face by whichever side is pressed.)
             let back = if goes_on { goes(mid, into.map(|x| -x)) } else { 0.0 };
             goes(mid, into).max(back)
-        }, |o| o.0)
+        }, |o| {
+            let side = |t: f64| { let p: P3 = std::array::from_fn(|k| mid[k] + t * o.1[k]); goes(p, along) + goes(p, along.map(|x| -x)) };
+            let (from, to) = runs_on(&on_line(rims, &all, i), 0.5 * norm(sub(r.b, r.a)));
+            // (At the end of a strip it is as wide as that is long, and no longer than to where it opens out: a tongue of 3 by 20 on a foot of 60 had all of it left out,
+            // for the 60 it ends in.)
+            let begins = side(1.0 / 16.0);
+            if begins > 0.05 && begins < 1.5 * (to - from) && to - from < 2.0 * begins {
+                return (2..16).map(|k| k as f64 / 16.0).find(|t| side(*t) > 2.0 * begins).map_or(o.0, |t| t * o.0);
+            }
+            // (Where the edge runs on past a strip that goes in from it, no more than some times as wide as that is: behind the corner of an angle
+            // lies the other leg, as long as that is, and 3 wide.)
+            let least = side(0.25).min(side(0.5));
+            if least > 0.05 && to - from > 2.0 * least { o.0.min(SLENDER * least) } else { o.0 }
+        })
     });
-    let widest = along_edges(rims, &wide);
+    let widest = along_edges(rims, &wide, &wide);
     for (r, (here, across)) in rims.iter_mut().zip(wide.into_iter().zip(widest)) {
-        (r.here, r.across) = (here, across);
+        (r.here, r.across, r.tip) = (here, across, across > 1.02 * here);
     }
 }
 
-/// For each edge of a joint, how `wide` it gets to be further along that edge, within as far as it is wide there. (Right at the tip of a sharp corner it
-/// is nothing, and a three-cornered foot was read where the stress has no end.)
-fn along_edges(rims: &[JointRim], wide: &[f64]) -> Vec<f64> {
+/// The edges of a joint on one line with its edge `i` (`all`: the middle of each and which way it runs): from where to where along it each goes, from
+/// the middle of that one, and which it is.
+fn on_line(rims: &[JointRim], all: &[(P3, P3)], i: usize) -> Vec<(f64, f64, usize)> {
+    let (mid, along) = all[i];
+    let on = |o: &(P3, P3)| { let d = norm(sub(o.0, mid)); dot(along, o.1).abs() > 0.9999 && off_line(o.0, mid, [0, 1, 2].map(|k| mid[k] + along[k])) < 1e-3 * d.max(1.0) };
+    all.iter().enumerate().filter(|(_, o)| on(o)).map(|(k, _)| { let t = [rims[k].a, rims[k].b].map(|p| dot(sub(p, mid), along)); (t[0].min(t[1]), t[0].max(t[1]), k) }).collect()
+}
+
+/// From where to where such a line goes on without a gap, from the edge in its middle that is twice `half` long.
+pub(crate) fn runs_on(line: &[(f64, f64, usize)], half: f64) -> (f64, f64) {
+    let (mut from, mut to) = (-half, half);
+    while let Some(l) = line.iter().filter(|l| l.0 < from - 1e-3 && l.1 > from - 2e-3).map(|l| l.0).reduce(f64::min) {
+        from = l;
+    }
+    while let Some(l) = line.iter().filter(|l| l.1 > to + 1e-3 && l.0 < to + 2e-3).map(|l| l.1).reduce(f64::max) {
+        to = l;
+    }
+    (from, to)
+}
+
+/// For each edge of a joint, how `wide` it gets to be further along that edge, within as far as it is wide there, where that edge runs out into the tip of a
+/// sharp corner. (Right at it that is nothing, and a three-cornered foot was read where the stress has no end.) Whether it does is by how wide what `lies` there is,
+/// however much of that presses: beside a tip that is now more and now less.
+/// Nowhere else: what is as narrow all along is so however wide what it ends in. (An angle's leg 3 wide and 80 long had the 80 of its corner, all along
+/// the back of it, and the block under it passed at 1.28 for 0.72; a tongue of 3 beside a foot of 60 had that.)
+fn along_edges(rims: &[JointRim], wide: &[f64], lies: &[f64]) -> Vec<f64> {
+    /// From what angle on, in degrees, two edges that meet are no sharp tip.
+    const SHARP: f64 = 80.0;
     let all: Vec<(P3, P3)> = rims.iter().map(|r| (std::array::from_fn(|k| 0.5 * (r.a[k] + r.b[k])), unit(sub(r.b, r.a)))).collect();
     crate::pool::runs(rims.len(), 16, |i| {
-        let (mid, along) = all[i];
-        all.iter().zip(wide).filter(|(o, w)| **w > wide[i] && w.is_finite() && dot(along, o.1).abs() > 0.9999 && { let d = norm(sub(o.0, mid)); d <= **w && off_line(o.0, mid, [0, 1, 2].map(|k| mid[k] + along[k])) < 1e-3 * d.max(1.0) }).map(|(_, w)| *w).fold(wide[i], f64::max)
+        if !wide[i].is_finite() || !lies[i].is_finite() {
+            return wide[i];
+        }
+        let mut line = on_line(rims, &all, i);
+        let half = 0.5 * norm(sub(rims[i].b, rims[i].a));
+        [1.0, -1.0].into_iter().map(|way: f64| {
+            if way < 0.0 {
+                line.iter_mut().for_each(|l| (l.0, l.1) = (-l.1, -l.0));
+            }
+            line.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+            // (Where it ends that way, and how long the last edge there is: what lies on the other part's own edge goes on a little past the corner.)
+            let tip = runs_on(&line, half).0;
+            let last = line.iter().filter(|l| l.0 < tip + 1e-3).map(|l| l.1 - l.0).fold(2.0 * half, f64::min);
+            let at: P3 = std::array::from_fn(|k| all[i].0[k] + way * tip * all[i].1[k]);
+            let on = all[i].1.map(|x| way * x);
+            let sharp = rims.iter().zip(&all).any(|(r, o)| {
+                let (from, to) = if norm(sub(r.a, at)) < norm(sub(r.b, at)) { (r.a, r.b) } else { (r.b, r.a) };
+                dot(o.1, on).abs() < 0.9999 && norm(sub(from, at)) < last + 2e-3 && dot(unit(sub(to, from)), on) > SHARP.to_radians().dcos()
+            });
+            if !sharp {
+                return wide[i];
+            }
+            // (No further than that widens about evenly from the tip: an angle's leg cut off aslant is a leg still.)
+            let some: Vec<(f64, usize)> = line.iter().filter(|l| lies[l.2].is_finite() && wide[l.2].is_finite()).map(|l| (0.5 * (l.0 + l.1), l.2)).collect();
+            some.iter().filter(|(t, k)| *t > 0.0 && *t <= wide[*k] && wide[*k] > wide[i]).filter(|(t, k)| {
+                let evenly = |m: f64| 0.5 * lies[*k] * (m - tip) / (t - tip);
+                some.iter().filter(|(m, _)| m < t && m - tip > 0.3 * (t - tip)).all(|(m, q)| lies[*q] >= evenly(*m))
+            }).map(|(_, k)| wide[*k]).fold(wide[i], f64::max)
+        }).fold(wide[i], f64::max)
     })
 }
 
@@ -1386,7 +1454,7 @@ fn rims(a: &FeaProblem, b: &FeaProblem, on: f64, play: f64, glued: bool) -> (Vec
             // half of a ring had 4.2 left out beside it and the other 0.26.)
             let beside = |out: P3| {
                 let (a, b, really) = if dot(cross(sub(e, s), face), out) < 0.0 { (e, s, really.map(|r| [r[1], r[0]])) } else { (s, e, really) };
-                JointRim { a, b, glued, joined: face, free: face, ring: false, sag: 0.0, round: None, across: f64::INFINITY, here: f64::INFINITY, really }
+                JointRim { a, b, glued, joined: face, free: face, ring: false, sag: 0.0, round: None, across: f64::INFINITY, here: f64::INFINITY, tip: false, really }
             };
             let square = |t: usize, n: P3, p: P3| a.options.surface.as_ref().and_then(|s| s.0.square(s.0.face_of(t as u32), p)).map(|m| if dot(m, n) < 0.0 { m.map(|x| -x) } else { m });
             let ways = if glued { None } else { square(mine.1, mine.0, mid).zip(square(past, free.0, mid)) };
@@ -1396,7 +1464,7 @@ fn rims(a: &FeaProblem, b: &FeaProblem, on: f64, play: f64, glued: bool) -> (Vec
                 if turns < LEAD.to_radians() || curves < 3.0 * falls_round(a, mine.1, (s, e), n, &square).0.abs() {
                     continue;
                 }
-                let rim = |joined: P3, free: P3| JointRim { a: s, b: e, glued, joined, free, ring: false, sag: outward(a, mine.1 as u32, mine.0, mid).1, round: Some(1.0 / curves), across: f64::INFINITY, here: f64::INFINITY, really };
+                let rim = |joined: P3, free: P3| JointRim { a: s, b: e, glued, joined, free, ring: false, sag: outward(a, mine.1 as u32, mine.0, mid).1, round: Some(1.0 / curves), across: f64::INFINITY, here: f64::INFINITY, tip: false, really };
                 on_a.push(rim(n, unit(std::array::from_fn(|k| n[k] + out[k]))));
                 on_b.push(JointRim { sag: rim(n, n).sag, round: Some(1.0 / curves), ..beside(out) });
                 continue;
@@ -1411,7 +1479,7 @@ fn rims(a: &FeaProblem, b: &FeaProblem, on: f64, play: f64, glued: bool) -> (Vec
                     continue;
                 }
             }
-            on_a.push(JointRim { a: s, b: e, glued, joined: mine, free, ring: s1 < 1e-6 && s2 >= 1e-6, sag: s1.max(s2), round: None, across: f64::INFINITY, here: f64::INFINITY, really });
+            on_a.push(JointRim { a: s, b: e, glued, joined: mine, free, ring: s1 < 1e-6 && s2 >= 1e-6, sag: s1.max(s2), round: None, across: f64::INFINITY, here: f64::INFINITY, tip: false, really });
             on_b.push(beside(free));
         }
     }
@@ -2045,6 +2113,31 @@ const SEATED: f64 = 1.1;
 /// How deep that goes, of how wide the ring is that the head presses on. What is further in is judged as it is.
 const SEAT_DEEP: f64 = 0.5;
 
+/// What goes sideways through the flat spots each part is pressed or glued to others at, at the most. (A weld's beads are judged by what they carry.)
+/// Over all of the face the two lie on each other with: of a pipe in its seat what presses is a place here and there, each of them as good as flat, and
+/// one of less than a mm2 had 2617 MPa.
+fn sheared_at_joints(points: &[Point], joints: &[Joint], u: &[f64], parts: usize) -> Vec<Option<crate::patches::Sheared>> {
+    let mut out: Vec<Option<crate::patches::Sheared>> = vec![None; parts];
+    for (j, joint) in joints.iter().enumerate().filter(|(_, j)| !j.welded && j.seam.is_none()) {
+        let all: Vec<&Point> = points.iter().filter(|p| p.joint == j).collect();
+        let nodes: Vec<Vec<u32>> = all.iter().map(|p| p.c.iter().filter(|c| c.1 > 0.0).map(|c| c.0).collect()).collect();
+        let of = crate::patches::together(all.len(), |i| &nodes[i]);
+        let spots: Vec<crate::patches::Spot> = all.iter().zip(of).map(|(p, of)| {
+            let s = p.apart(u);
+            let along = dot(s, p.n);
+            let push = std::array::from_fn(|k| if p.on { -p.k * p.grip * p.area * (s[k] - along * p.n[k] - p.met[k]) } else { 0.0 });
+            crate::patches::Spot { of, at: p.at, n: p.n, area: if p.on || p.gap <= ON { p.area } else { 0.0 }, push }
+        }).collect();
+        let Some(most) = crate::patches::sheared(&spots) else { continue };
+        for i in [joint.parts.0, joint.parts.1] {
+            if out[i].is_none_or(|o| o.value < most.value) {
+                out[i] = Some(most);
+            }
+        }
+    }
+    out
+}
+
 /// Where the heads and nuts of tightened screws press on metal, in the same way as [`strips`]: the edge of its hole and the edge of the head have a
 /// peak of their own there, which gives a little as the screw is tightened for the first time. (An M8 of class 8.8 tightened to 15 kN, as is usual,
 /// on a strap of S235 had 442 MPa there for a pressure of 217, and was said to hold half of it.)
@@ -2498,7 +2591,7 @@ impl<'a> Edges<'_, 'a> {
             let of: Vec<usize> = (0..ends.len()).filter(|k| self.of[i][*k] == j).collect();
             if of.iter().any(|&k| less[k].is_some()) {
                 let (rims, wide): (Vec<JointRim>, Vec<f64>) = of.iter().map(|&k| (ends[k], less[k].unwrap_or(ends[k].here))).unzip();
-                along_edges(&rims, &wide).into_iter().zip(&of).for_each(|(w, &k)| now[k].across = w.min(ends[k].across));
+                along_edges(&rims, &wide, &rims.iter().map(|r| r.here).collect::<Vec<_>>()).into_iter().zip(&of).for_each(|(w, &k)| now[k].across = w.min(ends[k].across));
             }
         }
         Some(self.judges[i].with(&now))
@@ -3532,9 +3625,10 @@ fn once<'a>(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[He
     seated(&points, joints_given, heads, bolts, &ways, &u, bodies, &mut strips);
     let narrow: Vec<Option<Judge>> = (0..models.len()).map(|i| edges.narrowed(i, bodies, bolts, &joints)).collect();
     let judges: Vec<&Judge> = edges.judges.iter().zip(&narrow).map(|(a, n)| n.as_ref().unwrap_or(a)).collect();
+    let sideways = sheared_at_joints(&points, joints_given, &u, models.len());
     let (mut results, reads): (Vec<FeaResult>, Vec<Read>) = crate::pool::map(models.len(), |i| {
         let (m, size, p) = &made[i];
-        fea::result_under(m, p, judges[i], size, &u[3 * from[i] as usize..3 * from[i + 1] as usize], &cg, &strips[i])
+        fea::result_under(m, p, judges[i], size, &u[3 * from[i] as usize..3 * from[i + 1] as usize], &cg, &strips[i], sideways[i])
     })
     .into_iter()
     .unzip();
@@ -3684,6 +3778,35 @@ mod tests {
         assert_eq!(on_it.len(), on_floor.len());
     }
 
+    /// A greater width further along an edge counts where that runs out into a sharp tip, and nowhere beside a strip as narrow all along.
+    #[test]
+    fn only_a_sharp_tip_is_as_wide_as_further_on() {
+        let on = |from: f64| (0..20).map(move |i| {
+            let at = |t: usize| [from + t as f64, 0.0, 0.0];
+            JointRim { a: at(i), b: at(i + 1), glued: false, joined: [0.0, 0.0, 1.0], free: [0.0, -1.0, 0.0], ring: false, sag: 0.0, round: None, across: f64::INFINITY, here: f64::INFINITY, tip: false, really: None }
+        });
+        // A corner of 45 degrees: as wide as it is far from it, each end of it as the other has it.
+        let plain: Vec<JointRim> = on(0.0).collect();
+        let slant = |from: f64, to: f64| JointRim { a: [from, 0.0, 0.0], b: [to, 3.0, 0.0], ..plain[0] };
+        let rims: Vec<JointRim> = plain.iter().copied().chain([slant(0.0, 3.0), slant(20.0, 17.0)]).collect();
+        let with = |w: &[f64]| -> Vec<f64> { w.iter().copied().chain([1.0, 1.0]).collect() };
+        let tip: Vec<f64> = (0..20).map(|i| i as f64 + 0.5).collect();
+        let of = |rims: &[JointRim], w: &[f64]| -> Vec<f64> { along_edges(rims, &with(w)[..rims.len()], &with(w)[..rims.len()])[..20].to_vec() };
+        assert!(of(&rims, &tip).iter().all(|w| *w == 19.5), "{:?}", of(&rims, &tip));
+        let other: Vec<f64> = tip.iter().rev().copied().collect();
+        assert!(of(&rims, &other).iter().all(|w| *w == 19.5));
+        // (With nothing to say that it is a tip it is none.)
+        assert_eq!(of(&plain, &tip), tip);
+        // An angle's leg: 3 wide, but for its corner, where it is as wide as the other is long. Cut off aslant as well.
+        let leg: Vec<f64> = (0..20).map(|i| if i < 2 { 80.0 } else { 3.0 }).collect();
+        assert_eq!(of(&plain, &leg), leg);
+        assert_eq!(of(&rims, &leg), leg);
+        // And a foot of 3 on the same line as one of 40, apart from it.
+        let two: Vec<JointRim> = on(0.0).chain(on(24.0)).collect();
+        let wide: Vec<f64> = (0..40).map(|i| if i < 20 { 40.0 } else { 3.0 }).collect();
+        assert_eq!(along_edges(&two, &wide, &wide), wide);
+    }
+
     /// How wide what presses is goes from each edge of it straight across to the other side, not to the edge round the corner.
     #[test]
     fn what_presses_is_as_wide_from_each_edge_as_it_goes_on() {
@@ -3691,7 +3814,7 @@ mod tests {
         let up = [0.0, 0.0, 1.0];
         let edge = |a: P3, b: P3, free: P3| (0..10).map(move |i| {
             let at = |t: f64| -> P3 { std::array::from_fn(|k| a[k] + t * (b[k] - a[k])) };
-            JointRim { a: at(i as f64 / 10.0), b: at((i + 1) as f64 / 10.0), glued: false, joined: up, free, ring: false, sag: 0.0, round: None, across: f64::INFINITY, here: f64::INFINITY, really: None }
+            JointRim { a: at(i as f64 / 10.0), b: at((i + 1) as f64 / 10.0), glued: false, joined: up, free, ring: false, sag: 0.0, round: None, across: f64::INFINITY, here: f64::INFINITY, tip: false, really: None }
         });
         let mut rims: Vec<JointRim> = edge([2.0, 0.0, 0.0], [2.0, 10.0, 0.0], [1.0, 0.0, 0.0])
             .chain(edge([0.0, 10.0, 0.0], [0.0, 0.0, 0.0], up))
@@ -3708,7 +3831,7 @@ mod tests {
         assert!(rims[..20].iter().all(|r| r.across.is_infinite()), "{rims:?}");
         // Half a round seat goes straight down from its edges: nothing lies across from them.
         let at = |k: usize| { let (s, c) = (std::f64::consts::PI * k as f64 / 24.0).dsin_cos(); [10.0 * c, 0.0, -10.0 * s] };
-        let mut seat: Vec<JointRim> = [(at(0), [-1.0, 0.0, 0.0]), (at(24), [1.0, 0.0, 0.0])].map(|(p, n)| JointRim { a: p, b: [p[0], 5.0, p[2]], glued: false, joined: n, free: up, ring: false, sag: 0.0, round: None, across: f64::INFINITY, here: f64::INFINITY, really: None }).to_vec();
+        let mut seat: Vec<JointRim> = [(at(0), [-1.0, 0.0, 0.0]), (at(24), [1.0, 0.0, 0.0])].map(|(p, n)| JointRim { a: p, b: [p[0], 5.0, p[2]], glued: false, joined: n, free: up, ring: false, sag: 0.0, round: None, across: f64::INFINITY, here: f64::INFINITY, tip: false, really: None }).to_vec();
         measure_across(&mut seat, 0.5, &|_| 0.0, &|_, _| f64::INFINITY);
         assert!(seat.iter().all(|r| r.across.is_infinite()), "{seat:?}");
     }

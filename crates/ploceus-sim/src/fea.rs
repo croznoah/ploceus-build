@@ -2503,6 +2503,8 @@ pub struct FeaResult {
     pub max_von_mises_away_from_sharp_edges: Option<Peak>,
     /// That is less than the most there is, as pins press on it: what pulls counts there, and how hard it is pressed.
     pub by_its_strips: bool,
+    /// Judged by what goes sideways through a flat spot it is held, pressed or glued at, as a whole: that is the stress told, at the middle of it.
+    pub by_its_patch: bool,
     /// The point load the peak sits under (its name): the peak is then the stress under the
     /// patch the load was spread over (set by the patch's size, not by the part).
     pub peak_under_point_load: Option<String>,
@@ -2614,6 +2616,7 @@ impl FeaResult {
             max_von_mises: peak(self.max_von_mises),
             max_von_mises_away_from_sharp_edges: self.max_von_mises_away_from_sharp_edges.map(peak),
             by_its_strips: self.by_its_strips,
+            by_its_patch: self.by_its_patch,
             max_principal: peak(self.max_principal),
             min_principal: peak(self.min_principal),
             max_layer_tension: self.max_layer_tension.map(peak),
@@ -2958,6 +2961,25 @@ impl Figures {
         let (vm, p1, p3) = (next(), next().peak, next().peak);
         let figures = Figures { vm, p1, p3: Peak { value: -p3.value, at: p3.at }, lt: axis.map(|_| next()), ways: parts.is_some().then(|| std::array::from_fn(|_| next())), weak: weak.is_some().then(&mut next), last: lasts.map(|_| next()) };
         (figures, feet)
+    }
+
+    /// Counts what goes sideways through a spot the part is held or joined at where that is more than it is judged by, and says whether it is. (Of
+    /// what gives alike every way: wood and what is laid in plies have their own shear.)
+    fn no_less_than(&mut self, problem: &FeaProblem, sheared: impl IntoIterator<Item = Option<crate::patches::Sheared>>) -> bool {
+        let most = sheared.into_iter().flatten().max_by(|a, b| a.value.total_cmp(&b.value)).filter(|_| problem.options.parts.is_none());
+        let Some(s) = most else { return false };
+        let over = |f: &mut Found, value: f64| {
+            let more = value > f.peak.value;
+            if more {
+                let peak = Peak { value, at: s.at };
+                *f = Found { peak, of: s.stress, at: None, wall: None, goes_on: None, raw: if f.raw.value > value { f.raw } else { peak }, spike: f.spike };
+            }
+            more
+        };
+        // (Of one that is weaker some ways that is what it is judged by.)
+        let weak = self.weak.as_mut().zip(problem.options.weak.as_ref()).map(|(f, w)| over(f, s.value / w.0(&s.stress).max(1e-6)));
+        let most = over(&mut self.vm, s.value);
+        weak.unwrap_or(most)
     }
 
     /// What of `takes` each of [`Figures::judged`] goes by.
@@ -3495,10 +3517,9 @@ fn pushed(model: &Model, u: &[f64]) -> Vec<P3> {
     pushed
 }
 
-fn reactions(model: &Model, problem: &FeaProblem, u: &[f64]) -> Vec<Reaction> {
+fn reactions(model: &Model, problem: &FeaProblem, pushed: &[P3]) -> Vec<Reaction> {
     let f_full = &model.f_full;
     let mut out: Vec<Reaction> = problem.supports.iter().map(|s| Reaction { support: s.name.clone(), force: [0.0; 3] }).collect();
-    let pushed = pushed(model, u);
     for v in 0..model.mesh.nodes.len() {
         if model.node_support[v] == usize::MAX {
             continue;
@@ -3510,6 +3531,36 @@ fn reactions(model: &Model, problem: &FeaProblem, u: &[f64]) -> Vec<Reaction> {
         held_by(model, v, r, &mut out);
     }
     out
+}
+
+/// What goes sideways through the flat spots a part is held at, at the most, as [`crate::patches::sheared`] counts it. `pushed`: what the elements
+/// at each held node push it with.
+fn sheared_at_holds(model: &Model, problem: &FeaProblem, pushed: &[P3]) -> Option<crate::patches::Sheared> {
+    let mut held = vec![false; problem.triangles.len()];
+    for s in problem.supports.iter().filter(|s| matches!(s.kind, SupportKind::Fixed | SupportKind::Directions(_))) {
+        s.triangles.iter().for_each(|&t| held[t as usize] = true);
+    }
+    let mesh = &model.mesh;
+    let faces: Vec<&Face6> = mesh.boundary.iter().filter(|f| held.get(f.source_tri as usize) == Some(&true)).collect();
+    let mut spots = Vec::new();
+    let of = crate::patches::together(faces.len(), |i| &faces[i].v[..3]);
+    for (f, &k) in faces.iter().zip(&of) {
+        let (a, n, _) = face_area_normal(f, &mesh.nodes);
+        spots.extend(f.v[3..].iter().map(|&v| crate::patches::Spot { of: k, at: mesh.nodes[v as usize], n, area: a / 3.0, push: [0.0; 3] }));
+    }
+    let mut on: std::collections::BTreeMap<u32, (usize, P3)> = Default::default();
+    for (f, &k) in faces.iter().zip(&of) {
+        let n = face_area_normal(f, &mesh.nodes).1;
+        f.v.iter().for_each(|&v| { on.entry(v).or_insert((k, n)); });
+    }
+    for (v, (k, n)) in on {
+        let i = v as usize;
+        let (p, f) = (&model.proj[i], &model.f_full);
+        let r: P3 = std::array::from_fn(|a| pushed[i][a] - f[3 * i + a]);
+        let free: P3 = std::array::from_fn(|a| (0..3).map(|b| p[3 * a + b] * r[b]).sum());
+        spots.push(crate::patches::Spot { of: k, at: mesh.nodes[i], n, area: 0.0, push: sub(r, free) });
+    }
+    crate::patches::sheared(&spots)
 }
 
 /// What holds a node of `model` pushes it with `r`: put to the supports it is of. (Another part or a
@@ -4689,7 +4740,9 @@ fn furthest(mesh: &QuadMesh, u: &[f64]) -> Peak {
 }
 
 /// A result from one mesh's displacements, judged as [`solve`] judges its own, of a part that others press on.
-pub(crate) fn result_under(model: &Model, problem: &FeaProblem, judge: &Judge, size: &SizeGrid, u: &[f64], cg: &sparse::CgReport, strips: &Strips) -> (FeaResult, Read) {
+/// `sheared`: what goes sideways through the spots it is joined to others at.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn result_under(model: &Model, problem: &FeaProblem, judge: &Judge, size: &SizeGrid, u: &[f64], cg: &sparse::CgReport, strips: &Strips, sheared: Option<crate::patches::Sheared>) -> (FeaResult, Read) {
     let mesh = &model.mesh;
     let displacement: Vec<P3> = u.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
     let es = element_stresses(mesh, &model.d, &displacement, model.threads);
@@ -4719,6 +4772,11 @@ pub(crate) fn result_under(model: &Model, problem: &FeaProblem, judge: &Judge, s
             judged = Some(cut);
         }
     }
+    let pushed = pushed(model, u);
+    let by_patch = figures.no_less_than(problem, [sheared, sheared_at_holds(model, problem, &pushed)]);
+    if by_patch {
+        (by_strips, hard) = (false, Vec::new());
+    }
     let stress = judged.as_ref().unwrap_or(&rec.stress);
     // (Sheet one element through is read right through it.)
     let nearly = if problem.options.layer.is_some() {
@@ -4733,14 +4791,14 @@ pub(crate) fn result_under(model: &Model, problem: &FeaProblem, judge: &Judge, s
         hot.chain((judged.is_some() && hard.is_empty()).then_some(figures.vm.peak.at)).collect()
     };
     let read = Read { hot: figures.hot(judge, &feet, problem, mesh, stress), pressed: Vec::new(), nearly, hard, figures, errs: rec.elem_err.clone(), total: rec.total_err };
-    let mut result = result(model, problem, &std::sync::Arc::new(size.clone()), judge, &read.figures, displacement, es, rec, cg, u);
-    result.by_its_strips = by_strips;
+    let mut result = result(model, problem, &std::sync::Arc::new(size.clone()), judge, &read.figures, displacement, es, rec, cg, u, &pushed);
+    (result.by_its_strips, result.by_its_patch) = (by_strips, by_patch);
     (result, read)
 }
 
 /// What a solve on one mesh comes to.
 #[allow(clippy::too_many_arguments)]
-fn result(model: &Model, problem: &FeaProblem, size: &std::sync::Arc<SizeGrid>, judge: &Judge, f: &Figures, displacement: Vec<P3>, es: Vec<[[f64; 6]; 4]>, rec: Recovered, cg: &sparse::CgReport, u: &[f64]) -> FeaResult {
+fn result(model: &Model, problem: &FeaProblem, size: &std::sync::Arc<SizeGrid>, judge: &Judge, f: &Figures, displacement: Vec<P3>, es: Vec<[[f64; 6]; 4]>, rec: Recovered, cg: &sparse::CgReport, u: &[f64], pushed: &[P3]) -> FeaResult {
     let mesh = &model.mesh;
     let n = mesh.nodes.len();
     let load = judge.under_load(f.vm.peak.at);
@@ -4752,6 +4810,7 @@ fn result(model: &Model, problem: &FeaProblem, size: &std::sync::Arc<SizeGrid>, 
         max_von_mises: f.vm.raw,
         max_von_mises_away_from_sharp_edges: (f.vm.raw.value != f.vm.peak.value).then_some(f.vm.peak),
         by_its_strips: false,
+        by_its_patch: false,
         point_load_radius: load.as_ref().map(|l| l.1),
         peak_under_point_load: load.map(|l| l.0),
         max_principal: f.p1,
@@ -4763,7 +4822,7 @@ fn result(model: &Model, problem: &FeaProblem, size: &std::sync::Arc<SizeGrid>, 
         of: (f.vm.of, f.last.map_or(f.vm.of, |l| l.of)),
         carried_to: f.vm.wall,
         at_a_stretch: f.vm.goes_on,
-        reactions: reactions(model, problem, u),
+        reactions: reactions(model, problem, pushed),
         applied_total: model.applied_total,
         applied_turn: model.mesh.nodes.iter().zip(model.f_full.chunks_exact(3)).fold([0.0; 3], |a, (p, f)| add(a, cross(*p, [f[0], f[1], f[2]]))),
         applied_size: model.applied_size,
@@ -4876,10 +4935,13 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
             notes.push(format!("note: the solver did not converge on refinement {iteration} (residual {:.1e}); reporting the previous mesh", s.cg.rel_residual));
             break;
         }
-        let (figures, feet) = Figures::read_under(&judge, problem, mesh, &rec.stress, &es, &Default::default());
+        let (mut figures, feet) = Figures::read_under(&judge, problem, mesh, &rec.stress, &es, &Default::default());
+        let pushed = pushed(&s.model, &s.u);
+        let by_patch = figures.no_less_than(problem, [sheared_at_holds(&s.model, problem, &pushed)]);
         let read = Read { hot: figures.hot(&judge, &feet, problem, mesh, &rec.stress), pressed: Vec::new(), nearly: Vec::new(), hard: Vec::new(), figures, errs: rec.elem_err.clone(), total: rec.total_err };
         let spiked = (problem.material.axis().is_none() && problem.options.layer.is_none()).then(|| read.figures.beside_spikes(&judge, mesh, &rec.stress));
-        let mut now = result(&s.model, problem, &std::sync::Arc::new(size.clone()), &judge, &read.figures, up, es, rec, &s.cg, &s.u);
+        let mut now = result(&s.model, problem, &std::sync::Arc::new(size.clone()), &judge, &read.figures, up, es, rec, &s.cg, &s.u, &pushed);
+        now.by_its_patch = by_patch;
         let stats = &mut now.stats;
         stats.min_dihedral_deg = s.mesh_stats.min_dihedral_deg;
         (stats.curved_tets, stats.straight_tets) = s.model.curved;

@@ -337,3 +337,56 @@ check assembly_safety(top, tight: 6250 N) >= 1.5
     // (4.8. By what has no finite value at the rim of its seat it read 0.63, and never settled.)
     assert_eq!(check(&m, "assembly_safety(top").pass, Some(true), "{:?}", check(&m, "assembly_safety(top"));
 }
+
+/// The strength a design's only part with a check has, whatever it says of it.
+fn strength_of(of: &str, design: &str) -> f64 {
+    let m = evaluate(design);
+    let c = check(&m, of);
+    c.detail.split(" is ").nth(1).and_then(|t| t.split(' ').next()).and_then(|t| t.parse().ok()).unwrap_or_else(|| panic!("{c:?}"))
+}
+
+/// What goes sideways through a small spot that holds a part, or twists it there, counts over all of that spot: held on 10 by 10 mm of its top and bottom a block that is
+/// pushed with 40 kN is sheared at 200 MPa all over them, where its steel takes 136, and passed at 1.14; twisted at twice what it holds it passed at 1.44.
+#[test]
+#[ignore = "nightly: small spots pushed sideways and twisted"]
+fn a_small_spot_holds_what_it_shears() {
+    for (of, design, by_hand) in [
+        ("safety_factor", "part block material steel made: machined { b = box(60, 60, h: 60) at {x: 0, y: 0, z: 0} }\nfixed block.b.top within x -5..5, y -5..5\nfixed block.b.bottom within x -5..5, y -5..5\nload 20000 N on block.b.side(+x) toward +y within z 20..40\nload 20000 N on block.b.side(-x) toward +y within z 20..40\ncheck safety_factor(block) >= 1", 0.678),
+        ("safety_factor", "part block material steel made: machined { b = box(60, 60, h: 60) at {x: 0, y: 0, z: 0} }\nfixed block.b.top within x -5..5, y -5..5\nload 1800 N on block.b.side(+x) toward +y within z 20..40\nload 1800 N on block.b.side(-x) toward -y within z 20..40\ncheck safety_factor(block) >= 1", 0.48),
+        ("safety_factor", "part block material steel made: machined { b = box(60, 60, h: 60) at {x: 0, y: 0, z: 0} }\nfixed block.b.top within x -2..2, y -28..28\nload 10500 N on block.b.side(+y) toward +x within z 20..40\nload 10500 N on block.b.side(-y) toward -x within z 20..40\ncheck safety_factor(block) >= 1", 0.68),
+        ("assembly_safety", "part block material steel made: machined { b = box(60, 60, h: 60) at {x: 0, y: 0, z: 0} }\npart stub material alloysteel made: machined { r = box(10, 10, h: 6) at {x: 0, y: 0, z: 60}\n  head = add box(60, 20, h: 20) on r.top }\nglue stub to block 600 MPa\nfixed block.b.bottom\nload 1250 N on stub.head.side(+x) toward +y\nload 1250 N on stub.head.side(-x) toward -y\ncheck assembly_safety(block) >= 1", 0.69),
+    ] {
+        let got = strength_of(of, design);
+        assert!((got / by_hand - 1.0).abs() < 0.05, "{got} for {by_hand}: {design}");
+    }
+}
+
+/// A foot runs out to nothing at the tip of each sharp corner, and is no narrow strip there: while that was made so for the strips below, half a hexagon
+/// on a block's edge held 0.05 for 0.52, and a three-cornered pad on its corner 0.44 for 0.53.
+#[test]
+#[ignore = "nightly: feet with sharp corners"]
+fn a_sharp_corner_of_a_foot_is_no_narrow_strip() {
+    for (design, least, most) in [
+        ("part block material steel made: machined { b = box(60, 60, h: 60) at {x: 0, y: 0, z: 0} }\npart post material alloysteel made: machined { r = polygon([30, -5], [30, 5], [25.67, 2.5], [25.67, -2.5], h: 5) at {x: 0, y: 0, z: 60} }\nfixed block.b.bottom\nload 11366 N on post.r.top toward -z\ncheck assembly_safety(block) >= 1", 0.47, 0.6),
+        ("part block material steel made: machined { b = box(60, 60, h: 60) at {x: 0, y: 0, z: 0} }\npart pad material alloysteel made: machined { r = polygon([27, 30], [30, 27], [30, 30], h: 3) at {x: 0, y: 0, z: 60} }\nfixed block.b.bottom\nload 1575 N on pad.r.top toward -z\ncheck assembly_safety(block) >= 1", 0.48, 0.6),
+    ] {
+        let got = strength_of("assembly_safety", design);
+        assert!((least..most).contains(&got), "{got} for {least} to {most}: {design}");
+    }
+}
+
+/// A narrow foot is as narrow where it ends in a wide one, or lies on one line with it: a T's flange 3 mm wide along the edge of a block was as wide as its web is
+/// long, and the block passed at 1.11 for 0.85, and a tongue of 3 mm beside a wide pad at 1.68 for 0.49.
+#[test]
+#[ignore = "nightly: narrow feet beside wide ones"]
+fn a_narrow_foot_beside_a_wide_one_is_as_narrow() {
+    for (design, least, most) in [
+        ("part block material steel made: machined { b = box(120, 60, h: 60) at {x: 0, y: 0, z: 0} }\npart right material alloysteel made: machined { r = polygon([60, -20], [60, 20], [57, 20], [57, 1.5], [20, 1.5], [20, -1.5], [57, -1.5], [57, -20], h: 20) at {x: 0, y: 0, z: -20} }\npart left material alloysteel made: machined { r = polygon([-60, -20], [-60, 20], [-57, 20], [-57, 1.5], [-20, 1.5], [-20, -1.5], [-57, -1.5], [-57, -20], h: 20) at {x: 0, y: 0, z: -20} }\nfixed right.r.bottom, left.r.bottom\nload 64000 N on block.b.side(+x) toward -z\nload 64000 N on block.b.side(-x) toward -z\ncheck assembly_safety(block) >= 1", 0.7, 0.95),
+        ("part block material steel made: machined { b = box(60, 60, h: 60) at {x: 0, y: 0, z: 0} }\npart pad material alloysteel made: machined { r = polygon([-30, -30], [30, -30], [30, 30], [27, 30], [27, 10], [-30, 10], h: 4) at {x: 0, y: 0, z: 60} }\nfixed block.b.bottom\nload 24000 N on pad.r.top toward -z within x 27..30, y 10..30\nload 144000 N on pad.r.top toward -z within x -30..30, y -30..10\ncheck assembly_safety(block) >= 1", 0.4, 0.6),
+        ("part block material steel made: machined { b = box(60, 60, h: 60) at {x: 0, y: 0, z: 0} }\npart table material alloysteel made: machined { r = box(40, 40, h: 10) at {x: 10, y: -10, z: 60}\n  leg = add box(3, 12, h: 10) at {x: 28.5, y: 24, z: 60}\n  top = add box(40, 60, h: 1) at {x: 10, y: 0, z: 70} }\nfixed block.b.bottom\nload 14400 N on table.top.top toward -z within x 27..30, y 18..30\nload 120000 N on table.top.top toward -z within x -10..30, y -30..10\ncheck assembly_safety(block) >= 1", 0.45, 0.7),
+        ("part block material steel made: machined { b = box(60, 60, h: 60) at {x: 0, y: 0, z: 0} }\npart pad material alloysteel made: machined { r = polygon([-30, -30], [30, -30], [30, 30], [27, 30], [27, 10], [-30, 10], h: 4) at {x: 0, y: 0, z: 60} }\nglue pad to block 600 MPa\nfixed block.b.bottom\nload 24000 N on pad.r.top toward -z within x 27..30, y 10..30\nload 144000 N on pad.r.top toward -z within x -30..30, y -30..10\ncheck assembly_safety(block) >= 1", 0.45, 0.7),
+    ] {
+        let got = strength_of("assembly_safety", design);
+        assert!((least..most).contains(&got), "{got} for {least} to {most}: {design}");
+    }
+}

@@ -818,7 +818,7 @@ impl Asked<'_, '_> {
                         if sure { format!("; {} is nearer its limit, at {}{how}: check it too", name(k), g(x.0)) } else { format!("; {} may be nearer its limit ({} so far, not worked out to the end, as nothing asks of it): `check assembly_safety({}) >= 1` says", name(k), g(x.0), self.cx.ev.parts[t.parts[k]].name) }
                     });
                     let welded = self.shop.welds.iter().any(|w| t.parts.contains(&w.parts.0) && t.parts.contains(&w.parts.1));
-                    let how = || if why.starts_with("the parts together buckle") { "make what is slim and pressed in it thicker across its thinnest direction (what buckles it goes with the cube of that) or shorter, or brace it from the side" } else if why.contains(" wood screw `") { "more screws, thicker ones, or longer ones that go deeper into the wood behind; or tighten them less, if `tight:` is most of the pull" } else if welded { "thicken it there, a gusset or a plate at the joint, or a shorter reach" } else { "spread the load over more screws or a larger washer, thicken it round them, or add a rib" }.to_string();
+                    let how = || if why.contains(crate::studies::AS_A_WHOLE) { "join or hold it over more area there, or at more places further apart" } else if why.starts_with("the parts together buckle") { "make what is slim and pressed in it thicker across its thinnest direction (what buckles it goes with the cube of that) or shorter, or brace it from the side" } else if why.contains(" wood screw `") { "more screws, thicker ones, or longer ones that go deeper into the wood behind; or tighten them less, if `tight:` is most of the pull" } else if welded { "thicken it there, a gusset or a plate at the joint, or a shorter reach" } else { "spread the load over more screws or a larger washer, thicken it round them, or add a rib" }.to_string();
                     if off {
                         let who = gone.iter().map(|&k| name(k)).collect::<Vec<_>>().join(" and ");
                         let (v, dim) = if n == "assembly_stress" { (f64::INFINITY, Dim::PRESSURE) } else { (0.0, Dim::NONE) };
@@ -869,7 +869,7 @@ impl Asked<'_, '_> {
                     }
                     if n == "assembly_stress" {
                         let v = *stress;
-                        more(v, Dim::PRESSURE, format!(" at {}{}{}{loose}{}{tier}", pt(*at), crate::sim::whereabouts(&self.cx.ev.parts[t.parts[me]], c, *at), if why.contains(crate::studies::UNDER_A_PIN) { crate::studies::UNDER_A_PIN } else { "" }, self.fix(v, |_| how())))
+                        more(v, Dim::PRESSURE, format!(" at {}{}{}{loose}{}{tier}", pt(*at), crate::sim::whereabouts(&self.cx.ev.parts[t.parts[me]], c, *at), [crate::studies::UNDER_A_PIN, crate::studies::AS_A_WHOLE].into_iter().find(|w| why.contains(w)).unwrap_or(""), self.fix(v, |_| how())))
                     } else if let Some((holds, goes)) = self.limit.filter(|l| *l > 1.0 && *safety >= *l && r.loose.is_empty() && r.joints.iter().any(|j| !j.glued)).map(|l| self.lets_go(&c.name, &glued, tight, l)).transpose()?.flatten() {
                         // (How strong it is says nothing of what only friction holds: that gives no more under more.)
                         let fix = self.fix(holds, |_| LETS_GO.into());

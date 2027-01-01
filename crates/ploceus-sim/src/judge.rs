@@ -185,6 +185,10 @@ struct Line {
     between: Option<(u32, u32)>,
     /// The part's triangles as near as its spike reaches, once asked.
     near: OnceLock<Vec<fea::Ball>>,
+    /// Of a joint's edge: those others that what presses is far narrower from, as near as its own spike reaches, once asked.
+    narrower: OnceLock<Vec<u32>>,
+    /// It is at the tip of a sharp corner of it, and no narrow strip: see [`JointRim::tip`].
+    tip: bool,
 }
 
 /// An edge a part has besides its own: where a joint with another ends. The way out of the joined
@@ -208,6 +212,8 @@ pub struct JointRim {
     pub across: f64,
     /// The same right there: next to nothing at the tip of a sharp corner, where [`JointRim::across`] goes by how wide it gets further along.
     pub here: f64,
+    /// Whether that gets wider further on along it, as it does from the tip of a sharp corner.
+    pub tip: bool,
 }
 
 /// Which way out of the part is at `p` on its triangle `t` (whose own is `n`), and how far off its round
@@ -237,9 +243,12 @@ pub(crate) fn goes_on_for(own: &TriIndex, on: &dyn Fn(P3, f64) -> bool, from: P3
     let (mut way, mut far, mut was) = (into, 0.0, n);
     let mut step: f64 = 0.02;
     while far < most {
+        // (Not off to the side either: past an edge that runs aslant what is nearest lies on along it.)
+        let beside = unit(cross(n, way));
         let go = |way: P3, s: f64| {
             let (q, m) = near(add(at, scale(way, s)));
-            (dist(q, at) > 0.5 * s).then_some((q, m, s, way))
+            let gone = dist(q, at);
+            (gone > 0.5 * s && dot3(sub(q, at), beside).abs() < 0.1 * gone).then_some((q, m, s, way))
         };
         // Along the face, or where it ends down or up the next one. (Right on an edge the next face may be the nearer one already, whose way
         // in is the way back: it went to and fro over a tube's wall of 2 mm, and that had no end.)
@@ -253,9 +262,18 @@ pub(crate) fn goes_on_for(own: &TriIndex, on: &dyn Fn(P3, f64) -> bool, from: P3
         };
         // (As it went, along the face it has come to. By where it came from the last hundredth of a millimetre, slipping along the rim it
         // could not go past, turned it round the rim for good.)
-        let flat = sub(went, scale(m, dot3(went, m)));
-        // (Round an edge it goes on down the next face, or up one that stands there.)
-        way = if dot3(flat, flat) > 0.25 { unit(flat) } else { scale(n, if dot3(went, m) > 0.0 { -1.0 } else { 1.0 }) };
+        let turned = add(n, m);
+        let (bends, flat) = (1.0 + dot3(n, m), sub(went, scale(m, dot3(went, m))));
+        way = if dot3(went, n).abs() < 0.5 && bends > 0.02 {
+            // (As it runs on a sheet folded there. By what of it lies in the next face alone, past an edge that runs aslant it went on along that.)
+            let on = sub(went, scale(turned, dot3(went, m) / bends));
+            unit(sub(on, scale(m, dot3(on, m))))
+        } else if dot3(flat, flat) > 0.25 {
+            unit(flat)
+        } else {
+            // (Round an edge it goes on down the next face, or up one that stands there.)
+            scale(n, if dot3(went, m) > 0.0 { -1.0 } else { 1.0 })
+        };
         (at, was, n, far) = (q, n, m, far + s);
         step = (0.15 * far).max(0.02);
     }
@@ -609,7 +627,7 @@ impl<'a> Judge<'a> {
         let mut lines: Vec<Line> = Vec::new();
         for ((&(a, b), &(n1, n2)), &between) in sharp.segs.iter().zip(&sharp.normals).zip(&sharp.between) {
             // Through the wall under each of the two faces, from beside the edge.
-            lines.push(Line { a, b, ends: [a, b], kind: Kind::Corner, walls: vec![(along(n2, n1), level(scale(n1, -1.0), n2)), (along(n1, n2), level(scale(n2, -1.0), n1))], faces: Some((n1, n2)), over: None, sag: 0.0, past: None, wall: OnceLock::new(), even: OnceLock::new(), even_at_joint: OnceLock::new(), core: OnceLock::new(), low: OnceLock::new(), near: OnceLock::new(), between, glued: false, presses: false, across: f64::INFINITY, round: 0.0, under: None });
+            lines.push(Line { a, b, ends: [a, b], kind: Kind::Corner, walls: vec![(along(n2, n1), level(scale(n1, -1.0), n2)), (along(n1, n2), level(scale(n2, -1.0), n1))], faces: Some((n1, n2)), over: None, sag: 0.0, past: None, wall: OnceLock::new(), even: OnceLock::new(), even_at_joint: OnceLock::new(), core: OnceLock::new(), low: OnceLock::new(), near: OnceLock::new(), narrower: OnceLock::new(), tip: false, between, glued: false, presses: false, across: f64::INFINITY, round: 0.0, under: None });
         }
         let nrm = |t: &[u32; 3]| {
             let p = t.map(|i| problem.vertices[i as usize]);
@@ -649,7 +667,7 @@ impl<'a> Judge<'a> {
                         continue;
                     }
                     let between = problem.options.surface.as_ref().map(|q| (q.0.face_of(t), q.0.face_of(o))).map(|(x, y)| (x.min(y), x.max(y)));
-                    lines.push(Line { a, b, ends: [a, b], kind: Kind::Rim(s), walls: vec![if dot3(n, free) > 0.7 { (scale(n, -1.0), scale(free, -1.0)) } else { (along(scale(n, -1.0), free), along(scale(free, -1.0), n)) }], faces: None, over: Some(if dot3(n, free) > 0.7 { unit(cross(sub(b, a), n)) } else { n }), sag: s1.max(s2), past: (dot3(n, free) > 0.7).then(|| unit(cross(sub(b, a), n))), wall: OnceLock::new(), even: OnceLock::new(), even_at_joint: OnceLock::new(), core: OnceLock::new(), low: OnceLock::new(), near: OnceLock::new(), between, glued: false, presses: false, across: f64::INFINITY, round: 0.0, under: None });
+                    lines.push(Line { a, b, ends: [a, b], kind: Kind::Rim(s), walls: vec![if dot3(n, free) > 0.7 { (scale(n, -1.0), scale(free, -1.0)) } else { (along(scale(n, -1.0), free), along(scale(free, -1.0), n)) }], faces: None, over: Some(if dot3(n, free) > 0.7 { unit(cross(sub(b, a), n)) } else { n }), sag: s1.max(s2), past: (dot3(n, free) > 0.7).then(|| unit(cross(sub(b, a), n))), wall: OnceLock::new(), even: OnceLock::new(), even_at_joint: OnceLock::new(), core: OnceLock::new(), low: OnceLock::new(), near: OnceLock::new(), narrower: OnceLock::new(), tip: false, between, glued: false, presses: false, across: f64::INFINITY, round: 0.0, under: None });
                     inward.push(unit(cross(n, sub(b, a))));
                 }
             }
@@ -677,7 +695,7 @@ impl<'a> Judge<'a> {
                 let out = unit(cross(sub(j.b, j.a), j.joined));
                 walls = vec![(out, scale(j.free, -1.0))];
             }
-            lines.push(Line { a: j.a, b: j.b, ends: j.really.unwrap_or([j.a, j.b]), kind: Kind::Joint, walls, faces: None, over: None, sag: j.sag.max((ROUND_SAG * j.round.unwrap_or(0.0)).min(0.05)), past: goes_on.then(|| unit(cross(sub(j.b, j.a), j.joined))), wall: OnceLock::new(), even: OnceLock::new(), even_at_joint: OnceLock::new(), core: OnceLock::new(), low: OnceLock::new(), near: OnceLock::new(), between: None, glued: j.glued && !goes_on, presses: !j.glued, across: j.across, round: j.round.unwrap_or(0.0), under: (!j.glued && j.ring && !goes_on).then(|| (along(scale(j.free, -1.0), j.joined), down)) });
+            lines.push(Line { a: j.a, b: j.b, ends: j.really.unwrap_or([j.a, j.b]), kind: Kind::Joint, walls, faces: None, over: None, sag: j.sag.max((ROUND_SAG * j.round.unwrap_or(0.0)).min(0.05)), past: goes_on.then(|| unit(cross(sub(j.b, j.a), j.joined))), wall: OnceLock::new(), even: OnceLock::new(), even_at_joint: OnceLock::new(), core: OnceLock::new(), low: OnceLock::new(), near: OnceLock::new(), narrower: OnceLock::new(), tip: j.tip, between: None, glued: j.glued && !goes_on, presses: !j.glued, across: j.across, round: j.round.unwrap_or(0.0), under: (!j.glued && j.ring && !goes_on).then(|| (along(scale(j.free, -1.0), j.joined), down)) });
         }
         let mut judge = Judge { problem, surface: fea::Boxed::new(problem), lines, hollow: sharp.hollow, grid: HashMap::default(), rounds: HashMap::default(), cell: 1.0 };
         let reach = crate::pool::runs(judge.lines.len(), 16, |i| judge.stretch(i, REACH));
@@ -832,7 +850,7 @@ impl<'a> Judge<'a> {
 
     /// The same, by the round it is on.
     fn hides_on(&self, i: usize, p: P3, round: Option<f64>) -> f64 {
-        let far = self.stretch(i, if round.is_some() { REACH_AT_ROUND } else { REACH });
+        let far = self.beside_narrower(i, p, self.stretch(i, if round.is_some() { REACH_AT_ROUND } else { REACH }));
         // (The round that what presses ends at is that edge itself. Round a bore it is hollow too, and the crease between two of its flats was
         // taken for a round of 0.2: a seat with its rim rounded by 0.5 had 66 MPa there for 17.)
         let l = &self.lines[i];
@@ -841,6 +859,33 @@ impl<'a> Judge<'a> {
         // as without, and a notch with 165 MPa in it passed with 42. Nor more than the step there is high makes: with a nick of 0.00003 mm at the root of a round of 0.5 all of
         // that round was left out, and a bar with 420 MPa there passed with 275.)
         round.map_or(far, |r| far.min(match self.lines[i].kind { Kind::Rim(_) | Kind::Joint => 0.5 * r, Kind::Corner => (0.3 * r * self.sharp(i)).min(STEPS_OFF * self.low(i, far)) }))
+    }
+
+    /// The same, or less where `p` is nearer the edge of a far narrower strip of the same joint: what goes through that is none of this one's. (A tongue of
+    /// 3 by 20 mm glued on beside a foot of 60 lay within as much of that foot's edges as was left out beside them, and what it carries at 400 MPa
+    /// passed at 1.26 in steel that takes 235.)
+    fn beside_narrower(&self, i: usize, p: P3, far: f64) -> f64 {
+        let l = &self.lines[i];
+        if l.kind != Kind::Joint {
+            return far;
+        }
+        let own = self.far(i as u32, p);
+        if own >= far {
+            return far;
+        }
+        let narrower = l.narrower.get_or_init(|| {
+            let (reach, wide) = (self.stretch(i, REACH), self.wall(i).min(l.across));
+            // (Not at the end of such a strip itself: that is as wide as the strip is long, and it is its own stress that is left out there.)
+            let (mid, along) = (scale(add(l.a, l.b), 0.5), unit(sub(l.b, l.a)));
+            let line: Vec<(f64, f64, usize)> = self.lines.iter().enumerate().filter(|(_, o)| o.kind == Kind::Joint && [o.a, o.b].iter().all(|q| { let d = sub(*q, mid); let t = dot3(d, along); dist(d, scale(along, t)) < 1e-3 * t.abs().max(1.0) }))
+                .map(|(k, o)| { let t = [o.a, o.b].map(|q| dot3(sub(q, mid), along)); (t[0].min(t[1]), t[0].max(t[1]), k) }).collect();
+            let (from, to) = crate::assembly::runs_on(&line, 0.5 * dist(l.a, l.b));
+            (0..self.lines.len() as u32).filter(|&k| {
+                let o = &self.lines[k as usize];
+                o.kind == Kind::Joint && !o.tip && o.across < (0.5 * wide).min(0.5 * (to - from)) && seg_dist(l.a, o.a, o.b).min(seg_dist(l.b, o.a, o.b)) < 2.0 * reach && self.stretch(k as usize, REACH) < 0.5 * reach
+            }).collect()
+        });
+        narrower.iter().filter(|&&k| self.far(k, p) < own).map(|&k| self.stretch(k as usize, REACH)).fold(far, f64::min)
     }
 
     /// How sharp an inside edge is: how fast the stress falls away from it, of how fast it does at a square one. (A round with a kink
@@ -2122,6 +2167,24 @@ fn on_seg(p: P3, a: P3, b: P3) -> P3 {
 mod tests {
     use super::*;
 
+    /// The way across a spot ends at the edge over from where it starts, also where that runs aslant: it does not go on along it. (A spot with a tip of
+    /// 35 degrees was 26 mm wide for 5 beside it, and a block turned 31 degrees under what holds it as wide as it is long.)
+    #[test]
+    fn the_way_across_ends_at_an_edge_that_runs_aslant() {
+        for lean in [20.0f64, 35.0, 50.0, 70.0, 80.0] {
+            // A prism on three corners: one edge along x, the other from its start on, that much off it. It is its top that is held.
+            let (s, c) = lean.to_radians().dsin_cos();
+            let top = [[0.0, 0.0], [40.0, 0.0], [40.0 * c, 40.0 * s]];
+            let v: Vec<P3> = [0.0, -30.0].iter().flat_map(|z| top.map(|p| [p[0], p[1], *z])).collect();
+            let t = vec![[0, 1, 2], [3, 5, 4], [0, 3, 4], [0, 4, 1], [1, 4, 5], [1, 5, 2], [2, 5, 3], [2, 3, 0]];
+            let (own, held) = (TriIndex::new(&v, &t), TriIndex::new(&v, &[[0, 1, 2]]));
+            for x in [3.0, 7.0, 12.0].into_iter().filter(|x| *x < 38.0 * c) {
+                let (wide, is) = (goes_on_for(&own, &|p, _| held.distance(p) < 1e-3, [x, 0.0, 0.0], [0.0, 1.0, 0.0]), x * s / c);
+                assert!((wide - is).abs() < 0.1 * is + 0.05, "{lean} degrees, {x} along: {wide} for {is}");
+            }
+        }
+    }
+
     /// The end of a tube is as wide as its wall from every edge of it, also where the way across ends right on a corner. (There the face
     /// beside was the nearer one, whose way in is the way back: to and fro without end, and the wall had no width.)
     #[test]
@@ -2206,7 +2269,7 @@ mod tests {
         let rim = |ring: bool| -> Vec<JointRim> {
             (0..n).map(|k| {
                 let (a, b) = (plate.vertices[k as usize], plate.vertices[((k + 1) % n) as usize]);
-                JointRim { a, b, glued: false, joined: [0.0, 0.0, -1.0], free: unit([-a[0] - b[0], -a[1] - b[1], 0.0]), ring, sag: 0.0, round: None, across: f64::INFINITY, here: f64::INFINITY, really: None }
+                JointRim { a, b, glued: false, joined: [0.0, 0.0, -1.0], free: unit([-a[0] - b[0], -a[1] - b[1], 0.0]), ring, sag: 0.0, round: None, across: f64::INFINITY, here: f64::INFINITY, tip: false, really: None }
             }).collect()
         };
         let walls = |ring: bool| -> Vec<f64> { let j = Judge::new(&plate, &rim(ring)); (0..j.lines.len()).filter(|&i| j.lines[i].kind == Kind::Joint).map(|i| j.wall(i)).collect() };
@@ -2231,7 +2294,7 @@ mod tests {
             triangles.extend((0..n).flat_map(|k| { let m = (k + 1) % n; [[k, n + k, n + m], [k, n + m, m]] }));
             let block = FeaProblem { vertices, triangles, material: fea::Elastic::isotropic(70_000.0, 0.3, 2700.0), supports: vec![], loads: vec![], options: Default::default() };
             let free = if chamfer.is_some() { unit([z, 0.0, x]) } else { [1.0, 0.0, 0.0] };
-            let rim = JointRim { a: [40.0 - x, 0.0, 20.0], b: [40.0 - x, 30.0, 20.0], glued: false, joined: [0.0, 0.0, 1.0], free, ring, sag: 0.0, round: None, across: f64::INFINITY, here: f64::INFINITY, really: None };
+            let rim = JointRim { a: [40.0 - x, 0.0, 20.0], b: [40.0 - x, 30.0, 20.0], glued: false, joined: [0.0, 0.0, 1.0], free, ring, sag: 0.0, round: None, across: f64::INFINITY, here: f64::INFINITY, tip: false, really: None };
             let judge = Judge::new(&block, &[rim]);
             let i = judge.lines.iter().position(|l| l.kind == Kind::Joint).expect("the rim");
             assert!(judge.lines[i].past.is_none());
