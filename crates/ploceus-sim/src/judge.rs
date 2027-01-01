@@ -482,18 +482,14 @@ impl Section {
 
 /// Whether a place is as near one of these spots as that says.
 pub(crate) fn under(spots: &[(P3, f64)]) -> impl Fn(P3) -> bool + Sync + '_ {
-    let far = spots.iter().map(|s| s.1).fold(1e-9, f64::max);
-    let cell = move |p: P3| p.map(|x| (x / far).floor() as i64);
-    let mut grid: HashMap<[i64; 3], Vec<u32>> = HashMap::default();
-    spots.iter().enumerate().for_each(|(k, s)| grid.entry(cell(s.0)).or_default().push(k as u32));
-    move |p| {
-        let c = cell(p);
-        !spots.is_empty() && (0..27).filter_map(|d| grid.get(&[c[0] + d % 3 - 1, c[1] + d / 3 % 3 - 1, c[2] + d / 9 - 1])).flatten().any(|&k| dist(spots[k as usize].0, p) <= spots[k as usize].1)
-    }
+    let near = crate::near::Near::new(spots.to_vec());
+    move |p| near.covers(p)
 }
 
 pub(crate) struct Judge<'a> {
     problem: &'a FeaProblem,
+    /// Its surface, for how thick a wall is.
+    surface: fea::Boxed<'a>,
     lines: Vec<Line>,
     hollow: Vec<fea::Hollow>,
     /// The lines near each cell of a grid over the part.
@@ -568,7 +564,7 @@ impl<'a> Judge<'a> {
             }
             lines.push(Line { a: j.a, b: j.b, kind: Kind::Joint, walls, faces: None, over: None, sag: j.sag, past: goes_on.then(|| unit(cross(sub(j.b, j.a), j.joined))), wall: OnceLock::new(), even: OnceLock::new(), even_at_joint: OnceLock::new(), core: OnceLock::new(), low: OnceLock::new(), near: OnceLock::new(), between: None, glued: j.glued && !goes_on, presses: !j.glued, under: (!j.glued && j.ring && !goes_on).then(|| (along(scale(j.free, -1.0), j.joined), down)) });
         }
-        let mut judge = Judge { problem, lines, hollow: sharp.hollow, grid: HashMap::default(), rounds: HashMap::default(), cell: 1.0 };
+        let mut judge = Judge { problem, surface: fea::Boxed::new(problem), lines, hollow: sharp.hollow, grid: HashMap::default(), rounds: HashMap::default(), cell: 1.0 };
         let reach = crate::pool::runs(judge.lines.len(), 16, |i| judge.stretch(i, REACH));
         // (Cells about as large as the middling reach: a grid no line fills many cells of.)
         let mut some: Vec<f64> = reach.iter().copied().filter(|r| *r > 0.0).collect();
@@ -633,14 +629,14 @@ impl<'a> Judge<'a> {
             let mid = scale(add(l.a, l.b), 0.5);
             // (And straight in from a sharp edge: along the faces of a narrow notch it is far to the other side.)
             let straight = l.faces.map(|(a, b)| scale(unit(add(a, b)), -1.0)).map(|d| (d, d));
-            let thin = l.walls.iter().copied().chain(straight).chain(l.under).filter_map(|(off, into)| fea::through(self.problem, add(mid, scale(off, 1e-3 + 2.0 * l.sag)), into, 0.01)).map(|(a, b)| b - a).fold(f64::INFINITY, f64::min);
+            let thin = l.walls.iter().copied().chain(straight).chain(l.under).filter_map(|(off, into)| self.surface.through(add(mid, scale(off, 1e-3 + 2.0 * l.sag)), into, 0.01)).map(|(a, b)| b - a).fold(f64::INFINITY, f64::min);
             if !thin.is_finite() {
                 return 0.0;
             }
             // (From as deep as the spike would reach: right under a face that curves away it is no way at all.)
             let Some(w) = l.past else { return thin };
             let under = add(mid, scale(l.walls[0].1, REACH * thin));
-            let to = |w: P3| fea::through(self.problem, under, w, 0.01).map(|t| t.1);
+            let to = |w: P3| self.surface.through(under, w, 0.01).map(|t| t.1);
             to(w).zip(to(scale(w, -1.0))).map_or(thin, |(a, b)| thin.min(a + b))
         })
     }
@@ -673,7 +669,7 @@ impl<'a> Judge<'a> {
             let gone = |far: f64, (off, into): (P3, P3)| {
                 [0.5, 0.3, 0.7].iter().all(|&t| !fea::inside(self.problem, add(add(add(l.a, scale(sub(l.b, l.a), t)), scale(off, far)), scale(into, 0.5 * far + 2.0 * l.sag)), into))
             };
-            let thinner = |s: f64, (off, into): (P3, P3)| fea::through(self.problem, add(add(mid, scale(off, s)), scale(into, 2.0 * l.sag)), into, 0.01).is_some_and(|(a, b)| whole * (b - a) < s);
+            let thinner = |s: f64, (off, into): (P3, P3)| self.surface.through(add(add(mid, scale(off, s)), scale(into, 2.0 * l.sag)), into, 0.01).is_some_and(|(a, b)| whole * (b - a) < s);
             let ends = |s: f64| l.walls.iter().any(|&w| thinner(s, w) || gone(s / whole, w));
             const STEPS: usize = 12;
             let Some(k) = (1..=STEPS).find(|&k| ends(far * k as f64 / STEPS as f64)) else { return f64::INFINITY };
@@ -785,7 +781,7 @@ impl<'a> Judge<'a> {
             let (off, into) = l.walls[0];
             let under = add(scale(add(l.a, l.b), 0.5), scale(add(off, into), REACH * reach.min(self.wall(i))));
             let along = unit(sub(l.b, l.a));
-            let to = |w: P3| fea::through(self.problem, under, w, 0.01).map(|t| t.1);
+            let to = |w: P3| self.surface.through(under, w, 0.01).map(|t| t.1);
             to(along).zip(to(scale(along, -1.0))).map_or(reach, |(a, b)| reach.min(REACH * (a + b)))
         })
     }
@@ -971,7 +967,7 @@ impl<'a> Judge<'a> {
         for w in &line.walls {
             // (And close by it: halfway through the flange of a beam is its web, and by that the flange's end went on for as
             // deep as the beam is. Its tips were never read: 100 MPa was 83.)
-            let room = |way: f64| [0.5, 0.1].into_iter().map(|deep| fea::through(self.problem, add(add(p, scale(w.0, PAST * wall)), scale(w.1, deep * wall)), scale(along, way), 1e-6).map_or(0.0, |t| t.1)).fold(f64::INFINITY, f64::min);
+            let room = |way: f64| [0.5, 0.1].into_iter().map(|deep| self.surface.through(add(add(p, scale(w.0, PAST * wall)), scale(w.1, deep * wall)), scale(along, way), 1e-6).map_or(0.0, |t| t.1)).fold(f64::INFINITY, f64::min);
             let (on, back) = (room(1.0), room(-1.0));
             let by = if on + back < 4.0 * least { 0.0 } else if on < least { on - least } else if back < least { least - back } else { 0.0 };
             if by.abs() > to.abs() { to = by }
@@ -996,7 +992,7 @@ impl<'a> Judge<'a> {
     /// another way), or where either end of the way is within what another such line disturbs. And how thick it is there.
     fn section(&self, q: P3, into: P3, wall: f64) -> Option<(P3, f64)> {
         let back = sub(q, scale(into, 0.05 * wall));
-        let (a, b) = fea::through(self.problem, back, into, 0.2 * wall)?;
+        let (a, b) = self.surface.through(back, into, 0.2 * wall)?;
         // (No face found to go in by: it begins where it stands, which is nowhere on the part.)
         if a == 0.0 || !(0.8 * wall..1.25 * wall).contains(&(b - a)) {
             return None;
@@ -1039,7 +1035,7 @@ impl<'a> Judge<'a> {
         let of: Vec<(usize, P3, (P3, P3), f64)> = through
             .iter()
             .filter(|t| { let l = &self.lines[t.0]; l.kind == Kind::Corner || l.presses && l.past.is_some() })
-            .filter_map(|&(l, p, (from, into))| fea::through(self.problem, add(from, scale(into, 0.01 * self.wall(l))), into, 0.01).map(|(a, b)| (l, p, (from, into), b - a)))
+            .filter_map(|&(l, p, (from, into))| self.surface.through(add(from, scale(into, 0.01 * self.wall(l))), into, 0.01).map(|(a, b)| (l, p, (from, into), b - a)))
             .collect();
         let ways: Vec<(P3, (P3, P3), f64)> = of.iter().map(|o| (o.1, o.2, o.3)).collect();
         of.iter().zip(self.from_further_off(mesh, own, &ways, REACH_AT_JOINT)).filter_map(|(o, s)| Some((o.0, o.1, s?))).collect()
@@ -1085,7 +1081,7 @@ impl<'a> Judge<'a> {
             let start = add(from, scale(into, 0.1 * wall));
             // (An arm goes on from its root. A pin pushed down into its hole does not go on past its own side: what lay there,
             // between its facets and the round they stand for, was cut off as one and read as 1520 MPa in place of 450.)
-            if fea::through(self.problem, start, away, 0.01).is_none_or(|t| t.1 < LEAST_ARM * wall) {
+            if self.surface.through(start, away, 0.01).is_none_or(|t| t.1 < LEAST_ARM * wall) {
                 continue;
             }
             // (All round a pin it is one and the same.)
@@ -1175,7 +1171,7 @@ impl<'a> Judge<'a> {
             let away = [a, b].into_iter().find(|n| dot3(*n, into).abs() < 0.05)?;
             let wall = Some(self.wall(l)).filter(|w| w.is_finite() && *w > 0.0)?;
             // (How thick it is under a place just over it.)
-            let thick = |q: P3| fea::through(self.problem, add(q, scale(away, -(PAST + 0.05) * wall)), scale(away, -1.0), 0.01).is_some_and(|t| t.1 >= STIFF * wall);
+            let thick = |q: P3| self.surface.through(add(q, scale(away, -(PAST + 0.05) * wall)), scale(away, -1.0), 0.01).is_some_and(|t| t.1 >= STIFF * wall);
             let from = add(p, scale(away, PAST * wall));
             let start = add(from, scale(into, 0.1 * wall));
             if !thick(start) {
@@ -1235,7 +1231,7 @@ impl<'a> Judge<'a> {
                 // (All of them on an arm shorter than that too, clear of its end: with three on one of 0.8 walls it was 12% low.)
                 let last = SECTIONS_TO.min(room / wall - 0.1);
                 // (How thick it is at the edge itself: what a joint calls its wall may be the thinner of two.)
-                let start = fea::through(self.problem, sub(from, scale(into, 0.05 * wall)), into, 0.2 * wall).map(|(a, b)| b - a).filter(|t| (0.8 * wall..1.25 * wall).contains(t));
+                let start = self.surface.through(sub(from, scale(into, 0.05 * wall)), into, 0.2 * wall).map(|(a, b)| b - a).filter(|t| (0.8 * wall..1.25 * wall).contains(t));
                 for j in 0..SECTIONS {
                     let s = first + (last - first) * j as f64 / (SECTIONS - 1) as f64;
                     if last < first + 0.2 {
@@ -1340,7 +1336,7 @@ impl<'a> Judge<'a> {
                 // across there, and straight in is along it.)
                 let over = self.lines[l].past.filter(|w| !self.along_another(l, p, *w, [0.0; 3])).and_then(|w| {
                     let under = add(p, scale(self.lines[l].walls[0].1, PAST_ROUND * wall));
-                    let back = fea::through(self.problem, under, scale(w, -1.0), 0.01)?.1;
+                    let back = self.surface.through(under, scale(w, -1.0), 0.01)?.1;
                     Some((add(under, scale(w, -back)), w))
                 });
                 self.lines[l].walls.iter().filter(|w| !self.along_another(l, p, w.1, w.0) || cold && self.clear_of_ends(l, p, w.1, w.0).is_some()).map(|w| (add(p, scale(w.0, PAST * wall)), w.1)).chain(over).collect()

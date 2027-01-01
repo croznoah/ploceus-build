@@ -18,6 +18,7 @@
 //! The parts' own stiffness is a [`System`] like any other, which preconditions the whole; the
 //! joints are added on the side, one product at a time.
 
+use crate::near::Near;
 use crate::fea::{self, CurvedFacets, FeaError, FeaProblem, FeaResult, Model, Read, shape_values};
 use crate::judge::{JointRim, Judge, outward};
 use crate::multigrid::{Each, Elements, Kin, Link, System, upper_index, worth};
@@ -1775,8 +1776,10 @@ fn strips(points: &[Point], joints: &[Joint], got: &[JointResult], ways: &[f64],
         if free.is_empty() {
             continue;
         }
-        let off = |p: P3| free.iter().map(|f| norm(sub(f.1, p))).fold(f64::INFINITY, f64::min);
+        let bare = Near::new(free.iter().map(|f| (f.1, 0.0)).collect());
+        let off = |p: P3| bare.nearest(p);
         let round: Vec<f64> = crate::pool::runs(on.len(), 16, |k| off(on[k].1));
+        let middle = Near::new(on.iter().zip(&round).map(|(c, r)| (c.1, *r)).collect());
         // What it is pushed with, and the face that could take it, seen along that.
         let push = of.iter().fold([0.0; 3], |t, p| std::array::from_fn(|k| t[k] + press(p) * p.n[k] * p.area));
         let way = unit(push);
@@ -1796,12 +1799,16 @@ fn strips(points: &[Point], joints: &[Joint], got: &[JointResult], ways: &[f64],
                 out[i].hard = hard.clone();
             }
         }
-        for p in of.iter().filter(|p| press(p) > 0.0) {
-            let half = (0..on.len()).filter(|&c| norm(sub(on[c].1, p.at)) <= 2.0 * round[c]).map(|c| round[c]).fold(0.0, f64::max);
+        let pressed: Vec<&&Point> = of.iter().filter(|p| press(p) > 0.0).collect();
+        let reaches: Vec<f64> = crate::pool::runs(pressed.len(), 64, |k| {
+            let p = pressed[k];
+            let half = middle.furthest(p.at, 2.0);
             // (A spot beside the middle reaches less far by as much as it lies beside it.)
             let reach = (UNDER.0 * half).min(UNDER.1 * radius) - (half - off(p.at).min(half));
             // (What has given beside such an edge is about as wide as what then carries it is long; nothing has where it lay evenly.)
-            let reach = if borne < skin { reach.max(by.min(UNDER.1 * radius) * (1.0 - borne / skin)) } else { reach };
+            if borne < skin { reach.max(by.min(UNDER.1 * radius) * (1.0 - borne / skin)) } else { reach }
+        });
+        for (p, reach) in pressed.into_iter().zip(reaches) {
             if reach > 0.0 {
                 out[parts[0]].spots.push((p.at, reach));
                 out[parts[1]].spots.push((p.across(), reach));
@@ -1854,16 +1861,58 @@ fn narrow(of: &[&Point], press: &dyn Fn(&Point) -> f64, u: &[f64], radius: f64, 
 /// How hard each spot that presses (where, how much of the face it is, how hard) is pressed as a patch round it carries it, as
 /// in [`JointResult::hardest`]. But across the strip, which goes along `axis`, no farther than `beside`, where the pressure is still
 /// within a fiftieth of that in the middle: a strip 100 long and 3 wide was read over all of its width, a fifth too low.
+///
+/// (By cells along the strip, as [`Cells`]: one that is all inside counts as it is. 190,000 spots against each other took
+/// most of what it takes to solve a seat with a rounded rim.)
 fn by_patches(held: &[(P3, f64, f64)], axis: P3, beside: f64) -> Vec<f64> {
+    struct Cell {
+        spots: Vec<u32>,
+        lo: P3,
+        hi: P3,
+        sum: (f64, f64),
+    }
     let reach = PATCH * held.iter().map(|h| h.1).sum::<f64>().sqrt();
+    let side = unit(cross(axis, if axis[0].abs() < 0.6 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] }));
+    let up = cross(axis, side);
+    let wide = [beside / 3.0, beside / 3.0, reach / 6.0].map(|w| w.max(1e-6));
+    let turned = |p: P3| [dot(p, side), dot(p, up), dot(p, axis)];
+    let cell = |p: P3| -> [i64; 3] { std::array::from_fn(|k| (p[k] / wide[k]).floor() as i64) };
+    let mut cells: std::collections::BTreeMap<[i64; 3], Cell> = Default::default();
+    for (i, h) in held.iter().enumerate() {
+        let c = cells.entry(cell(turned(h.0))).or_insert(Cell { spots: Vec::new(), lo: h.0, hi: h.0, sum: (0.0, 0.0) });
+        c.spots.push(i as u32);
+        (0..3).for_each(|k| (c.lo[k], c.hi[k]) = (c.lo[k].min(h.0[k]), c.hi[k].max(h.0[k])));
+        c.sum = (c.sum.0 + h.1, c.sum.1 + h.1 * h.2);
+    }
+    // How far apart along the axis two can be that are within reach along x, y and z.
+    let along = reach * axis.iter().map(|x| x.abs()).sum::<f64>();
     crate::pool::runs(held.len(), 64, |i| {
+        let p = held[i].0;
         let near = |h: &&(P3, f64, f64)| {
-            let d = sub(h.0, held[i].0);
+            let d = sub(h.0, p);
             let along = dot(d, axis);
             d.iter().all(|x| x.abs() <= reach) && dot(d, d) - along * along <= beside * beside
         };
-        let (area, all) = held.iter().filter(near).fold((0.0, 0.0), |t, h| (t.0 + h.1, t.1 + h.1 * h.2));
-        all / area
+        let on = |q: &P3| (0..3).all(|k| (q[k] - p[k]).abs() <= reach);
+        let (c, by) = (turned(p), [beside, beside, along]);
+        // (A cell more all round: which one a spot is in is rounded one way, how far off it is another.)
+        let [lo, hi] = [-1.0, 1.0].map(|s| { let c = cell(std::array::from_fn(|k| c[k] + s * by[k])); c.map(|x| x + s as i64) });
+        let mut t = (0.0, 0.0);
+        for x in lo[0]..=hi[0] {
+            for y in lo[1]..=hi[1] {
+                // (The corner of it that is furthest from here across the strip.)
+                let far = [(x, 0), (y, 1)].map(|(x, k)| (x as f64 * wide[k] - c[k]).abs().max(((x + 1) as f64 * wide[k] - c[k]).abs()));
+                let across = far[0] * far[0] + far[1] * far[1] <= beside * beside * (1.0 - 1e-9);
+                for c in cells.range([x, y, lo[2]]..=[x, y, hi[2]]).map(|c| c.1) {
+                    if across && on(&c.lo) && on(&c.hi) {
+                        t = (t.0 + c.sum.0, t.1 + c.sum.1);
+                    } else {
+                        t = c.spots.iter().map(|&n| &held[n as usize]).filter(near).fold(t, |t, h| (t.0 + h.1, t.1 + h.1 * h.2));
+                    }
+                }
+            }
+        }
+        t.1 / t.0
     })
 }
 
@@ -3298,6 +3347,26 @@ mod tests {
             let held: Vec<(P3, f64, f64)> = (-15..15).flat_map(|k| (0..4 * long).map(move |j| (0.1 * (k as f64 + 0.5), 0.25 * j as f64))).map(|(x, z)| ([x, 0.0, z], 0.025, 100.0 * (1.0 - (x / 1.5).powi(2)).sqrt())).collect();
             let most = by_patches(&held, [0.0, 0.0, 1.0], STEEP * 1.5).into_iter().fold(0.0, f64::max);
             assert!((98.0..=100.0).contains(&most), "{most} with {long}");
+        }
+    }
+
+    /// What a patch carries is the same by cells as by each of its spots, whichever way the strip goes.
+    #[test]
+    fn a_patch_by_cells_is_what_its_spots_come_to() {
+        let mut seed = 5u64;
+        let mut any = || { seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407); (seed >> 33) as f64 / (1u64 << 31) as f64 };
+        for (axis, beside) in [([0.0, 0.0, 1.0], 0.3), ([0.0, 1.0, 0.0], 2.0), (unit([1.0, 2.0, -0.5]), 0.7), (unit([-1.0, 0.02, 0.0]), 9.0)] {
+            let side = unit(cross(axis, [0.3, 0.1, 1.0]));
+            let up = cross(axis, side);
+            let held: Vec<(P3, f64, f64)> = (0..3000).map(|_| {
+                let ((s, c), z) = ((1.5 * any()).dsin_cos(), 40.0 * any());
+                (std::array::from_fn(|k| 12.5 * (c * side[k] + s * up[k]) + z * axis[k]), 0.01 + 0.05 * any(), 100.0 * any())
+            }).collect();
+            let reach = PATCH * held.iter().map(|h| h.1).sum::<f64>().sqrt();
+            for (i, x) in by_patches(&held, axis, beside).into_iter().enumerate() {
+                let (area, all) = held.iter().filter(|h| { let d = sub(h.0, held[i].0); d.iter().all(|x| x.abs() <= reach) && dot(d, d) - dot(d, axis).powi(2) <= beside * beside }).fold((0.0, 0.0), |t, h| (t.0 + h.1, t.1 + h.1 * h.2));
+                assert!((x * area / all - 1.0).abs() < 1e-9, "{x} for {} along {axis:?}", all / area);
+            }
         }
     }
 

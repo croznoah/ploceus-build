@@ -3679,25 +3679,28 @@ impl SharpEdges {
 /// How far along `d` from `o`, on a face or up to half an element `h` off it, the part is gone
 /// into and come out of.
 pub(crate) fn through(problem: &FeaProblem, o: P3, d: P3, h: f64) -> Option<(f64, f64)> {
-    let mut hits: Vec<(f64, bool)> = problem
-        .triangles
-        .iter()
-        .filter_map(|t| {
-            let [a, b, c] = t.map(|i| problem.vertices[i as usize]);
-            let (e1, e2) = (sub(b, a), sub(c, a));
-            let q = cross(d, e2);
-            let det = dot3(e1, q);
-            if det.abs() < 1e-12 * norm(e1) * norm(e2) {
-                return None;
-            }
-            let w = sub(o, a);
-            let u = dot3(w, q) / det;
-            let r = cross(w, e1);
-            let v = dot3(d, r) / det;
-            (u >= -1e-9 && v >= -1e-9 && u + v <= 1.0 + 1e-9).then(|| (dot3(e2, r) / det, det > 0.0))
-        })
-        .filter(|t| t.0 > -0.5 * h)
-        .collect();
+    in_and_out((0..problem.triangles.len() as u32).filter_map(|t| met(problem, t, o, d)), h)
+}
+
+/// Where the line from `o` along `d` goes through a triangle of the part, and whether into it there.
+fn met(problem: &FeaProblem, t: u32, o: P3, d: P3) -> Option<(f64, bool)> {
+    let [a, b, c] = problem.triangles[t as usize].map(|i| problem.vertices[i as usize]);
+    let (e1, e2) = (sub(b, a), sub(c, a));
+    let q = cross(d, e2);
+    let det = dot3(e1, q);
+    if det.abs() < 1e-12 * norm(e1) * norm(e2) {
+        return None;
+    }
+    let w = sub(o, a);
+    let u = dot3(w, q) / det;
+    let r = cross(w, e1);
+    let v = dot3(d, r) / det;
+    (u >= -1e-9 && v >= -1e-9 && u + v <= 1.0 + 1e-9).then(|| (dot3(e2, r) / det, det > 0.0))
+}
+
+/// `through`, by all the places the line goes through the surface at, in any order.
+fn in_and_out(hits: impl Iterator<Item = (f64, bool)>, h: f64) -> Option<(f64, f64)> {
+    let mut hits: Vec<(f64, bool)> = hits.filter(|t| t.0 > -0.5 * h).collect();
     hits.sort_by(|a, b| a.0.total_cmp(&b.0));
     // The start lies on the face it goes in by, or a little inside it. (Beside a sharp inside corner
     // another face is just behind it, and what lies between the two is no wall but the air there.)
@@ -3705,6 +3708,92 @@ pub(crate) fn through(problem: &FeaProblem, o: P3, d: P3, h: f64) -> Option<(f64
     let to = hits.iter().find(|t| !t.1 && t.0 > from.unwrap_or(0.0) + 1e-6)?.0;
     let from = from.unwrap_or(0.0);
     (to - from > 1e-6).then_some((from, to))
+}
+
+/// The surface of a part in boxes within boxes, for `through` at many places: by every triangle each
+/// time, a seat with a rounded rim was read for longer than it was solved.
+pub(crate) struct Boxed<'a> {
+    problem: &'a FeaProblem,
+    /// The triangles, those of each box together.
+    order: Vec<u32>,
+    boxes: Vec<Boxes>,
+}
+
+struct Boxes {
+    lo: P3,
+    hi: P3,
+    /// Its triangles, in `order`.
+    of: (u32, u32),
+    /// The first of the two boxes it is split into (the other follows it); 0 where it is not.
+    within: u32,
+}
+
+impl<'a> Boxed<'a> {
+    pub(crate) fn new(problem: &'a FeaProblem) -> Boxed<'a> {
+        let each: Vec<(P3, P3)> = problem.triangles.iter().map(|t| {
+            let (lo, hi) = bbox(&t.map(|i| problem.vertices[i as usize]));
+            // (A line along a face, or by its edge, is as good as on it.)
+            let by = 1e-6 + 1e-4 * norm(sub(hi, lo));
+            (lo.map(|x| x - by), hi.map(|x| x + by))
+        }).collect();
+        let round = |of: &[u32]| of.iter().fold(([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]), |b, &t| {
+            let e = &each[t as usize];
+            (std::array::from_fn(|k| b.0[k].min(e.0[k])), std::array::from_fn(|k| b.1[k].max(e.1[k])))
+        });
+        let mut order: Vec<u32> = (0..each.len() as u32).collect();
+        let (lo, hi) = round(&order);
+        let mut boxes = vec![Boxes { lo, hi, of: (0, order.len() as u32), within: 0 }];
+        let mut next = 0;
+        while next < boxes.len() {
+            let (from, to) = (boxes[next].of.0 as usize, boxes[next].of.1 as usize);
+            if to - from > 8 {
+                let size = sub(boxes[next].hi, boxes[next].lo);
+                let k = (1..3).fold(0, |k, x| if size[x] > size[k] { x } else { k });
+                let at = |t: u32| each[t as usize].0[k] + each[t as usize].1[k];
+                let half = (to - from) / 2;
+                order[from..to].select_nth_unstable_by(half, |&a, &b| at(a).total_cmp(&at(b)).then(a.cmp(&b)));
+                boxes[next].within = boxes.len() as u32;
+                for (a, b) in [(from, from + half), (from + half, to)] {
+                    let (lo, hi) = round(&order[a..b]);
+                    boxes.push(Boxes { lo, hi, of: (a as u32, b as u32), within: 0 });
+                }
+            }
+            next += 1;
+        }
+        Boxed { problem, order, boxes }
+    }
+
+    /// The same as `through` of the part.
+    pub(crate) fn through(&self, o: P3, d: P3, h: f64) -> Option<(f64, f64)> {
+        let meets = |b: &Boxes| {
+            let (mut from, mut to) = (-0.5 * h - 1e-6, f64::INFINITY);
+            for k in 0..3 {
+                if d[k] == 0.0 {
+                    if o[k] < b.lo[k] || o[k] > b.hi[k] {
+                        return false;
+                    }
+                    continue;
+                }
+                let (s, e) = ((b.lo[k] - o[k]) / d[k], (b.hi[k] - o[k]) / d[k]);
+                from = from.max(s.min(e));
+                to = to.min(s.max(e));
+            }
+            from <= to
+        };
+        let (mut hits, mut open) = (Vec::new(), vec![0u32]);
+        while let Some(i) = open.pop() {
+            let b = &self.boxes[i as usize];
+            if !meets(b) {
+                continue;
+            }
+            if b.within > 0 {
+                open.extend([b.within, b.within + 1]);
+            } else {
+                hits.extend(self.order[b.of.0 as usize..b.of.1 as usize].iter().filter_map(|&t| met(self.problem, t, o, d)));
+            }
+        }
+        in_and_out(hits.into_iter(), h)
+    }
 }
 
 /// Where the way from `o` along `d`, as far as `far`, goes through any of these triangles of the part, and whether out of it.
@@ -4877,6 +4966,51 @@ const PATCH_TETS: usize = 15_000;
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    /// A line goes into and out of a part at the same places looked for in its boxes as by each of its
+    /// triangles: from anywhere, along its faces and edges, and through its corners.
+    #[test]
+    fn the_boxes_of_a_surface_lose_none_of_the_walls() {
+        // A tube with waves in its wall, 48 round and 20 along.
+        let (n, m) = (48u32, 20u32);
+        let mut vertices: Vec<P3> = Vec::new();
+        for r in [10.0, 7.0] {
+            for j in 0..=m {
+                for i in 0..n {
+                    let (s, c) = (std::f64::consts::TAU * i as f64 / n as f64).dsin_cos();
+                    let r = r + if j % m == 0 { 0.0 } else { 0.4 * (7.0 * s * c + j as f64).dsin() };
+                    vertices.push([r * c, r * s, j as f64]);
+                }
+            }
+        }
+        let (skin, inner) = (|j: u32, i: u32| j * n + i % n, (m + 1) * n);
+        let mut triangles: Vec<[u32; 3]> = Vec::new();
+        let mut four = |a: u32, b: u32, c: u32, d: u32| triangles.extend([[a, b, c], [a, c, d]]);
+        for i in 0..n {
+            for j in 0..m {
+                let (a, b, c, d) = (skin(j, i), skin(j, i + 1), skin(j + 1, i + 1), skin(j + 1, i));
+                four(a, b, c, d);
+                four(inner + a, inner + d, inner + c, inner + b);
+            }
+            four(skin(0, i), inner + skin(0, i), inner + skin(0, i + 1), skin(0, i + 1));
+            four(skin(m, i), skin(m, i + 1), inner + skin(m, i + 1), inner + skin(m, i));
+        }
+        let tube = FeaProblem { vertices, triangles, material: Elastic::isotropic(70_000.0, 0.3, 2700.0), supports: vec![], loads: vec![], options: Default::default() };
+        let boxed = Boxed::new(&tube);
+        let (mut seed, mut walls) = (7u64, 0);
+        let mut any = || { seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407); (seed >> 33) as f64 / (1u64 << 31) as f64 };
+        for k in 0..6000 {
+            let corner = tube.vertices[(any() * tube.vertices.len() as f64) as usize];
+            let o = match k % 3 { 0 => corner, 1 => [24.0 * any() - 12.0, 24.0 * any() - 12.0, 24.0 * any() - 2.0], _ => scale(add(corner, tube.vertices[k % tube.vertices.len()]), 0.5) };
+            let d = match k % 5 { 0 => [0.0, 0.0, 1.0], 1 => [-1.0, 0.0, 0.0], 2 => scale(corner, -1.0 / norm(corner)), _ => { let d = [any() - 0.5, any() - 0.5, any() - 0.5]; scale(d, 1.0 / norm(d)) } };
+            for h in [1e-6, 0.2, 3.0] {
+                let plain = through(&tube, o, d, h);
+                walls += plain.is_some() as usize;
+                assert_eq!(boxed.through(o, d, h), plain, "from {o:?} along {d:?}, {h}");
+            }
+        }
+        assert!(walls > 3000, "{walls}");
+    }
 
     /// What pulls and what shears stays as it is; what is pressed from all sides, or one, leaves nothing.
     #[test]
