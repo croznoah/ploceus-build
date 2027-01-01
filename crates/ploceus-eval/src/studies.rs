@@ -133,6 +133,7 @@ pub(crate) struct Shop<'a> {
     pub welds: &'a [crate::welds::Weld],
     pub glues: &'a [crate::glues::Glue],
     only_gaps: &'a [(String, String)],
+    asks_together: bool,
     /// What rides on its one part, where that is known already (of parts welded to it as one).
     rides: Option<Riders>,
     pub mat: Box<dyn Fn(&PartModel) -> Res<SimMat> + 'a>,
@@ -160,7 +161,7 @@ struct Axis {
 
 impl<'a> Shop<'a> {
     pub fn of(model: &'a Model) -> Shop<'a> {
-        Shop { parts: &model.parts, loads: &model.loads, hardware: &model.hardware, welds: &model.welds, glues: &model.glues, only_gaps: &model.only_gaps, rides: None, mat: Box::new(move |pm| fea::material(model, pm)) }
+        Shop { parts: &model.parts, loads: &model.loads, hardware: &model.hardware, welds: &model.welds, glues: &model.glues, only_gaps: &model.only_gaps, asks_together: model.asks_together, rides: None, mat: Box::new(move |pm| fea::material(model, pm)) }
     }
     /// While the design is still being built.
     pub fn building(ev: &'a crate::Ev, model: &'a Model) -> Shop<'a> {
@@ -171,6 +172,7 @@ impl<'a> Shop<'a> {
             welds: &model.welds,
             glues: &model.glues,
             only_gaps: &model.only_gaps,
+            asks_together: model.asks_together,
             rides: None,
             mat: Box::new(|pm| {
                 let (side, how) = crate::printing::side_for(pm, &crate::printing::loads(), None);
@@ -572,7 +574,7 @@ impl Piece {
         Ok(Some(Piece { part, case, mat, rides }))
     }
     fn shop(&self) -> Shop<'_> {
-        Shop { parts: std::slice::from_ref(&self.part), loads: std::slice::from_ref(&self.case), hardware: &[], welds: &[], glues: &[], only_gaps: &[], rides: Some(self.rides.clone()), mat: Box::new(|_| Ok(self.mat.clone())) }
+        Shop { parts: std::slice::from_ref(&self.part), loads: std::slice::from_ref(&self.case), hardware: &[], welds: &[], glues: &[], only_gaps: &[], asks_together: false, rides: Some(self.rides.clone()), mat: Box::new(|_| Ok(self.mat.clone())) }
     }
 }
 
@@ -1775,6 +1777,9 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
     // (One with how they buckle in it answers what asks for less just the same.)
     let mut less = key.clone();
     less.text("stress");
+    // (So where another check will want that as well, it is solved with it from the start: a welded bracket was solved twice over for each
+    // load case, for how long its welds last and for how strong its parts are.)
+    let asked = if asked == Asked::Stress && shop.asks_together && (bolts.is_empty() || tight.is_none()) { Asked::All } else { asked };
     let whole = if asked == Asked::Stress { KEPT.has(&key) } else { None };
     let key = if asked == Asked::Stress && whole.is_none() { less } else { key };
     crate::kept::told(&key)?;

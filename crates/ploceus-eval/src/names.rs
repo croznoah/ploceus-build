@@ -84,6 +84,16 @@ pub(crate) fn only_gaps(file: &ploceus_lang::ast::File) -> Vec<(String, String)>
     if more || out.len() != gaps { Vec::new() } else { out }
 }
 
+/// Whether a check asks how strong parts solved together are, for which how they buckle is looked at too.
+pub(crate) fn asks_together(file: &ploceus_lang::ast::File) -> bool {
+    use ploceus_lang::ast::Item;
+    let mut any = false;
+    for e in file.items.iter().filter_map(|i| if let Item::Check { expr, .. } | Item::Require { expr, .. } = i { Some(expr) } else { None }) {
+        calls(e, &mut |n, _| any |= n.starts_with("assembly_"));
+    }
+    any
+}
+
 /// Every call by a name in `e`.
 fn calls(e: &Expr, seen: &mut dyn FnMut(&str, ploceus_lang::Span)) {
     match &e.kind {

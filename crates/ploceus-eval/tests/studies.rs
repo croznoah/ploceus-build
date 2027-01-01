@@ -540,7 +540,8 @@ fn a_bolt_into_a_captive_nut_holds_what_it_goes_through() {
 }
 
 /// What the plate of [`BOLTED`] holds with a thread in place of its nut.
-const TAPPED: f64 = 3.93;
+/// (4.11 and 4.13 by two ways of solving, 2027-01-01, with 8.86 and 8.85 MPa where it is hardest.)
+const TAPPED: f64 = 4.12;
 
 #[test]
 fn a_bolt_into_a_tapped_hole_holds_as_well_as_it_did() {

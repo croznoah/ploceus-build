@@ -2782,7 +2782,9 @@ fn once<'a>(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[He
         },
         0,
     );
-    let mut system = system_of(if thin { worth::LAYER } else if enough.is_some() { worth::OFTEN } else { worth::AGAIN }, &kin_of(&points, &rods));
+    // (A factor that is worth it only for how it buckles is made once for that, at the end: every round changes what touches. Of a
+    // bracket welded from four parts one took 45 s, for each of thirty rounds that take 2 to 5 s without.)
+    let mut system = system_of(if thin { worth::LAYER } else { worth::AGAIN }, &kin_of(&points, &rods));
     // By multigrid, helped along by how the parts move as a whole.
     let mut spine = (!system.direct()).then(|| crate::spine::Spine::new(&models.iter().map(|m| (&m.mesh.nodes[..], &m.mesh.tets[..])).collect::<Vec<_>>(), &proj, &nodes, &system));
     // What was linked, resting and caught in the round before.

@@ -693,5 +693,12 @@ machine), and its conjugate gradients 106 s for 120.
   already). A welded motor bracket on a base that lifts settles a finer mesh in 6 rounds for more than 20, and the same case
   came to its sixth mesh after 322 s for 1272. A glued plate that is pulled up: 2 rounds for 17 on each finer mesh, 4.8 s for 26.8.
   219 figures of other designs are the same in every digit shown.
+- Where how parts buckle was asked too, every round of what touches what made a factor of all of the equations: 45 s each on the
+  bracket, for 2 to 5 s by multigrid. The rounds now go as they do where it is not asked, and the search at the end makes one
+  factor if it needs one at all. Its first mesh took 47 s for 524, one load case on its own 274 s for 767; the first mesh of a
+  PETG arm on an M5 in a tapped hole 14 s for 302. The same answers to half a percent; 219 figures of other designs in every
+  digit shown.
+- How long a weld lasts asked for less than how strong its parts are, so both were solved, for each load case. Where a design
+  asks for both, one solve answers both: two small welded brackets took 2.9 s for 5.5 and 6.3 s for 11.2.
 - The `iter` build leaves small functions of other pieces of a crate as calls. Two of the places that looked slowest in it
   were not in the release build: time only release builds.
