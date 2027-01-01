@@ -426,8 +426,8 @@ When speed is taken up again: profile the bolted joints first (some tests take 1
 - [x] Large joints: less time beside the solve itself, with the same answers to the last digit (2027-01-01). A countersunk screw with 400,000 places that touch takes 587 s for 747 on the same eight processors, a smaller one 179 for 212, and storing the links in one piece takes another 7% off that one. The coarse levels are put together on all threads, what ties the corners is made once and not twice, and large tables are in large pages on Linux.
 - [x] Less time beside the solve still: how the parts move as a whole, and how hard each place of a joint presses (2027-01-01).
 - [x] The finest mesh of a tightened joint begins where the one before ended also far from the screw (2027-01-01). Places that found nothing near them on the mesh before began as pressed and gripping: 15 rounds for 2, and 158 s for 93 on a 6 mm strip under a countersunk M6.
-
-A lead for it (2026-12-31): a welded motor bracket on a base that only rests takes 43 s on its first mesh and 208 s on the second, with hardly more elements. The first starts on soft springs; the second starts firm from what touched on the first, puts far too much on in its first round (46 thousand spots for 10 thousand) and then lets go a ring a round, 23 rounds of 110 to 240 iterations. To try: soft again on a finer mesh where the first round goes as wrong as that. Welded designs of a few parts with several load cases take over an hour in all.
+- [x] A welded part whose base only rests begins a finer mesh with what still lay on the floor (2027-01-01). All of it was held down again each time, and came up a row of elements a round: 6 rounds for more than 20 on a motor bracket, and up to four times as fast to its finest mesh.
+- [ ] Welded designs of a few parts with several load cases still take long in all: each case is a solve of its own.
 
 ## Sources
 

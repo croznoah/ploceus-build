@@ -100,6 +100,23 @@ fn a_block_that_is_squeezed_slides_outward() {
     assert!((more / 0.226 - 1.0).abs() < 0.04, "{more}");
 }
 
+/// A plate held at one end that rests on a floor, pulled up at the other by a block glued on it: each finer mesh goes on from where
+/// it still lay on the floor. Begun with all of it held down again, it came up a row of elements a round.
+#[test]
+fn what_has_come_up_from_the_floor_stays_up_on_a_finer_mesh() {
+    let mut plate = body([0.0; 3], [60.0, 12.0, 4.0], 0.3, 3.0);
+    let mut block = body([48.0, 0.0, 4.0], [60.0, 12.0, 12.0], 0.3, 3.0);
+    plate.supports.push(Support::fixed("end", at(&plate, |q| q[0] == 0.0)));
+    plate.supports.push(Support { kind: SupportKind::Pushes, ..Support::fixed("floor", at(&plate, |q| q[2] == 0.0)) });
+    block.loads.push(Load::force("up", at(&block, |q| q[2] == 12.0), [0.0, 0.0, 20.0]));
+    for p in [&mut plate, &mut block] {
+        p.options.adaptive = true;
+    }
+    let r = solve(&[plate, block], &[Joint { glued: true, ..touching(0.0) }], &[], &opts()).unwrap();
+    eprintln!("{} rounds on the last of {} meshes", r.rounds, r.refinements + 1);
+    assert!(r.refinements > 0 && r.rounds <= 4, "{} rounds, {}", r.rounds, r.refinements);
+}
+
 /// A plate screwed onto a block, pulled off: shut until the pull is more than the screw's.
 fn pulled(pull: f64, screw: f64) -> AssemblyResult {
     let mut block = body([0.0; 3], [20.0, 20.0, 15.0], 0.35, 4.0);

@@ -688,5 +688,10 @@ machine), and its conjugate gradients 106 s for 120.
   15 rounds went into letting go again. Looked for further off where none is near it takes 2, and the joint 93 s for 158; the
   4 mm strip 274 s for 528, the cover 330 for 422.
   The largest change of 160 figures in other designs was 0.44%, and no check changed sides.
+- What only rests on something outside began each finer mesh as if all of it lay there. Where the loads lift one side, that held
+  the part down again and with it what stands on it. It now begins as it ended on the mesh before (a part solved alone did
+  already). A welded motor bracket on a base that lifts settles a finer mesh in 6 rounds for more than 20, and the same case
+  came to its sixth mesh after 322 s for 1272. A glued plate that is pulled up: 2 rounds for 17 on each finer mesh, 4.8 s for 26.8.
+  219 figures of other designs are the same in every digit shown.
 - The `iter` build leaves small functions of other pieces of a crate as calls. Two of the places that looked slowest in it
   were not in the release build: time only release builds.
