@@ -166,9 +166,15 @@ impl Spine {
     pub fn joined<'a>(&mut self, nodes: &[P3], more: impl Iterator<Item = (&'a [(u32, f64)], [f64; 9])>) {
         let n = self.size();
         let mut all = self.own.clone();
-        for (held, s) in more {
-            self.add(&mut all, nodes, held, &s);
-        }
+        // (In pieces that are always the same, as in [`Self::go`].)
+        let more: Vec<(&[(u32, f64)], [f64; 9])> = more.collect();
+        let each = more.len().div_ceil(16).max(2000);
+        let some = crate::pool::map(more.len().div_ceil(each), |k| {
+            let mut to = vec![0.0; n * n];
+            more[k * each..more.len().min((k + 1) * each)].iter().for_each(|(held, s)| self.add(&mut to, nodes, held, s));
+            to
+        });
+        some.iter().for_each(|m| all.iter_mut().zip(m).for_each(|(a, b)| *a += b));
         let most = (0..n).map(|i| all[i * n + i]).fold(0.0, f64::max);
         // (One that is held fast goes nowhere.)
         for i in 0..n {

@@ -332,7 +332,7 @@ impl Small {
 
 impl Below {
     fn cycle_wide(&self, team: &Team, k: usize, room: &mut [[Vec<W>; 3]]) {
-        let Some((a, up, down)) = self.levels.get(k) else {
+        let Some((a, (up, down))) = self.levels.get(k).zip(self.ways.between.get(k)) else {
             let (n, [b, x, _]) = (self.last, &mut room[k]);
             for i in 0..n {
                 let row = &self.factor[i * n..(i + 1) * n];
@@ -517,12 +517,11 @@ impl System {
                 }
             }
             if let Some(aid) = aid {
-                self.back(r, &mut helped.0);
+                self.back_by(team, r, &mut helped.0);
                 helped.1.fill(0.0);
                 aid(&|n, f| team.run(n, f), &helped.0, &mut helped.1);
-                for (k, &i) in self.order.old.iter().enumerate() {
-                    (0..3).for_each(|d| room.x[3 * k + d] += (helped.1[3 * i as usize + d] / unit) as f32);
-                }
+                let z = Shared::of(&mut room.x);
+                self.from_back(team, &|k, i| unsafe { *z.at(k) += (helped.1[i] / unit) as f32 });
             }
             let z = &room.x;
             // Against the change of the residual: the cycle is symmetric only to about its precision.
@@ -576,6 +575,16 @@ impl System {
         }
     }
 
+    /// For each number of each node, its place in the system's own order and in the caller's.
+    fn from_back(&self, team: &Team, each: &(dyn Fn(usize, usize) + Sync)) {
+        let old = &self.order.old;
+        team.run(old.len().div_ceil(SOME), |k| {
+            for q in k * SOME..old.len().min((k + 1) * SOME) {
+                (0..3).for_each(|d| each(3 * q + d, 3 * old[q] as usize + d));
+            }
+        });
+    }
+
     /// Whether they stay stiff every way with `more` of `x` (some way of pushing back less) added to
     /// them: `None` where the steps do not get there. By one solve of a push `b` that has some of
     /// every way in it. While all the steps have met is stiff, what is left over of a way that is not
@@ -609,32 +618,35 @@ impl System {
                     return None;
                 }
                 self.precondition(team, c, &r, 1.0 / unit, &mut room);
-                z.iter_mut().zip(&room.x).for_each(|(z, x)| *z = unit * *x as f64);
+                // Safety, all through: each block, or node, at its own.
+                let to = Shared::of(&mut z);
+                team.run(ns, |k| of(k).for_each(|i| unsafe { *to.at(i) = unit * room.x[i] as f64 }));
                 if let Some(aid) = aid {
-                    self.back(&r, &mut there);
+                    self.back_by(team, &r, &mut there);
                     back.fill(0.0);
                     aid(&each, &there, &mut back);
-                    for (k, &i) in self.order.old.iter().enumerate() {
-                        (0..3).for_each(|d| z[3 * k + d] += back[3 * i as usize + d]);
-                    }
+                    self.from_back(team, &|k, i| unsafe { *to.at(k) += back[i] });
                 }
                 let now = sum(&r, &z);
                 let beta = if it == 0 { 0.0 } else { (now - sum(&was, &z)) / rz };
                 rz = now;
-                p.iter_mut().zip(&z).for_each(|(p, z)| *p = z + beta * *p);
+                let to = Shared::of(&mut p);
+                team.run(ns, |k| of(k).for_each(|i| unsafe { *to.at(i) = z[i] + beta * *to.at(i) }));
                 self.times(team, &p, &mut q, &mut desk);
-                self.back(&p, &mut there);
+                self.back_by(team, &p, &mut there);
                 more(&each, &there, &mut back);
-                for (k, &i) in self.order.old.iter().enumerate() {
-                    (0..3).for_each(|d| q[3 * k + d] += back[3 * i as usize + d]);
-                }
+                let to = Shared::of(&mut q);
+                self.from_back(team, &|k, i| unsafe { *to.at(k) += back[i] });
                 let pq = sum(&p, &q);
                 if !(pq > 0.0) {
                     return Some(false);
                 }
                 let alpha = rz / pq;
-                was.copy_from_slice(&r);
-                r.iter_mut().zip(&q).for_each(|(r, q)| *r -= alpha * q);
+                let (to, had) = (Shared::of(&mut r), Shared::of(&mut was));
+                team.run(ns, |k| of(k).for_each(|i| unsafe {
+                    *had.at(i) = *to.at(i);
+                    *to.at(i) -= alpha * q[i];
+                }));
                 unit = sum(&r, &r).sqrt();
             }
             None
@@ -647,7 +659,7 @@ impl System {
         let desk = self.a.desk().x.len();
         Wide {
             room: [v(n), v(n), v(n), v(nc), v(nc), v(nc)],
-            below: c.below.sizes.iter().map(|&n| [v(n), v(n), v(n)]).collect(),
+            below: c.below.ways.sizes.iter().map(|&n| [v(n), v(n), v(n)]).collect(),
             of: std::array::from_fn(|_| vec![[0.0; LANES]; n]),
             desk: std::array::from_fn(|_| vec![[0.0; LANES]; desk]),
         }
@@ -778,9 +790,9 @@ impl System {
             });
         }
         team.run(ns, |k| unsafe { c.corner[k].left_wide(fc[k], cx, cleft) });
-        c.below.first_t.put_wide(team, &mut room[5], &mut below[0][0], 1.0, false);
+        c.below.ways.first_t.put_wide(team, &mut room[5], &mut below[0][0], 1.0, false);
         c.below.cycle_wide(team, 0, below);
-        c.below.first.put_wide(team, &mut below[0][1], &mut room[4], 1.0, true);
+        c.below.ways.first.put_wide(team, &mut below[0][1], &mut room[4], 1.0, true);
         let cx = Shared::of(&mut room[4]);
         for of in self.order.colours.iter().rev() {
             team.run(of.len(), |k| unsafe { c.corner[of.start + k].up_wide(fc[of.start + k], cb, cx) });
