@@ -430,6 +430,8 @@ When speed is taken up again: profile the bolted joints first (some tests take 1
 - [x] Asked how strong joined parts are, the rounds of what touches what no longer factor all of the equations each time, and a weld's life and its parts' strength come from one solve (2027-01-01): one load case of a motor bracket 274 s for 767.
 - [x] Each step of the loads begins on a finer mesh where the last one ended, and several large load cases are kept side by side for the checks of every part (2027-01-01): an arm on a screw in a captive nut 306 s for 670.
 - [x] How wide a held or pressed strip is was measured by a walk that could lose its way at an edge (2027-01-01). It found no end, so too much was left out: a block hung from strips of 3 mm passed at 1.05 where they hold 0.78 by hand; now 0.77. A welded ladder of 13 tubes takes 18 s for 178.
+- [x] 45 older designs of the agent rounds and their changed copies (loads doubled, checks turned round, limits at a third, a face name that is not there) solved again (2027-01-01): no copy disagrees with its original so far; about 2% of the answers are "not proven", nearly all of them within 3% of their limit. 16 no longer built as their loads name no direction, and for slanted faces the message told one that could not be typed in: it can now.
+- [ ] Five of those take over 25 minutes: a trailer step, a parametric shelf, a folding step, a cable box and a jar lid with a seal.
 - [ ] Welded designs of a few parts with several load cases still take long in all: each case is a solve of its own. A motor bracket with all its cases and checks takes 41 minutes.
 
 ## Sources
