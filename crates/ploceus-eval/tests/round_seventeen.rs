@@ -52,5 +52,5 @@ fn a_honeycomb_floor_holds_no_water() {
     let m = evaluate(&src(8.0));
     let text = digest(&m, &src(8.0), "t.weave");
     assert_eq!(m.checks[0].pass, Some(true), "{} {:?}", m.checks[0].detail, m.diags);
-    assert!(!text.contains("of water standing"), "{text}");
+    assert!(!text.contains("ml of water"), "{text}");
 }

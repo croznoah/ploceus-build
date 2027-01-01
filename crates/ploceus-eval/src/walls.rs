@@ -157,6 +157,14 @@ impl Look<'_> {
         if self.skipped[fj.ix()] || self.thread[f.ix()] && self.thread[fj.ix()] || s >= self.under || self.normal(j, g - n * s)?.dot(n) > FACING {
             return None;
         }
+        // (A face across from itself by its facets alone, folded where they are slivers along a
+        // seam, looks the same way at both.)
+        if f == fj && let Surface::Spline(sp) = self.b.surface_of(f) {
+            let [a, b] = [(i, g), (j, g - n * s)].map(|(k, p)| self.out(k, sp.project_nearly(p)));
+            if a.dot(b) > FACING {
+                return None;
+            }
+        }
         Some((s, g - n * (s / 2.0), pair(f, fj)))
     }
     /// Whether two faces run into each other in a sharp edge or a point (a wedge's sides, a cone
@@ -236,7 +244,9 @@ impl Look<'_> {
                     let (s, j) = self.bvh.first_hit_segment(g, g - d * self.under, -d, self.under, 1e-4, |_| true)?;
                     let f = self.bvh.m.tri_face[j];
                     let own = f == e.faces.0 || f == e.faces.1 || self.beside.contains(&pair(f, e.faces.0)) && self.beside.contains(&pair(f, e.faces.1));
-                    (!own && !self.skipped[f.ix()] && s < self.under).then_some((s, g - d * (s / 2.0), f))
+                    // (Out through a face at a slant is past a corner of the part, not across a wall.)
+                    let squarely = self.normal(j, g - d * s).is_none_or(|n| n.dot(d) < -0.5);
+                    (!own && squarely && !self.skipped[f.ix()] && s < self.under).then_some((s, g - d * (s / 2.0), f))
                 })
                 .min_by(|a, b| a.0.total_cmp(&b.0));
             // (Nearest is a face beside these two but for a strip: no wall, nor is what lies past it.)
@@ -460,7 +470,8 @@ fn all(&self, todo: &[usize], inside: &[Inside], apart: f64) -> Vec<Wall> {
     // (Off by a quarter at most, so when only the thinnest is asked for, the rest can stay.)
     let measured = |g: &Group| {
             let mut w = g.wall.clone();
-            if g.corner {
+            // (Two that run into each other in a sharp edge are nearest at that edge: nothing to close in on.)
+            if g.corner || self.runs_out(w.faces) {
                 return w;
             }
             let (sa, sb) = (b.surface_of(w.faces.0), b.surface_of(w.faces.1));
@@ -470,10 +481,37 @@ fn all(&self, todo: &[usize], inside: &[Inside], apart: f64) -> Vec<Wall> {
             };
             let mut p = w.at;
             let mut d = f64::INFINITY;
+            // (Two that lean towards each other are nearest where they would meet, past the end of
+            // the wall: from the point of the face itself that is nearest, there.)
+            let on = |f: FaceId, p: Vec3| -> Vec3 {
+                let q = near(b.surface_of(f), p);
+                let by = if matches!(b.surface_of(f), Surface::Plane { .. }) { 1e-6 } else { 1.5 * CHORD };
+                let mut best = (f64::INFINITY, q);
+                for r in [by, 0.1, 1.0] {
+                    let box_ = v3(r, r, r);
+                    let (lo, hi) = (q - box_, q + box_);
+                    self.bvh.each_leaf(
+                        |l, h| (0..3).all(|i| l.to_array()[i] <= hi.to_array()[i] && h.to_array()[i] >= lo.to_array()[i]),
+                        |j| {
+                            if self.bvh.m.tri_face[j] == f {
+                                let [x, y, z] = self.corners(j);
+                                let c = crate::loads::closest_on_triangle(q, x, y, z);
+                                if c.distance(q) < best.0 {
+                                    best = (c.distance(q), c);
+                                }
+                            }
+                        },
+                    );
+                    if best.0 <= r {
+                        break;
+                    }
+                }
+                if best.0 <= by { q } else { near(b.surface_of(f), best.1) }
+            };
             // (Between two round faces that cross the way there is long.)
             let slow = [sa, sb].iter().any(|s| matches!(s, Surface::Spline(_)));
             for _ in 0..if slow { 4 } else { 60 } {
-                let (qa, qb) = (near(sa, p), near(sb, p));
+                let (qa, qb) = (on(w.faces.0, p), on(w.faces.1, p));
                 let was = std::mem::replace(&mut d, qa.distance(qb));
                 p = (qa + qb) / 2.0;
                 if (was - d).abs() < 1e-7 {
@@ -483,7 +521,9 @@ fn all(&self, todo: &[usize], inside: &[Inside], apart: f64) -> Vec<Wall> {
             // Taken when it stayed at the same spot (the surfaces run on past their faces' edges,
             // and a pair found out there is not this wall). The mesh's facets lean a little off
             // the true normals on curved faces, so its figure can be off by a tenth or more.
-            if d.is_finite() && p.distance(w.at) < w.thick.max(0.5) && (d - w.thick).abs() < 0.25 * w.thick.max(0.5) {
+            // (From inside a wall the nearest point of its rim's round is up on the crest, which no
+            // longer faces the other side.)
+            if d.is_finite() && self.squarely(w.faces, p) < FACING && p.distance(w.at) < w.thick.max(0.5) && (d - w.thick).abs() < 0.25 * w.thick.max(0.5) {
                 w.thick = d;
                 w.at = p;
             }
@@ -501,6 +541,29 @@ fn all(&self, todo: &[usize], inside: &[Inside], apart: f64) -> Vec<Wall> {
         ploceus_kernel::par::map(&groups, measured)
     };
     walls.sort_by(|a, b| a.thick.total_cmp(&b.thick));
+    // Beside the rim of a wall its round falls away from the other side: that is the rim, and the
+    // wall is as thick as it is between the faces the round runs into.
+    let by = |f: FaceId, g: FaceId| f == g || self.beside.contains(&pair(f, g));
+    let rim = |w: &Wall| {
+        let (f, g) = w.faces;
+        let round = [f, g].iter().any(|f| b.faces[f.ix()].tag.role == "face");
+        round && self.squarely(w.faces, w.at) > -0.9999 && walls.iter().any(|x| {
+            let (p, q) = x.faces;
+            x.faces != w.faces && x.thick >= w.thick && x.thick < 1.15 * w.thick + 0.1 && (by(f, p) && by(g, q) || by(f, q) && by(g, p))
+        })
+    };
+    let rims: Vec<bool> = walls.iter().map(rim).collect();
+    let mut k = rims.iter();
+    walls.retain(|_| !k.next().unwrap());
     walls
+}
+/// How squarely the two faces look away from each other beside `p` (-1: straight away).
+fn squarely(&self, (f, g): (FaceId, FaceId), p: Vec3) -> f64 {
+    let n = |f: FaceId| {
+        let s = self.b.surface_of(f);
+        let uv = s.project(p);
+        s.normal(uv.x, uv.y) * if self.b.faces[f.ix()].sense { 1.0 } else { -1.0 }
+    };
+    n(f).dot(n(g))
 }
 }

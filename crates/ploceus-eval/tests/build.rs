@@ -609,7 +609,7 @@ fn screw_paths_are_reported() {
     let m = evaluate(src);
     assert_eq!(m.errors(), 0);
     let d = ploceus_eval::digest(&m, src, "t.weave");
-    assert!(d.contains("M2.5 through `lid.screws` x2 first bite into `box` 14 mm below the hole's face (through 2 mm of `lid`, then a 12 mm gap)"), "{d}");
+    assert!(d.contains("M2.5 through `lid.screws` x2 first bite into `box` 14 mm below the hole's face (through 2 mm of `lid`, then 12 mm of air: a hole it passes freely, or a gap)"), "{d}");
 }
 
 /// An outline placed `along` a level direction reads as seen from the side: its second
@@ -737,7 +737,7 @@ fn facing_and_sharp_corners() {
     assert!(r.contains("s      hole d5 on ledge.facing(+z)"), "{r}");
     assert!(r.contains("`ledge` has no flat face facing +y"), "{r}");
     // The four upright corners of the body run into the rounded top.
-    assert!(r.contains("sharp outside edges running into the rounds on `p`: 4 (4 along z"), "{r}");
+    assert!(r.contains("sharp outside edges beside the rounds and bevels on `p`: 4 (4 along z"), "{r}");
 }
 
 /// `fillet outside` rounds every sharp outside edge it has room for, hole rims excepted.
@@ -1030,11 +1030,11 @@ fn tipping_and_standing_water() {
     assert!((held - 9000.0).abs() < 9000.0 * 0.03 && m.checks[0].detail.contains("up to 6 mm deep"), "{:?}", m.checks[0]);
     assert_eq!(m.checks[1].pass, Some(true), "{:?}", m.checks[1]);
     // Under a lid nothing falls in: no standing-water fact for the tray.
-    let open_src = "part tray material PLA {\n  base = box(60, 40, 10)\n  well = cut pocket(inset: 5, depth: 6) on base.top\n}\n";
+    let open_src = "design dish_tray\npart tray material PLA {\n  base = box(60, 40, 10)\n  well = cut pocket(inset: 5, depth: 6) on base.top\n}\n";
     let lid_src = format!("{open_src}part lid material PLA {{\n  top = box(60, 40, 2) at {{x: 0, y: 0, z: 10}}\n}}\n");
     let open_d = ploceus_eval::digest(&evaluate(open_src), open_src, "t.weave");
     let lid_d = ploceus_eval::digest(&evaluate(&lid_src), &lid_src, "t.weave");
-    assert!(open_d.contains("of water standing") && !lid_d.contains("of water standing"), "{open_d}\n{lid_d}");
+    assert!(open_d.contains("ml of water (") && !lid_d.contains("ml of water ("), "{open_d}\n{lid_d}");
     // Slots through a base flat on the counter keep their water; a raised base with a way out drains.
     let dish = |under: &str| format!("part dish material PLA {{\n  base = box(60, 40, 10)\n  well = cut pocket(inset: 5, depth: 6) on base.top\n  slots = cut slot(30, 4) through on well.floor at {{x: 0, y: -10}}, {{x: 0, y: 0}}, {{x: 0, y: 10}}\n{under}}}\ncheck water_held(dish) <= 1 ml\n");
     let flat = evaluate(&dish(""));
@@ -1052,7 +1052,7 @@ fn tipping_and_standing_water() {
     let pipe = "part pipe material PETG {\n  low = cylinder(d: 50, h: 30)\n  high = add cylinder(d: 40, h: 40) on low.top\n  wide = cut cylinder(d: 44, h: 26) at {x: 0, y: 0, z: 0}\n  bore = cut cylinder(d: 30, h: 70) at {x: 0, y: 0, z: 0}\n  seat = cut cylinder(d: 34, h: 30) at {x: 0, y: 0, z: 40}\n}\ncheck water_held(pipe) <= 0.01 ml\ncheck water_left(pipe) <= 0.5 ml\n";
     let m = evaluate(pipe);
     assert_eq!(m.checks[0].pass, Some(true), "{:?}", m.checks[0]);
-    assert!(!ploceus_eval::digest(&m, pipe, "t.weave").contains("of water standing"));
+    assert!(!ploceus_eval::digest(&m, pipe, "t.weave").contains("ml of water ("));
     // A wall-backed phone stand: the phone leans its weight back over the footprint's edge.
     // Exact: centre of mass of a lone 80 x 70 x 5 plate is over its middle, 2.5 mm up.
     let plate = evaluate("part p material PLA {\n  b = box(80, 70, 5)\n}\ncheck tip_angle(p) >= 80 deg\n");
@@ -1126,9 +1126,9 @@ fn fillet_size_along_a_direction() {
     let hole = "part p material PLA {\n  body = box(80, 60, h: 20)\n  pocket = cut box(40, 30, h: 8) on body.top\n  r = fillet edges(body.top, pocket) 0.5..2 along x\n}\n";
     let m = evaluate(hole);
     let r = rendered(&m, hole);
-    assert!(m.errors() == 1 && r.contains("E0904") && r.contains("corner that turns back"), "{r}");
-    // A plain range there steps at every corner (each edge runs lo..hi on its own): refused
-    // too, pointing at a rounded rim and `along`.
+    assert_eq!(m.errors(), 0, "{r}");
+    // A plain range there steps at every corner (each edge runs lo..hi on its own): refused,
+    // pointing at a rounded rim and `along`.
     let plain = hole.replace(" along x", "");
     let m = evaluate(&plain);
     let r = rendered(&m, &plain);
@@ -1161,7 +1161,7 @@ fn cuts_into_added_features_and_through_wall() {
     let tab = "part box material PLA {\n  body = rounded_box(size(80, 60), h: 20, r: 3)\n  cavity = cut pocket(inset: 2, depth: 18) on body.top\n  cable = cut hole(d: 12) on body.side(-x) at {z: 8} through wall\n  tab = add box(20, 4, h: 12) on body.side(-x) at {z: 2}\n  port = cut hole(d: 12) on body.side(+x) at {z: 10} through wall\n  lip = add tube(od: 16, id: 12, h: 3) on body.side(+x) at {z: 10}\n}\n";
     let m = evaluate(tab);
     let r = rendered(&m, tab);
-    assert_eq!(r.matches("W0518").count(), 1, "{r}");
+    assert_eq!(r.matches("warning[W0518]").count(), 1, "{r}");
     assert!(r.contains("`tab` covers part of the opening of `cable`"), "{r}");
 
     let pulley = "part pulley material PLA {\n  body = cylinder(d: 40, h: 10)\n  hub = add cylinder(d: 16, h: 6) on body.top\n  shaft = cut hole(d: 5, depth: 16) on body.bottom\n}\n";
@@ -1223,7 +1223,7 @@ fn loft_outline_with_sharp_corners_meets_in_mitres() {
     let (a, b) = (evaluate(up), evaluate(down));
     assert_eq!(a.diags.len(), 0, "{}", rendered(&a, up));
     assert_eq!(b.diags.len(), 0, "{}", rendered(&b, down));
-    assert_eq!(a.parts[0].features[1].summary, "fillet 2 on 4 edges");
+    assert_eq!(a.parts[0].features[1].summary, "fillet 2 on 4 edges (takes the part's overall size from 40 to 39.12 mm in x, 40 to 39.12 mm in y)");
     close(a.parts[0].features[1].volume.unwrap(), b.parts[0].features[1].volume.unwrap());
 }
 

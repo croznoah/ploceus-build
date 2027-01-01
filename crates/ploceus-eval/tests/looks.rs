@@ -1,5 +1,5 @@
 //! A design whose requirements ask for a look must state it as a `check looks(…)` (W0599), and
-//! a stated look stays a warning until what the views show is written down (W0553).
+//! a stated look is counted as left to judge until what the views show is written down.
 
 fn codes(m: &ploceus_eval::Model) -> Vec<&str> {
     m.diags.iter().map(|d| d.code).collect()
@@ -26,7 +26,7 @@ fn a_look_asked_for_and_not_stated_warns_at_the_line_that_asked() {
 fn a_stated_look_moves_on_to_being_judged() {
     let asked = "design buddy \"A cute desk buddy\"\n";
     let m = ploceus_eval::evaluate(&format!("{asked}{BODY}check looks(\"front: a rounded block, soft corners\")\n"));
-    assert_eq!(codes(&m), ["W0553"], "stated but not judged yet");
+    assert!(codes(&m).is_empty() && m.checks[0].detail.contains("`seen:`"), "stated but not judged yet");
     let m = ploceus_eval::evaluate(&format!("{asked}{BODY}check looks(\"front: a rounded block, soft corners\", seen: \"front: a dark rounded rectangle with soft corners all round\")\n"));
     assert!(codes(&m).is_empty(), "{:?}", codes(&m));
 }

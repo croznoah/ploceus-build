@@ -28,11 +28,14 @@ pub(crate) struct Bound {
     /// Which way it is pulled there, and what way that is in what it is made of.
     pub dir: Vec3,
     pub way: &'static str,
+    /// Its walls (their number) and infill (0..1), where it is not solid: the bound takes it as solid.
+    pub sparse: Option<(f64, f64)>,
 }
 
 impl Bound {
     /// What it says, for a skip or a fact.
     pub fn text(&self) -> String {
+        let inside = self.sparse.map_or(String::new(), |(w, f)| format!(", and lower for being {} walls round {}% infill, not solid", g(w), g(f * 100.0)));
         format!(
             "the section through {} ({}) carries all the load past it to the supports: {} MPa at {} by beam bending, so its peak stress is at least that{}",
             fmt_pt(self.centre),
@@ -40,7 +43,7 @@ impl Bound {
             g(self.stress),
             fmt_pt(self.at),
             // (A bound no design comes near says nothing.)
-            Some(self.yield_ / self.stress.max(1e-12)).filter(|s| *s < 100.0).map_or(String::new(), |s| format!(" (safety factor at most {})", g(s)))
+            Some(self.yield_ / self.stress.max(1e-12)).filter(|s| *s < 100.0).map_or(String::new(), |s| format!(" (safety factor at most {}{inside}, and lower wherever a hole, a screw or a corner gathers the stress)", g(s)))
         )
     }
 }
@@ -124,7 +127,10 @@ fn along(mesh: &Mesh, mat: &SimMat, sups: &[&[Vec3; 3]], pf: &[super::beam::PF],
     // (Not where it stands on a flat end: there is nothing of it inside that.)
     let back = sups.iter().flat_map(|t| t.iter()).map(|p| proj(*p)).fold(f64::INFINITY, f64::min);
     let wide = sups.iter().flat_map(|t| t.iter()).map(|p| (*p - cs - e * proj(*p)).length()).fold(0.0, f64::max);
-    let inside = s0 - back > 0.1 * wide;
+    // (Nor where a face lies right at that last plane and holds there too, a ledge's heel against
+    // the wall its peg goes into: that takes its share before the peg does.)
+    let heel = sups.iter().any(|t| t.iter().all(|p| (proj(*p) - s0).abs() < 1e-2));
+    let inside = s0 - back > 0.1 * wide && !heel;
     let at = |k: usize| if k > 0 { s0 + (s1 - s0) * k as f64 / STATIONS as f64 } else if inside { s0 - 1e-3 } else { s0 + (s1 - s0) * 0.25 / STATIONS as f64 };
     let cuts = each(4, STATIONS, |k| slice(mesh, cs, e, u, v, at(k), mat.core.as_ref()));
     for (k, sl) in cuts.into_iter().enumerate() {
@@ -175,6 +181,7 @@ fn along(mesh: &Mesh, mat: &SimMat, sups: &[&[Vec3; 3]], pf: &[super::beam::PF],
                 yield_: mat.yield_along(e),
                 dir: e,
                 way: mat.way(e),
+                sparse: mat.core.as_ref().and(mat.inside).map(|i| (i.walls, i.infill)),
             });
         }
     }

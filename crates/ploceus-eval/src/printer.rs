@@ -337,6 +337,20 @@ pub(crate) fn read(ev: &Ev, file: &File) -> (Printer, Vec<Diag>) {
     (p, diags)
 }
 
+/// Whether a check says which bed the part goes on (`check fits_bed(tray, bed: size(256, 256, 256))`):
+/// that answers for it, and not a bed assumed beside it.
+fn bed_checked(file: &File, part: &str) -> bool {
+    use ploceus_lang::ast::ExprKind;
+    file.items.iter().any(|i| {
+        let Item::Check { expr, .. } = i else { return false };
+        let ExprKind::Call { callee, args } = &expr.kind else { return false };
+        let mut of = args.iter().filter(|a| a.name.is_none()).peekable();
+        matches!(&callee.kind, ExprKind::Name(n) if n == "fits_bed")
+            && args.iter().any(|a| a.name.as_ref().is_some_and(|n| n.name == "bed"))
+            && (of.peek().is_none() || of.any(|a| matches!(&a.value.kind, ExprKind::Name(n) if n == part)))
+    })
+}
+
 /// W0620: a made part larger than the bed, in any upright orientation it could be printed in
 /// as modelled (turned about z by a quarter turn included). W0630 when the bed is the one
 /// Ploceus assumed (no `bed:` given): the same test, saying the bed is a guess and how to give
@@ -364,7 +378,10 @@ pub(crate) fn bed_fit(ev: &Ev, file: &File, p: &Printer) -> Vec<Diag> {
             let at = part.and_then(|q| q.modifiers.iter().find(|(k, _)| k.name == "print")).and_then(|(_, v)| v.as_ref()).map(|v| v.span).unwrap_or_default();
             out.push(
                 Diag::error("E0108", format!("`print: {s}`: `{}` has no flat face `{s}` to lie on", pm.name), at)
-                    .fix("name a flat face as `feature.face` (`print: body.side(+x)`, `print: tie.bottom`), or a side: +x, -x, +y, -y, +z, -z, `flipped`, `auto`"),
+                    .fix(match flat_toward(pm, s) {
+                        Some((name, way)) => format!("write `print: {name}`, its flat face that way (it faces {way})"),
+                        None => "name a flat face as `feature.face` (`print: body.side(+x)`, `print: tie.bottom`), or a side: +x, -x, +y, -y, +z, -z, `flipped`, `auto`".into(),
+                    }),
             );
         }
         let pose = pose_of(pm, &side);
@@ -383,6 +400,9 @@ pub(crate) fn bed_fit(ev: &Ev, file: &File, p: &Printer) -> Vec<Diag> {
             }
             None => "make it smaller, or split it into parts that join (`ploceus split`, a joint, screws): it does not fit lying on any side".to_string(),
         };
+        if assumed && bed_checked(file, &pm.name) {
+            continue;
+        }
         if assumed {
             // The smallest common bed it fits on as it prints: the agent writes its own.
             let need = |k: usize| [180.0, 220.0, 256.0, 300.0, 350.0, 400.0, 500.0, 1000.0].into_iter().find(|b| *b >= pose[k] - 1e-6).unwrap_or(pose[k].ceil());
@@ -475,4 +495,23 @@ pub(crate) fn print_pose(d: [f64; 3], side: &str) -> [f64; 3] {
         "y" => [d[0], d[2], d[1]],
         _ => d,
     }
+}
+
+/// For `panel.side(-y)` of a panel that leans: the largest flat face of that feature within 45
+/// degrees of that way, as it is named, and which way it faces.
+fn flat_toward(pm: &crate::PartModel, s: &str) -> Option<(String, String)> {
+    let s = s.strip_prefix(&format!("{}.", pm.name)).unwrap_or(s);
+    let (feature, role) = s.split_once('.')?;
+    let want = match role {
+        "top" => "+z",
+        "bottom" => "-z",
+        r => r.strip_prefix("side(")?.strip_suffix(')')?,
+    };
+    let d = ["+x", "-x", "+y", "-y", "+z", "-z"].contains(&want).then(|| crate::printing::pose::side_dir(want))?;
+    let b = pm.body.as_ref()?;
+    let best = (0..b.faces.len() as u32)
+        .map(ploceus_kernel::FaceId)
+        .filter(|f| b.faces[f.ix()].tag.feature == feature && matches!(b.surface_of(*f), ploceus_geom::Surface::Plane { .. }) && b.face_normal(*f, 0.0, 0.0).dot(d) > 0.7)
+        .max_by(|x, y| ploceus_kernel::mass::face_area(b, *x).total_cmp(&ploceus_kernel::mass::face_area(b, *y)))?;
+    Some((b.faces[best.ix()].tag.to_string(), crate::part::lean_name(b.face_normal(best, 0.0, 0.0))))
 }

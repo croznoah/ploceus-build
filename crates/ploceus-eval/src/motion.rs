@@ -1445,6 +1445,21 @@ fn own_thread(ev: &Ev, j: &Joint, a: Swept, b: Swept, poses: &[Frame]) -> bool {
         && poses.iter().all(|f| ploceus_kernel::boolean(&posed(a.solid.own, f), b.solid.own, ploceus_kernel::BoolOp::Intersect).is_ok_and(|c| c.faces.is_empty() || crate::seals::only_threads(&c, [own, other])))
 }
 
+/// The threads of a sliding part and of another that run in each other along the way it slides
+/// (both modelled, one on the outside and one in a hole).
+fn threads_shared<'a>(ev: &'a Ev, j: &Joint, other: &str) -> Option<(&'a crate::checks::ThreadRec, &'a crate::checks::ThreadRec)> {
+    let part = |n: &str| ev.part_index.get(n).map(|&k| &ev.parts[k]);
+    let (own, other) = (part(&j.part)?, part(other)?);
+    let axis = j.axis.normalized();
+    own.threads.iter().filter(|t| t.real && t.dir.dot(axis).abs() > 0.999).find_map(|a| {
+        let b = other.threads.iter().find(|b| {
+            let off = b.origin - a.origin;
+            b.real && b.internal != a.internal && (b.pitch - a.pitch).abs() < 1e-6 && b.dir.dot(axis).abs() > 0.999 && (off - axis * off.dot(axis)).length() < 0.2
+        })?;
+        Some((a, b))
+    })
+}
+
 /// A nut that slides as a screw turns in it (`ram slide +z follows spindle ratio net / 360`): the
 /// threads are drawn plain, and the nut moves along the screw by the thread's pitch for each of
 /// its turns. `at`: the screw's angle and where both are.
@@ -2190,6 +2205,16 @@ fn along(ev: &mut Ev, model: &mut Model, joints: &[Joint], loops: &[crate::loops
     let met = ploceus_kernel::par::map(alone, |(name, ob)| sweep(&vals, j, mover, &|v| itself(v), Swept { solid: ob, name }, &|_| Frame::WORLD));
     for ((name, ob), runs) in alone.iter().zip(met) {
         let still = Swept { solid: ob, name };
+        // Pulled straight off its own thread: it is screwed on, and nothing bends.
+        if !runs.is_empty() && j.kind == JointKind::Slide && let Some((a, b)) = threads_shared(ev, j, name) {
+            let at = if j.point.length() < 1e-9 { "{x: 0, y: 0, z: 0}".to_string() } else { format!("{{x: {}, y: {}, z: {}}}", trim(r2(a.origin.x)), trim(r2(a.origin.y)), trim(r2(a.origin.z))) };
+            model.notes.push(crate::Note::new("N0300", format!(
+                "motion: {}: `{}` is screwed onto `{name}` (`{}.{}` in `{name}.{}`), so it does not slide off: write its joint as a screw, `{} screw {} at {at} lead {} range [0, {}]`",
+                j.describe(), j.part, j.part, a.feature, b.feature, j.part, dir_name(j.axis), trim(a.pitch), trim((a.len.min(b.len) / a.pitch).ceil() * 360.0)
+            )));
+            snapped.push((j.part.clone(), name.clone()));
+            continue;
+        }
         for (ka, kb, w, c, thin, at) in runs {
             if own_shaft(ev, j, name, &at) || own_thread(ev, j, mover, still, &some_of(ka, kb).map(|k| itself(vals[k])).collect::<Vec<_>>()) {
                 continue;
@@ -2529,10 +2554,12 @@ fn along(ev: &mut Ev, model: &mut Model, joints: &[Joint], loops: &[crate::loops
             let stops = if stops.is_empty() { String::new() } else { format!("; stopped at {}", stops.join(" and ")) } + &later.iter().map(|l| format!("; {l}")).collect::<String>();
             let ends = match open.len() {
                 0 => stops,
+                // (A lid, a drawer: off is where it goes.)
+                _ if !j.turns() => format!("; nothing stops it at {}: it comes free there, as a lid or a drawer that comes off should; one that must stay on needs a stop (a face it meets, a detent bump, a snug pin){stops}", open.join(" or ")),
                 _ => format!(
                     "; nothing stops it at {}: it {} on past {}, so it stays at an end only if something holds it there (a face it comes to rest against, a detent bump it clicks over, a snug pin; free play does not){stops}",
                     open.join(" or "),
-                    if j.turns() { "swings" } else { "slides" },
+                    "swings",
                     if open.len() == 1 { "it" } else { "either" }
                 ),
             };
@@ -2575,7 +2602,16 @@ fn along(ev: &mut Ev, model: &mut Model, joints: &[Joint], loops: &[crate::loops
             let name = h.0.split(" (").next().unwrap_or(&h.0);
             let o = joints.iter().find(|o| o.part != j.part && !moved.contains(&o.part) && !o.endless && (o.part == name || o.carries.iter().any(|c| c == name)))?;
             let end = |j: &Joint| trim(r2(if j.range.0.abs() > j.range.1.abs() { j.range.0 } else { j.range.1 }));
-            (!j.endless).then(|| format!("if `{0}` is moved out of the way first, write the order it is done in, with as many steps as it takes (one may lift a part a little and a later one lower it): `check sequence(\"{0}={1}\", \"{2}={3}\")` looks all along every step, and stands in for this warning. Otherwise ", o.part, end(o), j.part, end(j)))
+            // A stack: everything that goes the same way and stands further that way goes first.
+            let dir = j.axis * if j.range.0.abs() > j.range.1.abs() { -1.0 } else { 1.0 };
+            let high = |p: &str| ev.part_index.get(p).and_then(|&k| ev.parts[k].body.as_ref()?.bounds()).map_or(f64::NEG_INFINITY, |(a, b)| ((a + b) * 0.5).dot(dir));
+            let mut stack: Vec<&Joint> = joints.iter().filter(|o| o.part != j.part && !moved.contains(&o.part) && !o.endless && o.kind == j.kind && o.parent == j.parent && o.axis.dot(j.axis).abs() > 0.999 && high(&o.part) > high(&j.part) + 1e-6).collect();
+            stack.sort_by(|a, b| high(&b.part).total_cmp(&high(&a.part)));
+            if stack.len() > 1 && stack.len() < 12 && stack.iter().any(|s| s.part == o.part) {
+                let steps: Vec<String> = stack.iter().chain([&j]).map(|s| format!("\"{}={}\"", s.part, end(s))).collect();
+                return Some(format!("if these lift out one after another, the outermost first, say so: `check sequence({})` looks all along every step; `ploceus test` runs it, and once it passes this warning is gone. Otherwise ", steps.join(", ")));
+            }
+            (!j.endless).then(|| format!("if `{0}` is moved out of the way first, write the order it is done in, with as many steps as it takes (one may lift a part a little and a later one lower it): `check sequence(\"{0}={1}\", \"{2}={3}\")` looks all along every step; `ploceus test` runs it, and once it passes this warning is gone. Otherwise ", o.part, end(o), j.part, end(j)))
         });
         // Gear teeth that only touch all along: made with no play between them.
         let geared = |part: &str| ev.part_index.get(part).is_some_and(|&k| !crate::mech::gears_of(ev, k).is_empty() || ev.parts[k].features.iter().any(|f| f.summary.contains("gear ") && f.summary.contains(" teeth ")));
@@ -2799,10 +2835,10 @@ fn push_snap(a: &Body, b: &Body, ba: (Vec3, Vec3), bb: (Vec3, Vec3)) -> Option<P
     best
 }
 
-/// How hard bending past a catch strains the part that gives: at the catch, the wall's
-/// thickness `t` across the push and how far it runs on along the push, thin, before it
-/// joins thicker material (its free length `l`); a cantilever bent `depth` at its end strains
-/// about 1.5 t depth / l². Of the two parts, the one that gives more. (thickness, length,
+/// How hard bending past a catch strains the part that gives: from the catch on, the wall's
+/// thickness `t` across the push (the middle one of those along it) and how far it runs on
+/// along the push, thin, before it joins thicker material (its free length `l`); a cantilever
+/// bent `depth` at its end strains about 1.5 t depth / l². Of the two parts, the one that gives more. (thickness, length,
 /// strain, which part: 0 for `a`, 1 for `b`.) `rigid`: a bought thing (a circuit board, a
 /// bearing) that does not give: the other part does, all of it.
 fn snap_strain(a: &Body, b: &Body, s: &PushSnap, rigid: [bool; 2]) -> Option<(f64, f64, f64, usize)> {
@@ -2829,19 +2865,34 @@ fn snap_strain(a: &Body, b: &Body, s: &PushSnap, rigid: [bool; 2]) -> Option<(f6
         let step = 0.25;
         let mut held: Option<f64> = None;
         let mut reach = [0.0f64; 2];
+        // (The catch's own ridge makes the wall thicker only where it stands: what bends is the
+        // wall beyond it.)
+        let mut held_by: Vec<f64> = Vec::new();
+        let mut both: Vec<f64> = vec![t];
         for (k, dir) in [s.d, -s.d].into_iter().enumerate() {
+            let mut along: Vec<f64> = vec![t];
             for i in 1..=200 {
                 let x = step * i as f64;
                 match run(&mut body, mid + dir * x, s.across) {
-                    Some((bk, fw)) if bk + fw > 2.0 * t => {
-                        held = Some(held.map_or(x, |h: f64| h.min(x)));
+                    Some((bk, fw)) if bk + fw > 2.0 * along.iter().copied().fold(t, f64::min) => {
+                        if held.is_none_or(|h| x < h) {
+                            held = Some(x);
+                            held_by = along.clone();
+                        }
                         break;
                     }
-                    Some(_) => reach[k] = x,
+                    Some((bk, fw)) => {
+                        reach[k] = x;
+                        along.push(bk + fw);
+                    }
                     None => break,
                 }
             }
+            both.extend(along);
         }
+        let mut thick = if held_by.is_empty() { both } else { held_by };
+        thick.sort_by(f64::total_cmp);
+        let t = thick[thick.len() / 2];
         let l = held.unwrap_or(reach[0] + reach[1]).max(0.5);
         let strain = 1.5 * t * s.depth / (l * l);
         if best.is_none_or(|bs| strain < bs.2) {
@@ -2865,6 +2916,9 @@ fn catch_depth(common: &Body, d: Vec3, limit: f64) -> f64 {
 fn catch_at(common: &Body, d: Vec3, limit: f64) -> (f64, Vec3, Vec3) {
     let m = ploceus_kernel::tessellate(common, &ploceus_kernel::MeshParams { chord_tol: 0.05, max_angle: 0.4 });
     let axes: Vec<Vec3> = [Vec3::X, Vec3::Y, Vec3::Z].into_iter().filter(|e| e.dot(d).abs() < 0.5).collect();
+    // (Half way round a ridge that goes all round, both axes cross it aslant: between them too.)
+    let aslant: Vec<Vec3> = if let [a, b] = axes[..] { vec![(a + b).normalized(), (a - b).normalized()] } else { Vec::new() };
+    let middle = m.positions.iter().fold(Vec3::ZERO, |s, &p| s + p) / m.positions.len().max(1) as f64;
     // Through a point inside the shared solid: from it to the faces on either side. A point
     // that came out outside (near the rim of a thin piece) is skipped: its rays would measure
     // across to another piece.
@@ -2889,7 +2943,7 @@ fn catch_at(common: &Body, d: Vec3, limit: f64) -> (f64, Vec3, Vec3) {
         }
         let p = (a + b + c) / 3.0 - n.normalized() * 0.01;
         let chords: Vec<(f64, Vec3)> = axes.iter().map(|&e| (chord(p, e), e)).collect();
-        let Some(&(local, e)) = chords.iter().min_by(|x, y| x.0.total_cmp(&y.0)) else { continue };
+        let Some(&(mut local, mut e)) = chords.iter().min_by(|x, y| x.0.total_cmp(&y.0)) else { continue };
         // One way across lost (a ray along an edge): the other alone would call a shallow catch
         // as deep as it is wide.
         if local.is_finite() && chords.iter().any(|c| c.0.is_infinite()) {
@@ -2897,6 +2951,19 @@ fn catch_at(common: &Body, d: Vec3, limit: f64) -> (f64, Vec3, Vec3) {
                 unsure = Some((local, p, e));
             }
             continue;
+        }
+        if local.is_finite() && local > depth {
+            // Straight across it there: square to its face, as far as that is across the push.
+            let n = n.normalized();
+            let square = (n - d * n.dot(d)).try_normalized().filter(|_| n.dot(d).abs() < 0.95);
+            // Or out from the middle of what goes all round.
+            let out = ((p - middle) - d * (p - middle).dot(d)).try_normalized();
+            for x in aslant.iter().copied().chain(square).chain(out) {
+                let l = chord(p, x);
+                if l < local {
+                    (local, e) = (l, x);
+                }
+            }
         }
         if local.is_finite() && local > depth {
             (depth, at, across) = (local, p, e);
@@ -3127,7 +3194,7 @@ impl Near<'_> {
 /// Parts that sit together but cannot be pulled apart in any straight line along x, y or z:
 /// printed separately they cannot be put together (a pin fused inside a closed bore, a lid
 /// trapped under a lip). Printed in place, every gap between them must print open.
-pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> (Vec<crate::Note>, Vec<(String, String)>) {
+pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)], slides: &[(String, Vec3)]) -> (Vec<crate::Note>, Vec<(String, String)>) {
     let mut notes: Vec<crate::Note> = Vec::new();
     let mut together: Vec<(String, String)> = Vec::new();
     let spans: Vec<Span> = file.items.iter().filter_map(|i| if let Item::Part(p) = i { Some(p.name.span) } else { None }).collect();
@@ -3193,9 +3260,18 @@ pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> 
                 }).collect()
             };
             let mut tries: Vec<Vec3> = dirs.to_vec();
-            for d in own(i).into_iter().chain(own(j)) {
+            // (And the way a joint slides either of them.)
+            let slid = slides.iter().filter(|s| [i, j].iter().any(|&k| ev.parts[k].name == s.0)).flat_map(|s| [s.1, -s.1]);
+            for d in own(i).into_iter().chain(own(j)).chain(slid) {
                 if d.length() > 1e-9 && !tries.iter().any(|t| t.dot(d.normalized()) > 1.0 - 1e-6) {
                     tries.push(d.normalized());
+                }
+            }
+            // And along two of their flat sides at once, where one leans (cards leaning in a slot
+            // drawn leaning, from its corners).
+            for d in along_leaning(a).into_iter().chain(along_leaning(b)) {
+                if !tries.iter().any(|t| t.dot(d) > 1.0 - 1e-6) {
+                    tries.push(d);
                 }
             }
             // Every question about the two asks it of their bodies alone (and the ways tried).
@@ -3265,7 +3341,7 @@ pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> 
                 // How hard that bend is, on the part that gives more.
                 let bend = strain.map_or(String::new(), |(t, l, e, k)| {
                     format!(
-                        "; the likelier part to give, `{}`, is {} mm thick there and runs {} mm along the push before it joins thicker material: bending it {} mm strains it about {}% (printed PLA takes 1.2% each time and PETG 2%, across the layers under half of that; thinner or longer bends easier: strain goes with thickness over length squared)",
+                        "; the likelier part to give, `{}`, is about {} mm thick from there on and runs {} mm along the push before it joins thicker material: bending it {} mm strains it about {}% (printed PLA takes 1.2% each time and PETG 2%, across the layers under half of that; thinner or longer bends easier: strain goes with thickness over length squared)",
                         if k == 0 { &na } else { &nb }, trim(r1(t)), trim(r1(l)), trim(r2(depth)), if e < 0.01 { trim(r2(e * 100.0).max(0.01)) } else { trim((e * 100.0).round()) }
                     )
                 });
@@ -3290,7 +3366,7 @@ pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> 
                             span,
                         )
                         .fix(format!(
-                            "make what bends thinner and longer (strain goes with thickness / length²: about {} mm thick over {} mm free gives under 4% for this catch), split it with a slot so a tongue flexes on its own, or make the catch shallower",
+                            "make what bends thinner and longer (strain goes with thickness / length²: about {} mm thick over {} mm free gives under 4% for this catch), split it with a slot so a tongue flexes on its own, or make the catch shallower. If `{who}` is something that gives by itself (card, cloth, rubber), say so: `soft` after its name",
                             trim(r1((0.04 * l * l / (1.5 * depth)).min(t))), trim(r1(l))
                         )),
                     );
@@ -3382,13 +3458,13 @@ pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> 
                 Diag::warning(
                     "W0577",
                     format!(
-                        "`{nb}` and `{na}` are locked together: neither comes off the other in a straight line along x, y or z, the only moves tried (they interlock around x {}..{}, y {}..{}, z {}..{}). {tail}",
+                        "`{nb}` and `{na}` are locked together: neither comes off the other in a straight line along x, y or z or along the sides either has, the only moves tried (they interlock around x {}..{}, y {}..{}, z {}..{}). {tail}",
                         trim(r2(lo[0])), trim(r2(hi[0])), trim(r2(lo[1])), trim(r2(hi[1])), trim(r2(lo[2])), trim(r2(hi[2]))
                     ),
                     spans[j],
                 )
                 .fix(if apart_made {
-                    "make a way in where it stops: open the cut it sits in toward the side it comes out of (a notch open to the edge instead of a closed window), or split the part that holds it, with a lid. If it goes in with a turn or a tilt (a bayonet, a cam lock), `accept W0577` with how. If it bends its way in (a zip tie, a strap, a cable), say so: `part … reference soft`. If the printed part snaps on, check the arm that bends (`load 1 mm on <arm's tip> toward …` in a load case, `check flex_strain(<part>) <= 0.02`; a `snap_hook` is checked by itself), then `accept W0577` with that as the reason".to_string()
+                    "make a way in where it stops: open the cut it sits in toward the side it comes out of (a notch open to the edge instead of a closed window), or split the part that holds it, with a lid (a ring or a nut that is screwed on afterwards is a part of its own). If it goes in with a turn or a tilt (a bayonet, a cam lock), `accept W0577` with how. If it bends its way in (a zip tie, a strap, a cable), say so: `part … reference soft`. If the printed part snaps on, check the arm that bends (`load 1 mm on <arm's tip> toward …` in a load case, `check flex_strain(<part>) <= 0.02`; a `snap_hook` is checked by itself), then `accept W0577` with that as the reason".to_string()
                 } else {
                     "make a way in where it stops: a separate pin pushed in from the end, an open-sided (C-shaped) knuckle that snaps on, or a lip it slides past; or, if they are printed together already assembled (print in place), keep every gap between them at least 0.3 mm, stand every part on the bed (z = 0) or on another's faces sloped 45 degrees or more, and never across a flat gap (a flat face over a 0.3 mm gap fuses as it prints). If they print better lying on another side, say so on both parts: `print: -y`. If they go together with a turn or a tilt (a bayonet, a cam lock), `accept W0577` with how. If one snaps onto the other, check the arm that bends (`load 1 mm on <arm's tip> toward …` in a load case, `check flex_strain(<part>) <= 0.02`; a `snap_hook` is checked by itself), then `accept W0577` with that as the reason".to_string()
                 }),
@@ -3396,6 +3472,37 @@ pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> 
         }
     }
     (notes, together)
+}
+
+/// The ways that run along two flat sides of `b` at once where at least one of them leans, those
+/// of the largest sides first, each both ways; a few of them.
+fn along_leaning(b: &Body) -> Vec<Vec3> {
+    let mut sides: Vec<(Vec3, f64)> = Vec::new();
+    for (f, bx) in b.faces.iter().zip(b.all_face_bounds()) {
+        let (ploceus_geom::Surface::Plane { frame }, Some((lo, hi))) = (&b.surfaces[f.surface.ix()], bx) else { continue };
+        let size = (hi - lo).length();
+        match sides.iter_mut().find(|s| s.0.dot(frame.z).abs() > 1.0 - 1e-6) {
+            Some(s) => s.1 = s.1.max(size),
+            None => sides.push((frame.z, size)),
+        }
+    }
+    sides.sort_by(|a, b| b.1.total_cmp(&a.1));
+    sides.truncate(6);
+    let leans = |n: Vec3| n.x.abs().max(n.y.abs()).max(n.z.abs()) < 1.0 - 1e-6;
+    let mut out: Vec<Vec3> = Vec::new();
+    for (k, (n, _)) in sides.iter().enumerate() {
+        for (m, _) in &sides[..k] {
+            if (leans(*n) || leans(*m))
+                && let Some(d) = n.cross(*m).try_normalized()
+                && leans(d)
+                && !out.iter().any(|o| o.dot(d).abs() > 1.0 - 1e-6)
+                && out.len() < 8
+            {
+                out.extend([d, -d]);
+            }
+        }
+    }
+    out
 }
 
 /// A reference named for something that takes the shape of what it is in.

@@ -328,7 +328,7 @@ fn apply_one(src: &str, op: &Op) -> Result<(String, String), String> {
             if let Some(w) = src.get(ns.start as usize..ns.end as usize).filter(|w| *w != t.name) {
                 return Err(format!("{} is one of the parts `{w}` that a `for` makes, all named by that line {}: change the name there and where it is used, `replace` or by hand", t.shown(), line_no(ns.start)));
             }
-            if matches!(t.kind, Kind::Param | Kind::Let) && ploceus_lang::resolve::BUILTINS.contains(&to.as_str()) {
+            if matches!(t.kind, Kind::Param | Kind::Let) && ploceus_lang::resolve::BUILTINS.contains(&to.as_str()) && !ploceus_lang::resolve::ONLY_CALLED.contains(&to.as_str()) {
                 return Err(format!("`{to}` is a built-in name: pick another"));
             }
             if to == &t.name {

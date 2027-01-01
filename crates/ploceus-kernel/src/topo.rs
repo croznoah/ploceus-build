@@ -667,11 +667,31 @@ impl Body {
                 }
             }
         }
+        if on.is_empty() {
+            return acc;
+        }
         // The crests between the samples (see `bulge`).
         for (lo, hi) in crate::bulge::crests_from(s, &on, |uv| poly.contains(uv)) {
             acc = acc.map(|(a, z)| (a.min(lo), z.max(hi)));
         }
-        acc
+        // The outline is walked by chords, and a spot between a chord and its curve is off the face:
+        // one that would reach past the face's edges is asked of the curves themselves.
+        let (lo, hi) = acc?;
+        let edges = self.faces[f.ix()].loops.iter().flat_map(|l| &self.loops[l.ix()].coedges).map(|c| edge_box(&self.edges[self.coedges[c.ix()].edge.ix()]));
+        let Some((elo, ehi)) = edges.reduce(|(a, b), (c, d)| (a.min(c), b.max(d))) else { return acc };
+        const HAIR: f64 = 1e-6;
+        let past = |p: Vec3| (0..3).any(|k| p[k] > ehi[k] + HAIR || p[k] < elo[k] - HAIR);
+        if !past(lo) && !past(hi) {
+            return acc;
+        }
+        let cache = crate::uvpoly::contain_cache(&loops);
+        let on_face = |uv: ploceus_geom::Vec2| crate::uvpoly::loops_contain_cached(&loops, &cache, uv) != Some(false);
+        // (Far from the outline the chords tell as well.)
+        let width = (poly.umax - poly.umin).min(poly.vmax - poly.vmin);
+        let inside = |uv: ploceus_geom::Vec2| poly.contains(uv) && (poly.boundary_distance(uv) > 0.02 * width || on_face(uv));
+        let on: Vec<_> = on.into_iter().filter(|(uv, p)| !past(*p) || inside(*uv)).collect();
+        let sure = on.iter().map(|x| (x.1, x.1)).chain(crate::bulge::crests_from(s, &on, inside));
+        sure.reduce(|(a, b), (c, d)| (a.min(c), b.max(d)))
     }
 
     pub fn counts(&self) -> (usize, usize, usize, usize, usize) {

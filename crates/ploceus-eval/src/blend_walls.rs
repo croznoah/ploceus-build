@@ -43,8 +43,32 @@ pub(crate) fn fin(before: &Body, after: &Body, name: &str) -> Option<Fin> {
     if walls_from(before, &[], under, &near).iter().any(|o| o.thick < under && o.at.distance(w.at) < 2.0 + under) {
         return None;
     }
+    // Nor the sharp tip of a wedge: as thin as nothing before it was rounded, and no wall.
+    if (0..before.edges.len() as u32).map(EdgeId).any(|e| is_tip(before, e) && near_edge(before, e, w.at) < 2.0 + under) {
+        return None;
+    }
     let tag = |f: ploceus_kernel::FaceId| after.faces[f.ix()].tag.to_string();
     Some(Fin { thick: w.thick, at: w.at, a: tag(w.faces.0), b: tag(w.faces.1), faces: w.faces })
+}
+
+/// The tip of a wedge: two faces that meet outside at less than about 35 degrees.
+fn is_tip(b: &Body, e: EdgeId) -> bool {
+    let &[f, g] = &b.edge_faces(e)[..] else { return false };
+    if f == g {
+        return false;
+    }
+    let ed = &b.edges[e.ix()];
+    let p = ed.curve.eval((ed.t0 + ed.t1) / 2.0);
+    let n = [f, g].map(|f| {
+        let uv = b.surface_of(f).project(p);
+        b.surface_of(f).normal(uv.x, uv.y) * if b.faces[f.ix()].sense { 1.0 } else { -1.0 }
+    });
+    n[0].dot(n[1]) < -0.82 && ploceus_kernel::edge_is_sharp_outside(b, e)
+}
+
+fn near_edge(b: &Body, e: EdgeId, p: Vec3) -> f64 {
+    let c = &b.edges[e.ix()];
+    c.curve.eval(c.curve.project(p).clamp(c.t0.min(c.t1), c.t0.max(c.t1))).distance(p)
 }
 
 /// A fin a round left: how thick, where, and the two faces (their tags, and their ids in the

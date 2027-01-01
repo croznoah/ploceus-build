@@ -130,6 +130,18 @@ pub(crate) fn barely_joined(mt: &MassProps, body: &Body, result: &Body, name: &s
     if width >= SHARE * thick {
         return None;
     }
+    // All of a face is covered (a funnel on the end of a tube, hollowed after): it holds as well as
+    // what it stands on does just below, however thick it is itself.
+    let whole: f64 = body
+        .faces
+        .iter()
+        .enumerate()
+        .filter(|(i, f)| matches!(body.surfaces[body.faces[*i].surface.ix()], Surface::Plane { .. }) && counts[&f.tag].1 == 0)
+        .map(|(i, _)| face_area_centroid(body, FaceId(i as u32)).0.abs())
+        .sum();
+    if width >= 0.8 && whole >= 0.9 * covered {
+        return None;
+    }
     let r2 = |x: f64| (x * 100.0).round() / 100.0;
     Some(Joint { how: if width < 0.05 { "along an edge" } else { "over a sliver" }, width: r2(width), thick: r2(thick) })
 }

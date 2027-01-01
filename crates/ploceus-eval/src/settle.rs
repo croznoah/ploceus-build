@@ -402,10 +402,15 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
         let Some(bj) = boxes[j] else { return false };
         (0..n).any(|k| k != j && boxes[k].is_some_and(|bk| bk.0.x < bj.1.x && bk.1.x > bj.0.x && bk.0.y < bj.1.y && bk.1.y > bj.0.y && bk.0.z < bj.0.z - 0.5))
     };
+    // What the design is `mounted on`, where that is drawn as a part: it holds the rest.
+    let wall = file.items.iter().find_map(|i| match i {
+        ploceus_lang::ast::Item::Settings { kind, name: Some(on), .. } if kind.name == "mounted" => Some(on.name.as_str()),
+        _ => None,
+    });
     let propped: Vec<usize> = (0..n)
         .filter(|&j| {
             let pm = &ev.parts[j];
-            if !pm.given || pm.fixed || mounted[j] || floating.contains(&j) || fastened(&pm.name) {
+            if !pm.given || pm.fixed || wall == Some(pm.name.as_str()) || mounted[j] || floating.contains(&j) || fastened(&pm.name) {
                 return false;
             }
             let Some(bj) = boxes[j] else { return false };
@@ -442,19 +447,25 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
         let Some((o, start)) = o else { continue };
         count += usize::from(o.end != End::Overlaps);
         let gone = o.center.distance(start);
-        if gone < 2.0 {
+        // (A few mm, held at the end: the play of the seat it is in.)
+        if gone < if matches!(o.end, End::Held | End::Wedged) { 4.0 } else { 2.0 } {
             continue;
         }
         let name = &pm.name;
+        // (A bought foot under it all, stuck on from below: it is stood on, and goes nowhere.)
+        if pm.bought && boxes[j].is_some_and(|b| b.0.z < scene.0.z + 0.05 && b.1.z < scene.0.z + 0.15 * (scene.1.z - scene.0.z).max(20.0)) {
+            continue;
+        }
         let resting: Vec<usize> = o.rests.iter().flat_map(|p| p.owners.iter().copied()).collect();
         let along = owners_of(&o, o.path.iter().copied().filter(|w| !resting.contains(w)));
         let via = if along.is_empty() { String::new() } else { format!(", after touching {}", list(&along, 4)) };
         let via = match (pm.given, pm.bought) {
             // (Part of the design, so the design holds it.)
-            (_, true) => format!("{via} (say what holds it: screws or a joint, or a seat it rests in)"),
+            (_, true) => format!("{via} (say what holds it: screws or a joint, or a seat it rests in; glue or tape is not modelled, and needs no more than a word in your reply)"),
             (true, _) => format!("{via} (held by something that is not modelled, like a pole or a wall? Write `part {name} reference fixed`)"),
             _ => via,
         };
+        let via = if ev.mounted && !pm.given { format!("{via} (if what the design is `mounted on` holds it, this is as it should be: that is not modelled)") } else { via };
         match o.end {
             End::Held | End::Wedged => moved_notes.push(format!("drops: `{name}`, let go where it is modelled, does not stay: it moves {} mm and comes to rest on {} with its centre at {}{via}", r1(gone), list(&owners_of(&o, resting.iter().copied()), 3), pt(o.center))),
             End::FellOut => moved_notes.push(format!("drops: `{name}`, let go where it is modelled, does not stay: it falls clear of everything near x {}, y {}{via}", r1(o.center.x), r1(o.center.y))),
@@ -734,7 +745,7 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
                 // post): only something under it can hold it, as nothing grips.
                 let down = !(o.pivot.is_some() && deg >= 3.0) && o.shift.z < -0.7 * o.shift.length();
                 let grip = if down {
-                    "nothing grips in the model: a press or crush fit gives no grip force, and friction counts only where its weight presses faces together, so on a vertical rod, post or bundle only shape holds it: a lip, hook or shoulder under it, or a face it sits on. "
+                    "nothing grips in the model: a press or crush fit gives no grip force, and friction counts only where its weight presses faces together, so on a vertical rod, post or bundle only shape holds it: a lip, hook or shoulder under it, or a face it sits on. Glued there, write `fixed` on the glued face. "
                 } else {
                     ""
                 };
@@ -743,9 +754,16 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
                 } else {
                     "a snap hook with a sloped holding face (`release:` under 90) only keeps a part from drifting off: for weight hanging on it, use `release: 90` (it comes off by pushing the hook back), a hook further from where it turns, or a ledge or lip that carries the weight while the hook only locks it. "
                 };
+                // A sleeve of rubber: held by its own stretch, which is not worked out.
+                let rubbery = pm.soft || pm.of.is_some_and(|m| m.row.class == crate::material::Class::Rubber || m.row.e_xy < 500.0);
+                let fix = if rubbery && down && holds.is_empty() {
+                    format!("the grip of a part stretched or squeezed onto another is not worked out here. If that is what holds `{0}`, work out by hand what pulls it off and write it down: `accept W0541 {0} \"stretch fit\"`; if not, give it a lip or a shoulder that what it sits on carries", pm.name)
+                } else {
+                    format!("{grip}{sloped}hook it on: a peg needs a lip or a hook behind the board (a straight peg levers out), a shelf on pins needs holes as deep as the pins, a clip needs a lip past the edge it holds. If it is screwed on, model the screw holes (`cut hole(M3 clearance) …`) so the build knows; if something outside the model holds it, say where: `fixed {}.<feature>.<face>`; `check moves(part, load: …)` gives how far it goes", pm.name)
+                };
                 warns.push(
                     Diag::warning("W0541", format!("`{}` comes loose{from}{with}: under {weight} {what}{hooks}", pm.name), span_of(&pm.name))
-                        .fix(format!("{grip}{sloped}hook it on: a peg needs a lip or a hook behind the board (a straight peg levers out), a shelf on pins needs holes as deep as the pins, a clip needs a lip past the edge it holds. If it is screwed on, model the screw holes (`cut hole(M3 clearance) …`) so the build knows; if something outside the model holds it, say where: `fixed {}.<feature>.<face>`; `check moves(part, load: …)` gives how far it goes", pm.name)),
+                        .fix(fix),
                 );
             }
             End::Overlaps => {}
@@ -784,9 +802,15 @@ pub(crate) fn drop_in_place(ev: &mut Ev, pm: &mut crate::PartModel, p: &ploceus_
     match o.end {
         End::Overlaps => {
             let what = o.overlap.as_ref().and_then(|(k, _, _)| o.owners.get(*k)).map_or(String::new(), |w| w.part.clone());
+            let r = |z: f64| trim((z * 10.0).round() / 10.0);
+            let top = ev.parts.iter().find(|p| p.name == what).and_then(|p| p.body.as_ref()?.bounds()).map(|b| b.1.z);
+            let heights = match (top, body.bounds()) {
+                (Some(t), Some((lo, _))) if t > lo.z => format!(". Its lowest point is at z {} and `{what}` reaches up to z {}: {} mm higher clears all of it", r(lo.z), r(t), r(t - lo.z + 1.0)),
+                _ => String::new(),
+            };
             ev.diags.push(
                 Diag::error("E0541", format!("`{name}` is dropped, but where it is modelled it is already inside `{what}`"), span)
-                    .fix("model it a little above where it lands, touching nothing: the build lets it fall and moves it there"),
+                    .fix(format!("model it a little above where it lands, touching nothing: the build lets it fall and moves it there{heights}")),
             );
         }
         End::FellOut | End::TooFar => {

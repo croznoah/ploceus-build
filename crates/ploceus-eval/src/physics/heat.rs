@@ -119,6 +119,11 @@ pub(crate) fn read_line(cx: &Cx, l: &LoadLine, c: &mut Climate) -> Result<(), Di
                 _ => return Err(err("`heat` goes `in` a part, `on` faces or `at` a point: one of them", l.kind.span, "keep one")),
             };
             let in_part = clause("in").is_some();
+            // (Faces of several parts are held each by a line of their own.)
+            if let ExprKind::List(v) = &target.kind && held.is_some() && v.len() > 1 && let Err(m) = cx.spot(target) {
+                let each: Vec<String> = v.iter().map(|x| format!("`heat {} on {}`", crate::expr::render(value), crate::expr::render(x))).collect();
+                return Err(err(m, target.span, format!("one line for each: {}", each.join(", "))));
+            }
             let mut spot = cx.spot(target).map_err(|m| err(m, target.span, "name a part (`in board`), faces (`on board.chip.top`) or a point on a part"))?;
             // The faces it goes in by, each lot with the stretch of it that is meant. (None: the whole part, or a point.)
             let whole = std::mem::take(&mut spot.tris);

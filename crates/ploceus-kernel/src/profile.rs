@@ -540,6 +540,16 @@ pub fn spline_loop(pts: &[Vec2], role: &str) -> Result<ProfileLoop, String> {
     Ok(lp)
 }
 
+/// The exact ellipse `w` by `d` about the origin, as one closed spline side. (Exact, so that an
+/// ellipsoid as wide as an oval bar meets its rim, and does not cross in and out of it.)
+pub fn ellipse_seg(w: f64, d: f64, role: &str) -> Seg {
+    let (k, c, weights) = ploceus_geom::arc_nurbs(&ploceus_geom::Frame::WORLD, 1.0, 0.0, TAU);
+    let pts = c.iter().map(|p| v3(p.x * w / 2.0, p.y * d / 2.0, 0.0)).collect();
+    let curve = SplineCurve::new(2, k.iter().map(|x| x * TAU).collect(), pts, weights, true, 0.0);
+    let (t0, t1) = curve.domain();
+    Seg::Spline { curve: Arc::new(curve), t0, t1, role: role.into() }
+}
+
 pub fn circle_loop(c: Vec2, r: f64, role: &str) -> ProfileLoop {
     ProfileLoop {
         segs: vec![Seg::Arc {
@@ -621,8 +631,9 @@ pub fn polygon(pts: &[(Vec2, f64)]) -> Result<Profile, String> {
         let a = pts[(i + n - 1) % n].0;
         let b = pts[(i + 1) % n].0;
         let (u, v) = ((a - p).normalized(), (b - p).normalized());
-        let cos = u.dot(v).clamp(-1.0, 1.0);
-        let th = cos.dacos();
+        // (Not by the cosine: near a straight line that tells the angle to 1e-8 only, and the round of
+        // an `arc` that takes its side whole would leave a hair of it, or not fit.)
+        let th = u.cross(v).abs().datan2(u.dot(v));
         if th > PI - 1e-9 {
             continue; // straight through: nothing to round
         }
@@ -643,18 +654,12 @@ pub fn polygon(pts: &[(Vec2, f64)]) -> Result<Profile, String> {
         corner[i] = Some((t_in, t_out, c, a0, sweep));
     }
     for i in 0..n {
-        let j = (i + 1) % n;
-        used[i] = setback[i] + setback[j];
-        let len = pts[i].0.distance(pts[j].0);
-        if used[i] > len + 1e-9 {
-            return Err(format!(
-                "the corner radii at points {} and {} do not fit on the {} mm segment between them",
-                i + 1,
-                j + 1,
-                (len * 1000.0).round() / 1000.0
-            ));
-        }
+        used[i] = setback[i] + setback[(i + 1) % n];
     }
+    too_wide((0..n).map(|i| {
+        let j = (i + 1) % n;
+        (i + 1, j + 1, used[i], pts[i], pts[j])
+    }))?;
     let mut segs = Vec::new();
     for i in 0..n {
         let j = (i + 1) % n;
@@ -671,12 +676,36 @@ pub fn polygon(pts: &[(Vec2, f64)]) -> Result<Profile, String> {
     Ok(Profile { outer: ProfileLoop { segs }, holes: vec![] }.normalized())
 }
 
+/// Every straight side too short for the rounds at its ends, in one message, each with what would
+/// fit. A side is: its two points' numbers, how much of it the rounds take, and the points with their radii.
+fn too_wide(sides: impl Iterator<Item = (usize, usize, f64, (Vec2, f64), (Vec2, f64))>) -> Result<(), String> {
+    let r3 = |x: f64| (x * 1000.0).round() / 1000.0;
+    // (Rounded down, so that what is offered does fit.)
+    let down = |x: f64| (x * 100.0 + 1e-6).floor() / 100.0;
+    let bad: Vec<String> = sides
+        .map(|(i, j, used, p, q)| (i, j, used, p.0.distance(q.0), p, q))
+        .filter(|&(_, _, used, len, ..)| used > len + 1e-9)
+        .map(|(i, j, used, len, (p, ri), (q, rj))| {
+            let k = len / used;
+            let fits = match (ri > 0.0, rj > 0.0) {
+                (true, true) if (ri - rj).abs() < 1e-9 => format!("r: {} at both does", down(ri * k)),
+                (true, true) => format!("r: {} and r: {} do", down(ri * k), down(rj * k)),
+                (true, false) => format!("r: {} does", down(ri * k)),
+                _ => format!("r: {} does", down(rj * k)),
+            };
+            // (A long outline is not counted through: where they are.)
+            format!("points {i} and {j} do not fit on the {} mm segment between them, from [{}, {}] to [{}, {}] (they take {} mm; {fits})", r3(len), r3(p.x), r3(p.y), r3(q.x), r3(q.y), r3(used))
+        })
+        .collect();
+    if bad.is_empty() { Ok(()) } else { Err(format!("the corner radii at {}", bad.join("; nor those at "))) }
+}
+
 /// The rounding of the corner at `p` (from `a`, on to `b`) by radius `r`: its tangent points
 /// on the way in and out, centre, start angle, sweep, and how far it sets back along each
 /// side. None where the outline runs straight through.
 fn round_corner(a: Vec2, p: Vec2, b: Vec2, r: f64) -> Option<(Vec2, Vec2, Vec2, f64, f64, f64)> {
     let (u, v) = ((a - p).normalized(), (b - p).normalized());
-    let th = u.dot(v).clamp(-1.0, 1.0).dacos();
+    let th = u.cross(v).abs().datan2(u.dot(v)); // (as in `polygon`)
     if th > PI - 1e-9 {
         return None;
     }
@@ -743,27 +772,23 @@ pub fn polygon_smooth(pts: &[(Vec2, f64, bool)]) -> Result<Profile, String> {
     let at = |k: usize| pts[corners[k % m]].0;
     // Rounded corners, between two straight sides only.
     let mut corner: Vec<Option<(Vec2, Vec2, Vec2, f64, f64, f64)>> = vec![None; m];
+    let beside: Vec<usize> = (0..m).filter(|&k| pts[corners[k]].1 > 0.0 && !(runs[(k + m - 1) % m].is_empty() && runs[k].is_empty())).map(|k| corners[k] + 1).collect();
+    if let [first, rest @ ..] = beside.as_slice() {
+        let more = if rest.is_empty() { String::new() } else { format!(" (and so {} point{} {})", if rest.len() == 1 { "is the one at" } else { "are those at" }, if rest.len() == 1 { "" } else { "s" }, rest.iter().map(|k| k.to_string()).collect::<Vec<_>>().join(", ")) };
+        return Err(format!("the corner at point {first} ({}, {}) is next to a smooth run{more}, so it cannot be rounded (a run goes on to the point after its bracket, and meets that corner at an angle)", (pts[first - 1].0.x * 100.0).round() / 100.0, (pts[first - 1].0.y * 100.0).round() / 100.0));
+    }
     for k in 0..m {
         let r = pts[corners[k]].1;
         if r <= 0.0 {
             continue;
         }
-        let prev_run = &runs[(k + m - 1) % m];
-        if !prev_run.is_empty() || !runs[k].is_empty() {
-            return Err(format!("the corner at point {} is next to a smooth run, so it cannot be rounded (a run meets its corners at an angle)", corners[k] + 1));
-        }
         corner[k] = round_corner(at(k + m - 1), at(k), at(k + 1), r);
     }
-    for k in 0..m {
-        if !runs[k].is_empty() {
-            continue;
-        }
-        let used = corner[k].map_or(0.0, |c| c.5) + corner[(k + 1) % m].map_or(0.0, |c| c.5);
-        let len = at(k).distance(at(k + 1));
-        if used > len + 1e-9 {
-            return Err(format!("the corner radii at points {} and {} do not fit on the {} mm segment between them", corners[k] + 1, corners[(k + 1) % m] + 1, (len * 1000.0).round() / 1000.0));
-        }
-    }
+    too_wide((0..m).filter(|&k| runs[k].is_empty()).map(|k| {
+        let k1 = (k + 1) % m;
+        let used = corner[k].map_or(0.0, |c| c.5) + corner[k1].map_or(0.0, |c| c.5);
+        (corners[k] + 1, corners[k1] + 1, used, (at(k), pts[corners[k]].1), (at(k1), pts[corners[k1]].1))
+    }))?;
     let mut segs = Vec::new();
     for k in 0..m {
         let k1 = (k + 1) % m;
@@ -807,29 +832,47 @@ pub fn polygon_smooth(pts: &[(Vec2, f64, bool)]) -> Result<Profile, String> {
         segs = vec![half(*t0, tm), half(tm, *t1)];
     }
     let lp = ProfileLoop { segs };
-    // It must not cross itself: the polygon of a dense sampling.
-    let mut poly: Vec<Vec2> = Vec::new();
-    for s in &lp.segs {
-        let k = if matches!(s, Seg::Line { .. }) { 1 } else { 64 };
-        let q = s.sample(k);
-        poly.extend_from_slice(&q[..k]);
+    if crosses_itself(&lp) {
+        return Err("the outline crosses itself (a smooth run swings across another side); move its points, or add points where it bulges".into());
     }
+    let poly = sampled(&lp);
     let np = poly.len();
-    for i in 0..np {
-        for j in i + 2..np {
-            if i == 0 && j == np - 1 {
-                continue;
-            }
-            if segments_cross(poly[i], poly[(i + 1) % np], poly[j], poly[(j + 1) % np]) {
-                return Err("the outline crosses itself (a smooth run swings across another side); move its points, or add points where it bulges".into());
-            }
-        }
-    }
     let area: f64 = (0..np).map(|i| 0.5 * poly[i].cross(poly[(i + 1) % np])).sum();
     if area.abs() < 1e-9 {
         return Err("the outline encloses no area".into());
     }
     Ok(Profile { outer: lp, holes: vec![] }.normalized())
+}
+
+/// The polygon of a dense sampling.
+fn sampled(lp: &ProfileLoop) -> Vec<Vec2> {
+    let mut poly = Vec::new();
+    for s in &lp.segs {
+        let k = if matches!(s, Seg::Line { .. }) { 1 } else { 64 };
+        let q = s.sample(k);
+        poly.extend_from_slice(&q[..k]);
+    }
+    poly
+}
+
+pub(crate) fn crosses_itself(lp: &ProfileLoop) -> bool {
+    let poly = sampled(lp);
+    let np = poly.len();
+    let ends = |i: usize| (poly[i], poly[(i + 1) % np]);
+    // (From left to right: each side with those that begin before it ends. A gear's outline is
+    // thousands of short ones.)
+    let mut order: Vec<usize> = (0..np).collect();
+    let left = |i: usize| ends(i).0.x.min(ends(i).1.x);
+    order.sort_by(|&i, &j| left(i).total_cmp(&left(j)));
+    order.iter().enumerate().any(|(k, &i)| {
+        let (a, b) = ends(i);
+        let (right, lo, hi) = (a.x.max(b.x), a.y.min(b.y), a.y.max(b.y));
+        order[k + 1..].iter().take_while(|&&j| left(j) <= right).any(|&j| {
+            let (c, d) = ends(j);
+            let apart = i.abs_diff(j);
+            apart > 1 && apart != np - 1 && c.y.min(d.y) <= hi && c.y.max(d.y) >= lo && segments_cross(a, b, c, d)
+        })
+    })
 }
 
 fn segments_cross(a: Vec2, b: Vec2, c: Vec2, d: Vec2) -> bool {

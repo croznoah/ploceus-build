@@ -705,17 +705,111 @@ pub const NAME_SEP: char = '\u{1f}';
 /// corner to `round(toe)`).
 pub fn split_named_roles(tool: &mut ploceus_kernel::Body) {
     for f in tool.faces.iter_mut() {
-        if let Some((role, name)) = f.tag.role.clone().split_once(NAME_SEP) {
+        if let Some((role, names)) = f.tag.role.clone().split_once(NAME_SEP) {
             let kind = role.split('(').next().unwrap_or("side");
             f.tag.role = role.to_string();
-            let alias = ploceus_kernel::Tag { role: format!("{kind}({name})"), ..f.tag.clone() };
-            f.merged.push(alias);
+            for name in names.split(NAME_SEP) {
+                let alias = ploceus_kernel::Tag { role: format!("{kind}({name})"), ..f.tag.clone() };
+                f.merged.push(alias);
+            }
         }
+        // (A revolve's flat end is its `top`, and its side by number and name as well.)
+        for k in 0..f.merged.len() {
+            if let Some((role, names)) = f.merged[k].role.clone().split_once(NAME_SEP) {
+                let kind = role.split('(').next().unwrap_or("side");
+                f.merged[k].role = role.to_string();
+                for name in names.split(NAME_SEP) {
+                    let alias = ploceus_kernel::Tag { role: format!("{kind}({name})"), ..f.merged[k].clone() };
+                    f.merged.push(alias);
+                }
+            }
+        }
+    }
+}
+
+/// A cut loft or sweep has a `bottom` and a `top`, as it was drawn. The one that ends in the
+/// part is also its `floor`, and the other its `opening`, as of every other cut.
+pub fn name_closed_end(tool: &mut ploceus_kernel::Body, part: &ploceus_kernel::Body) {
+    let ends: Vec<(usize, bool)> = (0..tool.faces.len())
+        .filter(|&i| matches!(tool.faces[i].tag.role.as_str(), "top" | "bottom"))
+        .filter_map(|i| {
+            let ploceus_geom::Surface::Plane { frame } = *tool.surface_of(ploceus_kernel::FaceId(i as u32)) else { return None };
+            let n = if tool.faces[i].sense { frame.z } else { -frame.z };
+            let at = ploceus_kernel::face_area_centroid(tool, ploceus_kernel::FaceId(i as u32)).1;
+            Some((i, crate::inside_body(part, at + n * 0.02)))
+        })
+        .collect();
+    // Right through, or shut in for now (a later cut opens it): by the way it was drawn, as a
+    // straight cut placed by coordinates is.
+    let told = ends.iter().filter(|e| e.1).count() == 1;
+    for (i, closed) in ends {
+        let closed = if told { closed } else { tool.faces[i].tag.role == "bottom" };
+        let role = if closed { "floor" } else { "opening" };
+        let t = ploceus_kernel::Tag { role: role.into(), ..tool.faces[i].tag.clone() };
+        tool.faces[i].merged.push(t);
+    }
+}
+
+/// The two flats of a hexagon that face y are named by that; they go by their numbers too, as
+/// the other four do.
+pub fn number_hex_flats(tool: &mut ploceus_kernel::Body) {
+    let has = |r: &str| tool.faces.iter().any(|f| f.tag.role == r);
+    if !["side(1)", "side(3)", "side(4)", "side(6)", "side(+y)", "side(-y)"].iter().all(|r| has(r)) || has("side(2)") || has("side(5)") {
+        return;
+    }
+    for f in tool.faces.iter_mut() {
+        let k = match f.tag.role.as_str() {
+            "side(+y)" => 2,
+            "side(-y)" => 5,
+            _ => continue,
+        };
+        f.merged.push(ploceus_kernel::Tag { role: format!("side({k})"), ..f.tag.clone() });
     }
 }
 
 /// Mark the segments of a polygon profile with their points' names: the side from a named
 /// point and the round at a named corner.
+/// The pieces an `arc(…)` in an outline was made of, one arc again. It counts as one point: from
+/// it on, sides and rounds are numbered by it. `bows`: from which point to which, and the item.
+pub fn joined_arcs(segs: Vec<Seg>, bows: &[(usize, usize, usize)]) -> Vec<Seg> {
+    let item = |k: usize| {
+        // (Every other item is one point.)
+        let before: usize = bows.iter().filter(|b| b.1 < k).map(|b| b.1 - b.0 - 1).sum();
+        bows.iter().find(|b| (b.0 + 1..=b.1).contains(&k)).map_or(k - before, |b| b.0 + 1 - before)
+    };
+    let mut out: Vec<Seg> = Vec::with_capacity(segs.len());
+    for mut s in segs {
+        let role = match &mut s {
+            Seg::Line { role, .. } | Seg::Arc { role, .. } | Seg::Spline { role, .. } => role,
+        };
+        if let Some((word, k)) = role.strip_suffix(')').and_then(|r| r.split_once('(')).and_then(|(w, k)| Some((w.to_string(), k.parse::<usize>().ok()?))) {
+            *role = format!("{word}({})", item(k));
+        }
+        if let (Some(Seg::Arc { c: c0, r: r0, sweep: s0, role: n0, .. }), Seg::Arc { c, r, sweep, role, .. }) = (out.last_mut(), &s)
+            && n0 == role
+            && c0.distance(*c) < 1e-6
+            && (*r0 - r).abs() < 1e-9
+            && *s0 * sweep > 0.0
+        {
+            *s0 += sweep;
+            continue;
+        }
+        out.push(s);
+    }
+    // (The outline may begin in the middle of one.)
+    if out.len() > 2
+        && let (Some(Seg::Arc { c: c1, r: r1, a0, sweep: s1, role: n1 }), Some(Seg::Arc { c, r, sweep, role, .. })) = (out.last().cloned(), out.first_mut())
+        && n1 == *role
+        && c1.distance(*c) < 1e-6
+        && (r1 - *r).abs() < 1e-9
+        && s1 * *sweep > 0.0
+    {
+        out[0] = Seg::Arc { c: c1, r: r1, a0, sweep: s1 + *sweep, role: n1 };
+        out.pop();
+    }
+    out
+}
+
 pub fn name_segments(p: &mut Profile, names: &[(usize, String)]) {
     if names.is_empty() {
         return;
@@ -725,7 +819,7 @@ pub fn name_segments(p: &mut Profile, names: &[(usize, String)]) {
             Seg::Line { role, .. } | Seg::Arc { role, .. } | Seg::Spline { role, .. } => role,
         };
         let Some(k) = role.strip_prefix("side(").or_else(|| role.strip_prefix("round(")).and_then(|r| r.strip_suffix(')')).and_then(|r| r.parse::<usize>().ok()) else { return };
-        if let Some((_, n)) = names.iter().find(|(i, _)| *i == k) {
+        for (_, n) in names.iter().filter(|(i, _)| *i == k) {
             role.push(NAME_SEP);
             role.push_str(n);
         }

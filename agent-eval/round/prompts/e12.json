@@ -1,0 +1,18 @@
+[
+ {
+  "id": "e12a-soap",
+  "prompt": "Soap dish that drains into the sink"
+ },
+ {
+  "id": "e12b-plug",
+  "prompt": "Desk grommet to cover a 60 mm cable hole, with a slot for the cables"
+ },
+ {
+  "id": "e12c-dice-tower",
+  "prompt": "Dice tray, about 150 mm, hexagon"
+ },
+ {
+  "id": "e12d-hose",
+  "prompt": "Adapter from a 35 mm vacuum hose to a 45 mm tool port"
+ }
+]

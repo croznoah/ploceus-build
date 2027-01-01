@@ -619,11 +619,15 @@ struct Resolver<'a> {
     meshes: HashMap<usize, Mesh>,
     /// The part a point must be on, where the line names it.
     only: Option<usize>,
+    /// The line says which stretch of its faces it means (`within`).
+    stretched: bool,
+    /// What is worth a word of the faces taken, once each.
+    told: Vec<Diag>,
 }
 
 /// The faces of a part that something other than a load names (a weld).
 pub(crate) fn faces_named(ev: &Ev, e: &Expr) -> Result<(usize, FacePatch), Option<Diag>> {
-    let mut r = Resolver { ev, meshes: HashMap::new(), only: None };
+    let mut r = Resolver { ev, meshes: HashMap::new(), only: None, stretched: false, told: Vec::new() };
     match r.spot(e)? {
         Spot::Faces(i, p) => Ok((i, p)),
         _ => Err(Some(located("E0641", "a weld goes on faces", e.span, "name them: `on arm.rib.side(+y), arm.rib.side(-y)`"))),
@@ -632,7 +636,7 @@ pub(crate) fn faces_named(ev: &Ev, e: &Expr) -> Result<(usize, FacePatch), Optio
 
 /// The middle of the faces an expression names, or of each copy's where it names several.
 pub(crate) fn middles(ev: &Ev, e: &Expr) -> Result<Vec<Vec3>, Option<Diag>> {
-    let mut r = Resolver { ev, meshes: HashMap::new(), only: None };
+    let mut r = Resolver { ev, meshes: HashMap::new(), only: None, stretched: false, told: Vec::new() };
     let (i, feat, roles) = match r.eval(e)? {
         Value::Faces(PartRef::Other(i), feat, roles) => (i, feat, Some(roles)),
         Value::Feature(PartRef::Other(i), feat) => (i, feat, None),
@@ -722,8 +726,25 @@ impl Resolver<'_> {
             if !first.is_empty() {
                 named = first;
             }
+            // Two steps of one outline that look the same way (both legs of a hook): both are taken, and said to be.
+            let at: Vec<(String, Vec3, Vec3)> = named.iter().filter_map(|(k, ts)| Some((ts.first()?.role.clone(), FacePatch::from_mesh(m, |f| f == *k, Vec::new())))).map(|(r, p)| (r, p.centroid, p.normal)).collect();
+            if let Some(first) = at.first()
+                && !self.stretched
+                && at.iter().any(|x| (x.1 - first.1).dot(first.2).abs() > 0.01)
+            {
+                let axis = first.2;
+                let w = if axis.x.abs() > 0.5 { ("x", 0) } else if axis.y.abs() > 0.5 { ("y", 1) } else { ("z", 2) };
+                let mut each: Vec<String> = at.iter().map(|(r, c, _)| format!("`{part}.{}.{r}` (at {} {})", sel.feature, w.0, trim((along(*c, w.1) * 100.0).round() / 100.0))).collect();
+                // (A side cut into pieces is one side.)
+                each.dedup();
+                if !self.told.iter().any(|d| d.span == span) {
+                    self.told.push(Diag::warning("W0639", format!("`{what}` takes {} faces of `{part}.{}`, which look that way at different heights", each.len(), sel.feature), span).fix(format!("if one of them is meant, name it: {}; if all are, list them", each.join(" or "))));
+                }
+            }
             if named.is_empty() {
-                leaning = ways.first().filter(|w| w.0 > 0.6).map(|w| ours(w.1)[0].role.clone());
+                // (A flat side at a slant is meant sooner than the round end beside it.)
+                let flat = |k: usize| matches!(body.surface_of(ploceus_kernel::FaceId(k as u32)), ploceus_geom::Surface::Plane { .. });
+                leaning = ways.iter().find(|w| w.0 > 0.6 && flat(w.1)).or(ways.first()).filter(|w| w.0 > 0.6).and_then(|w| Some(ours(w.1).first()?.role.clone()));
             }
         }
         // A face level with a neighbour's is one face with it, under the name of one of them, and a name means what it was made
@@ -820,16 +841,50 @@ impl Resolver<'_> {
             let made = self.ev.parts[i].feats.iter().find(|f| f.name == base).is_some_and(|f| f.instances.iter().any(|inst| inst.faces.iter().any(|(r, _)| roles.as_ref().is_some_and(|rs| rs.contains(r)))));
             let msg = match &roles {
                 Some(r) if !made => format!("`{what}`: `{part}.{}` has no face `{}`", sel.feature, r.join(",")),
-                Some(r) => format!("`{what}`: `{part}.{}` has no face `{}` left in the finished part (cut away, or it ran out of the part)", sel.feature, r.join(",")),
+                Some(r) => {
+                    // Cut away, or grown over by a later shape: what is just off its middle tells.
+                    let feats = &self.ev.parts[i].feats;
+                    let over = feats.iter().position(|f| f.name == crate::value::split_copy(&base).0).and_then(|k| {
+                        let place = feats[k].instances.iter().flat_map(|inst| &inst.faces).find(|(x, p)| r.contains(x) && p.is_some())?.1.as_ref()?;
+                        let q = place.frame.origin + place.frame.z * 0.05;
+                        if !crate::inside_body(&body, q) {
+                            return None;
+                        }
+                        let holds = |f: &&crate::FeatInfo| f.instances.iter().filter_map(|x| x.extent).any(|(lo, hi)| q.x > lo.x && q.x < hi.x && q.y > lo.y && q.y < hi.y && q.z > lo.z && q.z < hi.z);
+                        let by: Vec<String> = feats[k + 1..].iter().filter(holds).filter(|f| self.ev.parts[i].added.contains(&f.name)).take(3).map(|f| format!("`{}`", f.name)).collect();
+                        Some(if by.is_empty() { "covered by what is joined to it".to_string() } else { format!("{} covers it", by.join(" or ")) })
+                    });
+                    format!("`{what}`: `{part}.{}` has no face `{}` left in the finished part ({})", sel.feature, r.join(","), over.unwrap_or_else(|| "cut away, or it ran out of the part".to_string()))
+                }
                 None => format!("`{what}`: `{part}.{}` has no faces of its own left in the finished part (cut away later, or flush with a neighbour's and one with them)", sel.feature),
             };
             let joined = body.faces.iter().find(|f| roles.is_some() && f.merged.iter().any(|t| sel.has(t))).map(|f| format!("{part}.{}.{}", f.tag.feature, f.tag.role));
             let msg = if joined.is_some() { format!("`{what}`: that face is flush with a neighbour's and is one with it now") } else { msg };
             // `load 60 N on wheel.side(-y)`: a round side is one face, pushed the way asked for.
             let round = roles.as_ref().filter(|_| present.iter().any(|r| r == "side")).and_then(|r| r.first()?.strip_prefix("side(")?.strip_suffix(')')).filter(|w| world_way(w).is_some());
+            // (Where each is: a number alone leaves counting points.)
+            let places = || {
+                let pm = &self.ev.parts[i];
+                pm.feats.iter().find(|f| f.name == crate::value::split_copy(&sel.feature).0).map_or_else(|| present.join(", "), |f| crate::part::faces_and_places(Some(&body), &f.name, &f.instances))
+            };
+            // `side(lip)` is the one from `lip` on: the one that ends there is the one before it.
+            let ends_there = || {
+                let Some(point) = roles.as_ref().filter(|r| r.len() == 1).and_then(|r| r[0].strip_prefix("side(")?.strip_suffix(')')).filter(|w| crate::everyday::valid_point_name(w)) else { return String::new() };
+                let Some(inst) = self.ev.parts[i].feats.iter().find(|f| f.name == base).and_then(|f| f.instances.first()) else { return String::new() };
+                let sides: Vec<&str> = inst.faces.iter().map(|f| f.0.as_str()).filter(|r| r.starts_with("side(")).collect();
+                let Some(k) = sides.iter().position(|r| r[5..].trim_end_matches(')') == point) else { return String::new() };
+                // (A face's names stand together, its number last; which way round they go is the outline's.)
+                let number = |r: &str| r[5..].trim_end_matches(')').parse::<usize>().ok();
+                let Some(n) = sides[k..].iter().find_map(|r| number(r)) else { return String::new() };
+                let last = sides.iter().filter_map(|r| number(r)).max().unwrap_or(n);
+                let before = format!("side({})", if n > 1 { n - 1 } else { last });
+                if last > 2 && present.contains(&before) { format!("`side({point})` is the side from `{point}` to the next point; the one that ends at `{point}` is `{part}.{}.{before}`. Or ", sel.feature) } else { String::new() }
+            };
             let fix = match (&roles, present.is_empty()) {
                 _ if let Some(w) = round => {
-                    let into = match w.split_at(1) { ("-", a) => format!("+{a}"), ("+", a) => format!("-{a}"), (_, _) => format!("-{w}") };
+                    // (The wall at a cut's +x end is pushed toward +x, a boss's +x side toward -x.)
+                    let cut = self.ev.parts[i].cuts.iter().any(|c| *c == crate::value::split_copy(&base).0);
+                    let into = match w.split_at(1) { _ if cut && w.starts_with(['+', '-']) => w.to_string(), _ if cut => format!("+{w}"), ("-", a) => format!("+{a}"), ("+", a) => format!("-{a}"), (_, _) => format!("-{w}") };
                     format!("a round side is one face: write `{part}.{}.side`, and for a load the way it pushes, `load … on {part}.{}.side toward {into}`", sel.feature, sel.feature)
                 }
                 _ if let Some(j) = &joined => format!("name the face it is part of, `{j}`, and the stretch meant with `within`"),
@@ -841,9 +896,25 @@ impl Resolver<'_> {
                 }
                 _ if let Some(r) = &leaning => format!("did you mean `{part}.{}.{r}`? It is the one nearest to facing that way", sel.feature),
                 (_, true) => "name a face that is still there (the digest lists each feature)".to_string(),
+                // `side` of a six-sided pocket: all its walls at once.
+                (Some(r), false) if r.len() == 1 && r[0] == "side" && present.iter().filter(|p| p.starts_with("side(")).count() > 1 => {
+                    let walls: Vec<String> = present.iter().filter(|p| p.starts_with("side(")).map(|p| format!("{part}.{}.{p}", sel.feature)).collect();
+                    format!("it has a wall for each side of its outline: `{part}.{}` is the whole of it, `{}` one side. Where each is: {}", sel.feature, walls[0], places())
+                }
                 (Some(r), false) => match r.first().and_then(|r| suggest(r, present.iter().map(String::as_str))) {
-                    Some(s) => format!("did you mean `{part}.{}.{s}`? Its faces: {}", sel.feature, present.join(", ")),
-                    None => format!("its faces are: {}", present.iter().map(|r| format!("{part}.{}.{r}", sel.feature)).collect::<Vec<_>>().join(", ")),
+                    Some(s) => format!("did you mean `{part}.{}.{s}`? Its faces: {}", sel.feature, places()),
+                    None => format!(
+                        "{}{}write `{part}.{}.` and one of its faces: {}",
+                        ends_there(),
+                        // (`side(crown)` where the point named is the last one before the axis.)
+                        if r.first().is_some_and(|r| r.starts_with("side(") && !r[5..].starts_with(|c: char| c.is_ascii_digit() || c == '+' || c == '-')) && self.ev.parts[i].features.iter().any(|f| f.name == base && f.summary.starts_with("revolve")) {
+                            "a named side is the one that starts at that point, and one that runs along the axis of a `revolve` leaves no face; "
+                        } else {
+                            ""
+                        },
+                        sel.feature,
+                        places()
+                    ),
                 },
                 (None, false) => format!("its faces are: {}", present.join(", ")),
             };
@@ -1011,7 +1082,7 @@ pub(crate) fn read(ev: &Ev, file: &File) -> (Vec<LoadCase>, Vec<Diag>) {
     if shared.is_empty() && named.is_empty() {
         return (Vec::new(), diags);
     }
-    let mut r = Resolver { ev, meshes: HashMap::new(), only: None };
+    let mut r = Resolver { ev, meshes: HashMap::new(), only: None, stretched: false, told: Vec::new() };
     // Each line once: a shared line is in every case, but reported once.
     // (By the line itself: lines a `for` repeats are written in one place.)
     let mut resolved: HashMap<*const LoadLine, Option<Resolved>> = HashMap::new();
@@ -1065,7 +1136,7 @@ pub(crate) fn read(ev: &Ev, file: &File) -> (Vec<LoadCase>, Vec<Diag>) {
             }
         }
         for l in &case.loads {
-            if let Some(d) = pushed_beside(ev, l).filter(|d| !diags.iter().any(|x: &Diag| x.code == d.code && x.span == d.span)) {
+            if let Some(d) = pushed_beside(ev, l).or_else(|| slides_along(ev, l)).filter(|d| !diags.iter().any(|x: &Diag| x.code == d.code && x.span == d.span)) {
                 diags.push(d);
             }
         }
@@ -1121,6 +1192,8 @@ pub(crate) fn read(ev: &Ev, file: &File) -> (Vec<LoadCase>, Vec<Diag>) {
         case.through = through(ev, file, &case);
         out.push(case);
     }
+    diags.extend(rests_on_nothing(&mut r, &out));
+    diags.append(&mut r.told);
     (out, diags)
 }
 
@@ -1279,6 +1352,62 @@ pub(crate) fn reached(parts: &[&str], cases: &[LoadCase], named: Option<&str>) -
     let (c, t) = cases.iter().filter(|c| named.is_none_or(|n| c.name == n)).find_map(|c| c.through.iter().filter(|t| parts.contains(&t.0.as_str()) && !parts.contains(&t.1.as_str())).max_by(|a, b| a.2.total_cmp(&b.2)).map(|t| (c, t)))?;
     let (p, by) = (&t.0, &t.1);
     Some(format!("case {} also pushes on `{p}` through `{by}` ({} N on that), and a check of one part does not see it: ask it with what is on it, `assembly_safety({p})`, or write what `{by}` does to it as a load on `{p}`, in a case without `{by}`, and ask of that, `case: …`", c.name, trim((t.2 * 10.0).round() / 10.0)))
+}
+
+/// A `rests` face that nothing is at and that the loads go away from, where a `reference` part
+/// lies against another flat face of it: most likely that one was meant, and the wrong one miscounted.
+fn rests_on_nothing(r: &mut Resolver, cases: &[LoadCase]) -> Vec<Diag> {
+    const OUT: f64 = 0.1;
+    let ev = r.ev;
+    let mut diags: Vec<Diag> = Vec::new();
+    // What is just outside a face there.
+    let beside = |own: &str, p: &FacePatch, given: bool| {
+        // (The middle of its larger triangles is enough: this looks for what the whole face lies on.)
+        let mut by: Vec<usize> = (0..p.triangles.len()).collect();
+        by.sort_by(|a, b| p.areas[*b].total_cmp(&p.areas[*a]));
+        by.iter().take(8).find_map(|&k| {
+            let t = &p.triangles[k];
+            let q = (t[0] + t[1] + t[2]) * (1.0 / 3.0) + p.normals[k] * OUT;
+            ev.parts.iter().find(|o| o.name != own && (o.given || !given) && o.body.as_ref().is_some_and(|b| b.bounds().is_some_and(|(lo, hi)| (0..3).all(|k| along(q, k) >= along(lo, k) && along(q, k) <= along(hi, k))) && crate::inside_body(b, q))).map(|o| o.name.clone())
+        })
+    };
+    for s in cases.iter().flat_map(|c| &c.supports).filter(|s| s.pushes) {
+        if diags.iter().any(|d| d.span == s.span) || s.faces.normal.length() < 0.5 {
+            continue;
+        }
+        let mine = || cases.iter().filter(|c| c.supports.iter().any(|x| x.span == s.span));
+        // (A load on another part comes through to this one. And only one that goes the other way is a
+        // sign of a wrong face: a floor or a wall need not be drawn.)
+        let into: Vec<f64> = mine().flat_map(|c| c.loads.iter().map(|l| l.resultant()).chain(c.gravity.as_ref().map(|g| g.accel))).filter(|f| f.length() > 1e-9).map(|f| f.normalized().dot(s.faces.normal)).collect();
+        if mine().any(|c| c.refused.is_some()) || into.iter().any(|x| *x > 0.2) || !into.iter().any(|x| *x < -0.7) || beside(&s.part, &s.faces, false).is_some() {
+            continue;
+        }
+        let Some(i) = ev.parts.iter().position(|p| p.name == s.part) else { continue };
+        let Some(body) = ev.parts[i].body.as_ref() else { continue };
+        // (A stretch of a face is measured out, not miscounted.)
+        let named: std::collections::HashSet<usize> = s.faces.face_of.iter().copied().collect();
+        if named.iter().map(|k| ploceus_kernel::face_area_centroid(body, ploceus_kernel::FaceId(*k as u32)).0).sum::<f64>() > 1.1 * s.faces.area {
+            continue;
+        }
+        let held: std::collections::HashSet<usize> = mine().flat_map(|c| &c.supports).filter(|x| x.part == s.part).flat_map(|x| x.faces.face_of.iter().copied()).collect();
+        // (What pushes on it lies against it too, and so does a small thing let into it.)
+        let loaded: std::collections::HashSet<usize> = mine().flat_map(|c| &c.loads).filter(|l| l.part == s.part).filter_map(|l| l.faces.as_ref()).flat_map(|f| f.face_of.iter().copied()).collect();
+        let Some(m) = r.mesh(i) else { continue };
+        let other = (0..body.faces.len()).filter(|k| !held.contains(k) && !loaded.contains(k) && matches!(body.surface_of(ploceus_kernel::FaceId(*k as u32)), ploceus_geom::Surface::Plane { .. })).find_map(|k| {
+            let t = &body.faces[k].tag;
+            let p = FacePatch::from_mesh(m, |f| f == k, vec![]);
+            if p.area < s.faces.area {
+                return None;
+            }
+            Some((format!("{}.{}", t.feature, t.role), beside(&s.part, &p, true)?))
+        });
+        let Some((face, with)) = other else { continue };
+        diags.push(
+            Diag::warning("W0642", format!("`rests {}`: nothing is there and the loads go away from it, so it holds nothing; `{with}` lies against `{}.{face}`", s.what, s.part), s.span)
+                .fix(format!("`rests {}.{face}`, if `{with}` is what it leans on", s.part)),
+        );
+    }
+    diags
 }
 
 /// Why `part` seems not to be loaded or held at all: a line naming it could not be read.
@@ -1445,6 +1574,45 @@ fn pushed_beside(ev: &Ev, l: &Load) -> Option<Diag> {
     )
 }
 
+/// A push that only slides along the faces it is put on, where the same feature has a face that
+/// takes it square on: most often a name given to the point a side ends at, not the one it starts at.
+fn slides_along(ev: &Ev, l: &Load) -> Option<Diag> {
+    let f = l.faces.as_ref().filter(|f| l.spread && !l.weight && !l.of_height && l.kind == LoadKind::Force && l.moved.is_none() && !f.normals.is_empty() && f.pushed(l.direction).is_none())?;
+    if f.names.len() != 1 || f.normals.iter().any(|n| n.dot(l.direction).abs() >= 0.05) {
+        return None;
+    }
+    // (Of a side called after its point only, and the side beside it: a rack shoved by its top edge, a
+    // shelf leaned on at its front one are pushed that way.)
+    let called = f.names[0].split_once(".side(").is_some_and(|(_, n)| n.starts_with(|c: char| c.is_alphabetic()));
+    if !called || l.high != Vec3::ZERO {
+        return None;
+    }
+    let feature = f.names[0].split('.').next()?;
+    let body = ev.parts.iter().find(|p| p.name == l.part)?.body.as_ref()?;
+    let beside: std::collections::HashSet<ploceus_kernel::FaceId> = f.face_of.iter().collect::<std::collections::HashSet<_>>().into_iter().flat_map(|k| body.edges_of_face(ploceus_kernel::FaceId(*k as u32))).flat_map(|e| body.edge_faces(e)).collect();
+    // The face of it beside that one that looks back at the push.
+    let near = body
+        .faces
+        .iter()
+        .enumerate()
+        .filter(|(_, x)| x.tag.feature == feature.split('[').next().unwrap_or(feature))
+        .filter_map(|(k, x)| {
+            let id = ploceus_kernel::FaceId(k as u32);
+            let ploceus_geom::Surface::Plane { frame } = body.surface_of(id) else { return None };
+            if !beside.contains(&id) || !x.tag.to_string().contains(".side(") {
+                return None;
+            }
+            let n = frame.z * if x.sense { 1.0 } else { -1.0 };
+            (n.dot(l.direction) < -0.9).then(|| (ploceus_kernel::face_area_centroid(body, id).1.distance(f.centroid), x.tag.to_string()))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))?;
+    Some(
+        Diag::warning("W0654", format!("`{}` is pushed along its own face, toward {}: nothing presses on it that way, it is only dragged", l.what, dir_text(l.direction)), l.span)
+            .path(l.part.clone())
+            .fix(format!("what sits or pushes there bears on `{}.{}`: load that (a name in an outline belongs to the side that starts at its point); where glue, a thread or friction does pull along the face, `accept W0654 {}` with that", l.part, near.1, l.part)),
+    )
+}
+
 /// The stretch some boxes take up of a face that looks along `n`, as a line has it.
 fn stretch_in(boxes: &[(Vec3, Vec3)], n: Vec3) -> String {
     let (lo, hi) = boxes.iter().fold(boxes[0], |b, x| (b.0.min(x.0), b.1.max(x.1)));
@@ -1540,6 +1708,7 @@ pub(crate) fn stretch_of(e: &Expr, eval: &dyn Fn(&Expr) -> Result<Value, Vec<Dia
 }
 
 fn resolve_line(r: &mut Resolver, l: &LoadLine) -> Result<Resolved, Vec<Diag>> {
+    r.stretched = l.clauses.iter().any(|c| c.kw.name == "within");
     let kind = l.kind.name.as_str();
     let clause = |k: &str| l.clauses.iter().find(|c| c.kw.name == k).and_then(|c| c.value.as_ref());
     let text = {
@@ -1571,7 +1740,7 @@ fn resolve_line(r: &mut Resolver, l: &LoadLine) -> Result<Resolved, Vec<Diag>> {
         Some(e) => Some((stretch_of(e, &|e| r.eval(e).map_err(|d| d.into_iter().collect()))?, e.span)),
     };
     // The stretch of the faces the line is about.
-    let part_of = |i: usize, f: FacePatch, what: &str, r: &Resolver| -> Result<FacePatch, Vec<Diag>> {
+    let part_of = |i: usize, f: FacePatch, what: &str, r: &mut Resolver| -> Result<FacePatch, Vec<Diag>> {
         let Some((w, span)) = &stretch else { return Ok(f) };
         let p = f.within(w.clone());
         if p.area > 0.0 {
@@ -1584,7 +1753,27 @@ fn resolve_line(r: &mut Resolver, l: &LoadLine) -> Result<Resolved, Vec<Diag>> {
         // (What is there instead, on a face level with it.)
         let there: Vec<String> = r.ev.parts[i].body.iter().flat_map(|body| f.stretches.iter().flat_map(|s| &s.faces).flat_map(|&k| std::iter::once(&body.faces[k].tag).chain(&body.faces[k].merged))).map(|t| format!("{}.{}", t.feature, t.role)).filter(|n| !f.names.iter().any(|x| x.split('[').next() == Some(n))).fold(Vec::new(), |mut v, n| { if !v.contains(&n) { v.push(n) } v });
         let level = if there.is_empty() { String::new() } else { format!(". Level with it {} {}: is that what is meant?", if there.len() == 1 { "is" } else { "are" }, there.iter().map(|n| format!("`{}.{n}`", r.ev.parts[i].name)).collect::<Vec<_>>().join(", ")) };
-        Err(vec![Diag::error("E0641", format!("nothing of `{what}` lies within that stretch of `{}`", r.ev.parts[i].name), *span).fix(format!("it runs from {} to {}{level}", crate::checks::pt(b.0), crate::checks::pt(b.1)))])
+        // The faces of the same feature that do lie there: most often a neighbour was meant (a
+        // named side is the one that starts at its point).
+        let own: Vec<String> = (|| {
+            let ev = r.ev;
+            let (part, body) = (ev.parts[i].name.as_str(), ev.parts[i].body.as_ref()?);
+            let m = r.mesh(i)?;
+            let feature = what.strip_prefix(&format!("{part}."))?.split('.').next()?.to_string();
+            let mut found: Vec<(f64, String)> = body.faces.iter().enumerate().filter(|(_, x)| x.tag.feature == feature).filter_map(|(k, x)| {
+                let p = FacePatch::from_mesh(m, |q| q == k, Vec::new()).within(w.clone());
+                (p.area > 0.0).then(|| (p.area, format!("`{part}.{feature}.{}`", x.tag.role)))
+            }).collect();
+            found.sort_by(|a, b| b.0.total_cmp(&a.0));
+            found.dedup_by(|a, b| a.1 == b.1);
+            found.truncate(4);
+            Some(found.into_iter().map(|f| f.1).collect())
+        })().unwrap_or_default();
+        let own = if own.is_empty() { String::new() } else { format!("; there lie {}", own.join(", ")) };
+        // (`side(jaw)`, by the name of a point.)
+        let named = what.rsplit_once(".side(").map(|x| x.1.trim_end_matches(')')).filter(|n| n.starts_with(|c: char| c.is_alphabetic()));
+        let own = named.map_or(own.clone(), |n| format!("{own} (`{n}` names the side that starts at that point, not the one that ends there)"));
+        Err(vec![Diag::error("E0641", format!("nothing of `{what}` lies within that stretch of `{}`", r.ev.parts[i].name), *span).fix(format!("it runs from {} to {}{own}{level}", crate::checks::pt(b.0), crate::checks::pt(b.1)))])
     };
     match kind {
         "fixed" | "rests" => {
@@ -1658,7 +1847,7 @@ fn resolve_line(r: &mut Resolver, l: &LoadLine) -> Result<Resolved, Vec<Diag>> {
                 return Err(vec![Diag::error("E0640", format!("`{kind} {much}` has no unit"), value.span).fix(match kind {
                     "torque" => format!("`torque {much} N*m …` or `torque {much} N*mm …`"),
                     "pressure" => format!("`pressure {much} MPa …` or `pressure {much} kPa …`"),
-                    _ => format!("`load {much} N …` for a force, `load {much} kg …` for a weight"),
+                    _ => format!("`load {much} N …` for a force, `load {much} kg …` for a weight, `load {much} mm …` to push it that far"),
                 })]);
             }
             let v = if moved.is_some() { Value::Num(1.0, Some(Dim::FORCE)) } else { v };
@@ -1798,9 +1987,11 @@ fn resolve_line(r: &mut Resolver, l: &LoadLine) -> Result<Resolved, Vec<Diag>> {
                 None => Vec3::ZERO,
                 Some(e) if kind != LoadKind::Force || moved.is_some() => return Err(vec![Diag::error("E0640", format!("`height` is how far off the face a weight or a force acts, and this is {}", if moved.is_some() { "how far it is pushed".to_string() } else { if kind == LoadKind::Torque { "a torque".into() } else { "a pressure".into() } }), e.span).fix("`load 1.2 kg on deck.top height 35 mm`, `load 20 N on deck.top height 35 mm toward +x`")]),
                 Some(e) => match r.eval(e).map_err(err1)? {
-                    Value::Num(x, d) if x >= 0.0 && d.is_none_or(|d| d == Dim::LENGTH || d.is_none()) => match normal {
+                    // (A hole's wall with a flat or a point on one side faces that way a little more
+                    // than the others: that is not the way off it.)
+                    Value::Num(x, d) if x >= 0.0 && d.is_none_or(|d| d == Dim::LENGTH || d.is_none()) => match normal.filter(|_| faces.as_ref().is_none_or(|f| f.normals.is_empty() || f.leans() > 0.5)) {
                         Some(n) => n * x,
-                        None => return Err(vec![Diag::error("E0640", "a height is over flat faces, and these look every way", e.span).fix("name the flat face it sits on, or is held by")]),
+                        None => return Err(vec![Diag::error("E0640", "a height is over flat faces, and these look every way", e.span).fix("name the flat face it sits on, or is held by (for what stands in a hole, the face the hole goes into)")]),
                     },
                     v => return Err(vec![Diag::error("E0640", format!("`height` takes how far off the face it acts, got {}", v.describe()), e.span).fix("e.g. `load 1.2 kg on deck.top height 35 mm`")]),
                 },
@@ -1850,6 +2041,32 @@ fn ends_there(m: &crate::Model, s: &Support) -> String {
     if ends.is_empty() { String::new() } else { format!(", with the ends of {} level with it: {} there too", ends.join(", "), if s.pushes { "they rest" } else { "they are held" }) }
 }
 
+/// `.bottom` or `.top` of an outline that lies on its side: an end of it, not what is down or up.
+fn on_its_side(s: &Support) -> String {
+    let word = match s.what.trim_end_matches(']').rsplit('.').next() {
+        Some("bottom") => "underside",
+        Some("top") => "upper side",
+        _ => return String::new(),
+    };
+    let n = s.faces.normal;
+    if n.length() < 0.5 || n.z.abs() > 0.5 {
+        return String::new();
+    }
+    format!(": the flat end facing {}, not the {word} of the part (that is a `side(…)` of it)", dir_text(n))
+}
+
+/// Which way faces look, for the digest: a wall that goes round has no one way.
+fn looks(f: &FacePatch) -> String {
+    if f.leans() < 0.5 { format!("going all round, {}", reach(f)) } else { format!("facing {}", dir_text(f.normal)) }
+}
+
+/// Where faces are, for those that no one direction tells apart (a bore from the cone at its end).
+fn reach(f: &FacePatch) -> String {
+    let (lo, hi) = f.triangles.iter().flatten().fold((v3(f64::INFINITY, f64::INFINITY, f64::INFINITY), v3(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY)), |(a, b), p| (a.min(*p), b.max(*p)));
+    let r = |v: f64| trim((v * 10.0).round() / 10.0);
+    format!("x {}..{}, y {}..{}, z {}..{}", r(lo.x), r(hi.x), r(lo.y), r(hi.y), r(lo.z), r(hi.z))
+}
+
 /// The digest's `loads` block: each case, each load with where it acts and its total, each
 /// support, the self-weight, and what the loads add up to.
 pub fn digest_lines(m: &crate::Model) -> String {
@@ -1857,9 +2074,10 @@ pub fn digest_lines(m: &crate::Model) -> String {
         return String::new();
     }
     let p = |v: Vec3| crate::checks::pt(v);
-    let mut o = String::from("\nloads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)\n");
+    let mut o = String::from("\nloads (the `structural:` notes say what the quick models make of them, where one fits; checks run FEA)\n");
     for c in &m.loads {
         let mut total = Vec3::ZERO;
+        let mut unknown = false;
         let mut lines = Vec::new();
         for l in c.loads.iter().filter(|l| !l.of_height) {
             let on = match &l.faces {
@@ -1867,17 +2085,23 @@ pub fn digest_lines(m: &crate::Model) -> String {
                     // (A feature's name takes its sides in too: which faces that is.)
                     let mixed = f.names.len() > 1 && f.leans() < 0.95 && !matches!(l.kind, LoadKind::Torque);
                     let which = if mixed { format!(": {}{}", f.names.iter().take(5).map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", "), if f.names.len() > 5 { ", …" } else { "" }) } else { String::new() };
-                    format!("over {} ({} mm², {} face{}{which})", l.what, thousands(f.area), f.names.len(), if f.names.len() == 1 { "" } else { "s" })
+                    let facing = if !mixed && f.normal.length() > 0.5 { format!(", {}", looks(f)) } else if !f.triangles.is_empty() { format!(", {}", reach(f)) } else { String::new() };
+                    format!("over {} ({} mm², {} face{}{facing}{which})", l.what, thousands(f.area), f.names.len(), if f.names.len() == 1 { "" } else { "s" })
                 }
                 Some(_) => format!("at {} {}", l.what, p(l.point)),
                 None => format!("at {}", p(l.point)),
             };
             let what = match l.kind {
+                // (How hard that is comes from solving the part, which this build did not do.)
+                LoadKind::Force if let Some(d) = l.moved && c.refused.is_some() => {
+                    unknown = true;
+                    format!("pushed {} mm {on} toward {} on `{}`: the force that takes is not worked out here", trim(d), dir_text(l.direction), l.part)
+                }
                 LoadKind::Force => {
                     total = total + l.resultant();
-                    let how = l.moved.map_or(String::new(), |d| if c.refused.is_some() { format!(" (to push it {} mm: not worked out)", trim(d)) } else { format!(" (what pushing it {} mm takes)", trim(d)) });
+                    let how = l.moved.map_or(String::new(), |d| format!(" (what pushing it {} mm takes)", trim(d)));
                     let twist = l.high.cross(l.resultant()).length();
-                    let high = if l.high == Vec3::ZERO { String::new() } else { format!(", acting {} mm off that{}", trim((l.high.length() * 100.0).round() / 100.0), if twist > 1e-6 * l.magnitude { format!(", which twists it with {}", show(twist, Dim::TORQUE)) } else { String::new() }) };
+                    let high = if l.high == Vec3::ZERO { String::new() } else { format!(", acting {} mm off that{}", trim((l.high.length() * 100.0).round() / 100.0), if twist > 1e-6 * l.magnitude { format!(", a moment of {} about that face", show(twist, Dim::TORQUE)) } else { String::new() }) };
                     // (Glue and friction do that; a thing that sits on the face does not.)
                     let drags = if l.spread && l.faces.as_ref().is_some_and(|f| f.pushed(l.direction).is_some()) { ", pressing on the side of it that way only, as what sits there does (nothing pulls on the far side)" } else if l.spread && !l.weight && l.faces.as_ref().is_some_and(|f| f.normal.length() > 0.5 && f.normal.dot(l.direction).abs() < 0.05) { ", along the face: it drags on it and does not push into it" } else if l.spread && !l.weight && l.faces.as_ref().is_some_and(|f| !f.normals.is_empty() && f.normals.iter().all(|n| n.dot(l.direction).abs() < 0.05)) { ", along those walls, as a thread or glue pulls: a thing that pushes there sits on a floor or a shoulder, so name that face" } else { "" };
                     format!("force {}{how} {on} toward {} on `{}`{high}{drags}", show(l.magnitude, Dim::FORCE), dir_text(l.direction), l.part)
@@ -1889,11 +2113,11 @@ pub fn digest_lines(m: &crate::Model) -> String {
                 }
                 LoadKind::Torque => format!("torque {} {on} around {} on `{}`", show(l.magnitude, Dim::TORQUE), dir_text(l.direction), l.part),
             };
-            let what = what + &about_hinge(m, l);
+            let what = what + &hard_on(m, l) + &about_hinge(m, l);
             lines.push(what);
         }
         for s in &c.supports {
-            lines.push(format!("{} {} on `{}` ({} mm², {} face{}, facing {})", if s.pushes { "rests on" } else { "fixed" }, s.what, s.part, thousands(s.faces.area), s.faces.names.len(), if s.faces.names.len() == 1 { "" } else { "s" }, if s.faces.normal.length() > 0.5 { dir_text(s.faces.normal) } else { "several ways".into() }) + &ends_there(m, s));
+            lines.push(format!("{} {} on `{}` ({} mm², {} face{}, {})", if s.pushes { "rests on" } else { "fixed" }, s.what, s.part, thousands(s.faces.area), s.faces.names.len(), if s.faces.names.len() == 1 { "" } else { "s" }, if s.faces.normal.length() > 0.5 { looks(&s.faces) } else { format!("facing several ways, {}", reach(&s.faces)) }) + &on_its_side(s) + &ends_there(m, s));
         }
         if let Some(g) = &c.gravity {
             let w: Vec<String> = g
@@ -1906,13 +2130,28 @@ pub fn digest_lines(m: &crate::Model) -> String {
                 .collect();
             lines.push(format!("self-weight toward {} ({} g): {}", dir_text(g.accel.normalized()), trim(g.accel.length() / G_MM), if w.is_empty() { "no made parts".into() } else { w.join(", ") }));
         }
-        let sum = if total.length() > 1e-9 { format!("; the loads add up to {} toward {}", show(total.length(), Dim::FORCE), dir_text(total.normalized())) } else { String::new() };
+        let of: std::collections::BTreeSet<&str> = c.loads.iter().map(|l| l.part.as_str()).collect();
+        // (Loads on parts each held by itself add up to nothing that anything carries.)
+        let sum = if unknown || of.len() > 1 { String::new() } else if total.length() > 1e-9 { format!("; the loads add up to {} toward {}", show(total.length(), Dim::FORCE), dir_text(total.normalized())) } else { String::new() };
         o += &format!("  case {}: {} load{}, {} support{}{}\n", c.name, c.loads.len(), if c.loads.len() == 1 { "" } else { "s" }, c.supports.len(), if c.supports.len() == 1 { "" } else { "s" }, sum);
         for l in lines {
             o += &format!("    {l}\n");
         }
     }
     o
+}
+
+/// A force that presses a face with a good part of what its material takes: how hard, since a
+/// narrow edge on something soft gives way under a weight that looks like nothing.
+fn hard_on(m: &crate::Model, l: &Load) -> String {
+    let Some(f) = l.faces.as_ref().filter(|f| l.spread && matches!(l.kind, LoadKind::Force) && f.area > 0.0 && f.normal.length() > 0.5) else { return String::new() };
+    let into = -f.normal.normalized().dot(l.direction);
+    let Some(mat) = m.parts.iter().find(|p| p.name == l.part).and_then(|p| crate::material::lookup(p.material.as_deref()?)) else { return String::new() };
+    let (hard, takes) = (l.magnitude * into / f.area, mat.yield_xy);
+    if into < 0.5 || takes <= 0.0 || hard < 0.25 * takes {
+        return String::new();
+    }
+    format!(", pressing at {} MPa where {} takes about {} at best: spread it over more of the face (a stiff plate between them, a wider foot)", crate::sim::g(hard), mat.name, crate::sim::g(takes))
 }
 
 /// What a load on a part that turns does about its axis: a force some way off it turns it with

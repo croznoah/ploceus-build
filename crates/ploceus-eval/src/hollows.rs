@@ -6,6 +6,7 @@
 use crate::value::Value;
 use crate::{Ev, Status};
 use ploceus_geom::Vec3;
+use ploceus_geom::math::Math;
 use ploceus_lang::ast::{BinOp, Expr, ExprKind, FeatureOp, File, Item, Mode};
 use ploceus_lang::units::trim;
 
@@ -67,7 +68,7 @@ pub(crate) fn find(ev: &Ev, file: &File, src: &str, moving: &[String]) -> Vec<St
             let moves = moving.iter().any(|m| *m == pm.name);
             // Open at both ends (a slot through a plate, a window through a wall, a channel
             // out to the edges): not a cup. Probed last, only when it decides.
-            if up && !measured && !moves && !pm.body.as_ref().is_some_and(|b| through(b, &boxes) || roofed(b, &boxes)) {
+            if up && !measured && !moves && !pm.body.as_ref().is_some_and(|b| through(b, &boxes) || roofed(b, &boxes) || beside(b, &boxes)) {
                 empty.push(what);
             }
         }
@@ -86,6 +87,20 @@ fn check_texts(ev: &Ev, file: &File, src: &str) -> Vec<(String, bool)> {
             _ => None,
         })
         .collect()
+}
+
+/// `gap(a, b) >= 0`, true of any two parts: the two.
+pub(crate) fn gap_of_nothing(ev: &Ev, e: &Expr) -> Option<(String, String)> {
+    let ExprKind::Binary { op, lhs, rhs } = &e.kind else { return None };
+    let (gap, least) = match op {
+        BinOp::Ge => (lhs, rhs),
+        BinOp::Le => (rhs, lhs),
+        _ => return None,
+    };
+    let ExprKind::Call { callee, args } = &gap.kind else { return None };
+    let [a, b] = args.as_slice() else { return None };
+    (matches!(&callee.kind, ExprKind::Name(n) if n == "gap") && a.name.is_none() && b.name.is_none() && matches!(ev.eval(least, None, false), Ok(Value::Num(v, _)) if v <= 0.0))
+        .then(|| (crate::expr::check_text(&a.value), crate::expr::check_text(&b.value)))
 }
 
 /// A size measure compared with nothing above 0: true of any hollow.
@@ -162,6 +177,22 @@ fn roofed(b: &ploceus_kernel::Body, boxes: &[(u32, Box3)]) -> bool {
             }
         }
         empty > 0 && 2 * under > empty
+    })
+}
+
+/// Whether every copy lies open along its side, over a third of the way round or more: a groove in
+/// the outside of a grip, a notch in an edge. Nothing stands in it.
+fn beside(b: &ploceus_kernel::Body, boxes: &[(u32, Box3)]) -> bool {
+    let step = boxes.len().div_ceil(12).max(1);
+    boxes.iter().step_by(step).all(|(_, (lo, hi))| {
+        let c = (*lo + *hi) * 0.5;
+        let open = (0..24)
+            .filter(|k| {
+                let a = f64::from(*k) * std::f64::consts::TAU / 24.0;
+                ploceus_kernel::ray_hits(b, c, Vec3 { x: a.dcos(), y: a.dsin(), z: 0.0 }).is_empty()
+            })
+            .count();
+        !crate::inside_body(b, c) && open >= 8
     })
 }
 

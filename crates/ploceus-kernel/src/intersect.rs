@@ -433,7 +433,8 @@ fn plane_cylinder(p: &Frame, c: &Frame, r: f64) -> Ssi {
         let foot = c.origin - n * delta;
         let w = (r * r - delta * delta).max(0.0).sqrt();
         let lat = a.cross(n).normalized();
-        if w < tol::LINEAR {
+        // (In by no more than round-off is touching: see `cyl_cyl`.)
+        if delta.abs() > r - SEPARATE || w < tol::LINEAR {
             return Ssi::Curves(vec![Curve::Line {
                 origin: foot,
                 dir: a,
@@ -485,7 +486,10 @@ fn cyl_cyl(f1: &Frame, r1: f64, f2: &Frame, r2: f64) -> Ssi {
     let x = (dist * dist + r1 * r1 - r2 * r2) / (2.0 * dist);
     let h = (r1 * r1 - x * x).max(0.0).sqrt();
     let base = f1.origin + ex * x;
-    if h < tol::LINEAR {
+    // (Into each other by no more than round-off is touching, as apart by that is: the half chord is
+    // the square root of it, 2e-5 mm for 1e-11, and two lines that close leave a strip nothing can place.)
+    let touch = dist > r1 + r2 - SEPARATE || dist < (r1 - r2).abs() + SEPARATE;
+    if touch || h < tol::LINEAR {
         return Ssi::Curves(vec![Curve::Line {
             origin: base,
             dir: f1.z,
@@ -637,7 +641,9 @@ fn curves_inner(a: &Curve, b: &Curve, near: Option<&(Vec3, Vec3)>) -> Vec<(f64, 
                 let x = (d * d + r1 * r1 - r2 * r2) / (2.0 * d);
                 let h = (r1 * r1 - x * x).max(0.0).sqrt();
                 let (ex, ey) = (v2(c2.x / d, c2.y / d), v2(-c2.y / d, c2.x / d));
-                let hs: &[f64] = if h < tol::LINEAR { &[0.0] } else { &[h, -h] };
+                // (Into each other by no more than round-off is touching: see `cyl_cyl`.)
+                let touch = d > r1 + r2 - SEPARATE || d < (r1 - r2).abs() + SEPARATE;
+                let hs: &[f64] = if touch || h < tol::LINEAR { &[0.0] } else { &[h, -h] };
                 for &hh in hs {
                     let pl = ex * x + ey * hh;
                     let p = f1.to_world(v3(pl.x, pl.y, 0.0));
@@ -1702,6 +1708,7 @@ fn section_meets(sec: &Section, other: &Curve, near: Option<&(Vec3, Vec3)>) -> V
         {
             continue;
         }
+        let whole = (x0, x1);
         let (mut x0, mut x1) = (x0, x1);
         let mut apart = false;
         for it in 0..60 {
@@ -1720,14 +1727,13 @@ fn section_meets(sec: &Section, other: &Curve, near: Option<&(Vec3, Vec3)>) -> V
                 break;
             }
         }
-        if apart {
-            continue;
-        }
-        let mut m = (x0 + x1) / 2.0;
-        if !sec.eval_defined(m).is_some_and(|p| dist_at(p) < thr) || !exact(m) {
-            continue;
-        }
         let near = |t: f64| sec.eval_defined(t).is_some_and(|p| dist_at(p) < thr);
+        let mut m = (x0 + x1) / 2.0;
+        if apart || !near(m) || !exact(m) {
+            // (The closest point may be the stretch's end, next to a meeting just outside it.)
+            let Some(t) = crossed_by_sides(sec, other, None, whole).into_iter().find(|&t| near(t)) else { continue };
+            m = t;
+        }
         let end = end_near(m);
         if let Some(e) = end {
             m = e;
@@ -1753,20 +1759,87 @@ fn section_meets(sec: &Section, other: &Curve, near: Option<&(Vec3, Vec3)>) -> V
             };
             m = (edge(-1.0) + edge(1.0)) / 2.0;
         }
-        let m = m.rem_euclid(TAU);
-        // Neighbouring intervals can both end at one meeting point: keep the closer find.
-        let dm = dist(m);
-        match out.iter().position(|o| {
-            let d = (o.0 - m).abs();
-            d.min(TAU - d) < 1e-6
-        }) {
-            Some(i) => {
-                let old_end = end_near(out[i].0).is_some_and(|e| e == out[i].0);
-                if !old_end && (end.is_some() || dm < dist(out[i].0)) {
-                    out[i] = (m, other.project(c.eval(m)));
+        // (The closest point is one: two crossings in one stretch leave the other to find.)
+        let more = if end.is_none() { crossed_by_sides(sec, other, Some(m), whole) } else { Vec::new() };
+        let more = more.into_iter().filter(|&t| near(t));
+        for (m, end) in std::iter::once((m, end)).chain(more.map(|t| (t, None))) {
+            let m = m.rem_euclid(TAU);
+            // Neighbouring intervals can both end at one meeting point: keep the closer find.
+            let dm = dist(m);
+            match out.iter().position(|o| {
+                let d = (o.0 - m).abs();
+                d.min(TAU - d) < 1e-6
+            }) {
+                Some(i) => {
+                    let old_end = end_near(out[i].0).is_some_and(|e| e == out[i].0);
+                    if !old_end && (end.is_some() || dm < dist(out[i].0)) {
+                        out[i] = (m, other.project(c.eval(m)));
+                    }
+                }
+                None => out.push((m, other.project(c.eval(m)))),
+            }
+        }
+    }
+    out
+}
+
+/// How far beside a line or circle a point is, in each of the two directions across it: both
+/// nothing on the curve itself.
+fn beside(other: &Curve, p: Vec3) -> Option<[f64; 2]> {
+    match *other {
+        Curve::Line { origin, dir } => {
+            let n = dir.cross(if dir.x.abs() < 0.6 * dir.length() { v3(1.0, 0.0, 0.0) } else { v3(0.0, 1.0, 0.0) }).try_normalized()?;
+            let w = p - origin;
+            Some([w.dot(n), w.dot(dir.cross(n).try_normalized()?)])
+        }
+        Curve::Circle { frame, radius } => {
+            let l = frame.to_local(p);
+            Some([l.z, (l.x * l.x + l.y * l.y).sqrt() - radius])
+        }
+        _ => None,
+    }
+}
+
+/// Where `sec` may cross the line or circle `other` within the stretch `whole`, by the sides it
+/// is on: between two points on opposite sides of it there is a crossing. With one known at `m`,
+/// a curve that goes over there and is back on the first side at the stretch's end has crossed
+/// again on the way (a dimple's rim that bows over the sphere's own edge by a hair goes over it
+/// and back within 0.02 mm). The closest point of a stretch alone misses it.
+fn crossed_by_sides(sec: &Section, other: &Curve, m: Option<f64>, whole: (f64, f64)) -> Vec<f64> {
+    // (The end of a branch may fall a hair past where the section exists.)
+    let inside = m.unwrap_or((whole.0 + whole.1) * 0.5);
+    let at = |t: f64| sec.eval_defined(t).or_else(|| sec.eval_defined(t + (inside - t) * 1e-9)).and_then(|p| beside(other, p));
+    let (Some(d0), Some(d1)) = (at(whole.0), at(whole.1)) else { return Vec::new() };
+    let apart = |a: f64, b: f64| a * b < 0.0 && a.abs().min(b.abs()) > 1e-9;
+    let mut out = Vec::new();
+    for i in 0..2 {
+        // Between a point and one on the other side of `other`.
+        let mut between = |mut a: f64, mut b: f64, far: f64| {
+            for _ in 0..60 {
+                let c = (a + b) * 0.5;
+                match at(c) {
+                    Some(d) if d[i] * far < 0.0 => a = c,
+                    Some(_) => b = c,
+                    None => return,
                 }
             }
-            None => out.push((m, other.project(c.eval(m)))),
+            out.push((a + b) * 0.5);
+        };
+        match m {
+            None if apart(d0[i], d1[i]) => between(whole.0, whole.1, d1[i]),
+            None => {}
+            Some(m) => {
+                for (end, far) in [(whole.0, d0[i]), (whole.1, d1[i])] {
+                    let mut t = end;
+                    let turned = (0..30).find_map(|_| {
+                        t = (t + m) * 0.5;
+                        at(t).filter(|d| apart(d[i], far)).map(|_| t)
+                    });
+                    if let Some(t) = turned {
+                        between(t, end, far);
+                    }
+                }
+            }
         }
     }
     out

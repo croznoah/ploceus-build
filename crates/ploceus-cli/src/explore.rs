@@ -29,15 +29,27 @@ pub fn valid(m: &ploceus_eval::Model) -> bool {
 fn parameter(src: &str, name: &str) -> Result<Param, String> {
     let (file, errors) = ploceus_lang::parser::parse(src);
     if !errors.is_empty() {
-        return Err("fix syntax before varying parameters".into());
+        return Err(format!("as written with these sizes it does not read: {}", errors[0].message));
     }
-    file.items
-        .into_iter()
-        .find_map(|i| match i {
-            Item::Param(p) if p.name.name == name => Some(p),
+    let mut all: Vec<Param> = file.items.into_iter().filter_map(|i| if let Item::Param(p) = i { Some(p) } else { None }).collect();
+    match all.iter().position(|p| p.name.name == name) {
+        Some(i) => Ok(all.swap_remove(i)),
+        None if src.lines().any(|l| ["include \"", "use \""].iter().any(|w| l.trim_start().starts_with(w))) => Err(format!("no param `{name}` in this file, and those of a file it includes or uses are not set from here: give `--set` to that file itself, or try the other value in a copy of it")),
+        None if all.is_empty() => Err(format!("no param `{name}`: the design has none (`param {name} = 3 in 2..6` at its top)")),
+        None => Err(format!("no param `{name}`: the design's are {}", all.iter().map(|p| p.name.name.as_str()).collect::<Vec<_>>().join(", "))),
+    }
+}
+
+/// A number as written, with the unit it has: `40`, `3 mm`, `-8`.
+fn literal(e: &ploceus_lang::ast::Expr) -> Option<(f64, Option<String>)> {
+    match &e.kind {
+        ExprKind::Num { value, unit } => Some((*value, unit.clone())),
+        ExprKind::Neg(e) => match &e.kind {
+            ExprKind::Num { value, unit } => Some((-value, unit.clone())),
             _ => None,
-        })
-        .ok_or_else(|| format!("no top-level param {name}"))
+        },
+        _ => None,
+    }
 }
 
 fn number(s: &str) -> Result<f64, String> {
@@ -48,7 +60,7 @@ fn number(s: &str) -> Result<f64, String> {
 }
 fn set(src: &str, name: &str, v: f64) -> Result<String, String> {
     let p = parameter(src, name)?;
-    let ExprKind::Num { unit, .. } = p.value.kind else {
+    let Some((_, unit)) = literal(&p.value) else {
         return Err(format!("{name} must have a numeric literal default"));
     };
     let mut text = src.to_owned();
@@ -61,13 +73,30 @@ fn set(src: &str, name: &str, v: f64) -> Result<String, String> {
 pub fn overrides(src: &str, args: &[String]) -> Result<String, String> {
     let mut text = src.to_owned();
     for (i, a) in args.iter().enumerate().filter(|(_, a)| a.as_str() == "--set") {
-        let (name, val) = args
-            .get(i + 1)
-            .and_then(|s| s.split_once('='))
-            .ok_or_else(|| format!("{a} needs name=value"))?;
-        text = set(&text, name, number(val)?)?;
+        for one in args.get(i + 1).map_or("", String::as_str).split(',') {
+            let (name, val) = one.split_once('=').ok_or_else(|| format!("{a} needs name=value (`{a} width=40,wall=3`)"))?;
+            let (name, val) = (name.trim(), val.trim());
+            // A text param (`param word = "MILK"`) takes text, in quotes or not.
+            let p = parameter(&text, name)?;
+            if let ExprKind::Str(_) = p.value.kind {
+                let val = val.trim_matches('"').replace('\\', "\\\\").replace('"', "\\\"");
+                text.replace_range(p.value.span.start as usize..p.value.span.end as usize, &format!("\"{val}\""));
+                continue;
+            }
+            text = set(&text, name, number(val)?)?;
+        }
     }
     Ok(text)
+}
+
+/// How long a command may take: `90`, `90s`, `10m`, `1h`.
+pub fn time(text: &str) -> Result<Duration, String> {
+    let t = text.trim();
+    let (n, each) = [("min", 60.0), ("m", 60.0), ("h", 3600.0), ("s", 1.0)].iter().find_map(|(u, k)| Some((t.strip_suffix(u)?, *k))).unwrap_or((t, 1.0));
+    match n.trim().parse::<f64>() {
+        Ok(v) if (0.5..=86_400.0).contains(&(v * each)) => Ok(Duration::from_secs_f64(v * each)),
+        _ => Err(format!("--time is how long it may take, half a second to a day: `--time 90s`, `--time 10m` (not `{text}`)")),
+    }
 }
 
 /// A number as written back into the design: no float noise (`2.6000000000000005`).
@@ -107,16 +136,16 @@ fn axis(src: &str, s: &str) -> Result<Axis, String> {
         return Ok(Axis { name: name.into(), range: (start.min(end), start.max(end)), fixed: false, values: points });
     }
     let p = parameter(src, s)?;
-    if let (false, ExprKind::Num { unit, .. }) = (p.choices.is_empty(), &p.value.kind) {
-        let mut values: Vec<f64> = p.choices.iter().filter_map(|c| if let ExprKind::Num { value, unit: u } = &c.kind { (u == unit).then_some(*value) } else { None }).collect();
+    if let (false, Some((_, unit))) = (p.choices.is_empty(), literal(&p.value)) {
+        let mut values: Vec<f64> = p.choices.iter().filter_map(literal).filter_map(|(value, u)| (u == unit).then_some(value)).collect();
         if values.len() == p.choices.len() {
             values.sort_by(f64::total_cmp);
             // (Only the values listed: no size between two of them is tried.)
             return Ok(Axis { name: s.into(), range: (values[0], values[values.len() - 1]), fixed: true, values });
         }
     }
-    if let (Some((a, b)), ExprKind::Num { value, unit }) = (p.range, p.value.kind)
-        && let (ExprKind::Num { value: lo, unit: u }, ExprKind::Num { value: hi, unit: w }) = (a.kind, b.kind)
+    if let (Some((a, b)), Some((value, unit))) = (&p.range, literal(&p.value))
+        && let (Some((lo, u)), Some((hi, w))) = (literal(a), literal(b))
         && u == unit
         && w == unit
     {
@@ -180,6 +209,8 @@ struct Sample {
     cons: Vec<Con>,
     /// Built with the full tiered rule (else screened on the reduced models).
     full: bool,
+    /// The first error, or new warning, in its own words.
+    said: Option<String>,
 }
 
 impl Sample {
@@ -266,6 +297,10 @@ struct Run<'a> {
     built: usize,
     /// Every sample built (screened or full).
     all_built: Vec<Sample>,
+    /// Which simulated checks a sweep solves. (An optimization goes about them its own way.)
+    solve: Option<ploceus_eval::asked::Run>,
+    /// Nothing was required: every check with an answer is told, and those that wait for one are not.
+    tells: bool,
 }
 
 impl Run<'_> {
@@ -286,7 +321,11 @@ impl Run<'_> {
     fn build(&mut self, values: &[f64], full: bool) -> Result<Sample, String> {
         let text = self.text(values)?;
         ploceus_eval::sim::set_reduced_only(!full);
-        let m = ploceus_eval::evaluate_in(&text, self.dir);
+        let build = || ploceus_eval::evaluate_in(&text, self.dir);
+        let m = match &self.solve {
+            Some(run) => ploceus_eval::asked::with(run.clone(), build),
+            None => build(),
+        };
         ploceus_eval::sim::set_reduced_only(false);
         self.built += 1;
         let s = self.sample(values, &m, full);
@@ -306,7 +345,8 @@ impl Run<'_> {
             .checks
             .iter()
             .filter(|c| c.look.is_none())
-            .filter(|c| self.own_checks || self.added.iter().any(|a| norm(a) == norm(&c.text)))
+            .filter(|c| !(self.tells && c.waits()))
+            .filter(|c| self.own_checks || self.tells || self.added.iter().any(|a| norm(a) == norm(&c.text)))
             .map(|c| {
                 let got = measured(&c.detail);
                 let margin = match (&got, limit(&c.text)) {
@@ -333,7 +373,9 @@ impl Run<'_> {
             w.dedup();
             w
         };
-        Sample { values: values.to_vec(), objective, errors: m.errors(), new_warnings, cons, full }
+        let of = |d: &ploceus_lang::Diag| format!("{}[{}] {}{}", if d.severity == ploceus_lang::Severity::Error { "error" } else { "warning" }, d.code, d.path.as_ref().map_or(String::new(), |p| format!("{p}: ")), d.message);
+        let said = m.diags.iter().find(|d| d.severity == ploceus_lang::Severity::Error).or_else(|| m.diags.iter().find(|d| new_warnings.contains(&d.code.to_string()))).map(|d| cut(&of(d), 200));
+        Sample { values: values.to_vec(), objective, errors: m.errors(), new_warnings, cons, full, said }
     }
 
     fn label(&self, values: &[f64]) -> String {
@@ -349,6 +391,44 @@ fn norm(s: &str) -> String {
     s.chars().filter(|c| !c.is_whitespace()).collect()
 }
 
+/// At most so many characters of it.
+fn cut(s: &str, most: usize) -> String {
+    let short: String = s.chars().take(most).collect();
+    if short.len() < s.len() { short + " …" } else { short }
+}
+
+/// The rows of a sweep: how each size does, and what each check measures there. What is the same at
+/// every size is told once.
+fn rows(r: &Run, samples: &[Sample]) -> String {
+    let told = |c: &Con| match (&c.value, c.pass) {
+        (_, None) => format!("? ({})", c.why),
+        (Some(v), Some(ok)) => format!("{v}{}", if ok { "" } else { " FAIL" }),
+        (None, Some(ok)) => if ok { "holds".into() } else { "FAIL".into() },
+    };
+    let whole: Vec<&Sample> = samples.iter().filter(|s| s.errors == 0).collect();
+    let same: Vec<&Con> = whole.first().filter(|_| whole.len() > 1).map_or(Vec::new(), |f| f.cons.iter().filter(|c| c.pass == Some(true) && whole.iter().all(|s| s.cons.iter().any(|d| d.text == c.text && told(d) == told(c)))).collect());
+    // (`min_wall(pot) >= 2` is told as `min_wall(pot)`, with its limit where it fails.)
+    let name = |c: &Con| if c.pass == Some(true) { ["<=", ">=", "==", "<", ">"].iter().find_map(|op| c.text.split_once(op)).map_or(c.text.as_str(), |x| x.0.trim()).to_string() } else { c.text.clone() };
+    let mut o = String::new();
+    for s in samples {
+        let obj = if s.objective.is_finite() { format!("  {}: {:.0} {}", r.objective.word(), s.objective, r.objective.unit()) } else { String::new() };
+        o += &format!("{} {}{obj}", if s.ok() { "pass" } else { "reject" }, r.label(&s.values));
+        // (The checks of a design with parts missing are of another design.)
+        let mut each: Vec<String> = s.cons.iter().filter(|c| s.errors == 0 && !same.iter().any(|d| d.text == c.text)).map(|c| format!("  {}: {}", name(c), told(c))).collect();
+        // (A measure between two limits is one measure.)
+        each.dedup();
+        o += &each.concat();
+        if let Some(w) = &s.said {
+            o += &format!("  {w}");
+        }
+        o.push('\n');
+    }
+    if !same.is_empty() {
+        o += &format!("the same at every size: {}\n", same.iter().map(|c| format!("{}: {}", name(c), told(c))).collect::<Vec<_>>().join(", "));
+    }
+    o
+}
+
 fn row(r: &Run, s: &Sample) -> String {
     let status = if s.ok() { "pass" } else if s.may_pass() { "open" } else { "reject" };
     let obj = if s.objective.is_finite() { format!("{:.2} {}", s.objective, r.objective.unit()) } else { format!("no {}", r.objective.word()) };
@@ -360,6 +440,268 @@ fn row(r: &Run, s: &Sample) -> String {
         if cons.is_empty() { String::new() } else { format!(" [{}]", cons.join(", ")) },
         if fail.is_empty() { String::new() } else { format!(" (fails: {})", fail.join("; ")) }
     )
+}
+
+/// The round number (1, 2 or 5 times a power of ten) next to `x`, not over it.
+fn nice(x: f64) -> f64 {
+    let p = 10f64.powf(x.log10().floor());
+    [5.0, 2.0, 1.0].into_iter().map(|k| k * p).find(|s| *s <= x * (1.0 + 1e-9)).unwrap_or(p)
+}
+
+/// `ploceus sweep design.weave`: every param at each end of its range, the others as written, and
+/// what breaks there. Nothing is solved: a simulated check counts only where its answer is known.
+fn ends(src: &str, dir: Option<&Path>, budget: Option<Duration>, out: &mut String) -> Result<(), String> {
+    let build = |src: &str| ploceus_eval::asked::with(ploceus_eval::asked::Run::known(), || ploceus_eval::evaluate_in(src, dir));
+    // What is wrong with it, a line each: errors, failed checks, warnings.
+    let wrong = |m: &ploceus_eval::Model| -> Vec<(String, String)> {
+        let of = |d: &ploceus_lang::Diag| format!("{}{}", d.path.as_ref().map_or(String::new(), |p| format!("{p}: ")), d.message);
+        let has = |s: ploceus_lang::Severity| m.diags.iter().filter(move |d| d.severity == s);
+        let errors: Vec<_> = has(ploceus_lang::Severity::Error).map(|d| (d.code.to_string(), format!("error[{}] {}", d.code, of(d)))).collect();
+        if !errors.is_empty() {
+            // (The checks of a design with parts missing are of another design.)
+            return errors;
+        }
+        let fails = m.checks.iter().filter(|c| c.pass == Some(false)).map(|c| (c.text.clone(), format!("FAIL {} ({})", c.text, c.detail)));
+        // (An `accept` with nothing to accept at that size is no fault of the size.)
+        fails.chain(has(ploceus_lang::Severity::Warning).filter(|d| d.code != "W0591").map(|d| (d.code.to_string(), format!("warning[{}] {}{}", d.code, cut(&of(d), 260), d.fix.as_ref().filter(|_| d.code == "W0685").map_or(String::new(), |f| format!("\n    fix there: {f}")))))).collect()
+    };
+    let t0 = Instant::now();
+    let limit = budget.unwrap_or(Duration::from_secs(60));
+    let base = build(src);
+    if base.errors() > 0 {
+        return Err(format!("the design has {} error(s) as written: fix them before varying it (`ploceus build`)", base.errors()));
+    }
+    // Weight nobody needs is advice, and so is a guessed one: a range that reaches it is not wrong there.
+    const ADVICE: &[&str] = &["W0670", "W0732"];
+    // (That nobody has looked at the pictures yet is no fault of a size.)
+    let was: Vec<_> = wrong(&base).into_iter().filter(|w| !ADVICE.contains(&w.0.as_str())).collect();
+    if !was.is_empty() {
+        let _ = writeln!(out, "already wrong as written, so told of again below only where it gets much worse:");
+        for w in was.iter().take(6) {
+            let _ = writeln!(out, "  {}", cut(&w.1, 160));
+        }
+    }
+    let known: Vec<String> = was.into_iter().map(|w| w.0).chain(ADVICE.iter().map(|c| c.to_string())).collect();
+    // (A check that fails as written and is far worse at an end is news there.)
+    let how = |m: &ploceus_eval::Model, text: &str| m.checks.iter().find(|c| c.text == text && c.pass == Some(false)).and_then(ploceus_eval::digest::nearness);
+    let worse = |m: &ploceus_eval::Model, text: &str| matches!((how(&base, text), how(m, text)), (Some(was), Some(is)) if is < 0.7 * was);
+    // (What was accepted as written is not what is wrong there, where it names another place.)
+    let names = |t: &str| -> Vec<String> { t.split('`').skip(1).step_by(2).map(|n| n.chars().filter(|c| !c.is_ascii_digit()).collect()).collect() };
+    // What a warning is about: its features, not which of their faces (another size shows another), and
+    // for two parts in each other's way the parts.
+    let about = |d: &ploceus_lang::Diag| -> std::collections::BTreeSet<String> {
+        const FACES: &[&str] = &["side", "round", "corner", "top", "bottom", "face", "start", "end", "bore", "floor", "opening", "edges", "surface", "outside", "inside"];
+        names(&d.message)
+            .iter()
+            .map(|n| {
+                let mut parts: Vec<&str> = n.split(['(', '[']).next().unwrap_or(n).split('.').collect();
+                if matches!(d.code, "W0570" | "W0577") {
+                    parts.truncate(1);
+                } else if parts.len() > 1 && parts.last().is_some_and(|l| FACES.contains(l)) {
+                    parts.pop();
+                }
+                parts.join(".")
+            })
+            .collect()
+    };
+    let other = |m: &ploceus_eval::Model| -> Vec<String> {
+        let told = |a: &ploceus_eval::accept::Accepted| (a.diag.code, a.diag.path.clone());
+        m.accepted
+            .iter()
+            .filter(|a| !a.reason.ends_with(" is soft"))
+            .filter(|a| base.accepted.iter().any(|b| told(b) == told(a)) && !base.accepted.iter().any(|b| told(b) == told(a) && about(&a.diag).is_subset(&about(&b.diag))))
+            .map(|a| format!("warning[{}], accepted for something else (\"{}\"): {}", a.diag.code, a.reason, a.diag.message))
+            .collect()
+    };
+    // (A warning told of as written is another one where it names another face.)
+    let warned = |m: &ploceus_eval::Model, code: &str| -> Vec<String> { m.diags.iter().filter(|d| d.severity == ploceus_lang::Severity::Warning && d.code == code).flat_map(|d| names(&d.message)).collect() };
+    let elsewhere = |m: &ploceus_eval::Model, w: &(String, String)| {
+        w.1.starts_with("warning[") && !ADVICE.contains(&w.0.as_str()) && {
+            let there = warned(&base, &w.0);
+            // (Two parts in each other's way are another two, even where each was in a third one's.)
+            let pair = |d: &ploceus_lang::Diag| -> std::collections::BTreeSet<String> { names(&d.message).into_iter().take(2).collect() };
+            let met = |d: &ploceus_lang::Diag| d.code != "W0520" || base.diags.iter().any(|b| b.code == d.code && pair(b) == pair(d));
+            m.diags.iter().any(|d| d.code == w.0 && w.1.contains(&d.message.chars().take(120).collect::<String>()) && (!met(d) || names(&d.message).iter().any(|n| !there.contains(n))))
+        }
+    };
+    let new = |m: &ploceus_eval::Model| -> Vec<String> { wrong(m).into_iter().filter(|w| !known.contains(&w.0) || worse(m, &w.0) || elsewhere(m, w)).map(|w| w.1).chain(other(m)).collect() };
+    let listed = |new: &[String], most: usize| {
+        let mut o: String = new.iter().take(most).map(|w| format!("  {}\n", if w.contains("\n    fix") { w.clone() } else { cut(w, 260) })).collect();
+        if new.len() > most {
+            o += &format!("  and {} more\n", new.len() - most);
+        }
+        o
+    };
+    // One param at one end of its range: its value as written, and there.
+    struct End {
+        name: String,
+        written: f64,
+        v: f64,
+        /// The only values between the two it may have (`step`, `in [a, b]`), from the one written.
+        only: Vec<f64>,
+    }
+    let (mut all, mut open) = (Vec::new(), Vec::new());
+    let (file, _) = ploceus_lang::parser::parse(src);
+    for p in file.items.iter().filter_map(|i| if let Item::Param(p) = i { Some(p) } else { None }) {
+        let name = &p.name.name;
+        let Some((value, _)) = literal(&p.value) else { continue };
+        let Ok(a) = axis(src, name) else {
+            open.push(name.clone());
+            continue;
+        };
+        let mut at = vec![a.values[0], a.values[a.values.len() - 1]];
+        at.dedup();
+        all.extend(at.into_iter().filter(|v| (v - value).abs() > 1e-9).map(|v| {
+            let mut only: Vec<f64> = p.choices.iter().filter_map(|c| literal(c)).map(|c| c.0).filter(|c| (c - value) * (v - value) > 0.0 && (c - value).abs() <= (v - value).abs() + 1e-9).collect();
+            only.sort_by(|a, b| (a - value).abs().total_cmp(&(b - value).abs()));
+            End { name: name.clone(), written: value, v, only }
+        }));
+    }
+    if all.is_empty() {
+        let _ = writeln!(out, "no param has a range to try the ends of: `param width = 40 in 30..60`");
+        return Ok(());
+    }
+    let advice = std::sync::Mutex::new(Vec::new());
+    // Params that move nothing (they are only compared with, or drive nothing yet).
+    let still = std::sync::Mutex::new(Vec::<String>::new());
+    // (And where the corners are: a slot moved along inside a part changes neither its volume nor its box.)
+    let corners = |p: &ploceus_eval::PartModel| p.body.as_ref().map(|b| b.vertices.iter().map(|v| [v.point.x, v.point.y, v.point.z].map(|c| (c * 1e3).round() as i64)).collect::<Vec<_>>());
+    let shape = |m: &ploceus_eval::Model| -> String { m.parts.iter().map(|p| format!("{} {:?} {:?};", p.name, corners(p), p.features.iter().map(|f| (f.volume.map(|v| (v * 1e3).round()), f.extent.map(|(a, b)| [a.x, a.y, a.z, b.x, b.y, b.z].map(|c| (c * 1e4).round())))).collect::<Vec<_>>())).collect() };
+    // What is wrong at one end, how far from the size written it still is right, and how many
+    // simulated checks have no answer there. (None: there was no time for it.)
+    let look = |e: &End| -> Option<(String, usize, Option<f64>)> {
+        if t0.elapsed() > limit {
+            return None;
+        }
+        let at = |v: f64| set(src, &e.name, v).map(|s| build(&s));
+        let m = at(e.v).ok()?;
+        let (wrongs, unsolved) = (new(&m), ploceus_eval::asked::waiting(&m).len());
+        for d in m.diags.iter().filter(|d| ADVICE.contains(&d.code) && !base.diags.iter().any(|b| b.code == d.code && b.path == d.path)) {
+            advice.lock().unwrap_or_else(|e| e.into_inner()).push(format!("{} = {}: {}", e.name, fmt(e.v), d.message.split(": ").next().unwrap_or(&d.message)));
+        }
+        if m.errors() == 0 && shape(&m) == shape(&base) {
+            still.lock().unwrap_or_else(|e| e.into_inner()).push(e.name.clone());
+        }
+        if wrongs.is_empty() {
+            return Some((String::new(), unsolved, Some(e.v)));
+        }
+        let mut o = format!("{} = {}:\n{}", e.name, fmt(e.v), listed(&wrongs, 3));
+        // The size nearest that end that is still right, in round steps from the one written.
+        let far = (e.v - e.written).abs();
+        let step = nice(far / 16.0);
+        let (mut good, mut worst) = (0i64, if e.only.is_empty() { (far / step).ceil() as i64 } else { e.only.len() as i64 });
+        let size = |n: i64| if n > 0 && let Some(c) = e.only.get(n as usize - 1) { *c } else if e.v > e.written { e.written + n as f64 * step } else { e.written - n as f64 * step };
+        while worst - good > 1 && t0.elapsed() <= limit {
+            let mid = (good + worst) / 2;
+            if at(size(mid)).is_ok_and(|m| new(&m).is_empty()) { good = mid } else { worst = mid }
+        }
+        o += &match good {
+            0 => format!("  as written, {}, it is right; the nearest tried, {}, is not\n", fmt(e.written), fmt(size(worst))),
+            _ => format!("  still right at {} = {}\n", e.name, fmt(size(good))),
+        };
+        Some((o, unsolved, (good > 0).then(|| size(good))))
+    };
+    // A few at once: a build waits for one thread much of its time, and holds little memory.
+    let jobs = std::thread::available_parallelism().map_or(1, |n| n.get() / 2).clamp(1, 3);
+    let (next, found) = (std::sync::atomic::AtomicUsize::new(0), std::sync::Mutex::new(vec![None; all.len()]));
+    std::thread::scope(|s| {
+        for _ in 0..jobs {
+            s.spawn(|| {
+                while let Some((k, e)) = Some(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)).and_then(|k| Some((k, all.get(k)?))) {
+                    let r = look(e);
+                    if let Some((o, ..)) = r.as_ref().filter(|r| !r.0.is_empty()) {
+                        ploceus_eval::progress::said(o.trim_end());
+                    }
+                    found.lock().unwrap_or_else(|e| e.into_inner())[k] = r;
+                }
+            });
+        }
+    });
+    let found = found.into_inner().unwrap_or_else(|e| e.into_inner());
+    let (mut bad, mut unsolved, mut left) = (0, 0, Vec::new());
+    for (e, r) in all.iter().zip(&found) {
+        match r {
+            Some((o, n, _)) => {
+                unsolved = unsolved.max(*n);
+                bad += usize::from(!o.is_empty());
+                out.push_str(o);
+            }
+            None => left.push(format!("{}={}", e.name, fmt(e.v))),
+        }
+    }
+    let tried = all.len() - left.len();
+    let _ = writeln!(
+        out,
+        "end: {tried} builds, each param at each end of its range with the others as written: {}{}{}{}",
+        if tried == 0 {
+            "nothing was tried, so nothing is known of them: each build takes long".to_string()
+        } else if bad == 0 {
+            format!("{}all build, and nothing new is wrong with them", if left.is_empty() { "" } else { "of these " })
+        } else {
+            // Those that hold on both sides of the size written, ready to copy.
+            let mut hold: Vec<String> = Vec::new();
+            for (k, e) in all.iter().enumerate() {
+                let end = |k: usize| found[k].as_ref().and_then(|r| r.2);
+                let wrong = |k: usize| found[k].as_ref().is_some_and(|r| !r.0.is_empty());
+                let other = (0..all.len()).find(|&j| j != k && all[j].name == e.name);
+                if hold.iter().any(|h| h.starts_with(&format!("`{} in ", e.name))) || !(wrong(k) || other.is_some_and(wrong)) {
+                    continue;
+                }
+                if let (Some(a), Some(b)) = (end(k), other.map_or(Some(e.written), end)) {
+                    hold.push(format!("`{} in {}..{}`", e.name, fmt(a.min(b)), fmt(a.max(b))));
+                }
+            }
+            let ready = if hold.is_empty() { String::new() } else { format!(" (each alone holds so: {})", hold.join(", ")) };
+            format!("{bad} go wrong, as told above. Where a number is written out that should follow the param, put that right; else narrow those ranges{ready}")
+        },
+        if open.is_empty() { String::new() } else { format!("; no range to try: {}", open.join(", ")) },
+        if left.is_empty() { String::new() } else { format!("; not reached in {} s: {} (`--time 5m`)", limit.as_secs(), left.join(", ")) },
+        match unsolved {
+            0 => String::new(),
+            1 => "; 1 simulated check is not solved at those sizes, so whether it holds there is not known".to_string(),
+            n => format!("; {n} simulated checks are not solved at those sizes, so whether they hold there is not known"),
+        },
+    );
+    let mut advice = advice.into_inner().unwrap_or_else(|e| e.into_inner());
+    advice.sort();
+    if !advice.is_empty() {
+        let _ = writeln!(out, "advice, not a failure (these ranges can stay as they are): {}", advice.join("; "));
+    }
+    let still = still.into_inner().unwrap_or_else(|e| e.into_inner());
+    let mut none: Vec<&String> = still.iter().filter(|n| still.iter().filter(|x| x == n).count() == all.iter().filter(|e| e.name == **n).count()).collect();
+    none.sort();
+    none.dedup();
+    if !none.is_empty() {
+        let _ = writeln!(out, "no part changes with {}: only loads or checks use {}, or nothing does", none.iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", "), if none.len() == 1 { "it" } else { "them" });
+    }
+    // All of them at once: to know, not a fault. (A range is each param's own, not a promise for every mix.)
+    let names: std::collections::BTreeSet<&str> = all.iter().map(|e| e.name.as_str()).collect();
+    if names.len() > 1 && left.is_empty() && t0.elapsed() <= limit {
+        for (word, less) in [("smallest", true), ("largest", false)] {
+            let text = all.iter().filter(|e| (e.v < e.written) == less).try_fold(src.to_string(), |t, e| set(&t, &e.name, e.v))?;
+            let wrongs = new(&build(&text));
+            // (Which values those were, where there are few enough to read.)
+            let used: Vec<String> = all.iter().filter(|e| (e.v < e.written) == less).map(|e| format!("{} = {}", e.name, e.v)).collect();
+            if used.is_empty() {
+                continue;
+            }
+            let word = if used.len() > 8 { word.to_string() } else { format!("{word} ({})", used.join(", ")) };
+            let _ = match wrongs.first() {
+                None => writeln!(out, "for your information, every param at its {word} at once: nothing new is wrong"),
+                Some(w) => writeln!(out, "every param at its {word} at once goes wrong, though each alone is right: put it right if those sizes could be asked for together (often a number written out that should follow a param, or ranges too wide to go together): {}{}", cut(w, 600), if wrongs.len() > 1 { format!(", and {} more", wrongs.len() - 1) } else { String::new() }),
+            };
+        }
+    }
+    Ok(())
+}
+
+/// How the two commands are written.
+fn usage(optimize: bool) -> &'static str {
+    if optimize {
+        "it is `ploceus optimize design.weave --vary arm_t,arm_w --minimize volume|mass [--require checks] [--require \"deflection(arm) <= 1 mm\"] [--time 5m] [--allow-warnings]`"
+    } else {
+        "it is `ploceus sweep design.weave` (every param at both ends of its range) or `ploceus sweep design.weave --param wall=2:4:0.5 [--require \"safety_factor(arm) >= 2\"] [--set name=value] [--time 5m]`"
+    }
 }
 
 pub fn run(src: &str, args: &[String], out: &mut String) -> Result<(), String> {
@@ -379,7 +721,14 @@ pub fn run(src: &str, args: &[String], out: &mut String) -> Result<(), String> {
             i += 1;
             continue;
         }
-        let Some(value) = args.get(i + 1) else { return Err(format!("{key} needs a value")) };
+        if !key.starts_with("--") {
+            return Err(match (parameter(src, key.split('=').next().unwrap_or(key)), optimize) {
+                (Err(_), _) => format!("`{key}` is no option; {}", usage(optimize)),
+                (Ok(p), true) => format!("`{key}` stands alone: `--vary {}` varies it", p.name.name),
+                (Ok(p), false) => format!("`{key}` stands alone: `--param {0}` tries sizes over its range, `--param {0}=20:40:5` those", p.name.name),
+            });
+        }
+        let Some(value) = args.get(i + 1) else { return Err(format!("{key} needs a value; {}", usage(optimize))) };
         match key {
             "--param" | "--vary" if key == "--param" || optimize => {
                 for s in value.split(',') {
@@ -407,22 +756,18 @@ pub fn run(src: &str, args: &[String], out: &mut String) -> Result<(), String> {
                 }
             }
             "--time" => {
-                let v = value.trim().trim_end_matches('s').trim();
-                let secs = number(v)?;
-                if !(0.5..=86_400.0).contains(&secs) {
-                    return Err("--time is a number of seconds, 0.5 to 86400 (--time 60s); without it the search takes as long as it needs".into());
-                }
-                budget = Some(Duration::from_secs_f64(secs));
+                budget = Some(time(value)?);
             }
             "--set" => {}
-            _ => {
-                return Err("use --param name=start:end:step, or optimize --vary name,... --minimize volume|mass [--require checks] [--require \"deflection(part) <= 1 mm\"] [--time 30s] [--allow-warnings]".into());
-            }
+            _ => return Err(format!("`ploceus {}` has no option {key}; {}", args[0], usage(optimize))),
         }
         i += 2;
     }
+    if axes.is_empty() && !optimize {
+        return ends(src, dir, budget, out);
+    }
     if axes.is_empty() {
-        return Err("specify at least one parameter".into());
+        return Err("say what to vary: `--vary arm_t,arm_w`".into());
     }
     let mut count = 1;
     for a in &axes {
@@ -433,9 +778,12 @@ pub fn run(src: &str, args: &[String], out: &mut String) -> Result<(), String> {
     }
     let t0 = Instant::now();
     // The design as written: its warnings are not held against the samples.
-    let base = ploceus_eval::evaluate_in(src, dir);
+    let base = if optimize { ploceus_eval::evaluate_in(src, dir) } else { ploceus_eval::asked::with(ploceus_eval::asked::Run::known(), || ploceus_eval::evaluate_in(src, dir)) };
     if base.errors() > 0 {
         return Err(format!("the design has {} error(s) as written: fix them before varying it (`ploceus build`)", base.errors()));
+    }
+    if ploceus_eval::asked::off() && ((optimize || own_checks) && !ploceus_eval::asked::waiting(&base).is_empty() || added.iter().any(|a| ploceus_eval::digest::simulated(a))) {
+        return Err(ploceus_eval::asked::OFF.to_string());
     }
     let mut base_warnings: Vec<String> = base.diags.iter().filter(|d| d.severity == ploceus_lang::Severity::Warning).map(|d| d.code.to_string()).collect();
     base_warnings.sort();
@@ -444,7 +792,11 @@ pub fn run(src: &str, args: &[String], out: &mut String) -> Result<(), String> {
         return Err("--require checks needs a measurable check in the design, or give one: --require \"deflection(part) <= 1 mm\"".into());
     }
     let append: Vec<String> = added.iter().filter(|a| !base.checks.iter().any(|c| norm(&c.text) == norm(a))).cloned().collect();
-    let mut r = Run { src, dir, axes, objective, added, append, own_checks, base_warnings, allow_warnings, deadline: budget.map(|b| t0 + b), built: 0, all_built: Vec::new() };
+    // A sweep solves what is required of it and nothing else.
+    let solve = (!optimize).then(|| if own_checks { ploceus_eval::asked::Run::named(&[]) } else if added.is_empty() { ploceus_eval::asked::Run::known() } else { ploceus_eval::asked::Run::named(&added) });
+    let tells = !optimize && !own_checks && added.is_empty();
+    let waits = ploceus_eval::asked::waiting(&base).first().filter(|_| tells).map(|c| c.text.clone());
+    let mut r = Run { src, dir, axes, objective, added, append, own_checks, base_warnings, allow_warnings, deadline: budget.map(|b| t0 + b), built: 0, all_built: Vec::new(), solve, tells };
     let n_axes = r.axes.len();
 
     // Stage 1: the grid, screened on the reduced models (or built fully for a sweep).
@@ -466,10 +818,20 @@ pub fn run(src: &str, args: &[String], out: &mut String) -> Result<(), String> {
             })
             .collect();
         let s = r.build(&values, !optimize)?;
-        let line = format!("{}{}", if optimize { "screen " } else { "" }, row(&r, &s));
-        ploceus_eval::progress::said(&line);
-        let _ = writeln!(out, "{line}");
+        if optimize {
+            let line = format!("screen {}", row(&r, &s));
+            ploceus_eval::progress::said(&line);
+            let _ = writeln!(out, "{line}");
+        } else {
+            ploceus_eval::progress::said(rows(&r, std::slice::from_ref(&s)).trim_end());
+        }
         samples.push(s);
+    }
+    if !optimize {
+        out.push_str(&rows(&r, &samples));
+        if let Some(c) = waits {
+            let _ = writeln!(out, "no simulated check was solved: `--require \"{c}\"` solves that one at every size");
+        }
     }
     if skipped > 0 {
         let _ = writeln!(out, "budget: {skipped} of {count} grid samples not built (the {} s budget ran out); give more with --time", budget.unwrap_or_default().as_secs_f64());

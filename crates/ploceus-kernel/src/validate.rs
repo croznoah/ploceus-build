@@ -193,7 +193,7 @@ pub fn validate_with(b: &Body, lim: &Limits) -> Validation {
             let at = f.loops.first().and_then(|l| b.loops[l.ix()].coedges.first()).map(|c| b.vertices[b.coedge_start(*c).ix()].point);
             out.problems.push(Problem {
                 kind: Kind::Sliver,
-                message: format!("face {} is a sliver only {} mm wide ({} mm² over {} mm of edge)", f.tag, sci(width), sci(area), short(perimeter)),
+                message: format!("face {} is a sliver only {} mm wide{} ({} mm² over {} mm of edge)", f.tag, sci(width), at.map_or(String::new(), |p| format!(" near {}", show(p))), sci(area), short(perimeter)),
                 faces: tags(&near),
                 at,
                 size: Some(width),

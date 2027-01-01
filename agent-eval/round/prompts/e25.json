@@ -1,0 +1,18 @@
+[
+ {
+  "id": "e25a-tablet",
+  "prompt": "A tablet stand for the kitchen, the tablet is 250 x 175 x 7 mm, used upright and on its side."
+ },
+ {
+  "id": "e25b-basket",
+  "prompt": "A little hand shovel for the sandbox."
+ },
+ {
+  "id": "e25c-seedtray",
+  "prompt": "A seed starting tray, 3 by 4 cells, with a drip tray under it."
+ },
+ {
+  "id": "e25d-tictactoe",
+  "prompt": "Tic tac toe board with pieces that sit in shallow pockets."
+ }
+]

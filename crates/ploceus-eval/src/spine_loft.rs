@@ -92,7 +92,8 @@ pub(crate) fn parse(profiles: Vec<(Profile, String)>, spine: Option<PathSpec>, r
     if let Some(r) = &rail {
         d.push_str(&format!(" guided by a rail ({})", path_desc(r)));
     }
-    let sections = ps.into_iter().zip(dists.into_iter().map(|z| v3(0.0, 0.0, z))).collect();
+    let mut sections: Vec<_> = ps.into_iter().zip(dists.into_iter().map(|z| v3(0.0, 0.0, z))).collect();
+    crate::freeform::alike(&mut sections);
     Ok(freeform(Spec::Loft { sections, smooth, spine: Some(spine), rail }, None, d))
 }
 

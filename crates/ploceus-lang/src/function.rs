@@ -283,6 +283,11 @@ fn calls(t: &[Token], all: &HashMap<String, Function>, deep: usize, at: Option<S
                     }
                     None => {
                         let near = suggest(n, f.params.iter().map(|p| p.0.as_str()));
+                        // (`let ear(h) = spline(…)`: an outline takes these by itself.)
+                        let outline = |t: &[Token]| matches!(t.first().map(|x| &x.tok), Some(Tok::Ident(w)) if matches!(w.as_str(), "polygon" | "spline" | "stroke" | "rect" | "circle" | "ellipse"));
+                        if n == "grow" && outline(&f.body) {
+                            return Err(Diag::error("E0560", format!("`{name}` has no `grow`"), here).fix(format!("an outline named without `({})` takes `grow:`, and `h:` or `depth:`, where it is used: `let {name} = …`", names())));
+                        }
                         return Err(Diag::error("E0560", format!("`{name}` has no `{n}`"), here).fix(near.map_or(format!("it takes: {}", names()), |x| format!("did you mean `{x}`?"))));
                     }
                 },

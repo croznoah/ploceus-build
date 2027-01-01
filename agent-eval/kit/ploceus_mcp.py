@@ -29,7 +29,7 @@ TOOL = {
         "properties": {
             "file": {"type": "string", "description": "the design file (default design.weave)"},
             "test": {"type": "string", "description": "also solve simulated checks (strength, heat, motion, tipping), which a build only marks `wait`: 'all', or a check or part, e.g. 'safety_factor' or 'arm'. 'all' once after the last change"},
-            "section": {"type": "string", "description": "cut the parts open on a plane, e.g. 'y=0' or 'z=12'; cut material is red"},
+            "section": {"type": "string", "description": "cut the parts open on a plane, e.g. 'y=0' or 'z=12'; cut material is red; one large view unless `view` says"},
             "view": {"type": "string", "enum": ["iso", "front", "back", "left", "right", "top", "bottom"], "description": "one large view instead of four"},
             "highlight": {"type": "string", "description": "features to colour orange, comma separated, e.g. 'vents,posts'"},
             "part": {"type": "string", "description": "draw only this part"},

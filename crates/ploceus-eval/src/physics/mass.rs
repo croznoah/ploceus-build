@@ -114,6 +114,12 @@ pub(crate) fn heavy_solids(cx: &Cx, file: &File) {
         if g < HEAVY_G || weighed.iter().any(|w| w.contains(&format!("mass({})>", p.name))) {
             continue;
         }
+        // (Where the part says how it is filled, what it weighs is what counts.)
+        let said = p.infill.is_some() || crate::printer::current().given.contains(&"infill");
+        let printed = said.then(|| crate::material::weight_of(p)).flatten().map(|w| w.grams);
+        if printed.is_some_and(|w| w < HEAVY_G) {
+            continue;
+        }
         // Cheap first: for half a part to lie deeper than CORE_MM its volume must be at least
         // ~1.6 CORE_MM times its area (a cube 48 mm across, a slab 20 mm thick, a rod 34 mm
         // round); sealed hollows and thin shapes stop here without a voxel pass.
@@ -134,13 +140,14 @@ pub(crate) fn heavy_solids(cx: &Cx, file: &File) {
             Diag::warning(
                 "W0670",
                 format!(
-                    "`{}` is {} of solid {mat} as modelled, and {}% of it is more than {} mm from any surface: weight no wall needs. With 3 mm walls it would be about {}; printed solid it takes that much filament and time (with 15% infill, about {})",
+                    "`{}` is {} of solid {mat} as modelled{}, and {}% of it is more than {} mm from any surface: weight no wall needs. With 3 mm walls it would be about {}{}",
                     p.name,
                     show(g * 1e-6, Dim::MASS),
+                    printed.map_or(String::new(), |w| format!(" ({} with the infill it has)", show(w * 1e-6, Dim::MASS))),
                     trim((share * 100.0).round()),
                     trim(CORE_MM),
                     show(shelled * 1e-6, Dim::MASS),
-                    show(infill * 1e-6, Dim::MASS)
+                    if said { String::new() } else { format!("; printed solid it takes that much filament and time (with 15% infill, about {})", show(infill * 1e-6, Dim::MASS)) }
                 ),
                 span,
             )

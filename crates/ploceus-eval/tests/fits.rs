@@ -333,10 +333,10 @@ fn a_look_is_counted_to_judge_not_passed() {
     let d = ploceus_eval::digest(&m, src, "x.weave");
     assert!(d.contains("1 check pass; 1 look to judge in the picture"), "{d}");
     assert!(d.contains("  look  looks("), "{d}");
-    assert!(m.diags.iter().any(|x| x.code == "W0553"), "{d}");
+    assert!(d.contains("then write what you see as `seen:`"), "{d}");
     // Judged: what the views show, written down.
     let m = evaluate(&src.replace("pebble\")", "pebble\", seen: \"front: a plain square block with sharp corners\")"));
-    assert!(!m.diags.iter().any(|x| x.code == "W0553"));
+    assert!(!m.checks[1].detail.contains("`seen:`"));
 }
 
 #[test]

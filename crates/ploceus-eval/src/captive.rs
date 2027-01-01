@@ -15,7 +15,7 @@ use ploceus_lang::diag::Span;
 use ploceus_lang::units::trim;
 
 /// Standard screw lengths (ISO 4762 preferred), mm.
-const LENGTHS: &[f64] = &[4.0, 5.0, 6.0, 8.0, 10.0, 12.0, 14.0, 16.0, 18.0, 20.0, 25.0, 30.0, 35.0, 40.0, 45.0, 50.0, 55.0, 60.0];
+const LENGTHS: &[f64] = &[4.0, 5.0, 6.0, 8.0, 10.0, 12.0, 14.0, 16.0, 18.0, 20.0, 25.0, 30.0, 35.0, 40.0, 45.0, 50.0, 55.0, 60.0, 65.0, 70.0, 80.0, 90.0, 100.0, 110.0, 120.0, 130.0, 140.0, 150.0, 160.0, 180.0, 200.0];
 
 fn r1(x: f64) -> String {
     // An exact half (a nut's middle 8.35 below) rounds away from zero whatever the last bit
@@ -136,7 +136,10 @@ pub(crate) fn check(ev: &mut Ev, model: &mut Model, what: &str, d: f64, len: f64
             return None;
         }
         Err(Fail::D(dg)) => {
-            ev.diags.push(dg);
+            // (`nut: M3` was told of as no kind of nut.)
+            if !ev.diags.iter().any(|x| x.code == "E0580" && x.span == e.span) {
+                ev.diags.push(dg);
+            }
             return None;
         }
         Err(_) => return None,
@@ -193,6 +196,8 @@ pub(crate) fn check_traps(ev: &mut Ev, model: &mut Model, what: &str, d: f64, le
     let mut lines: Vec<String> = Vec::new();
     let mut short: Option<(f64, f64, String)> = None;
     let (mut unmatched, mut behind) = (0usize, None);
+    // The trap nearest to a screw that has none on its axis, and how far to the side.
+    let mut beside: Option<(String, f64)> = None;
     let mut total = 0usize;
     for (pi, feat, frames) in screws {
         for fr in frames {
@@ -209,6 +214,13 @@ pub(crate) fn check_traps(ev: &mut Ev, model: &mut Model, what: &str, d: f64, le
                 }) {
                     behind = Some((format!("{}.{feat}", ev.parts[*pi].name), dir));
                 }
+                for n in nuts.iter().filter(|n| n.axis.dot(dir).abs() > 0.99) {
+                    let off = n.centre - fr.origin;
+                    let side = (off - dir * off.dot(dir)).length();
+                    if side >= 0.5 && beside.as_ref().is_none_or(|b| side < b.1) {
+                        beside = Some((n.path.clone(), side));
+                    }
+                }
                 continue;
             };
             // (From under the head, where it is sunk in.)
@@ -216,7 +228,7 @@ pub(crate) fn check_traps(ev: &mut Ev, model: &mut Model, what: &str, d: f64, le
             let at = (n.centre - fr.origin).dot(dir);
             let far = at + n.height / 2.0 - seat;
             if len < far + 0.25 * d - 1e-9 {
-                let need = LENGTHS.iter().copied().find(|l| *l >= far + 0.25 * d).unwrap_or((far + d).ceil());
+                let need = LENGTHS.iter().copied().find(|l| *l >= far + 0.25 * d).unwrap_or(((far + 0.25 * d) / 10.0).ceil() * 10.0);
                 if short.as_ref().is_none_or(|s| s.0 > len - far) {
                     short = Some((len - far, need, format!("{}.{feat}", ev.parts[*pi].name)));
                 }
@@ -259,7 +271,7 @@ pub(crate) fn check_traps(ev: &mut Ev, model: &mut Model, what: &str, d: f64, le
         );
     } else if unmatched > 0 && !auto {
         ev.diags.push(
-            Diag::warning("W0685", format!("{unmatched} of {total} {what} screws have no nut trap on their axis in `{trap_list}`"), span)
+            Diag::warning("W0685", format!("{unmatched} of {total} {what} screws have no nut trap on their axis in `{trap_list}`{}", beside.map_or(String::new(), |(path, off)| format!(": the middle of `{path}` is {} mm to the side of it (a slot a nut slides into is `cut nut_trap({size}, side_load: +x)`, placed where the nut ends up)", trim((off * 10.0).round() / 10.0)))), span)
                 .fix("put a trap under each screw, at the same points (`at` the same point set), or, where the nut goes on from behind (through a bought part, say), name a loose one: `nut: lock washer: nut`"),
         );
     }

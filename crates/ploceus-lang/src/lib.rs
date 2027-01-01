@@ -16,7 +16,7 @@ pub mod resolve;
 pub mod scope;
 pub mod units;
 
-pub use diag::{Diag, Severity, Span};
+pub use diag::{Diag, BUT_THEN, NOTHING_WORKS, clears, Severity, Span, fix_label};
 
 /// Parse and statically check a source file. Errors from both stages are returned together.
 pub fn check(src: &str) -> (ast::File, Vec<Diag>) {

@@ -29,6 +29,7 @@ pub fn digest(m: &Model, src: &str, file: &str) -> String {
     // Whether the design does what its checks ask, in the line read first.
     let failed = m.checks.iter().filter(|c| c.pass == Some(false)).count();
     let looks = m.checks.iter().filter(|c| c.look.is_some()).count();
+    let unjudged = m.checks.iter().filter(|c| c.look.is_some() && c.detail.starts_with("judge it")).count();
     let waits = m.checks.iter().filter(|c| c.waits()).count();
     let guessed = m.checks.iter().filter(|c| crate::estimates::kept(c)).count();
     let unrun = m.checks.iter().filter(|c| c.pass.is_none()).count() - looks - waits - guessed;
@@ -53,10 +54,13 @@ pub fn digest(m: &Model, src: &str, file: &str) -> String {
         }
         if waits > 0 {
             o += &format!("; {waits} simulated, not run");
-            counts += &format!("; {waits} simulated check{} NOT RUN (`ploceus test {file}` runs {}, `ploceus test {file} <check or part>` some)", plural(waits), if waits == 1 { "it" } else { "them" });
+            counts += &if crate::asked::off() {
+                format!("; {waits} simulated check{} not solved: simulation is switched off in this session, so `ploceus test` has nothing to add: size by hand and say so", plural(waits))
+            } else { format!("; {waits} simulated check{} NOT RUN (`ploceus test {file}` runs {}, `ploceus test {file} <check or part>` some)", plural(waits), if waits == 1 { "it" } else { "them" }) };
         }
-        if looks > 0 {
-            o += &format!("; {looks} look{} to judge in the picture", plural(looks));
+        if unjudged > 0 {
+            o += &format!("; {unjudged} look{} to judge in the picture", plural(unjudged));
+            counts += &format!("; {unjudged} look{} to judge in the picture, then write what you see as `seen:`", plural(unjudged));
         }
         o.push('\n');
     }
@@ -71,7 +75,9 @@ pub fn digest(m: &Model, src: &str, file: &str) -> String {
         counts += &format!("; {}", bad.join(", "));
     }
     o += &crate::variant::headline(m);
-    if errors > 0 {
+    if errors > 0 && m.parts.iter().all(|p| p.body.is_some() && p.failed.is_empty()) {
+        o += &format!("every part is built whole; the error{} below {} in what is said of them (a load, a check)\n", plural(errors), if errors == 1 { "is" } else { "are" });
+    } else if errors > 0 {
         o += &format!("partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error{} first\n", plural(errors));
     }
     // Which problems, in the first lines (a build cut short by `head` still names them).
@@ -91,6 +97,11 @@ pub fn digest(m: &Model, src: &str, file: &str) -> String {
     // (twelve cells, eight blades) is said in one line.
     let mut said: std::collections::HashMap<String, &str> = std::collections::HashMap::new();
     let mut alike: Vec<(&str, &str)> = Vec::new();
+    // Water that stays in a hollow is told where the design has to do with water.
+    let wet = {
+        const WET: &[&str] = &["water", "drain", "rinse", "wash", "wet", "damp", "dish", "soap", "sink", "shower", "bath", "rain", "outdoor", "garden", "plant", "liquid", "sponge", "toothbrush"];
+        src.to_lowercase().split(|c: char| !c.is_alphanumeric()).any(|w| WET.iter().any(|x| w.starts_with(x)))
+    };
     for (i, p) in m.parts.iter().enumerate() {
         let mut tags = Vec::new();
         if let Some(f) = m.part_file(i) {
@@ -114,7 +125,8 @@ pub fn digest(m: &Model, src: &str, file: &str) -> String {
                 let &(mp, topo) = p.measured().expect("the part has a body");
                 let mut what = Vec::new();
                 if topo.solids != 1 {
-                    what.push(format!("{} SEPARATE SOLIDS (not joined)", topo.solids));
+                    // (Of what is not made, any number of things.)
+                    what.push(if p.given || p.bought { format!("{} solids", topo.solids) } else { format!("{} SEPARATE SOLIDS (not joined)", topo.solids) });
                 }
                 if topo.voids > 0 {
                     let r = |x: f64| trim((x * 10.0).round() / 10.0);
@@ -122,8 +134,10 @@ pub fn digest(m: &Model, src: &str, file: &str) -> String {
                     let more = if topo.voids > at.len() { ", …" } else { "" };
                     what.push(format!("{} sealed hollow{} ({}{more})", topo.voids, if topo.voids == 1 { "" } else { "s" }, at.join(", ")));
                 }
-                if let Some((ml, deep)) = p.water {
-                    what.push(format!("keeps {} ml of water standing after a rinse ({} mm deep)", trim((ml * 10.0).round() / 10.0), trim((deep * 10.0).round() / 10.0)));
+                if let Some((ml, deep)) = p.water.filter(|_| wet) {
+                    // (To the millilitre where there are many: N0702 measures it more closely.)
+                    let ml = if ml >= 10.0 { ml.round() } else { (ml * 10.0).round() / 10.0 };
+                    what.push(format!("holds {} ml of water ({} mm deep), which stays in it after a rinse", trim(ml), trim((deep * 10.0).round() / 10.0)));
                 }
                 if let Some(s) = &p.settles {
                     what.push(s.clone());
@@ -156,7 +170,14 @@ pub fn digest(m: &Model, src: &str, file: &str) -> String {
         let sw = p.features.iter().map(|f| f.summary.len()).max().unwrap_or(0).min(48);
         // Each feature's own change of volume (the part's total is on its header line).
         let mut prev = 0.0;
+        // (Many skipped after one failure: one line, not one each.)
+        let skipped: Vec<&str> = p.features.iter().filter(|f| matches!(f.status, Status::Skipped(_))).map(|f| f.name.as_str()).collect();
+        let together = skipped.len() > 3;
         for f in &p.features {
+            if together && matches!(f.status, Status::Skipped(_)) {
+                continue;
+            }
+            let takes = f.volume.is_some_and(|v| v < prev - 0.05);
             let state = match &f.status {
                 Status::Ok => f
                     .volume
@@ -174,10 +195,22 @@ pub fn digest(m: &Model, src: &str, file: &str) -> String {
                 let r = |v: f64| trim((v * 100.0).round() / 100.0);
                 format!("  [x {}..{}, y {}..{}, z {}..{}]", r(lo.x), r(hi.x), r(lo.y), r(hi.y), r(lo.z), r(hi.z))
             });
-            let sw2 = sw.max(f.summary.len());
+            let at = at.map(|at| at + &p.body.as_ref().filter(|_| takes && p.feats.iter().any(|x| x.name == f.name && x.instances.len() == 1)).map_or(String::new(), |b| apart(b, &f.name)));
+            // Which way a D-shaped hole's flat came out: a face's own +y is not always the part's.
+            let turned = f.summary.contains(" from centre)").then(|| p.feats.iter().find(|x| x.name == f.name)?.instances.first()?.faces.iter().find(|x| x.0 == "flat")?.1.as_ref().map(|q| crate::part::lean_name(-q.frame.z))).flatten();
+            let summary = turned.map_or_else(|| f.summary.clone(), |way| f.summary.replace(" from centre)", &format!(" from centre, toward {way})")));
+            // (What a stand-in for a real thing reaches rounded is nothing to put right.)
+            let summary = match summary.split_once(" (in the outline's own x and y: rounded") {
+                Some((a, rest)) if p.given => format!("{a}{}", rest.split_once(')').map_or("", |r| r.1)),
+                _ => summary,
+            };
+            let sw2 = sw.max(summary.len());
             let vw = 14;
-            o += &format!("  {:w$}  {:sw2$}  {state:>vw$}{}\n", f.name, f.summary, at.unwrap_or_default());
+            o += &format!("  {:w$}  {:sw2$}  {state:>vw$}{}\n", f.name, summary, at.unwrap_or_default());
             like += &format!("\n{}|{}|{state}", f.name, f.summary);
+        }
+        if together {
+            o += &format!("  not tried, as each uses what failed: {}\n", skipped.join(", "));
         }
         let whole = p.features.iter().all(|f| matches!(f.status, Status::Ok));
         match (said.get(&like), p.body.as_ref().and_then(|b| b.bounds())) {
@@ -204,8 +237,7 @@ pub fn digest(m: &Model, src: &str, file: &str) -> String {
                 None if crate::estimates::kept(c) => "est.",
                 None => "skip",
             };
-            let detail = if c.detail.is_empty() { String::new() } else { format!("  ({})", c.detail) };
-            o += &format!("  {mark}  {}{detail}  [{}]\n", c.text, crate::finding::check_code(&c.text));
+            o += &check_line(mark, c, "");
         }
     }
     // (What a note says of one part, said once for the parts just like it.)
@@ -264,9 +296,11 @@ pub fn tested(m: &Model, before: &Model, words: &[String], src: &str, file: &str
             None if crate::estimates::kept(c) => "est.",
             None => "skip",
         };
-        let detail = if c.detail.is_empty() { String::new() } else { format!("  ({})", c.detail) };
-        format!("{mark}  {}{of}{detail}  [{}]\n", c.text, crate::finding::check_code(&c.text))
+        check_line(mark, c, of)
     };
+    if !asked.is_empty() {
+        o += "checks\n";
+    }
     for c in &asked {
         o += &line(c, "");
     }
@@ -288,12 +322,12 @@ pub fn tested(m: &Model, before: &Model, words: &[String], src: &str, file: &str
         let own = v.own_errors(m);
         if own > 0 {
             opens += 1;
-            o += &format!("skip  variant `{}` has {own} error{} the design has not (`ploceus build {file}` tells them)\n", v.name, plural(own));
+            o += &format!("  skip  variant `{}` has {own} error{} the design has not (`ploceus build {file}` tells them)\n", v.name, plural(own));
         }
     }
     // (One check by itself is being looked into: with what it was solved.)
     if !words.is_empty() && asked.iter().any(|c| c.detail.contains(" tet")) {
-        o += &crate::loads::digest_lines(m).replacen("\nloads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)", "solved with", 1);
+        o += &crate::loads::digest_lines(m).replacen("\nloads (the `structural:` notes say what the quick models make of them, where one fits; checks run FEA)", "solved with", 1);
     }
     let new: Vec<&ploceus_lang::Diag> = problems(m).filter(|d| !before.diags.iter().any(|b| b.code == d.code && b.message == d.message)).collect();
     for d in &new {
@@ -304,6 +338,12 @@ pub fn tested(m: &Model, before: &Model, words: &[String], src: &str, file: &str
     let guessed = asked.iter().filter(|c| crate::estimates::kept(c)).count();
     let (fail, open) = (count(Some(false)) + fails, count(None) - guessed + opens);
     o += &format!("end: {} pass, {fail} FAIL, {open} without an answer", count(Some(true)) + holds);
+    // (Said by name: an agent that filters for `pass` and `FAIL` sees no `skip` line.)
+    let unanswered: Vec<String> = asked.iter().filter(|c| c.pass.is_none() && !c.waits() && !crate::estimates::kept(c)).map(|c| format!("`{}`", c.text)).collect();
+    if !unanswered.is_empty() {
+        let more = if unanswered.len() > 3 { format!(" and {} more", unanswered.len() - 3) } else { String::new() };
+        o += &format!(" ({}{more}: its `skip` line says why)", unanswered[..unanswered.len().min(3)].join(", "));
+    }
     if !m.variants.is_empty() {
         o += &format!(", with its {} variant{}", m.variants.len(), plural(m.variants.len()));
     }
@@ -315,7 +355,93 @@ pub fn tested(m: &Model, before: &Model, words: &[String], src: &str, file: &str
     } else if fail + open == 0 && m.checks.iter().all(|c| c.pass == Some(true) || c.look.is_some()) {
         o += if m.variants.is_empty() { "; every check of the design passes as it is now" } else { "; every check of the design and its variants passes as it is now" };
     }
+    if let Some(near) = closest(asked.iter().copied()) {
+        o += &format!("; closest to its limit: {near}");
+    }
     o.push('\n');
+    o
+}
+
+/// A check's own line. What to change comes right after how far off it is: how it was solved and what
+/// was assumed, which say nothing to act on, stand behind that.
+fn check_line(mark: &str, c: &crate::CheckReport, of: &str) -> String {
+    let detail = if c.detail.is_empty() { String::new() } else { format!("  ({})", if c.pass == Some(false) { fix_first(&c.detail) } else { c.detail.clone() }) };
+    format!("  {mark}  {}{of}{detail}  [{}]\n", c.text, crate::finding::check_code(&c.text))
+}
+
+/// "… is 1.7 in case main [FEA: …]; assumes …; fix: …" with the bracket and what follows it moved behind the fix.
+fn fix_first(detail: &str) -> String {
+    let Some(fix) = detail.find("; fix: ") else { return detail.to_string() };
+    let Some(how) = [" [FEA: ", " [reduced: "].iter().filter_map(|b| detail[..fix].find(b)).min() else { return detail.to_string() };
+    format!("{}{}. Solved with{}", &detail[..how], &detail[fix..], &detail[how..fix])
+}
+
+/// Of a simulated check that passes: how near its limit it is (1: at it), and that in words.
+fn margin(c: &crate::CheckReport) -> Option<(f64, String)> {
+    simulated(&c.text).then(|| measured(c)).flatten()
+}
+
+/// Whether a check, as it is written, is one that is solved.
+pub fn simulated(check: &str) -> bool {
+    let (file, _) = ploceus_lang::parser::parse(&format!("check {check}\n"));
+    let Some(ploceus_lang::ast::Item::Check { expr, .. }) = file.items.first() else { return false };
+    crate::sim::is_sim_check(expr) || crate::physics::call_of(expr).is_some_and(|(n, _, _)| crate::physics::check_code(n).is_some())
+}
+
+/// How near its limit any check that measures something is (1: at it), and that in words.
+fn measured(c: &crate::CheckReport) -> Option<(f64, String)> {
+    let least = c.text.contains('>');
+    let (what, limit) = c.text.split_once(if least { '>' } else { '<' })?;
+    let limit = limit.trim_start_matches('=').trim();
+    // "4.82", "0.3 mm": the number and its unit, no sum of them.
+    let read = |s: &str| -> Option<(f64, String)> {
+        let end = s.find(|ch: char| !(ch.is_ascii_digit() || matches!(ch, '.' | '-' | ','))).unwrap_or(s.len());
+        let unit = s[end..].trim_start().split([' ', ',', ';']).next().unwrap_or("");
+        Some((s[..end].replace(',', "").parse().ok()?, unit.to_string()))
+    };
+    let (l, unit) = read(limit)?;
+    let (v, of) = read(c.detail.split_once(" is ")?.1)?;
+    let bare = unit.is_empty();
+    if !bare && (unit != of || limit.split_whitespace().count() > 2) || v <= 0.0 || l <= 0.0 {
+        return None;
+    }
+    Some((if least { v / l } else { l / v }, format!("{} {} of {limit}", what.trim(), trim(v))))
+}
+
+/// How near its limit a check is: 1 at it, less the further it fails.
+pub fn nearness(c: &crate::CheckReport) -> Option<f64> {
+    measured(c).map(|m| m.0)
+}
+
+/// The one of these that passes with the least to spare.
+fn closest<'a>(checks: impl Iterator<Item = &'a crate::CheckReport>) -> Option<String> {
+    let mut all: Vec<(f64, String)> = checks.filter(|c| c.pass == Some(true)).filter_map(margin).collect();
+    all.sort_by(|a, b| a.0.total_cmp(&b.0));
+    (all.len() > 1).then(|| all.swap_remove(0).1)
+}
+
+/// What `ploceus test` knows when it is stopped before its end. `why`: "after 10 min (`--time 10m`)".
+pub fn tested_so_far(now: &crate::running::Now, why: &str, file: &str) -> String {
+    let mut o = format!("NOT FINISHED: stopped {why}\n");
+    if now.checks.is_empty() {
+        o += "no check was begun: the design was still being built (`ploceus build` says what takes long)\n";
+        return o;
+    }
+    let time = |s: f64| if s < 90.0 { format!("{} s", s.round()) } else { format!("{} min", trim((s / 6.0).round() / 10.0)) };
+    let (mut pass, mut fail, mut open) = (0, 0, 0);
+    o += "checks\n";
+    for a in &now.checks {
+        let (mark, detail) = match &a.answer {
+            Some((p, found)) => (match p { Some(true) => { pass += 1; "pass" } Some(false) => { fail += 1; "FAIL" } None => { open += 1; "skip" } }, found.clone()),
+            None => { open += 1; ("skip", "no answer yet".to_string()) }
+        };
+        let pass = a.answer.as_ref().and_then(|x| x.0);
+        o += &check_line(mark, &crate::CheckReport { text: a.text.clone(), pass, detail, look: None }, "");
+    }
+    for s in &now.sims {
+        o += &format!("being solved when it stopped: {} of `{}`{} ({} so far)\n", s.what, s.part, if s.case.is_empty() { String::new() } else { format!(" in case {}", s.case) }, time(s.secs));
+    }
+    o += &format!("end: {pass} pass, {fail} FAIL, {open} without an answer; the answers are kept, so `ploceus test {file}` goes on with the others. A solve that was cut off begins again: give it longer, or name one check at a time\n");
     o
 }
 
@@ -340,7 +466,7 @@ fn end_line(m: &Model, counts: &str) -> String {
             let fix = d.fix.as_ref().map_or(String::new(), |f| {
                 // One line, so `tail -1` shows all of it.
                 let short: String = f.chars().take(160).map(|c| if c == '\n' { ' ' } else { c }).collect();
-                format!("; fix: {short}{}", if short.len() < f.len() { "…" } else { "" })
+                format!("; {}: {short}{}", ploceus_lang::fix_label(f), if short.len() < f.len() { "…" } else { "" })
             });
             format!("; first {level}[{}] {msg}{fix}; all of them, with fixes, under `problems` above", d.code)
         }
@@ -485,4 +611,111 @@ pub fn json_with(m: &Model, src: &str, file: &str) -> String {
     let base = json(m);
     let body = base.trim_end().strip_suffix('}').unwrap_or(&base);
     format!("{body},\"findings\":{}}}\n", crate::finding::json(&crate::finding::findings(m, src, file)))
+}
+
+#[cfg(test)]
+mod told {
+    use super::*;
+    use crate::CheckReport;
+
+    fn check(text: &str, pass: bool, detail: &str) -> CheckReport {
+        CheckReport { text: text.into(), pass: Some(pass), detail: detail.into(), look: None }
+    }
+
+    #[test]
+    fn what_to_change_stands_before_how_it_was_solved() {
+        let c = check("safety_factor(arm) >= 2", false, "safety_factor(arm) is 1.74 (against PETG yield 30 MPa) in case main [FEA: 1,200 quadratic tets]; assumes 2 walls; fix: make `arm` 1.1× deeper; or shorten it");
+        let l = check_line("FAIL", &c, "");
+        assert!(l.contains("in case main; fix: make `arm` 1.1× deeper; or shorten it. Solved with [FEA: 1,200 quadratic tets]; assumes 2 walls)"), "{l}");
+        // One that passes, and one with nothing to move, stay as they are.
+        for d in ["width(arm) is 3 mm; fix: widen it", "x is 2 [FEA: 9 quadratic tets]"] {
+            assert_eq!(fix_first(d), d);
+        }
+    }
+
+    #[test]
+    fn the_nearest_to_its_limit_is_told() {
+        let all = [
+            check("safety_factor(arm) >= 2", true, "safety_factor(arm) is 4.82 (against …)"),
+            check("deflection(arm) <= 0.5 mm", true, "deflection(arm) is 0.45 mm in case main"),
+            check("stress(arm) <= 2 MPa", true, "stress(arm) is 1990 kPa in case main"),
+            check("min_wall(arm) >= 2", true, "min_wall(arm) is 2 mm"),
+        ];
+        assert_eq!(closest(all.iter()).as_deref(), Some("deflection(arm) 0.45 of 0.5 mm"));
+        // (Of one there is nothing to choose.)
+        assert_eq!(closest(all[..1].iter()), None);
+    }
+
+    #[test]
+    fn a_test_that_is_stopped_says_what_it_knows() {
+        let asked = |text: &str, answer: Option<(Option<bool>, &str)>| crate::running::Asked { lot: 1, text: text.into(), answer: answer.map(|(p, d)| (p, d.to_string())) };
+        let sim = crate::running::Sim { part: "arm".into(), what: "buckling".into(), case: "main".into(), secs: 480.0 };
+        let now = crate::running::Now { sims: vec![sim], checks: vec![asked("safety_factor(arm) >= 2", Some((Some(true), "safety_factor(arm) is 3"))), asked("buckling(arm) >= 3", None)] };
+        let t = tested_so_far(&now, "after 10 min (`--time 10m`)", "arm.weave");
+        assert!(t.starts_with("NOT FINISHED: stopped after 10 min") && t.contains("  pass  safety_factor(arm) >= 2  (safety_factor(arm) is 3)"), "{t}");
+        assert!(t.contains("  skip  buckling(arm) >= 3  (no answer yet)") && t.contains("being solved when it stopped: buckling of `arm` in case main (8 min so far)"), "{t}");
+        assert!(t.contains("\nend: 1 pass, 0 FAIL, 1 without an answer; "), "{t}");
+    }
+}
+
+/// A cut that opens the part in two or three places with air between (a scoop through the front
+/// wall that goes on into the back one): each of them. Told by its faces, which do not meet.
+fn apart(b: &ploceus_kernel::Body, name: &str) -> String {
+    let own: Vec<usize> = (0..b.faces.len()).filter(|&i| b.faces[i].tag.feature == name || b.faces[i].merged.iter().any(|t| t.feature == name)).collect();
+    if own.len() < 2 || own.len() > 60 {
+        return String::new();
+    }
+    let mut group: Vec<usize> = (0..own.len()).collect();
+    fn root(g: &mut [usize], mut i: usize) -> usize {
+        while g[i] != i {
+            g[i] = g[g[i]];
+            i = g[i];
+        }
+        i
+    }
+    // Faces that share a corner are of one place. (An edge that closes on itself has one of its own.)
+    let mut seen: std::collections::HashMap<u32, usize> = Default::default();
+    let mut boxes = vec![(ploceus_geom::v3(f64::INFINITY, f64::INFINITY, f64::INFINITY), ploceus_geom::v3(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY)); own.len()];
+    for (k, &i) in own.iter().enumerate() {
+        for c in b.faces[i].loops.iter().flat_map(|l| &b.loops[l.ix()].coedges) {
+            let id = b.coedges[c.ix()].edge;
+            let e = &b.edges[id.ix()];
+            for j in 0..=8 {
+                let q = e.curve.eval(e.t0 + (e.t1 - e.t0) * j as f64 / 8.0);
+                boxes[k] = (boxes[k].0.min(q), boxes[k].1.max(q));
+            }
+            for v in [e.start, e.end] {
+                match seen.get(&(v.ix() as u32)).copied() {
+                    Some(o) => {
+                        let (x, y) = (root(&mut group, k), root(&mut group, o));
+                        group[x] = y;
+                    }
+                    None => {
+                        seen.insert(v.ix() as u32, k);
+                    }
+                }
+            }
+        }
+    }
+    let mut each: std::collections::BTreeMap<usize, (ploceus_geom::Vec3, ploceus_geom::Vec3)> = Default::default();
+    for k in 0..own.len() {
+        let r = root(&mut group, k);
+        let e = each.entry(r).or_insert(boxes[k]);
+        *e = (e.0.min(boxes[k].0), e.1.max(boxes[k].1));
+    }
+    if !(2..=3).contains(&each.len()) {
+        return String::new();
+    }
+    // Along the one way they lie apart.
+    let v: Vec<(ploceus_geom::Vec3, ploceus_geom::Vec3)> = each.into_values().collect();
+    for (axis, k) in [("x", 0), ("y", 1), ("z", 2)] {
+        let mut spans: Vec<(f64, f64)> = v.iter().map(|(lo, hi)| (lo.to_array()[k], hi.to_array()[k])).collect();
+        spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+        // (A floor and a rim with the rounds between them are one place: a place has a width.)
+        if spans.windows(2).all(|w| w[1].0 > w[0].1 + 0.05) && spans.iter().all(|(a, b)| b - a > 0.05) {
+            let r = |x: f64| trim((x * 100.0).round() / 100.0);
+            return format!(", in {} separate places: {axis} {}", spans.len(), spans.iter().map(|(a, b)| format!("{}..{}", r(*a), r(*b))).collect::<Vec<_>>().join(" and "));
+        }
+    }
+    String::new()
 }

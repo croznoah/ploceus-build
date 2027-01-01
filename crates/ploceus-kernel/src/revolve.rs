@@ -12,7 +12,8 @@
 //!
 //! Segments lying on the axis sweep nothing. A segment may reach the axis at a right angle
 //! (a flat end) or as an arc centred on the axis (a dome: a sphere, set up so its poles stay
-//! off the face; a full turn is built as three sectors), or as a slanted line (a pointed
+//! off the face; a full turn is built as three sectors; one that stops short of the axis is a
+//! band of a sphere standing on the axis, seamed as a torus is), or as a slanted line (a pointed
 //! tip: the cone's apex is a vertex of the face, whose loop is then open in (u, v) along the
 //! apex's row, a segment that maps to that single point).
 //! A full turn gives seamed faces; a partial turn adds flat caps named `start` and `end`.
@@ -47,6 +48,17 @@ pub fn revolve(frame: &Frame, profile: &Profile, angle: f64, names: &RevolveName
     revolve_inner(frame, profile, angle, names).map_err(|e| e.within(crate::FaultOp::Revolve))
 }
 
+/// The name a level side at the very top or bottom of a turned outline has beside its own:
+/// `top` or `bottom`. (The outline runs anticlockwise, so its lower sides run outward.)
+fn flat_end(segs: &[Seg], s: &Seg) -> Option<&'static str> {
+    let (a, b) = (s.start(), s.end());
+    if !matches!(s, Seg::Line { .. }) || (a.y - b.y).abs() >= T {
+        return None;
+    }
+    let (lo, hi) = segs.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), q| (lo.min(q.start().y), hi.max(q.start().y)));
+    if b.x > a.x { ((a.y - lo).abs() < T).then_some("bottom") } else { ((a.y - hi).abs() < T).then_some("top") }
+}
+
 fn revolve_inner(frame: &Frame, profile: &Profile, angle: f64, names: &RevolveNames) -> Result<Body, KernelError> {
     crate::budget::guard("revolving an outline")?;
     if !(angle > 1e-9 && angle <= TAU + 1e-12) {
@@ -62,6 +74,9 @@ fn revolve_inner(frame: &Frame, profile: &Profile, angle: f64, names: &RevolveNa
     // fitted flat one would hold curves its own points cannot be told apart by.
     for s in &mut profile.outer.segs {
         *s = crate::outline_bevel::recognised(s.clone());
+        if let Some(c) = past_the_axis(s) {
+            *s = c;
+        }
     }
     let profile = profile;
     profile.outer.check_closed(T).map_err(KernelError::new)?;
@@ -98,7 +113,7 @@ fn revolve_inner(frame: &Frame, profile: &Profile, angle: f64, names: &RevolveNa
     }
 
     // A dome turned further than DOME_MAX: equal sectors of at most 120 degrees, joined.
-    let dome = segs.iter().any(|s| matches!(s, Seg::Arc { c, r, a0, sweep, .. } if arc_min_x(*c, *r, *a0, *sweep) < T));
+    let dome = segs.iter().any(reaches_axis);
     if dome && angle > DOME_MAX {
         let n = (angle / (TAU / 3.0) - 1e-9).ceil().max(2.0) as usize;
         let step = angle / n as f64;
@@ -113,7 +128,14 @@ fn revolve_inner(frame: &Frame, profile: &Profile, angle: f64, names: &RevolveNa
                 Some(b) => crate::boolean::boolean_strict(&b, &part, crate::boolean::BoolOp::Union)?,
             });
         }
-        return Ok(acc.expect("two or more sectors"));
+        let mut whole = acc.expect("two or more sectors");
+        for s in segs {
+            let Some(end) = flat_end(segs, s).filter(|_| full) else { continue };
+            for f in whole.faces.iter_mut().filter(|f| f.tag.feature == names.feature && f.tag.role == s.role()) {
+                f.merged.push(Tag::new(names.feature, end));
+            }
+        }
+        return Ok(whole);
     }
 
     let n = segs.len();
@@ -248,7 +270,7 @@ fn revolve_inner(frame: &Frame, profile: &Profile, angle: f64, names: &RevolveNa
         }
         let (pa, pb) = (s.start(), s.end());
         let surf = surface_for(frame, s, angle)?;
-        let dome = matches!(surf, Surface::Sphere { .. });
+        let dome = matches!(surf, Surface::Sphere { .. }) && reaches_axis(s);
         // Outward normal at the segment's middle (material is left of a CCW profile).
         let (mid, tan) = mid_and_tangent(s);
         let phi_m = angle / 2.0;
@@ -277,17 +299,7 @@ fn revolve_inner(frame: &Frame, profile: &Profile, angle: f64, names: &RevolveNa
                 let pc = pcurve(&b, e, &surf, v2(angle / 2.0, 0.0))?;
                 loops.push(vec![(e, fwd, pc)]);
             }
-            // A flat end at the very top or bottom of the outline is also its `top` or `bottom`.
-            let (ylo, yhi) = segs.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), q| {
-                (lo.min(q.start().y), hi.max(q.start().y))
-            });
-            let end = if out.dot(frame.z) > 0.0 && (pa.y - yhi).abs() < T {
-                Some("top")
-            } else if out.dot(frame.z) < 0.0 && (pa.y - ylo).abs() < T {
-                Some("bottom")
-            } else {
-                None
-            };
+            let end = flat_end(segs, s);
             let f = b.add_face(shell, sid, sense, Tag::new(names.feature, s.role()), loops);
             if let Some(end) = end {
                 let face = &mut b.faces[f.ix()];
@@ -371,9 +383,19 @@ fn pcurve(b: &Body, e: EdgeId, s: &Surface, hint: Vec2) -> Result<PCurve, Kernel
 fn seg_v(s: &Seg, at: f64) -> f64 {
     match s {
         Seg::Line { a, b, .. } => a.y + (b.y - a.y) * at,
+        // A latitude is within a quarter turn of level, however the outline counts its angle.
+        Seg::Arc { c, a0, sweep, .. } if c.x.abs() < T => {
+            let turns = ((a0 + sweep / 2.0) / TAU).round() * TAU;
+            a0 + sweep * at - turns
+        }
         Seg::Arc { a0, sweep, .. } => a0 + sweep * at,
         Seg::Spline { .. } => unreachable!("refused above"),
     }
+}
+
+/// Whether an arc of the profile comes to the axis.
+fn reaches_axis(s: &Seg) -> bool {
+    matches!(s, Seg::Arc { c, r, a0, sweep, .. } if arc_min_x(*c, *r, *a0, *sweep) < T)
 }
 
 fn mid_and_tangent(s: &Seg) -> (Vec2, Vec2) {
@@ -401,6 +423,10 @@ fn surface_for(frame: &Frame, s: &Seg, angle: f64) -> Result<Surface, KernelErro
                 let slope = (b.x - a.x) / (b.y - a.y); // d rho / d h
                 Surface::Cone { frame: *frame, radius: a.x - a.y * slope, half_angle: slope.datan() }
             }
+        }
+        // A band of a ball: its latitude is the arc's own angle, and neither pole is on it.
+        Seg::Arc { c, r, .. } if c.x.abs() < T && !reaches_axis(s) => {
+            Surface::Sphere { frame: frame.offset(v3(0.0, 0.0, c.y)), radius: *r }
         }
         Seg::Arc { c, r, .. } if c.x.abs() < T => {
             // Sphere about the middle of the sector, its axis square to the middle half-plane:
@@ -434,6 +460,20 @@ fn spline_revolution(frame: &Frame, curve: &SplineCurve, angle: f64, full: bool)
         }
     }
     SplineSurface::new(2, curve.degree, ku, curve.knots.clone(), nu, nv, ctrl, w, full, curve.closed, curve.tol)
+}
+
+/// An arc whose centre lies on the other side of the axis (a barrel's side, rounder than the
+/// barrel is wide), as the same curve written exactly as a spline: it turns the inner sheet of
+/// a torus that runs through itself, whose own (u, v) name no such point.
+fn past_the_axis(s: &Seg) -> Option<Seg> {
+    let Seg::Arc { c, r, a0, sweep, role } = s else { return None };
+    if c.x > -T || arc_min_x(*c, *r, *a0, *sweep) < 1e-3 {
+        return None;
+    }
+    let len = r * sweep.abs();
+    let (k, q, w) = arc_nurbs(&Frame::WORLD.offset(v3(c.x, c.y, 0.0)), *r, *a0, *sweep);
+    let curve = SplineCurve::new(2, k.iter().map(|x| x * len).collect(), q, w, false, 0.0);
+    Some(Seg::Spline { curve: std::sync::Arc::new(curve), t0: 0.0, t1: len, role: role.clone() })
 }
 
 /// The smallest x an arc reaches (its distance from the axis).

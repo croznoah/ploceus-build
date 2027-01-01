@@ -849,7 +849,7 @@ fn without_thin_parts(b: &Body, t: f64, open: &[FaceId]) -> Result<Option<Body>,
         }
         parts.push(r);
     }
-    parts.extend(thin_round_webs(b, t, open));
+    parts.extend(thinround_webs(b, t, open));
     if parts.is_empty() {
         return Ok(None);
     }
@@ -874,7 +874,7 @@ fn without_thin_parts(b: &Body, t: f64, open: &[FaceId]) -> Result<Option<Body>,
 /// pockets (the material between them, inside the outline that wraps both), and between a
 /// hole and the round outside it is close to (the strip of material in front of the hole,
 /// out to the outside). Each is the body's material there, over the height both faces share.
-fn thin_round_webs(b: &Body, t: f64, open: &[FaceId]) -> Vec<Body> {
+fn thinround_webs(b: &Body, t: f64, open: &[FaceId]) -> Vec<Body> {
     let cyls: Vec<(Frame, f64, bool, f64, f64)> = (0..b.faces.len() as u32)
         .map(FaceId)
         .filter(|f| !open.contains(f))
@@ -1547,7 +1547,7 @@ pub enum SplineOffsetError {
     /// Too finely curved to fit within the tolerance.
     TooFine,
     /// The surface carried on past its edges (to meet its neighbours) folds or pinches.
-    Past,
+    Past([bool; 4]),
 }
 
 /// The true offset S + d N at (u, v), its first derivatives, and how much it stretches
@@ -1739,6 +1739,46 @@ impl Interp {
     }
 }
 
+/// The runs of a fit meet at their nodes, each with its own direction and speed there, a hair off
+/// the others' (the fit's error). Where one for both moves a control point by no more than `tol`,
+/// they get it, so that the join is as smooth as what it follows: a round rolls along such a face,
+/// and cannot sit square on a line where it turns, however little. `q` is one line of the fit's
+/// control points, `joins` the nodes where runs meet (their control points have the same numbers),
+/// `closed` where its ends meet too. The intervals beside a join that all but agrees and is still
+/// too far off for that are marked in `bad`: finer nodes there bring its sides together.
+fn ease_joins(ip: &Interp, q: &mut dyn FnMut(usize, Option<Vec3>) -> Vec3, joins: &[usize], closed: bool, tol: f64, bad: &mut [bool]) {
+    let (n, p, u) = (ip.nctrl, ip.p, &ip.knots);
+    if p < 3 {
+        return;
+    }
+    let ends = (closed && n > 2).then(|| (n - 2, 0, 1, u[n] - u[n - 1], u[p + 1] - u[p]));
+    for (before, at, after, h0, h1) in joins.iter().filter(|&&k| k > 0 && k + 1 < n).map(|&k| (k - 1, k, k + 1, u[k + 1] - u[k], u[k + p + 1] - u[k + p])).chain(ends) {
+        let (o, x0, x1) = (q(at, None), q(before, None), q(after, None));
+        let (a, c) = (o - x0, x1 - o);
+        let (la, lc) = (a.length(), c.length());
+        if la < 1e-9 || lc < 1e-9 || h0 <= 0.0 || h1 <= 0.0 {
+            continue;
+        }
+        // One speed too, where there is one; else (it jumps with the curvature) one direction.
+        let v = (a / h0 + c / h1) * 0.5;
+        let d = (a / la + c / lc).try_normalized().unwrap_or(a / la);
+        let moved = [(o - v * h0, o + v * h1), (o - d * la, o + d * lc)];
+        if let Some((y0, y1)) = moved.into_iter().find(|(y0, y1)| y0.distance(x0).max(y1.distance(x1)) <= tol) {
+            q(before, Some(y0));
+            q(after, Some(y1));
+        } else if (a / la - c / lc).length() < 1e-3 {
+            bad[before] = true;
+            bad[at] = true;
+        }
+    }
+}
+
+/// How far a fitted face's slant may differ on the two sides of a join (rad) and count as one.
+const KINK: f64 = 3e-9;
+
+/// Rounds of finer nodes a fit is given for its joins' sake alone.
+const JOIN_ROUNDS: usize = 6;
+
 /// Split each marked interval at its middle, and its neighbours too where they would
 /// otherwise be more than twice as long (interpolation wants gently graded nodes).
 fn refine(xs: &mut Vec<f64>, brk: &mut Vec<bool>, bad: &[bool]) {
@@ -1822,13 +1862,21 @@ pub fn offset_spline(sp: &ploceus_geom::SplineSurface, d: f64, ext: [f64; 4], to
             Some((p, _, _, jac)) if jac >= 0.02 => p,
             Some(_) if inside(u, v) => return Err(SplineOffsetError::Fold { at: sp.eval(u, v), radius: bend_radius(sp, u, v, d < 0.0) }),
             None if inside(u, v) => return Err(SplineOffsetError::Pinch { at: sp.eval(u, v) }),
-            _ => return Err(SplineOffsetError::Past),
+            _ => {
+                // Which side it is carried on too far past: one side alone where it folds just as
+                // much straight across from there, both at a corner that only folds past both.
+                let past = [u < ua - 1e-12, u > ub + 1e-12, v < va - 1e-12, v > vb + 1e-12];
+                let folds = |u: f64, v: f64| !matches!(true_offset(sp, u, v, d), Some((_, _, _, jac)) if jac >= 0.02);
+                let (by_u, by_v) = (folds(u, v.clamp(va, vb)), folds(u.clamp(ua, ub), v));
+                let both = by_u == by_v;
+                return Err(SplineOffsetError::Past([past[0] && (by_u || both), past[1] && (by_u || both), past[2] && (by_v || both), past[3] && (by_v || both)]));
+            }
         };
         pts.insert(key, p);
         Ok(p)
     };
     let mut prev_err = f64::INFINITY;
-    for _round in 0..14 {
+    for round in 0..14 {
         if us.len() * vs.len() > 250_000 {
             return Err(SplineOffsetError::TooFine);
         }
@@ -1844,6 +1892,21 @@ pub fn offset_spline(sp: &ploceus_geom::SplineSurface, d: f64, ext: [f64; 4], to
             let col: Vec<Vec3> = rows.iter().map(|r| r[i]).collect();
             for (j, c) in iv.ctrl(&col).into_iter().enumerate() {
                 ctrl[i * iv.nctrl + j] = c;
+            }
+        }
+        let joins = |brk: &[bool]| -> Vec<usize> { (0..brk.len()).filter(|&k| brk[k]).collect() };
+        let (ju, jv) = (joins(&ubrk), joins(&vbrk));
+        let (mut rough_u, mut rough_v) = (vec![false; us.len() - 1], vec![false; vs.len() - 1]);
+        for (long, ip, nj, closed, rough) in [(true, &iu, &ju, sp.closed_u, &mut rough_u), (false, &iv, &jv, sp.closed_v, &mut rough_v)] {
+            for l in 0..if long { iv.nctrl } else { iu.nctrl } {
+                let at = |k: usize| if long { k * iv.nctrl + l } else { l * iv.nctrl + k };
+                let mut q = |k: usize, to: Option<Vec3>| {
+                    if let Some(x) = to {
+                        ctrl[at(k)] = x;
+                    }
+                    ctrl[at(k)]
+                };
+                ease_joins(ip, &mut q, nj, closed, tol, rough);
             }
         }
         let fit = ploceus_geom::SplineSurface::new(iu.p, iv.p, iu.knots.clone(), iv.knots.clone(), iu.nctrl, iv.nctrl, ctrl, Vec::new(), sp.closed_u, sp.closed_v, tol);
@@ -1873,15 +1936,39 @@ pub fn offset_spline(sp: &ploceus_geom::SplineSurface, d: f64, ext: [f64; 4], to
             }
         }
         if std::env::var_os("PLOCEUS_OFFSET_DEBUG").is_some() {
-            eprintln!("offset fit round {_round}: {} x {} nodes, bad {} u {} v, max_err {:.3e} at ({:.4}, {:.4})", us.len(), vs.len(), bad_u.iter().filter(|b| **b).count(), bad_v.iter().filter(|b| **b).count(), max_err, max_at.0, max_at.1);
+            eprintln!("offset fit round {round}: {} x {} nodes, bad {} u {} v, max_err {:.3e} at ({:.4}, {:.4})", us.len(), vs.len(), bad_u.iter().filter(|b| **b).count(), bad_v.iter().filter(|b| **b).count(), max_err, max_at.0, max_at.1);
         }
-        if !any {
+        // Lines across a join may turn there where the surface does not (a square run into a circle):
+        // then its own slant on either side tells, and finer nodes bring those together.
+        if round < JOIN_ROUNDS {
+            let sf = Surface::Spline(std::sync::Arc::new(fit.clone()));
+            let kinked = |a: Vec2, b: Vec2| (KINK..1e-3).contains(&(sf.normal(a.x, a.y) - sf.normal(b.x, b.y)).length());
+            let (hu, hv) = (1e-9 * (ub - ua), 1e-9 * (vb - va));
+            for k in (1..us.len() - 1).filter(|&k| ubrk[k]) {
+                if vs.windows(2).map(|w| (w[0] + w[1]) / 2.0).any(|v| kinked(v2(us[k] - hu, v), v2(us[k] + hu, v))) {
+                    (rough_u[k - 1], rough_u[k]) = (true, true);
+                }
+            }
+            for k in (1..vs.len() - 1).filter(|&k| vbrk[k]) {
+                if us.windows(2).map(|w| (w[0] + w[1]) / 2.0).any(|u| kinked(v2(u, vs[k] - hv), v2(u, vs[k] + hv))) {
+                    (rough_v[k - 1], rough_v[k]) = (true, true);
+                }
+            }
+        }
+        let rough = round < JOIN_ROUNDS && (rough_u.contains(&true) || rough_v.contains(&true));
+        if !any && !rough {
             return Ok(fit);
+        }
+        if rough {
+            bad_u.iter_mut().zip(&rough_u).chain(bad_v.iter_mut().zip(&rough_v)).for_each(|(b, r)| *b |= r);
         }
         // If error stops shrinking across rounds (e.g., a tiny G1 normal jump at a loft knot),
         // stop refining instead of looping to 250k nodes.
-        if _round >= 3 && max_err > 0.95 * prev_err {
-            return Err(SplineOffsetError::TooFine);
+        if any && round >= 3 && max_err > 0.95 * prev_err {
+            // (Worst where it is carried on past its end, near where it turns back on itself: it
+            // is only carried too far there.)
+            let past = [max_at.0 < ua - 1e-12, max_at.0 > ub + 1e-12, max_at.1 < va - 1e-12, max_at.1 > vb + 1e-12];
+            return Err(if past.contains(&true) && max_err > 1e-3 { SplineOffsetError::Past(past) } else { SplineOffsetError::TooFine });
         }
         prev_err = max_err;
         refine(&mut us, &mut ubrk, &bad_u);
@@ -1942,6 +2029,12 @@ fn settle_near(p0: Vec3, ss: &mut [(&Surface, Vec2)], planes: &[(Vec3, Vec3)]) -
         if worst < 1e-12 || (it > 20 && worst < 1e-10) {
             break;
         }
+        // Faces that all lie flat to each other here (the two halves of a round, where they meet
+        // the wall it runs out on) cross nowhere: a point on them all is as good as can be had,
+        // and a step after what they differ by goes far along them.
+        if planes.is_empty() && worst < 1e-7 && rows.iter().all(|r| r.0.cross(rows[0].0).length() < 1e-5) {
+            break;
+        }
         let k = rows.len();
         let mut m = vec![vec![0.0; k + 1]; k];
         for i in 0..k {
@@ -1987,6 +2080,14 @@ fn foot_on_curve(c: &Curve, p: Vec3, mut t: f64, lim: f64) -> f64 {
     t
 }
 
+/// The way `at` runs at its end `t`, from that and four points `h` apart into it (exact to the
+/// fourth order). None where it stands still or cannot be had.
+fn way_at_end(at: &mut dyn FnMut(f64) -> Option<Vec3>, t: f64, h: f64) -> Option<Vec3> {
+    let p: Vec<Vec3> = (0..5).map(|i| at(t + h * i as f64)).collect::<Option<_>>()?;
+    let d = p[1] * 48.0 - p[0] * 25.0 - p[2] * 36.0 + p[3] * 16.0 - p[4] * 3.0;
+    (d.length() > 12.0 * 1e-6).then(|| d.normalized())
+}
+
 /// A spline within `tol` of g over [ta, tb]: degree 5 through g at nodes refined until the
 /// quarter points hold, turning a corner at `breaks` (where g's speed or curvature may jump).
 /// Closed: g is periodic over [ta, tb], and the curve runs over [0, 2pi].
@@ -2004,7 +2105,7 @@ fn fit_curve5(g: &dyn Fn(f64) -> Option<Vec3>, ta: f64, tb: f64, breaks: &[f64],
         Some(p)
     };
     let s_of = |t: f64| if closed { (t - ta) * TAU / (tb - ta) } else { t };
-    for _ in 0..16 {
+    for round in 0..16 {
         if ts.len() > 20_000 {
             return None;
         }
@@ -2024,9 +2125,33 @@ fn fit_curve5(g: &dyn Fn(f64) -> Option<Vec3>, ta: f64, tb: f64, breaks: &[f64],
                 knots[n - 1 - k] = TAU;
             }
         }
-        let curve = ploceus_geom::SplineCurve::new(ip.p, knots, ip.ctrl(&vals), Vec::new(), closed, tol);
+        let mut ctrl = ip.ctrl(&vals);
+        let joins: Vec<usize> = (0..brk.len()).filter(|&k| brk[k]).collect();
+        let mut q = |k: usize, to: Option<Vec3>| {
+            if let Some(x) = to {
+                ctrl[k] = x;
+            }
+            ctrl[k]
+        };
         let mut bad = vec![false; ts.len() - 1];
-        let mut any = false;
+        ease_joins(&ip, &mut q, &joins, closed, tol, &mut bad);
+        if !closed {
+            // Its ends run the way the edge does there: what is rounded along it and along the
+            // next edge has one section where they meet.
+            let n = ctrl.len();
+            for (end, h, p0, p1, k) in [(ta, 1e-3 * (ts[1] - ts[0]), 0, 1, 0), (tb, -1e-3 * (ts[ts.len() - 1] - ts[ts.len() - 2]), n - 1, n - 2, ts.len() - 2)] {
+                let Some(way) = way_at_end(&mut at, end, h) else { continue };
+                let leg = ctrl[p1] - ctrl[p0];
+                let to = way * leg.length();
+                match (to - leg).length() {
+                    d if d <= tol => ctrl[p1] = ctrl[p0] + to,
+                    d if d <= 1e-3 * leg.length() => bad[k] = true,
+                    _ => {}
+                }
+            }
+        }
+        let curve = ploceus_geom::SplineCurve::new(ip.p, knots, ctrl, Vec::new(), closed, tol);
+        let mut any = round < JOIN_ROUNDS && bad.contains(&true);
         for k in 0..ts.len() - 1 {
             for f in [0.25, 0.5, 0.75] {
                 let t = ts[k] + (ts[k + 1] - ts[k]) * f;
@@ -2078,9 +2203,10 @@ fn offset_spline_face(sp: &ploceus_geom::SplineSurface, along: f64, reach: f64) 
     // at an internal knot break (still well within manufacturing accuracy), retry at 0.05 mm.
     for tol in [OFFSET_TOL, 0.05] {
         let mut ext = [need(0), need(1), need(2), need(3)];
-        for _ in 0..4 {
+        for _ in 0..16 {
             match offset_spline(sp, along, ext, tol) {
-                Err(SplineOffsetError::Past) => ext = ext.map(|e| e * 0.5),
+                // (Only there: the other sides still have to reach their neighbours.)
+                Err(SplineOffsetError::Past(sides)) => ext.iter_mut().zip(sides).filter(|x| x.1).for_each(|x| *x.0 *= 0.5),
                 Err(SplineOffsetError::TooFine) => {
                     if tol < 0.05 {
                         break;

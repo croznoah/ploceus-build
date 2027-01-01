@@ -108,7 +108,7 @@ pub(crate) fn call(n: &str, a: &mut Args, s: Span) -> R<Value> {
         TextureSpec::Dimples { d, depth, pitch } => format!("dimples d{} depth {} pitch {}", trim(*d), trim(*depth), trim(*pitch)),
         TextureSpec::Bumps { d, h, pitch } => format!("bumps d{} h{} pitch {}", trim(*d), trim(*h), trim(*pitch)),
     };
-    Ok(Value::Shape(Box::new(Shape { kind: ShapeKind::Freeform(Arc::new(Spec::Texture(Arc::new(spec)))), h: None, desc })))
+    Ok(Value::Shape(Box::new(Shape { kind: ShapeKind::Freeform(Arc::new(Spec::Texture(Arc::new(spec)))), h: None, desc, was: None })))
 }
 
 /// The texture a shape stands for, if it is one.

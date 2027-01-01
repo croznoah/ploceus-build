@@ -301,7 +301,7 @@ pub(crate) fn clearance() -> f64 {
 }
 
 fn shape(spec: MechSpec, h: Option<f64>, desc: String) -> Value {
-    Value::Shape(Box::new(Shape { kind: ShapeKind::Freeform(Arc::new(crate::freeform::Spec::Mech(Arc::new(spec)))), h, desc }))
+    Value::Shape(Box::new(Shape { kind: ShapeKind::Freeform(Arc::new(crate::freeform::Spec::Mech(Arc::new(spec)))), h, desc, was: None }))
 }
 
 /// The mechanism a shape is, if it is one.
@@ -905,7 +905,7 @@ pub(crate) fn resolve(sh: &Shape, pm: &PartModel, span: Span) -> R<Option<Shape>
         MechSpec::Flexure(f) => f.l,
         _ => sh.h,
     };
-    Ok(Some(Shape { kind: ShapeKind::Freeform(Arc::new(crate::freeform::Spec::Mech(Arc::new(out)))), h, desc: sh.desc.clone() }))
+    Ok(Some(Shape { kind: ShapeKind::Freeform(Arc::new(crate::freeform::Spec::Mech(Arc::new(out)))), h, desc: sh.desc.clone(), was: None }))
 }
 
 /// The direction (world) a mechanism points along its face, set as its frame's x: a nut

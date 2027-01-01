@@ -671,7 +671,14 @@ fn plan(parts: &[Part], prep: &[Prepared], j: &Job) -> (Frame, Camera, Area, (Ve
             };
             // Smooth shading on the faces the viewer sees; a cut-open inside is flat.
             let colors = if back { [shade(n); 3] } else { pr.normals[ti].map(shade) };
-            let tri = ploceus_render::Tri { px: [a, b, c].map(|q| px3(q + pr.offset)), world: [a, b, c].map(arr), colors };
+            // The far wall of what is cut, seen from inside, stands for its cut face: where that
+            // wall lies on another part, it is in front of it.
+            let nearer = if back { 0.05 * bias } else { 0.0 };
+            let at = |q: Vec3| {
+                let [x, y, d] = px3(q + pr.offset);
+                [x, y, d - nearer]
+            };
+            let tri = ploceus_render::Tri { px: [a, b, c].map(at), world: [a, b, c].map(arr), colors };
             if ghost { f.ghost.push(tri) } else { f.solid.push(tri) }
         }
         // Exact edges, slightly in front so they win against their own faces. A ghost's edges
@@ -933,6 +940,7 @@ fn glyph(c: char) -> [u8; 7] {
         '.' => [0, 0, 0, 0, 0, 0x0C, 0x0C],
         '-' => [0, 0, 0, 0x1F, 0, 0, 0],
         '+' => [0, 0x04, 0x04, 0x1F, 0x04, 0x04, 0],
+        '#' => [0b01010, 0b01010, 0b11111, 0b01010, 0b11111, 0b01010, 0b01010],
         ':' => [0, 0x0C, 0x0C, 0, 0x0C, 0x0C, 0],
         '(' => [0x02, 0x04, 0x08, 0x08, 0x08, 0x04, 0x02],
         ')' => [0x08, 0x04, 0x02, 0x02, 0x02, 0x04, 0x08],

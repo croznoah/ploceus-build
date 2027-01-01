@@ -62,7 +62,7 @@ fn errors_notes_and_checks_cannot_be_accepted() {
         let m = evaluate(&src);
         let d = digest(&m, &src, "s.weave");
         assert_eq!(codes(&m), ["W0752", "W0592"], "{d}");
-        assert!(d.contains(says) && d.contains("= fix: remove this `accept` line"), "{d}");
+        assert!(d.contains(says) && d.contains("= idea: remove this `accept` line"), "{d}");
     }
     // An error stays an error whatever an accept says.
     let broken = format!("{SLOT}part bad material PLA {{\n  b = box(10, 10, h: -1)\n}}\naccept E0324 bad \"why\"\n");

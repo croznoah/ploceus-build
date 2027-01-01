@@ -293,6 +293,40 @@ Before that:
 - **A size no catalogue has** in `hardware M6x7.92 insert` gives the insert that length for `pullout`; it was taken for twice the thread's size.
 - **W0582 in metal** (round 30): a screw with less thread than half its diameter in a tapped metal part is warned of; nothing was said.
 - **A check of a part that did not build whole**, or whose loads could not all be read, is skipped and says so (round 30); it could pass on what there was.
+- **`pocket(inset:)` follows a face whose corners are rounded** (easy rounds, December 2026): a hexagon with `r:` got the rectangle round it, and walls thinner than the inset. A hole in the face is no longer taken for its outline. Where a face's sides are curves a pocket does not follow, W0523 says so.
+- **`cut text(…, h:) at {x, y, z}` with no face** reads the right way round and starts at its point: it came out mirrored, half a millimetre low.
+- **`hole(4x20 wood screw)`**, `… countersunk`, `… pilot`: holes for the wood screws of the catalogue. `4 mm wood screw` is read too.
+- **`for i, x in xs { … }` goes through a list made with a `for`** (`let xs = [for k in 1..5: (k - 3) * 16]`, also with `if`, several at once, or items beside it): it was a syntax error far from its cause. W0557 says that `check gap(a, b) >= 0` cannot fail.
+| `grow:` on spline sides; several made in a loop taken in one list (rounds 41 to 44) | `cut pot(grow: -wall, h: 20)` where `pot` has `spline(…)` sides: the wall is the same all round to 0.001 mm; `check tip_angle(base, with: [for i in 1..n: card[i]])` | The commonest hollow shape was refused, and the ways round it cost several builds; `card[i]` with a counted number was "unknown" | done |
+| Outline points two or more a pass; `grow:` past the inner rounds | `polygon(for k in 0..4: [[40*sin(72*k), 40*cos(72*k), r: 2], [20*sin(72*k + 36), 20*cos(72*k + 36), r: 3]])` takes both points of each pass (so does `stroke`), and `star(grow: 6.6, h: 5)` ends an inner round that is used up as a sharp corner, as a true offset does. A twist or a bend of 0 leaves the part as it is, so a param may run down to it. `edges(well.opening, well)` is the well's rim. `tip_angle(stand, with: bit)` takes every `bit[i]` | A star cutter and a twisted cup each lost builds to these | done |
+| Which of two sides that look the same way | `load … on hook.band.side(+z)` where two sides of the outline look up is E0641 and names each with its height; a `within` that picks one is fine. It took both before, without a word (6 of 103 earlier designs held or loaded more than they meant). W0642: a `rests` face with nothing at it, the loads going away from it, and a `reference` part against another face | Hooks held by the wrong side | done |
+- **A `param` or `let` named like a shape or helper** (`let plate = 6`, `param size = 40`, `let hole = 5`; easy rounds, December 2026): refused as "a built-in name", though the language only uses these words with brackets behind. An outline kept under such a name is what the word then calls: `let plate = polygon(…)`, `base = plate(h: 5)`.
+- **A param or `let` with its unit behind it** where a value goes in brackets (`twist(turn deg, along: +z)`, `box(20, w cm, h: 60)`; easy rounds, December 2026) is `(turn) deg`: it was read as two words of a name.
+- **`grid(4, 3, pitch: 16)`**: one step for both ways, as `row` has it (easy rounds, December 2026).
+- **A part may start with a loop** (`for i in 1..4 { leg[i] = add … }`; easy rounds, December 2026): its first pass makes the body the others are added to.
+- **`top(tray.pocket.floor)`**: `top`, `bottom`, `width`, `depth` and `height` of one face, as it is on the finished part (easy rounds, December 2026).
+- **`part cell[cols*(r - 1) + c]`**: the number in a name made in a `for` may use params and `let`s that are plain numbers (easy rounds, December 2026); it took literal numbers only. One not known before the build is told as that (E0303), once.
+- **`arc([x, y], r:, from:, to:)` in an outline**: a stretch of a circle by its centre and angles, one exact round face; asked for in most rounds, where it was worked out by hand each time (easy rounds, December 2026).
+- **`param n = 3 in 2..5 step 1`**: a range with steps, read as the list of those values (easy rounds, December 2026).
+- **`for j, p in x[3] { … }`**: a `for` round lines goes through a list that is an item of another one (easy rounds, December 2026).
+- **`.floor` of a cut `loft` or `sweep`**: the end that lies in the part, beside `bottom` or `top`; the other is its `opening` (easy rounds, December 2026).
+- **`side(seat)` with a point and a param of that name**: the point is meant (easy rounds, December 2026).
+- **`round(x)`**: the nearest whole number, beside `floor` and `ceil` (easy rounds, December 2026).
+- **`for i, x in [5, 9], j, s in [-1, 1] { … }`**: loops over lists with their numbers may follow one another (easy rounds, December 2026); only `, j in …` was seen as a second one.
+- **A side keeps its number and name where it has another**: the flat end of a revolve is `top` and `side(lip)`; a hexagon's `side(+y)` is also `side(2)` (easy rounds, December 2026).
+- **`print: -y` on a line of its own inside a part** (also `infill:`, `walls:`, `made:`, `grain:`, `color:`, `material:`; easy rounds, December 2026): the same as before its `{`.
+- **`repeat 6 around body`**: the axis all of a feature's round faces share, also as `around body.side` where they have other names (easy rounds, December 2026).
+- **`.bore` of a cylinder cut out, `.side` of a hole**: the one round wall, by either name (easy rounds, December 2026).
+- **`gap(a, b) >= 0`** fails where the two overlap; it used to pass there (easy rounds, December 2026).
+- **A named run or arc in an outline** (`hump: spline(…)`, `side(hump)`), and **a number out of a list item in a `for`** (`for i, w in rows, k in 1..6 if k <= w[2]`, `for k in 1..w[2]`) (easy rounds, December 2026).
+- **How often lines are repeated, worked out with `PI`, `sqrt`, `pow` and the angle functions** (`let rows = floor(h / (2*PI*r/n * cos(30)))`, `for i in 1..rows {`): as everywhere else, degrees (easy rounds, December 2026).
+- **An `intersect` shape's `.top` and `.bottom`**, facing out of the part, as an added shape's do; they were `.opening` and `.floor`, facing in (easy rounds, December 2026).
+- **A spline in an outline may repeat the point it starts from or ends at** (as an arc may), and **`[a.top, b.top].edges`**: the edges of each (easy rounds, December 2026).
+- **`print: bottom`, `print: top`**: as modelled, and upside down (easy rounds, December 2026).
+- **`revolve(circle(d: 10) at [30, 0])`**: a ring or a bent bar, any outline moved out from the axis (easy rounds, December 2026).
+- **`stroke(…, round: end)`**, and `round: start`: one end rounded, for an arm that starts in a plate (easy rounds, December 2026).
+- **An `arc(…)` among the points of a `stroke`** (easy rounds, December 2026): `stroke([16, -22], bore: arc([0, 0], r: 12.8, from: -40, to: 220), [-16, -22], w: 2.6, h: 20, round: true)` is a clip of one width, where it took two arcs and two legs, joined by angles worked out by hand. `round(bore)` is the arc's hollow side.
+- **`cut pot(grow: -wall, depth: 10) on body.top`**, where `body = pot(…)`: with no `at` it lines up with the outline it came from, also where that is lopsided (easy rounds, December 2026).
 
 ## Planned
 

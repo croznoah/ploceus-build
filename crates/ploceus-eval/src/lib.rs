@@ -230,6 +230,8 @@ pub struct PartModel {
     pub name: String,
     /// Not made here: `bought`, or there already (`reference`).
     pub given: bool,
+    /// Gives way where something presses into it (`soft`).
+    pub soft: bool,
     /// Bought, and part of the design: a wheel, a motor, a shock ([`PartModel::outside`]).
     pub bought: bool,
     pub fixed: bool,
@@ -319,6 +321,7 @@ impl PartModel {
         PartModel {
             name: p.name.name.clone(),
             given: said("reference").is_some() || said("bought").is_some(),
+            soft: said("soft").is_some(),
             bought: said("bought").is_some(),
             fixed: said("fixed").is_some(),
             of: material.as_ref().and_then(|m| material::settle(m, made, false)),
@@ -404,6 +407,8 @@ pub struct CheckReport {
 pub(crate) struct FeatInfo {
     pub name: String,
     pub instances: Vec<Inst>,
+    /// Of a flat outline pulled up: its box as it was drawn, about its own origin.
+    pub drawn: Option<(ploceus_geom::Vec2, ploceus_geom::Vec2)>,
 }
 
 impl PartModel {
@@ -473,6 +478,11 @@ pub(crate) struct Inst {
     pub extent: Option<(Vec3, Vec3)>,
 }
 
+/// The middle of each copy of a feature.
+pub fn copy_middles(pm: &PartModel, f: &FeatureReport) -> Vec<Vec3> {
+    copy_boxes(pm, f).into_iter().map(|(_, (lo, hi))| (lo + hi) / 2.0).collect()
+}
+
 /// Each copy's world box of a feature (copy number, box): one per place it was made when it
 /// was made several times and each copy was measured, else its own box (copy 0).
 pub(crate) fn copy_boxes(pm: &PartModel, f: &FeatureReport) -> Vec<(u32, (Vec3, Vec3))> {
@@ -535,8 +545,12 @@ pub(crate) struct Ev {
     pub as_written: Vec<(usize, ploceus_lang::Span, [String; 4])>,
     /// How far the loft just built swells past its outlines, for its line in the digest.
     pub swell: Option<String>,
+    /// The sweep being built is made of straight and turned pieces (`part::in_pieces`).
+    pub in_pieces: bool,
     /// `mounted on wall`: the design stands on no table.
     pub mounted: bool,
+    /// The warnings accepted on a part or a feature of it: code and path.
+    pub(crate) accepts: Vec<(String, String)>,
     /// Building a variant: automatic FEA is the design's alone (its 2 s budget), variants read
     /// the reduced models and the FEA cache.
     pub sim_variant: bool,
@@ -654,6 +668,7 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
         sim_checks: Vec::new(),
         as_written: Vec::new(),
         swell: None,
+        in_pieces: false,
         endless: HashMap::new(),
         held_loads: Vec::new(),
         screwed: Vec::new(),
@@ -662,7 +677,8 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
         precise: Default::default(),
         sim_variant: variant.is_some(),
         run: asked::now(),
-        mounted: file.items.iter().any(|i| matches!(i, Item::Settings { kind, .. } if kind.name == "mounted")),
+        accepts: file.items.iter().filter_map(|i| if let Item::Accept { code, path: Some(p), .. } = i { Some((code.name.to_ascii_uppercase(), p.name.clone())) } else { None }).collect(),
+        mounted: file.items.iter().any(|i| matches!(i, Item::Settings { kind, .. } if kind.name == "mounted") && stands_on(i, src).is_none()),
     };
     let mut model = Model {
         design: None,
@@ -722,16 +738,26 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
     }
     printer::set(saved_printer);
     // One report per location and code.
-    let mut seen = Vec::new();
+    let mut seen: Vec<((&str, ploceus_lang::Span), usize)> = Vec::new();
     ev.diags.retain(|d| {
         let k = (d.code, d.span);
-        if seen.contains(&k) {
-            false
-        } else {
-            seen.push(k);
-            true
+        match seen.iter_mut().find(|x| x.0 == k) {
+            Some(x) => {
+                x.1 += 1;
+                false
+            }
+            None => {
+                seen.push((k, 1));
+                true
+            }
         }
     });
+    // (Two parts that overlap, of which one is made in a `for`: how many more of it do.)
+    for d in ev.diags.iter_mut().filter(|d| d.code == "W0520") {
+        if let Some(&(_, n)) = seen.iter().find(|x| x.0 == (d.code, d.span)).filter(|x| x.1 > 1) {
+            d.message.push_str(&format!("; so do {} more made by this line (an `accept` of this one is for them too)", n - 1));
+        }
+    }
     ev.only_the_cause();
     if plan.sources.files.is_empty() {
         ev.diags.sort_by_key(|d| d.span.start);
@@ -785,6 +811,7 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
             p.features.iter_mut().for_each(|f| plain(&mut f.summary));
         }
     }
+    those(&mut ev.diags, src);
     model.diags = ev.diags;
     plan.name_the_file(&mut model.diags);
     model.part_files = ev.part_unit.iter().map(|&u| plan.units[u].file).collect();
@@ -806,6 +833,16 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
     }
     // Warnings the designer accepted, with why: notes, out of the count (see `accept`).
     let accepts = plan.units.iter().filter(|u| !u.broken).flat_map(|u| u.ast.items.iter());
+    // What holds a part is not known while a line that says so, or the screw hole in it, failed.
+    if model.diags.iter().any(|d| d.code == "W0541") {
+        let unread = model.diags.iter().any(|d| d.code == "E0641");
+        // (Nor while part of it is missing: what hooked it on may be the piece that failed.)
+        let part = |d: &Diag| d.message.split('`').nth(1).unwrap_or_default().to_string();
+        let short: Vec<&str> = model.parts.iter().filter(|p| p.features.iter().any(|f| matches!(f.status, Status::Failed | Status::Skipped(_)))).map(|p| p.name.as_str()).collect();
+        let after: Vec<bool> = model.diags.iter().map(|d| d.code == "W0541" && (unread || short.contains(&part(d).as_str()) || !recover::upstream_line(&model, d).is_empty())).collect();
+        let mut k = after.into_iter();
+        model.diags.retain(|_| !k.next().unwrap_or(false));
+    }
     if accepts.clone().any(|i| matches!(i, Item::Accept { .. }) || accept::is_soft(i)) {
         // A variant reports only what the design does not: whether an `accept` matches anything
         // is judged once, on the design itself.
@@ -821,6 +858,13 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
         cache::put_model(k, &model);
     }
     model
+}
+
+/// `mounted on floor` (not `mounted to floor`, as a screwed-down post is): what it stands on, where it is not mounted.
+fn stands_on<'a>(i: &'a Item, src: &str) -> Option<(&'a str, ploceus_lang::Span)> {
+    let Item::Settings { kind, name: Some(on), span, .. } = i else { return None };
+    let said = src.get(span.start as usize..span.end as usize)?;
+    (kind.name == "mounted" && matches!(on.name.as_str(), "floor" | "ground") && said.split_whitespace().nth(1) == Some("on")).then_some((on.name.as_str(), *span))
 }
 
 fn run(ev: &mut Ev, src: &str, file: &File, plan: &files::Plan, model: &mut Model, over: files::Overrides) {
@@ -842,6 +886,12 @@ fn run(ev: &mut Ev, src: &str, file: &File, plan: &files::Plan, model: &mut Mode
     if !given.is_empty() {
         let d = variant::unused(&given, file, plan);
         ev.diags.extend(d);
+    }
+    for (on, at) in file.items.iter().filter_map(|i| stands_on(i, src)) {
+        ev.diags.push(Diag::warning("W0655", format!("`mounted on {on}` is for what does not stand there, so this line is not used"), at).fix(format!("leave the line out: a design stands on the {on} unless it says otherwise; what is screwed down to it is held by its holes (`fixed <part>.<holes>`)")));
+    }
+    if plan.single() {
+        ev.diags.extend(variant::idle(file, src));
     }
     printer_material(ev, model);
     // The checks after the build read every file's parts, assembly and hardware lines; each
@@ -922,8 +972,14 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
     if go(Phase::Locked) {
         // A pair that screws together comes apart by unscrewing, and a soft one by stretching.
         let mut free = snapped.clone();
-        free.extend(joints.iter().filter(|j| j.kind == motion::JointKind::Screw).filter_map(|j| Some((j.part.clone(), j.parent.clone()?))));
-        let (notes, together) = motion::locked(ev, file, &free);
+        free.extend(joints.iter().filter(|j| j.kind == motion::JointKind::Screw).flat_map(|j| {
+            // (A screw line that names nothing it turns in: in whichever it stands.)
+            let on: Vec<String> = j.parent.clone().map_or_else(|| ev.parts.iter().filter(|p| p.name != j.part).map(|p| p.name.clone()).collect(), |p| vec![p]);
+            on.into_iter().map(|p| (j.part.clone(), p)).collect::<Vec<_>>()
+        }));
+        // (The way a joint moves a part is a way it comes off, and so for what goes with it.)
+        let ways: Vec<(String, Vec3)> = joints.iter().filter(|j| j.kind == motion::JointKind::Slide).flat_map(|j| std::iter::once(&j.part).chain(&j.carries).map(|p| (p.clone(), j.axis))).collect();
+        let (notes, together) = motion::locked(ev, file, &free, &ways);
         model.notes.extend(notes);
         model.in_place.extend(together);
     }
@@ -972,7 +1028,7 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
     progress::keep(ev, model, true);
     if go(Phase::Openings) {
         blocked_openings(ev, file);
-        floor_openings(ev, file);
+        floor_openings(ev, file, src);
         lift_out(ev, file);
         lap("phase: openings and lift out");
         model.notes.extend(port_reach(ev, file));
@@ -1031,6 +1087,18 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
         }
     }
     model.bom = bom;
+    // A check no design fails says nothing, and its `pass` reads as if it did.
+    for it in &file.items {
+        if let Item::Check { expr, .. } | Item::Require { expr, .. } = it
+            && let Some((a, b)) = hollows::gap_of_nothing(ev, expr)
+        {
+            ev.diags.push(
+                Diag::warning("W0557", format!("`{}` says only that the two do not overlap, which every build checks anyway: a gap is never below 0, and is 0 where they touch", expr::check_text(expr)), expr.span)
+                    .fix(format!("write in its place what it is to show: `check seated({a}, {b})` where they are meant to touch, `check clearance({a}, {b}) >= 0.2` for the play where they are not, `check gap({a}, {b}) >= 0.2` if they are nowhere to touch")),
+            );
+        }
+    }
+    guessed_weights(ev, file);
     // Say what was checked, so a clean build is not read as "the design works".
     let has_ref = ev.parts.iter().any(|p| p.given);
     // Validation reported what it found (E0598, W0598): the note then says so, not "valid".
@@ -1087,7 +1155,7 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
                 touched.insert(e.end);
             }
         }
-        let mut groups: Vec<(String, Vec<(Vec3, Vec3)>)> = Vec::new();
+        let mut groups: Vec<(String, Vec<(Vec3, Vec3, String)>)> = Vec::new();
         for (i, e) in b.edges.iter().enumerate() {
             let id = ploceus_kernel::EdgeId(i as u32);
             if !(touched.contains(&e.start) || touched.contains(&e.end)) || !ploceus_kernel::edge_is_sharp_outside(b, id) {
@@ -1105,9 +1173,12 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
             }
             .to_string();
             let (lo, hi) = e.curve.bounds(e.t0, e.t1);
+            // The two faces it lies between, as `edges(a, b)` takes them.
+            let sides: Vec<String> = b.edge_faces(id).iter().map(|f| b.faces[f.ix()].tag.to_string()).collect();
+            let one = (lo, hi, format!("`edges({})`", sides.join(", ")));
             match groups.iter_mut().find(|(k, _)| *k == key) {
-                Some((_, v)) => v.push((lo, hi)),
-                None => groups.push((key, vec![(lo, hi)])),
+                Some((_, v)) => v.push(one),
+                None => groups.push((key, vec![one])),
             }
         }
         if groups.is_empty() {
@@ -1117,26 +1188,31 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
             let (a, b) = (ploceus_lang::units::trim((a * 10.0).round() / 10.0), ploceus_lang::units::trim((b * 10.0).round() / 10.0));
             if a == b { a } else { format!("{a}..{b}") }
         };
+        // (Dozens alike are a knurl or a comb, meant to be sharp.)
+        groups.retain(|g| g.1.len() <= 30);
+        if groups.is_empty() {
+            continue;
+        }
         let total: usize = groups.iter().map(|(_, v)| v.len()).sum();
         let text: Vec<String> = groups
             .iter()
             .map(|(k, v)| {
                 if v.len() <= 4 {
-                    let each: Vec<String> = v.iter().map(|(lo, hi)| format!("[x {}, y {}, z {}]", sp(lo.x, hi.x), sp(lo.y, hi.y), sp(lo.z, hi.z))).collect();
-                    format!("{} {k} {}", v.len(), each.join(" "))
+                    let each: Vec<String> = v.iter().map(|(lo, hi, of)| format!("{of} [x {}, y {}, z {}]", sp(lo.x, hi.x), sp(lo.y, hi.y), sp(lo.z, hi.z))).collect();
+                    format!("{} {k} {}", v.len(), each.join(", "))
                 } else {
-                    let (lo, hi) = v.iter().fold((v[0].0, v[0].1), |(l, h), (a, b)| (l.min(*a), h.max(*b)));
+                    let (lo, hi) = v.iter().fold((v[0].0, v[0].1), |(l, h), (a, b, _)| (l.min(*a), h.max(*b)));
                     format!("{} {k} within [x {}, y {}, z {}]", v.len(), sp(lo.x, hi.x), sp(lo.y, hi.y), sp(lo.z, hi.z))
                 }
             })
             .collect();
-        model.notes.push(Note::new("N0111", format!("sharp outside edges running into the rounds on `{}`: {total} ({})", pm.name, text.join("; "))));
+        model.notes.push(Note::new("N0111", format!("sharp outside edges beside the rounds and bevels on `{}`: {total} ({})", pm.name, text.join("; "))));
     }
     let near = if go(Phase::Gaps) { gaps(ev) } else { Vec::new() };
     lap("phase: sharp edges, gaps");
     progress::keep(ev, model, true);
     if !near.is_empty() {
-        model.notes.push(Note::new("N0110", format!("gaps between parts: {}", near.join("; "))));
+        model.notes.push(Note::new("N0110", format!("contacts and gaps between parts: {}", near.join("; "))));
     }
     // Hollows made to hold something (a slot, a pocket, a cup's cavity) with nothing modelled
     // in them: their fit is unchecked. Listed with their sizes, to compare with what goes in.
@@ -1267,6 +1343,11 @@ fn gaps(ev: &Ev) -> Vec<String> {
         let (d1, p1) = nearest_with(points(i), tb, bb, reach, &mut touch);
         let (d2, p2) = nearest_with(points(j), ta, ba, reach, &mut touch);
         let (d, p) = if d1 <= d2 { (d1, p1) } else { (d2, p2) };
+        // (As the checks measure it: on the faces, not their facets.)
+        let d = match (d >= TOUCH, &ev.parts[i].body, &ev.parts[j].body, mesh(i), mesh(j)) {
+            (true, Some(a), Some(b), Some(ma), Some(mb)) => exact_gap(a, ma, b, mb, p, d),
+            _ => d,
+        };
         (d, p, if d < TOUCH { contact_areas(&touch) } else { String::new() })
     });
     let mut out = Vec::new();
@@ -1279,7 +1360,9 @@ fn gaps(ev: &Ev) -> Vec<String> {
         let at = format!("({}, {}, {})", trim1(p.x), trim1(p.y), trim1(p.z));
         let (na, nb) = (&ev.parts[i].name, &ev.parts[j].name);
         if d < TOUCH {
-            out.push(format!("`{na}` touches `{nb}` {areas}"));
+            // (More than the meshes' own error: a close fit, not faces that meet.)
+            let play = if d > 0.02 { format!(" (a close fit: {} mm apart at the closest)", trim2(d)) } else { String::new() };
+            out.push(format!("`{na}` touches `{nb}` {areas}{play}"));
         } else {
             out.push(format!("`{na}` to `{nb}` {} mm at the closest, near {at}", trim2(d)));
         }
@@ -1477,7 +1560,7 @@ pub(crate) fn feature_gaps(body: &Body, name: &str, others: &[String], reach: f6
 /// The thinnest material between a cut feature's faces and the rest of the part, leaving out
 /// the faces it was cut through (they meet it): the web left around a hole. Only material
 /// counts, so the gap's middle must be inside the part.
-pub(crate) fn web_around(body: &Body, name: &str, axis: Vec3, reach: f64) -> Option<(f64, Vec3)> {
+pub(crate) fn web_around(body: &Body, name: &str, axis: Vec3, reach: f64, blends: &[&str]) -> Option<(f64, Vec3)> {
     let mine_ids: Vec<usize> = (0..body.faces.len()).filter(|&i| body.faces[i].tag.feature == name).collect();
     if mine_ids.is_empty() {
         return None;
@@ -1505,8 +1588,20 @@ pub(crate) fn web_around(body: &Body, name: &str, axis: Vec3, reach: f64) -> Opt
         _ => None,
     };
     let bores: Vec<(Vec3, Vec3)> = mine_ids.iter().filter_map(|&i| round(i)).collect();
+    // The round or bevel along the edge of the face the hole opens in starts nearer than the wall
+    // under it: the web is measured to the wall.
+    let eased: std::collections::HashSet<usize> = (0..body.edges.len())
+        .filter_map(|e| {
+            let fs = body.edge_faces(ploceus_kernel::EdgeId(e as u32));
+            let [a, b] = fs[..] else { return None };
+            let open = |f: ploceus_kernel::FaceId| skip.contains(&f.ix()) && square(f);
+            let f = if open(a) { b } else if open(b) { a } else { return None };
+            let tag = &body.faces[f.ix()].tag;
+            (blends.contains(&tag.feature.as_str()) || tag.role.starts_with("round(")).then_some(f.ix())
+        })
+        .collect();
     let coaxial = |f: ploceus_kernel::FaceId| round(f.ix()).is_some_and(|(o, z)| bores.iter().any(|(p, a)| z.cross(*a).length() < 1e-6 && (o - *p).cross(*a).length() < 1e-3));
-    let rest = sub_mesh(&m, |f| !skip.contains(&f.ix()) && !square(f) && !coaxial(f));
+    let rest = sub_mesh(&m, |f| !skip.contains(&f.ix()) && !eased.contains(&f.ix()) && !square(f) && !coaxial(f));
     if rest.triangles.is_empty() {
         return None;
     }
@@ -1991,29 +2086,35 @@ pub(crate) fn exact_gap(a: &Body, ma: &ploceus_kernel::Mesh, b: &Body, mb: &ploc
         out
     };
     let (fa, fb) = (near_faces(ma, m), near_faces(mb, m));
-    let onto = |body: &Body, faces: &[ploceus_kernel::FaceId], p: Vec3| -> Option<Vec3> {
-        faces.iter().map(|&f| {
+    // The nearest point on a face itself, not on its surface carried past its edge (the floor of a
+    // recess, level with the end of the bore under it, is nearer that way than the bore's wall).
+    let polys = |body: &Body, faces: &[ploceus_kernel::FaceId]| -> Vec<ploceus_kernel::uvpoly::FacePoly> { faces.iter().map(|&f| ploceus_kernel::uvpoly::FacePoly::new(&ploceus_kernel::uvpoly::face_loops(body, f), body.surface_of(f))).collect() };
+    let (la, lb) = (polys(a, &fa), polys(b, &fb));
+    let onto = |body: &Body, faces: &[ploceus_kernel::FaceId], polys: &[ploceus_kernel::uvpoly::FacePoly], p: Vec3| -> Option<Vec3> {
+        let near = faces.iter().zip(polys).map(|(&f, fp)| {
             let s = body.surface_of(f);
             let uv = s.project(p);
-            s.eval(uv.x, uv.y)
-        }).min_by(|u, v| u.distance(p).total_cmp(&v.distance(p)))
+            let q = s.eval(uv.x, uv.y);
+            (ploceus_kernel::uvpoly::point_on_face(s, fp, q, 1e-4), q)
+        });
+        // (Or on its edges, where that is nearest: the corner of a block in a rounded one.)
+        let rims = faces.iter().flat_map(|f| &body.faces[f.ix()].loops).flat_map(|l| &body.loops[l.ix()].coedges).flat_map(|c| {
+            let e = &body.edges[body.coedges[c.ix()].edge.ix()];
+            let t = e.curve.project(p);
+            let turn = std::f64::consts::TAU;
+            let inside = [t, t + turn, t - turn].into_iter().enumerate().filter(|&(k, t)| (k == 0 || e.curve.is_periodic()) && t >= e.t0 && t <= e.t1).map(|x| x.1);
+            [e.t0, e.t1].into_iter().chain(inside).map(|t| e.curve.eval(t)).collect::<Vec<_>>()
+        });
+        near.filter(|x| x.0).map(|x| x.1).chain(rims).min_by(|u, v| u.distance(p).total_cmp(&v.distance(p)))
     };
-    let (Some(mut pa), Some(mut pb)) = (onto(a, &fa, m), onto(b, &fb, m)) else { return d };
+    let (Some(mut pa), Some(mut pb)) = (onto(a, &fa, &la, m), onto(b, &fb, &lb, m)) else { return d };
     for _ in 0..8 {
-        let (Some(na), Some(nb)) = (onto(a, &fa, pb), onto(b, &fb, pa)) else { return d };
+        let (Some(na), Some(nb)) = (onto(a, &fa, &la, pb), onto(b, &fb, &lb, pa)) else { return d };
         pa = na;
         pb = nb;
     }
-    // Both points on their faces (not on a face's surface carried past its edge).
-    let inside = |body: &Body, faces: &[ploceus_kernel::FaceId], p: Vec3| {
-        faces.iter().any(|&f| {
-            let s = body.surface_of(f);
-            let fp = ploceus_kernel::uvpoly::FacePoly::new(&ploceus_kernel::uvpoly::face_loops(body, f), s);
-            ploceus_kernel::uvpoly::point_on_face(s, &fp, p, 1e-4)
-        })
-    };
     let e = pa.distance(pb);
-    if (e - d).abs() <= 0.05 && inside(a, &fa, pa) && inside(b, &fb, pb) { e } else { d }
+    if (e - d).abs() <= 0.05 { e } else { d }
 }
 
 /// Closest point to `p` on triangle abc (Ericson, Real-Time Collision Detection 5.1.5).
@@ -2234,7 +2335,9 @@ fn on_the_table(ev: &mut Ev, file: &File) -> Option<Note> {
         .collect();
     // (A guide on a stone, a clip on a shelf: what it stands on is modelled, and lower.)
     let (lo, hi) = touch.iter().fold((touch[0].2, touch[0].3), |b, t| (b.0.min(t.2), b.1.max(t.3)));
-    let under = ev.parts.iter().enumerate().filter(|(_, p)| p.outside()).filter_map(|(i, p)| Some((p, ev.parts.bounds(i)?))).find(|(_, (a, b))| a.z < ground - 0.1 && b.z > ground - 0.1 && a.x < hi.x && b.x > lo.x && a.y < hi.y && b.y > lo.y);
+    // (And there, not only somewhere under it: a laptop that leans past the feet that hold it up.)
+    let beneath = |i: usize| each.iter().flat_map(|e| [e.1, e.2, (e.1 + e.2) * 0.5]).any(|q| ev.rays(i, Vec3 { z: ground + 0.5, ..q }, Vec3 { x: 0.0, y: 0.0, z: -1.0 }).first().is_some_and(|h| h.0 < 0.8));
+    let under = ev.parts.iter().enumerate().filter(|(i, p)| p.outside() && beneath(*i)).filter_map(|(i, p)| Some((p, ev.parts.bounds(i)?))).find(|(_, (a, b))| a.z < ground - 0.1 && b.z > ground - 0.1 && a.x < hi.x && b.x > lo.x && a.y < hi.y && b.y > lo.y);
     let on = under.map_or("the table".to_string(), |(p, _)| format!("`{}`", p.name));
     Some(Note::new("N0102", format!("stands on {on} (z {}) on: {}", r(ground), list.join("; "))))
 }
@@ -2435,7 +2538,13 @@ fn port_reach(ev: &mut Ev, file: &File) -> Vec<Note> {
             for (num, t, o) in hits {
                 let which = if n > 1 { format!(" [{num}]") } else { String::new() };
                 let copy = if n > 1 { format!("[{num}]") } else { String::new() };
-                let room = format!("cut room for the plug in `{o}`: `plug_room = cut fit({}.{}{copy})` as its last line, and leave a way out for its cable; or raise or turn what holds it so the port faces open space", pm.name, r.name);
+                // (A part is built before the ones under it in the file, and cannot be cut to fit those.)
+                let later = ev.parts.iter().position(|p| p.name == o) < ev.parts.iter().position(|p| p.name == pm.name);
+                let room = if later {
+                    format!("cut the room named here out of `{o}`: a box over those x and y, from the port out to {} mm past it (`cut fit({}.{}{copy})` cuts it to size only with `part {}` above `part {o}` in the file), and leave a way out for its cable; or raise or turn what holds it so the port faces open space", trim1(reach), pm.name, r.name, pm.name)
+                } else {
+                    format!("cut room for the plug in `{o}`: `plug_room = cut fit({}.{}{copy})` as its last line, and leave a way out for its cable; or raise or turn what holds it so the port faces open space", pm.name, r.name)
+                };
                 warns.push(
                     Diag::warning(
                         "W0545",
@@ -2526,7 +2635,7 @@ fn lift_out(ev: &mut Ev, file: &File) {
             let rim = sides.iter().map(|s| s.1).fold(f64::NEG_INFINITY, f64::max);
             let gap = sides.iter().map(|s| s.0).fold(f64::INFINITY, f64::min);
             let below = rim - hi.z;
-            let stand = if below > 0.05 { format!("its top {} mm below the rim", trim1(below)) } else { format!("its top only {} mm above the rim", trim1(-below)) };
+            let stand = if below > 0.05 { format!("its top {} mm below the rim of `{}`", trim1(below), p.name) } else { format!("its top only {} mm above the rim of `{}`", trim1(-below), p.name) };
             warns.push(
                 Diag::warning(
                     "W0544",
@@ -2545,6 +2654,45 @@ fn lift_out(ev: &mut Ev, file: &File) {
     ev.diags.extend(warns);
 }
 
+/// `tip_angle` of parts one of which says neither what it weighs nor what it is made of, and is a
+/// good part of the weight as solid plastic (a roll of paper, a slice of toast): how far it tips
+/// rests on a guess.
+fn guessed_weights(ev: &mut Ev, file: &File) {
+    let mut warns: Vec<Diag> = Vec::new();
+    for it in &file.items {
+        let (Item::Check { expr, .. } | Item::Require { expr, .. }) = it else { continue };
+        let ploceus_lang::ast::ExprKind::Binary { lhs, .. } = &expr.kind else { continue };
+        let ploceus_lang::ast::ExprKind::Call { callee, args } = &lhs.kind else { continue };
+        if expr::render(callee) != "tip_angle" {
+            continue;
+        }
+        let of: Vec<(String, f64, bool)> = args
+            .iter()
+            .filter(|a| a.name.as_ref().is_none_or(|n| n.name == "with"))
+            .flat_map(|a| ev.with_each(&a.value))
+            .filter_map(|e| {
+                let p = ev.measure_target(&e).ok()?.0;
+                let (g, of) = material::mass_of(p)?;
+                Some((p.name.clone(), g, of == material::ASSUMED))
+            })
+            .collect();
+        let all: f64 = of.iter().map(|x| x.1).sum();
+        let guessed: Vec<&(String, f64, bool)> = of.iter().filter(|x| x.2).collect();
+        let sum: f64 = guessed.iter().map(|x| x.1).sum();
+        let Some(first) = guessed.iter().rev().max_by(|a, b| a.1.total_cmp(&b.1)) else { continue };
+        if sum < 0.2 * all || warns.iter().any(|w| w.path.as_deref() == Some(&first.0)) {
+            continue;
+        }
+        let more = if guessed.len() > 1 { format!(" and {} more", guessed.len() - 1) } else { String::new() };
+        warns.push(
+            Diag::warning("W0732", format!("`{}` rests on a guess: `{}`{more} with neither weight nor material given {} taken as solid PLA, {} g of the {} g weighed", expr::check_text(expr), first.0, if guessed.len() > 1 { "are" } else { "is" }, sum.round(), all.round()), expr.span)
+                .path(first.0.clone())
+                .fix(format!("weigh the real thing or look it up, and write that on it, not a guess: `part {} reference weighs <its weight> g {{`", first.0)),
+        );
+    }
+    ev.diags.extend(warns);
+}
+
 /// The line a feature is written on (a part's own line if it is not found): one report per
 /// feature, not one per part.
 fn feat_span(file: &File, part: &str, feat: &str) -> ploceus_lang::Span {
@@ -2557,9 +2705,15 @@ fn feat_span(file: &File, part: &str, feat: &str) -> ploceus_lang::Span {
 /// A cut that opens through the underside a part stands on, walled in all round at the floor
 /// (no groove out to an edge): the table shuts it. A cable through it is crushed under the
 /// part, water through it cannot drain.
-fn floor_openings(ev: &mut Ev, file: &File) {
+fn floor_openings(ev: &mut Ev, file: &File, src: &str) {
     let floor = ev.lowest();
     if !floor.is_finite() {
+        return;
+    }
+    // (Only where the design speaks of something that has to come out there: a hole to push a
+    // thing out from below is as good shut by the table.)
+    let runs_out = src.to_lowercase();
+    if !["cable", "cord", "plug", "usb", "charg", "wire", "phone", "power", "drain", "water", "hose"].iter().any(|w| runs_out.contains(w)) {
         return;
     }
     let mut warns: Vec<Diag> = Vec::new();
@@ -2610,7 +2764,7 @@ fn floor_openings(ev: &mut Ev, file: &File) {
             warns.push(
                 Diag::warning(
                     "W0543",
-                    format!("`{}`{which} runs from the underside `{}` stands on up to a part that is not made here, and at the floor it is walled in all round: the table shuts it, so a cable through it is crushed under the part", r.name, pm.name),
+                    format!("`{}`{which} runs from the underside `{}` stands on up to a part that is not made here, and at the floor it is walled in all round: the table shuts it, so a cable through it is crushed and water stays in it", r.name, pm.name),
                     feat_span(file, &pm.name, &r.name),
                 )
                 .path(format!("{}.{}", pm.name, r.name))
@@ -2641,8 +2795,8 @@ fn blocked_openings(ev: &mut Ev, file: &File) {
             if filled.contains(&format!("{}.{}", pm.name, r.name)) {
                 continue;
             }
-            // (A tapped hole is for a screw.)
-            if r.status != Status::Ok || !r.summary.contains(" through") || r.summary.contains(" tap") || pm.screws.iter().any(|s| s.0 == r.name) {
+            // (A tapped hole is for a screw, and so is one of a screw's size: it goes on into what is behind.)
+            if r.status != Status::Ok || !r.summary.contains(" through") || r.summary.starts_with("thread ") || [" tap", " clearance", "wood screw", "countersunk"].iter().any(|w| r.summary.contains(w)) || pm.screws.iter().any(|s| s.0 == r.name) {
                 continue;
             }
             let Some(fi) = pm.feats.iter().find(|f| f.name == r.name) else { continue };
@@ -2754,7 +2908,7 @@ fn same_motions(model: &mut Model) {
     while k < model.notes.len() {
         if let Some((_, key)) = alike(&model.notes[k]) {
             let more: Vec<usize> = (k + 1..model.notes.len()).filter(|&j| alike(&model.notes[j]).is_some_and(|x| x.1 == key)).collect();
-            if more.len() >= 3 {
+            if more.len() >= if model.notes[k].code == "N0604" { 2 } else { 3 } {
                 let names: Vec<String> = more.iter().filter_map(|&j| alike(&model.notes[j])).map(|x| format!("`{}`", x.0)).collect();
                 model.notes[k].text += &format!(". The same, each at its own place: {}", names.join(", "));
                 more.into_iter().rev().for_each(|j| {
@@ -2852,9 +3006,10 @@ fn screw_paths(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<(String, Stri
                 let fr = frames.first()?;
                 let dir = -fr.z;
                 let mut best: Option<f64> = None;
-                for k in 0..4 {
+                // (And close round it: a stem under a wider head.)
+                for (k, out) in (0..8).map(|k| (k, if k < 4 { 1.6 } else { 0.8 })) {
                     let a = std::f64::consts::FRAC_PI_2 * k as f64;
-                    let o = fr.origin + (fr.x * a.dcos() + fr.y * a.dsin()) * (1.6 * d) + dir * 1e-3;
+                    let o = fr.origin + (fr.x * a.dcos() + fr.y * a.dsin()) * (out * d) + dir * 1e-3;
                     for (t, f) in ploceus_kernel::ray_hits(b, o, dir) {
                         let depth = t + 1e-3;
                         if depth <= 2e-3 {
@@ -2967,8 +3122,12 @@ fn screw_paths(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<(String, Stri
                 }
                 if file.items.iter().any(|i| matches!(i, Item::Hardware { words, .. } if words.iter().any(|w| w == "nut" || w == "nuts") && words.iter().any(|w| w.eq_ignore_ascii_case(size)))) {
                     format!("go into the {size} nuts on the hardware list")
+                } else if let nuts = captive::traps_on_axis(ev, *d, &[(pi, feat.clone(), frames.clone())], &|_, _, _, _| true)
+                    && !nuts.is_empty()
+                {
+                    format!("go into the captive nut{} in {}", if n == 1 { "" } else { "s" }, nuts.iter().map(|(q, f)| format!("`{}.{f}`", ev.parts[*q].name)).collect::<Vec<_>>().join(", "))
                 } else {
-                    format!("go into nothing in the design (as screws into a wall should)")
+                    if ev.parts.iter().any(|p| !p.failed.is_empty()) { "go into nothing that is built (part of it failed)".to_string() } else if ev.mounted { "go on into what the design is `mounted on`, which is not modelled".to_string() } else { "go into nothing in the design (as screws into a wall should)".to_string() }
                 }
             } else {
                 let (lo, hi) = hits.iter().fold((f64::INFINITY, 0.0f64), |(l, h), (t, _)| (l.min(*t), h.max(*t)));
@@ -2976,7 +3135,7 @@ fn screw_paths(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<(String, Stri
                 parts.dedup();
                 let at = if (hi - lo).abs() < 0.05 { t(lo) } else { format!("{}..{}", t(lo), t(hi)) };
                 let gap = match own {
-                    Some(th) if lo - th > 0.05 => format!(" (through {} mm of `{}`, then a {} mm gap)", t(th), pm.name, t(lo - th)),
+                    Some(th) if lo - th > 0.05 => format!(" (through {} mm of `{}`, then {} mm of air: a hole it passes freely, or a gap)", t(th), pm.name, t(lo - th)),
                     _ => String::new(),
                 };
                 // A screw joining parts that must cross air before it bites: the parts are not
@@ -3040,6 +3199,8 @@ fn screw_paths(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<(String, Stri
                     && !held
                     // (A clamp's jaws are one part: the slit between them is what closes.)
                     && !parts.iter().all(|p| *p == pm.name)
+                    // (The pin of a hinge: the air is what the part turns in.)
+                    && !(lo - th < 10.0 && file.items.iter().any(|i| matches!(i, Item::Assembly { lines, .. } if lines.iter().any(|l| (parts.contains(&l.subject.name.as_str()) || l.subject.name == pm.name) && l.clauses.iter().any(|c| c.kw.name == "hinge")))))
                 {
                     warns.push(
                         Diag::warning("W0521", format!("the {size} screws through `{}.{feat}` cross a {} mm gap before they reach `{}`: nothing holds them there", pm.name, t(lo - th), parts.join("`, `")), span_of(&pm.name))
@@ -3086,7 +3247,7 @@ fn screw_paths(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<(String, Stri
                 if *q0 == pm.name {
                     format!("; DRIVER BLOCKED for {} of {n}: straight out of the hole, `{q0}` is in the way {} mm out (no matter if the head is held there and its nut is what you turn)", blocked.len(), t(*t0))
                 } else {
-                    format!("; `{q0}` sits over {} of {n} ({} mm out), so drive them before it goes on", blocked.len(), t(*t0))
+                    format!("; `{q0}` sits over {} of {n} ({} mm out), so drive them before it goes on{}", blocked.len(), t(*t0), if file.items.iter().any(|i| matches!(i, Item::Assembly { lines, .. } if lines.iter().any(|l| l.subject.name == *q0 && l.clauses.iter().any(|c| matches!(c.kw.name.as_str(), "hinge" | "slide"))))) { ", or with it moved clear" } else { "" })
                 }
             };
             let reach = match &through {
@@ -3185,7 +3346,7 @@ fn overlaps(ev: &mut Ev, file: &File) -> (usize, usize) {
         let curved = mech::curved_teeth(&parts[i]) || mech::curved_teeth(&parts[j]);
         reads::Fp::new("overlap").key(parts.body(i)).key(parts.body(j)).int(curved as usize).int((seated(i, j) && (parts[i].given || parts[j].given)) as usize).end()
     };
-    let found = cache::memo_all(&near, key, |&(i, j, (alo, ahi), (blo, bhi))| -> Option<(f64, Vec3, Vec3)> {
+    let found = cache::memo_all(&near, key, |&(i, j, (alo, ahi), (blo, bhi))| -> Option<(f64, Vec3, Vec3, f64, [Vec<String>; 2])> {
         let (ma, mb) = (mesh(i)?, mesh(j)?);
         // Apart or only touching by their meshes: no exact intersection to compute.
         if !checks::meshes_may_overlap(ma, mb) {
@@ -3193,7 +3354,7 @@ fn overlaps(ev: &mut Ev, file: &File) -> (usize, usize) {
         }
         // Swept teeth and coils: measured on the meshes (the exact boolean is slow there).
         if mech::curved_teeth(&parts[i]) || mech::curved_teeth(&parts[j]) {
-            return mech::sampled_overlap(ma, mb, alo.max(blo), ahi.min(bhi));
+            return mech::sampled_overlap(ma, mb, alo.max(blo), ahi.min(bhi)).map(|(v, a, b)| (v, a, b, f64::INFINITY, Default::default()));
         }
         let (a, b) = (parts[i].body.as_ref()?, parts[j].body.as_ref()?);
         // A screw drawn at its full diameter in its own tapped hole is where it belongs.
@@ -3204,7 +3365,7 @@ fn overlaps(ev: &mut Ev, file: &File) -> (usize, usize) {
             // (No answer is not "nothing": measured.)
             Err(_) => {
                 let m = mech::measured((a, ma, &Frame::WORLD), (b, mb, &Frame::WORLD))?;
-                return (!m.ring || !(threaded(&parts[i]) || threaded(&parts[j]))).then_some((m.volume, m.lo, m.hi));
+                return (!m.ring || !(threaded(&parts[i]) || threaded(&parts[j]))).then_some((m.volume, m.lo, m.hi, f64::INFINITY, Default::default()));
             }
         };
         if (threaded(&parts[i]) || threaded(&parts[j])) && seals::only_threads(&common, [&parts[i], &parts[j]]) {
@@ -3214,10 +3375,22 @@ fn overlaps(ev: &mut Ev, file: &File) -> (usize, usize) {
             return None;
         }
         let (lo, hi) = common.bounds().unwrap_or_default();
-        Some((ploceus_kernel::mass_props(&common).volume, lo, hi))
+        let m = ploceus_kernel::mass_props(&common);
+        // (How deep they are in each other: thin skins all round a tube, as grip ribs leave.)
+        // Which of their features: what bounds the piece both have (a name both parts have
+        // tells nothing).
+        let of = |p: &PartModel, q: &PartModel| -> Vec<String> {
+            let has = |p: &PartModel, t: &ploceus_kernel::Tag| p.body.as_ref().is_some_and(|b| b.has_tag(t));
+            let mut names: Vec<String> = common.faces.iter().map(|f| &f.tag).filter(|t| has(p, t) && !has(q, t)).map(|t| format!("`{}.{}`", p.name, t.feature)).collect();
+            names.sort();
+            names.dedup();
+            names
+        };
+        Some((m.volume, lo, hi, 2.0 * m.volume / m.area.max(1e-9), [of(&parts[i], &parts[j]), of(&parts[j], &parts[i])]))
     });
     for (&(i, j, ..), found) in near.iter().zip(found) {
-        let Some((vol, lo, hi)) = found else { continue };
+        let Some((vol, lo, hi, deep, by)) = found else { continue };
+        let by = if by.iter().all(|b| !b.is_empty()) { let few = |b: &[String]| if b.len() > 3 { format!("{} and {} more", b[..3].join(", "), b.len() - 3) } else { b.join(", ") }; format!(", where {} and {} meet", few(&by[0]), few(&by[1])) } else { String::new() };
         // Below a hundredth of a cubic millimetre: tangent contact or rounding (meshed
         // gear teeth), far under any printing clearance.
         // (In a CAD file parts are drawn to touch, and written with less care than that.)
@@ -3226,15 +3399,16 @@ fn overlaps(ev: &mut Ev, file: &File) -> (usize, usize) {
         }
         let (na, nb) = (ev.parts[i].name.clone(), ev.parts[j].name.clone());
         clashes += 1;
-        let fix = checks::step_fix(ev, i, j).unwrap_or_else(|| "parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`".to_string());
-        // (A few tenths into each other may be a press fit.)
-        let fix = if (hi.x - lo.x).min(hi.y - lo.y).min(hi.z - lo.z) <= 0.4 { format!("{fix}; a press fit that is meant to be this tight: `accept W0520 {nb} \"press fit\"`") } else { fix };
+        let sides = [hi.x - lo.x, hi.y - lo.y, hi.z - lo.z];
+        let thin = sides.iter().copied().fold(deep, f64::min);
+        let fix = checks::step_fix(ev, i, j).or_else(|| way_apart(ev, i, j, sides, thin));
         ev.diags.push(
             Diag::warning(
                 "W0520",
                 format!(
-                    "parts `{na}` and `{nb}` overlap: {} mm³ of both, within x {}..{}, y {}..{}, z {}..{}",
+                    "parts `{na}` and `{nb}` overlap: {} mm³ of both, about {} mm deep on average, within x {}..{}, y {}..{}, z {}..{}{by}",
                     ploceus_lang::units::trim(vol),
+                    ploceus_lang::units::trim(((hi.x - lo.x).min(hi.y - lo.y).min(hi.z - lo.z).min(deep) * 100.0).round().max(1.0) / 100.0),
                     ploceus_lang::units::trim(lo.x),
                     ploceus_lang::units::trim(hi.x),
                     ploceus_lang::units::trim(lo.y),
@@ -3243,12 +3417,49 @@ fn overlaps(ev: &mut Ev, file: &File) -> (usize, usize) {
                     ploceus_lang::units::trim(hi.z)
                 ),
                 spans[j],
-            )
-            .fix(fix),
+            ),
         );
+        // (That one of them is to be moved or given room goes without saying.)
+        if let (Some(fix), Some(d)) = (fix, ev.diags.last_mut()) {
+            d.fix = Some(fix);
+        }
     }
     (pairs, clashes)
 }
+
+/// What is so of two parts that overlap: a rubbery one may be meant to be squeezed there, a few
+/// tenths may be a press fit or a clip's grip, and a short way may take one off the other.
+/// Nothing where none of it is.
+fn way_apart(ev: &Ev, i: usize, j: usize, sides: [f64; 3], thin: f64) -> Option<String> {
+    let trim = ploceus_lang::units::trim;
+    let (a, b) = (&ev.parts[i], &ev.parts[j]);
+    let mut ways: Vec<String> = Vec::new();
+    // (The made one is the one to move; of two made, the later.)
+    let (own, other) = if b.given { (a, b) } else { (b, a) };
+    let k = (0..3).min_by(|&x, &y| sides[x].total_cmp(&sides[y]))?;
+    if let (true, Some(p), Some(q), Some((lo, hi)), Some((olo, ohi))) = (sides[k] <= SHORT_WAY, own.body.as_ref(), other.body.as_ref(), own.body.as_ref().and_then(|x| x.bounds()), other.body.as_ref().and_then(|x| x.bounds())) {
+        let way = [Vec3::X, Vec3::Y, Vec3::Z][k];
+        let by = (sides[k] * 100.0).ceil() / 100.0;
+        let up = (lo + hi - olo - ohi).dot(way) >= 0.0;
+        let clear = [up, !up].into_iter().find(|&up| {
+            let moved = p.placed(&Frame { origin: way * if up { by } else { -by }, ..Frame::WORLD });
+            matches!(ploceus_kernel::boolean(&moved, q, ploceus_kernel::BoolOp::Intersect), Err(e) if e.is(ploceus_kernel::FaultKind::Empty))
+        });
+        if let Some(up) = clear {
+            ways.push(format!("`{}` is clear of `{}` {} mm further toward {}{}", own.name, other.name, trim(by), if up { "+" } else { "-" }, ["x", "y", "z"][k]));
+        }
+    }
+    let rubbery = |p: &&PartModel| !p.soft && p.of.is_some_and(|m| m.row.class == material::Class::Rubber || m.row.e_xy < 500.0);
+    if let Some(p) = [own, other].into_iter().find(rubbery) {
+        ways.push(format!("`{}` is {}: if it is meant to be squeezed there, write `soft` after that in its first line", p.name, p.material.as_deref().unwrap_or("rubbery")));
+    } else if thin <= 0.4 && ![a, b].iter().any(|p| p.soft) {
+        ways.push(format!("if it is meant to be this tight, a press fit or a clip that grips, say so: `accept W0520 {} \"press fit\"`", b.name));
+    }
+    (!ways.is_empty()).then(|| ways.join("; or "))
+}
+
+/// How far one of two overlapping parts may have to go for that to be worth telling, mm.
+const SHORT_WAY: f64 = 3.0;
 
 /// Read the lines of `file` (the parts, assembly and hardware lines of every unit, with the
 /// unit of each in `units`) a group at a time, each with its own unit's values. With no units
@@ -3682,14 +3893,35 @@ fn solved_with(ev: &mut Ev, file: &File, model: &Model) {
     }
 }
 
+/// `<those>` in a fix (the edges a round already names), in the words of its own line.
+fn those(diags: &mut [Diag], src: &str) {
+    for d in diags.iter_mut().filter(|d| d.fix.as_ref().is_some_and(|f| f.contains("<those>"))) {
+        let named = src.get(d.span.start as usize..d.span.end as usize).and_then(|line| {
+            let rest = ["fillet ", "chamfer "].iter().find_map(|k| line.split_once(k)).map(|x| x.1.trim_start())?;
+            let mut depth = 0;
+            let end = rest.find(|c: char| {
+                depth += i32::from("([{".contains(c)) - i32::from(")]}".contains(c));
+                depth <= 0 && c.is_whitespace()
+            });
+            let sel = rest[..end.unwrap_or(rest.len())].trim();
+            let sel = sel.strip_prefix('[').and_then(|s| s.strip_suffix(']')).unwrap_or(sel);
+            (!sel.is_empty() && !sel.contains('\n')).then(|| sel.to_string())
+        });
+        if let (Some(named), Some(f)) = (named, d.fix.as_mut()) {
+            *f = f.replace("<those>", &named);
+        }
+    }
+}
+
 /// "Not connected" is said when a feature is added; a later feature (an arm to a hinge knuckle,
 /// a rib to a boss) may join it to the part. Drop it for features that end up in the same solid
-/// as the part's first feature. (A near miss stays: joined elsewhere, the gap is still there.)
+/// as the part's first feature. (A near miss stays while the gap is there: joined elsewhere, a
+/// brace is still 1.5 mm short of its plate. Filled by a later line, it goes.)
 fn joined_later(ev: &mut Ev, pm: &PartModel, mark: usize) {
     let Some(b) = &pm.body else { return };
     let Some(first) = pm.added.first() else { return };
     let shell_of = |feat: &str| -> Vec<usize> {
-        b.shells.iter().enumerate().filter(|(_, sh)| sh.faces.iter().any(|f| b.faces[f.0 as usize].tag.feature == feat)).map(|(i, _)| i).collect()
+        b.shells.iter().enumerate().filter(|(_, sh)| sh.faces.iter().any(|f| { let f = &b.faces[f.0 as usize]; f.tag.feature == feat || f.merged.iter().any(|t| t.feature == feat) })).map(|(i, _)| i).collect()
     };
     let main = shell_of(first);
     let tail = ev.diags.split_off(mark);
@@ -3707,7 +3939,29 @@ fn joined_later(ev: &mut Ev, pm: &PartModel, mark: usize) {
             }
             continue;
         }
-        if d.code == "W0511"
+        // (A round that stopped either side of a short edge, which a later one took in.)
+        if d.code == "W0533"
+            && d.message.contains(part::STOPS_AND_STARTS)
+            && let Some(f) = feat
+            && !b.faces.iter().any(|x| x.tag.feature == f && matches!(x.tag.role.as_str(), "start" | "end"))
+        {
+            continue;
+        }
+        let filled = d.code == "W0526" && {
+            let gaps: Vec<ploceus_geom::Vec3> = d.message.split(" near (").skip(1).filter_map(|r| {
+                let v: Vec<f64> = r.split(')').next()?.split(", ").filter_map(|n| n.parse().ok()).collect();
+                (v.len() == 3).then(|| ploceus_geom::v3(v[0], v[1], v[2]))
+            }).collect();
+            let way = ploceus_geom::v3(0.31, 0.52, 0.795).normalized();
+            !gaps.is_empty() && gaps.iter().all(|p| {
+                // (Just round it: the nearest two points often lie on a rim, level with what filled the gap.)
+                (0..8).any(|k| {
+                    let to = |bit: i32| if k & bit == 0 { 0.2 } else { -0.2 };
+                    ploceus_kernel::ray_hits(b, *p + ploceus_geom::v3(to(1), to(2), to(4)), way).len() % 2 == 1
+                })
+            })
+        };
+        if (d.code == "W0511" || filled)
             && let Some(f) = feat
             && shell_of(f).iter().any(|s| main.contains(s))
         {
@@ -3718,13 +3972,14 @@ fn joined_later(ev: &mut Ev, pm: &PartModel, mark: usize) {
 }
 
 /// A part with a feature that did not build is not the part the design describes: what a check
-/// found of it may be told, but it does not pass (a lug that is not there runs into nothing).
+/// found of it may be told, but it does not pass (a lug that is not there runs into nothing), nor
+/// fail (a stand without its foot tips over).
 fn of_whole_parts(model: &mut Model) {
     let lost: Vec<(String, String)> = model.parts.iter().filter_map(|p| Some((p.name.clone(), format!("{}.{}", p.name, p.failed.first()?)))).collect();
     if lost.is_empty() {
         return;
     }
-    for c in model.checks.iter_mut().filter(|c| c.pass == Some(true) && c.look.is_none()) {
+    for c in model.checks.iter_mut().filter(|c| c.pass.is_some() && c.look.is_none()) {
         // (`clip[2]` is `clip2`.)
         let text = c.text.replace('[', "").replace(']', " ");
         let Some((_, what)) = lost.iter().find(|(p, _)| text.split(|ch: char| !(ch.is_alphanumeric() || ch == '_')).any(|w| w == p)) else { continue };

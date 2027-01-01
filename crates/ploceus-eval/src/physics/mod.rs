@@ -111,7 +111,7 @@ pub(crate) fn check_code(name: &str) -> Option<&'static str> {
 pub(crate) const DEFERRED: &str = "(simulated after the build)";
 
 /// The call a check makes: `name(args)`, alone or compared with a value.
-fn call_of(e: &Expr) -> Option<(&str, &[Arg], Option<(BinOp, &Expr)>)> {
+pub(crate) fn call_of(e: &Expr) -> Option<(&str, &[Arg], Option<(BinOp, &Expr)>)> {
     let (call, cmp) = match &e.kind {
         ExprKind::Binary { op, lhs, rhs } => (lhs.as_ref(), Some((*op, rhs.as_ref()))),
         _ => (e, None),
@@ -686,7 +686,10 @@ pub(crate) fn run(ev: &mut Ev, file: &File, units: &[usize], model: &mut Model) 
         let asked = of(&|u| u == 0);
         let tell = |(expr, text): &(&Expr, String)| {
             let told = |r| crate::stated::told(ev, file, &snapshot.loads, expr, r);
-            if let Some(r) = around.known(ev, text) {
+            if let Some(mut r) = around.known(ev, text) {
+                if r.waits() && let Some(why) = crate::sim::bad_ignore(ev, file, expr) {
+                    r.detail = why;
+                }
                 return told(r);
             }
             let before = cx.diags.borrow().len();

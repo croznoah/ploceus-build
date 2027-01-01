@@ -864,6 +864,9 @@ pub fn read_pose(model: &crate::Model, s: &str) -> Result<Vec<(String, f64)>, St
         let k = if k.ends_with(']') { plain.as_str() } else { k };
         let j = model.joints.iter().find(|j| j.part == k).ok_or_else(|| {
             let names: Vec<String> = model.joints.iter().map(|j| format!("`{}`", j.part)).collect();
+            if model.params.iter().any(|p| p.name == k) {
+                return format!("`{k}` is a param, not a joint: `--set {k}={v}` draws the design with it at that value");
+            }
             format!("`{k}` has no joint in an `assembly` block{}", if names.is_empty() { String::new() } else { format!(" (the jointed parts are {})", names.join(", ")) })
         })?;
         // `min` and `max`: the ends of its range (where a mechanism has to reach).

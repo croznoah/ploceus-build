@@ -79,7 +79,7 @@ fn a_smooth_run_takes_one_thickness() {
     fails_with(src, "E0550", "runs on smoothly into");
     let m = evaluate(src);
     let r = rendered(&m, src);
-    let fix = r.lines().find(|l| l.contains("= fix:")).expect("fix");
+    let fix = r.lines().find(|l| l.contains("= idea:")).expect("fix");
     let add = fix.split('`').nth(1).expect("the faces to add");
     for side in ["body.side(-y): 4", "body.side(+x): 4", "body.side(+y): 4", "body.side(-x): 4"] {
         assert!(add.contains(side), "{fix}");

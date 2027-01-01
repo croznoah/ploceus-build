@@ -13,7 +13,7 @@ use ploceus_lang::units::{Dim, trim};
 use std::f64::consts::PI;
 
 pub const SHAPES: &[&str] = &["box", "block", "plate", "rounded_box", "rounded_plate", "cylinder", "cone", "tube", "slot", "port", "hole", "pocket", "polygon", "stroke", "revolve", "gear", "sphere", "ellipsoid", "dome", "hex", "cutout", "fit", "rib", "gusset", "web", "boss"];
-pub(crate) const FUNCS: &[&str] = &["size", "corners", "row", "grid", "hexgrid", "circle", "around", "edges", "min", "max", "abs", "round_down", "round_up", "sqrt", "pow", "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "material", "law", "clearance"];
+pub(crate) const FUNCS: &[&str] = &["size", "corners", "row", "grid", "hexgrid", "circle", "around", "edges", "min", "max", "abs", "round", "round_down", "round_up", "sqrt", "pow", "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "material", "law", "clearance"];
 
 pub(crate) type R<T> = Result<T, Fail>;
 
@@ -37,9 +37,16 @@ impl Ev {
                     let inch = 25.4;
                     let in_mm = *d == Some(Dim::LENGTH) && (a / inch..=b / inch).contains(x) && matches!(&p.value.kind, ExprKind::Num { unit: Some(u), .. } if matches!(u.as_str(), "in" | "inch"));
                     let as_mm = if in_mm { format!("the range's plain numbers are taken in the value's own unit, inches: write `in {} mm..{} mm`; or ", trim(a / inch), trim(b / inch)) } else { String::new() };
+                    // A range that goes by another param moves with it, and the value stays behind.
+                    let plain = |e: &Expr| match &e.kind {
+                        ExprKind::Num { .. } => true,
+                        ExprKind::Neg(x) => matches!(x.kind, ExprKind::Num { .. }),
+                        _ => false,
+                    };
+                    let moves = if !plain(lo) || !plain(hi) { format!("; its range goes by other values, and a plain number does not follow them: make the param the difference (`param {0}_by = 0 in -1..1`) and the size a `let` from both", p.name.name) } else { String::new() };
                     self.diags.push(
                         Diag::error("E0401", format!("`{}` = {} is outside its range {}..{}", p.name.name, Value::Num(*x, *d).show(), Value::Num(a, *d).show(), Value::Num(b, *d).show()), p.value.span)
-                            .fix(format!("{as_mm}use a value in {}..{}, or widen the range if this is intended", Value::Num(a, *d).show(), Value::Num(b, *d).show())),
+                            .fix(format!("{as_mm}use a value in {}..{}, or widen the range if this is intended{moves}", Value::Num(a, *d).show(), Value::Num(b, *d).show())),
                     );
                 }
         }
@@ -131,15 +138,12 @@ impl Ev {
                         _ => return CheckReport { text, pass: None, detail: "write the look in words: `looks(\"a cat's face from the front: round head, pointed ears, whiskers\")`".into(), look: None },
                     };
                     // Judged by writing down what the views show (`seen:`), after looking: until
-                    // then it is a warning, so it is not passed over.
+                    // then every build counts it as left to do (no warning: nothing is wrong, and
+                    // no picture can have been looked at before the first build).
                     let detail = match seen {
-                        Some(ExprKind::Str(t)) if t.split_whitespace().count() >= 6 => "observation recorded, visual match unverified".into(),
+                        Some(ExprKind::Str(t)) if t.split_whitespace().count() >= 6 => "what was seen is written down; no program judges the match".into(),
                         _ => {
-                            self.diags.push(
-                                Diag::warning("W0553", "this look has not been judged: nothing says what the pictures show against it", e.span)
-                                    .fix("render, look at each view, and write what it shows as `seen:` (`check looks(\"…\", seen: \"front: …; side: …\")`), the plain shapes you see, not the goal again. Where they fall short of the goal, change the design first"),
-                            );
-                            "judge it in the picture: write what each view shows as `seen:`".into()
+"judge it in the picture: look at each view and write what it shows as `seen:` (`check looks(\"…\", seen: \"front: …; side: …\")`), the plain shapes you see, not the goal again; where they fall short of the goal, change the design first".into()
                         }
                     };
                     return CheckReport { text, pass: None, detail, look: Some(goal) };
@@ -212,7 +216,7 @@ impl Ev {
                     }
                     return CheckReport { text: text.clone(), pass: None, detail: format!("`{n}` is a measure: compare it with a value, `{text} >= …`"), look: None };
                 }
-                if !matches!(n.as_str(), "min" | "max" | "abs" | "round_down" | "round_up" | "sqrt") {
+                if !matches!(n.as_str(), "min" | "max" | "abs" | "round" | "round_down" | "round_up" | "sqrt") {
                     return CheckReport { text, pass: None, detail: format!("`{n}` is not a check: the checks and measures are in `ploceus docs checks`"), look: None };
                 }
             }
@@ -330,17 +334,23 @@ impl Ev {
             let judged = self.eval(rhs, None, false).and_then(|r| {
                 // Equal to within what a measured solid can say: `depth(a) >= 6` holds at
                 // 5.99999 mm.
-                if dim == Dim::VOLUME && n != "volume" && let Value::Num(x, None) = &r && *x < 1000.0 {
+                // (A part's or a hollow's volume is as well told in mm³: there, only where it is some thousand times the number.)
+                if dim == Dim::VOLUME && let Value::Num(x, None) = &r && *x < 1000.0 && (n != "volume" || (300.0..3000.0).contains(&(v / *x))) {
                     no_unit = format!("; {0} has no unit and is taken as {0} mm³: `{0} ml` is a thousand times that", trim(*x));
                 }
                 let v = match &r {
+                    // (Two that overlap have no gap or play at all, not one of 0: `gap(a, b) >= 0` asks for that.)
+                    Value::Num(r, _) if matches!(n.as_str(), "gap" | "clearance") && how.starts_with(": they overlap") && matches!(op, BinOp::Ge | BinOp::Gt) => r.min(0.0) - 1.0,
                     Value::Num(r, _) if (v - r).abs() <= (r.abs() * 1e-4).min(1e-4) => *r,
                     _ => v,
                 };
                 binary(*op, Value::Num(v, Some(dim)), r, e.span)
             });
             return match judged {
-                Ok(Value::Bool(b)) => CheckReport { text, pass: Some(b), detail: shown + &no_unit, look: None },
+                Ok(Value::Bool(b)) => {
+                    let sharp = if n == "min_wall" && !b { self.sharp_in_rounded(args) } else { String::new() };
+                    CheckReport { text, pass: Some(b), detail: shown + &no_unit + &sharp, look: None }
+                }
                 Ok(_) => CheckReport { text, pass: None, detail: "a check compares with <, <=, >, >= or ==".into(), look: None },
                 Err(_) => CheckReport { text, pass: None, detail: format!("{shown}; {}", unread_limit(self, rhs, dim)), look: None },
             };
@@ -496,6 +506,7 @@ impl Ev {
                 };
                 let bed = [b.first().copied().unwrap_or(f64::INFINITY), b.get(1).copied().unwrap_or(f64::INFINITY), b.get(2).copied().unwrap_or(f64::INFINITY)];
                 let mut worst = Vec::new();
+                let mut askew = Vec::new();
                 for p in &parts {
                     if let Some((lo, hi)) = p.body.as_ref().and_then(|b| b.bounds()) {
                         let d = hi - lo;
@@ -504,13 +515,18 @@ impl Ev {
                         let side = crate::printing::side_for(p, &crate::printing::loads(), None).0;
                         let pose = crate::printer::pose_of(p, &side);
                         if !crate::printer::lies_on(p, &side, &bed) {
-                            let other = ["-z", "-y", "-x"].into_iter().filter(|s| *s != side).find(|s| crate::printer::lies_on(p, s, &bed)).map_or(String::new(), |s| format!("; it fits on its {s} side, `print: {s}` on the part"));
+                            let other = ["-z", "-y", "-x"].into_iter().filter(|s| *s != side)
+                                // (A flat thing stood on its edge fits and does not print well.)
+                                .filter(|s| crate::printer::pose_of(p, s)[2] < 3.0 * pose[2].max(40.0))
+                                .find(|s| crate::printer::lies_on(p, s, &bed)).map_or(String::new(), |s| format!("; it fits on its {s} side, `print: {s}` on the part"));
                             let how = if side == "-z" { String::new() } else { format!(" ({} x {} x {} mm with its {side} side down)", trim(pose[0]), trim(pose[1]), trim(pose[2])) };
                             worst.push(format!("{} is {} x {} x {} mm{how}{other}", p.name, trim(d.x), trim(d.y), trim(d.z)));
+                        } else if pose[0].max(pose[1]) > bed[0].max(bed[1]) + 1e-6 {
+                            askew.push(format!("`{}` ({} mm long) only corner to corner", p.name, trim(pose[0].max(pose[1]))));
                         }
                     }
                 }
-                let mut detail = worst.join(", ");
+                let mut detail = if worst.is_empty() { askew } else { worst.clone() }.join(", ");
                 if !args.iter().any(|a| a.name.as_ref().is_some_and(|n| n.name == "bed")) {
                     let pr = crate::printer::current();
                     let on = format!("on the {}{} bed", pr.bed_text(), if pr.given.contains(&"bed") { " printer" } else { " assumed (no `printer { bed: … }`)" });
@@ -545,7 +561,7 @@ impl Ev {
             },
             ExprKind::Binary { op, lhs, rhs } => {
                 let (a, b) = (self.eval(lhs, cur, false)?, self.eval(rhs, cur, false)?);
-                binary(*op, a, b, s)?
+                binary(*op, a, b, s).map_err(|e| self.unitless(e, lhs, rhs, cur))?
             }
             ExprKind::Record(fs) => {
                 let mut out = Vec::new();
@@ -569,6 +585,17 @@ impl Ev {
                 return Err(Fail::D(Diag::error("E0303", "a range lo..hi is only used in `param … in lo..hi`", s)));
             }
             ExprKind::Index { base, index } => {
+                // (`[for i in 1..n: card[i]]`: one of several made in a loop, by a number worked out.)
+                let one = match &base.kind {
+                    ExprKind::Name(n) if self.vars.get(n).is_none() && !self.part_index.contains_key(n) && !cur.is_some_and(|c| c.feats.iter().any(|f| f.name == *n)) => match self.eval(index, cur, false)? {
+                        Value::Num(k, None) if k.fract() == 0.0 && k >= 0.0 => Some(format!("{n}{}", k as u64)).filter(|m| self.part_index.contains_key(m) || cur.is_some_and(|c| c.feats.iter().any(|f| f.name == *m))),
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                if let Some(m) = one {
+                    return self.eval(&Expr { kind: ExprKind::Name(m), span: s }, cur, false);
+                }
                 let b = self.eval(base, cur, false)?;
                 let k = self.eval(index, cur, false)?;
                 self.index(b, k, s, cur)?
@@ -676,7 +703,10 @@ impl Ev {
                 return Ok(Value::Part(i));
             }
             if cur.is_some_and(|c| c.name == n) {
-                return Err(Fail::D(Diag::error("E0306", format!("part `{n}` refers to itself"), s).fix("name one of its features instead, e.g. `body.top`")));
+                return Err(Fail::D(Diag::error("E0306", format!("part `{n}` refers to itself"), s).fix(match &cur.map_or(Vec::new(), |c| c.feats.iter().map(|f| f.name.as_str()).collect::<Vec<_>>())[..] {
+                    [] => "name one of its features instead, once it has one".to_string(),
+                    [all @ .., last] => format!("name the feature that makes the face, e.g. `{0}.top` (so far: `{1}`). Where several make up one outline: `edges({0}.top, [{0}, …])`", all.first().unwrap_or(last), [all, &[*last]].concat().join("`, `")),
+                })));
             }
             return Err(Fail::D(Diag::error("E0306", format!("part `{n}` is defined further down"), s).fix(format!("move `part {n}` above this line"))));
         }
@@ -693,7 +723,8 @@ impl Ev {
             }
             _ => {}
         }
-        if arg {
+        // (One whose own line has an error is no word either: that line is what to put right.)
+        if arg && !self.valueless.iter().any(|v| v == n) {
             return Ok(Value::Words(vec![n.to_string()]));
         }
         let mut cands: Vec<&str> = self.vars.keys().map(String::as_str).collect();
@@ -701,6 +732,11 @@ impl Ev {
             cands.extend(c.feats.iter().map(|f| f.name.as_str()));
         }
         let d = Diag::error("E0206", format!("unknown name `{n}`"), s);
+        // One of several made in a `for` round lines (`fin[i] = …`): `fin1`, `fin2`.
+        let made = (1..).take_while(|i| cands.contains(&format!("{n}{i}").as_str()) || self.part_index.contains_key(&format!("{n}{i}"))).count();
+        if made > 1 {
+            return Err(Fail::D(d.fix(format!("`{n}` was made in a loop, once for each number: take one by it, `{n}[1]` to `{n}[{made}]`, all of them in a list `[for i in 1..{made}: {n}[i]]`, or put this line inside the loop, with a number of its own (`round[i] = … {n}[i] …`)"))));
+        }
         Err(Fail::D(match suggest(n, cands) {
             Some(x) => d.fix(format!("did you mean `{x}`?")),
             None => d.fix("features can only use features defined above them"),
@@ -796,6 +832,11 @@ impl Ev {
                     let inner: Vec<String> = known.iter().filter(|r| r.strip_prefix(f).is_some_and(|rest| rest.starts_with('.'))).cloned().collect();
                     // `fan.body.holes`: a standard part's connector reached through the feature
                     // that made it (it belongs to the part: `fan.holes`).
+                    let trimming = match pr {
+                        PartRef::Other(i) => Some(&self.parts[i]),
+                        PartRef::Current => cur,
+                    }
+                    .is_some_and(|p| p.trims.iter().any(|t| t == crate::value::split_copy(&name).0));
                     let part_feats = match pr {
                         PartRef::Other(i) => Some(&self.parts[i].feats),
                         PartRef::Current => cur.map(|p| &p.feats),
@@ -815,6 +856,12 @@ impl Ev {
                     }
                     if !known.iter().any(|r| r == f) && inner.is_empty() && part_feats.is_some_and(|fs| fs.iter().any(|x| x.name == f)) {
                         Value::Feature(pr, f.to_string())
+                    } else if let (true, Some(own)) = (inner.is_empty() && !known.iter().any(|r| r == f), [("bore", "side"), ("side", "bore")].iter().find(|x| x.0 == f && known.iter().any(|r| r == x.1))) {
+                        // The one round wall of a cylinder cut out (`side`) or of a hole (`bore`), by either name.
+                        Value::Faces(pr, name, vec![own.1.to_string()])
+                    } else if let (true, Some(own)) = (!known.iter().any(|r| r == f) && trimming, [("opening", "top"), ("floor", "bottom")].iter().find(|x| x.0 == f && known.iter().any(|r| r == x.1))) {
+                        // The ends of an `intersect` shape, by the names they had.
+                        Value::Faces(pr, name, vec![own.1.to_string()])
                     } else if !known.iter().any(|r| r == f) && !inner.is_empty() {
                         Value::Faces(pr, name, inner)
                     } else {
@@ -898,6 +945,10 @@ impl Ev {
                     }));
                 }
             },
+            // `[a.top, b.top].edges`: those of each.
+            Value::List(xs) if f == "edges" && !xs.is_empty() && xs.iter().all(|x| matches!(x, Value::Feature(..) | Value::Faces(..))) => {
+                Value::List(xs.into_iter().map(|x| self.field(x, f, s, cur)).collect::<R<_>>()?)
+            }
             other => {
                 // A value, not a feature or part: faces and fields belong to those. A param or
                 // `let` with the same name as a feature hides the feature.
@@ -966,7 +1017,7 @@ impl Ev {
                     Value::Dir(d) => d,
                     Value::Words(w) if w.len() == 1 => w[0].clone(),
                     Value::Num(i, None) if i >= 1.0 && i.fract() == 0.0 => format!("{i}"),
-                    v => return Err(err("E0312", format!("`side(…)` takes directions like +x or -y, or a point number of a polygon, got {}", v.describe()), a.value.span)),
+                    v => return Err(err("E0312", format!("`side(…)` takes directions like +x or -y, or a point number of a polygon, got {}", odd_number(&v)), a.value.span)),
                 };
                 let of: Vec<&String> = roles.iter().filter(|r| r.ends_with(&format!(".side({word})"))).collect();
                 if of.is_empty() {
@@ -991,7 +1042,25 @@ impl Ev {
             "side" | "end" | "corner" | "round" => {
                 let mut roles = Vec::new();
                 for a in args {
-                    match self.eval(&a.value, cur, true)? {
+                    // (`side(if k < 3 then cone else shaft)`: one name or the other.)
+                    let mut value = &a.value;
+                    while let ExprKind::Call { callee, args } = &value.kind
+                        && let (ExprKind::Name(n), [when, yes, no]) = (&callee.kind, &args[..])
+                        && n == "if"
+                        && let Value::Bool(b) = self.eval(&when.value, cur, false)?
+                    {
+                        value = if b { &yes.value } else { &no.value };
+                    }
+                    // (A point's name is meant here also where a param has the same one.)
+                    if let ExprKind::Name(n) = &value.kind
+                        && let role = format!("{m}({n})")
+                        && let Some(fi) = self.feat_info(pr, &name, cur)
+                        && fi.first(crate::value::split_copy(&name).1).faces.iter().any(|f| f.0 == role)
+                    {
+                        roles.push(role);
+                        continue;
+                    }
+                    match self.eval(value, cur, true)? {
                         Value::Dir(d) if m != "round" => {
                             let role = format!("{m}({d})");
                             roles.push(if m == "side" { self.side_facing(pr, &name, cur, &role, &d).unwrap_or(role) } else { role });
@@ -1003,8 +1072,8 @@ impl Ev {
                         v => {
                             return Err(err(
                                 "E0312",
-                                format!("`{m}(…)` takes directions like +x or -y, or a point number of a polygon, got {}", v.describe()),
-                                a.value.span,
+                                format!("`{m}(…)` takes directions like +x or -y, or a point number of a polygon, got {}", odd_number(&v)),
+                                value.span,
                             ));
                         }
                     }
@@ -1110,11 +1179,32 @@ impl Ev {
                 return Err(Fail::D(Diag::error("E0321", format!("only a flat outline can `grow:`; `{n}` is {}", sh.desc), s).fix("a pocket for a whole part is `cut fit(part, 0.3)`")));
             };
             let p = p.clone().normalized();
+            // The most of `d` every loop of it takes, to a tenth, towards none.
+            let most = || {
+                let fits = |x: f64| std::iter::once(&p.outer).chain(&p.holes).all(|l| ploceus_kernel::draft::offset_loop(l, -x).is_ok());
+                let (mut lo, mut hi) = (0i64, (d.abs() * 10.0).ceil() as i64);
+                while hi - lo > 1 {
+                    let mid = (lo + hi) / 2;
+                    if fits(d.signum() * mid as f64 * 0.1) { lo = mid } else { hi = mid }
+                }
+                (lo > 0).then(|| d.signum() * (lo as f64 * 0.1))
+            };
             let grown = |l: &ploceus_kernel::ProfileLoop| {
-                ploceus_kernel::draft::offset_loop(l, -d).map_err(|_| Fail::D(Diag::error("E0321", format!("`{n}` cannot grow by {} mm: a side or a round of it would vanish, or it has a spline side", trim(d)), s).fix("a smaller `grow:`, larger rounds, or a second outline drawn at the size wanted")))
+                ploceus_kernel::draft::offset_loop(l, -d).map_err(|e| {
+                    // (Which of them it is, where the kernel knows.)
+                    let why = if e.message.contains("steep") { "a side or a round of it would vanish" } else { &e.message };
+                    let r = |x: f64| trim((x * 10.0).round() / 10.0);
+                    let at = e.fault.at.map_or(String::new(), |q| format!(", at ({}, {}) in the outline", r(q.x), r(q.y)));
+                    let most = most().map_or(String::new(), |m| format!("`grow: {}` is the most it takes as drawn. For more, ease the outline there", r(m)));
+                    let more = if most.is_empty() { "ease the outline there" } else { &most };
+                    Fail::D(Diag::error("E0321", format!("`{n}` cannot grow by {} mm: {why}{at}", trim(d)), s).fix(format!("{more} (a wider round, a gentler bend, a longer side), or draw a second outline at the size wanted")))
+                })
             };
             sh.kind = ShapeKind::Prism(Profile { outer: grown(&p.outer)?, holes: p.holes.iter().map(grown).collect::<R<_>>()? });
-            sh.desc = format!("{} grown {}", sh.desc, trim(d));
+            // (How far its rounded corners reach was the outline's as written.)
+            let was = sh.desc.split(" (in the outline's own x and y").next().unwrap_or_default().to_string();
+            sh.desc = format!("{was} grown {}", trim(d));
+            sh.was = Some(crate::value::outline_box(&p));
         }
         if let Some(h) = h {
             if h <= 0.0 {
@@ -1269,7 +1359,7 @@ impl Ev {
                 }
             }
             let shown: Vec<String> = out.iter().map(|(k, v)| format!("{k}: {}", v.show())).collect();
-            return Ok(Value::Shape(Box::new(crate::value::Shape { kind: ShapeKind::Component { name: n.to_string(), args: out }, h: None, desc: format!("{n}({})", shown.join(", ")) })));
+            return Ok(Value::Shape(Box::new(crate::value::Shape { kind: ShapeKind::Component { name: n.to_string(), args: out }, h: None, desc: format!("{n}({})", shown.join(", ")), was: None })));
         }
         let mut a = self.args(n, args, s, cur)?;
         // `circle(6, d: 40, z: 12)`: the pattern lies level at that height, not on a face.
@@ -1395,7 +1485,11 @@ impl Ev {
                 let grid = n == "grid";
                 let nx = a.count(if grid { "nx" } else { "n" }, Some(0))?;
                 let ny = if grid { a.count("ny", Some(1))? } else { 1 };
-                let px = a.req_len(if grid { "px" } else { "pitch" }, Some(if grid { 2 } else { 1 }))?;
+                // (`grid(4, 3, pitch: 16)`: the same both ways.)
+                let px = match if grid { a.len("pitch", None)? } else { None } {
+                    Some(p) => p,
+                    None => a.req_len(if grid { "px" } else { "pitch" }, Some(if grid { 2 } else { 1 }))?,
+                };
                 let py = if grid { a.len("py", Some(3))?.unwrap_or(px) } else { 0.0 };
                 // `center: {x: 10, y: 5}`: its middle there (part coordinates) instead of the
                 // face's middle; `from: body.side(-x) - 5` (a grid): measured from a face.
@@ -1403,7 +1497,7 @@ impl Ev {
                 let from = if grid { a.take(Some("from"), None) } else { None };
                 // `row(4, 20, along: y)`: which way it runs, on any face.
                 let along = if grid { None } else { a.take(Some("along"), None) };
-                a.finish(if grid { &["nx", "ny", "px", "py", "center", "centre", "from"] } else { &["n", "pitch", "center", "centre", "along", "from"] })?;
+                a.finish(if grid { &["nx", "ny", "px", "py", "pitch", "center", "centre", "from"] } else { &["n", "pitch", "center", "centre", "along", "from"] })?;
                 if let Some((dv, ds)) = along {
                     let (dir, _) = crate::everyday::vector(&dv).filter(|(d, _)| d.length() > 1e-9).ok_or_else(|| {
                         Fail::D(Diag::error("E0656", format!("`along:` takes a direction like x, y, z or [1, 1, 0], got {}", dv.describe()), ds))
@@ -1545,7 +1639,11 @@ impl Ev {
                     x.datan2(number(1)?.0)
                 } else {
                     if let Some(d) = d {
-                        return Err(Fail::D(Diag::error("E0314", format!("`{n}` takes a plain number, got {d}"), sp).fix(format!("divide two lengths: `{n}(a / b)`"))));
+                        return Err(Fail::D(Diag::error("E0314", format!("`{n}` takes a plain number, got {d}"), sp).fix(match args.first().map(|a| &a.value.kind) {
+                            // Divided already, by something that has no unit where it is defined.
+                            Some(ExprKind::Binary { op: BinOp::Div, lhs, rhs }) => self.plain_side(lhs, rhs, cur).unwrap_or_else(|| format!("divide two lengths: `{n}(a / b)`")),
+                            _ => format!("divide two lengths: `{n}(a / b)`"),
+                        })));
                     }
                     if n != "atan" && x.abs() > 1.0 + 1e-9 {
                         return Err(Fail::D(Diag::error("E0315", format!("no angle has a {} of {}", if n == "asin" { "sine" } else { "cosine" }, trim(x)), sp).fix("the value must be from -1 to 1")));
@@ -1584,7 +1682,7 @@ impl Ev {
                 };
                 Value::Num(r, d)
             }
-            "abs" | "round_down" | "round_up" | "sqrt" | "sin" | "cos" | "tan" => {
+            "abs" | "round" | "round_down" | "round_up" | "sqrt" | "sin" | "cos" | "tan" => {
                 let (v, sp) = a.take(None, Some(0)).ok_or_else(|| err("E0314", format!("`{n}` needs a value"), s))?;
                 a.finish(&[])?;
                 let Value::Num(x, d) = v else {
@@ -1598,6 +1696,7 @@ impl Ev {
                     // How many fit: a length over a length may fall a hair short of the whole
                     // number it is (0.3 / 0.1).
                     "round_down" => Value::Num((x + 1e-9).floor(), d),
+                    "round" => Value::Num((x + 0.5 + 1e-9).floor(), d),
                     "round_up" => Value::Num((x - 1e-9).ceil(), d),
                     "sqrt" => {
                         if x < 0.0 {
@@ -1681,6 +1780,19 @@ impl Ev {
 }
 
 /// A shape or function nothing has the name of.
+/// The points of an outline one by one, also where some come in lists: `polygon([a, b, c])`,
+/// `polygon(for k in 0..4: [tip, dip])`.
+pub(crate) fn one_by_one(items: Vec<(Value, Span)>) -> Vec<(Value, Span)> {
+    let point = |x: &Value| matches!(x, Value::List(_) | Value::Record(_)) || crate::freeform::run_points(x).is_some() || crate::freeform::bow_points(x).is_some();
+    items
+        .into_iter()
+        .flat_map(|(v, sp)| match v {
+            Value::List(xs) if !xs.is_empty() && xs.iter().all(point) => one_by_one(xs.into_iter().map(|x| (x, sp)).collect()),
+            v => vec![(v, sp)],
+        })
+        .collect()
+}
+
 pub(crate) fn unknown_call(n: &str, ns: Span) -> Diag {
     let mut cands: Vec<&str> = SHAPES.to_vec();
     cands.extend(FUNCS);
@@ -1697,7 +1809,7 @@ pub(crate) fn unknown_call(n: &str, ns: Span) -> Diag {
     let d = Diag::error("E0316", format!("unknown shape or function `{n}`"), ns);
     // Words from other CAD tools, said the way this language says them.
     let other = match n {
-        "torus" | "ring" | "donut" => Some("a ring is a round outline turned round an axis away from it: `revolve(polygon([13, -6, 6], [25, -6, 6], [25, 6, 6], [13, 6, 6]))` is a 12 mm bar bent into a ring (each corner rounded by 6); a flat ring is a `tube(d:, t:, h:)`"),
+        "torus" | "ring" | "donut" => Some("a ring is a round outline turned round an axis away from it: `revolve(polygon([13, -6, 6], [25, -6, 6], [25, 6, 6], [13, 6, 6]))` is a 12 mm bar bent into a ring (each corner rounded by 6); a flat ring is a `tube(od:, id:, h:)`"),
         "rotate" | "rotation" | "turn" => Some("turn a feature with the `spin: 30 deg` clause (about its face's normal) or `tilt:`"),
         "translate" | "move" | "offset_by" => Some("place a feature with `on <part>.<face>` and `at {x:, y:}`, or `at {x:, y:, z:}` in the world"),
         "extrude" | "linear_extrude" => Some("an outline gets its height directly: `polygon([x, y], …, h: 10)`, `spline(…, h: 10)`"),
@@ -1706,8 +1818,17 @@ pub(crate) fn unknown_call(n: &str, ns: Span) -> Diag {
         "difference" | "subtract" => Some("remove with `cut`: `x = cut box(…) on body.top`"),
         "intersection" | "intersect" => Some("there is no intersection yet: cut away what is outside instead"),
         "cube" | "cuboid" => Some("`box(w, d, h: )`"),
+        "sign" | "sgn" => Some("`if x < 0 then -1 else 1`"),
+        "hypot" => Some("`sqrt(x*x + y*y)`"),
+        "lerp" | "mix" => Some("`a + (b - a)*t`"),
+        "clamp" => Some("`min(max(x, low), high)`"),
+        "hexagon" => Some("`hex(af: 20, h: 8)` is 20 mm across the flats"),
+        "octagon" | "pentagon" | "triangle" | "ngon" | "regular_polygon" | "prism" => Some("points on a circle: `polygon(for k in 0..7: [20*cos(45*k), 20*sin(45*k)], h: 8)` has 8 sides (each point may take `r:` to round its corner)"),
+        "star" => Some("points at two radii in turn: `polygon(for k in 0..4: [[30*cos(72*k), 30*sin(72*k)], [14*cos(72*k + 36), 14*sin(72*k + 36)]], h: 8)` has 5 tips (each point may take `r:` to round its corner)"),
+        "wedge" | "pyramid" => Some("a wedge is its side view pushed out along an axis: `polygon([0, 0], [60, 0], [0, 20], h: 30) along +y`; a pyramid with its top cut off is `loft(rect(40, 40), rect(10, 10), at: [0, 30])`"),
+        "pipe" => Some("straight, `tube(od: 20, id: 16, h: 50)`; along a path, `sweep(circle(d: 12), along: path([0, 0, 0], [0, 0, 40], [40, 0, 40], r: 15))`"),
         "cylinder_hole" | "drill" | "bore" => Some("`cut hole(d: 3, depth: 6)` or `hole(M3 clearance)`"),
-        "round" => Some("to the nearest whole number: `floor(x + 0.5)`; to a tenth: `floor(x * 10 + 0.5) / 10`"),
+        "rounded_rect" | "round_rect" | "rounded_rectangle" | "roundrect" | "rectangle" => Some("an outline (in `loft`, `sweep`) is `rect(60, 40, r: 8)`; a solid is `box(60, 40, h: 10)`, with its corners rounded `rounded_box(60, 40, h: 10, r: 8)`"),
         "circle" => Some("as a shape: `cylinder(d:, h:)`; `circle(n, d:)` is a pattern of points for `at`"),
         _ => None,
     };
@@ -1760,6 +1881,9 @@ fn face_sel(v: &Value, s: Span) -> R<Vec<FaceSel>> {
         Value::Words(w) => Err(Fail::D(
             Diag::error("E0206", format!("unknown feature `{}`", w.join(" ")), s).fix("name a feature defined above this line, or one of its faces like `body.top`"),
         )),
+        Value::Edges(_) => Err(Fail::D(
+            Diag::error("E0329", "expected a feature or face like `body.top`, got edges", s).fix("`edges(face, feature)` takes faces and features: `edges(body.top, body)` is the outline of that face alone, without the holes in it; `body.top.edges` is all its edges, and stands by itself, not inside `edges(…)`"),
+        )),
         other => Err(err("E0329", format!("expected a feature or face like `body.top`, got {}", other.describe()), s)),
     }
 }
@@ -1769,7 +1893,7 @@ fn along(a: &mut Args) -> R<Option<String>> {
     match a.take(Some("along"), Some(0)) {
         None => Ok(None),
         Some((Value::Dir(d), _)) => Ok(Some(d.trim_start_matches(['+', '-']).to_string())),
-        Some((v, s)) => Err(err("E0329", format!("`along` takes an axis x, y or z, got {}", v.describe()), s)),
+        Some((v, s)) => Err(Fail::D(Diag::error("E0329", format!("`along` takes an axis x, y or z, got {}", v.describe()), s).fix("edges that run at a slant go by the two faces they lie between: `edges(front.side(2), front.round(3))`"))),
     }
 }
 
@@ -1812,7 +1936,7 @@ pub(crate) fn check_text(e: &Expr) -> String {
 }
 
 /// `e` with the name `var` standing for `v` (a `for`'s own name).
-fn with_value(e: &Expr, var: &str, v: &ExprKind) -> Expr {
+pub(crate) fn with_value(e: &Expr, var: &str, v: &ExprKind) -> Expr {
     let go = |x: &Expr| with_value(x, var, v);
     let bx = |x: &Expr| Box::new(go(x));
     let kind = match &e.kind {
@@ -2203,6 +2327,9 @@ impl Args {
             let twin = match n.as_str() { "h" => "depth", "depth" => "h", _ => "" };
             if !allowed.contains(&n.as_str()) && !allowed.contains(&twin) {
                 let d = Diag::error("E0321", format!("`{}` has no argument `{n}`", self.f), *ns);
+                if self.f == "revolve" && matches!(n.as_str(), "r" | "d" | "radius") {
+                    return Err(Fail::D(d.fix("how far the outline is from the axis is where it is drawn, or its `at`: `revolve(circle(d: 10) at [30, 0])` is a ring of 10 mm bar, its middle 30 mm from the axis")));
+                }
                 // Long forms models tend to write, mapped to the short names the language uses.
                 const ALIASES: &[(&str, &str)] = &[
                     ("dia", "d"), ("diameter", "d"), ("radius", "r"), ("height", "h"),
@@ -2211,7 +2338,7 @@ impl Args {
                 ];
                 let alias = ALIASES.iter().find(|(a, t)| a == n && allowed.contains(t)).map(|x| x.1);
                 if matches!(n.as_str(), "x" | "y" | "z") && matches!(self.f.as_str(), "rounded_box" | "rounded_plate") {
-                    return Err(Fail::D(d.fix(format!("`{}`: its width, depth and height as it stands on the face it is on", if self.f == "rounded_box" { "rounded_box(w: 40, d: 30, h: 20, r: 3)" } else { "rounded_plate(w: 40, d: 30, t: 3, r: 3)" }))));
+                    return Err(Fail::D(d.fix(format!("`{}`: its width, depth and height as it stands on the face it is on (`x:`, `y:`, `z:` are for `box`)", if self.f == "rounded_box" { "rounded_box(w: 40, d: 30, h: 20, r: 3)" } else { "rounded_plate(w: 40, d: 30, t: 3, r: 3)" }))));
                 }
                 return Err(Fail::D(match alias.or_else(|| suggest(n, allowed.iter().copied())) {
                     Some(x) => d.fix(format!("did you mean `{x}:`?")),
@@ -2227,11 +2354,16 @@ impl Args {
     pub fn named_points(&mut self, reserved: &[&str]) {
         let mut moved: Vec<(Value, Span)> = Vec::new();
         for slot in self.named.iter_mut() {
-            if let Some((n, Value::List(_), _, _)) = slot
+            // (An `arc(…)` or a `spline(…)` among them is named like a point.)
+            if let Some((n, v, _, _)) = slot
+                && (matches!(v, Value::List(_)) || crate::freeform::bow_points(v).is_some() || crate::freeform::run_points(v).is_some())
                 && !reserved.contains(&n.as_str())
             {
                 let (n, v, vs, ns) = slot.take().expect("checked");
-                let Value::List(mut xs) = v else { unreachable!() };
+                let mut xs = match v {
+                    Value::List(xs) => xs,
+                    arc => vec![arc],
+                };
                 xs.push(Value::Str(n));
                 moved.push((Value::List(xs), Span { start: ns.start, end: vs.end }));
             }
@@ -2250,9 +2382,12 @@ impl Args {
         if let Some((n, _, _, ns)) = self.named.drain(..).flatten().next() {
             if allowed.contains(&n.as_str()) {
                 // Given twice: the first was used.
-                return Err(Fail::D(Diag::error("E0321", format!("`{}` has no second argument `{n}`: it takes `{n}:` once", self.f), ns).fix(format!("keep one `{n}:`"))));
+                return Err(Fail::D(Diag::error("E0321", format!("`{}` has no second argument `{n}`: it takes `{n}:` once", self.f), ns).fix(if self.f == "loft" && n == "at" { "`at:` is one list with a place for every outline, last in the brackets: `loft(rect(40, 40), circle(d: 30), at: [[0, 0, 0], [0, 0, 50]])`".to_string() } else { format!("keep one `{n}:`") })));
             }
             let d = Diag::error("E0321", format!("`{}` has no argument `{n}`", self.f), ns);
+            if n == "grow" {
+                return Err(Fail::D(d.fix(format!("`grow:` is for an outline that has a name: `let edge = {}(…)`, then `edge(grow: 0.3, h: 5)`", self.f))));
+            }
             return Err(Fail::D(match suggest(&n, allowed.iter().copied()) {
                 Some(x) => d.fix(format!("did you mean `{x}:`?")),
                 None if allowed.is_empty() => d.fix("remove it"),
@@ -2301,7 +2436,7 @@ fn shape(n: &str, a: &mut Args, s: Span, own: &[crate::catalog::Entry]) -> R<Sha
         "cone" => &["d1", "d2", "h", "depth"],
         "polygon" => &["h", "depth", "r"],
         "stroke" => &["w", "h", "depth", "r", "round"],
-        "revolve" => &["angle", "start"],
+        "revolve" => &["angle", "start", "at"],
         "sphere" | "ball" => &["d", "r"],
         "ellipsoid" => &["w", "d", "h"],
         "dome" => &["d", "h", "depth"],
@@ -2358,19 +2493,19 @@ fn shape(n: &str, a: &mut Args, s: Span, own: &[crate::catalog::Entry]) -> R<Sha
             let size_of = |v: f64, what: &str| if v.is_nan() { Ok(v) } else { positive(v, what) };
             let part = |k: &str, v: f64| if v.is_nan() { String::new() } else { format!("{k}{}", trim(v)) };
             a.finish(&["x", "y", "z"])?;
-            Shape { kind: ShapeKind::Sized { x: size_of(x, "x size")?, y: size_of(y, "y size")?, z: size_of(z, "z size")? }, h: None, desc: format!("{n}{}{}{}", part(" x", x), part(" y", y), part(" z", z)) }
+            Shape { kind: ShapeKind::Sized { x: size_of(x, "x size")?, y: size_of(y, "y size")?, z: size_of(z, "z size")? }, h: None, desc: format!("{n}{}{}{}", part(" x", x), part(" y", y), part(" z", z)), was: None }
         }
         "box" | "block" => {
             let (w, d, h3) = dims2(a)?;
             let h = a.len("h", Some(2))?.or(h3);
             a.finish(&["w", "d", "h"])?;
-            Shape { kind: ShapeKind::Prism(Profile::rect(positive(w, "width")?, positive(d, "depth")?)), h, desc: format!("{n} {}x{}{}", trim(w), trim(d), h.map(|h| format!("x{}", trim(h))).unwrap_or_default()) }
+            Shape { kind: ShapeKind::Prism(Profile::rect(positive(w, "width")?, positive(d, "depth")?)), h, desc: format!("{n} {}x{}{}", trim(w), trim(d), h.map(|h| format!("x{}", trim(h))).unwrap_or_default()), was: None }
         }
         "plate" => {
             let (w, d, _) = dims2(a)?;
             let t = a.req_len("t", None)?;
             a.finish(&["w", "d", "t"])?;
-            Shape { kind: ShapeKind::Prism(Profile::rect(positive(w, "width")?, positive(d, "depth")?)), h: Some(t), desc: format!("plate {}x{}x{}", trim(w), trim(d), trim(t)) }
+            Shape { kind: ShapeKind::Prism(Profile::rect(positive(w, "width")?, positive(d, "depth")?)), h: Some(t), desc: format!("plate {}x{}x{}", trim(w), trim(d), trim(t)), was: None }
         }
         "rounded_box" | "rounded_plate" => {
             let (w, d, h3) = dims2(a)?;
@@ -2380,7 +2515,7 @@ fn shape(n: &str, a: &mut Args, s: Span, own: &[crate::catalog::Entry]) -> R<Sha
             if r * 2.0 > w.min(d) + 1e-9 {
                 return Err(Fail::D(Diag::error("E0325", format!("corner radius {} is more than half the smaller side ({})", trim(r), trim(w.min(d))), s).fix(format!("use r <= {}", trim(w.min(d) / 2.0)))));
             }
-            Shape { kind: ShapeKind::Prism(Profile::rounded_rect(w, d, r)), h, desc: format!("{n} {}x{}{} r{}", trim(w), trim(d), h.map(|h| format!("x{}", trim(h))).unwrap_or_default(), trim(r)) }
+            Shape { kind: ShapeKind::Prism(Profile::rounded_rect(w, d, r)), h, desc: format!("{n} {}x{}{} r{}", trim(w), trim(d), h.map(|h| format!("x{}", trim(h))).unwrap_or_default(), trim(r)), was: None }
         }
         "cylinder" => {
             let r = match (a.len("d", Some(0))?, a.len("r", None)?) {
@@ -2391,7 +2526,7 @@ fn shape(n: &str, a: &mut Args, s: Span, own: &[crate::catalog::Entry]) -> R<Sha
             };
             let h = a.len("h", Some(1))?;
             a.finish(&["d", "r", "h"])?;
-            Shape { kind: ShapeKind::Prism(Profile::circle(positive(r, "radius")?, "side")), h, desc: format!("cylinder d{}{}", trim(2.0 * r), h.map(|h| format!(" h{}", trim(h))).unwrap_or_default()) }
+            Shape { kind: ShapeKind::Prism(Profile::circle(positive(r, "radius")?, "side")), h, desc: format!("cylinder d{}{}", trim(2.0 * r), h.map(|h| format!(" h{}", trim(h))).unwrap_or_default()), was: None }
         }
         "tube" => {
             let od = match a.len("d", None)? {
@@ -2409,7 +2544,7 @@ fn shape(n: &str, a: &mut Args, s: Span, own: &[crate::catalog::Entry]) -> R<Sha
             let h = a.len("h", Some(2))?;
             a.finish(&["od", "id", "wall", "h"])?;
             let p = Profile::circle(od / 2.0, "outside").with_hole(ploceus_kernel::profile::circle_loop(v2(0.0, 0.0), id / 2.0, "bore"));
-            Shape { kind: ShapeKind::Prism(p), h, desc: format!("tube d{}/{}", trim(od), trim(id)) }
+            Shape { kind: ShapeKind::Prism(p), h, desc: format!("tube d{}/{}", trim(od), trim(id)), was: None }
         }
         "hex" => {
             // Across flats, written or from a nut size (`hex(M3 nut)`: a nut trap with 0.3 mm
@@ -2435,7 +2570,7 @@ fn shape(n: &str, a: &mut Args, s: Span, own: &[crate::catalog::Entry]) -> R<Sha
             };
             let h = a.len("h", None)?.or(h0);
             a.finish(&["af", "h", "depth"])?;
-            Shape { kind: ShapeKind::Prism(Profile::hex(positive(af, "across flats")?)), h, desc: format!("hex af{}{note}", trim(af)) }
+            Shape { kind: ShapeKind::Prism(Profile::hex(positive(af, "across flats")?)), h, desc: format!("hex af{}{note}", trim(af)), was: None }
         }
         "fit" => {
             // A part, or a socket on one (`fit(board.usb)`): the room its plug needs in front of it.
@@ -2454,7 +2589,7 @@ fn shape(n: &str, a: &mut Args, s: Span, own: &[crate::catalog::Entry]) -> R<Sha
             if c < 0.0 {
                 return Err(Fail::D(Diag::error("E0328", "the clearance is how much bigger the cavity is: give a positive length", s)));
             }
-            Shape { kind: ShapeKind::Fit { part: i, clearance: c, port }, h: None, desc: format!("fit (part {i}), {} mm clearance", trim(c)) }
+            Shape { kind: ShapeKind::Fit { part: i, clearance: c, port }, h: None, desc: format!("fit (part {i}), {} mm clearance", trim(c)), was: None }
         }
         "slot" => {
             let l = a.req_len("l", Some(0))?;
@@ -2464,7 +2599,7 @@ fn shape(n: &str, a: &mut Args, s: Span, own: &[crate::catalog::Entry]) -> R<Sha
             let (pl, pw) = (positive(l, "length")?, positive(w, "width")?);
             // `slot(4.5, 11)`: longer the other way, so it stands upright.
             let outline = if w > l { Profile::slot(pw, pl).quarter_turn() } else { Profile::slot(pl, pw) };
-            Shape { kind: ShapeKind::Prism(outline), h, desc: format!("slot {}x{}", trim(l), trim(w)) }
+            Shape { kind: ShapeKind::Prism(outline), h, desc: format!("slot {}x{}", trim(l), trim(w)), was: None }
         }
         // A socket a plug goes into from outside (`cut port(9, 3.2) on phone.bottom`): a rounded
         // slot, 7 mm deep unless told. The build checks a plug and its cable can reach it.
@@ -2487,7 +2622,7 @@ fn shape(n: &str, a: &mut Args, s: Span, own: &[crate::catalog::Entry]) -> R<Sha
             }
             a.finish(&["w", "h", "depth", "plug"])?;
             let (w, h) = (positive(w, "width")?, positive(h, "height")?);
-            Shape { kind: ShapeKind::Prism(Profile::rounded_rect(w, h, w.min(h) * 0.45)), h: Some(depth), desc: format!("port {}x{} plug {}", trim(w), trim(h), trim(plug)) }
+            Shape { kind: ShapeKind::Prism(Profile::rounded_rect(w, h, w.min(h) * 0.45)), h: Some(depth), desc: format!("port {}x{} plug {}", trim(w), trim(h), trim(plug)), was: None }
         }
         "hole" => {
             let mut note = String::new();
@@ -2507,8 +2642,12 @@ fn shape(n: &str, a: &mut Args, s: Span, own: &[crate::catalog::Entry]) -> R<Sha
                     note = n;
                     head = h;
                     d
+                } else if let Some((d, n, h)) = wood_screw_hole(own, &w) {
+                    note = n;
+                    head = h;
+                    d
                 } else {
-                    let hint = "a screw's hole is `M3 clearance`, `M3 tap` (`M12x1.5 tap` for a fine thread), `M3 countersunk` or `M3 counterbore`; a bought part's is its name, `608 bearing`, `M3 insert` or `G1/4x13 bsp thread`; or give `d: 3.4`";
+                    let hint = "a screw's hole is `M3 clearance`, `M3 tap` (`M12x1.5 tap` for a fine thread), `M3 countersunk` or `M3 counterbore`; a wood screw's `4x20 wood screw countersunk` or `4x20 wood screw pilot`; a bought part's is its name, `608 bearing`, `M3 insert` or `G1/4x13 bsp thread`; or give `d: 3.4`";
                     let it = self_item(own, &w, ws).map_err(|e| match e {
                         Fail::D(d) => {
                             let known = d.message.contains("is not a size");
@@ -2592,7 +2731,7 @@ fn shape(n: &str, a: &mut Args, s: Span, own: &[crate::catalog::Entry]) -> R<Sha
                 }
                 let kind = ShapeKind::Everyday(std::sync::Arc::new(crate::everyday::Spec::PrintHole { r: d / 2.0, form }));
                 let label = if note.is_empty() { String::new() } else { note.clone() };
-                return Ok(Shape { kind, h: depth, desc: format!("hole d{}{label} print {}", trim(d), form.name()) });
+                return Ok(Shape { kind, h: depth, desc: format!("hole d{}{label} print {}", trim(d), form.name()), was: None });
             }
             if let Some((class, ws)) = fit {
                 if (!note.is_empty() && !seat) || head.is_some() || csk.is_some() || cbore.is_some() || flat.is_some() {
@@ -2603,7 +2742,7 @@ fn shape(n: &str, a: &mut Args, s: Span, own: &[crate::catalog::Entry]) -> R<Sha
                 }
                 // Cut for a hole standing upright; turned to the way it lies once placed.
                 let k = crate::printing::fits::cut(d, crate::printing::fits::class(&class).unwrap_or(0.0), crate::printer::current().nozzle, crate::printer::current().layer, &crate::printer::current().material.unwrap_or_default(), true);
-                return Ok(Shape { kind: ShapeKind::Prism(Profile::circle(k.d / 2.0, "bore")), h: depth, desc: format!("hole d{} fit {class}{note}", trim(d)) });
+                return Ok(Shape { kind: ShapeKind::Prism(Profile::circle(k.d / 2.0, "bore")), h: depth, desc: format!("hole d{} fit {class}{note}", trim(d)), was: None });
             }
             // A D-shaft bore: `flat` is across the flat, from the flat to the far side.
             if let Some(f) = flat {
@@ -2616,7 +2755,7 @@ fn shape(n: &str, a: &mut Args, s: Span, own: &[crate::catalog::Entry]) -> R<Sha
                             .fix("`flat` is the across-flat size, from the flat to the far side of the round (a 6 mm D-shaft is often 4.5 or 5.5 across the flat)"),
                     ));
                 }
-                return Ok(Shape { kind: ShapeKind::Prism(Profile::d_flat(d / 2.0, f)), h: depth, desc: format!("hole d{} flat {} (flat {} from centre)", trim(d), trim(f), trim(f - d / 2.0)) });
+                return Ok(Shape { kind: ShapeKind::Prism(Profile::d_flat(d / 2.0, f)), h: depth, desc: format!("hole d{} flat {} (flat {} from centre)", trim(d), trim(f), trim(f - d / 2.0)), was: None });
             }
             match (csk, cbore, cbore_depth) {
                 (Some(_), Some(_), _) => return Err(err("E0326", "give `csk` or `cbore`, not both", s)),
@@ -2646,7 +2785,7 @@ fn shape(n: &str, a: &mut Args, s: Span, own: &[crate::catalog::Entry]) -> R<Sha
                     None => String::new(),
                 };
             }
-            Shape { kind, h: depth, desc: format!("hole d{}{note}", trim(d)) }
+            Shape { kind, h: depth, desc: format!("hole d{}{note}", trim(d)), was: None }
         }
         // The opening a panel needs for a bought part: `cutout(IEC inlet)`.
         "cutout" => {
@@ -2660,9 +2799,9 @@ fn shape(n: &str, a: &mut Args, s: Span, own: &[crate::catalog::Entry]) -> R<Sha
             if let Some((w, h, r)) = it.cutout() {
                 let (w, h) = (w + 2.0 * c, h + 2.0 * c);
                 let profile = if r + c > 0.0 { Profile::rounded_rect(w, h, (r + c).min(0.499 * w.min(h))) } else { Profile::rect(w, h) };
-                Shape { kind: ShapeKind::Prism(profile), h: depth, desc: format!("cutout {}x{} ({})", trim(w), trim(h), it.label()) }
+                Shape { kind: ShapeKind::Prism(profile), h: depth, desc: format!("cutout {}x{} ({})", trim(w), trim(h), it.label()), was: None }
             } else if let Some(d) = it.cutout_d().or(it.number("hole")) {
-                Shape { kind: ShapeKind::Prism(Profile::circle(d / 2.0 + c, "bore")), h: depth, desc: format!("cutout d{} ({})", trim(d + 2.0 * c), it.label()) }
+                Shape { kind: ShapeKind::Prism(Profile::circle(d / 2.0 + c, "bore")), h: depth, desc: format!("cutout d{} ({})", trim(d + 2.0 * c), it.label()), was: None }
             } else {
                 return Err(Fail::D(Diag::error("E0327", format!("the catalogue gives no panel opening for {}", it.label()), ws).fix("cut it by size, or make room for the part itself: `cut fit(part, 0.3)`")));
             }
@@ -2675,7 +2814,7 @@ fn shape(n: &str, a: &mut Args, s: Span, own: &[crate::catalog::Entry]) -> R<Sha
             a.finish(&["d", "h", "root"])?;
             let root_shown = if root == crate::roots::AUTO { format!(" root auto r{}", trim(crate::roots::boss_root(d, h))) } else { crate::roots::shown(root) };
             let desc = format!("boss d{}{}{root_shown}", trim(d), h.map(|h| format!(" h{}", trim(h))).unwrap_or_default());
-            Shape { kind: ShapeKind::Everyday(std::sync::Arc::new(crate::everyday::Spec::Boss { d, root })), h, desc }
+            Shape { kind: ShapeKind::Everyday(std::sync::Arc::new(crate::everyday::Spec::Boss { d, root })), h, desc, was: None }
         }
         // A triangular rib in the corner between two faces (`between floor and wall`).
         "rib" | "gusset" | "web" => {
@@ -2708,7 +2847,7 @@ fn shape(n: &str, a: &mut Args, s: Span, own: &[crate::catalog::Entry]) -> R<Sha
             };
             let shown = format!("{shown}{}", crate::roots::shown(root));
             let g = crate::everyday::Gusset { legs, t, root, n: count, word: n.to_string() };
-            Shape { kind: ShapeKind::Everyday(std::sync::Arc::new(crate::everyday::Spec::Gusset(g))), h: None, desc: shown }
+            Shape { kind: ShapeKind::Everyday(std::sync::Arc::new(crate::everyday::Spec::Gusset(g))), h: None, desc: shown, was: None }
         }
         "polygon" => {
             let h = a.len("h", None)?.or(a.len("depth", None)?);
@@ -2717,17 +2856,29 @@ fn shape(n: &str, a: &mut Args, s: Span, own: &[crate::catalog::Entry]) -> R<Sha
             // Points passed through smoothly (`spline([x, y], …)` between two corners).
             let mut smooth: Vec<bool> = Vec::new();
             let items: Vec<(Value, Span)> = a.pos.drain(..).flatten().collect();
-            // One list of points, or the points one by one.
-            let items = match items.as_slice() {
-                [(Value::List(xs), sp)] if xs.iter().all(|x| matches!(x, Value::List(_) | Value::Record(_))) => xs.iter().map(|x| (x.clone(), *sp)).collect(),
-                _ => items,
-            };
+            let items = one_by_one(items);
             // Points named in the outline (`toe: [40, 0]`, a sketch's points): their sides and
             // rounds answer to the name too, so later edits that insert points do not move them.
             let mut names: Vec<(usize, String)> = Vec::new();
+            // Stretches of a circle (`arc(…)`): from which point to which, and which item.
+            let mut bows: Vec<(usize, usize, usize)> = Vec::new();
             for (k, (v, sp)) in items.iter().enumerate() {
                 let (v, pname) = crate::everyday::point_name(v);
-                let v = &v;
+                let v = match &v {
+                    Value::List(xs) if xs.len() == 1 && (crate::freeform::bow_points(&xs[0]).is_some() || crate::freeform::run_points(&xs[0]).is_some()) => &xs[0],
+                    v => v,
+                };
+                let bow = crate::freeform::bow_points(v);
+                // (An arc's ends may be written as points beside it too, or be another arc's: one point, the
+                // one this arc starts from. Before anything is counted: the names go by the count.)
+                if bow.as_ref().is_some_and(|b| pts.last().is_some_and(|p| p.0.distance(b[0].0) < 1e-6)) && smooth.last() == Some(&false) {
+                    if let Some(b) = bows.last_mut().filter(|b| b.1 == pts.len()) {
+                        b.1 -= 1;
+                    }
+                    pts.pop();
+                    smooth.pop();
+                }
+                let named = pname.is_some();
                 if let Some(nm) = pname {
                     if !crate::everyday::valid_point_name(&nm) {
                         return Err(Fail::D(Diag::error("E0340", format!("point {} of the polygon is named `{nm}`, which cannot name a face", k + 1), *sp).fix("name points with a word (letters, digits and _), like `toe: [40, 0]`")));
@@ -2735,10 +2886,23 @@ fn shape(n: &str, a: &mut Args, s: Span, own: &[crate::catalog::Entry]) -> R<Sha
                     if names.iter().any(|(_, x)| *x == nm) {
                         return Err(Fail::D(Diag::error("E0340", format!("two points of the polygon are named `{nm}`"), *sp).fix("give each point its own name")));
                     }
-                    names.push((pts.len() + 1, nm));
+                    // (A run is the side that starts at the point before it.)
+                    let run = crate::freeform::run_points(v).is_some();
+                    names.push((pts.len() + usize::from(!run) - bows.iter().map(|b| b.1 - b.0 - 1).sum::<usize>(), nm));
+                }
+                if let Some(bow) = bow {
+                    bows.push((pts.len(), pts.len() + bow.len(), k));
+                    for p in bow {
+                        pts.push(*p);
+                        smooth.push(false);
+                    }
+                    continue;
                 }
                 if let Some(run) = crate::freeform::run_points(v) {
-                    for p in run {
+                    // (It runs from the point written before it to the one after: either may be
+                    // written in it once more.)
+                    let again = usize::from(run.len() > 1 && pts.last().is_some_and(|p| p.0.distance(run[0]) < 1e-6));
+                    for p in run.into_iter().skip(again) {
                         pts.push((p, 0.0));
                         smooth.push(true);
                     }
@@ -2754,6 +2918,24 @@ fn shape(n: &str, a: &mut Args, s: Span, own: &[crate::catalog::Entry]) -> R<Sha
                         ));
                     }
                 };
+                // The end of the arc before it, written once more.
+                if let [x, y] = nums.as_slice() && bows.last().is_some_and(|b| b.1 == pts.len()) && pts.last().is_some_and(|p| p.0.distance(v2(*x, *y)) < 1e-6) {
+                    smooth.pop();
+                    if let Some(n) = names.last_mut().filter(|_| named) {
+                        n.0 -= 1;
+                    }
+                    continue;
+                }
+                if let [x, y, ..] = nums.as_slice()
+                    && let [.., _, true, false] = smooth.as_slice()
+                    && pts.last().is_some_and(|p| p.0.distance(v2(*x, *y)) < 1e-6)
+                {
+                    pts.pop();
+                    smooth.remove(smooth.len() - 2);
+                    if let Some(n) = names.last_mut().filter(|_| named) {
+                        n.0 -= 1;
+                    }
+                }
                 match nums.as_slice() {
                     [x, y] => pts.push((v2(*x, *y), r_all)),
                     [x, y, r] => pts.push((v2(*x, *y), *r)),
@@ -2761,6 +2943,24 @@ fn shape(n: &str, a: &mut Args, s: Span, own: &[crate::catalog::Entry]) -> R<Sha
                 }
             }
             a.finish(&["h", "depth", "r"])?;
+            // (A run written first is the side of the last point; an arc first, its start last.)
+            for n in names.iter_mut().filter(|n| n.0 == 0) {
+                n.0 = pts.len() - bows.iter().map(|b| b.1 - b.0 - 1).sum::<usize>();
+            }
+            // (A run written last, that ends by coming to the first point.)
+            if smooth.last() == Some(&true) && pts.len() > 3 && pts[pts.len() - 1].0.distance(pts[0].0) < 1e-6 {
+                pts.pop();
+                smooth.pop();
+            }
+            // (The last point is the first once more: beside an arc at either end.)
+            let ends_bow = bows.last().is_some_and(|b| b.1 == pts.len());
+            if (bows.first().is_some_and(|b| b.0 == 0) || ends_bow) && smooth.last() == Some(&false) && pts.len() > 3 && pts[pts.len() - 1].0.distance(pts[0].0) < 1e-6 {
+                if let Some(b) = bows.last_mut().filter(|_| ends_bow) {
+                    b.1 -= 1;
+                }
+                pts.pop();
+                smooth.pop();
+            }
             let runs = smooth.iter().filter(|x| **x).count();
             let p = if runs == 0 {
                 ploceus_kernel::polygon(&pts)
@@ -2778,23 +2978,63 @@ fn shape(n: &str, a: &mut Args, s: Span, own: &[crate::catalog::Entry]) -> R<Sha
                 Fail::D(Diag::error("E0341", m, s).fix(fix))
             })?;
             let mut p = p;
+            if !bows.is_empty() {
+                p.outer.segs = crate::everyday::joined_arcs(std::mem::take(&mut p.outer.segs), &bows);
+            }
             crate::everyday::name_segments(&mut p, &names);
-            let desc = if runs == 0 { format!("polygon {} points", pts.len()) } else { format!("polygon {} points ({runs} smooth)", pts.len()) };
-            Shape { kind: ShapeKind::Prism(p), h, desc: format!("{desc}{}", h.map(|h| format!(" h{}", trim(h))).unwrap_or_default()) }
+            let mut desc = if runs == 0 { format!("polygon {} points", pts.len() - bows.iter().map(|b| b.1 - b.0 - 1).sum::<usize>()) } else { format!("polygon {} points ({runs} smooth)", pts.len()) };
+            // A round on a sharp corner that is the outline's furthest point draws it in: the size
+            // written there is no longer the part's.
+            if runs == 0 && pts.iter().enumerate().any(|(i, q)| q.1 > 0.0 && !bows.iter().any(|b| (b.0..b.1).contains(&i))) {
+                let on: Vec<ploceus_geom::Vec2> = p.outer.segs.iter().flat_map(|s| s.sample(24)).collect();
+                let far = |of: &mut dyn Iterator<Item = ploceus_geom::Vec2>, d: (f64, f64)| of.map(|q| q.x * d.0 + q.y * d.1).fold(f64::NEG_INFINITY, f64::max);
+                let less: Vec<String> = [((1.0, 0.0), "x"), ((-1.0, 0.0), "x"), ((0.0, 1.0), "y"), ((0.0, -1.0), "y")]
+                    .into_iter()
+                    .filter_map(|(d, n)| {
+                        let (was, now) = (far(&mut pts.iter().enumerate().filter(|(i, _)| !bows.iter().any(|b| (b.0..b.1).contains(i))).map(|(_, q)| q.0), d), far(&mut on.iter().copied(), d));
+                        let sign = d.0 + d.1;
+                        // (A round size reached from a corner drawn at an odd one: it was put right already.)
+                        let even = |v: f64| (v * 2.0 - (v * 2.0).round()).abs() < 0.1;
+                        (was - now > 0.3 && !(even(now) && !even(was))).then(|| {
+                            let r = |v: f64| trim((sign * v * 100.0).round() / 100.0);
+                            format!("{n} {} and not the {} its sharp corner is drawn at; should it reach {}, draw that corner at about {}", r(now), r(was), r(was), r(2.0 * was - now))
+                        })
+                    })
+                    .collect();
+                if !less.is_empty() {
+                    desc += &format!(" (in the outline's own x and y: rounded, it reaches {})", less.join(", "));
+                }
+            }
+            // Where a named side runs: from its point to the next, which is not always the one meant.
+            if (1..=6).contains(&names.len()) {
+                let at = |q: ploceus_geom::Vec2| format!("({}, {})", trim((q.x * 100.0).round() / 100.0), trim((q.y * 100.0).round() / 100.0));
+                let runs: Vec<String> = names
+                    .iter()
+                    .filter_map(|(k, n)| {
+                        let s = p.outer.segs.iter().find(|s| s.role().split(crate::everyday::NAME_SEP).next() == Some(format!("side({k})").as_str()))?;
+                        Some(format!("`{n}` {} to {}", at(s.start()), at(s.end())))
+                    })
+                    .collect();
+                if !runs.is_empty() {
+                    desc += &format!(" (side{} {})", if runs.len() == 1 { "" } else { "s" }, runs.join(", "));
+                }
+            }
+            Shape { kind: ShapeKind::Prism(p), h, desc: format!("{desc}{}", h.map(|h| format!(" h{}", trim(h))).unwrap_or_default()), was: None }
         }
         "stroke" => {
             let w = positive(a.req_len("w", None)?, "width")?;
             let h = a.len("h", None)?.or(a.len("depth", None)?);
             let r = a.len("r", None)?.unwrap_or(0.0);
             let round = match a.take(Some("round"), None) {
-                None => false,
-                Some((Value::Bool(b), _)) => b,
-                Some((v, vs)) => return Err(Fail::D(Diag::error("E0323", format!("`round:` is true or false, got {}", v.describe()), vs).fix("`round: true` rounds both ends of the stroke; `r:` rounds its bends"))),
+                None => [false; 2],
+                Some((Value::Bool(b), _)) => [b; 2],
+                Some((Value::Words(w), _)) if matches!(w[..].first().map(String::as_str), Some("start" | "end")) && w.len() == 1 => [w[0] == "start", w[0] == "end"],
+                Some((v, vs)) => return Err(Fail::D(Diag::error("E0323", format!("`round:` is true, false, start or end, got {}", v.describe()), vs).fix("`round: true` rounds both ends of the stroke, `round: end` the last alone, `round: start` the first; `r:` rounds its bends"))),
             };
             let items: Vec<(Value, Span)> = a.pos.drain(..).flatten().collect();
             a.finish(&["w", "h", "depth", "r", "round"])?;
             let (p, n) = crate::stroke::outline(items, w, r, round, s)?;
-            Shape { kind: ShapeKind::Prism(p), h, desc: format!("stroke {n} points w{}{}", trim(w), h.map(|h| format!(" h{}", trim(h))).unwrap_or_default()) }
+            Shape { kind: ShapeKind::Prism(p), h, desc: format!("stroke{} w{}{}", if n > 1 { format!(" {n} points") } else { String::new() }, trim(w), h.map(|h| format!(" h{}", trim(h))).unwrap_or_default()), was: None }
         }
         "revolve" => {
             let (v, sp) = a.take(None, Some(0)).ok_or_else(|| {
@@ -2812,18 +3052,36 @@ fn shape(n: &str, a: &mut Args, s: Span, own: &[crate::catalog::Entry]) -> R<Sha
                 Some((Value::Num(x, Some(d)), _)) if d == Dim::ANGLE => x,
                 Some((v, sp)) => return Err(err("E0323", format!("`start` is an angle, got {}", v.describe()), sp)),
             };
-            a.finish(&["angle", "start"])?;
+            // `revolve(circle(d: 10) at [30, 0])`: a ring. The outline's middle, out from the axis
+            // and up it.
+            let at = match a.take(Some("at"), None) {
+                None => None,
+                Some((Value::List(xs), sp)) if xs.len() == 2 => match (as_len(&xs[0], sp), as_len(&xs[1], sp)) {
+                    (Ok(x), Ok(y)) => Some((v2(x, y), sp)),
+                    (Err(e), _) | (_, Err(e)) => return Err(e),
+                },
+                Some((v, sp)) => match crate::everyday::vector(&v) {
+                    Some((c, _)) if c.y == 0.0 || c.z == 0.0 => Some((v2(c.x, c.y + c.z), sp)),
+                    _ => return Err(Fail::D(Diag::error("E0323", format!("the outline of a `revolve` is placed by its distance from the axis and its height, got {}", v.describe()), sp).fix("`revolve(circle(d: 10) at [30, 0])`: a ring of 10 mm bar, its middle 30 mm from the axis"))),
+                },
+            };
+            a.finish(&["angle", "start", "at"])?;
             let Value::Shape(sh) = v else {
                 return Err(err("E0342", format!("`revolve` turns an outline like polygon(…), got {}", v.describe()), sp));
             };
-            let ShapeKind::Prism(profile) = sh.kind else {
+            let ShapeKind::Prism(mut profile) = sh.kind else {
                 return Err(err("E0342", "`revolve` turns an outline like polygon(…)", sp));
             };
+            if let Some((at, _)) = at {
+                for s in &mut profile.outer.segs {
+                    *s = s.mapped(|p| p + at);
+                }
+            }
             if !profile.holes.is_empty() {
                 return Err(err("E0342", "`revolve` turns an outline without holes", sp));
             }
             let deg = angle.to_degrees();
-            Shape { kind: ShapeKind::Revolve { profile, angle, start }, h: None, desc: format!("revolve {}{}", sh.desc.split(" h").next().unwrap_or(""), if (deg - 360.0).abs() < 1e-9 { String::new() } else { format!(" {}°", trim(deg)) }) }
+            Shape { kind: ShapeKind::Revolve { profile, angle, start }, h: None, desc: format!("revolve {}{}", sh.desc.split(" h").next().unwrap_or(""), if (deg - 360.0).abs() < 1e-9 { String::new() } else { format!(" {}°", trim(deg)) }), was: None }
         }
         "cone" => {
             let d1 = a.req_len("d1", Some(0))?;
@@ -2834,7 +3092,7 @@ fn shape(n: &str, a: &mut Args, s: Span, own: &[crate::catalog::Entry]) -> R<Sha
             if d1 < 0.0 || d2 < 0.0 || (d1 == 0.0 && d2 == 0.0) {
                 return Err(err("E0905", "a cone needs a positive diameter at one end at least (the other may be 0 for a point)", s));
             }
-            Shape { kind: ShapeKind::Cone { r0: d1 / 2.0, r1: d2 / 2.0 }, h, desc: format!("cone d{}/{}{}", trim(d1), trim(d2), h.map(|h| format!(" h{}", trim(h))).unwrap_or_default()) }
+            Shape { kind: ShapeKind::Cone { r0: d1 / 2.0, r1: d2 / 2.0 }, h, desc: format!("cone d{}/{}{}", trim(d1), trim(d2), h.map(|h| format!(" h{}", trim(h))).unwrap_or_default()), was: None }
         }
         "sphere" => {
             let r = match (a.len("d", Some(0))?, a.len("r", None)?) {
@@ -2844,7 +3102,7 @@ fn shape(n: &str, a: &mut Args, s: Span, own: &[crate::catalog::Entry]) -> R<Sha
                 (None, None) => return Err(Fail::D(Diag::error("E0320", "`sphere` needs a size", s).fix("e.g. sphere(d: 20)"))),
             };
             a.finish(&["d", "r"])?;
-            Shape { kind: ShapeKind::Ball { r: positive(r, "radius")?, stretch: None }, h: None, desc: format!("sphere d{}", trim(2.0 * r)) }
+            Shape { kind: ShapeKind::Ball { r: positive(r, "radius")?, stretch: None }, h: None, desc: format!("sphere d{}", trim(2.0 * r)), was: None }
         }
         "ellipsoid" => {
             let (w, d, h) = (a.len("w", Some(0))?, a.len("d", Some(1))?, a.len("h", Some(2))?);
@@ -2853,7 +3111,7 @@ fn shape(n: &str, a: &mut Args, s: Span, own: &[crate::catalog::Entry]) -> R<Sha
                 return Err(Fail::D(Diag::error("E0320", "`ellipsoid` needs its three sizes, end to end", s).fix("`ellipsoid(80, 60, h: 40)`: 80 along the face, 60 up it, 40 out of it")));
             };
             let (w, d, h) = (positive(w, "width")?, positive(d, "depth")?, positive(h, "height")?);
-            Shape { kind: ShapeKind::Ball { r: h / 2.0, stretch: Some((w / h, d / h)) }, h: None, desc: format!("ellipsoid {}x{}x{}", trim(w), trim(d), trim(h)) }
+            Shape { kind: ShapeKind::Ball { r: h / 2.0, stretch: Some((w / h, d / h)) }, h: None, desc: format!("ellipsoid {}x{}x{}", trim(w), trim(d), trim(h)), was: None }
         }
         "gear" => {
             let teeth = a.count("teeth", Some(0))?;
@@ -2871,34 +3129,82 @@ fn shape(n: &str, a: &mut Args, s: Span, own: &[crate::catalog::Entry]) -> R<Sha
                 return Err(err("E0329", "`pressure` must be between 5 and 35 degrees (20 is standard)", s));
             }
             let profile = Profile::spur_gear(teeth, m, pressure).map_err(|e| Fail::D(Diag::error("E0329", e, s).fix("use more teeth or a smaller module")))?;
-            Shape { kind: ShapeKind::Prism(profile), h, desc: format!("gear {} teeth m{}{}", teeth, trim(m), if (pressure.to_degrees() - 20.0).abs() > 1e-6 { format!(" pressure {} deg", trim(pressure.to_degrees())) } else { String::new() }) }
+            Shape { kind: ShapeKind::Prism(profile), h, desc: format!("gear {} teeth m{}{}", teeth, trim(m), if (pressure.to_degrees() - 20.0).abs() > 1e-6 { format!(" pressure {} deg", trim(pressure.to_degrees())) } else { String::new() }), was: None }
         }
         "dome" => {
             let d = a.req_len("d", Some(0))?;
             let h = a.len("h", Some(1))?.or(a.len("depth", None)?).unwrap_or(d / 2.0);
             a.finish(&["d", "h", "depth"])?;
             let (d, h) = (positive(d, "diameter")?, positive(h, "height")?);
-            Shape { kind: ShapeKind::Dome { a: d / 2.0, h }, h: Some(h), desc: format!("dome d{} h{}", trim(d), trim(h)) }
+            Shape { kind: ShapeKind::Dome { a: d / 2.0, h }, h: Some(h), desc: format!("dome d{} h{}", trim(d), trim(h)), was: None }
         }
         "pocket" => {
             let inset = a.req_len("inset", None)?;
             let depth = a.len("depth", None)?;
             let r = a.len("r", None)?.unwrap_or(0.0);
             a.finish(&["inset", "depth", "r"])?;
-            Shape { kind: ShapeKind::Pocket { inset, r: r.max(0.0) }, h: depth, desc: format!("pocket inset {}", trim(inset)) }
+            Shape { kind: ShapeKind::Pocket { inset, r: r.max(0.0) }, h: depth, desc: format!("pocket inset {}", trim(inset)), was: None }
         }
         _ => unreachable!(),
     })
 }
 
+impl crate::Ev {
+    /// A sum refused because one side is a plain number where the other has a unit (E0319): which
+    /// side, and the names in it that were written without a unit.
+    fn unitless(&self, e: Fail, lhs: &Expr, rhs: &Expr, cur: Option<&PartModel>) -> Fail {
+        let Fail::D(d) = e else { return e };
+        if d.code != "E0319" || d.fix.is_some() || !d.message.contains("a plain number") {
+            return Fail::D(d);
+        }
+        match self.plain_side(lhs, rhs, cur) {
+            Some(fix) => Fail::D(d.fix(fix)),
+            None => Fail::D(d),
+        }
+    }
+
+    /// Of two sides that do not go together, the one that is a plain number, and the names in it
+    /// that have no unit.
+    fn plain_side(&self, lhs: &Expr, rhs: &Expr, cur: Option<&PartModel>) -> Option<String> {
+        let num = |e: &Expr| match self.eval(e, cur, false) {
+            Ok(Value::Num(_, d)) => Some(d),
+            _ => None,
+        };
+        let plain = |e: &Expr| num(e).is_some_and(|d| d.is_none_or(|d| d.to_string() == "a plain number"));
+        let side = [lhs, rhs].into_iter().find(|e| plain(e))?;
+        fn names<'a>(e: &'a Expr, out: &mut Vec<&'a Expr>) {
+            match &e.kind {
+                ExprKind::Name(_) => out.push(e),
+                ExprKind::Binary { lhs, rhs, .. } => {
+                    names(lhs, out);
+                    names(rhs, out);
+                }
+                ExprKind::Neg(x) => names(x, out),
+                ExprKind::Call { args, .. } => args.iter().for_each(|a| names(&a.value, out)),
+                _ => {}
+            }
+        }
+        let mut all = Vec::new();
+        names(side, &mut all);
+        let mut bare: Vec<String> = all.into_iter().filter(|e| num(e) == Some(None)).map(|e| format!("`{}`", check_text(e))).collect();
+        bare.dedup();
+        let which = format!("`{}` comes out as a plain number", check_text(side));
+        Some(if bare.is_empty() {
+            format!("{which} (its units divide away): multiply it by a size, or by `1 mm`")
+        } else {
+            format!("{which}, as {} {} no unit: write it with one where it is defined (`let t = 1.5 mm`)", bare.join(", "), if bare.len() == 1 { "has" } else { "have" })
+        })
+    }
+}
+
 /// What to change for a polygon outline that cannot be made (E0341), by what went wrong.
 pub(crate) fn polygon_fix(why: &str) -> &'static str {
     if why.contains("do not fit") {
-        "make the corner radii smaller or the side between them longer (two radii at the ends of a side need the side at least as long as both together); `min(r, side / 2)` keeps a radius in step with a side a param sets"
+        "write the radii it says fit, or move those points apart; where a param sets the side, `min(r, side / 2)` keeps a radius in step with it"
     } else if why.contains("are the same") {
         "two points land on the same place for these values: move one apart, or leave it out (a param that can shrink a side to 0 can start its range above 0)"
     } else if why.contains("next to a smooth run") {
-        "a corner beside a `spline(…)` run takes no radius: list that point inside the run, without its radius, so the outline runs through it smoothly; or make the sides on both sides of it straight to keep the radius; or drop its radius and leave the corner sharp"
+        "a corner beside a `spline(…)` run takes no radius: list that point inside the run, without its radius, so the outline runs through it smoothly; or to keep the radius, end the run sooner, so that a straight side lies between the two (`spline(…, [x, y]), [x, y], [corner, r: 3]`)"
     } else if why.contains("crosses itself") {
         "for these values one side runs across another: move the points so the outline goes round once without crossing (work each point out from the params in order round the outline, so a long side cannot pass a short one)"
     } else {
@@ -2934,6 +3240,28 @@ fn screw_hole(words: &[String]) -> Option<(f64, String, Option<Head>)> {
     }
 }
 
+/// The hole for a wood or chipboard screw of the catalogue: (diameter, digest note, head).
+/// Through what it holds (`4x20 wood screw`, half a millimetre of play), with the cone its
+/// head sinks into (`… countersunk`), or to drive it into (`… pilot`: its core).
+fn wood_screw_hole(own: &[crate::catalog::Entry], words: &[String]) -> Option<(f64, String, Option<Head>)> {
+    const KINDS: &[&str] = &["clearance", "countersunk", "csk", "pilot", "tap"];
+    let plain: Vec<String> = words.iter().filter(|w| !KINDS.contains(&w.as_str())).cloned().collect();
+    let it = crate::catalog::find(&plain, own).ok().filter(|it| it.entry.kind == "wood_screw")?;
+    let has = |w: &str| words.iter().any(|x| x == w);
+    let d = it.value("d")?;
+    let size = format!("{} mm wood screw", trim(d));
+    if has("pilot") || has("tap") {
+        let core = it.value("core").unwrap_or(0.7 * d);
+        return Some((core, format!(" ({size} pilot)"), None));
+    }
+    if has("countersunk") || has("csk") {
+        // (A little wider than the head, so it sits below the face.)
+        let csk = it.value("head_d")? + 0.6;
+        return Some((d + 0.5, format!(" ({size} countersunk, d{})", trim(csk)), Some(Head::Csk { r: csk / 2.0 })));
+    }
+    Some((d + 0.5, format!(" ({size} clearance)"), None))
+}
+
 impl Ev {
     /// A `let` with an error of its own has no value, and every line that uses it fails for
     /// that alone: those go, and the cause says how many wait on it.
@@ -2944,6 +3272,7 @@ impl Ev {
         let dead = |d: &Diag, names: &[String]| {
             names.iter().position(|n| match d.code {
                 "E0206" => d.message.starts_with(&format!("unknown name `{n}`")),
+                "E0316" => d.message.starts_with(&format!("unknown shape or function `{n}`")),
                 "E0323" => d.message.ends_with(&format!("got the words `{n}`")),
                 _ => false,
             })
@@ -2985,4 +3314,12 @@ fn moved_to(n: &str, points: Value, centre: Option<(Value, Span)>) -> R<Value> {
         }
     }
     Ok(Value::Extra(Box::new(crate::everyday::Extra::Moved { points, by: ploceus_geom::Vec3::ZERO, centre: at })))
+}
+
+/// What was given for a side's number: a number is told with its value, since only some will do.
+fn odd_number(v: &Value) -> String {
+    match v {
+        Value::Num(x, None) => format!("{}: points are numbered from 1, in the order written (`ploceus build` lists a part's sides by number)", trim(*x)),
+        v => v.describe(),
+    }
 }

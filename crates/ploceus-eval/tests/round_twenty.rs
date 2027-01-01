@@ -100,7 +100,7 @@ fn a_push_on_faces_that_cancel_asks_which_way() {
     }
     // A feature's name takes in its sides, also those level with the bar's, and the digest says so.
     let text = ploceus_eval::digest(&with("20 N on bar.rib toward -z"), "", "t.weave");
-    assert!(text.contains("(536 mm², 5 faces: `rib.side(+x)`, `rib.side(-x)`, `rib.top`, `rib.side(-y)`, `rib.side(+y)`)"), "{text}");
+    assert!(text.contains("(536 mm², 5 faces, x -3..3, y -10..10, z 10..18: `rib.side(+x)`, `rib.side(-x)`, `rib.top`, `rib.side(-y)`, `rib.side(+y)`)"), "{text}");
 }
 
 /// Deeper is no cure for a hole in the wrong place.
@@ -212,10 +212,10 @@ fn only_what_can_bend_bends_for_a_snap() {
     let (pass, detail) = check(&m, 0);
     assert_eq!(pass, Some(true), "{detail}");
     assert!(detail.contains("`case` bends for it"), "{detail}");
-    // A wall three times as thick would stretch too far for the same catch.
-    let m = case(95.0, 1.0, 42.6);
+    // A wall nearly four times as thick would stretch too far for the same catch.
+    let m = case(97.0, 1.0, 42.6);
     assert!(check(&m, 0).0 == Some(false) && check(&m, 0).1.contains("`case` would bend about"), "{}", check(&m, 0).1);
-    let m = case(89.0, 1.6, 42.4);
+    let m = case(89.0, 2.4, 42.0);
     assert_eq!(check(&m, 0).0, Some(false), "{}", check(&m, 0).1);
 }
 

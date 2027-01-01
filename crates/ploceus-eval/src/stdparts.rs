@@ -164,13 +164,14 @@ fn move_place(fp: &FacePlace, by: &Frame) -> FacePlace {
         v2(q.x, q.y)
     };
     let outline = fp.outline.as_ref().map(|o| o.iter().map(|p| to_new(*p)).collect::<Vec<_>>());
+    let rounded = fp.rounded.as_ref().map(|o| o.iter().map(|(p, r)| (to_new(*p), *r)).collect::<Vec<_>>());
     let corners: Vec<ploceus_geom::Vec2> = match &outline {
         Some(o) => o.clone(),
         None => [v2(fp.lo.x, fp.lo.y), v2(fp.hi.x, fp.lo.y), v2(fp.hi.x, fp.hi.y), v2(fp.lo.x, fp.hi.y)].into_iter().map(to_new).collect(),
     };
     let lo = corners.iter().fold(v2(f64::INFINITY, f64::INFINITY), |a, p| v2(a.x.min(p.x), a.y.min(p.y)));
     let hi = corners.iter().fold(v2(f64::NEG_INFINITY, f64::NEG_INFINITY), |a, p| v2(a.x.max(p.x), a.y.max(p.y)));
-    FacePlace { frame, lo, hi, area: fp.area, outline }
+    FacePlace { frame, lo, hi, area: fp.area, outline, rounded }
 }
 
 /// Move a part built in its own frame to `by`.
@@ -397,7 +398,7 @@ impl Ev {
         // stands in.
         let probe_shape = Expr { kind: ExprKind::Call { callee: Box::new(Expr { kind: ExprKind::Name("box".into()), span: s }), args: ["", "", "h"].iter().map(|k| Arg { name: (!k.is_empty()).then(|| ploceus_lang::ast::Ident { name: k.to_string(), span: s }), value: Expr { kind: ExprKind::Num { value: 1.0, unit: None }, span: s } }).collect() }, span: s };
         let probe = Feature { name: first.name.clone(), op: FeatureOp::Shape { mode: Mode::Base, shape: probe_shape, clauses: clauses.to_vec() }, span: first.span };
-        let mut ppm = PartModel { name: p.name.name.clone(), given: true, bought: false, fixed: false, material: None, made: None, grain: None, of: None, color: None, weighs: None, infill: None, walls: None, body: None, features: Vec::new(), feats: Vec::new(), failed: Vec::new(), screws: Vec::new(), last_extent: None, last_volume: None, added: Vec::new(), trims: Vec::new(), cuts: Vec::new(), threads: Vec::new(), water: None, settles: None, measured: std::sync::OnceLock::new(), mechs: Vec::new(), marks: Vec::new(), moved: Vec::new(), unblended: None };
+        let mut ppm = PartModel { name: p.name.name.clone(), given: true, soft: false, bought: false, fixed: false, material: None, made: None, grain: None, of: None, color: None, weighs: None, infill: None, walls: None, body: None, features: Vec::new(), feats: Vec::new(), failed: Vec::new(), screws: Vec::new(), last_extent: None, last_volume: None, added: Vec::new(), trims: Vec::new(), cuts: Vec::new(), threads: Vec::new(), water: None, settles: None, measured: std::sync::OnceLock::new(), mechs: Vec::new(), marks: Vec::new(), moved: Vec::new(), unblended: None };
         let mark = self.diags.len();
         self.run_feature(&mut ppm, &p.name.name, &probe);
         let probe_diags = self.diags.split_off(mark);

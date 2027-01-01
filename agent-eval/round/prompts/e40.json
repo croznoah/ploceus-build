@@ -1,0 +1,18 @@
+[
+ {
+  "id": "e40a-egg-timer-stand",
+  "prompt": "A stand for a round 65 mm kitchen timer, tilted back so it can be read."
+ },
+ {
+  "id": "e40b-crayon-box",
+  "prompt": "An open box that holds 24 crayons upright, each 9 mm across."
+ },
+ {
+  "id": "e40c-bottle-drip",
+  "prompt": "A pouring spout that pushes into a bottle neck of 18.5 mm."
+ },
+ {
+  "id": "e40d-window-wedge",
+  "prompt": "A wedge that keeps a sash window open at three different heights."
+ }
+]

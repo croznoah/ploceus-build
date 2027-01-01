@@ -1,23 +1,6 @@
-//! ploceus: build Ploceus designs from the command line.
-//!
-//!   ploceus build <file.weave> [--stl <dir>] [--json]   build, print the digest (or JSON), optionally write STL per part
-//!   ploceus build <file.weave> [--step out.step] [--3mf out.3mf] [--dxf dir] [--as-modelled] [--with-reference]   exact STEP / 3MF laid out on the bed in print pose
-//!   ploceus build <file.weave> --look [out.png]  build, print the digest and draw the views (default look.png)
-//!   ploceus check <file.weave>                 parse and check only
-//!   ploceus probe <file.weave> x,y,z ... [--pose p=v]  say whether each point is inside a part
-//!   ploceus drawing <file.weave> <out.svg> [--part p] [--sheet A4|A3] [--png]
-//!                                            2D engineering drawing per part (out-<part>.svg if several)
-//!   ploceus render <file.weave> <out.png> [--view v] [--section x=0] [--highlight f,g] [--part p]
-//!                                            build and draw four labelled views (or one)
-//!   ploceus split <design.weave> [--dry-run]   one file per part under parts/, shared definitions in
-//!                                            params.weave, the design the assembly; parts unchanged
-//!   ploceus import <file|folder|design> ... [-o <folder>]    CAD files as a design: what they bring in, what they leave out
-//!   ploceus edit <file.weave> <op> <target> [text] [--then <op> <target> [text]]... [--dry-run]
-//!                                            change lines by name (replace, insert-after, insert-before,
-//!                                            append, delete, rename, set), then build
-//!   ploceus warm [status|stop]                 the helper that keeps builds warm between commands (see `warm`)
-//!   ploceus mcp                                MCP server on stdio: the agent's `build` tool (digest and views)
-//!   ploceus corpus | sweep-all | physical | seqfuzz | limits   validation at scale (see `validation`)
+//! ploceus: build Ploceus designs from the command line. The commands and their options are in `CLI`
+//! (and `DEV`, for developers), below: `--help`, `ploceus docs cli` and what a wrong command says all
+//! come from there.
 
 mod design;
 mod docs;
@@ -103,15 +86,21 @@ fn help(args: &[String]) -> Option<String> {
         return None;
     }
     let cmd = args.iter().map(String::as_str).find(|a| !matches!(*a, "help" | "--help" | "-h"));
-    let all = docs_text("cli");
-    let Some(cmd) = cmd else { return Some(all.to_string()) };
-    // The command's lines: `  ploceus <cmd> ...` and the indented lines that continue it.
+    Some(match cmd {
+        None => CLI.to_string(),
+        Some("dev") => DEV.to_string(),
+        Some(cmd) => usage(cmd).unwrap_or_else(|| no_command(cmd)),
+    })
+}
+
+/// A command's lines of the reference: `  ploceus <cmd> ...` and the indented lines that continue it.
+fn usage(cmd: &str) -> Option<String> {
     let mut out = String::new();
     let mut inside = false;
-    for line in all.lines() {
+    for line in CLI.lines().chain(DEV.lines()) {
         let t = line.trim_start();
         if t.starts_with("ploceus ") {
-            inside = t.split(['|', ' ']).nth(1) == Some(cmd) || t.contains(&format!("| ploceus {cmd} "));
+            inside = t.split(['|', ' ']).nth(1) == Some(cmd);
         } else if !line.starts_with("    ") {
             inside = false;
         }
@@ -120,7 +109,24 @@ fn help(args: &[String]) -> Option<String> {
             out.push('\n');
         }
     }
-    Some(if out.is_empty() { format!("ploceus has no command `{cmd}`.\n{all}") } else { out })
+    (!out.is_empty()).then_some(out)
+}
+
+/// The names of the commands a reference lists.
+fn commands(of: &'static str) -> Vec<&'static str> {
+    let mut all: Vec<&str> = of.lines().filter_map(|l| l.strip_prefix("  ploceus ")?.split(' ').next()).collect();
+    all.dedup();
+    all
+}
+
+fn no_command(cmd: &str) -> String {
+    let near = ploceus_lang::diag::suggest(cmd, commands(CLI).into_iter().chain(commands(DEV))).map(|s| format!("did you mean `{s}`? ")).unwrap_or_default();
+    format!("ploceus has no command `{cmd}`: {near}it has {} (`ploceus <command> --help`; `ploceus help dev` for developers')\n", commands(CLI).join(", "))
+}
+
+/// What was wrong with how a command was written, and how it is written.
+fn misused(cmd: &str, what: &str) -> String {
+    format!("{what}\n{}", usage(cmd).unwrap_or_default())
 }
 
 /// `--pose lid=90,crank=max`: each part where those joint values put it (none for a part that
@@ -163,13 +169,11 @@ fn posed_frames(model: &ploceus_eval::Model, spec: &str, o: &mut String) -> Resu
 /// The options each command takes. A flag another command takes is named with those commands,
 /// so `probe --pose` or `build --pose` is not silently ignored.
 const BUILD_FLAGS: &[&str] = &["--stl", "--step", "--3mf", "--dxf", "--bom", "--as-modelled", "--with-reference", "--allow-partial", "--allow-invalid", "--json", "--look", "--set", "--detail", "--budget", "--strict"];
-const RENDER_FLAGS: &[&str] = &["--view", "--azimuth", "--elevation", "--section", "--highlight", "--part", "--apart", "--no-hardware", "--pose", "--style", "--studio", "--top", "--review", "--max-dim", "--at", "--zoom", "--then", "--set", "--detail", "--budget"];
+const RENDER_FLAGS: &[&str] = &["--view", "--azimuth", "--elevation", "--section", "--highlight", "--part", "--apart", "--pose", "--style", "--review", "--max-dim", "--at", "--zoom", "--then", "--set", "--detail", "--budget"];
 const COMMAND_FLAGS: &[(&str, &[&str])] = &[
     ("build", BUILD_FLAGS),
-    ("inspect", BUILD_FLAGS),
-    ("verify", BUILD_FLAGS),
     ("check", &["--set"]),
-    ("test", &["--set", "--again"]),
+    ("test", &["--set", "--again", "--time"]),
     ("probe", &["--set", "--pose"]),
     ("render", RENDER_FLAGS),
     ("drawing", &["--part", "--sheet", "--png", "--set"]),
@@ -180,9 +184,9 @@ fn unknown_flag(args: &[String]) -> Option<String> {
     let cmd = args.first()?;
     let (_, allowed) = COMMAND_FLAGS.iter().find(|(c, _)| c == cmd)?;
     // `build --look` takes the render options too.
-    let look = matches!(cmd.as_str(), "build" | "inspect" | "verify") && args.iter().any(|a| a == "--look");
+    let look = cmd == "build" && args.iter().any(|a| a == "--look");
     let bad = args.iter().skip(1).find(|a| a.starts_with("--") && a.len() > 2 && !allowed.contains(&a.as_str()) && !(look && RENDER_FLAGS.contains(&a.as_str())))?;
-    let takers: Vec<&str> = COMMAND_FLAGS.iter().filter(|(c, f)| f.contains(&bad.as_str()) && !matches!(*c, "inspect" | "verify")).map(|(c, _)| *c).collect();
+    let takers: Vec<&str> = COMMAND_FLAGS.iter().filter(|(_, f)| f.contains(&bad.as_str())).map(|(c, _)| *c).collect();
     let mut list: Vec<&str> = allowed.to_vec();
     if look {
         list.extend(RENDER_FLAGS.iter().filter(|f| !allowed.contains(f)));
@@ -196,7 +200,7 @@ fn unknown_flag(args: &[String]) -> Option<String> {
 }
 
 /// The options that take a value (the next argument).
-const VALUE_FLAGS: &[&str] = &["--stl", "--step", "--3mf", "--dxf", "--bom", "--set", "--detail", "--budget", "--pose", "--view", "--azimuth", "--elevation", "--section", "--highlight", "--part", "--style", "--max-dim", "--at", "--zoom", "--sheet"];
+const VALUE_FLAGS: &[&str] = &["--stl", "--step", "--3mf", "--dxf", "--bom", "--set", "--detail", "--budget", "--pose", "--view", "--azimuth", "--elevation", "--section", "--highlight", "--part", "--style", "--max-dim", "--at", "--zoom", "--sheet", "--time"];
 
 /// `--pose=crank=30`: the same as `--pose crank=30` (an option of the command's, split at its
 /// first `=`).
@@ -224,7 +228,7 @@ fn stray_arg(args: &[String]) -> Option<String> {
     let (_, allowed) = COMMAND_FLAGS.iter().find(|(c, _)| *c == cmd)?;
     // The design file, and for render and drawing the image or drawing written.
     let mut takes = match cmd {
-        "build" | "inspect" | "verify" | "check" => 1,
+        "build" | "check" => 1,
         // (Its other words name checks.)
         "test" => return None,
         "render" | "drawing" => 2,
@@ -237,6 +241,9 @@ fn stray_arg(args: &[String]) -> Option<String> {
         if a == "--then" && (cmd == "render" || args.iter().any(|x| x == "--look")) {
             // More views from the same build: each names its image.
             takes += 1;
+            if args[i..].iter().any(|x| x == "--set") {
+                return Some("`--set` is for the whole build, and all its pictures: put it before the first `--then`, or draw the design at another size with a command of its own (`ploceus render design.weave c.png --set wall=3`)".into());
+            }
         } else if VALUE_FLAGS.contains(&a) {
             i += 1;
         } else if a == "--look" {
@@ -458,24 +465,30 @@ fn command(mut args: Vec<String>, o: &mut String, ew: &mut String) -> ExitCode {
             }
         }
     }
-    if args.first().is_some_and(|a| a == "inspect" || a == "verify") {
-        if args[0] == "verify" { args.push("--strict".into()); }
-        args[0] = "build".into();
-    }
-    if args.first().is_some_and(|a|a=="render") && args.iter().any(|a|a=="--studio"){
-        args.extend(["--style".into(),"studio".into()]);
-    }
-    let usage = "usage: ploceus build <file.weave> [--stl <dir>] [--step <out.step>] [--3mf <out.3mf>] [--dxf <dir>] [--as-modelled] [--with-reference] [--allow-partial] [--allow-invalid] [--json]\n       ploceus build <file.weave> --look [out.png] [render options]\n       ploceus check <file.weave>\n       ploceus test <file.weave> [check or part ...] [--again]\n       ploceus probe <file.weave> x,y,z [x,y,z ...] [--pose part=value,...]\n       ploceus render <file.weave> <out.png> [--style engineering|studio|silhouette] [--view iso|iso-back|front|back|left|right|top|bottom] [--azimuth deg] [--elevation deg] [--section x=0] [--highlight feature,...] [--part name] [--apart] [--no-hardware] [--pose part=value,...]\n       ploceus drawing <file.weave> <out.svg> [--part name] [--sheet A4|A3] [--png]\n       ploceus hardware [words] [--all] [--weave]
-  ploceus docs [syntax|std|assembly|checks|sims|materials|tolerances|printing|params|freeform|features|mechanisms|edit|cli|codes|colours|topics]\n       ploceus inspire <keywords> out.png\n       ploceus compare out.png a.weave b.weave [c.weave]\n       ploceus split <design.weave> [--dry-run]\n       ploceus edit <file.weave> replace|insert-after|insert-before|append|delete|rename|set <target> [text] [--then ...] [--dry-run]\n       ploceus search <keywords>\n       ploceus inspect|verify <file.weave> [--json] [--set name=value]\n       ploceus sweep <file.weave> --param name=start:end:step\n       ploceus optimize <file.weave> --vary name,... --minimize volume|mass [--require checks] [--require \"<check>\"] [--time 60s]\n       ploceus mcp";
     if args.first().is_some_and(|a| a == "docs") {
-        let topic = args.get(1).map(String::as_str).unwrap_or("all");
-        let _ = write!(o, "{}", docs::topic(topic));
-        return ExitCode::SUCCESS;
+        return match docs::ask(&args[1..]) {
+            Ok(text) => {
+                o.push_str(&text);
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                ew.push_str(&e);
+                ExitCode::from(2)
+            }
+        };
     }
     let (Some(cmd), Some(path)) = (args.first(), args.get(1)) else {
-        let _ = writeln!(ew, "{usage}");
+        match args.first() {
+            None => ew.push_str(CLI),
+            Some(cmd) if usage(cmd).is_some() => ew.push_str(&misused(cmd, &format!("`ploceus {cmd}` needs {}", if matches!(cmd.as_str(), "inspire" | "compare") { "more than that" } else { "a design file" }))),
+            Some(cmd) => ew.push_str(&no_command(cmd)),
+        }
         return ExitCode::from(2);
     };
+    if usage(cmd).is_none() {
+        ew.push_str(&no_command(cmd));
+        return ExitCode::from(2);
+    }
     if cmd == "split" {
         let write = !args.iter().any(|a| a == "--dry-run");
         return match split::run(path, write, o) {
@@ -489,19 +502,22 @@ fn command(mut args: Vec<String>, o: &mut String, ew: &mut String) -> ExitCode {
     if cmd == "edit" {
         return edit_cmd::run(&args[1..], o, ew);
     }
-    if cmd == "search" {
-        let found = design::ranked(path);
-        if found.is_empty() {
-            let _ = writeln!(o, "no example design matches `{path}`: the language is in the skills; bought parts are found with `ploceus hardware <words>`");
-        }
-        for (name, src) in found {let _=writeln!(o,"== {name}.weave\n{src}");}
-        return ExitCode::SUCCESS;
-    }
     if cmd == "inspire" || cmd == "compare" {
         let (out, png) = match cmd.as_str() {
-            "inspire" if args.len() == 3 => {
+            "inspire" if (2..=3).contains(&args.len()) => {
                 let (report, png) = design::studies(&design::references(path), true);
+                let near = design::closeness(path);
+                o.push_str(&near);
+                // (Two that have nothing to do with it are only something to read.)
+                if near.starts_with(design::NONE) && args.len() == 2 {
+                    o.push_str(&design::listed());
+                    return ExitCode::SUCCESS;
+                }
                 o.push_str(&report);
+                // (Its source alone, with no picture asked for.)
+                if args.len() == 2 {
+                    return ExitCode::SUCCESS;
+                }
                 (&args[2], png)
             }
             "compare" if (4..=5).contains(&args.len()) => {
@@ -521,7 +537,7 @@ fn command(mut args: Vec<String>, o: &mut String, ew: &mut String) -> ExitCode {
                 (path, design::board(&models))
             }
             _ => {
-                let _ = writeln!(ew, "{}", if cmd == "inspire" { "usage: ploceus inspire \"<what it is>\" <out.png>: two example designs, their source and a picture" } else { "usage: ploceus compare <out.png> <a.weave> <b.weave> [c.weave]: the designs side by side in one picture" });
+                let _ = writeln!(ew, "{}", if cmd == "inspire" { "usage: ploceus inspire \"<what it is>\" [out.png]: two example designs, their source and a picture" } else { "usage: ploceus compare <out.png> <a.weave> <b.weave> [c.weave]: the designs side by side in one picture" });
                 return ExitCode::from(2);
             }
         };
@@ -549,6 +565,13 @@ fn command(mut args: Vec<String>, o: &mut String, ew: &mut String) -> ExitCode {
     let name = Path::new(path).file_name().map_or(path.clone(), |n| n.to_string_lossy().into_owned());
     match cmd.as_str() {
         "test" => {
+            // (It is `limit` that holds it to that.)
+            if let Some(i) = args.iter().position(|a| a == "--time")
+                && let Err(e) = args.get(i + 1).map_or(Err("--time needs how long it may take: `--time 10m`".to_string()), |t| explore::time(t).map(drop))
+            {
+                let _ = writeln!(ew, "{e}");
+                return ExitCode::from(2);
+            }
             let dir = Path::new(path.as_str()).parent();
             if !reads(&src, dir, &name, o) {
                 return ExitCode::FAILURE;
@@ -560,7 +583,20 @@ fn command(mut args: Vec<String>, o: &mut String, ew: &mut String) -> ExitCode {
                 let _ = writeln!(o, "no check was run: the design has errors, fix those first (`ploceus build {path}`)");
                 return ExitCode::FAILURE;
             }
-            let words: Vec<String> = args[2..].iter().filter(|a| !a.starts_with("--")).cloned().collect();
+            let words: Vec<String> = (2..args.len()).filter(|&i| !args[i].starts_with("--") && !VALUE_FLAGS.contains(&args[i - 1].as_str())).map(|i| args[i].clone()).collect();
+            let open: Vec<&ploceus_eval::CheckReport> = ploceus_eval::asked::waiting(&before).into_iter().filter(|c| words.is_empty() || words.iter().any(|w| ploceus_eval::asked::names(w, &c.text))).collect();
+            if ploceus_eval::asked::off() && !open.is_empty() {
+                let known = |pass: bool| before.checks.iter().filter(move |c| c.pass == Some(pass));
+                let _ = writeln!(o, "checks");
+                for c in known(false) {
+                    let _ = writeln!(o, "  FAIL  {}  ({})", c.text, c.detail);
+                }
+                for c in &open {
+                    let _ = writeln!(o, "  not solved  {}", c.text);
+                }
+                let _ = writeln!(o, "end: {} pass, {} FAIL, {} not solved: {}", known(true).count(), known(false).count(), open.len(), ploceus_eval::asked::OFF);
+                return if known(false).next().is_none() { ExitCode::SUCCESS } else { ExitCode::FAILURE };
+            }
             let mut run = ploceus_eval::asked::Run::named(&words);
             run.kept = !args.iter().any(|a| a == "--again");
             let lot = ploceus_eval::running::lot(before.checks.iter().filter(|c| c.waits() || !run.kept && c.look.is_none()).map(|c| c.text.clone()).filter(|c| words.is_empty() || words.iter().any(|w| ploceus_eval::asked::names(w, c))));
@@ -590,7 +626,7 @@ fn command(mut args: Vec<String>, o: &mut String, ew: &mut String) -> ExitCode {
             if !args.iter().any(|a| a == "--json") && !reads(&src, dir, &name, o) {
                 return ExitCode::FAILURE;
             }
-            // (`verify` is the last word on a design: nothing of it is left open.)
+            // (`--strict` is the last word on a design: nothing of it is left open.)
             let run = if args.iter().any(|a| a == "--strict") { ploceus_eval::asked::Run::named(&[]) } else { ploceus_eval::asked::Run::known() };
             let mut model = ploceus_eval::asked::with(run, || ploceus_eval::evaluate_in(&src, dir));
             let budget = ploceus_eval::fixes::default_budget();
@@ -619,7 +655,7 @@ fn command(mut args: Vec<String>, o: &mut String, ew: &mut String) -> ExitCode {
         }
         "render" => {
             if args.get(2).is_none_or(|a| a.starts_with("--")) {
-                let _ = writeln!(ew, "{usage}");
+                ew.push_str(&misused("render", "`ploceus render` needs the picture to write after the design: `ploceus render design.weave out.png`"));
                 return ExitCode::from(2);
             }
             // The GPU device starts while the model builds.
@@ -659,7 +695,7 @@ fn command(mut args: Vec<String>, o: &mut String, ew: &mut String) -> ExitCode {
             };
             for jargs in jobs {
                 let Some(out) = jargs.first().filter(|a| !a.starts_with("--")) else {
-                    let _ = writeln!(ew, "{usage}");
+                    ew.push_str(&misused("render", "`--then` needs the picture to write: `--then out2.png --view top`"));
                     return ExitCode::from(2);
                 };
                 let opt = |flag: &str| jargs.iter().position(|a| a == flag).and_then(|i| jargs.get(i + 1)).cloned();
@@ -729,9 +765,24 @@ fn command(mut args: Vec<String>, o: &mut String, ew: &mut String) -> ExitCode {
                     let _ = writeln!(ew, "{}", only.as_ref().map_or("nothing to render".to_string(), |p| no_such_part(&model, p)));
                     return ExitCode::FAILURE;
                 }
-                let views = if jargs.iter().any(|a| a == "--top") {
-                    vec![view::View::Top]
-                } else if let Some(az_s) = opt("--azimuth") {
+                let section = match opt("--section") {
+                    None => None,
+                    Some(s) => match view::Section::parse(&s) {
+                        Some(s) => Some(s),
+                        None => {
+                            let _ = writeln!(ew, "--section cuts square to one axis: x=0, y=12.5 or z=20, not `{s}`. For a slanting cut, look along it with `--azimuth 45` at a section through the place");
+                            return ExitCode::from(2);
+                        }
+                    },
+                };
+                // With no view named: a cut from the side it opens, a spot close up, each in one large
+                // picture; else the design from four sides.
+                let usual = match (&section, opt("--at")) {
+                    (Some(s), _) => vec![[view::View::Right, view::View::Front, view::View::Top][s.axis]],
+                    (None, Some(_)) => vec![view::View::Iso],
+                    _ => vec![view::View::Iso, view::View::Front, view::View::Right, view::View::Top],
+                };
+                let views = if let Some(az_s) = opt("--azimuth") {
                     let Ok(az) = az_s.parse::<f64>() else {
                         let _ = writeln!(ew, "--azimuth takes degrees, e.g. --azimuth 135");
                         return ExitCode::from(2);
@@ -758,23 +809,9 @@ fn command(mut args: Vec<String>, o: &mut String, ew: &mut String) -> ExitCode {
                             }
                         }
                     }
-                    if parsed.is_empty() {
-                        vec![view::View::Iso, view::View::Front, view::View::Right, view::View::Top]
-                    } else {
-                        parsed
-                    }
+                    if parsed.is_empty() { usual } else { parsed }
                 } else {
-                    vec![view::View::Iso, view::View::Front, view::View::Right, view::View::Top]
-                };
-                let section = match opt("--section") {
-                    None => None,
-                    Some(s) => match view::Section::parse(&s) {
-                        Some(s) => Some(s),
-                        None => {
-                            let _ = writeln!(ew, "--section is like x=0, y=12.5 or z=20");
-                            return ExitCode::from(2);
-                        }
-                    },
+                    usual
                 };
                 let highlight: Vec<String> = opt("--highlight").map(|h| h.split(',').map(|s| s.trim().to_string()).collect()).unwrap_or_default();
                 let focus = match opt("--at") {
@@ -835,7 +872,7 @@ fn command(mut args: Vec<String>, o: &mut String, ew: &mut String) -> ExitCode {
                 } else if let Some(z) = zoom {
                     header += &format!("   ZOOM {}X", view::num(z));
                 }
-                if model.errors() > 0 {
+                if model.errors() > 0 && model.parts.iter().any(|p| p.body.is_none() || p.features.iter().any(|f| f.status != ploceus_eval::Status::Ok)) {
                     header = format!("PARTIAL MODEL ({} ERROR{}: WHAT FAILED IS MISSING)   {header}", model.errors(), if model.errors() == 1 { "" } else { "S" });
                 }
                 let width = if views.len() == 1 { 95 } else { 102 };
@@ -854,7 +891,8 @@ fn command(mut args: Vec<String>, o: &mut String, ew: &mut String) -> ExitCode {
                     }
                     looks.push(line);
                 }
-                if style != view::Style::Engineering {
+                // (Of the design, not of the picture: once for several drawn by one command.)
+                if style != view::Style::Engineering && !o.contains("Form (advisory)") {
                     for part in design::worth_telling(&parts) {
                         let _ = writeln!(o, "{}", design::observations(part));
                     }
@@ -862,7 +900,7 @@ fn command(mut args: Vec<String>, o: &mut String, ew: &mut String) -> ExitCode {
                 // The screws, nuts and bearings of the `hardware` lines, where they go (a part drawn
                 // alone, or the parts laid out side by side, have none).
                 let mut fitted: Vec<ploceus_kernel::Body> = Vec::new();
-                if only.is_none() && !apart && style != view::Style::Silhouette && !jargs.iter().any(|a| a == "--no-hardware") {
+                if only.is_none() && !apart && style != view::Style::Silhouette {
                     let frames = opt("--pose").and_then(|spec| posed_frames(&model, &spec, &mut String::new()).ok());
                     for (part, b) in ploceus_eval::hardware::drawn(&model) {
                         let moved = frames.as_ref().and_then(|f| f[model.parts.iter().position(|p| p.name == part)?]);
@@ -962,11 +1000,71 @@ fn command(mut args: Vec<String>, o: &mut String, ew: &mut String) -> ExitCode {
             ExitCode::SUCCESS
         }
         _ => {
-            let _ = writeln!(ew, "{usage}");
+            ew.push_str(&no_command(cmd));
             ExitCode::from(2)
         }
     }
 }
+
+/// The commands and their options: the one place they are written.
+const CLI: &str = "\
+CLI COMMANDS
+  ploceus build <file.weave> [--look [out.png] [render options]] [--set name=value,...] [--strict] [--json]
+               [--stl <dir>] [--step <out.step>] [--3mf <out.3mf>] [--dxf <dir>] [--bom <out.csv>] [--as-modelled] [--with-reference]
+               exports are validated: a part with a broken mesh or solid is left out (--allow-invalid writes it anyway;
+               --allow-partial: a design with errors); --strict fails on any warning, and solves every check
+               [--detail part|part.feature|code|notes|all] [--budget chars]  (a long digest is summarised; ask for detail)
+  ploceus check <file.weave>   reads it and looks up every name, in a moment; builds nothing
+  ploceus test <file.weave> [checks or parts ...] [--time 10m] [--set name=value] [--again]
+               solves the checks that need a simulation: all without an answer yet, or only those named
+               (`safety_factor`, `arm`, or a check's start); --again solves those that have one too;
+               --time stops it there, with the answers it has (they are kept: the next call goes on)
+  ploceus render <file.weave> <out.png> [--style engineering|studio|silhouette] [--set name=value]
+               [--view iso|iso-back|front|back|left|right|top|bottom]  (comma-separated for up to 4; none: iso, front, right, top)
+               [--azimuth <deg>] [--elevation <deg>] [--section x=0]  (one large view of the cut, unless --view says)
+               [--at x,y,z] [--zoom <factor>]  (one large view close up) [--part name] [--apart] [--pose p=val,...]
+               [--highlight f1,f2] [--review] [--max-dim WxH] [--then <out2.png> ...]  (reuses the same build for extra renders)
+  ploceus sweep <file.weave> [--time 5m]   every param at both ends of its range: what breaks there; solves nothing
+  ploceus sweep <file.weave> --param name[=start:end:step],... [--require \"<check>\"] [--time 5m]
+               each size: whether it builds, and what every check measures; only a check required is solved
+  ploceus optimize <file.weave> --vary name,... --minimize volume|mass [--require checks] [--require \"<check>\" ...]
+               [--time 5m] [--allow-warnings]   any check constrains it, simulations included: screened on the
+               reduced models, confirmed with the full tiered simulations; reports the values and the ACTIVE constraints
+  ploceus probe <file.weave> x,y,z [...] [--pose p=val,...]  (each point inside a part, or empty; posed: closed loops solved)
+  ploceus edit <file.weave> replace|insert-after|insert-before|append|delete|rename|set <target> [text] [--then ...] [--dry-run]
+  ploceus hardware [words] [--all] [--weave]   bought parts, found by words; one of them: sizes, its hole, how to write it
+  ploceus docs [topic] [words]   a topic, or only its lines with those words: `ploceus docs materials tpu`; `ploceus docs topics` lists them
+  ploceus drawing <file.weave> <out.svg> [--part name] [--sheet A4|A3] [--png]
+  ploceus import <file> ... [-o <folder>] [--scale 25.4] [--h 3]   CAD files (STEP, IGES, BREP, FCStd, STL, 3MF, OBJ, DXF …) as
+               a design, a part for each solid (a folder or a design: the files it has); says what they leave out (-o writes it; --scale: a mesh's unit; --h: an outline's depth)
+  ploceus split <design.weave> [--dry-run]   one file per part in parts/, shared sizes in params.weave; parts unchanged
+  ploceus inspire \"<what it is>\" [out.png]   two examples in one picture, and their source
+  ploceus compare <out.png> <a.weave> <b.weave> [c.weave]   the designs side by side in one picture
+  ploceus warm [status|stop]   the background helper that makes the next build quick (PLOCEUS_WARM=off: none is kept)
+  ploceus mcp   the agent's tools on stdio
+";
+/// The commands for working on Ploceus itself.
+const DEV: &str = "\
+DEVELOPER COMMANDS (not the design loop; corpus/README.md, docs/agent-dev.md)
+  ploceus corpus [--sample] [--record] [--baseline] [--update] [--jobs n]   build the corpus, valid/refused/failed/timeout
+  ploceus sweep-all [--sample] [--record] [--baseline]   every ranged param of every corpus design, refusals with code + fix
+  ploceus physical predict [--write] | check | compare <results.tsv>   test-coupon predictions against printed results
+  ploceus seqfuzz [--seed S] [--n 200] [--reduce 5] [--record] [--baseline]   generated programs of 3-20 features,
+               with parameter edits at face splits/merges, reversed selection lists and warm caches compared
+  ploceus limits [--only text] [--sample] [--jobs n]   per corpus design, the fillet radius / chamfer size / shell
+               thickness where it starts refusing, and whether that limit is geometric or a kernel limit
+  Debugging the kernel and evaluator (docs/agent-dev.md):
+  ploceus explain <file.weave> [--feature part.feature] [--out dir] [--radius mm] [--no-render] [--time 120s]
+               a refused feature: kernel call, operands, nearby faces/edges, B-rep dumps, pictures, a kernel test
+  ploceus reduce <file.weave> --keep CODE|panic|invalid|timeout|<regex> [-o out.weave] [--time 60s] [--jobs n]
+               the smallest design that still shows the problem
+  ploceus corpus --codes [--only <text|CODE>]   which designs give which codes (--only E0520: designs expecting it)
+  ploceus cluster [records|results|manifest|attempts-dir ...] [--top n]   refusals and failures from fuzz, corpus,
+               sweep and captured agent attempts grouped by signature (op, stage, surfaces, class), one repro each
+  ploceus dashboard [--corpus f] [--sweep f] [--eval results.json] [--attempts dir]   first-attempt success, successes by
+               feature, correct refusals, unsupported geometry, internal failures, partial results, verified fixes;
+               exit 1 when a previously supported design or sweep point now refuses
+";
 
 fn docs_text(topic: &str) -> &'static str {
     const SYNTAX: &str = "\
@@ -1066,9 +1164,13 @@ CHECKS & REQUIREMENTS
   check fits_bed(box, lid, bed: size(220, 220, 250))
   check gap(motor.shaft, bracket) >= 1.0          // supports part.feature selectors
   check width(box.cavity) >= 40                   // also depth(), height(), top(), bottom(), volume()
-  check tip_angle(stand, with: phone) >= 10 deg
+  check tip_angle(stand, with: phone) >= 10 deg   // how far it leans before it falls, with what it holds; says what push at its top tips it, and which way
   check visible(phone.body.side(-y)) >= 90
   check plugs_in(phone.usb)
+  check seated(lid, box)                          // they touch where one rests on the other
+  check clearance(lid, box) >= 0.2                // the play beside that
+  check water_held(dish) <= 1 ml                  // left standing after a rinse, set on a flat counter
+                                                  // (whether a thing floats, and upright, is not checked: work it out)
   check moves(hook, load: 2 kg at hook.tip) <= 1 mm
   check lands(die, in: tray, against: [tower, tray])
   check mass(box) <= 80 g                         // in its material
@@ -1080,53 +1182,6 @@ CHECKS & REQUIREMENTS
   check stackup(pcb, lid) >= 1.5                  // gap less tolerances (stackup_rss: statistical)
   require wall >= 1.6 @user
   accept W0752 platform.track \"slot was asked for\"   // keep a warning that cannot clear without breaking a requirement: an accepted note, not counted
-";
-    const CLI: &str = "\
-CLI COMMANDS
-  ploceus build <file.weave> [--look [out.png]] [--stl <dir>] [--step <out.step>] [--3mf <out.3mf>] [--dxf <dir>] [--json]
-               exports are validated: a part with a broken mesh or solid is left out (--allow-invalid writes it anyway)
-               [--detail part|part.feature|code|notes|all] [--budget chars]  (a long digest is summarised; ask for detail)
-  ploceus check <file.weave>   reads it and looks up every name, in a moment; builds nothing
-  ploceus test <file.weave> [checks or parts ...] [--set name=value] [--again]
-               solves the checks that need a simulation: all without an answer yet, or only those named
-               (`safety_factor`, `arm`, or a check's start); --again solves those that have one too
-  ploceus render <file.weave> <out.png> [--style engineering|studio|silhouette]
-               [--view iso|iso-back|front|back|left|right|top|bottom]  (comma-separated for up to 4)
-               [--azimuth <deg>] [--elevation <deg>]
-               [--section x=0] [--highlight f1,f2] [--part name] [--apart] [--no-hardware] [--pose p=val,...] [--review]
-               [--at x,y,z] [--zoom <factor>] [--max-dim WxH] [--then <out2.png> ...]  (reuses the same build for extra renders)
-  ploceus drawing <file.weave> <out.svg> [--part name] [--sheet A4|A3] [--png]
-  ploceus probe <file.weave> x,y,z [...] [--pose p=val,...]  (each point inside a part, or empty; posed: closed loops solved)
-  ploceus import <file> ... [-o <folder>] [--scale 25.4] [--h 3]   CAD files (STEP, IGES, BREP, FCStd, STL, 3MF, OBJ, DXF …) as
-               a design, a part for each solid (a folder or a design: the files it has); says what they leave out (-o writes it; --scale: a mesh's unit; --h: an outline's depth)
-  ploceus split <design.weave> [--dry-run]   one file per part in parts/, shared sizes in params.weave; parts unchanged
-  ploceus sweep <file.weave> --param name=start:end:step [--require \"<check>\"] [--time 60s]
-  ploceus optimize <file.weave> --vary name,... --minimize volume|mass [--require checks] [--require \"<check>\" ...]
-               [--time 60s] [--allow-warnings]   any check constrains it, simulations included: screened on the
-               reduced models, confirmed with the full tiered simulations; reports the values and the ACTIVE constraints
-  ploceus inspire <keywords> out.png | ploceus search <keywords> | ploceus compare out.png a.weave b.weave
-  ploceus edit <file.weave> replace|insert-after|insert-before|append|delete|rename|set <target> [text] [--then ...]
-  ploceus docs [syntax|std|assembly|checks|sims|materials|tolerances|printing|params|freeform|features|mechanisms|edit|cli|codes|colours|topics]
-  ploceus warm [status|stop]   the background helper that makes the next build quick (PLOCEUS_WARM=off: none is kept)
-  Validation (developers, not the design loop; corpus/README.md):
-  ploceus corpus [--sample] [--record] [--baseline] [--update] [--jobs n]   build the corpus, valid/refused/failed/timeout
-  ploceus sweep-all [--sample] [--record] [--baseline]   every ranged param of every corpus design, refusals with code + fix
-  ploceus physical predict [--write] | check | compare <results.tsv>   test-coupon predictions against printed results
-  ploceus seqfuzz [--seed S] [--n 200] [--reduce 5] [--record] [--baseline]   generated programs of 3-20 features,
-               with parameter edits at face splits/merges, reversed selection lists and warm caches compared
-  ploceus limits [--only text] [--sample] [--jobs n]   per corpus design, the fillet radius / chamfer size / shell
-               thickness where it starts refusing, and whether that limit is geometric or a kernel limit
-  Debugging the kernel and evaluator (docs/agent-dev.md):
-  ploceus explain <file.weave> [--feature part.feature] [--out dir] [--radius mm] [--no-render] [--time 120s]
-               a refused feature: kernel call, operands, nearby faces/edges, B-rep dumps, pictures, a kernel test
-  ploceus reduce <file.weave> --keep CODE|panic|invalid|timeout|<regex> [-o out.weave] [--time 60s] [--jobs n]
-               the smallest design that still shows the problem
-  ploceus corpus --codes [--only <text|CODE>]   which designs give which codes (--only E0520: designs expecting it)
-  ploceus cluster [records|results|manifest|attempts-dir ...] [--top n]   refusals and failures from fuzz, corpus,
-               sweep and captured agent attempts grouped by signature (op, stage, surfaces, class), one repro each
-  ploceus dashboard [--corpus f] [--sweep f] [--eval results.json] [--attempts dir]   first-attempt success, successes by
-               feature, correct refusals, unsupported geometry, internal failures, partial results, verified fixes;
-               exit 1 when a previously supported design or sweep point now refuses
 ";
     const FEATURES: &str = "\
 EVERYDAY FEATURES
@@ -1172,6 +1227,7 @@ EVERYDAY FEATURES
         "assembly" | "hardware" => ASSEMBLY,
         "checks" | "check" => CHECKS,
         "cli" => CLI,
+        "dev" => DEV,
         "features" | "ribs" | "holes" => FEATURES,
         "mechanisms" | "gears" | "springs" | "infill" => include_str!("../../../agent-eval/kit/skills/ploceus-mechanisms/SKILL.md"),
         "printing" | "print" | "fits" => ploceus_eval::printing::DOC,

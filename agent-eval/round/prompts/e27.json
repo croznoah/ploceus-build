@@ -1,0 +1,18 @@
+[
+ {
+  "id": "e27a-cardbox",
+  "prompt": "A box with a lid that lifts off, for a deck of playing cards 63 x 88 x 20."
+ },
+ {
+  "id": "e27b-birdhouse",
+  "prompt": "A small bird house with a 32 mm entrance that can be opened to clean it."
+ },
+ {
+  "id": "e27c-spool",
+  "prompt": "A spool to wind kite string on, with a handle to turn it."
+ },
+ {
+  "id": "e27d-ruler",
+  "prompt": "A ruler 150 mm long with cm and mm marks and numbers."
+ }
+]

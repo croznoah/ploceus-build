@@ -63,7 +63,7 @@ pub fn near_gap(a: &Surface, b: &Surface) -> Option<f64> {
 
 /// A box round face `f`: its edges' bounds, and the whole ball or torus for those surfaces
 /// (their faces bulge past their edges).
-fn face_box(b: &Body, f: FaceId) -> (Vec3, Vec3) {
+pub(crate) fn face_box(b: &Body, f: FaceId) -> (Vec3, Vec3) {
     let inf = f64::INFINITY;
     let (mut lo, mut hi) = (Vec3 { x: inf, y: inf, z: inf }, Vec3 { x: -inf, y: -inf, z: -inf });
     for &l in &b.faces[f.ix()].loops {

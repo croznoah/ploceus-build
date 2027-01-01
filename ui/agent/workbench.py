@@ -55,8 +55,9 @@ SHELL_TOOL = {
         "other files persist while you work. Test designs go in scratch/ (/tmp is shared with other agents). `ploceus` CLI is in PATH; topic docs are at $PLOCEUS_DOCS/ploceus-*/SKILL.md. "
         "Pass `image` (relative PNG path, or array of up to 3) to inspect rendered images in the tool result. "
         f"Each call is limited to {WALL_LIMIT} s wall clock and {MEMORY_LIMIT_GB} GB of memory, and is killed past either. `ploceus build` is quick; `ploceus test` solves the simulated checks until each has its answer: "
-        "mostly seconds, minutes where a part is large or detailed, so let it finish; background jobs (`&`, `nohup`, `sleep` loops) are killed when the call returns, "
+        "seconds for a plain part, minutes for a large or detailed one or one that bends, so let it finish; background jobs (`&`, `nohup`, `sleep` loops) are killed when the call returns, "
         "so run long tests in the foreground, one per call."
+        + (" This is macOS: `sed -i` needs a suffix (`sed -i '' 's/a/b/' design.weave`)." if sys.platform == "darwin" else "")
     ),
     "inputSchema": {
         "type": "object",
@@ -410,6 +411,42 @@ def compact_digest(digest, prev_parts):
     return "\n".join(out), cur_parts
 
 
+PROBLEM = re.compile(r"^(error|warning)\[[EW]\d+\]")
+
+
+def once(output):
+    """A command that builds, tests and renders one design prints its problems each time: say each
+    of them once. Only a problem already told word for word in this output is left out, and how
+    many were is said where they stood."""
+    out, told, skipped, lines, i = [], set(), 0, output.splitlines(), 0
+
+    def flush():
+        nonlocal skipped
+        if skipped:
+            out.append(f"({skipped} problem{'s' if skipped > 1 else ''} as above)")
+            skipped = 0
+
+    while i < len(lines):
+        if not PROBLEM.match(lines[i]):
+            flush()
+            out.append(lines[i])
+            i += 1
+            continue
+        end = i + 1
+        while end < len(lines) and re.match(r"^\s+(\||-->|=|\^)", lines[end]):
+            end += 1
+        # (Its fix may be tried in one run and not in the next: the problem is the same.)
+        if lines[i] in told:
+            skipped += 1
+        else:
+            flush()
+            told.add(lines[i])
+            out += lines[i:end]
+        i = end
+    flush()
+    return "\n".join(out) + ("\n" if output.endswith("\n") else "")
+
+
 def extract_counts(output):
     """Return (errors, warnings, failed_checks, built_flag) from a ploceus digest."""
     m = re.search(r"built in [^\n]*?(\d+) errors?, (\d+) warnings?", output)
@@ -440,7 +477,7 @@ def limit_message(command, returncode, timed_out, output=""):
     if len(running) > 160:
         running = running[:157] + "..."
     advice = "Split the work into shorter calls, one command per call."
-    if re.search(r"\bploceus\s+(build|check|verify)\b", command):
+    if re.search(r"\bploceus\s+(build|check)\b", command):
         advice = "Build in the foreground with one design per call: a build simulates nothing. What takes long is one feature or a pattern of very many: build that part alone."
     elif re.search(r"\bploceus\s+test\b", command):
         advice = "Test one check per call (`ploceus test design.weave 'safety_factor(arm)'`): each answer is kept, so the next call goes on from there."
@@ -454,7 +491,7 @@ def limit_message(command, returncode, timed_out, output=""):
 
 
 # What a command gets of our environment. Everything else (keys, tokens) stays out.
-ENV_KEPT = ("HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "TZ",
+ENV_KEPT = ("PLOCEUS_SIMULATION", "HOME", "XDG_CACHE_HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "TZ",
             "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP")
 
 
@@ -558,7 +595,7 @@ def run_command(command, cwd, env, log, stopped=lambda: False):
 
 
 class Session:
-    def __init__(self, binary, cwd, state, file=None, docs=None, capture=None, titles=False):
+    def __init__(self, binary, cwd, state, file=None, docs=None, capture=None, titles=False, home=None):
         self.binary = Path(binary).resolve()
         self.root = Path(cwd).resolve()
         self.state = Path(state).resolve()
@@ -569,6 +606,9 @@ class Session:
         self.capture = str(Path(capture).resolve()) if capture else None
         # Whether the agent says what each command is for.
         self.titles = titles
+        # The agent's HOME, where it is not ours: `ploceus` keeps the answers of simulated checks
+        # there, and `check` has to find those the agent's shell worked out.
+        self.home = str(home) if home else None
         self.path = self.root / self.file
         self.cfg = self.state / "turn.json"
         self.receipt = self.state / "receipt.json"
@@ -622,7 +662,12 @@ class Session:
             args += ["--capture", self.capture]
         if self.titles:
             args += ["--titles"]
-        return {"command": sys.executable, "args": args}
+        # (Claude Code gives up on a call that has been silent for half an hour unless told to wait
+        # longer: a long solve is ended by our own limit, which says what it found.)
+        said = {"command": sys.executable, "args": args, "timeout": (WALL_LIMIT + 60) * 1000}
+        if os.environ.get("PLOCEUS_SIMULATION"):
+            said["env"] = {"PLOCEUS_SIMULATION": os.environ["PLOCEUS_SIMULATION"]}
+        return said
 
     def start(self, request, attachments=None):
         save(self.cfg, {"initial": revision(self.root), "file": self.file})
@@ -670,7 +715,7 @@ class Session:
             return [text(f"No {self.file} to verify. If creating a model, finish the requested file.")]
         try:
             r = subprocess.run([self.binary, "build", self.file, "--json"], cwd=self.root,
-                               text=True, capture_output=True, timeout=120)
+                               env={**os.environ, "HOME": self.home} if self.home else None, text=True, capture_output=True, timeout=120)
         except subprocess.TimeoutExpired:
             save(self.receipt, {"revision": now, "clean": False})
             return [text(f"{self.file} took over 120 s to build, so it was not verified. Make the build faster "
@@ -684,7 +729,8 @@ class Session:
         parts = [p for p in data.get("parts", []) if not p.get("reference") and not p.get("bought")]
         failed = [c.get("text", "") for c in data.get("checks", []) if c.get("pass") is False]
         # (A simulated check nobody ran says nothing yet: it may fail.)
-        waits = [c.get("text", "") for c in data.get("checks", []) if c.get("waits")]
+        # (With simulation switched off nobody can run it.)
+        waits = [c.get("text", "") for c in data.get("checks", []) if c.get("waits") and os.environ.get("PLOCEUS_SIMULATION") != "off"]
         # (One that ran and has no answer, `not proven` too, is no pass. How it looks is for the person to say.)
         # (Nor is an estimate, but there is nothing more to find out about it.)
         unsure = [c.get("text", "") for c in data.get("checks", [])
@@ -735,8 +781,8 @@ class Bridge:
 
     def _meter(self):
         elapsed = time.monotonic() - self.t0
-        note = " (stale: piped build hid summary)" if self.last_stale else ""
-        return text(f"[meter: call {self.calls} | {elapsed:.1f}s elapsed | {self.builds} builds | last: {self.last_err} err, {self.last_warn} warn{note}]")
+        note = " (of an earlier build: the last one printed no result)" if self.last_stale else ""
+        return text(f"[meter: call {self.calls} | {elapsed:.1f}s elapsed | {self.builds} builds | last build: {self.last_err} err, {self.last_warn} warn{note}]")
 
     @contextlib.contextmanager
     def log(self, command):
@@ -813,10 +859,13 @@ class Bridge:
         elif re.search(r"\bploceus\s+build\b", args.get("command", "")):
             self.last_stale = True
 
+        output = once(output)
         killed = limit_message(args.get("command", ""), returncode, timed_out, output)
         if returncode is None and not timed_out:
             killed = "The user stopped this command. Output so far is below."
-        head = killed if killed else f"Shell exit {returncode}"
+        # (Each `ploceus` command ends so where a check fails, though all it was to do is done.)
+        why = " (a check fails)" if returncode == 1 and re.search(r"^\s*FAIL ", output, re.M) else ""
+        head = killed if killed else f"Shell exit {returncode}{why}"
         if size > limit and building:
             output = "…truncated…\n" + output
         elif size > limit:
@@ -860,11 +909,14 @@ class Bridge:
             for rel in img_list[:3]:
                 path = (s.mirror / rel).resolve()
                 if not path.is_relative_to(s.mirror) or not path.is_file() or path.stat().st_size > MAX_IMAGE:
-                    content.append(text(f"(image not found or invalid: {rel})"))
+                    why = ("over the size limit" if path.is_file() and path.is_relative_to(s.mirror)
+                           else "was not drawn: the command stopped before it (see the output above)" if returncode
+                           else "is not there: this command wrote no such file")
+                    content.append(text(f"({rel} {why})"))
                     continue
                 # Drawn by an earlier call although this one was to draw it: it shows the design before.
                 if path.stat().st_mtime < began - 1 and re.search(r"\bploceus\s+render\b|--look\b", args["command"]) and path.name in args["command"]:
-                    content.append(text(f"({rel} was not drawn again: nothing new to show)"))
+                    content.append(text(f"({rel} was not drawn by this command, which says why above: the file is an earlier picture)"))
                     continue
                 png = path.read_bytes()
                 if not png.startswith(b"\x89PNG\r\n\x1a\n"):

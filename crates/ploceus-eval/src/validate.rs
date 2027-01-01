@@ -64,7 +64,17 @@ pub(crate) fn parts(ev: &mut Ev, file: &File) {
         let blame = |p: &Problem| -> Option<String> { order.iter().rev().find(|n| p.faces.iter().any(|t| t.feature == **n)).map(|n| n.to_string()) };
         // One report per feature and kind, the first problem in words, the rest counted.
         let mut groups: Vec<((Option<String>, Kind), Vec<&Problem>)> = Vec::new();
-        for p in &v.problems {
+        // (A hair of an edge between two faces one line made, a round's either side of a corner: no
+        // two sizes of the design nearly agree there, and there is nothing in it to change.)
+        let own = |p: &Problem| p.kind == Kind::Sliver && p.size.is_some_and(|s| s < 1e-4) && p.message.contains("mm long") && p.faces.iter().all(|t| t.feature == p.faces[0].feature);
+        // (So too a strip under a micron wide that a fillet or chamfer left of its own faces, where
+        // two of its runs meet, and an edge as short beside one: no size of it takes that away.)
+        let blend = |f: &str| pm.features.iter().any(|x| x.name == f && (x.summary.starts_with("fillet") || x.summary.starts_with("chamfer")));
+        let hair = |p: &Problem| {
+            p.kind == Kind::Sliver
+                && if p.message.starts_with("face ") { p.size.is_some_and(|s| s < 1e-3) && blend(&p.faces[0].feature) } else { p.size.is_some_and(|s| s < 1e-4) && p.faces.iter().any(|t| blend(&t.feature)) }
+        };
+        for p in v.problems.iter().filter(|p| !own(p) && !hair(p)) {
             let key = (blame(p), p.kind);
             match groups.iter_mut().find(|(k, _)| *k == key) {
                 Some((_, g)) => g.push(p),
@@ -83,7 +93,7 @@ pub(crate) fn parts(ev: &mut Ev, file: &File) {
                 Diag::error("E0598", format!("`{}` is not a valid solid{after} ({}): {}{more}", pm.name, kind.name(), first.message), span).fix(assembly_fix(file, ev.base_dir.as_deref(), &pm.name, kind).unwrap_or_else(|| fix(kind, &who)))
             } else {
                 Diag::warning("W0598", format!("`{}` has a sliver{after}: {}{more}", pm.name, first.message), span)
-                    .fix("two faces nearly line up or graze each other there: give them the same value so they meet exactly, or move one 0.05 mm or more so they clearly cross or clearly miss")
+                    .fix("two faces nearly line up or graze each other there: give them the same value so they meet exactly, or move one 0.05 mm or more so they clearly cross or clearly miss (the way out too where both have the same value already)")
             };
             diags.push(d.path(path));
         }
@@ -107,7 +117,7 @@ fn fix(kind: Kind, who: &str) -> String {
         Kind::SelfIntersection => format!(
             "the shape runs through itself there: make {who} smaller or move it so its faces do not cross (an outline's points must not cross each other; a sweep's path must not cross itself and must bend wider than its outline, and a helix's pitch be larger than the outline it carries)"
         ),
-        Kind::InsideOut => format!("{who} came out inside out: build it the other way round (swap `add` and `cut`, or reverse the outline's points)"),
+        Kind::InsideOut => format!("{who} came out inside out: where copies of it meet, let them overlap by 0.5 mm or keep them 0.5 mm apart, so that no two of their faces only touch; else change one of its sizes a little and build again"),
         _ => format!(
             "the kernel left the boundary broken at {who}: change a size there a little (1.25 instead of 1.2) so faces do not meet exactly edge to edge, and build again"
         ),

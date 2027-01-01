@@ -1,0 +1,6 @@
+[
+ {"id": "s2a-paper-towel", "prompt": "Paper towel holder that goes under a kitchen cabinet, one hand to tear a sheet off, and I can change the roll without tools. Rolls are 260 mm long and up to 130 mm thick, core 40 mm"},
+ {"id": "s2b-esp-case", "prompt": "Wall case for an ESP32 dev board (55 x 28 mm, USB-C on a short side) and a DHT22 sensor that has to measure the room and not the heat of the board. Snap lid, no screws"},
+ {"id": "s2c-drill-stand", "prompt": "Holder for 3 cordless drills under a shelf, they hang by the battery foot, plus a row for 10 hex bits. Drills are up to 2.5 kg, handle 45 mm wide, foot 80 mm wide"},
+ {"id": "s2d-toy-crane", "prompt": "Toy crane for my son, turns on its base, a crank winds up the string with a hook, and it should not unwind by itself. Fits my 220 mm printer"}
+]

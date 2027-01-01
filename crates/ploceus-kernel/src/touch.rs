@@ -86,7 +86,11 @@ pub fn refusal(a: &Body, b: &Body, e: &KernelError, run: &dyn Fn(&Body) -> Resul
     if !placement_failure(e) || a.faces.is_empty() || b.faces.is_empty() {
         return None;
     }
-    let (p, faces) = tangent_contact(a, b, e)?;
+    // (Where the failure names no such place, as when a whole face is lost, the fewest moves.)
+    let contact = tangent_contact(a, b, e);
+    if contact.is_none() && e.fault.kind != crate::FaultKind::InvalidBody {
+        return None;
+    }
     let dirs: [(Vec3, &str); 6] = [
         (Vec3::X, "+x"),
         (Vec3 { x: -1.0, y: 0.0, z: 0.0 }, "-x"),
@@ -96,7 +100,10 @@ pub fn refusal(a: &Body, b: &Body, e: &KernelError, run: &dyn Fn(&Body) -> Resul
         (Vec3 { x: 0.0, y: 0.0, z: -1.0 }, "-z"),
     ];
     for step in STEPS {
-        for (d, name) in dirs {
+        for (i, (d, name)) in dirs.into_iter().enumerate() {
+            if contact.is_none() && (i % 2 == 1 || step > STEPS[0]) {
+                continue;
+            }
             if crate::budget::guard("trying a small move of a boolean's shape").is_err() {
                 return None;
             }
@@ -111,6 +118,12 @@ pub fn refusal(a: &Body, b: &Body, e: &KernelError, run: &dyn Fn(&Body) -> Resul
             fault.consequence = Some(format!("{} at {}; moved {step} mm along {name} it builds", fault.kind.name(), fault.stage.name()));
             fault.kind = crate::FaultKind::Tangent;
             fault.numbers.push(("move", step));
+            let Some((p, faces)) = &contact else {
+                return Some(
+                    KernelError { fault, ..KernelError::new(format!("`{feature}` and what it meets run along each other for a stretch without quite crossing (as wide as each other, or on nearly the same curve), which the kernel cannot settle exactly")) }
+                        .hint(format!("move `{feature}` {step} mm along {name} (tried: it then builds), or make it 0.1 mm wider or narrower than what it runs along, or let the two meet end to end")),
+                );
+            };
             return Some(
                 KernelError { fault, ..KernelError::new(format!(
                     "the shapes touch near ({:.3}, {:.3}, {:.3}) ({}) without crossing: faces tangent there, which the kernel cannot settle exactly",

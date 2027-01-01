@@ -1,0 +1,18 @@
+[
+ {
+  "id": "e78a-harmonica-stand",
+  "prompt": "A stand that holds my harmonica upright on the shelf, it is 102 mm long, 26 mm deep and 20 mm high."
+ },
+ {
+  "id": "e78b-bath-plug",
+  "prompt": "A plug for my bathtub, the hole is 40 mm at the top and 37 mm a bit further down. I want to lift it by a chain."
+ },
+ {
+  "id": "e78c-sock-clips",
+  "prompt": "Clips that keep a pair of socks together in the wash."
+ },
+ {
+  "id": "e78d-mitre-guide",
+  "prompt": "A guide to saw thin wood strips, up to 20 by 10 mm, at 45 and 90 degrees with a hand saw."
+ }
+]

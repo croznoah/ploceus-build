@@ -2,6 +2,7 @@
 //! what, its drain holes and how long they take to empty it, what surface tension keeps back,
 //! and where rain runs off. `drain_time(part)` and `water_left(part)` make them checks.
 
+use ploceus_lang::ast::Item;
 use super::{Answer, Cx, Res, face_near, positional, pt, r1};
 use crate::kept::{Kept, Key};
 use ploceus_lang::units::{Dim, trim};
@@ -130,7 +131,14 @@ pub(crate) fn check(cx: &Cx, name: &str, args: &[ploceus_lang::ast::Arg]) -> Res
 /// The `water:` facts: every part that keeps water after a rinse, basin by basin.
 pub(crate) fn facts(cx: &Cx) -> Vec<String> {
     let mut out = Vec::new();
-    let all: Vec<_> = cx.ev.parts.iter().enumerate().filter(|(_, p)| !p.given && p.water.is_some() && p.body.is_some()).filter_map(|(i, _)| Some((i, cx.mesh(i)?, on_counter(cx, i)))).collect();
+    // (A part that is checked to hold water is meant to. The table under a hole is no plug.)
+    let asked: Vec<String> = cx.file.iter().flat_map(|f| &f.items).filter_map(|i| if let Item::Check { expr, .. } | Item::Require { expr, .. } = i { Some(crate::expr::check_text(expr).replace(' ', "")) } else { None }).collect();
+    // (Told where the design asks about water; for the rest the part's own line says what stays in it.)
+    if !asked.iter().any(|c| ["water_held(", "drain_time(", "water_left("].iter().any(|w| c.contains(w))) {
+        return out;
+    }
+    let meant = |p: &str| asked.iter().any(|c| c.contains('>') && (c.starts_with(&format!("water_held({p})")) || c.starts_with(&format!("water_held({p},"))));
+    let all: Vec<_> = cx.ev.parts.iter().enumerate().filter(|(_, p)| !p.given && p.water.is_some() && p.body.is_some() && !meant(&p.name)).filter_map(|(i, _)| Some((i, cx.mesh(i)?, false))).collect();
     let each: Vec<(&ploceus_kernel::Mesh, bool)> = all.iter().map(|x| (&*x.1, x.2)).collect();
     let found = ploceus_kernel::par::map(&each, |(m, on)| analyse_at(m, *on, facts_cell(m)));
     for (&(i, ..), r) in all.iter().zip(&found) {
@@ -139,7 +147,8 @@ pub(crate) fn facts(cx: &Cx) -> Vec<String> {
             continue;
         }
         let total: f64 = r.basins.iter().map(|b| b.volume).sum();
-        let mut s = format!("water: `{}` fills with up to {} ml in {} basin(s), {} ml stays after draining: {}", p.name, trim((total / 10.0).round() / 100.0), r.basins.len(), trim((r.left / 10.0).round() / 100.0), describe(cx, i, r).join("; "));
+        // (Most things stay dry: one plain line first, for the one that does not.)
+        let mut s = format!("water: left out in the wet, `{}` fills with up to {} ml in {} basin(s), {} ml stays after draining (nothing to do for a thing that stays dry or is meant to hold it): {}", p.name, trim((total / 10.0).round() / 100.0), r.basins.len(), trim((r.left / 10.0).round() / 100.0), describe(cx, i, r).join("; "));
         if let Some(run) = r.runoff.iter().max_by(|a, b| a.share.total_cmp(&b.share)) {
             s += &format!("; most rain ({}%) leaves {} near {}", trim((run.share * 100.0).round()), if run.under { "underneath" } else { "over the edge" }, pt((run.lo + run.hi) * 0.5));
         }

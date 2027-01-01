@@ -1040,6 +1040,11 @@ fn fit(cx: &SegCx, k: usize, first: St, last: St, lo: f64, hi: f64) -> Result<Fi
         }
     };
     let mut ders: Vec<Option<[(Row, Row); 2]>> = vec![None; sts.len()];
+    // The end stations are the joints, which the next piece shares: one solved on the next piece's
+    // curve is a hair off this one's (the curves' tangents agree to 1e-7, which a radius away is
+    // more than the fit's tolerance). No finer spans take that out: it is allowed for there.
+    let off = |e: &St, from: &St| cx.solve(e.t, Some(from)).map_or(0.0, |x| x.c.distance(e.c).max(x.p1.distance(e.p1)).max(x.p2.distance(e.p2)).min(5.0 * fit_tol()));
+    let ends = (off(&sts[0], &sts[1]), off(&sts[sts.len() - 1], &sts[sts.len() - 2]));
     for _round in 0..40 {
         for i in 0..sts.len() {
             if ders[i].is_none() {
@@ -1052,6 +1057,7 @@ fn fit(cx: &SegCx, k: usize, first: St, last: St, lo: f64, hi: f64) -> Result<Fi
             let h = u_of(cx, k, s1.t) - u_of(cx, k, s0.t);
             let (d0, d1) = (&ders[i].as_ref().unwrap()[1], &ders[i + 1].as_ref().unwrap()[0]);
             let mut err: f64 = 0.0;
+            let most = fit_tol() + if i == 0 { ends.0 } else { 0.0 } + if i + 2 == sts.len() { ends.1 } else { 0.0 };
             let mut mid = None;
             for f in [0.5, 0.25, 0.75] {
                 let guess = hermite5(&cx.row(s0), d0, &cx.row(s1), d1, h, f);
@@ -1064,11 +1070,11 @@ fn fit(cx: &SegCx, k: usize, first: St, last: St, lo: f64, hi: f64) -> Result<Fi
                 if f == 0.5 {
                     mid = Some(sf);
                 }
-                if err > fit_tol() {
+                if err > most {
                     break;
                 }
             }
-            if err > fit_tol() {
+            if err > most {
                 insert.push((i + 1, mid.unwrap()));
             }
         }
@@ -1078,14 +1084,14 @@ fn fit(cx: &SegCx, k: usize, first: St, last: St, lo: f64, hi: f64) -> Result<Fi
             return Ok(Fitted { sts, us, rows, ders: ders.into_iter().map(|d| d.unwrap()).collect() });
         }
         if sts.len() + insert.len() > MAX_STATIONS {
-            return Err("the blend surface needs too many cross-sections: the faces beside this edge turn too fast along it for a round of any size, so leave it sharp or draw it rounder".into());
+            return Err("the blend surface needs too many cross-sections: the faces beside this edge turn too fast along it for a round this large: make it smaller, leave it sharp or draw it rounder".into());
         }
         for (i, s) in insert.into_iter().rev() {
             sts.insert(i, s);
             ders.insert(i, None);
         }
     }
-    Err("the blend surface did not converge".into())
+    Err("a round of this size is at the very limit of what fits there: make it a little smaller".into())
 }
 
 /// The spline surface through a fitted segment: quintic Hermite in u (each span a degree-5
@@ -1201,6 +1207,8 @@ fn section_curve(s: &Surface, a: Vec3, b: Vec3, n: Vec3) -> Option<(Curve, f64, 
             }
         }
     }
+    // (A twisted or bent face and its edges are each fitted to `deform::FIT_TOL`.)
+    const HAIR: f64 = 5.0 * crate::deform::FIT_TOL;
     let f = |x: f64, seed: Vec2| -> Option<(Vec3, Vec3, Vec2)> {
         let mut uv = match s {
             Surface::Spline(sp) => {
@@ -1229,15 +1237,6 @@ fn section_curve(s: &Surface, a: Vec3, b: Vec3, n: Vec3) -> Option<(Curve, f64, 
                 if k.abs() < 1e-9 * tg.length() {
                     return None;
                 }
-                // The ends are the given points exactly (an edge's point may lie a hair off
-                // a spline face, within the edge's own tolerance).
-                let p = if x == 0.0 && p.distance(a) < 1e-7 {
-                    a
-                } else if x == len && p.distance(b) < 1e-7 {
-                    b
-                } else {
-                    p
-                };
                 return Some((p, tg / k, uv));
             }
             let (a11, a12, a21, a22) = (su.dot(n), sv.dot(n), su.dot(dir), sv.dot(dir));
@@ -1249,7 +1248,16 @@ fn section_curve(s: &Surface, a: Vec3, b: Vec3, n: Vec3) -> Option<(Curve, f64, 
         }
         None
     };
-    let c = fit_fn(&f, 0.0, len, s.project(a))?;
+    // The ends are the given points exactly: an edge's point may lie a hair off a spline face,
+    // within the edge's own tolerance, and what is missing is spread along the curve (a jump at
+    // its end no fit follows).
+    let seed = s.project(a);
+    let (off_a, off_b) = (a - f(0.0, seed)?.0, b - f(len, s.project(b))?.0);
+    if off_a.length() > HAIR || off_b.length() > HAIR {
+        return None;
+    }
+    let to_ends = |x: f64, seed: Vec2| f(x, seed).map(|(p, d, uv)| (p + off_a * (1.0 - x / len) + off_b * (x / len), d + (off_b - off_a) / len, uv));
+    let c = fit_fn(&to_ends, 0.0, len, seed)?;
     // Its ends exactly at a and b.
     if c.eval(0.0).distance(a) > 1e-9 || c.eval(len).distance(b) > 1e-9 {
         return None;
@@ -1356,16 +1364,59 @@ fn run_to_point(cx: &SegCx, k: usize, f: &mut Fitted, pole: St, at_start: bool) 
 // ---------------------------------------------------------------------------------------
 // The tool
 
+/// How far round a closed curve is, in its own parameter.
+fn turn_of(c: &Curve) -> Option<f64> {
+    match c {
+        Curve::Circle { .. } => Some(std::f64::consts::TAU),
+        Curve::Spline(sp) => {
+            let (a, z) = sp.domain();
+            (sp.closed || sp.eval(a).distance(sp.eval(z)) < 1e-9).then_some(z - a)
+        }
+        _ => None,
+    }
+}
+
+/// Do the ends of an open chain, run on by `ext`, meet round one closed curve that its edges are
+/// all pieces of, between the same two faces?
+fn closes(b: &Body, segs: &[Seg], ext: [f64; 2]) -> bool {
+    let (first, last) = (&segs[0], &segs[segs.len() - 1]);
+    let c = &b.edges[first.edge.ix()].curve;
+    let Some(period) = turn_of(c) else { return false };
+    let one = segs.iter().all(|s| {
+        let o = &b.edges[s.edge.ix()].curve;
+        let same = |f: FaceId, g: FaceId| f == g || b.surface_of(f).same_domain(b.surface_of(g), 1e-9);
+        same(s.left, first.left) && same(s.right, first.right) && turn_of(o).is_some() && (0..4).all(|k| {
+            let t = first.ta + period * k as f64 / 4.0;
+            o.eval(t).distance(c.eval(t)) < 1e-9
+        })
+    });
+    let way = (last.tb - last.ta).signum();
+    if !one || (first.tb - first.ta).signum() != way || ext[0] <= 0.0 || ext[1] <= 0.0 {
+        return false;
+    }
+    let gap = ((first.ta - last.tb) * way).rem_euclid(period);
+    let (a, z) = (last.tb, last.tb + way * gap);
+    // (One with an end, though it closes, is known only between its ends.)
+    if let Curve::Spline(sp) = &b.edges[last.edge.ix()].curve
+        && !sp.closed
+        && (a.min(z) < sp.domain().0 - 1e-9 || a.max(z) > sp.domain().1 + 1e-9)
+    {
+        return false;
+    }
+    c.length(a.min(z), a.max(z)) < 1.1 * (ext[0] + ext[1])
+}
+
 /// The tools for a chain (one, or one per part where it cannot run on as one).
 /// `ext`: how far (mm) an open chain runs on past its start and its end, where it meets
 /// another blend in a mitre; only along straight and round edges (others stop at the corner),
-/// and along any edge the caller has `carried` on that far at that end (`carry::carried`).
+/// and along any edge the caller has `carried` on that far at that end (`carry::carried`), into
+/// what covers it there, or up to a face it ends on (`on_to_wall`).
 ///
 /// `holds`: for a size that follows position, where the chain ends in a sharp corner with
 /// other blends of the same size: the centre of the ball that touches all three faces there,
 /// the direction out of the chain past it, and its size. Balls past it keep that size, so
 /// the blends meeting there end alike (see `blend_pass`).
-pub fn chain_tools(b: &Body, chain: &Chain, kind: BlendKind, size: Size, feature: &str, ext: [f64; 2], carried: [bool; 2], holds: &[(Vec3, Vec3, f64)]) -> Result<Vec<Tool>, KernelError> {
+pub fn chain_tools(b: &Body, chain: &Chain, kind: BlendKind, size: Size, feature: &str, ext: [f64; 2], carried: [bool; 2], on_to_wall: [bool; 2], holds: &[(Vec3, Vec3, f64)]) -> Result<Vec<Tool>, KernelError> {
     crate::budget::guard("rolling a ball along a chain of edges")?;
     let mut size = size;
     if size.varies() && !size.by_position() {
@@ -1399,6 +1450,20 @@ pub fn chain_tools(b: &Body, chain: &Chain, kind: BlendKind, size: Size, feature
         segs = vec![Seg { tb: m, ..s.clone() }, Seg { ta: m, ..s }];
     }
     let orig: Vec<(f64, f64)> = segs.iter().map(|s| (s.ta, s.tb)).collect();
+    // What is left of an outline that closed on itself before something cut it open, run on at both
+    // ends so far that they meet: once round (two ends in each other's way cut nothing cleanly).
+    let round = !chain.closed
+        && (!size.varies() || size.by_position())
+        && (crate::carry::on() || on_to_wall[0] && on_to_wall[1])
+        && closes(b, &segs, ext);
+    if round {
+        let (first, k) = (segs[0].clone(), segs.len() - 1);
+        let period = turn_of(&b.edges[first.edge.ix()].curve).unwrap_or(0.0);
+        let way = (segs[k].tb - segs[k].ta).signum();
+        let gap = ((first.ta - segs[k].tb) * way).rem_euclid(period);
+        segs[k].tb += way * gap;
+    }
+    let chain = &Chain { segs: chain.segs.clone(), closed: chain.closed || round };
     // Ends where the edge fades out (`fades`): the blend narrows to the vertex, and goes no further.
     let mut fade = [false, false];
     if !chain.closed {
@@ -1421,12 +1486,12 @@ pub fn chain_tools(b: &Body, chain: &Chain, kind: BlendKind, size: Size, feature
             // (A spline only where it has been carried on that far: see `carry`.)
             let goes_on = match c {
                 Curve::Line { .. } | Curve::Circle { .. } => true,
-                Curve::Section(_) => crate::carry::on() || carried[k],
+                Curve::Section(_) => crate::carry::on() || carried[k] || on_to_wall[k],
                 Curve::Spline(sp) => {
                     let (at, d) = if k == 0 { (s.ta, s.ta - s.tb) } else { (s.tb, s.tb - s.ta) };
                     let (a, z) = sp.domain();
                     let t = at + d.signum() * ext[k] / c.deriv(at).length().max(1e-12);
-                    (crate::carry::on() || carried[k]) && t > a - 1e-9 && t < z + 1e-9
+                    (crate::carry::on() || carried[k] || on_to_wall[k]) && t > a - 1e-9 && t < z + 1e-9
                 }
             };
             if ext[k] <= 0.0 || !goes_on {
@@ -1622,7 +1687,7 @@ pub fn chain_tools(b: &Body, chain: &Chain, kind: BlendKind, size: Size, feature
 }
 
 /// Is `p` on face `f` (within `tol`)?
-fn on_face(b: &Body, f: FaceId, p: Vec3, tol: f64) -> bool {
+pub(crate) fn on_face(b: &Body, f: FaceId, p: Vec3, tol: f64) -> bool {
     let sf = b.surface_of(f);
     point_on_face(sf, &FacePoly::new(&face_loops(b, f), sf), p, tol)
 }
@@ -2715,7 +2780,12 @@ fn joint_curve(st: &St, kind: BlendKind) -> Option<(Curve, f64, f64)> {
 fn build_tool(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2], fade: [bool; 2], buried: [bool; 2], cxs: &[SegCx], closed: bool, kind: BlendKind, constant: bool, feature: &str, turned: &[Option<(St, (St, St))>]) -> Result<Tool, KernelError> {
     // Whether a contact left its face for another piece of the face's own surface.
     let piece = std::cell::Cell::new(false);
-    let with = |seams: bool, strict: bool| build_tool_with(b, segs, orig, ran_on, fade, buried, cxs, closed, kind, constant, feature, turned, seams, strict.then_some(&piece));
+    // Straight stretches exact beside fitted ones; or, where the two do not meet to the last digit,
+    // the whole chain fitted.
+    let with = |seams: bool, strict: bool| {
+        let made = |mixed: bool| build_tool_with(b, segs, orig, ran_on, fade, buried, cxs, closed, kind, constant, feature, turned, seams, strict.then_some(&piece), mixed);
+        made(true).or_else(|e| if e.is(crate::FaultKind::Other) { made(false) } else { Err(e) })
+    };
     let e = match with(false, true) {
         Err(e) => e,
         r => return r,
@@ -2736,7 +2806,7 @@ fn build_tool(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2], fa
 }
 
 #[allow(clippy::too_many_arguments)]
-fn build_tool_with(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2], fade: [bool; 2], buried: [bool; 2], cxs: &[SegCx], closed: bool, kind: BlendKind, constant: bool, feature: &str, turned: &[Option<(St, (St, St))>], seams: bool, pieces: Option<&std::cell::Cell<bool>>) -> Result<Tool, KernelError> {
+fn build_tool_with(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2], fade: [bool; 2], buried: [bool; 2], cxs: &[SegCx], closed: bool, kind: BlendKind, constant: bool, feature: &str, turned: &[Option<(St, (St, St))>], seams: bool, pieces: Option<&std::cell::Cell<bool>>, mixed: bool) -> Result<Tool, KernelError> {
     let m = segs.len();
     let name = |f: FaceId| b.faces[f.ix()].tag.to_string();
     // (Which size would fit: no ball rolls round a bend tighter than itself.)
@@ -2951,15 +3021,24 @@ fn build_tool_with(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2
         };
         joints.push(st);
     }
-    // Exact surfaces where the whole chain has them; else fitted splines.
+    let jx = |j: usize| if closed { j % m } else { j };
+    // Exact surfaces where a stretch has them, between joints at its own edge's ends; else fitted
+    // splines. (One round corner that no torus fits, where a sloping top meets it, leaves the
+    // straight sides beside it cylinders.)
     struct ExactSeg {
         surf: Surface,
         c1: (Curve, f64, f64),
         c2: (Curve, f64, f64),
     }
-    let exact: Option<Vec<ExactSeg>> = if constant && !cxs.iter().any(|c| c.g2) && jt.iter().all(|x| x.is_none()) && faded.iter().all(|x| x.is_none()) {
+    let mut exact: Vec<Option<ExactSeg>> = if constant && !cxs.iter().any(|c| c.g2) {
         (0..m)
             .map(|k| {
+                // (Along a straight edge the ball may cross to the next face anywhere: the same
+                // cylinder up to there.)
+                let whole = matches!(cxs[k].curve, Curve::Line { .. }) || [k, k + 1, jx(k + 1)].iter().all(|&j| jt[j].is_none());
+                if !whole || k == 0 && faded[0].is_some() || k == m - 1 && faded[1].is_some() {
+                    return None;
+                }
                 let cx = &cxs[k];
                 let surf = exact_surface(cx, &joints[k], kind)?;
                 let round = match cx.curve {
@@ -2971,11 +3050,23 @@ fn build_tool_with(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2
                 let c2 = sweep_curve(joints[k].p2, joints[k + 1].p2, dir, round)?;
                 Some(ExactSeg { surf, c1, c2 })
             })
-            .collect::<Option<Vec<_>>>()
-            .filter(|_| (0..=m).all(|j| joint_curve(&joints[j], kind).is_some()))
+            .collect()
     } else {
-        None
+        (0..m).map(|_| None).collect()
     };
+    if (0..=m).any(|j| joint_curve(&joints[j], kind).is_none()) || (!mixed || cxs.iter().any(|c| c.vertex.is_some())) && exact.iter().any(|x| x.is_none()) {
+        exact.iter_mut().for_each(|x| *x = None);
+    }
+    // Beside a fitted stretch, only where both see their joint alike: else its cross-section, the
+    // fitted one's, is not quite on the exact surface.
+    if exact.iter().any(|x| x.is_none()) {
+        for k in 0..m {
+            if [k, k + 1, jx(k + 1)].iter().any(|&j| ends[j].is_some()) {
+                exact[k] = None;
+            }
+        }
+    }
+    let exact = exact;
     // Fit each segment between its joints (an exact blend only needs stations to check).
     let mut fits = Vec::new();
     for k in 0..m {
@@ -2990,7 +3081,7 @@ fn build_tool_with(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2
         // from face to face away from the vertices.
         let lo = if jt[k].is_some() || from.is_some() { a.t } else { segs[k].ta };
         let hi = if jt[k + 1].is_some() || to.is_some() { z.t } else { segs[k].tb };
-        let f = if exact.is_some() {
+        let f = if exact[k].is_some() {
             stations(&cxs[k], a, z).map_err(|w| nofit(k, w))?
         } else if jt[k].is_some() || jt[k + 1].is_some() {
             // Contacts run up to the line between two faces, on it at the ends.
@@ -3012,17 +3103,17 @@ fn build_tool_with(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2
         let tight = if e.is(crate::FaultKind::TooTight) { (0..m).filter_map(bend).min_by(|x, y| most(x).total_cmp(&most(y))) } else { None };
         tight.unwrap_or(e)
     })?;
-    let surfs: Vec<Arc<SplineSurface>> = if exact.is_some() { Vec::new() } else { fits.iter().zip(cxs).map(|(f, cx)| Arc::new(surface(cx, f))).collect() };
-    let bsurfs: Vec<Surface> = match &exact {
-        Some(ex) => ex.iter().map(|e| e.surf.clone()).collect(),
-        None => surfs.iter().map(|sf| Surface::Spline(sf.clone())).collect(),
-    };
+    let surfs: Vec<Option<Arc<SplineSurface>>> = (0..m).map(|k| exact[k].is_none().then(|| Arc::new(surface(&cxs[k], &fits[k])))).collect();
+    let bsurfs: Vec<Surface> = exact.iter().zip(&surfs).map(|(e, s)| match (e, s) {
+        (Some(e), _) => e.surf.clone(),
+        (None, Some(s)) => Surface::Spline(s.clone()),
+        (None, None) => unreachable!("one or the other"),
+    }).collect();
 
     // Topology.
     let mut t = Body::default();
     let shell: ShellId = t.add_shell();
     let nj = if closed { m } else { m + 1 };
-    let jx = |j: usize| if closed { j % m } else { j };
     // A phantom segment's two joints share its vertex.
     let mut qv: Vec<VertexId> = Vec::new();
     for j in 0..nj {
@@ -3042,11 +3133,16 @@ fn build_tool_with(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2
             arcs.push(None);
             continue;
         }
-        let (c, c0, c1) = if exact.is_some() {
-            joint_curve(&joints[j], kind).expect("checked above")
-        } else {
-            let (sk, u) = if j < m { (j, fits[j].us[0]) } else { (m - 1, *fits[m - 1].us.last().unwrap()) };
-            (Curve::Spline(Arc::new(surfs[sk].iso(true, u))), 0.0, 1.0)
+        // The fitted stretch from here on, or up to here.
+        let before = if j > 0 { Some(j - 1) } else if closed { Some(m - 1) } else { None };
+        let fitted = [(Some(j).filter(|&j| j < m), true), (before, false)].into_iter().find_map(|(k, first)| {
+            let k = k?;
+            let us = &fits[k].us;
+            Some(surfs[k].as_ref()?.iso(true, if first { us[0] } else { *us.last()? }))
+        });
+        let (c, c0, c1) = match fitted {
+            None => joint_curve(&joints[j], kind).expect("checked above"),
+            Some(c) => (Curve::Spline(Arc::new(c)), 0.0, 1.0),
         };
         let e = t.add_edge(c.clone(), c0, c1, av[j], bv[j]);
         arcs.push(Some((e, c, c0, c1)));
@@ -3160,18 +3256,19 @@ fn build_tool_with(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2
         let e = cx.vertex.is_none().then(|| t.add_edge(ed.curve.clone(), lo, hi, vlo, vhi));
         let bsurf = bsurfs[k].clone();
         let bid = t.add_surface(bsurf.clone());
-        let (c1r, c2r) = match &exact {
-            Some(ex) => (ex[k].c1.clone(), ex[k].c2.clone()),
-            None => {
+        let (c1r, c2r) = match (&exact[k], &surfs[k]) {
+            (Some(ex), _) => (ex.c1.clone(), ex.c2.clone()),
+            (None, Some(sf)) => {
                 let (u0, u1) = (fits[k].us[0], *fits[k].us.last().unwrap());
-                ((Curve::Spline(Arc::new(surfs[k].iso(false, 0.0))), u0, u1), (Curve::Spline(Arc::new(surfs[k].iso(false, 1.0))), u0, u1))
+                ((Curve::Spline(Arc::new(sf.iso(false, 0.0))), u0, u1), (Curve::Spline(Arc::new(sf.iso(false, 1.0))), u0, u1))
             }
+            (None, None) => unreachable!("one or the other"),
         };
         let (c1, c2) = (c1r.0.clone(), c2r.0.clone());
         let ce1 = t.add_edge(c1.clone(), c1r.1, c1r.2, av[j0], av[j1]);
         let ce2 = t.add_edge(c2.clone(), c2r.1, c2r.2, bv[j0], bv[j1]);
         drawn.push((e, [(ce1, c1.clone(), c1r.1, c1r.2), (ce2, c2.clone(), c2r.1, c2r.2)]));
-        let cycle = match (&exact, &arcs[j0], &arcs[j1]) {
+        let cycle = match (&exact[k], &arcs[j0], &arcs[j1]) {
             (None, arc0, arc1) => {
                 // The spline's own iso-parameter lines (none where it shrinks to a point).
                 let (u0, u1) = (c1r.1, c1r.2);
@@ -3234,8 +3331,20 @@ fn build_tool_with(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2
                 // A phantom: the joint lines from the vertex and the contact curve.
                 let (la, ca, a0, a1) = ls[j0].as_ref().ok_or_else(no_line)?;
                 let (lb, cb, b0, b1) = ls[j1].as_ref().ok_or_else(no_line)?;
-                let near = |c: &Curve, a: f64, z: f64| sup.s.project(c.eval(0.5 * (a + z)));
-                let cpc = pc_on(cc, cr.1, cr.2, &sup.s, near(cc, cr.1, cr.2))?;
+                // (All of it on one turn of a round face: beside its seam each alone may come out a
+                // turn off, and the face inside out.)
+                let mid = sup.s.project(cc.eval(0.5 * (cr.1 + cr.2)));
+                let near = |c: &Curve, a: f64, z: f64| {
+                    let mut uv = sup.s.project(c.eval(0.5 * (a + z)));
+                    if sup.s.u_period().is_some() {
+                        uv.x += ((mid.x - uv.x) / TAU).round() * TAU;
+                    }
+                    if sup.s.v_period().is_some() {
+                        uv.y += ((mid.y - uv.y) / TAU).round() * TAU;
+                    }
+                    uv
+                };
+                let cpc = pc_on(cc, cr.1, cr.2, &sup.s, mid)?;
                 let pa = pc_on(ca, *a0, *a1, &sup.s, near(ca, *a0, *a1))?;
                 let pb = pc_on(cb, *b0, *b1, &sup.s, near(cb, *b0, *b1))?;
                 add_face_cycle(&mut t, shell, sid, sense, Tag::new(feature, role), vec![(*lb, pb), (ce, cpc), (*la, pa)])?;

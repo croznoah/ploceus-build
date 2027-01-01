@@ -689,6 +689,11 @@ pub(crate) fn run(ev: &mut Ev, file: &File, model: &mut Model) {
             if !r.waits() {
                 known.push(d.clone());
             }
+            // (An `ignore:` that cannot be is said now, not after the wait for a solve.)
+            let mut r = r;
+            if r.waits() && let Some(why) = bad_ignore(ev, file, &d.expr) {
+                r.detail = why;
+            }
             if let Some(slot) = model.checks.get_mut(d.index) {
                 *slot = crate::stated::told(ev, file, &cases, &d.expr, r);
             }
@@ -777,17 +782,35 @@ pub(crate) fn run(ev: &mut Ev, file: &File, model: &mut Model) {
             let ran: Option<Answer> = runs.first().map(|r| r.1.clone());
             let m = sim.mat(ev, i).map(|m| m.in_room(c.room.as_ref()));
             let lies = m.as_ref().map(|m| format!("; {} {}{}", m.name, m.lies, mat::inside_note(&ev.parts[i], m).map(|n| format!("; {n}")).unwrap_or_default())).unwrap_or_default();
+            // A check no solve can save is answered already, as `ploceus test` would before it solves.
+            if red.is_err()
+                && ran.is_none()
+                && let Some(b) = sim.root(ev, i, c)
+            {
+                let sf = b.yield_ / b.stress.max(1e-12);
+                for k in model.checks.iter_mut().filter(|k| k.pass.is_none() && k.detail == crate::asked::NOT_RUN) {
+                    let Some((of, least)) = k.text.strip_prefix("safety_factor(").and_then(|r| r.split_once(") >= ")) else { continue };
+                    let mut args = of.split(',').map(str::trim);
+                    let (own, case) = (args.next() == Some(p.as_str()), args.next());
+                    let this = case.is_none_or(|a| a.strip_prefix("case:").is_some_and(|n| n.trim() == c.name)) && args.next().is_none();
+                    if own && this && least.trim().parse::<f64>().is_ok_and(|l| sf < l) {
+                        k.pass = Some(false);
+                        k.detail = format!("{} at most, in case {}, so no solve is needed: {}. Make that section deeper in the direction it bends (stress goes as 1/depth²) or wider, or shorten the reach from it to the load", g(sf), c.name, b.text());
+                    }
+                }
+            }
             let text = match (&red, &ran) {
                 (_, Some(f)) => format!("structural: `{p}` case {}, {}: {}{lies}{}", c.name, f.tier, facts(f), match &red {
                     Ok(r) => format!("; the reduced model ({}) gave {} mm and {} MPa", r.tier.trim_start_matches("reduced: "), g(r.max_defl), g(r.stress)),
                     Err(why) => format!("; FEA because it is {why}"),
                 }),
                 (Ok(r), None) => format!("structural: `{p}` case {}, {}: {}{lies}; a hand formula: FEA runs when a check reads it", c.name, r.tier, facts(r)),
-                (Err(why), None) => format!(
-                    "structural: `{p}` case {}: {why}, so no fast answer{}; FEA runs when a check reads it (`check stress({p}) <= {p}.material.yield / 2`){lies}",
-                    c.name,
-                    sim.root(ev, i, c).map(|b| format!(" but a bound: {}", b.text())).unwrap_or_default()
-                ),
+                // (A bound far below what the part takes says nothing of it.)
+                (Err(why), None) => match sim.root(ev, i, c).filter(|b| b.stress * 20.0 > b.yield_) {
+                    // (The figure before why there is no better one: a long note is cut at its end.)
+                    Some(b) => format!("structural: `{p}` case {}: no fast answer but a bound: {}; it is {why}; FEA runs when a check reads it (`check stress({p}) <= {p}.material.yield / 2`){lies}", c.name, b.text()),
+                    None => format!("structural: `{p}` case {}: {why}, so no fast answer; FEA runs when a check reads it (`check stress({p}) <= {p}.material.yield / 2`){lies}", c.name),
+                },
             };
             // (What comes to it through another part is not in any of these figures.)
             let left: Vec<String> = c.through.iter().filter(|t| t.0 == p).map(|t| format!("{} N on `{}`", g(t.2), t.1)).collect();
@@ -896,16 +919,22 @@ pub(crate) struct Plain {
     pub said: String,
 }
 
-/// A part built without some of its features (`ignore: [heads, lead]`): small details that carry
-/// nothing but need more elements than a run has.
-pub(crate) fn without(ev: &Ev, file: &File, i: usize, asked: &Expr) -> Result<Plain, String> {
-    let part = &ev.parts[i].name;
+/// Why the `ignore:` of a check cannot be, where it has one that cannot.
+pub(crate) fn bad_ignore(ev: &Ev, file: &File, check: &Expr) -> Option<String> {
+    let (n, args, _) = crate::physics::call_of(check)?;
+    let asked = named(args, "ignore")?;
+    let i = part_of(ev, args, n).ok()?;
+    left_out(&ev.parts[i].name, file, asked).err()
+}
+
+/// The part as it is written, and what `ignore:` leaves out of it; or why that cannot be.
+fn left_out<'a>(part: &str, file: &'a File, asked: &Expr) -> Result<(&'a ploceus_lang::ast::Part, Vec<String>), String> {
     let mut gone: Vec<String> = Vec::new();
     for x in if let ExprKind::List(xs) = &asked.kind { xs.iter().collect::<Vec<_>>() } else { vec![asked] } {
         let f = crate::expr::render(x);
         gone.push(f.strip_prefix(&format!("{part}.")).unwrap_or(&f).to_string());
     }
-    let whole = file.items.iter().find_map(|it| if let Item::Part(p) = it { (p.name.name == *part).then_some(p) } else { None }).ok_or_else(|| format!("`ignore:` needs `{part}` written out in this file"))?;
+    let whole = file.items.iter().find_map(|it| if let Item::Part(p) = it { (p.name.name == part).then_some(p) } else { None }).ok_or_else(|| format!("`ignore:` needs `{part}` written out in this file"))?;
     // `ignore: [plume]`, `[plume[2]]`: every copy a loop made of it, or that one.
     gone = gone
         .into_iter()
@@ -922,6 +951,14 @@ pub(crate) fn without(ev: &Ev, file: &File, i: usize, asked: &Expr) -> Result<Pl
         gone.retain(|f| *f != whole.features[0].name.name);
         return Err(format!("`{}` is what `{part}` starts from, so it cannot be left out{}", whole.features[0].name.name, if gone.is_empty() { String::new() } else { format!(": `ignore: [{}]`", gone.join(", ")) }));
     }
+    Ok((whole, gone))
+}
+
+/// A part built without some of its features (`ignore: [heads, lead]`): small details that carry
+/// nothing but need more elements than a run has.
+pub(crate) fn without(ev: &Ev, file: &File, i: usize, asked: &Expr) -> Result<Plain, String> {
+    let part = &ev.parts[i].name;
+    let (whole, mut gone) = left_out(part, file, asked)?;
     let asked = gone.clone();
     let mut plain = whole.clone();
     plain.features.clear();
@@ -1182,6 +1219,11 @@ fn long_of(ev: &Ev, i: usize) -> f64 {
     ev.parts[i].body.as_ref().and_then(|b| b.bounds()).map_or(f64::INFINITY, |(lo, hi)| (hi - lo).x.max((hi - lo).y).max((hi - lo).z))
 }
 
+/// [`BRACE`], and for a sparse print to fill it, which is what it is short of first.
+fn brace(m: &mat::SimMat) -> String {
+    format!("{}{BRACE}", if m.core.is_some() { "print it more solid (`infill: 100` on its line, or in the `printer` block for all), " } else { "" })
+}
+
 /// What to do about a part that buckles.
 const BRACE: &str = "make it thicker across its thinnest direction (what buckles it goes with the cube of that), shorter, or hold it from the side along the way: a flange, a rib or a brace (`check buckling(…)` says how many times over it is enough)";
 
@@ -1212,14 +1254,21 @@ pub(crate) fn proven(v: f64, limit: f64, less: bool, off: Option<f64>) -> Result
     }
     let keeps = if less { v <= limit } else { v >= limit };
     let room = if v > limit { v / limit - 1.0 } else { limit / v - 1.0 };
-    let (by, so) = if keeps { ("within", "give it a little more room") } else { ("past it by only", "make it a little stronger, or give it more room") };
+    let unsure = "that is the mesh, not settled at a sharp inside corner or a held edge, more than the part: round that corner, or leave details that carry nothing out (`ignore: [soft, low]` in the check)";
     match off {
         None => Err("its mesh could not be made any finer to see whether the figure holds".into()),
         // (Two meshes that agree by luck to the last digit prove no more than what a mesh is good for.)
         Some(o) if room >= if o > 0.0 { o.max(0.03) } else { o } => Ok(()),
         // (Three times off is what is said of one that did not settle.)
         Some(o) if !(o <= 3.0) => Err(format!("a finer mesh still changes the figure, so it is not known yet; so far it {} the limit", if keeps { "keeps" } else { "misses" })),
-        Some(o) => Err(format!("it is {by} {}% {}, and the last finer mesh shows it may be off by {}%: {so}", g(100.0 * room), if keeps { "of the limit" } else { "of itself" }, g(100.0 * o.max(0.03)))),
+        Some(o) => {
+            let so = match keeps {
+                _ if o > 0.5 => unsure,
+                true => "give it a little more room",
+                false => "make it a little stronger, or give it more room",
+            };
+            Err(format!("it {} by {}%, and the last finer mesh shows it may be off by {}%: {so}", if keeps { "keeps the limit" } else { "misses the limit" }, g(100.0 * room), g(100.0 * o.max(0.03))))
+        }
     }
 }
 
@@ -1366,7 +1415,7 @@ fn structural(ev: &Ev, sim: &mut Sim, cases: &[LoadCase], n: &str, args: &[Arg],
                 (if n == "fatigue" { 0.0 } else { f64::INFINITY }, format!(": these loads bend it by {} times its own length and more", g(factor * a.max_defl / long)), Some("make it thicker, shorter or of a stiffer material, or hold it nearer the load; for one that is meant to bend so far, `check flex_strain(…)`".into()))
             }
             "deflection" | "stress" | "fatigue" | "creep" if factor <= 1.0 => {
-                (if n == "fatigue" { 0.0 } else { f64::INFINITY }, format!(": it buckles at {} times these loads, before they are all on it", g(factor)), Some(BRACE.into()))
+                (if n == "fatigue" { 0.0 } else { f64::INFINITY }, format!(": it buckles at {} times these loads, before they are all on it", g(factor)), Some(brace(&m)))
             }
             "deflection" => {
                 let (v, peak) = match at {
@@ -1398,12 +1447,12 @@ fn structural(ev: &Ev, sim: &mut Sim, cases: &[LoadCase], n: &str, args: &[Arg],
             "stress" => {
                 let v = a.stress * strains;
                 let soft = in_infill(&ev.parts[i], &m, a.stress_at);
-                let fix = limit.filter(|l| *l > 0.0 && v > *l).map(|l| format!("{}{}", if soft { FILL } else { "" }, stiffen_fix(ev, i, &a, &m, v / l, 2.0, "stress")));
+                let fix = limit.filter(|l| *l > 0.0 && v > *l).map(|l| format!("{}{}", if soft { fill(&m) } else { String::new() }, stiffen_fix(ev, i, &a, &m, v / l, 2.0, "stress")));
                 (v, format!(" at {}{}{}{}", fmt_pt(a.stress_at), whereabouts(&ev.parts[i], c, a.stress_at), if soft { IN_INFILL } else { "" }, near(strains)), fix)
             }
             "safety_factor" => {
                 let soft = in_infill(&ev.parts[i], &m, a.stress_at);
-                let fix = limit.filter(|l| a.safety < *l).map(|l| if a.safety > 0.9 * factor { BRACE.into() } else { format!("{}{}", if soft { FILL } else { "" }, stiffen_fix(ev, i, &a, &m, l / a.safety.max(1e-9), 2.0, "stress")) });
+                let fix = limit.filter(|l| a.safety < *l).map(|l| if a.safety > 0.9 * factor { brace(&m) } else { format!("{}{}", if soft { fill(&m) } else { String::new() }, stiffen_fix(ev, i, &a, &m, l / a.safety.max(1e-9), 2.0, "stress")) });
                 // No two panes are as strong: a factor of 1 breaks half of them.
                 let sure = m.m.creep.and_then(|c| c.cracks).map(|(_, s)| format!("; that is the mean, and a few in a thousand break at {} MPa: ask for {} or more, and `creep({pname}, for: 10 years)` for a load that stays on", g(m.m.tensile_xy * s), g((10.0 / s).ceil() / 10.0)));
                 (a.safety, format!(" ({}; peak {} MPa at {}{}{}{})", a.safety_why, g(a.stress), fmt_pt(a.stress_at), whereabouts(&ev.parts[i], c, a.stress_at), if soft { IN_INFILL } else { "" }, sure.unwrap_or_default()), fix)
@@ -1538,7 +1587,9 @@ fn structural(ev: &Ev, sim: &mut Sim, cases: &[LoadCase], n: &str, args: &[Arg],
             None => return Err(why.clone()),
             Some((v, _, _, of, _)) if !limit.is_some_and(|l| if less { *v > l } else { *v < l }) => {
                 let unit = match n { "deflection" | "creep" => " mm", "stress" => " MPa", _ => "" };
-                return Err(format!("case {c} has no answer: {why}. (Of the cases that have one, the worst is {of}, at {}{unit})", g(*v)));
+                // (One worked out but too near its limit has a figure, so it is not without an answer.)
+                let how = if why.starts_with("not proven") { "is" } else { "has no answer:" };
+                return Err(format!("case {c} {how} {why}. (Of the other cases, the worst is {of}, at {}{unit})", g(*v)));
             }
             _ => {}
         }
@@ -1591,8 +1642,13 @@ fn stiffen_fix(ev: &Ev, i: usize, a: &Answer, m: &SimMat, over: f64, power: f64,
     let pm = &ev.parts[i];
     let k = over.max(1.0).dpowf(1.0 / power);
     // (At the edge of a hole a deeper part is stressed there all the same.)
-    let cut = if what == "stress" { peak_at_cut(pm, a.stress_at, m.m.carries(m.printed).map_or(0.0, |d| 0.5 * d.min(5.0))) } else { None };
-    let first = cut.map_or(String::new(), |c| format!("the stress peaks at the edge of `{c}`: move it to where the part bends less, make it smaller, or leave it out; or "));
+    let corner = if what == "stress" { inside_corner_at(pm, a.stress_at) } else { None };
+    let cut = if what == "stress" && corner.is_none() { peak_at_cut(pm, a.stress_at, m.m.carries(m.printed).map_or(0.0, |d| 0.5 * d.min(5.0))) } else { None };
+    let first = match (corner, cut) {
+        (Some((f, g)), _) => format!("the stress peaks in the sharp inside corner where `{f}` meets `{g}`: round it as far as there is room, `fillet edges({f}, {g}) 3`; or "),
+        (None, Some(c)) => format!("the stress peaks at the edge of `{c}`: move it to where the part bends less, make it smaller, or leave it out; or "),
+        (None, None) => String::new(),
+    };
     // (It goes the way it is stressed: squeezed or pulled straight along, which no depth or rib
     // changes, only how much of it there is across.)
     let straight = a.stress_dir.length() > 0.5 && a.defl_dir.length() > 0.5 && a.stress_dir.normalized().dot(a.defl_dir.normalized()).abs() > 0.95;
@@ -1681,7 +1737,23 @@ pub(crate) fn in_infill(pm: &crate::PartModel, m: &mat::SimMat, p: Vec3) -> bool
 
 /// That in words, and what helps most.
 pub(crate) const IN_INFILL: &str = ", in its infill, behind the walls";
-const FILL: &str = "print it more solid (`infill: 50` or `walls: 4` on its line, or in the `printer` block for all): it gives way in its infill, not in its walls; or ";
+fn fill(m: &mat::SimMat) -> String {
+    // More than it has now.
+    let (walls, infill) = m.inside.map_or((2.0, 0.15), |i| (i.walls, i.infill));
+    format!("print it more solid (`infill: {}` or `walls: {}` on its line, or in the `printer` block for all): it gives way in its infill, not in its walls; or ", if infill < 0.45 { 50 } else { 100 }, g((walls + 1.0).max(4.0)))
+}
+
+/// The two faces whose sharp inside corner `p` is in.
+fn inside_corner_at(pm: &crate::PartModel, p: Vec3) -> Option<(String, String)> {
+    let body = pm.body.as_ref()?;
+    let near = faces_at(body, p, 0.0);
+    let [a, b] = [near.first()?.1, near.get(1)?.1];
+    let meets = (0..body.edges.len()).map(|e| ploceus_kernel::EdgeId(e as u32)).any(|e| {
+        let f = body.edge_faces(e);
+        f.len() == 2 && f.iter().all(|f| f.ix() == a || f.ix() == b) && f[0] != f[1] && !ploceus_kernel::edge_is_smooth(body, e) && !ploceus_kernel::edge_is_sharp_outside(body, e)
+    });
+    meets.then(|| (body.faces[a].tag.to_string(), body.faces[b].tag.to_string()))
+}
 
 /// The hole or cut whose edge `p` is on, or within `reach` of: a depth of the material counts there,
 /// and where in it that is highest says little.
@@ -1712,4 +1784,22 @@ fn faces_at(body: &ploceus_kernel::Body, p: Vec3, reach: f64) -> Vec<(f64, usize
     let off = (0.004 * size).clamp(0.1, 0.5);
     near.retain(|n| n.0 < off.max(reach));
     near
+}
+
+#[cfg(test)]
+mod corner_tests {
+    use super::{inside_corner_at, peak_at_cut};
+    use ploceus_geom::v3;
+
+    #[test]
+    fn a_peak_in_an_inside_corner_is_not_the_bore_beside_it() {
+        let m = crate::evaluate("part p material PLA {\n  body = box(60, 20, h: 6)\n  rib = add box(6, 20, h: 20) on body.top\n  bore = cut hole(d: 5) on body.top at {x: 7, y: 0} through\n}\n");
+        let pm = &m.parts[0];
+        let named = inside_corner_at(pm, v3(3.0, 0.0, 6.0)).expect("a corner");
+        assert!([&named.0, &named.1].iter().any(|n| n.starts_with("rib.side")) && [&named.0, &named.1].iter().any(|n| *n == "body.top"), "{named:?}");
+        // The rib's own top edge and the bore's rim are outside corners.
+        assert!(inside_corner_at(pm, v3(3.0, 0.0, 26.0)).is_none());
+        assert!(inside_corner_at(pm, v3(9.5, 0.0, 6.0)).is_none());
+        assert_eq!(peak_at_cut(pm, v3(9.5, 0.0, 6.0), 1.0).as_deref(), Some("bore"));
+    }
 }

@@ -204,7 +204,7 @@ fn problems_survive_any_budget() {
     let m = evaluate(&src);
     let short = digest_with(&m, &src, "t.weave", &DigestOpts { budget: 600, detail: vec![] });
     assert!(short.contains("error[E0514] bad.peg"), "{short}");
-    assert!(short.contains("   = fix:"), "{short}");
+    assert!(short.contains("   = idea:"), "{short}");
     assert!(short.contains("peg = add cylinder(d: 4, h: 5) on body.sid"), "{short}");
     assert!(short.lines().any(|l| l.contains("more") && l.contains("skipped")), "{short}");
 }

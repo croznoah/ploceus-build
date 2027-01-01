@@ -12,9 +12,14 @@ use ploceus_geom::{Surface, Vec3, v3};
 use ploceus_kernel::{Body, Mesh};
 use std::collections::HashMap;
 
+/// A thread flank this wide (mm) prints without support on an upright thread: a pitch of 4 or so.
+const THREAD_FLANK: f64 = 2.6;
+
 /// A face steeper than this from vertical, facing down, needs support (45 degrees: a chamfer
 /// at 45 prints, so a hair of tolerance is allowed).
 pub const OVERHANG_DEG: f64 = 45.0;
+/// Walls this close (mm) hold a sloping roof between them, whatever its slope.
+const CLOSE: f64 = 5.0;
 
 /// What the analysis needs to know about the printer and material.
 #[derive(Clone, Copy, Debug)]
@@ -56,6 +61,8 @@ pub struct Issue {
     pub height: f64,
     /// For a ledge: the feature whose wall holds it up (most of its held edge), for a brace.
     pub wall: Option<String>,
+    /// For a bridge: the spot furthest from any wall, in the model's coordinates.
+    pub widest: Option<Vec3>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -394,12 +401,12 @@ pub fn analyse(p: &Prepared, side: &str, s: &Settings) -> Analysis {
         if anchored.is_empty() {
             a.islands += 1;
             a.support += ar;
-            a.issues.push(Issue { face, kind: Kind::Island, area: ar, lo: blo, hi: bhi, height, wall: None });
+            a.issues.push(Issue { face, kind: Kind::Island, area: ar, lo: blo, hi: bhi, height, wall: None, widest: None });
             continue;
         }
         let samples = sample_points(&region, &m.triangles, &q, &area);
         let near = |pt: Vec3| anchored.iter().map(|&(x, y)| seg_dist(pt, x, y)).fold(f64::MAX, f64::min);
-        let (far, r) = samples.iter().map(|&pt| (pt, near(pt))).max_by(|x, y| x.1.total_cmp(&y.1)).unwrap_or((Vec3::ZERO, 0.0));
+        let (spot, (far, r)) = samples.iter().map(|&pt| (pt, near(pt))).enumerate().max_by(|x, y| x.1.1.total_cmp(&y.1.1)).unwrap_or((0, (Vec3::ZERO, 0.0)));
         // Held from the other side too: a wall straight across from the nearest one.
         let other = if r > 1e-6 {
             let (x, y) = anchored.iter().min_by(|u, w| seg_dist(far, u.0, u.1).total_cmp(&seg_dist(far, w.0, w.1))).copied().unwrap_or_default();
@@ -441,7 +448,11 @@ pub fn analyse(p: &Prepared, side: &str, s: &Settings) -> Analysis {
         match other.filter(|t| *t <= 4.0 * r + 1.0).map(|t| r + t).into_iter().chain(across).reduce(f64::min) {
             Some(span) => {
                 let over = span > s.max_bridge;
-                let b = Issue { face, kind: Kind::Bridge { span: r1(span) }, area: if over { ar } else { 0.0 }, lo: blo, hi: bhi, height, wall: None };
+                // (The same samples where the part is modelled.)
+                let widest = sample_points(&region, &m.triangles, &m.positions, &area).get(spot).copied();
+                // (6.04 mm is not "6 mm, more than 6".)
+                let shown = if over && r1(span) <= s.max_bridge { (span * 100.0).ceil() / 100.0 } else { r1(span) };
+                let b = Issue { face, kind: Kind::Bridge { span: shown }, area: if over { ar } else { 0.0 }, lo: blo, hi: bhi, height, wall: None, widest };
                 if over {
                     a.support += ar;
                     a.issues.push(b);
@@ -453,7 +464,7 @@ pub fn analyse(p: &Prepared, side: &str, s: &Settings) -> Analysis {
                 if r > few_lines {
                     a.support += ar;
                     let wall = walls.iter().filter(|w| !w.0.is_empty()).max_by(|x, y| x.1.total_cmp(y.1).then_with(|| y.0.cmp(x.0))).map(|w| w.0.to_string());
-                    a.issues.push(Issue { face, kind: Kind::Ledge { reach: r1(r) }, area: ar, lo: blo, hi: bhi, height, wall });
+                    a.issues.push(Issue { face, kind: Kind::Ledge { reach: r1(r) }, area: ar, lo: blo, hi: bhi, height, wall, widest: None });
                 }
             }
         }
@@ -468,25 +479,23 @@ pub fn analyse(p: &Prepared, side: &str, s: &Settings) -> Analysis {
     }
     let mut faces: Vec<(u32, Vec<usize>)> = by_face.into_iter().collect();
     faces.sort_by_key(|f| f.0);
-    for (f, tris) in faces {
-        let ar: f64 = tris.iter().map(|&i| area[i]).sum();
-        if ar < 0.5 {
-            continue;
-        }
-        // Sticking out no more than a line or two from a wall all along it (raised lettering).
+    // Sticking out no more than a line or two from a wall all along it (raised lettering).
+    let is_narrow = |tris: &[usize]| {
         let walls: Vec<(Vec3, Vec3)> = tris
             .iter()
             .flat_map(|&i| (0..3).map(move |e| (i, e)))
             .filter_map(|(i, e)| {
                 let (a, b, j) = (q[m.triangles[i][e] as usize], q[m.triangles[i][(e + 1) % 3] as usize], p.across[i][e]);
-                if j == NONE || m.tri_face[j as usize] == m.tri_face[i] {
+                if j == NONE || kind[j as usize] == 2 && m.tri_face[j as usize] == m.tri_face[i] {
                     return None;
                 }
+                // (The steeper half of a small round in a corner is what its other half grows from.)
+                let own = m.tri_face[j as usize] == m.tri_face[i];
                 // Beside a face lying on the bed (a peg's flat): the bed is the wall.
                 if m.triangles[j as usize].iter().all(|&v| q[v as usize].z < bed + 1e-3) {
                     return Some((a, b));
                 }
-                if normal[j as usize].z.abs() > 0.5 {
+                if normal[j as usize].z.abs() > if own { 0.75 } else { 0.5 } {
                     return None;
                 }
                 // The wall runs on down from the edge, across it (not up, as a fin's own sides do).
@@ -495,7 +504,37 @@ pub fn analyse(p: &Prepared, side: &str, s: &Settings) -> Analysis {
                 ((c - along * c.dot(along)).z < 0.0).then_some((a, b))
             })
             .collect();
-        if !walls.is_empty() && tris.iter().flat_map(|&i| m.triangles[i]).all(|v| walls.iter().any(|&(a, b)| seg_dist(q[v as usize], a, b) <= few_lines)) {
+        // (Points across each facet too: the corners of a long one may all be at walls far apart.)
+        let near = |x: Vec3| walls.iter().any(|&(a, b)| seg_dist(x, a, b) <= few_lines);
+        !walls.is_empty()
+            && tris.iter().flat_map(|&i| m.triangles[i]).all(|v| near(q[v as usize]))
+            && sample_points(tris, &m.triangles, &q, &area).into_iter().all(near)
+    };
+    let narrow: Vec<bool> = faces.iter().map(|(_, tris)| is_narrow(tris)).collect();
+    let narrow_faces: std::collections::HashSet<u32> = faces.iter().zip(&narrow).filter(|(_, n)| **n).map(|((f, _), _)| *f).collect();
+    // A round core between two walls (a spool on its edge): each line under it, along its axis, ends
+    // on a wall both ways, so it bridges like a flat one. The longest such line; none where one ends
+    // in the air.
+    let tree: std::cell::OnceCell<crate::checks::Bvh> = std::cell::OnceCell::new();
+    let bridged = |axis: Vec3, tris: &[usize]| -> Option<f64> {
+        let tree = tree.get_or_init(|| crate::checks::Bvh::new(m.clone()));
+        let down = inv.apply(v3(0.0, 0.0, -0.02));
+        let far = s.max_bridge;
+        tris.iter().try_fold(0.0f64, |most, &i| {
+            let c = m.triangles[i].iter().fold(Vec3::ZERO, |x, &v| x + m.positions[v as usize]) / 3.0 + down;
+            let to = |u: Vec3| {
+                let (t, j) = tree.first_hit_segment(c, c + u * far, u, far, 1e-4, |_| true)?;
+                (normal[j].z.abs() < 0.5 || narrow_faces.contains(&m.tri_face[j].0)).then_some(t)
+            };
+            Some(most.max(to(axis)? + to(-axis)?)).filter(|t| *t <= far)
+        })
+    };
+    for ((f, tris), narrow) in faces.into_iter().zip(narrow) {
+        let ar: f64 = tris.iter().map(|&i| area[i]).sum();
+        if ar < 0.5 {
+            continue;
+        }
+        if narrow {
             continue;
         }
         let (blo, bhi) = model_box(&tris);
@@ -515,7 +554,11 @@ pub fn analyse(p: &Prepared, side: &str, s: &Settings) -> Analysis {
                     continue;
                 }
                 a.support += ar;
-                a.issues.push(Issue { face, kind: Kind::Hole { d: r1(2.0 * r) }, area: ar, lo: blo, hi: bhi, height, wall: None });
+                a.issues.push(Issue { face, kind: Kind::Hole { d: r1(2.0 * r) }, area: ar, lo: blo, hi: bhi, height, wall: None, widest: None });
+                continue;
+            }
+            if let Some(span) = bridged(axis.normalized(), &tris) {
+                a.bridges.push(Issue { face, kind: Kind::Bridge { span: r1(span) }, area: 0.0, lo: blo, hi: bhi, height, wall: None, widest: None });
                 continue;
             }
         }
@@ -526,12 +569,43 @@ pub fn analyse(p: &Prepared, side: &str, s: &Settings) -> Analysis {
         if deg <= OVERHANG_DEG + 5.0 || (z1 - z0) * deg.min(89.9).to_radians().dtan() <= few_lines {
             continue;
         }
+        // A thread's flank climbs round an upright core: each turn stands on it, a strip `width` wide
+        // (its area over its length, half its outline), and prints so far out.
+        if face.contains(".flank(") {
+            let edge: f64 = tris.iter().flat_map(|&i| (0..3).map(move |e| (i, e))).filter(|&(i, e)| p.across[i][e] == NONE || m.tri_face[p.across[i][e] as usize].0 != f).map(|(i, e)| q[m.triangles[i][e] as usize].distance(q[m.triangles[i][(e + 1) % 3] as usize])).sum();
+            let width = 2.0 * ar / edge.max(1e-9);
+            if width <= THREAD_FLANK && deg <= 65.0 {
+                continue;
+            }
+        }
+        // The sloping roof of a slot a few mm wide: every line of it runs from one wall to the other.
+        let n = normal[tris[0]];
+        if let Some(level) = n.cross(Vec3::Z).try_normalized()
+            && tris.iter().all(|&i| normal[i].dot(n) > 0.9999)
+            && bridged(inv.apply(level), &tris).is_some_and(|w| w <= CLOSE)
+        {
+            continue;
+        }
+        // The top of a small arch, coming down on both sides (the round of a hoop's peak): it closes
+        // over as the top of a level hole of that size does.
+        // (As wide as it is in the widest direction it comes down in.)
+        let arch = (0..8).map(|k| (k as f64 * std::f64::consts::PI / 8.0).dsin_cos()).filter_map(|(sin, cos)| {
+            let at = |v: Vec3| (v.x * cos + v.y * sin, v.z);
+            let all: Vec<(f64, f64)> = tris.iter().flat_map(|&i| m.triangles[i]).map(|v| at(q[v as usize])).collect();
+            let (lo, hi) = all.iter().fold((f64::MAX, f64::MIN), |a, p| (a.0.min(p.0), a.1.max(p.0)));
+            let w = hi - lo;
+            let top = |from: f64, to: f64| all.iter().filter(|p| p.0 >= lo + from * w - 1e-9 && p.0 <= lo + to * w + 1e-9).map(|p| p.1).fold(f64::MIN, f64::max);
+            (top(0.0, 0.05).max(top(0.95, 1.0)) < top(0.3, 0.7) - 0.1 * w).then_some(w)
+        });
+        if arch.max_by(f64::total_cmp).is_some_and(|w| w <= std::f64::consts::FRAC_1_SQRT_2 * s.max_hole) {
+            continue;
+        }
         // (Slivers along the seam of a curved wall, a speck in all: nothing to put a support under.)
         if ar < 2.0 {
             continue;
         }
         a.support += ar;
-        a.issues.push(Issue { face, kind: Kind::Overhang { deg: deg.round() }, area: ar, lo: blo, hi: bhi, height, wall: None });
+        a.issues.push(Issue { face, kind: Kind::Overhang { deg: deg.round() }, area: ar, lo: blo, hi: bhi, height, wall: None, widest: None });
     }
     // Lowest points of curved undersides that start in air (the bottom of a ball held up).
     for v in 0..q.len() {
@@ -558,7 +632,7 @@ pub fn analyse(p: &Prepared, side: &str, s: &Settings) -> Analysis {
         let i = *tris.iter().max_by(|x, y| area[**x].total_cmp(&area[**y])).unwrap();
         let x = m.positions[v];
         a.islands += 1;
-        a.issues.push(Issue { face: p.name(i).to_string(), kind: Kind::Island, area: 1.0, lo: x, hi: x, height: q[v].z - bed, wall: None });
+        a.issues.push(Issue { face: p.name(i).to_string(), kind: Kind::Island, area: 1.0, lo: x, hi: x, height: q[v].z - bed, wall: None, widest: None });
         a.support += 1.0;
     }
     // One finding per face and kind: the pieces of one face (both sides of a T) together.

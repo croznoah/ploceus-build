@@ -51,6 +51,7 @@ pub mod profile;
 pub mod query;
 pub mod read;
 pub mod revolve;
+mod rim_touch;
 pub mod rollball;
 mod ruling;
 pub mod splines;
@@ -75,7 +76,7 @@ mod tri_pairs;
 pub mod uvpoly;
 pub mod validate;
 
-pub use blend::{BlendKind, blend, blend_sized, edge_is_sharp_outside, edge_is_smooth, rest_of_outline, without_end_caps};
+pub use blend::{BlendKind, blend, blend_sized, edge_is_sharp_outside, edge_is_smooth, outside_turn, rest_of_outline, without_end_caps};
 pub use rollball::Size;
 pub use boolean::{BoolOp, Contact, boolean, boolean_operand, boolean_strict, boolean_touching, contacts, feature_boolean};
 pub use check::{CheckReport, check};
@@ -91,7 +92,7 @@ pub use profile::{Profile, ProfileLoop, Seg, circle_loop, polygon, polygon_smoot
 pub use query::{FacePlace, Rays, RoundPlace, face_place, goes_round, ray_hits, round_place};
 pub use revolve::{RevolveNames, revolve};
 pub use splines::as_splines;
-pub use sweep::{Path, SweepNames, loft, sweep};
+pub use sweep::{Path, SweepNames, loft, sweep, sweep_in_pieces};
 pub use spine::loft_along;
 pub use topo::{Body, EdgeId, FaceId, Tag};
 pub use fault::{Entity, Fault, Kind as FaultKind, Op as FaultOp, Stage};

@@ -564,6 +564,9 @@ fn lay(s: &Shape, t: f64, skin: Skin, threads: &[(Vec3, Vec3, String)]) -> Resul
     // leads to.)
     let missing = volume / t - (area + more);
     if missing * t > 0.006 * volume + 0.05 * t * t * t {
+        if flat.folds.is_empty() {
+            return Err("a flat pattern is cut straight through one thickness of sheet, and part of it is not: rounded or chamfered edges, engraving and recesses stop it (leave them out of the drawing for the cutter, with a param that turns them off, and do them after cutting)".into());
+        }
         return Err(format!("{} mm² of it does not follow from the rest over a whole bend, so it would be missing from the pattern: keep what is added to the sheet clear of its bends", mm(missing.round())).into());
     }
     if ((area + more) * t - volume).abs() > 0.03 * volume + 0.02 * t * t * t && flat.after.is_empty() {

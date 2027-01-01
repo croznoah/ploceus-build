@@ -124,7 +124,7 @@ fn refusals_whose_fix_builds() {
     fails_with(src, "E0575", "must go up");
     let m = evaluate(src);
     let r = rendered(&m, src);
-    let fix = r.lines().find(|l| l.contains("= fix:")).expect("fix");
+    let fix = r.lines().find(|l| l.contains("= idea:")).expect("fix");
     let at = fix.split('`').nth(1).expect("the at to write");
     clean(&src.replace("at: [-5, 60]", at));
     // One rail per loft: a second is named as such.

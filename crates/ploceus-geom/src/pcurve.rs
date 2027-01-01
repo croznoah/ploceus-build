@@ -128,6 +128,10 @@ impl PCurve {
                     Some(tr) => tr.at(t),
                     None => v2(uv_c.x + slope * (t - t_c), uv_c.y + vslope * (t - t_c)),
                 };
+                if track.is_some() && surf.at_tip(uv) {
+                    // (Every u is this one point: the one the curve comes in at.)
+                    uv.x = want.x;
+                }
                 if surf.u_period().is_some() {
                     uv.x += ((want.x - uv.x) / TAU).round() * TAU;
                 }

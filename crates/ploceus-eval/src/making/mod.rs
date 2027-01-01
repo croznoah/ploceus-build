@@ -267,6 +267,11 @@ pub(crate) fn check(ev: &Ev, parts: &[&PartModel]) -> (bool, String) {
             // Bent from one sheet means it can be laid flat to be cut out first.
             Some(Making { made: Made::Sheet, flat: Some(Err(why)), found, .. }) if found.is_empty() => bad.push(format!("`{}` cannot be cut from one flat sheet as it is: {why}", pm.name)),
             Some(m) if m.found.is_empty() => good.push(format!("`{}` can be {}: {}", pm.name, how(m.made), m.takes)),
+            // (All of it weighed and kept: `accept W0768 roof "second step at the bench"`.)
+            Some(m) if m.found.iter().all(|f| ev.accepts.iter().any(|(c, p)| c == f.code && *p == pm.name)) => {
+                let codes: std::collections::BTreeSet<&str> = m.found.iter().map(|f| f.code).collect();
+                good.push(format!("`{}` can be {}, but for what is accepted ({})", pm.name, how(m.made), codes.into_iter().collect::<Vec<_>>().join(", ")));
+            }
             Some(m) => bad.push(format!("`{}`, {}: {}", pm.name, how(m.made), m.found.iter().map(|f| f.says.as_str()).collect::<Vec<_>>().join("; "))),
             None if pm.body.is_none() => bad.push(format!("`{}` did not build", pm.name)),
             None => bad.push(format!("`{}` is not looked over: it is {}, so taken as there already (take that word off the part to have it judged)", pm.name, if pm.fixed { "`fixed`" } else if pm.bought { "`bought`" } else { "a `reference`" })),

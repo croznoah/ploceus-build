@@ -282,6 +282,9 @@ pub(crate) fn load(src: &str, file: &File, dir: Option<&Path>) -> Plan {
     let outside = l.expand(0, Path::new(""));
     let d = ploceus_lang::resolve::resolve_with(file, &outside);
     l.plan.diags.extend(d);
+    let mut said = std::mem::take(&mut l.plan.diags);
+    l.plan.name_the_file(&mut said);
+    l.plan.diags = said;
     l.plan
 }
 
@@ -905,7 +908,7 @@ impl Ev {
             span: at,
         };
         let probe = Feature { name: Ident { name: "placed".into(), span: at }, op: FeatureOp::Shape { mode: Mode::Base, shape, clauses: clauses.to_vec() }, span: at };
-        let mut pm = PartModel { name: "include".into(), given: true, bought: false, fixed: false, material: None, made: None, grain: None, of: None, color: None, weighs: None, infill: None, walls: None, body: None, features: Vec::new(), feats: Vec::new(), failed: Vec::new(), screws: Vec::new(), last_extent: None, last_volume: None, added: Vec::new(), trims: Vec::new(), cuts: Vec::new(), threads: Vec::new(), water: None, settles: None, measured: std::sync::OnceLock::new(), mechs: Vec::new(), marks: Vec::new(), moved: Vec::new(), unblended: None };
+        let mut pm = PartModel { name: "include".into(), given: true, soft: false, bought: false, fixed: false, material: None, made: None, grain: None, of: None, color: None, weighs: None, infill: None, walls: None, body: None, features: Vec::new(), feats: Vec::new(), failed: Vec::new(), screws: Vec::new(), last_extent: None, last_volume: None, added: Vec::new(), trims: Vec::new(), cuts: Vec::new(), threads: Vec::new(), water: None, settles: None, measured: std::sync::OnceLock::new(), mechs: Vec::new(), marks: Vec::new(), moved: Vec::new(), unblended: None };
         let mark = self.diags.len();
         self.run_feature(&mut pm, "include", &probe);
         let diags = self.diags.split_off(mark);

@@ -43,7 +43,7 @@ Edges where two faces meet smoothly (a flat side running into a rounded corner) 
 
 The digest says which features the chosen edges run along: `fillet 1 on 9 edges (8 along body, 1 along mount)` means the rim of the hole `mount` was rounded too. If that is not what you meant, select with `edges(face, feature)`, or round before cutting the holes.
 
-Faces made by a fillet belong to the fillet feature, not to `body`. So after `vert = fillet body.edges(along: z) 5`, the outer edge of the top face is `edges(body.top, [body, vert])`: where the top meets the box's sides or the rounded corners.
+Faces made by a fillet belong to the fillet feature, not to `body`. So after `vert = fillet body.edges(along: z) 5`, the outer edge of the top face is `edges(body.top, [body, vert])`: where the top meets the box's sides or the rounded corners. The same at the foot of a wall whose uprights are rounded: `fillet edges(base.top, [wall, vert]) 3`; with `wall` alone the fillet stops at every corner (W0533).
 
 ## What is built
 
@@ -74,7 +74,7 @@ ramp  = fillet body.top.edges(along: x) 1..4     // radius 1 at the -x end, 4 at
 bevel = chamfer body.top.edges(along: y) 0.5..2  // 0.5 at -y, 2 at +y
 ```
 
-`lo` is at the end toward -x (or -y, -z: along whichever axis the edges run furthest); write `4..1` for the other way. Each chain of edges that runs on smoothly varies from `lo` to `hi` over its whole length; edges meeting at a sharp corner are separate chains, each varying on its own. Where they meet in a corner that turns back (the rim of a sharp-cornered hole or pocket, the foot of a sharp-cornered boss) that would leave a step at every corner, so it is refused (E0904): round the corners and use `along`. A closed loop (a hole's rim, a cylinder's top, a rounded outline) has no start or end, so plain `lo..hi` refuses it (E0520): use `along` (below). `fillet outside` takes one size.
+`lo` is at the end toward -x (or -y, -z: along whichever axis the edges run furthest); write `4..1` for the other way. Each chain of edges that runs on smoothly varies from `lo` to `hi` over its whole length; edges meeting at a sharp corner are separate chains, each varying on its own. Where they meet in a corner that turns back (the rim of a sharp-cornered hole or pocket, the foot of a sharp-cornered boss) that would leave a step at every corner, so it is refused (E0904): use `along` (below). A closed loop (a hole's rim, a cylinder's top, a rounded outline) has no start or end, so plain `lo..hi` refuses it (E0520): use `along` (below). `fillet outside` takes one size.
 
 ### Sizes that follow position: `along`
 
@@ -89,7 +89,7 @@ soft = fillet outside 1                          // then the rest of the part
 - Directions: `along x`, `along -y`, `along z`, or a vector `along [1, 1, 0]`. `4..1 along -x` is the same as `1..4 along x`.
 - The size grows across the edges picked in this feature, so pick the whole outline in one fillet; two fillets with the same `along` over different edges spread their sizes differently. To share one law between features, name it: `let taper = law(1, 3, along: x)` runs from 1 at the lowest x of the part's first shape to 3 at its highest, the same span for every feature even after more is added (the digest shows it), (or `from: -40, to: 40`, positions along x), whatever edges use it, so `a = fillet … taper` and `b = fillet … taper` agree where they meet.
 - Pick edges that spread along the direction: `along z` on a level top outline is refused (E0520). `along` needs a range (`1 along x` is refused, E0530).
-- Not built yet (E0904): the rim of a sharp-cornered hole or pocket, or the foot of a sharp-cornered boss, where the edges meet in a corner that turns back. Give those corners a radius (`pocket(inset: 10, depth: 8, r: 6)`), or one size.
+- The rim of a sharp-cornered hole or pocket works too (`edges(body.top, pocket) 0.5..2 along x`). The foot of a sharp-cornered boss is not built yet (E0904): give the boss's corners a radius, or use one size.
 
 ## Smooth blends: `continuity: G2` and `blend a to b`
 
@@ -158,4 +158,4 @@ The new faces are `name.face` (for example `round.face`). Their edges can be sel
 
 ## Checking you got them all
 
-After a part has fillets or chamfers, the build lists the outside edges still sharp where they run into a round: `sharp outside edges running into the rounds on box: 2 (2 along z [x -84.8, y -27.4, z 39..89] …)`. Edges you meant to round that appear there were missed by your selection; add them (by the faces they lie between: `edges(body.side(-y), body.side(+x))`), or round the upright edges first and the outline after.
+After a part has fillets or chamfers, the build lists the outside edges still sharp where they run into a round: `sharp outside edges beside the rounds and bevels on box: 2 (2 along z `edges(body.side(-y), body.side(+x))` [x -84.8, y -27.4, z 39..89] …)`. Edges you meant to round that appear there were missed by your selection: add them as they are written there, or round the upright edges first and the outline after.

@@ -59,6 +59,16 @@ pub(crate) fn check(ev: &mut Ev, file: &File, model: &Model, bolts: &[(Vec3, Vec
             }
         }
     }
+    // The pockets nuts sit in (`nut: cap.trap`).
+    let traps: Vec<String> = file
+        .items
+        .iter()
+        .filter_map(|i| if let Item::Hardware { clauses, .. } = i { Some(clauses) } else { None })
+        .flatten()
+        .filter(|c| c.kw.name == "nut")
+        .filter_map(|c| c.value.as_ref())
+        .map(crate::expr::render)
+        .collect();
     let mut found: Vec<Diag> = Vec::new();
     for pm in &ev.parts {
         if pm.given {
@@ -132,6 +142,10 @@ pub(crate) fn check(ev: &mut Ev, file: &File, model: &Model, bolts: &[(Vec3, Vec
                 let w = Vec3 { x: WALL, y: WALL, z: WALL };
                 let (elo, ehi) = (hlo - w, hhi + w);
                 if chi.x < elo.x || clo.x > ehi.x || chi.y < elo.y || clo.y > ehi.y || chi.z < elo.z || clo.z > ehi.z {
+                    continue;
+                }
+                // Where the line of the screw puts its nut: it has to come out in the bore.
+                if traps.iter().any(|t| crate::value::split_copy(t).0 == format!("{}.{cut}", pm.name)) {
                     continue;
                 }
                 // On the hole's own axis: a nut trap, a counterbore, a countersink.

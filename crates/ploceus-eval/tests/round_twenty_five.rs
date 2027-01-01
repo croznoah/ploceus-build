@@ -150,11 +150,13 @@ fn a_screw_enters_a_clamp_from_outside() {
 /// What is hung on a wall lets its water out through a hole in its floor.
 #[test]
 fn a_hanging_pocket_with_a_drain_keeps_no_water() {
-    let of = |wall: &str| {
-        let src = format!("{wall}part p material PETG {{\n  body = box(60, 40, h: 80)\n  room = cut box(54, 34, h: 78) at {{x: 0, y: 0, z: 3}}\n  drain = cut hole(d: 14) on room.floor through\n}}\nfixed p.body.side(+y)\n");
-        ploceus_eval::digest(&built(&src), &src, "p.weave").contains("ml of water standing")
+    let of = |wall: &str, drain: &str| {
+        let src = format!("design sponge_holder\n{wall}part p material PETG {{\n  body = box(60, 40, h: 80)\n  room = cut box(54, 34, h: 78) at {{x: 0, y: 0, z: 3}}\n{drain}}}\nfixed p.body.side(+y)\n");
+        ploceus_eval::digest(&built(&src), &src, "p.weave").contains("ml of water (")
     };
-    assert!(of("") && !of("mounted on wall\n"));
+    // (Nor does what stands on a table: a table is no plug.)
+    let drain = "  drain = cut hole(d: 14) on room.floor through\n";
+    assert!(of("mounted on wall\n", "") && !of("mounted on wall\n", drain) && !of("", drain));
 }
 
 #[test]

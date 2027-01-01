@@ -46,6 +46,10 @@ pub enum Spec {
     Thread { d: f64, pitch: f64, len: f64, real: bool, size: String, mates: Option<(usize, String)> },
     /// `spline([x, y], …)` with one or two points: a smooth run inside a `polygon`.
     Run { pts: Vec<ploceus_geom::Vec2> },
+    /// `arc([x, y], r: 5, from: 90, to: 270)`: a stretch of a circle inside a `polygon`, as its two
+    /// ends and between them the corners of the outline round it, each rounded by `r`; and as it is:
+    /// its centre, radius, first angle and turn (radians).
+    Bow { pts: Vec<(ploceus_geom::Vec2, f64)>, arc: (ploceus_geom::Vec2, f64, f64, f64) },
     /// `text("…")`: see `crate::text`.
     Text(Arc<crate::text::TextSpec>),
     /// `import("….step")`: see `crate::import`.
@@ -117,6 +121,22 @@ impl SnapSpec {
 /// The points of a smooth run written inside a `polygon`: `spline([x, y], …)` (one or two
 /// points give a run; three or more a closed spline outline, whose points are where its
 /// cubic pieces join).
+pub(crate) fn bow_points(v: &Value) -> Option<&[(ploceus_geom::Vec2, f64)]> {
+    match v {
+        Value::Shape(sh) if let ShapeKind::Freeform(f) = &sh.kind && let Spec::Bow { pts, .. } = &**f => Some(pts),
+        _ => None,
+    }
+}
+
+/// The arc itself: its centre, radius, first angle and turn.
+pub(crate) fn bow_arc(v: &Value) -> Option<(ploceus_geom::Vec2, f64, f64, f64)> {
+    match v {
+        Value::Shape(sh) if let ShapeKind::Freeform(f) = &sh.kind && let Spec::Bow { arc, .. } = &**f => Some(*arc),
+        _ => None,
+    }
+}
+
+/// The points of a smooth run written inside an outline.
 pub(crate) fn run_points(v: &Value) -> Option<Vec<ploceus_geom::Vec2>> {
     let Value::Shape(sh) = v else { return None };
     match &sh.kind {
@@ -146,7 +166,12 @@ fn nums(v: &Value, s: Span) -> R<Vec<f64>> {
         Value::List(xs) => xs.iter().map(|x| as_len(x, s)).collect(),
         Value::Record(fs) => fs.iter().map(|(_, x)| as_len(x, s)).collect(),
         Value::Point(p) => Ok(vec![p.x, p.y, p.z]),
-        other => Err(err("E0570", format!("expected a point like [x, y, z], got {}", other.describe()), s)),
+        other => {
+            let e = Diag::error("E0570", format!("expected a point like [x, y, z], got {}", other.describe()), s);
+            // (`path(spline([...]))`: the curve is asked for by a word beside the points.)
+            let curve = matches!(other, Value::Shape(sh) if sh.desc.starts_with("spline"));
+            Err(Fail::D(if curve { e.fix("a path takes the points themselves: for a smooth one write `path([x, y, z], [x, y, z], ..., smooth: true)`") } else { e }))
+        }
     }
 }
 
@@ -205,7 +230,7 @@ pub(crate) fn path_desc(p: &PathSpec) -> String {
 }
 
 pub(crate) fn freeform(spec: Spec, h: Option<f64>, desc: String) -> Value {
-    Value::Shape(Box::new(Shape { kind: ShapeKind::Freeform(Arc::new(spec)), h, desc }))
+    Value::Shape(Box::new(Shape { kind: ShapeKind::Freeform(Arc::new(spec)), h, desc, was: None }))
 }
 
 /// Evaluate a call to one of `NAMES`.
@@ -258,7 +283,7 @@ pub(crate) fn call(n: &str, a: &mut Args, s: Span) -> R<Value> {
                 trim(w), trim(t), trim(l), trim(overlap), trim((sn.strain() * 1000.0).round() / 10.0), trim((sn.reach() * 100.0).round() / 100.0)
             );
             let h = Some(sn.reach());
-            Value::Shape(Box::new(Shape { kind: ShapeKind::Freeform(Arc::new(Spec::Snap(sn))), h, desc }))
+            Value::Shape(Box::new(Shape { kind: ShapeKind::Freeform(Arc::new(Spec::Snap(sn))), h, desc, was: None }))
         }
         "rect" => {
             let w = a.req_len("w", Some(0))?;
@@ -272,7 +297,7 @@ pub(crate) fn call(n: &str, a: &mut Args, s: Span) -> R<Value> {
             if 2.0 * r > w.min(d) + 1e-9 {
                 return Err(err("E0325", format!("corner radius {} is more than half the smaller side ({})", trim(r), trim(w.min(d))), s));
             }
-            Value::Shape(Box::new(Shape { kind: ShapeKind::Prism(Profile::rounded_rect(w, d, r)), h, desc: format!("rect {}x{}{}", trim(w), trim(d), if r > 0.0 { format!(" r{}", trim(r)) } else { String::new() }) }))
+            Value::Shape(Box::new(Shape { kind: ShapeKind::Prism(Profile::rounded_rect(w, d, r)), h, desc: format!("rect {}x{}{}", trim(w), trim(d), if r > 0.0 { format!(" r{}", trim(r)) } else { String::new() }), was: None }))
         }
         // An oval w x d; `flat: 3` cuts its lowest 3 mm off level (a grip that lies on the bed).
         "ellipse" => {
@@ -287,19 +312,19 @@ pub(crate) fn call(n: &str, a: &mut Args, s: Span) -> R<Value> {
             if !(0.0..0.9 * d).contains(&flat) {
                 return Err(err("E0325", format!("`flat: {}` is how much is cut off the ellipse's lower side: from 0 to less than its depth ({})", trim(flat), trim(d)), s));
             }
-            let at = |t: f64| v2(w / 2.0 * t.dcos(), d / 2.0 * t.dsin());
-            let bad = |m: String| Fail::D(Diag::error("E0573", m, s));
             let prof = if flat == 0.0 {
-                let pts: Vec<_> = (0..16).map(|k| at(std::f64::consts::TAU * k as f64 / 16.0)).collect();
-                Profile { outer: ploceus_kernel::profile::spline_loop(&pts, "side").map_err(bad)?, holes: vec![] }
+                Profile { outer: ploceus_kernel::ProfileLoop { segs: vec![ploceus_kernel::profile::ellipse_seg(w, d, "side")] }, holes: vec![] }
             } else {
                 let from = (2.0 * flat / d - 1.0).dasin();
                 let turn = std::f64::consts::PI - 2.0 * from;
+                // (Not drawn exactly: exact arcs that turn by unlike angles meet in a crease between
+                // the sections of a loft.)
+                let at = |t: f64| v2(w / 2.0 * t.dcos(), d / 2.0 * t.dsin());
                 let pts: Vec<_> = (0..=16).map(|k| (at(from + turn * k as f64 / 16.0), 0.0, k > 0 && k < 16)).collect();
-                ploceus_kernel::profile::polygon_smooth(&pts).map_err(bad)?
+                ploceus_kernel::profile::polygon_smooth(&pts).map_err(|m| Fail::D(Diag::error("E0573", m, s)))?
             };
             let cut = if flat > 0.0 { format!(" flat {}", trim(flat)) } else { String::new() };
-            Value::Shape(Box::new(Shape { kind: ShapeKind::Prism(prof), h, desc: format!("ellipse {}x{}{cut}", trim(w), trim(d)) }))
+            Value::Shape(Box::new(Shape { kind: ShapeKind::Prism(prof), h, desc: format!("ellipse {}x{}{cut}", trim(w), trim(d)), was: None }))
         }
         "spline" => {
             let h = a.len("h", None)?;
@@ -338,7 +363,7 @@ pub(crate) fn call(n: &str, a: &mut Args, s: Span) -> R<Value> {
                 Fail::D(Diag::error("E0573", m, s).fix(fix))
             })?;
             let prof = Profile { outer: lp, holes: vec![] };
-            Value::Shape(Box::new(Shape { kind: ShapeKind::Prism(prof), h, desc: format!("spline outline through {} points{}", p2.len(), h.map(|h| format!(" h{}", trim(h))).unwrap_or_default()) }))
+            Value::Shape(Box::new(Shape { kind: ShapeKind::Prism(prof), h, desc: format!("spline outline through {} points{}", p2.len(), h.map(|h| format!(" h{}", trim(h))).unwrap_or_default()), was: None }))
         }
         "path" => {
             let r_all = a.len("r", None)?.unwrap_or(0.0);
@@ -367,6 +392,35 @@ pub(crate) fn call(n: &str, a: &mut Args, s: Span) -> R<Value> {
             let spec = if smooth { PathSpec::Smooth { pts } } else { PathSpec::Poly { pts, radii } };
             let d = path_desc(&spec);
             freeform(Spec::Path(spec), None, d)
+        }
+        "arc" if a.has("from") || a.has("to") || a.has("center") => {
+            let (c, cs) = a.take(Some("center"), Some(0)).ok_or_else(|| Fail::D(Diag::error("E0320", "`arc` in an outline needs its centre", s).fix("e.g. `arc([20, 0], r: 5, from: 90, to: 270)`")))?;
+            let c = nums(&c, cs)?;
+            let [cx, cy] = c[..] else { return Err(err("E0574", "an arc's centre in an outline is [x, y]", cs)) };
+            let r = a.req_len("r", Some(1))?;
+            let mut end = |n: &str| match a.take(Some(n), None) {
+                Some((v, sp)) => angle(&v, sp),
+                None => Err(Fail::D(Diag::error("E0320", format!("`arc` in an outline needs `{n}:`"), s).fix("where it starts and ends, in degrees from +x and anticlockwise: `arc([20, 0], r: 5, from: 90, to: 270)`; `from: 270, to: 90` runs the other way round"))),
+            };
+            let (from, to) = (end("from")?, end("to")?);
+            a.finish(&["center", "r", "from", "to"])?;
+            let turn = to - from;
+            if !(r > 0.0) || turn.abs() < 1e-6 || turn.abs() > TAU - 1e-6 {
+                return Err(Fail::D(Diag::error("E0574", "an arc in an outline needs a positive radius and less than a whole turn between `from` and `to`", s).fix("a whole circle is `cylinder(d:, h:)`, or `circle(d:)` as an outline")));
+            }
+            // Short pieces, so that the corners between them hardly stand out of it.
+            let n = (turn.abs() / 10f64.to_radians()).ceil();
+            let at = |t: f64, r: f64| {
+                // (Tidied of its last digits only: what is off here is off by the radius over the length of
+                // a side in how much of that side the rounds take.)
+                let near = |x: f64| (x * 1e13).round() / 1e13;
+                ploceus_geom::v2(near(cx + r * t.dcos()), near(cy + r * t.dsin()))
+            };
+            let half = turn / n / 2.0;
+            let mut pts = vec![(at(from, r), 0.0)];
+            pts.extend((0..n as usize).map(|k| (at(from + turn * k as f64 / n + half, r / half.dcos()), r)));
+            pts.push((at(to, r), 0.0));
+            freeform(Spec::Bow { pts, arc: (ploceus_geom::v2(cx, cy), r, from, turn) }, None, format!("arc r{}", trim(r)))
         }
         "arc" => {
             let r = a.req_len("r", Some(0))?;
@@ -469,7 +523,8 @@ pub(crate) fn call(n: &str, a: &mut Args, s: Span) -> R<Value> {
                 if smooth { "smooth" } else { "ruled" },
                 format!(" h{}", trim(origins[origins.len() - 1].z - origins[0].z))
             );
-            let sections = profiles.into_iter().map(|p| p.0).zip(origins).collect();
+            let mut sections: Vec<_> = profiles.into_iter().map(|p| p.0).zip(origins).collect();
+            alike(&mut sections);
             freeform(Spec::Loft { sections, smooth, spine: None, rail: None }, None, d)
         }
         "thread" => {
@@ -515,7 +570,7 @@ pub(crate) fn call(n: &str, a: &mut Args, s: Span) -> R<Value> {
             }
             let size = if size.is_empty() { format!("d{} pitch {}", trim(d), trim(pitch)) } else { size };
             let desc = format!("thread {size}{}", if real { " (modelled helix)" } else { " (cosmetic: no helix)" });
-            Value::Shape(Box::new(Shape { kind: ShapeKind::Freeform(Arc::new(Spec::Thread { d, pitch, len: len.unwrap_or(0.0), real, size, mates })), h: len, desc }))
+            Value::Shape(Box::new(Shape { kind: ShapeKind::Freeform(Arc::new(Spec::Thread { d, pitch, len: len.unwrap_or(0.0), real, size, mates })), h: len, desc, was: None }))
         }
         _ => unreachable!(),
     })
@@ -547,8 +602,37 @@ pub(crate) fn build_path(p: &PathSpec, reach: f64) -> Result<Path, String> {
     }
 }
 
+/// Ovals lofted to something that is neither an oval nor a circle, drawn as smooth as the surface
+/// between them is (an exact one is made of four arcs, whose joints a fitted surface shows).
+pub(crate) fn alike<T>(sections: &mut [(Profile, T)]) {
+    let exact = |p: &Profile| matches!(&p.outer.segs[..], [ploceus_kernel::Seg::Spline { curve, .. }] if curve.closed && !curve.weights.is_empty());
+    let round = |p: &Profile| p.outer.segs.iter().all(|s| matches!(s, ploceus_kernel::Seg::Arc { .. })) && p.outer.segs.len() == 1;
+    if sections.iter().all(|(p, _)| exact(p) || round(p)) {
+        return;
+    }
+    for (p, _) in sections.iter_mut().filter(|(p, _)| exact(p)) {
+        let ploceus_kernel::Seg::Spline { curve, t0, t1, role } = &p.outer.segs[0] else { continue };
+        let pts: Vec<_> = (0..16)
+            .map(|k| {
+                let q = curve.eval(t0 + (t1 - t0) * k as f64 / 16.0);
+                v2(q.x, q.y)
+            })
+            .collect();
+        if let Ok(l) = ploceus_kernel::profile::spline_loop(&pts, role) {
+            p.outer = l;
+        }
+    }
+}
+
 /// Build a free-form shape in its own frame. `cutting`: it will be cut (a cosmetic thread
 /// then cuts the tap hole; a modelled one starts above the face so it breaks out).
+/// A sweep made of straight and turned pieces, where it is one and its path allows it.
+pub(crate) fn swept_in_pieces(spec: &Spec, feature: &str) -> Option<Body> {
+    let Spec::Sweep { profile, path } = spec else { return None };
+    let p = build_path(path, ploceus_kernel::sweep::reach(profile)).ok()?;
+    ploceus_kernel::sweep_in_pieces(profile, &p, &SweepNames::new(feature))
+}
+
 pub(crate) fn build(spec: &Spec, h: Option<f64>, feature: &str, cutting: bool, span: Span) -> R<Body> {
     let kernel = |e: ploceus_kernel::KernelError| {
         let d = crate::part::with_fault(Diag::error("E0520", e.message.clone(), span), &e);
@@ -581,6 +665,10 @@ pub(crate) fn build(spec: &Spec, h: Option<f64>, feature: &str, cutting: bool, s
             Diag::error("E0573", "closed up by itself, the spline through these points crosses itself", span)
                 .fix("move the points apart, or space them more evenly (a short step beside a long one makes it loop); or write it as a run between two corners of a polygon"),
         )),
+        Spec::Bow { .. } => Err(Fail::D(
+            Diag::error("E0573", "an arc with a centre is a stretch of an outline, not a shape by itself", span)
+                .fix("write it among the points of a polygon: `polygon([0, -5], arc([20, 0], r: 5, from: -90, to: 90), [0, 5], h: 4)`"),
+        )),
         Spec::Run { .. } => Err(Fail::D(
             Diag::error("E0573", "a spline through one or two points is a smooth run inside a polygon, not a shape by itself", span)
                 .fix("write it between two corners of a polygon: polygon([0, 0], [20, 0], spline([24, 15]), [20, 30], [0, 30]); a closed spline outline needs 3 or more points"),
@@ -588,7 +676,14 @@ pub(crate) fn build(spec: &Spec, h: Option<f64>, feature: &str, cutting: bool, s
         Spec::Sweep { profile, path } => {
             let reach = ploceus_kernel::sweep::reach(profile);
             let p = build_path(path, reach).map_err(|m| {
-                Fail::D(Diag::error("E0574", m, span).fix("e.g. path([0, 0, 0], [0, 0, 20], [30, 0, 20], r: 6): corners rounded at radius 6, larger than the outline's reach"))
+                let fix = if m.contains("turns back on itself") {
+                    "work that point out again (a height or a sign that comes out wrong for these values), so that the path goes on past it; a real turn back needs a point between, with two bends of 90 degrees or less"
+                } else if m.contains("the line is") {
+                    "make the radius smaller, or that line longer: a bend of 90 degrees takes its radius off the line on both sides of it, a sharper one more; one corner's own radius is its fourth number, `[x, y, z, r]`"
+                } else {
+                    "e.g. path([0, 0, 0], [0, 0, 20], [30, 0, 20], r: 6): corners rounded at radius 6, larger than the outline's reach"
+                };
+                Fail::D(Diag::error("E0574", m, span).fix(fix))
             })?;
             ploceus_kernel::sweep(profile, &p, &SweepNames::new(feature)).map_err(kernel)
         }
@@ -631,7 +726,7 @@ pub(crate) fn circle(a: &mut Args, s: Span) -> R<Value> {
     if !(r > 0.0) {
         return Err(err("E0324", "a circle needs a positive size", s));
     }
-    Ok(Value::Shape(Box::new(Shape { kind: ShapeKind::Prism(Profile::circle(r, "side")), h, desc: format!("circle d{}", trim(2.0 * r)) })))
+    Ok(Value::Shape(Box::new(Shape { kind: ShapeKind::Prism(Profile::circle(r, "side")), h, desc: format!("circle d{}", trim(2.0 * r)), was: None })))
 }
 
 /// The tangent of a `draft` angle, for shapes that can take one.
@@ -643,7 +738,11 @@ pub(crate) fn draft_taper(v: &Value, s: Span, kind: &ShapeKind) -> R<f64> {
         other => return Err(Fail::D(Diag::error("E0577", format!("`draft` is an angle, got {}", other.describe()), s).fix("e.g. draft 3"))),
     };
     if !(a > 0.0 && a <= 30f64.to_radians()) {
-        return Err(Fail::D(Diag::error("E0577", format!("`draft` must be more than 0 and at most 30 degrees (got {})", trim(a.to_degrees())), s).fix("moulding drafts are usually 1 to 5 degrees")));
+        return Err(Fail::D(Diag::error("E0577", format!("`draft` must be more than 0 and at most 30 degrees (got {})", trim(a.to_degrees())), s).fix(if a < 0.0 {
+            format!("`draft` always narrows a shape away from where it is placed. For one that widens going up (a dish whose sides lean out), draw it at its top, where it is widest, and let it narrow going down: `at {{x: 0, y: 0, z: <top>}} along -z draft {}`", trim(-a.to_degrees()))
+        } else {
+            "moulding drafts are usually 1 to 5 degrees".into()
+        })));
     }
     // A boss is a round outline too; a rib, gusset or web drafts its two flat sides.
     let boss = matches!(kind, ShapeKind::Everyday(x) if matches!(x.as_ref(), crate::everyday::Spec::Boss { .. } | crate::everyday::Spec::Gusset(_)));

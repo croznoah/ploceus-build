@@ -1,0 +1,18 @@
+[
+ {
+  "id": "e24a-paperroll",
+  "prompt": "A holder for the kitchen paper roll that stands on the counter."
+ },
+ {
+  "id": "e24b-dogbowl",
+  "prompt": "A stand that lifts a dog bowl 100 mm off the floor. The bowl is 160 mm across and tapers to 130 at the bottom."
+ },
+ {
+  "id": "e24c-photo",
+  "prompt": "A picture frame for a 10 x 15 cm photo that stands on a desk."
+ },
+ {
+  "id": "e24d-honeycup",
+  "prompt": "A pencil cup with a honeycomb wall."
+ }
+]

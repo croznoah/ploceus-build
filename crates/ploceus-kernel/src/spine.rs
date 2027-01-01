@@ -13,7 +13,7 @@
 
 use crate::KernelError;
 use crate::profile::{Profile, ProfileLoop, Seg};
-use crate::sweep::{Path, SweepNames, check_loops, compatible, match_loops, reach, split_circle, tube_bands};
+use crate::sweep::{Path, SweepNames, check_loops, compatible, match_loops, split_circle, tube_bands};
 use crate::topo::Body;
 use ploceus_geom::nurbs::{c2_derivatives, clamped_knots};
 use ploceus_geom::{SplineSurface, Vec3, v3};
@@ -94,10 +94,8 @@ pub fn loft_guided(profiles: &[Profile], path: &Path, vs: &[f64], smooth: bool, 
     if profiles.iter().any(|p| p.holes.len() + 1 != nl) {
         return Err(KernelError::new("every outline of a loft needs the same number of holes"));
     }
-    let r = profiles.iter().map(reach).fold(0.0, f64::max);
-    let (bend, at) = path.tightest();
-    if r >= bend * (1.0 - 1e-9) {
-        return Err(KernelError::new(format!("the path bends tighter near ({:.1}, {:.1}, {:.1}) (radius {bend:.3} mm) than the outlines reach from it ({r:.3} mm): the loft would run into itself", at.x, at.y, at.z))
+    if let Some((bend, r, at)) = path.folds(&profiles.iter().collect::<Vec<_>>()) {
+        return Err(KernelError::new(format!("the path bends tighter near ({:.1}, {:.1}, {:.1}) (radius {bend:.3} mm) than the outlines reach towards the inside of that bend ({r:.3} mm): the loft would run into itself", at.x, at.y, at.z))
             .hint("use larger corner radii (on a spline: move the points there further apart, or draw it as `path(…, r: 20)`), or smaller outlines"));
     }
     let smooth = smooth && ns > 2;

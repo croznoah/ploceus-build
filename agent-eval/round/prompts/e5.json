@@ -1,0 +1,18 @@
+[
+ {
+  "id": "e5a-pencil-cup",
+  "prompt": "Pencil cup for my desk, something a bit nicer than a plain cylinder"
+ },
+ {
+  "id": "e5b-cookie-cutter",
+  "prompt": "Star cookie cutter, about 80 mm across"
+ },
+ {
+  "id": "e5c-bit-stand",
+  "prompt": "Stand for my drill bits, 1 to 10 mm in 1 mm steps, with the sizes marked"
+ },
+ {
+  "id": "e5d-bag-hook",
+  "prompt": "Hook that hangs over a table edge to hold my handbag, table top is 25 mm thick"
+ }
+]

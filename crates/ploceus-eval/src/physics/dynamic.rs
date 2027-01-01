@@ -129,12 +129,8 @@ fn group(cx: &Cx, args: &[Arg]) -> Res<Group> {
     let first = positional(args).into_iter().next().ok_or("give the part: `stays_upright(lamp, push: 5 N)`")?;
     let mut parts = vec![cx.part_arg(first)?];
     if let Some(w) = named(args, "with") {
-        let items: Vec<&ploceus_lang::ast::Expr> = match &w.kind {
-            ExprKind::List(v) => v.iter().collect(),
-            _ => vec![w],
-        };
-        for it in items {
-            let k = cx.part_arg(it)?;
+        for it in cx.ev.with_each(w) {
+            let k = cx.part_arg(&it)?;
             if !parts.contains(&k) {
                 parts.push(k);
             }

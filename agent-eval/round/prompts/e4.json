@@ -1,0 +1,18 @@
+[
+ {
+  "id": "e4a-door-wedge",
+  "prompt": "Door stop wedge, the gap under the door is about 12 mm, tiled floor"
+ },
+ {
+  "id": "e4b-battery-tray",
+  "prompt": "Drawer tray for 8 AA and 6 AAA batteries, standing upright"
+ },
+ {
+  "id": "e4c-key-tag",
+  "prompt": "Luggage tag with ROSA on it and a slot for a 10 mm wide strap"
+ },
+ {
+  "id": "e4d-towel-hook",
+  "prompt": "Towel hook for the bathroom door, two screws, 3D printed"
+ }
+]

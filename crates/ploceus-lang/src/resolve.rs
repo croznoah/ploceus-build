@@ -21,6 +21,11 @@ pub const BUILTINS: &[&str] = &[
     "material",
 ];
 
+/// Those of [`BUILTINS`] that a `param` or `let` may take for its own: the language uses them only
+/// with brackets behind (`plate(80, 40, h: 4)`), so `let plate = 6` beside it means one thing. An
+/// outline of that name (`let plate = polygon(…)`) is what `plate(h: 4)` then calls.
+pub const ONLY_CALLED: &[&str] = &["box", "block", "plate", "cylinder", "tube", "rounded_box", "rounded_plate", "slot", "pocket", "hole", "size", "corners", "grid", "row", "circle"];
+
 #[derive(Debug, Clone, PartialEq)]
 enum Kind {
     Part,
@@ -208,7 +213,7 @@ fn define(values: &mut HashMap<String, Span>, globals: &HashMap<String, (Kind, S
         );
     } else if values.contains_key(&name.name) || globals.contains_key(&name.name) {
         diags.push(Diag::error("E0201", format!("`{}` is defined twice", crate::scope::written(&name.name)), name.span).fix("rename one of them"));
-    } else if BUILTINS.contains(&name.name.as_str()) {
+    } else if BUILTINS.contains(&name.name.as_str()) && !ONLY_CALLED.contains(&name.name.as_str()) {
         diags.push(
             Diag::error("E0202", format!("`{}` is a built-in name", name.name), name.span)
                 .fix(format!("choose another name, e.g. `{}_size`", name.name)),
@@ -327,7 +332,14 @@ fn check_expr(
             }
         }
         ExprKind::Index { base, index } => {
-            rec(base, diags);
+            // (`[for i in 1..3: card[i]]`: the first or second of several made in a loop is there.)
+            let looped = matches!(&base.kind, ExprKind::Name(n) if (0..3).any(|k| {
+                let one = format!("{n}{k}");
+                values.contains_key(&one) || globals.contains_key(&one) || features.is_some_and(|f| f.contains(&one))
+            }));
+            if !looped {
+                rec(base, diags);
+            }
             rec(index, diags);
         }
         ExprKind::Binary { lhs, rhs, .. } => {
@@ -371,6 +383,11 @@ fn unknown<'a>(name: &str, span: Span, cands: impl Iterator<Item = &'a str>) -> 
         whose.dedup();
         let at = if whose.iter().any(|w| w.starts_with(|c: char| c.is_ascii_digit())) { "each pass of a `for`".to_string() } else { whose.iter().map(|w| format!("`{w}`")).collect::<Vec<_>>().join(" and ") };
         return d.fix(format!("`{name}` is a `let` of {at} alone: write it above the parts to use it here, or give each its own name"));
+    }
+    // One of several made in a `for` round lines (`fin[i] = …`): `fin1`, `fin2`.
+    let made = (1..).take_while(|i| cands.contains(&format!("{name}{i}").as_str())).count();
+    if made > 1 {
+        return d.fix(format!("`{name}` was made in a loop, once for each number: take one by it, `{name}[1]` to `{name}[{made}]`, all of them in a list `[for i in 1..{made}: {name}[i]]`, or put this line inside the loop, with a number of its own (`round[i] = … {name}[i] …`)"));
     }
     let cands = cands.into_iter().filter(|c| crate::scope::owner(c).is_none());
     match suggest(name, cands) {

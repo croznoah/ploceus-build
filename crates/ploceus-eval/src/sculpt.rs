@@ -57,7 +57,11 @@ fn angle_arg(a: &mut Args, n: &str, s: Span) -> R<f64> {
     match a.take(Some("angle"), Some(0)) {
         Some((Value::Num(x, None), _)) => Ok(x.to_radians()),
         Some((Value::Num(x, Some(d)), _)) if d == Dim::ANGLE => Ok(x),
-        Some((v, vs)) => Err(Fail::D(err(format!("`{n}` takes an angle first, got {}", v.describe()), vs).fix(example(n)))),
+        Some((v, vs)) => Err(Fail::D(err(format!("`{n}` takes an angle first, got {}", v.describe()), vs).fix(match &v {
+            // `twist(turn deg)`: a unit goes after a number, not a name.
+            Value::Words(w) if w.last().is_some_and(|u| u == "deg" || u == "rad") => format!("a plain number is read in degrees: `{n}({}, …)`; a unit goes only after a number, `{n}(30 deg, …)`", w[..w.len() - 1].join(" ")),
+            _ => example(n).to_string(),
+        }))),
         None => Err(Fail::D(err(format!("`{n}` needs an angle"), s).fix(example(n)))),
     }
 }
@@ -96,8 +100,8 @@ pub(crate) fn call(n: &str, a: &mut Args, s: Span) -> R<Value> {
             let r = a.len("r", None)?;
             let at = pos_arg(a, "at", n)?;
             a.finish(&["angle", "along", "toward", "r", "at"])?;
-            if !(angle.abs() > 1e-9 && angle.abs() < 2.0 * std::f64::consts::PI) {
-                return Err(Fail::D(err(format!("a bend turns more than 0 and less than 360 degrees (got {})", trim(angle.to_degrees())), s).fix(example(n))));
+            if !(angle.abs() < 2.0 * std::f64::consts::PI) {
+                return Err(Fail::D(err(format!("a bend turns less than 360 degrees (got {})", trim(angle.to_degrees())), s).fix(example(n))));
             }
             if r.is_some_and(|r| r <= 0.0) {
                 return Err(Fail::D(err("the inside radius `r` must be positive: a bend with no radius tears the part", s).fix("e.g. r: 3 (about the part's thickness or more)")));
@@ -110,9 +114,6 @@ pub(crate) fn call(n: &str, a: &mut Args, s: Span) -> R<Value> {
             let from = pos_arg(a, "from", n)?;
             let to = pos_arg(a, "to", n)?;
             a.finish(&["angle", "along", "from", "to"])?;
-            if angle.abs() < 1e-9 {
-                return Err(Fail::D(err("a twist of 0 degrees does nothing", s).fix(example(n))));
-            }
             SculptSpec::Twist { angle, along, from, to }
         }
         _ => {
@@ -128,7 +129,7 @@ pub(crate) fn call(n: &str, a: &mut Args, s: Span) -> R<Value> {
         }
     };
     let desc = describe(n, &spec);
-    Ok(Value::Shape(Box::new(Shape { kind: ShapeKind::Freeform(Arc::new(Spec::Sculpt(Arc::new(spec)))), h: None, desc })))
+    Ok(Value::Shape(Box::new(Shape { kind: ShapeKind::Freeform(Arc::new(Spec::Sculpt(Arc::new(spec)))), h: None, desc, was: None })))
 }
 
 fn dname(d: Vec3) -> String {
@@ -220,6 +221,14 @@ pub(crate) fn apply(pm: &mut PartModel, name: &str, spec: &SculptSpec, span: Spa
         return Err(Fail::D(err(format!("there is no body to {n} yet"), span).fix(format!("`{n}` changes the part as it is so far: write it after the features it should change"))));
     };
     let (lo, hi) = body.bounds().ok_or_else(|| Fail::D(err(format!("there is no body to {n} yet"), span)))?;
+    // A param may run down to nothing: the part stays as it is.
+    if let SculptSpec::Twist { angle, .. } | SculptSpec::Bend { angle, .. } = *spec
+        && angle.abs() < 1e-9
+    {
+        let centroid = ploceus_kernel::mass_props(body).centroid;
+        pm.feats.push(FeatInfo { name: name.to_string(), instances: vec![Inst { frame: Frame::WORLD, faces: Vec::new(), centroid, number: 0, entry: (Vec3::ZERO, Vec3::Z), extent: None }], drawn: None });
+        return Ok(format!("{n} 0 deg: the part stays as it is"));
+    }
     let pts = samples(body);
     let extent = |d: Vec3| pts.iter().map(|p| p.dot(d)).fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), x| (a.min(x), b.max(x)));
     let mid = (lo + hi) * 0.5;
@@ -347,7 +356,7 @@ pub(crate) fn apply(pm: &mut PartModel, name: &str, spec: &SculptSpec, span: Spa
     pm.last_extent = new_body.bounds();
     pm.body = Some(new_body);
     carry_feats(pm, warp.as_ref());
-    pm.feats.push(FeatInfo { name: name.to_string(), instances: vec![Inst { frame: Frame::WORLD, faces: Vec::new(), centroid: mp.centroid, number: 0, entry: (Vec3::ZERO, Vec3::Z), extent: None }] });
+    pm.feats.push(FeatInfo { name: name.to_string(), instances: vec![Inst { frame: Frame::WORLD, faces: Vec::new(), centroid: mp.centroid, number: 0, entry: (Vec3::ZERO, Vec3::Z), extent: None }], drawn: None });
     Ok(format!("{what}; {}", exactness(&rep)))
 }
 

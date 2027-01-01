@@ -36,6 +36,8 @@ struct Placed {
     ball: Option<BallPlace>,
     /// A straight-sided flat face's corners, in `frame`'s x and y.
     outline: Option<Vec<ploceus_geom::Vec2>>,
+    /// The same of a face with rounded corners: each corner and its radius.
+    rounded: Option<Vec<(ploceus_geom::Vec2, f64)>>,
     /// Set for a free-form face (a spline surface): see `onfree`.
     free: Option<crate::onfree::FreePlace>,
 }
@@ -308,7 +310,16 @@ impl Ev {
         match &f.op {
             FeatureOp::Dress { kind, edges, size, clauses } => {
                 let label = kind.name.clone();
-                self.dress(pm, name, &kind.name, edges, size, clauses, f.span).map_err(|e| (label, e))
+                let named: std::collections::HashSet<String> = pm.body.iter().flat_map(|b| &b.faces).map(|f| f.tag.feature.clone()).chain(pm.feats.iter().map(|f| f.name.clone())).collect();
+                let done = self.dress(pm, name, &kind.name, edges, size, clauses, f.span).map_err(|e| (label, e));
+                // (A face left by a shape the kernel worked with on the way belongs to this line: its
+                // own name for it means nothing in the design.)
+                if let Some(b) = &mut pm.body {
+                    for f in b.faces.iter_mut().filter(|f| f.tag.feature != name && !named.contains(&f.tag.feature)) {
+                        f.tag = Tag { feature: name.to_string(), role: "end".into(), instance: 0 };
+                    }
+                }
+                done
             }
             FeatureOp::Shape { mode, shape, clauses } => {
                 let shape_v = self.eval(shape, Some(pm), false).map_err(|e| (crate::expr::render(shape), e))?;
@@ -340,7 +351,23 @@ impl Ev {
                 if crate::material::is_printed(pm) {
                     self.diags.extend(crate::texture::notes(&sh, &format!("{}.{name}", pm.name), shape.span));
                 }
-                let r = self.build_feature(pm, name, *mode, &sh, clauses, f.span);
+                let (mark, body) = (self.diags.len(), pm.body.clone());
+                let mut r = self.build_feature(pm, name, *mode, &sh, clauses, f.span);
+                // A side of a sweep lying flat on another face is found only where it is a plane.
+                if r.is_err() && matches!(&sh.kind, ShapeKind::Freeform(s) if matches!(**s, crate::freeform::Spec::Sweep { .. })) && body.is_some() {
+                    let (said, now) = (self.diags.split_off(mark), pm.body.take());
+                    pm.body = body;
+                    self.in_pieces = true;
+                    let again = self.build_feature(pm, name, *mode, &sh, clauses, f.span);
+                    self.in_pieces = false;
+                    if again.is_ok() {
+                        r = again;
+                    } else {
+                        self.diags.truncate(mark);
+                        self.diags.extend(said);
+                        pm.body = now;
+                    }
+                }
                 match r {
                     Ok(extra) => Ok(format!("{summary}{extra}")),
                     Err(e) => Err((summary, e)),
@@ -407,7 +434,11 @@ impl Ev {
                 Some(g)
             }
             ShapeKind::Freeform(spec) if !matches!(spec.as_ref(), crate::freeform::Spec::Texture(_)) => {
-                let b = crate::freeform::build(spec, sh.h, name, matches!(mode, Mode::Cut | Mode::Intersect), span)?;
+                let pieces = if self.in_pieces { crate::freeform::swept_in_pieces(spec, name) } else { None };
+                let b = match pieces {
+                    Some(b) => b,
+                    None => crate::freeform::build(spec, sh.h, name, matches!(mode, Mode::Cut | Mode::Intersect), span)?,
+                };
                 self.swell = crate::freeform::swells(spec, &b);
                 Some(b)
             }
@@ -488,7 +519,7 @@ impl Ev {
                 "wrap" => wrap = Some(c.kw.span),
                 // `repeat 6 around z`; any other `repeat` is a point set's work.
                 "repeat" => {
-                    let v = val(self).ok().filter(|(v, _)| matches!(v, Value::List(l) if l.len() == 2 && matches!(l[1], Value::Dir(_) | Value::Faces(..) | Value::Record(_))));
+                    let v = val(self).ok().filter(|(v, _)| matches!(v, Value::List(l) if l.len() == 2 && matches!(l[1], Value::Dir(_) | Value::Faces(..) | Value::Feature(..) | Value::Record(_))));
                     let Some(v) = v else {
                         return Err(Fail::D(
                             Diag::error("E0541", "`repeat` turns copies about an axis: `repeat 6 around z`, around a round face, `repeat 6 around hub.side`, or upright through a point, `repeat 6 around {x: 40, y: 0}`", c.kw.span)
@@ -525,13 +556,20 @@ impl Ev {
 
         // A later feature with no placement at all stands at the origin: rarely meant.
         // A sweep carries its own 3D path, so it is already placed explicitly; what a STEP file holds
-        // stands where the file puts it.
-        let path_placed = matches!(&sh.kind, ShapeKind::Freeform(spec) if matches!(spec.as_ref(), crate::freeform::Spec::Sweep { .. } | crate::freeform::Spec::Import(_)));
+        // stands where the file puts it; a turned profile or a loft is drawn at the heights it is
+        // meant to have; and so is an outline whose middle is not at its origin (the catalogue's own
+        // shapes all have it there).
+        let drawn = |p: &Profile| {
+            let pts: Vec<_> = p.outer.segs.iter().flat_map(|s| s.sample(8)).collect();
+            let mid = |of: &dyn Fn(&ploceus_geom::Vec2) -> f64| pts.iter().map(of).fold(f64::INFINITY, f64::min) + pts.iter().map(of).fold(f64::NEG_INFINITY, f64::max);
+            mid(&|q| q.x).abs() > 0.02 || mid(&|q| q.y).abs() > 0.02
+        };
+        let path_placed = matches!(&sh.kind, ShapeKind::Prism(p) if drawn(p)) || matches!(&sh.kind, ShapeKind::Revolve { .. }) || matches!(&sh.kind, ShapeKind::Freeform(spec) if matches!(spec.as_ref(), crate::freeform::Spec::Sweep { .. } | crate::freeform::Spec::Loft { .. } | crate::freeform::Spec::Import(_)));
         if !matches!(mode, Mode::Base) && on.is_none() && at.is_none() && along.is_none() && between.is_none() && !fit && !path_placed {
             self.diags.push(
                 Diag::warning("W0513", format!("`{name}` is not placed: it stands at the part's origin (0, 0, 0)"), span)
                     .path(format!("{}.{name}", pm.name))
-                    .fix("place it on a face with `on …` (and `at …`), or give its point with `at {x: …, y: …, z: …}`"),
+                    .fix("place it on a face with `on …` (and `at …`), or give its point with `at {x: …, y: …, z: …}`; if it is meant to stand there, say so: `at {x: 0, y: 0, z: 0}`"),
             );
         }
         // A face split by a later feature, used with no point: refuse rather than stand in the gap.
@@ -541,19 +579,19 @@ impl Ev {
         // Where: one placement per face instance named by `on` (or the part origin).
         let mut targets: Vec<Placed> = Vec::new();
         match &on {
-            None => targets.push(Placed { frame: Frame::WORLD, lo: v2(0.0, 0.0), hi: v2(0.0, 0.0), area: 0.0, round: None, ball: None, outline: None, free: None }),
+            None => targets.push(Placed { frame: Frame::WORLD, lo: v2(0.0, 0.0), hi: v2(0.0, 0.0), area: 0.0, round: None, ball: None, outline: None, rounded: None, free: None }),
             Some((v, s)) => {
                 for t in self.targets(pm, v, *s)? {
                     targets.push(match t {
-                        Target::Flat(fp) => Placed { frame: fp.frame, lo: fp.lo, hi: fp.hi, area: fp.area, round: None, ball: None, outline: fp.outline.clone(), free: None },
-                        Target::Free(fp) => Placed { frame: fp.mid, lo: v2(0.0, 0.0), hi: v2(0.0, 0.0), area: 0.0, round: None, ball: None, outline: None, free: Some(fp) },
+                        Target::Flat(fp) => Placed { frame: fp.frame, lo: fp.lo, hi: fp.hi, area: fp.area, round: None, ball: None, outline: fp.outline.clone(), rounded: fp.rounded.clone(), free: None },
+                        Target::Free(fp) => Placed { frame: fp.mid, lo: v2(0.0, 0.0), hi: v2(0.0, 0.0), area: 0.0, round: None, ball: None, outline: None, rounded: None, free: Some(fp) },
                         Target::Ball(bp) => {
                             let (a, lat) = bp.default_spot();
-                            Placed { frame: bp.frame_at(a, lat), lo: v2(0.0, 0.0), hi: v2(0.0, 0.0), area: 0.0, round: None, ball: Some(bp), outline: None, free: None }
+                            Placed { frame: bp.frame_at(a, lat), lo: v2(0.0, 0.0), hi: v2(0.0, 0.0), area: 0.0, round: None, ball: Some(bp), outline: None, rounded: None, free: None }
                         }
                         Target::Round(rp) => {
                             let rp = canonical(rp);
-                            Placed { frame: rp.frame_at(rp.mid.dot(rp.axis.y).datan2(rp.mid.dot(rp.axis.x)), (rp.h0 + rp.h1) / 2.0), lo: v2(0.0, 0.0), hi: v2(0.0, 0.0), area: 0.0, round: Some(rp), ball: None, outline: None, free: None }
+                            Placed { frame: rp.frame_at(rp.mid.dot(rp.axis.y).datan2(rp.mid.dot(rp.axis.x)), (rp.h0 + rp.h1) / 2.0), lo: v2(0.0, 0.0), hi: v2(0.0, 0.0), area: 0.0, round: Some(rp), ball: None, outline: None, rounded: None, free: None }
                         }
                     });
                 }
@@ -644,7 +682,7 @@ impl Ev {
             let keep = ball || on.is_none();
             let onto = |p: Vec3| if keep { p } else { p - n * n.dot(p - t.frame.origin) };
             let pts: Vec<Vec3> = match &at {
-                None => vec![t.frame.origin],
+                None => vec![on.as_ref().and_then(|(v, _)| self.lined_up(pm, v, &sh, &t.frame)).unwrap_or(t.frame.origin)],
                 Some((v, s)) => {
                     let mut raw = self.points(pm, v, *s, whole.as_ref().unwrap_or(&t.frame))?;
                     // On a leaning face a coordinate left out follows from the others: `{x: 20}`
@@ -783,13 +821,32 @@ impl Ev {
             return Err(Fail::D(Diag::error("E0651", "a rib or gusset is added to a corner of the part: write `add rib() between …`", span).fix("start the line with `add`; a part's first feature makes its body, so a rib comes after the faces it joins")));
         }
         if frames.is_empty() {
-            return Err(Fail::D(Diag::error("E0504", "this feature has no placement", span)));
+            return Err(Fail::D(Diag::error("E0504", "this feature has no placement: its list of places is empty with these params", span)
+                .fix("where none is right for some sizes, make the copies in a loop of lines, which may go round no times: `for i in 1..n if … { slot[i] = cut … at {x: …} }`; else keep the param where at least one is left")));
         }
         if let Some((out, rs)) = radial_spin {
             let mut fs: Vec<Frame> = frames.iter().map(|(f, _)| *f).collect();
             crate::everyday::spin_radial(&mut fs, out, rs)?;
             for ((f, _), g) in frames.iter_mut().zip(fs) {
                 *f = g;
+            }
+        }
+        // Letters cut out of a part from inside it (`cut text(…) at {x, y, z}` reaches up out of
+        // its point) are read from where they come out, not from the point they start at: the
+        // same cut, made from its far end.
+        let mut from_end = vec![false; frames.len()];
+        if on.is_none()
+            && matches!(mode, Mode::Cut)
+            && crate::text::is_text(sh)
+            && let (Some(body), Some(h)) = (&pm.body, sh.h)
+        {
+            for (k, (fr, _)) in frames.iter_mut().enumerate() {
+                let way = if free { -fr.z } else { fr.z };
+                let (from, to) = (fr.origin + way * (1e-3 * h), fr.origin + way * h);
+                if !free || (crate::inside_body(body, from) && !crate::inside_body(body, to)) {
+                    *fr = crate::everyday::free_frame(to, way, way);
+                    from_end[k] = true;
+                }
             }
         }
         // An outline placed `along` a level direction is drawn as seen from the side: its
@@ -817,9 +874,9 @@ impl Ev {
             }
             // (A cutter's own z points back against its `along` direction: turned the other way
             // about that, so a socket and the shaft in it turn alike.)
-            let a = if free && matches!(mode, Mode::Cut | Mode::Intersect) { -a } else { a };
-            let (s_, c_) = a.dsin_cos();
-            for (fr, _) in frames.iter_mut() {
+            let back = free && matches!(mode, Mode::Cut | Mode::Intersect);
+            for (k, (fr, _)) in frames.iter_mut().enumerate() {
+                let (s_, c_) = if back && !from_end[k] { -a } else { a }.dsin_cos();
                 *fr = Frame { origin: fr.origin, x: fr.x * c_ + fr.y * s_, y: fr.y * c_ - fr.x * s_, z: fr.z };
             }
         }
@@ -938,6 +995,8 @@ impl Ev {
         let flipped = |start: &Frame, len: f64| Frame { origin: start.origin + start.z * len, x: start.x, y: -start.y, z: -start.z };
         // Which way is up when this part is printed (for holes printed sideways).
         let print_up = crate::everyday::print_up(&pm.name);
+        // Set when a pocket could not follow its face's curved sides and is the rectangle round them.
+        let boxed = std::cell::Cell::new(false);
         // Profile in each frame.
         let profile_for = |t: &Placed, fr: &Frame| -> R<(Profile, Frame)> {
             match &sh.kind {
@@ -964,15 +1023,27 @@ impl Ev {
                     if w <= 0.0 || d <= 0.0 {
                         return Err(Fail::D(Diag::error("E0506", format!("inset {} leaves nothing of a {} x {} face", trim(*inset), trim(t.hi.x - t.lo.x), trim(t.hi.y - t.lo.y)), span)));
                     }
-                    // A straight-sided face that is not an upright rectangle (a hexagon, an L,
-                    // a triangle): its outline moved in by `inset`, corners mitred.
-                    if let Some(pts) = &t.outline
-                        && !(pts.len() == 4 && pts.iter().all(|p| ((p.x - t.lo.x).abs() < 1e-6 || (p.x - t.hi.x).abs() < 1e-6) && ((p.y - t.lo.y).abs() < 1e-6 || (p.y - t.hi.y).abs() < 1e-6)))
-                    {
-                        let inner = inset_outline(pts, *inset).ok_or_else(|| {
+                    // A face that is not an upright rectangle (a hexagon, an L, a triangle), its
+                    // corners sharp or rounded: its outline moved in by `inset`, a sharp corner
+                    // mitred, a rounded one with what the inset leaves of its radius.
+                    let corners = t.outline.as_ref().map(|o| o.iter().map(|&p| (p, 0.0)).collect::<Vec<_>>()).or_else(|| t.rounded.clone());
+                    let upright = |pts: &[(ploceus_geom::Vec2, f64)]| {
+                        pts.len() == 4 && pts.iter().all(|(p, _)| ((p.x - t.lo.x).abs() < 1e-6 || (p.x - t.hi.x).abs() < 1e-6) && ((p.y - t.lo.y).abs() < 1e-6 || (p.y - t.hi.y).abs() < 1e-6))
+                    };
+                    if let Some(at) = corners.as_ref().filter(|c| !upright(c)) {
+                        let pts: Vec<ploceus_geom::Vec2> = at.iter().map(|c| c.0).collect();
+                        let inner = inset_outline(&pts, *inset).ok_or_else(|| {
                             Fail::D(Diag::error("E0506", format!("inset {} leaves nothing of this face's outline (its narrowest part is under {} across)", trim(*inset), trim(2.0 * inset)), span))
                         })?;
-                        let corners: Vec<(ploceus_geom::Vec2, f64)> = inner.iter().map(|&p| (p, *r)).collect();
+                        let n = pts.len();
+                        let corners: Vec<(ploceus_geom::Vec2, f64)> = (0..n)
+                            .map(|i| {
+                                let rc = at[i].1;
+                                let out = (pts[i] - pts[(i + n - 1) % n]).cross(pts[(i + 1) % n] - pts[i]) > 0.0;
+                                let kept = if rc <= 0.0 { 0.0 } else if out { (rc - inset).max(0.0) } else { rc + inset };
+                                (inner[i], r.max(kept))
+                            })
+                            .collect();
                         let prof = ploceus_kernel::polygon(&corners).map_err(|e| Fail::D(Diag::error("E0506", format!("the pocket's outline: {e}"), span).fix("use a smaller `r` or `inset`")))?;
                         return Ok((prof, Frame { origin: t.frame.origin, ..*fr }));
                     }
@@ -988,6 +1059,10 @@ impl Ev {
                     let cut = fw * fd - t.area;
                     let rc = (cut / (4.0 - std::f64::consts::PI)).max(0.0).sqrt();
                     let corner = if cut > 1e-6 * fw * fd && rc <= fw.min(fd) / 2.0 + 1e-9 { (rc - inset).max(0.0) } else { 0.0 };
+                    // (Not straight sides and rounds, nor a slot's two half circles.)
+                    if corners.is_none() && t.area > 0.0 && !rel(rc, fw.min(fd) / 2.0) {
+                        boxed.set(true);
+                    }
                     Ok((Profile::rounded_rect(w, d, r.max(corner).min(w / 2.0).min(d / 2.0)), Frame { origin: c, ..*fr }))
                 }
             }
@@ -1043,7 +1118,7 @@ impl Ev {
                 // (Its middle from its box: integrating hundreds of copies only to place a
                 // point is too slow, and the copies spread evenly over the face.)
                 let mid = tool.bounds().map(|(lo, hi)| (lo + hi) * 0.5);
-                insts.push(Inst { frame: *fr, faces: instance_faces(&tool, cutting), centroid: mid.unwrap_or(fr.origin), number: if multi { k as u32 + 1 } else { 0 }, entry: (fr.origin, fr.z), extent: None });
+                insts.push(Inst { frame: *fr, faces: instance_faces(&tool, matches!(mode, Mode::Cut)), centroid: mid.unwrap_or(fr.origin), number: if multi { k as u32 + 1 } else { 0 }, entry: (fr.origin, fr.z), extent: None });
                 tools.push(tool);
                 continue;
             }
@@ -1113,7 +1188,7 @@ impl Ev {
                 follows = crate::wrap::describe(&geom).to_string();
                 // (Its middle from its box: integrating fitted walls per copy is slow.)
                 let mid = tool.bounds().map_or(fr.origin, |(lo, hi)| (lo + hi) * 0.5);
-                insts.push(Inst { frame: fr, faces: instance_faces(&tool, cutting), centroid: mid, number: if multi { k as u32 + 1 } else { 0 }, entry: (fr.origin, fr.z), extent: None });
+                insts.push(Inst { frame: fr, faces: instance_faces(&tool, matches!(mode, Mode::Cut)), centroid: mid, number: if multi { k as u32 + 1 } else { 0 }, entry: (fr.origin, fr.z), extent: None });
                 wrap_at.push((profile.clone(), geom, fr));
                 tools.push(tool);
                 continue;
@@ -1138,7 +1213,7 @@ impl Ev {
                 let sunk = if matches!(sh.kind, ShapeKind::Freeform(_)) && (t.round.is_some() || t.ball.is_some() || t.free.is_some()) && !cutting { Frame { origin: fr.origin - fr.z * sag, ..fr } } else { fr };
                 // Not on a face and not `along`: like an added shape and like a plain cutter,
                 // it stands at its point and reaches up +z.
-                let mut stands = if cutting && !fit && (on.is_some() || free) { fr.flipped() } else { sunk };
+                let mut stands = if cutting && !fit && (on.is_some() || free || from_end[k]) { fr.flipped() } else { sunk };
                 if let ShapeKind::Freeform(spec) = &sh.kind
                     && let crate::freeform::Spec::Thread { d, pitch, len, real, size, mates } = spec.as_ref()
                 {
@@ -1301,14 +1376,32 @@ impl Ev {
             };
             let mut tool = tool;
             crate::everyday::split_named_roles(&mut tool);
+            crate::everyday::number_hex_flats(&mut tool);
+            if cutting && matches!(sh.kind, ShapeKind::Freeform(_)) && let Some(b) = &pm.body {
+                crate::everyday::name_closed_end(&mut tool, b);
+            }
             if gusset_geo.is_some() {
                 crate::everyday::name_gusset_sides_along(&mut tool, fr.z);
             }
             world_sides(&mut tool, cutting);
+            // What an `intersect` leaves is the shape itself: its faces look out, and its two ends
+            // are a top and a bottom.
+            if matches!(mode, Mode::Intersect) {
+                for f in &mut tool.faces {
+                    for role in std::iter::once(&mut f.tag.role).chain(f.merged.iter_mut().map(|m| &mut m.role)) {
+                        let end = match role.as_str() {
+                            "opening" => !free,
+                            "floor" => free,
+                            _ => continue,
+                        };
+                        *role = if end { "top" } else { "bottom" }.to_string();
+                    }
+                }
+            }
             if multi {
                 tool.rename(|t| t.instance = k as u32 + 1);
             }
-            let mut inst = instance(&tool, fr, cutting, if multi { k as u32 + 1 } else { 0 });
+            let mut inst = instance(&tool, fr, matches!(mode, Mode::Cut), if multi { k as u32 + 1 } else { 0 });
             if t.round.is_none() && t.ball.is_none() && t.free.is_none() && on.is_some() {
                 inst.entry = (fr.origin, t.frame.z * if fr.z.dot(t.frame.z) < 0.0 { -1.0 } else { 1.0 });
             }
@@ -1356,7 +1449,7 @@ impl Ev {
                 for k in 0..n {
                     let mt = tools[k].mirrored(m);
                     let mf = m.frame(&frames[k].0);
-                    let mut inst = instance(&mt, mf, cutting, 0);
+                    let mut inst = instance(&mt, mf, matches!(mode, Mode::Cut), 0);
                     inst.entry = (m.point(insts[k].entry.0), m.dir(insts[k].entry.1));
                     insts.push(inst);
                     frames.push((mf, frames[k].1));
@@ -1401,6 +1494,9 @@ impl Ev {
                     };
                     Frame::from_normal(v3(x.unwrap_or(0.0), y.unwrap_or(0.0), z.unwrap_or(0.0)), dir)
                 }
+                // `around body`, or `around body.side` of one turned from a profile: whatever is round of it has one axis.
+                v if let Some(axis) = self.own_axis(pm, v, *rs) => axis,
+                Value::Feature(_, n) => return Err(Fail::D(Diag::error("E0541", format!("`{n}` has no one axis to turn copies about: it is not round, or round about several"), *rs).fix("name one round face of it (`repeat 6 around hub.side`), an axis through 0, 0, 0 (`repeat 6 around z`) or one through a point (`repeat 6 around {x: 40, y: 0}`)"))),
                 v => match self.targets(pm, v, *rs)?.first() {
                     Some(Target::Round(rp)) => rp.axis,
                     Some(Target::Ball(bp)) => bp.axis,
@@ -1416,7 +1512,7 @@ impl Ev {
                 for k in 0..first {
                     let mt = tools[k].placed(&turn);
                     let mf = turn.compose(&frames[k].0);
-                    let mut inst = instance(&mt, mf, cutting, 0);
+                    let mut inst = instance(&mt, mf, matches!(mode, Mode::Cut), 0);
                     inst.entry = (turn.to_world(insts[k].entry.0), turn.dir_to_world(insts[k].entry.1));
                     insts.push(inst);
                     frames.push((mf, frames[k].1));
@@ -1487,6 +1583,15 @@ impl Ev {
                 .filter(|(_, r)| matches!(r.status, Status::Ok) && pm.cuts.contains(&r.name) && r.extent.is_some_and(|(c0, c1)| (0..3).all(|k| lo[k] < c1[k] - 1e-6 && hi[k] > c0[k] + 1e-6)))
                 .map(|(k, r)| (k, walls(b, &r.name)))
                 .collect(),
+            // (And what a cut takes of a shape added before it: a doorway through half of a ramp.)
+            (Some(b), Some((lo, hi))) if matches!(mode, Mode::Cut) && !pm.given => pm
+                .features
+                .iter()
+                .enumerate()
+                .skip(1)
+                .filter(|(_, r)| matches!(r.status, Status::Ok) && pm.added.contains(&r.name) && r.extent.is_some_and(|(c0, c1)| (0..3).all(|k| lo[k] < c1[k] - 1e-6 && hi[k] > c0[k] + 1e-6)))
+                .map(|(k, r)| (k, walls(b, &r.name)))
+                .collect(),
             _ => Vec::new(),
         };
         let whole = (matches!(mode, Mode::Cut) && frames.len() > 1).then(|| pm.body.clone()).flatten();
@@ -1538,7 +1643,13 @@ impl Ev {
             pm.last_volume = Some(v1);
             if (v1 - v0).abs() < 1e-9 * v0.abs().max(1.0) {
                 let span3 = |b: (Vec3, Vec3)| format!("x {}..{}, y {}..{}, z {}..{}", trim(b.0.x), trim(b.1.x), trim(b.0.y), trim(b.1.y), trim(b.0.z), trim(b.1.z));
-                let missed = tool_box.zip(new_body.bounds()).map(|(t, b)| format!("the cutter misses the body: it cuts {}, and the part is at {}. Check `on`/`at` and the depth", span3(t), span3(b)));
+                // (Within the part's own box, most often in a hollow cut before.)
+                let apart = |t: (Vec3, Vec3), b: (Vec3, Vec3)| t.0.x >= b.1.x || t.1.x <= b.0.x || t.0.y >= b.1.y || t.1.y <= b.0.y || t.0.z >= b.1.z || t.1.z <= b.0.z;
+                let missed = tool_box.zip(new_body.bounds()).map(|(t, b)| if apart(t, b) {
+                    format!("the cutter misses the body: it cuts {}, and the part is at {}. Check `on`/`at` and the depth", span3(t), span3(b))
+                } else {
+                    format!("where it cuts ({}) the part is empty already: leave it out if an earlier cut took all of that, else check `on`/`at` and the depth", span3(t))
+                });
                 self.diags.push(
                     Diag::warning("W0510", format!("`{name}` does not change the part"), span)
                         .path(format!("{}.{name}", pm.name))
@@ -1549,10 +1660,16 @@ impl Ev {
             } else if let Some((message, fix)) = contact {
                 self.diags.push(Diag::warning("W0536", message, span).path(format!("{}.{name}", pm.name)).fix(fix));
             } else if new_body.shells.len() > shells0 && !cutting && !pm.given {
+                // (`on dish.top` of a turned dish is its rim: the floor is below it.)
+                let below = frames.first().filter(|_| on.is_some()).and_then(|(f, _)| {
+                    let (hit, face) = ploceus_kernel::ray_hits(&new_body, f.origin - f.z * 1e-3, -f.z).into_iter().find(|(_, g)| new_body.faces[g.ix()].tag.feature != name)?;
+                    let q = f.origin - f.z * (1e-3 + hit);
+                    Some(format!("the face it is put on is not under it there: below it, {} mm away, is `{}`, at ({}, {}, {}). Put it `on` that, or make it reach that far", trim((hit * 100.0).round() / 100.0), new_body.faces[face.ix()].tag, trim((q.x * 100.0).round() / 100.0), trim((q.y * 100.0).round() / 100.0), trim((q.z * 100.0).round() / 100.0)))
+                });
                 self.diags.push(
                     Diag::warning("W0511", format!("`{name}` is not connected to the rest of the part"), span)
                         .path(format!("{}.{name}", pm.name))
-                        .fix("place it on a face of the part (`on …`), or check its position"),
+                        .fix(below.unwrap_or_else(|| "place it on a face of the part (`on …`), or check its position".into())),
                 );
             } else if new_body.shells.len() > shells0
                 && cutting
@@ -1564,7 +1681,7 @@ impl Ev {
                 self.diags.push(
                     Diag::warning("W0511", format!("`{name}` cuts `{}` into {n} pieces that nothing joins", pm.name), span)
                         .path(format!("{}.{name}", pm.name))
-                        .fix("make the cut shorter or shallower so that material is left beside it, or move it; two pieces that are meant to be apart are two parts"),
+                        .fix(format!("{}make the cut shorter or shallower so that material is left beside it, or move it; two pieces that are meant to be apart are two parts", smallest_piece(&new_body).map_or(String::new(), |at| format!("the smallest piece is {at}: if that is waste, let the cut reach on past it; if not, ")))),
                 );
             } else if let Some(j) = joint {
                 self.diags.push(
@@ -1578,8 +1695,28 @@ impl Ev {
         // where the digest says what the cut took away.
         for (k, was) in earlier {
             let left = walls(&new_body, &pm.features[k].name);
-            if was > 1e-6 && left < 0.7 * was {
-                let much = if left < 0.005 * was { "all".to_string() } else { format!("{}%", trim((100.0 * (1.0 - left / was)).round())) };
+            if cutting {
+                // (Not a cut meant for it: the line right after it, or one placed on it.)
+                let on = clauses.iter().find(|c| c.kw.name == "on").and_then(|c| c.value.as_ref()).map(crate::expr::render);
+                let meant = k + 1 == pm.features.len() || on.is_some_and(|o| o.split(|c: char| !c.is_alphanumeric() && c != '_').any(|w| w == pm.features[k].name));
+                if was > 1e-6 && left < 0.7 * was && !meant {
+                    // (Its faces may be one with those round it all the same: a bridge in a flat plate.)
+                    let put = pm.features[k].volume.map(|v| v - pm.features[..k].iter().rev().find_map(|r| r.volume).unwrap_or(0.0));
+                    let gone = before.zip(pm.last_volume).map(|((v0, _), v1)| v0 - v1);
+                    let stays = put.zip(gone).is_some_and(|(put, gone)| gone < 0.5 * put);
+                    pm.features[k].summary.push_str(&format!(" ({} by `{name}`, below it)", if left < 0.005 * was && stays { "it is there, level with what is round it: the faces that were its own are cut away".to_string() } else if left < 0.005 * was { "none of its faces left: cut away".to_string() } else { format!("{}% of its faces cut away", trim((100.0 * (1.0 - left / was)).round())) }));
+                }
+                continue;
+            }
+            // (As much material as that hollow held: a tab that only grows from its wall fills none.)
+            let of = |k: usize| pm.features[k].volume;
+            let took = of(k).map(|after| pm.features[..k].iter().rev().find_map(|r| r.volume).unwrap_or(0.0) - after);
+            let put = before.zip(pm.last_volume).map(|((v0, _), v1)| v1 - v0);
+            let enough = took.zip(put).is_none_or(|(took, put)| put >= 0.8 * (1.0 - left / was) * took);
+            if was > 1e-6 && left < 0.7 * was && enough {
+                // (Of its room: what was put in, of what was taken out.)
+                let share = took.zip(put).map_or(1.0 - left / was, |(took, put)| (put / took.max(1e-9)).min(1.0));
+                let much = if left < 0.005 * was || share > 0.995 { "all".to_string() } else { format!("{}%", trim((100.0 * share).round())) };
                 pm.features[k].summary.push_str(&format!(" ({much} filled by `{name}`, added later)"));
             }
         }
@@ -1646,13 +1783,15 @@ impl Ev {
                 self.diags.push(
                     Diag::warning("W0518", format!("`{name}` covers part of the opening of {}", names.join(", ")), span)
                         .path(format!("{}.{name}", pm.name))
-                        .fix("what goes through that opening (a cable, a plug, a screw) is blocked where this sits: move one of them clear (compare their [x … y … z …] ranges), or cut the opening again after this feature if it should go through it too"),
+                        .fix(format!("what goes through that opening (a cable, a plug, a screw) is blocked where this sits: move one of them clear (compare their [x … y … z …] ranges), or cut the opening again after this feature if it should go through it too; where only an edge of it is covered and nothing goes through there, say so: `accept W0518 {}.{name} \"…\"`", pm.name)),
                 );
             }
         }
         // A blind cut that also opens through some other face (a hole running out of the
         // end of a block, a slot breaking into a cavity) is often a mistake: say which.
         let mut breaks: Vec<String> = Vec::new();
+        // Walls of earlier cuts that only its floor meets: a hole the cut goes over, not a way out.
+        let mut crossed: Vec<(String, bool)> = Vec::new();
         // Features added on their own (a boss, a post, a rib) that a blind cut broke into,
         // other than the ones it was placed on: (feature, copy labels).
         let mut into: Vec<(String, Vec<String>)> = Vec::new();
@@ -1687,6 +1826,13 @@ impl Ev {
                                 }
                             });
                             let label = gf.tag.to_string();
+                            if pm.cuts.contains(&gf.tag.feature) {
+                                let floor = f.tag.role == "floor";
+                                match crossed.iter_mut().find(|(l, _)| *l == label) {
+                                    Some((_, only)) => *only &= floor,
+                                    None => crossed.push((label.clone(), floor)),
+                                }
+                            }
                             if entry {
                                 if !entered.contains(&gf.tag.feature) {
                                     entered.push(gf.tag.feature.clone());
@@ -1720,7 +1866,8 @@ impl Ev {
             };
             deep && !entered.contains(f)
         });
-        if !into.is_empty() {
+        // (A nut slid in from the side comes in through that side.)
+        if !into.is_empty() && !sh.desc.starts_with("nut trap") {
             let what: Vec<String> = into.iter().map(|(f, ls)| format!("`{f}` ({})", ls.join(", "))).collect();
             self.diags.push(
                 Diag::warning("W0517", format!("`{name}` cuts into {}, which {} added on {} own", what.join(", "), if into.len() == 1 { "was" } else { "were" }, if into.len() == 1 { "its" } else { "their" }), span)
@@ -1784,12 +1931,20 @@ impl Ev {
         }
         // A pocket is its face's outline taken straight down: on a body whose sides lean in
         // (a cone, a dome, a chamfered or filleted rim) it runs out through them.
-        if matches!(sh.kind, ShapeKind::Pocket { .. }) && !breaks.is_empty() {
-            self.diags.push(
-                Diag::warning("W0523", format!("pocket `{name}` breaks out through {}: a pocket goes straight down from its face's outline, so where the sides lean in it cuts through them", breaks.join(", ")), span)
-                    .path(format!("{}.{name}", pm.name))
-                    .fix("to hollow a body following its sides (a tapered cup, a dome), use `shell <open face> <wall>` instead; or use a larger `inset`, or a shallower `depth`"),
-            );
+        let out: Vec<&str> = breaks.iter().filter(|b| !crossed.iter().any(|(l, only)| l == *b && *only)).map(String::as_str).collect();
+        if matches!(sh.kind, ShapeKind::Pocket { .. }) && !out.is_empty() {
+            let (why, fix) = if boxed.get() {
+                (
+                    "this face has curved sides that a pocket does not follow, so it is the rectangle round them",
+                    "cut the outline you want instead (`cut <the body's own shape, smaller>(…, depth: …) on <face>`), or `shell <open face> <wall>`, which follows every side",
+                )
+            } else {
+                (
+                    "a pocket goes straight down from its face's outline, so it comes out where the body is no deeper than it is and where the sides lean in",
+                    "to go right through on purpose, `cut` the shape itself (`cut box(w, d, h: …)`) or `hole(…) through`; to hollow a body following its sides (a tapered cup, a dome), `shell <open face> <wall>`; or use a larger `inset`, or a shallower `depth`",
+                )
+            };
+            self.diags.push(Diag::warning("W0523", format!("pocket `{name}` breaks out through {}: {why}", out.join(", ")), span).path(format!("{}.{name}", pm.name)).fix(fix));
         }
         // Copies of a cut that removed nothing left no faces in the part (copies sitting on
         // other copies are reported on their own, W0515).
@@ -1821,7 +1976,13 @@ impl Ev {
                     missed.iter().all(|&k| ploceus_kernel::query::ray_hits(b, into(k), v3(0.5773, 0.5774, 0.5775).normalized()).len() % 2 == 1)
                 });
                 let (why, fix) = if there {
-                    ("what was there, the copies next to them had already cut: the copies run into each other", "put the copies further apart than they are long (or wide), or turn them with `spin 90`".to_string())
+                    ("what was there, the copies next to them had already cut: the copies run into each other", {
+                        let step = frames[1].0.origin - frames[0].0.origin;
+                        let line = step.length() > 1e-6 && frames.windows(2).all(|w| (w[1].0.origin - w[0].0.origin).cross(step).length() < 1e-6);
+                        let way = if line { format!("the copies stand in a row along {}, {} mm apart: ", crate::checks::heading(step).trim_start_matches("toward ").trim_start_matches(['+', '-']), trim(step.length())) } else { String::new() };
+                        let other = if line && step.x.abs() > 0.999 * step.length() { " (`row(n, pitch)` runs along x; along y it is `grid(1, n, 0, pitch)`)" } else { "" };
+                        format!("{way}put them further apart than they are long that way, set them out the other way{other}, or turn each with `spin 90`")
+                    })
                 } else {
                     ("they are in the air", format!("check the face and the points: copy {list} starts off the body or goes in the wrong way. Name a face by the way it faces if unsure (`block.facing(+z)`), or move or drop those points"))
                 };
@@ -1834,7 +1995,13 @@ impl Ev {
         }
         // Where it landed: the faces it left in the part (exact for flat, cylindrical and
         // conical faces), else the cutter's box clipped to the part.
-        let (whole, each) = feature_extents(&new_body, name);
+        // (One face with a neighbour's now, under its name: as far as the tool went in it.)
+        let rooms: Vec<(u32, (Vec3, Vec3))> = if matches!(mode, Mode::Add) {
+            if insts.len() > 1 { insts.iter().filter_map(|i| Some((i.number, i.extent?))).collect() } else { pm.last_extent.map(|e| (insts.first().map_or(0, |i| i.number), e)).into_iter().collect() }
+        } else {
+            Vec::new()
+        };
+        let (whole, each) = feature_extents(&new_body, name, &rooms);
         if let Some((mut lo, mut hi)) = whole {
             // A cut that left a single flat face is flat in one axis: say how far it reached
             // there from the cutter's box.
@@ -1945,7 +2112,7 @@ impl Ev {
             self.diags.push(
                 Diag::warning("W0537", format!("hole `{name}` breaks out along its side, through `{out}`: only part of its wall is left to hold a pin or a screw"), span)
                     .path(format!("{}.{name}", pm.name))
-                    .fix("move it at least its radius plus 2 mm inside the edge, or make the part reach further round it; for an open notch on purpose, `cut cylinder(…)` or `cut slot(…)`"),
+                    .fix(format!("move it at least its radius plus 2 mm inside the edge, or make the part reach further round it; for an open notch on purpose, `cut cylinder(…)` or `cut slot(…)`, or keep the hole and write why: `accept W0537 {}.{name} \"nothing is held by that side\"`", pm.name)),
             );
         }
         // `through` that runs on past the plate the hole is for and bites the edge of another.
@@ -1960,7 +2127,7 @@ impl Ev {
         }
         // A hole too near an edge or another hole: the web left would crack.
         if matches!(mode, Mode::Cut) && sh.desc.starts_with("hole") && sh.desc.contains("(M") && !pm.given
-            && let Some((d, p)) = crate::web_around(&new_body, name, frames[0].0.z, 1.0)
+            && let Some((d, p)) = crate::web_around(&new_body, name, frames[0].0.z, 1.0, &pm.features.iter().filter(|f| f.summary.starts_with("fillet") || f.summary.starts_with("chamfer")).map(|f| f.name.as_str()).collect::<Vec<_>>())
         {
             self.diags.push(
                 Diag::warning("W0527", format!("only {} mm of material is left around screw hole `{name}` (to the part's edge or another hole), near ({}, {}, {})", trim((d * 100.0).round() / 100.0), trim((p.x * 10.0).round() / 10.0), trim((p.y * 10.0).round() / 10.0), trim((p.z * 10.0).round() / 10.0)), span)
@@ -2026,7 +2193,7 @@ impl Ev {
                 pm.screws.push((name.to_string(), size, d, at));
             }
         }
-        pm.feats.push(FeatInfo { name: name.to_string(), instances: insts });
+        pm.feats.push(FeatInfo { name: name.to_string(), instances: insts, drawn: if let ShapeKind::Prism(p) = &sh.kind { Some(crate::value::outline_box(p)) } else { None } });
         let placed: Vec<String> = clauses
             .iter()
             .filter(|c| c.kw.name != "at" || !multi)
@@ -2239,6 +2406,16 @@ impl Ev {
         let shown: Vec<String> = sels.iter().map(show_sel).collect();
         let body = pm.body.as_ref().ok_or_else(|| Fail::D(Diag::error("E0531", format!("there is no body to {kind} yet"), span)))?;
         for sel in &mut sels {
+            // `edges(well.opening, well)`: the rim of the well, which is `well.opening.edges`.
+            let rim = |v: &[FaceSel]| v.iter().all(|f| f.roles.as_ref().is_some_and(|r| r.iter().all(|r| r == "opening")) && !body.faces.iter().any(|x| f.has(&x.tag)));
+            if let Some(b) = &sel.b {
+                let same = sel.a.iter().chain(b).all(|f| f.feature == sel.a[0].feature);
+                if same && rim(&sel.a) {
+                    sel.b = None;
+                } else if same && rim(b) {
+                    sel.a = sel.b.take().expect("checked");
+                }
+            }
             let mut planes = Vec::new();
             for fs in sel.a.iter_mut().chain(sel.b.iter_mut().flatten()) {
                 self.check_roles(pm, fs, edges.span)?;
@@ -2268,13 +2445,33 @@ impl Ev {
         if ids.is_empty() {
             return Err(Fail::D(
                 Diag::error("E0532", format!("`{}` matches no sharp edges of the part", shown.join(", ")), edges.span)
-                    .fix("the faces may not meet, may meet smoothly, or a later feature removed them; `body.top.edges` selects a face's edges, `edges(a, b)` where two meet"),
+                    .fix(if let Some(f) = leaning(body, &sels).or_else(|| one_face(body, &sels)) { f } else { match edges_there(body, &sels) {
+                        s if s.is_empty() => "the faces may not meet, may meet smoothly, or a later feature removed them; `body.top.edges` selects a face's edges, `edges(a, b)` where two meet".to_string(),
+                        s => {
+                            // (An earlier round or chamfer whose face lies between the two.)
+                            let named = |t: &Tag, v: &[FaceSel]| v.iter().any(|x| x.has(t));
+                            let taken = sels.iter().filter_map(|x| Some((&x.a, x.b.as_ref()?))).find_map(|(a, c)| pm.features.iter().filter(|f| f.name != name && (f.summary.starts_with("fillet") || f.summary.starts_with("chamfer"))).map(|f| &f.name).find(|n| {
+                                let by = faces_by_edge(body);
+                                let beside = |v: &[FaceSel]| by.iter().any(|fs| fs.iter().any(|f| body.faces[f.ix()].tag.feature == **n) && fs.iter().any(|f| named(&body.faces[f.ix()].tag, v)));
+                                beside(a) && beside(c)
+                            }));
+                            match taken {
+                                Some(n) => format!("`{n}`, above it, already took the edge between them: put this line before `{n}`, or leave that edge out of it; the sharp edges there are: {s}"),
+                                // (A cut that starts out in the air, above the part.)
+                                None => match shown.iter().find_map(|x| x.split(|c: char| "(), `[]".contains(c)).find_map(|w| w.strip_suffix(".opening"))) {
+                                    Some(f) => format!("`{f}.opening` is where the cut starts, out past the part here, so no edge of the part lies on it; its rim is where `{f}` meets the face it goes in by. The sharp edges there are: {s}"),
+                                    None => format!("those faces do not meet, or meet smoothly; the sharp edges there are: {s}"),
+                                },
+                            }
+                        }
+                    } }),
             ));
         }
         // Which features the chosen edges run along: a face's edges include the rims of holes
         // and slots later cut into it, which is easy to miss.
         let mine: Vec<&str> = sels.iter().flat_map(|s| s.a.iter().chain(s.b.iter().flatten())).map(|f| f.feature.as_str()).collect();
         let mut groups: Vec<(String, usize)> = Vec::new();
+        let mut one_with: Vec<String> = Vec::new();
         // (One pass over the body for the faces of all its edges: each edge asked on its own
         // looks through the whole body.)
         let mut sides: Vec<Vec<FaceId>> = vec![Vec::new(); body.edges.len()];
@@ -2284,7 +2481,21 @@ impl Ev {
         for &id in &ids {
             let fs = &sides[id.ix()];
             let feats: Vec<&str> = fs.iter().map(|f| body.faces[f.ix()].tag.feature.as_str()).collect();
-            let other = feats.iter().find(|f| !mine.contains(f)).or(feats.last()).copied().unwrap_or("?").to_string();
+            // (A face that became one with a neighbour's goes by the neighbour's name: not that one.)
+            let picked = |f: &FaceId| {
+                let face = &body.faces[f.ix()];
+                std::iter::once(&face.tag).chain(face.merged.iter()).any(|t| sels.iter().any(|s| s.a.iter().chain(s.b.iter().flatten()).any(|x| x.has(t))))
+            };
+            for f in fs.iter().filter(|f| picked(f)) {
+                let face = &body.faces[f.ix()];
+                for t in std::iter::once(&face.tag).chain(face.merged.iter()).map(|t| t.feature.as_str()) {
+                    if !mine.contains(&t) && !one_with.iter().any(|o| o == t) {
+                        one_with.push(t.to_string());
+                    }
+                }
+            }
+            let beside = fs.iter().zip(&feats).filter(|(f, _)| !picked(f)).map(|(_, n)| n).collect::<Vec<_>>();
+            let other = beside.iter().find(|f| !mine.contains(f)).copied().or(beside.last().copied()).or(feats.last()).copied().unwrap_or("?").to_string();
             match groups.iter_mut().find(|(g, _)| *g == other) {
                 Some(g) => g.1 += 1,
                 None => groups.push((other, 1)),
@@ -2294,6 +2505,14 @@ impl Ev {
             groups.iter().map(|(g, n)| format!("{n} along `{g}`")).collect::<Vec<_>>().join(", ")
         } else {
             String::new()
+        };
+        // The face named is one face with another shape's by now, and its edges are taken too.
+        one_with.retain(|o| groups.iter().any(|(g, _)| g == o));
+        let breakdown = match (&sels[..], shown.as_slice()) {
+            ([s], [one]) if s.b.is_none() && !one_with.is_empty() && !breakdown.is_empty() => {
+                format!("{breakdown}: `{}` is one face with `{}`'s there, whose edges it takes too; for its own alone, put this line before the two join", one.trim_end_matches(".edges"), one_with.join("`, `"))
+            }
+            _ => breakdown,
         };
         // Features whose faces the chosen edges lie between: a blend meeting one of these is a
         // thin wall, not something in its way.
@@ -2315,11 +2534,36 @@ impl Ev {
             Some(l) => Some(l.size(pm.features.first().and_then(|f| f.extent).or_else(|| body.bounds()), size.span)?),
             None => None,
         };
-        let new_body = blend_sized(body, &ids, k, match (&along, law_size) {
+        let varied = law_size.is_some() || size_lo != size_hi;
+        let sized = match (&along, law_size) {
             (_, Some(ls)) => ls,
             (Some((d, _, _)), None) => Size::along(size_lo, size_hi, *d),
             (None, None) => Size::range(size_lo, size_hi),
-        }, name).map_err(|e| {
+        };
+        // A crease that is all but flat (where a slope leaves a flat top), taken along with the rims
+        // it runs into, may be all that is in the way: left as it is, no one sees or feels it.
+        let mut all_but_flat: Vec<String> = Vec::new();
+        let mut built = blend_sized(body, &ids, k, sized, name);
+        if built.is_err() {
+            const FLAT_DEG: f64 = 5.0;
+            let turn = |e: ploceus_kernel::EdgeId| ploceus_kernel::outside_turn(body, e).map(f64::to_degrees).filter(|t| *t <= FLAT_DEG);
+            let rest: Vec<ploceus_kernel::EdgeId> = ids.iter().copied().filter(|&e| turn(e).is_none()).collect();
+            if !rest.is_empty() && rest.len() < ids.len() && let Ok(b) = blend_sized(body, &rest, k, sized, name) {
+                for &e in ids.iter().filter(|e| !rest.contains(e)) {
+                    let [f, g] = sides[e.ix()][..] else { continue };
+                    let said = format!("`{}` to `{}` ({:.1} degrees)", body.faces[f.ix()].tag, body.faces[g.ix()].tag, turn(e).unwrap_or(0.0));
+                    if !all_but_flat.contains(&said) {
+                        all_but_flat.push(said);
+                    }
+                }
+                built = Ok(b);
+                ids = rest;
+            }
+        }
+        let new_body = built.map_err(|e| {
+            if !varied && let Some(d) = stub_beside(body, &pm.cuts, &ids, &e, kind, size_mm, span) {
+                return Fail::D(with_fault(d, &e));
+            }
             // Where it failed is by something cut into the face, not at its outline: `body.top.edges`
             // takes the rims of its holes too, and the outline alone is most often meant.
             let rims: Vec<&str> = groups.iter().map(|g| g.0.as_str()).filter(|g| !mine.contains(g)).collect();
@@ -2332,9 +2576,27 @@ impl Ev {
                 }
                 _ => None,
             };
+            let alone = (e.fault.kind != FaultKind::NotBuilt && along.is_none() && !varied)
+                .then(|| without_it(body, &ids, &e, &|some| blend_sized(body, some, k, Size::range(size_lo, size_hi), name).is_ok()))
+                .flatten();
+            // The face too narrow for it is what is left of another shape that stands there: made
+            // before the two join, it has its whole size.
+            let joined = e.fault.entities.iter().filter(|x| x.role == "narrow").filter_map(|x| x.tag.as_ref()).map(|t| t.feature.as_str())
+                .find(|f| !mine.contains(f) && !pm.cuts.iter().any(|c| c == f) && !blends_before.iter().any(|b| b == f))
+                .and_then(|f| mine.first().map(|m| format!("at its full size, {kind} `{m}` before it joins `{f}`: `{m}` first in the part, its {kind} on the next line, then the other with `add`")));
             let told = |f: Fail| match (f, outline) {
                 (Fail::D(mut d), Some(o)) if d.code == "E0520" => {
                     d.fix = Some(d.fix.take().map_or(o.trim_end_matches(FOR_ALL.trim_end_matches(": ")).to_string(), |f| format!("{o}: {f}")));
+                    Fail::D(d)
+                }
+                (Fail::D(mut d), None) if d.code == "E0520" => {
+                    if let Some(o) = joined {
+                        d.fix = Some(d.fix.take().map_or(o.clone(), |f| format!("{f}. Or, {o}")));
+                    }
+                    if let Some(o) = alone {
+                        let o = format!("to leave that edge out, `{kind} {o} {}` takes the inside corners along one face alone, and builds", trim(size_mm));
+                        d.fix = Some(d.fix.take().map_or(o.clone(), |f| format!("{f}. Or: {o}")));
+                    }
                     Fail::D(d)
                 }
                 (f, _) => f,
@@ -2390,6 +2652,13 @@ impl Ev {
                 let hint = hint.unwrap_or_else(|| {
                     format!("leave out the edges that meet at that corner (`edges(face, feature)` picks the edges between two named faces or features), round them all in one {kind} with the round they run into, or use `{kind} outside {}`, which rounds what it can and lists what it left sharp", trim(size_mm))
                 });
+                // Something else that begins inside the round's own width there (a screw's sink): most
+                // often that is what it cannot end on.
+                let beside = e.fault.at.and_then(|q| feature_near(body, q, 1.2 * size_mm, &mine)).filter(|o| !blends_before.contains(o) && *o != name && gear.is_none());
+                let hint = match beside {
+                    Some(o) => format!("the round runs into `{o}` there: leave {} mm or more between them, or make the round smaller. Else {hint}", trim(size_mm)),
+                    None => hint,
+                };
                 Fail::D(with_fault(Diag::error("E0904", e.message.clone(), edges.span).fix(hint), &e))
             } else if e.is(FaultKind::ZeroThickness)
                 && let Some(other) = e.fault.at.and_then(|q| feature_near(body, q, 2.0 * size_mm, &mine))
@@ -2430,7 +2699,7 @@ impl Ev {
                 ));
                 Fail::D(d)
             } else if let Some((narrow, width)) = narrow_face(&e)
-                && let Some((earlier, corner)) = narrowed_by(body, &narrow.to_string(), &ids, &blends_before, name, size_mm)
+                && let Some((earlier, corner)) = narrowed_by(body, &narrow.to_string(), &e.fault.entity("edge").and_then(|x| x.edge).map_or(ids.clone(), |x| vec![x]), &blends_before, name, size_mm)
             {
                 // The refusal's own words up to where it says why, from its record.
                 let other = e.fault.entity("other").and_then(|x| x.tag.as_ref()).map_or(String::new(), |t| t.to_string());
@@ -2486,9 +2755,23 @@ impl Ev {
         let mut notes: Vec<String> = Vec::new();
         notes.extend(breakdown_note(&breakdown));
         notes.extend(outline_part(body, &ids));
+        if !all_but_flat.is_empty() {
+            notes.push(format!("not the crease from {}, all but flat already", all_but_flat.join(", ")));
+        }
         let steps = steps_at_caps(&new_body, name);
         notes.extend(steps_note(&steps));
-        if let Some(w) = step_warning(&steps, name, kind, span).or_else(|| notch_warning(body, &ids, &new_body, name, kind, span)) {
+        notes.extend(size_lost(body, &new_body));
+        // (A lead-in put on the end that stands on the part, not on the free one.)
+        if kind == "chamfer" && !ids.is_empty() && ids.iter().all(|&e| !ploceus_kernel::edge_is_sharp_outside(body, e)) {
+            notes.push("in inside corners: it adds material there".to_string());
+        } else if kind == "chamfer" {
+            // (`tongue.top.edges` where the tongue stands against a wall: the foot of that wall too.)
+            let inner = ids.iter().filter(|&&e| !ploceus_kernel::edge_is_sharp_outside(body, e) && !ploceus_kernel::edge_is_smooth(body, e)).count();
+            if inner > 0 {
+                notes.push(format!("{inner} of them in {}: material is added there, not cut away", if inner == 1 { "an inside corner" } else { "inside corners" }));
+            }
+        }
+        if let Some(w) = step_warning(&steps, name, kind, span).or_else(|| notch_warning(body, &ids, &new_body, name, kind, span)).or_else(|| gap_warning(pm, body, &ids, &new_body, name, kind, span, &|all| blend_sized(body, all, k, Size::range(size_lo, size_hi), name).is_ok())).or_else(|| stands_on_round(pm, body, &sels, &ids, name, kind, span, &|all| blend_sized(body, all, k, Size::range(size_lo, size_hi), name).is_ok())) {
             self.diags.push(w);
         }
         let inner: Vec<ploceus_kernel::EdgeId> = ids.iter().copied().filter(|&e| !ploceus_kernel::edge_is_sharp_outside(body, e)).collect();
@@ -2504,7 +2787,7 @@ impl Ev {
             (None, Some(body)) => Some(std::sync::Arc::new(Unblended { body, inner: (!inner.is_empty()).then_some((inner, k, size_lo)), last: name.to_string(), hidden_by })),
             (None, None) => None,
         };
-        pm.feats.push(FeatInfo { name: name.to_string(), instances: vec![Inst { frame: Frame::WORLD, faces, centroid, number: 0, entry: (Vec3::ZERO, Vec3::Z), extent: None }] });
+        pm.feats.push(FeatInfo { name: name.to_string(), instances: vec![Inst { frame: Frame::WORLD, faces, centroid, number: 0, entry: (Vec3::ZERO, Vec3::Z), extent: None }], drawn: None });
         let n = ids.len();
         let shown_size = match &along {
             _ if let Some(l) = &law => l.show(),
@@ -2572,7 +2855,7 @@ impl Ev {
         let centroid = mp.centroid;
         pm.last_volume = Some(mp.volume);
         pm.body = Some(new_body);
-        pm.feats.push(FeatInfo { name: name.to_string(), instances: vec![Inst { frame: Frame::WORLD, faces: fs, centroid, number: 0, entry: (Vec3::ZERO, Vec3::Z), extent: None }] });
+        pm.feats.push(FeatInfo { name: name.to_string(), instances: vec![Inst { frame: Frame::WORLD, faces: fs, centroid, number: 0, entry: (Vec3::ZERO, Vec3::Z), extent: None }], drawn: None });
         let mut radii: Vec<String> = done.iter().map(|d| trim(d.radius)).collect();
         radii.dedup();
         let n = done.len();
@@ -3428,15 +3711,24 @@ impl Ev {
                             fixes.push(crate::round_budget::fix_seam(kind));
                         }
                         if skipped.iter().any(|(_, _, c)| matches!(c, Sharp::NoRoom(_))) {
-                            fixes.push(format!("where there is no room the part is thinner than two {kind}s: leave them sharp, use a smaller {kind} for the whole part, or make the wall thicker"));
+                            let cut = pm.cuts.iter().find(|c| by.iter().any(|g| g.0.contains(&format!("{c}."))));
+                            let first = cut.map_or(String::new(), |c| format!("write `{name}` on a line before `{c}`: the outside is rounded whole then, and the edges `{c}` cuts stay sharp. Or, "));
+                            fixes.push(format!("{first}where there is no room the part is thinner than two {kind}s: leave them sharp, use a smaller {kind} for the whole part, or make the wall thicker"));
                         }
-                        if skipped.iter().any(|(_, _, c)| *c == Sharp::Sides) {
+                        let sharp_curved = by.iter().any(|g| g.0.contains("turns a sharp corner between curved side faces"));
+                        if sharp_curved {
+                            fixes.push(format!("where a `spline(…)` side of the outline ends at a corner no {kind} gets round it yet: put that corner's point inside the run, so that the outline goes through it smoothly, or draw the sides beside it straight and give the corner an `r:`; else leave the {kind} out, and say that the edges are broken by hand"));
+                        }
+                        if !sharp_curved && skipped.iter().any(|(_, _, c)| *c == Sharp::Sides) {
                             fixes.push(format!(
                                 "edges along the sides of a loft or sweep (ploceus-edges, Not built yet, says which and the way round each): round each outline whole in one {kind}, not part of it; give sharp outline corners a radius (`rect(40, 40, r: 4)`); a smooth loft with a `circle` among three or more outlines needs `ruled: true`; a tapered box rounds fully as `rounded_box(…) draft 5`; an outline with sharp corners or splines, rounded on top only: draw the body taller than it is below, fillet all its edges, then `cut box` the extra off flat, which leaves the bottom edges sharp"
                             ));
                         }
                         if fixes.is_empty() {
-                            fixes.push(format!("leave them sharp, or round them in a separate {kind} (the error there names the edge)"));
+                            // (Corners a cut made: rounded before it, the rest of the outline comes out whole.)
+                            let cut = pm.cuts.iter().find(|c| by.iter().any(|g| g.0.contains(&format!("{c}."))));
+                            let first = cut.map_or(String::new(), |c| format!("write `{name}` on a line before `{c}`, whose cut makes these corners (its own edges then stay sharp); or "));
+                            fixes.push(format!("{first}leave them sharp, or round them in a separate {kind} (the error there names the edge)"));
                         }
                         fixes.join("; ")
                     }),
@@ -3478,7 +3770,7 @@ impl Ev {
         }
         let steps = steps_note(&found).map(|s| format!(", {s}")).unwrap_or_default();
         pm.body = Some(body);
-        pm.feats.push(FeatInfo { name: name.to_string(), instances: vec![Inst { frame: Frame::WORLD, faces, centroid, number: 0, entry: (Vec3::ZERO, Vec3::Z), extent: None }] });
+        pm.feats.push(FeatInfo { name: name.to_string(), instances: vec![Inst { frame: Frame::WORLD, faces, centroid, number: 0, entry: (Vec3::ZERO, Vec3::Z), extent: None }], drawn: None });
         let mut holes_note = if holes.is_empty() { String::new() } else { ", hole rims left sharp".to_string() };
         if thread_edges > 0 {
             holes_note += &format!(", {thread_edges} thread edge{} left as modelled", if thread_edges == 1 { "" } else { "s" });
@@ -3616,10 +3908,40 @@ impl Ev {
         let centroid = mp.centroid;
         pm.last_volume = Some(mp.volume);
         pm.body = Some(new_body);
-        pm.feats.push(FeatInfo { name: name.to_string(), instances: vec![Inst { frame: Frame::WORLD, faces: fs, centroid, number: 0, entry: (Vec3::ZERO, Vec3::Z), extent: None }] });
+        pm.feats.push(FeatInfo { name: name.to_string(), instances: vec![Inst { frame: Frame::WORLD, faces: fs, centroid, number: 0, entry: (Vec3::ZERO, Vec3::Z), extent: None }], drawn: None });
         let what: Vec<String> = sels.iter().map(FaceSel::show).collect();
         let with = if walls.is_empty() { String::new() } else { format!(" ({} thick)", walls.iter().map(|(fs, tw, _)| format!("{} {}", fs.show(), trim(*tw))).collect::<Vec<_>>().join(", ")) };
         Ok(if what.is_empty() { format!("shell {} closed{with}", trim(t)) } else { format!("shell {} open {}{with}", trim(t), what.join(", ")) })
+    }
+
+    /// `well = cut shape(grow: -3, …) on body.top`, where `body = shape(…)`: the point that puts the grown
+    /// outline round (or inside) the one it was made from. An outline that is not even about its own
+    /// origin would stand to one side of it, counted from the middle of the face.
+    fn lined_up(&self, pm: &PartModel, on: &Value, sh: &crate::value::Shape, face: &Frame) -> Option<Vec3> {
+        let Value::Faces(PartRef::Current, feat, roles) = on else { return None };
+        let (lo, hi) = sh.was?;
+        let role = roles.first().filter(|r| roles.len() == 1 && *r == "top")?;
+        let made = pm.feats.iter().find(|f| f.name == *feat).filter(|f| f.instances.len() == 1)?;
+        // (The outline that feature was drawn with, however much of its end is left, or has joined it since.)
+        let f = &made.instances[0].frame;
+        if made.drawn.is_some_and(|(l, h)| (l - lo).length() < 0.02 && (h - hi).length() < 0.02) && f.x.dot(face.x) > 1.0 - 1e-9 && f.z.dot(face.z) > 1.0 - 1e-9 {
+            return Some(f.origin - face.z * face.z.dot(f.origin - face.origin));
+        }
+        let top = made.instances[0].faces.iter().find(|(r, _)| r == role)?.1.as_ref()?;
+        if top.frame.x.dot(face.x) < 1.0 - 1e-9 || top.frame.z.dot(face.z) < 1.0 - 1e-9 {
+            return None;
+        }
+        // (The same outline: as large as that face.)
+        let (was, is) = (top.hi - top.lo, hi - lo);
+        if (was.x - is.x).abs() > 0.02 || (was.y - is.y).abs() > 0.02 {
+            return None;
+        }
+        // (The outline's own origin, which a feature's frame stands at.)
+        let o = made.instances[0].frame.origin;
+        let at = o - face.z * face.z.dot(o - face.origin);
+        let l = top.frame.to_local(at);
+        let off = v2(l.x + lo.x - top.lo.x, l.y + lo.y - top.lo.y);
+        (off.x.abs() < 0.02 && off.y.abs() < 0.02).then_some(at)
     }
 
     /// Roles named in a selector must exist on their feature.
@@ -3636,11 +3958,12 @@ impl Ev {
                     return Err(Fail::D(d));
                 }
                 let d = Diag::error("E0514", format!("`{}` has no face `{role}`", fs.feature), s);
-                return Err(Fail::D(match axis_role_hint(role, &fi.instances[0].faces) {
+                let there = |x: &str| pm.body.as_ref().is_none_or(|b| b.faces.iter().any(|f| std::iter::once(&f.tag).chain(&f.merged).any(|t| t.feature == fi.name && t.role == x)));
+                return Err(Fail::D(match axis_role_hint(role, &fi.instances[0].faces.iter().filter(|f| there(&f.0)).cloned().collect::<Vec<_>>()).map(|(x, dir)| { let more = others_that_way(role, &x, &fi.instances[0].faces, &there); (x, dir + &more) }) {
                     Some((x, dir)) => d.fix(format!("did you mean `{}.{x}`? (it faces {dir})", fs.feature)),
-                    None => match role_hint(role, &known) {
-                        Some(x) => d.fix(format!("did you mean `{}.{x}`? Its faces: {}", fs.feature, names_of(&left(pm.body.as_ref(), &fs.feature, &fi.instances)))),
-                        None => d.fix(format!("its faces are: {}", faces_and_ways(&left(pm.body.as_ref(), &fs.feature, &fi.instances)))),
+                    None => match role_hint(role, &known.iter().copied().filter(|x| there(x)).collect::<Vec<_>>()) {
+                        Some(x) => d.fix(format!("did you mean `{}.{x}`? Its faces: {}", fs.feature, faces_and_places(pm.body.as_ref(), &fs.feature, &fi.instances))),
+                        None => d.fix(round_side(&fs.feature, role, &known, &|| faces_and_places(pm.body.as_ref(), &fs.feature, &fi.instances)).unwrap_or_else(|| format!("its faces are: {}", faces_and_places(pm.body.as_ref(), &fs.feature, &fi.instances)))),
                     },
                 }));
             }
@@ -3666,6 +3989,40 @@ impl Ev {
                 }
             })
             .collect()
+    }
+
+    /// The axis all the round faces of a feature share: `hub`, or `hub.side` where it has several
+    /// by other names. None for a face named by its own name, or where they have no one axis.
+    fn own_axis(&self, pm: &PartModel, v: &Value, s: Span) -> Option<Frame> {
+        let (pr, name, side) = match v {
+            Value::Feature(pr, name) => (*pr, name, false),
+            Value::Faces(pr, name, roles) if roles.len() == 1 && roles[0] == "side" => (*pr, name, true),
+            _ => return None,
+        };
+        let from = match pr {
+            PartRef::Current => pm,
+            PartRef::Other(i) => self.parts.get(i)?,
+        };
+        let base = crate::value::split_copy(name).0;
+        let roles: Vec<&String> = from.feats.iter().find(|f| f.name == base)?.instances.first()?.faces.iter().map(|x| &x.0).collect();
+        if side && roles.iter().any(|r| *r == "side") {
+            return None;
+        }
+        let mut axis: Option<Frame> = None;
+        for r in roles {
+            let Ok(found) = self.targets(pm, &Value::Faces(pr, name.clone(), vec![r.clone()]), s) else { continue };
+            for a in found.iter().filter_map(|t| match t {
+                Target::Round(p) => Some(p.axis),
+                _ => None,
+            }) {
+                match axis {
+                    None => axis = Some(a),
+                    Some(b) if a.z.cross(b.z).length() < 1e-6 && (a.origin - b.origin).cross(b.z).length() < 1e-4 => {}
+                    Some(_) => return None,
+                }
+            }
+        }
+        axis
     }
 
     /// Faces named by an `on` value, one per instance: flat ones as built by their feature,
@@ -3719,11 +4076,12 @@ impl Ev {
                     return Err(Fail::D(d));
                 }
                 let d = Diag::error("E0514", format!("`{feat}` has no face `{role}`"), s);
-                return Err(Fail::D(match axis_role_hint(role, &fi.instances[0].faces) {
+                let there = |x: &str| pm.body.as_ref().is_none_or(|b| b.faces.iter().any(|f| std::iter::once(&f.tag).chain(&f.merged).any(|t| t.feature == fi.name && t.role == x)));
+                return Err(Fail::D(match axis_role_hint(role, &fi.instances[0].faces.iter().filter(|f| there(&f.0)).cloned().collect::<Vec<_>>()).map(|(x, dir)| { let more = others_that_way(role, &x, &fi.instances[0].faces, &there); (x, dir + &more) }) {
                     Some((x, dir)) => d.fix(format!("did you mean `{feat}.{x}`? (it faces {dir})")),
-                    None => match role_hint(role, &known) {
-                        Some(x) => d.fix(format!("did you mean `{feat}.{x}`? Its faces: {}", names_of(&left(body, base, &fi.instances)))),
-                        None => d.fix(format!("its faces are: {}", faces_and_ways(&left(body, base, &fi.instances)))),
+                    None => match role_hint(role, &known.iter().copied().filter(|x| there(x)).collect::<Vec<_>>()) {
+                        Some(x) => d.fix(format!("did you mean `{feat}.{x}`? Its faces: {}", faces_and_places(body, base, &fi.instances))),
+                        None => d.fix(round_side(feat, role, &known, &|| faces_and_places(body, base, &fi.instances)).unwrap_or_else(|| format!("its faces are: {}", faces_and_places(body, base, &fi.instances)))),
                     },
                 }));
             }
@@ -3748,7 +4106,18 @@ impl Ev {
                                 .fix(format!("did you mean `{feat}.{other}`? (the cut's closed end)")),
                         ));
                     }
-                    return Err(Fail::D(Diag::error("E0515", format!("face `{tag}` no longer exists"), s).fix(crate::refs::gone_fix(body, fp))));
+                    // The wall of a cut that came out of the part there: the wall opposite may be
+                    // the one meant (walls are named by the side of the cut they are on).
+                    let opposite = role.strip_prefix("side(").and_then(|r| match r.split_at_checked(1)? {
+                        ("+", a) => Some(format!("side(-{a}")),
+                        ("-", a) => Some(format!("side(+{a}")),
+                        _ => None,
+                    }).filter(|o| pm.cuts.iter().any(|c| c == base) && body.is_some_and(|b| b.has_tag(&Tag { feature: base.to_string(), role: o.clone(), instance: inst.number })));
+                    let gone = crate::refs::gone_fix(body, fp);
+                    return Err(Fail::D(Diag::error("E0515", format!("face `{tag}` no longer exists"), s).fix(match opposite {
+                        Some(o) => format!("a cut's walls are named by the side of the cut they are on, and look into it: the wall it still has opposite is `{feat}.{o}`. Else: {gone}"),
+                        None => gone,
+                    })));
                 }
                 let (_, fp) = inst.faces.iter().find(|(r, _)| r == role).unwrap();
                 if let Some(label) = piece {
@@ -3994,6 +4363,31 @@ pub(crate) fn profile_extent(p: &Profile) -> ploceus_geom::Vec2 {
 }
 
 
+/// `side(+x)` of something round: its side is one face all the way round, and where on it is an
+/// angle. `side` of something with several.
+fn round_side(feat: &str, role: &str, known: &[&str], places: &dyn Fn() -> String) -> Option<String> {
+    // (A name put on the point where the side ends.)
+    if let Some(n) = role.strip_prefix("side(").and_then(|r| r.strip_suffix(')')).filter(|n| known.contains(&format!("round({n})").as_str())) {
+        return Some(format!("a point's name is that of the side that starts at it: for the side that ends there, name the point before it. `{feat}.round({n})` is the round at that point. Its faces: {}", places()));
+    }
+    if matches!(role, "side" | "sides") && known.iter().filter(|k| k.starts_with("side(")).count() > 1 {
+        let places = places();
+        if places.contains("(round, ") {
+            return Some(format!("each stretch of its outline, from point k to point k + 1, is a side of its own (`outer: [x, y]` names that point, and its side `{feat}.side(outer)`): {places}. {}All its edges: `{feat}.edges`", if known.contains(&"top") { format!("Round its top face: `{feat}.top.edges`. ") } else { String::new() }));
+        }
+        return Some(format!("it has several, each by its own name: {places}. The edges that run up between them are `{feat}.edges(along: z)`, the outline of its top `{feat}.top.edges`, all its edges `{feat}.edges`"));
+    }
+    let angle = match role {
+        "side(+x)" => 0,
+        "side(+y)" => 90,
+        "side(-x)" => 180,
+        "side(-y)" => 270,
+        _ => return None,
+    };
+    (known.contains(&"side") && !known.iter().any(|k| k.starts_with("side(")))
+        .then(|| format!("it is round, so its side is one face, `{feat}.side`, and the place on it is an angle: `on {feat}.side at {{angle: {angle}, z: 10}}` (0 is +x, 90 is +y)"))
+}
+
 /// A face role close to `role` among `known`: by spelling, or by meaning for the words models
 /// reach for (a tube's round outer face is `outside`, a hole's wall is `bore`).
 /// When `side(±x/±y/±z)` is missing (e.g. a feature extruded `along +y`), suggest `top`/`bottom`
@@ -4003,7 +4397,8 @@ fn axis_role_hint(role: &str, faces: &[(String, Option<FacePlace>)]) -> Option<(
     if dir_str.len() != 2 || !matches!(dir_str, "+x" | "-x" | "+y" | "-y" | "+z" | "-z") {
         return None;
     }
-    let want = dir_of(dir_str);
+    // (A cut's side is named by the way the cutter's faced, against the way the wall it leaves looks.)
+    let want = dir_of(dir_str) * if faces.iter().any(|(n, _)| n == "opening" || n == "floor") { -1.0 } else { 1.0 };
     let mut near: Vec<(f64, &str, Vec3)> = faces.iter().filter_map(|(name, fp)| fp.as_ref().map(|p| (p.frame.z.dot(want), name.as_str(), p.frame.z))).collect();
     near.sort_by(|a, b| b.0.total_cmp(&a.0));
     // A leaning side is the one meant when no other comes near facing that way.
@@ -4011,6 +4406,14 @@ fn axis_role_hint(role: &str, faces: &[(String, Option<FacePlace>)]) -> Option<(
         [(d, name, z), rest @ ..] if *d > 0.99 || (*d > 0.7 && rest.first().is_none_or(|r| r.0 < 0.6)) => Some((name.to_string(), lean_name(*z))),
         _ => None,
     }
+}
+
+/// The other faces that look near enough that way to be meant too (a ramp beside a level stretch).
+fn others_that_way(role: &str, but: &str, faces: &[(String, Option<FacePlace>)], there: &dyn Fn(&str) -> bool) -> String {
+    let Some(way) = role.strip_prefix("side(").and_then(|r| r.strip_suffix(')')) else { return String::new() };
+    let want = dir_of(way);
+    let more: Vec<String> = faces.iter().filter(|(n, p)| n != but && there(n) && p.as_ref().is_some_and(|p| p.frame.z.dot(want) > 0.7)).map(|(n, _)| format!("`{n}`")).collect();
+    if more.is_empty() { String::new() } else { format!("; {} look{} much that way too, so for the whole of that outline name the two features, `edges(this, that)`", more.join(", "), if more.len() == 1 { "s" } else { "" }) }
 }
 
 /// `side(+x)` of a feature whose faces have other names, when more than one of them faces that way
@@ -4026,7 +4429,12 @@ fn several_that_way(feat: &str, role: &str, faces: &[(String, Option<FacePlace>)
         .iter()
         .map(|(n, p)| format!("`{feat}.{n}` (at {} {})", &way[1..], trim((p.frame.origin.dot(v3(want.x.abs(), want.y.abs(), want.z.abs())) * 100.0).round() / 100.0)))
         .collect();
-    (at.len() > 1).then(|| Diag::error("E0514", format!("`{feat}` has no face `{role}`, and {} of its faces point toward {way}", at.len()), s).fix(format!("name the one you mean: {}", at.join(", "))))
+    // (Two feet on one wall: what is put `on` one of them may stand on the other.)
+    let level = match found.as_slice() {
+        [(_, a), rest @ ..] if rest.iter().all(|(_, p)| ((p.frame.origin - a.frame.origin).dot(want)).abs() < 1e-6) => ". They lie in one plane: `on` any one of them, `at` points put a feature on the others too",
+        _ => "",
+    };
+    (at.len() > 1).then(|| Diag::error("E0514", format!("`{feat}` has no face `{role}`, and {} of its faces point toward {way}", at.len()), s).fix(format!("name the one you mean: {}{level}", at.join(", "))))
 }
 
 /// The faces a feature was made with that the part still has (all of them, if it has none).
@@ -4036,17 +4444,54 @@ fn left(body: Option<&Body>, feature: &str, made: &[Inst]) -> Vec<(String, Optio
     if left.is_empty() { made[0].faces.clone() } else { left }
 }
 
-fn names_of(faces: &[(String, Option<FacePlace>)]) -> String {
-    faces.iter().map(|f| f.0.as_str()).collect::<Vec<_>>().join(", ")
-}
-
-/// The faces a feature has, each flat one with the way it points when its name does not say.
-fn faces_and_ways(faces: &[(String, Option<FacePlace>)]) -> String {
-    let said = |(r, fp): &(String, Option<FacePlace>)| match fp {
-        Some(p) if !r.contains(&format!("({})", lean_name(p.frame.z))) => format!("{r} (faces {})", lean_name(p.frame.z)),
-        _ => r.clone(),
-    };
-    faces.iter().map(said).collect::<Vec<_>>().join(", ")
+/// The faces a feature has, each with the way it looks when its name does not say, and the
+/// numbered ones (`side(3)`, `round(2)`) with where they are: a number alone leaves counting points.
+pub(crate) fn faces_and_places(body: Option<&Body>, feature: &str, made: &[Inst]) -> String {
+    const MOST: usize = 24;
+    let faces = left(body, feature, made);
+    let r = |v: f64| ploceus_lang::units::trim((v * 10.0).round() / 10.0);
+    let boxes: Vec<Option<(FaceId, (Vec3, Vec3))>> = faces
+        .iter()
+        .map(|(role, _)| {
+            let b = body?;
+            let f = made.iter().find_map(|i| b.faces.iter().position(|f| f.tag.feature == feature && f.tag.role == *role && f.tag.instance == i.number))?;
+            let edges = b.faces[f].loops.iter().flat_map(|l| &b.loops[l.ix()].coedges).map(|c| &b.edges[b.coedges[c.ix()].edge.ix()]);
+            Some((FaceId(f as u32), edges.map(|e| e.curve.bounds(e.t0, e.t1)).reduce(|(a, z), (c, d)| (a.min(c), z.max(d)))?))
+        })
+        .collect();
+    // What every one of them spans tells none apart.
+    let whole = boxes.iter().flatten().map(|x| x.1).reduce(|(a, z), (c, d)| (a.min(c), z.max(d)));
+    let mut said: Vec<String> = faces
+        .iter()
+        .zip(&boxes)
+        .take(MOST)
+        .map(|((role, fp), at)| {
+            let way = fp.as_ref().filter(|p| !role.contains(&format!("({})", lean_name(p.frame.z)))).map(|p| format!("faces {}", lean_name(p.frame.z)));
+            let numbered = role.split_once('(').is_some_and(|(_, k)| k.trim_end_matches(')').parse::<usize>().is_ok());
+            let (Some((f, (lo, hi))), true, Some((wlo, whi)), Some(b)) = (at, numbered, whole, body) else {
+                return way.map_or(role.clone(), |w| format!("{role} ({w})"));
+            };
+            let turned = |radius: Option<f64>| format!("round, {}{}", radius.map_or(String::new(), |x| format!("r {}, ", r(x))), if b.faces[f.ix()].sense { "faces out" } else { "faces in" });
+            let mut words = vec![match b.surface_of(*f) {
+                ploceus_geom::Surface::Cylinder { radius, .. } => turned(Some(*radius)),
+                ploceus_geom::Surface::Cone { .. } => turned(None),
+                _ => way.unwrap_or_else(|| "curved".into()),
+            }];
+            for (k, n) in ["x", "y", "z"].iter().enumerate() {
+                // (Nor does the width of a round one tell more than its radius.)
+                let across = matches!(b.surface_of(*f), ploceus_geom::Surface::Cylinder { radius, .. } if (hi[k] - lo[k] - 2.0 * radius).abs() < 0.05);
+                if across || (lo[k] - wlo[k]).abs() < 0.05 && (hi[k] - whi[k]).abs() < 0.05 {
+                    continue;
+                }
+                words.push(if hi[k] - lo[k] < 0.05 { format!("{n} {}", r(lo[k])) } else { format!("{n} {}..{}", r(lo[k]), r(hi[k])) });
+            }
+            format!("{role} ({})", words.join(", "))
+        })
+        .collect();
+    if faces.len() > MOST {
+        said.push(format!("and {} more", faces.len() - MOST));
+    }
+    said.join(", ")
 }
 
 /// Faces named by a value (a face, or a list of them) as selectors.
@@ -4123,12 +4568,18 @@ fn role_hint(role: &str, known: &[&str]) -> Option<String> {
         ("wall", &["bore", "side", "outside"]),
         ("hole", &["bore"]),
         ("bottom", &["floor"]),
+        ("floor", &["bottom"]),
+        ("opening", &["top"]),
         ("base", &["floor", "bottom"]),
     ];
     if let Some((_, alts)) = SAME.iter().find(|(w, _)| *w == role)
         && let Some(a) = alts.iter().find(|a| known.contains(a))
     {
         return Some(a.to_string());
+    }
+    // Another number is another place, not a misspelling: where each one is tells which was meant.
+    if role.split_once('(').is_some_and(|(_, k)| k.trim_end_matches(')').parse::<usize>().is_ok()) {
+        return None;
     }
     suggest(role, known.iter().copied()).map(|x| x.to_string())
 }
@@ -4457,7 +4908,7 @@ fn instance_faces(tool: &Body, cutting: bool) -> Vec<(String, Option<FacePlace>)
                     lo = v2(lo.x.min(q.x), lo.y.min(q.y));
                     hi = v2(hi.x.max(q.x), hi.y.max(q.y));
                 }
-                FacePlace { frame: fr, lo, hi, area: p.area, outline: None }
+                FacePlace { frame: fr, lo, hi, area: p.area, outline: None, rounded: None }
             });
         }
         // Other names the face goes by (a revolve's flat end is `top` and `side(i)`).
@@ -4525,8 +4976,22 @@ fn outline_corner_hint(body: &Body, e: &ploceus_kernel::KernelError, mine: &[&st
     if fa != fb {
         // Where one feature's outline runs into another's face: a seam where the two meet,
         // not a point of either outline, so no radius written on a point rounds it.
+        let first = mine.iter().copied().find(|m| *m == fa || *m == fb).unwrap_or(fb);
         return Some(format!(
-            "that corner is where `{fa}` and `{fb}` meet, not a point of either outline, so no radius on a point rounds it: {kind} only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp"
+            "that corner is where `{fa}` and `{fb}` meet, not a point of either outline, so no radius on a point rounds it: {kind} only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp; or {kind} `{first}` before the two join: `{first}` first in the part, its {kind} on the next line, then the other with `add`"
+        ));
+    }
+    if ta.instance != tb.instance {
+        return Some(format!(
+            "two copies of `{fa}` meet there at an angle, {} and {}: let its outline end in the direction it starts in, so that one copy runs on into the next (a wave cut from halfway up one slope to halfway up the next, not from crest to crest), then round it whole; or leave a flat stretch between the copies",
+            ta, tb
+        ));
+    }
+    // A side and the flat end it runs to: that end stands out of what the feature was sunk in.
+    let end = [ra, rb].into_iter().find(|r| matches!(*r, "top" | "bottom" | "floor"));
+    if let Some(end) = end.filter(|_| [ra, rb].iter().any(|r| r.starts_with("side")) && body.faces.iter().any(|f| f.tag.feature != fa)) {
+        return Some(format!(
+            "the flat {end} end of `{fa}` stands out there, so its edge is in the way of this {kind}: where that end is meant to be buried, start `{fa}` further inside what it joins, so that only its side comes out all the way round; or {kind} only the edges that stop short of that end"
         ));
     }
     let side = |r: &str| r.strip_prefix("side(")?.strip_suffix(')')?.parse::<usize>().ok();
@@ -4588,7 +5053,7 @@ fn outline_part(b: &Body, ids: &[EdgeId]) -> Option<String> {
             let fs = b.edge_faces(e);
             common.retain(|f| fs.contains(f));
         }
-        let name = common.first().map(|&f| format!("`{}`", b.faces[f.ix()].tag)).unwrap_or_else(|| "?".to_string());
+        let name = common.first().map(|&f| format!("`{}`", b.faces[f.ix()].tag)).unwrap_or_default();
         whole.push((oi, name, all.iter().map(|&e| len(e)).sum(), o.closed));
     }
     if whole.is_empty() {
@@ -4605,6 +5070,10 @@ fn outline_part(b: &Body, ids: &[EdgeId]) -> Option<String> {
     let round = if whole.iter().all(|w| w.3) { "round" } else { "long" };
     let lens: Vec<f64> = whole.iter().map(|w| w.2).collect();
     let names: Vec<&str> = whole.iter().map(|w| w.1.as_str()).collect();
+    // (One that runs from face to face has no one face to name it by.)
+    if names.contains(&"") {
+        return Some(format!("{each}, part of {}: {} mm {round}", if names.len() == 1 { "a longer outline" } else { "longer outlines" }, lens.iter().map(|&l| trim(o_round(l))).collect::<Vec<_>>().join(" and ")));
+    }
     Some(if whole.len() == 1 {
         format!("{each}, part of the {} outline: {} mm {round}", names[0], trim(o_round(lens[0])))
     } else if same(&lens) {
@@ -4696,6 +5165,64 @@ fn step_warning(steps: &[(String, f64, f64)], name: &str, kind: &str, span: Span
     )
 }
 
+/// The smallest of the pieces a body is in: how large it is and where.
+fn smallest_piece(b: &Body) -> Option<String> {
+    let volumes = ploceus_kernel::shell_volumes(b);
+    // (A hollow inside is a shell too, of less than nothing.)
+    let boxes = b.shells.iter().zip(&volumes).filter(|s| *s.1 > 0.0).filter_map(|(s, _)| {
+        let edges = s.faces.iter().flat_map(|f| &b.faces[f.ix()].loops).flat_map(|l| &b.loops[l.ix()].coedges).map(|c| &b.edges[b.coedges[c.ix()].edge.ix()]);
+        edges.map(|e| e.curve.bounds(e.t0, e.t1)).reduce(|(a, z), (c, d)| (a.min(c), z.max(d)))
+    });
+    let (lo, hi) = boxes.min_by(|a, b| (a.1 - a.0).length().total_cmp(&(b.1 - b.0).length()))?;
+    let r = |v: f64| trim((v * 10.0).round() / 10.0);
+    let d = hi - lo;
+    Some(format!("{} x {} x {} mm at x {}..{}, y {}..{}, z {}..{}", r(d.x), r(d.y), r(d.z), r(lo.x), r(hi.x), r(lo.y), r(hi.y), r(lo.z), r(hi.z)))
+}
+
+/// What a round or chamfer takes off the part's overall size, where its widest edge is one of those
+/// it takes (the rim of a leaning wall): a size a param sets is then no longer the part's.
+fn size_lost(was: &Body, now: &Body) -> Option<String> {
+    let ((alo, ahi), (blo, bhi)) = (was.bounds()?, now.bounds()?);
+    let (a, b) = (ahi - alo, bhi - blo);
+    let less: Vec<String> = [("x", a.x, b.x), ("y", a.y, b.y), ("z", a.z, b.z)]
+        .into_iter()
+        .filter(|(_, a, b)| a - b > 0.05)
+        .map(|(n, a, b)| format!("{} to {} mm in {n}", trim((a * 100.0).round() / 100.0), trim((b * 100.0).round() / 100.0)))
+        .collect();
+    (!less.is_empty()).then(|| format!("takes the part's overall size from {}", less.join(", ")))
+}
+
+/// Where a round was refused at one edge of several that `edges(web, plate)` took: those along one
+/// face without it, when they do round (`edges(web.top, plate)`: the corner most often meant).
+fn without_it(b: &Body, picked: &[EdgeId], e: &ploceus_kernel::KernelError, builds: &dyn Fn(&[EdgeId]) -> bool) -> Option<String> {
+    let named: Vec<String> = e.fault.entities.iter().filter_map(|x| x.tag.as_ref()).map(|t| t.to_string()).collect();
+    let pair = |x: EdgeId| -> Option<[String; 2]> { b.edge_faces(x).iter().map(|f| b.faces[f.ix()].tag.to_string()).collect::<Vec<_>>().try_into().ok() };
+    let feature = |t: &str| t.split('.').next().unwrap_or(t).to_string();
+    let pairs: Vec<(EdgeId, [String; 2])> = picked.iter().filter_map(|x| Some((*x, pair(*x)?))).collect();
+    if !pairs.iter().any(|(_, p)| p.iter().all(|t| named.contains(t))) {
+        return None;
+    }
+    // Each face with the edges along it, the most first.
+    let mut faces: Vec<(String, Vec<EdgeId>)> = Vec::new();
+    for (x, p) in &pairs {
+        for t in p {
+            match faces.iter_mut().find(|f| f.0 == *t) {
+                Some(f) => f.1.push(*x),
+                None => faces.push((t.clone(), vec![*x])),
+            }
+        }
+    }
+    let inside = |x: &EdgeId| !ploceus_kernel::edge_is_sharp_outside(b, *x);
+    faces.retain(|(t, xs)| !named.contains(t) && xs.len() > 1 && xs.len() < pairs.len() && xs.iter().all(inside));
+    faces.sort_by_key(|f| std::cmp::Reverse(f.1.len()));
+    let (t, xs) = faces.first()?;
+    let far = |p: &[String; 2]| p.iter().find(|x| *x != t).map(|x| feature(x));
+    let other = far(&pairs.iter().find(|x| x.0 == xs[0])?.1)?;
+    // What `edges(face, feature)` would take is just those.
+    let takes: Vec<EdgeId> = (0..b.edges.len() as u32).map(EdgeId).filter(|x| pair(*x).is_some_and(|p| p.contains(t) && far(&p).as_ref() == Some(&other))).collect();
+    (other != feature(t) && takes.len() == xs.len() && takes.iter().all(|x| xs.contains(x)) && builds(xs)).then(|| format!("edges({t}, {other})"))
+}
+
 /// W0533 within one blend: where a picked inside edge meets a picked outside one, what fills the
 /// inside edge can stop short of the corner, and its flat end shows beside the blend of the
 /// outside one. (An end with only its own blend beside it is where a selection stops.)
@@ -4733,6 +5260,28 @@ fn notch_warning(was: &Body, picked: &[EdgeId], b: &Body, name: &str, kind: &str
             }
         }
     }
+    // The outlines the outside edges lie on, each without what stands against it:
+    // `edges(handle.top, handle)` for `handle.top.edges`.
+    let mut rims: Vec<String> = Vec::new();
+    for &e in picked.iter().filter(|e| ploceus_kernel::edge_is_sharp_outside(was, **e)) {
+        let &[f, g] = &was.edge_faces(e)[..] else { continue };
+        let (f, g) = (&was.faces[f.ix()].tag, &was.faces[g.ix()].tag);
+        let flat = |t: &Tag| matches!(t.role.as_str(), "top" | "bottom");
+        let Some((face, of)) = [(f, g), (g, f)].into_iter().find(|(a, b)| flat(a) && !flat(b)) else {
+            rims.clear();
+            break;
+        };
+        let s = format!("edges({face}, {})", crate::value::split_copy(&of.feature).0);
+        if !rims.contains(&s) {
+            rims.push(s);
+        }
+    }
+    let rims = match &rims[..] {
+        [] => String::new(),
+        more if more.len() > 4 => String::new(),
+        [one] => format!("`{kind} {one}` takes the outline alone, and not where it stands on something; or "),
+        more => format!("`{kind} [{}]` takes the outlines alone, and not where they stand on something; or ", more.join(", ")),
+    };
     let (n, s) = (at.len(), if at.len() == 1 { "" } else { "s" });
     let (pick, edge) = match &inside[..] {
         [] => return None,
@@ -4741,8 +5290,199 @@ fn notch_warning(was: &Body, picked: &[EdgeId], b: &Body, name: &str, kind: &str
     };
     Some(
         Diag::warning("W0533", format!("`{name}` leaves a small flat notch at {n} corner{s} where an inside edge it takes meets an outside one, the first near ({}, {}, {})", r(p.x), r(p.y), r(p.z)), span)
-            .fix(format!("leave the outside edges that end at {} sharp (`{kind} {pick}` takes the inside {edge} alone); or use a smaller {kind}, whose notch is smaller", if n == 1 { "that corner" } else { "those corners" })),
+            .fix(format!("{rims}`{kind} {pick}` takes the inside {edge} alone, and leaves the outside ones that end there sharp")),
     )
+}
+
+/// W0533: `edges(plate.top, wall)` where a round or bevel made earlier took the wall's own foot
+/// edges: there it is that blend that meets the plate, not a face of `wall`, and the selection
+/// leaves those edges out without a word.
+#[allow(clippy::too_many_arguments)]
+fn stands_on_round(pm: &PartModel, was: &Body, sels: &[EdgeSel], picked: &[EdgeId], name: &str, kind: &str, span: Span, builds: &dyn Fn(&[EdgeId]) -> bool) -> Option<Diag> {
+    let blend = |f: &str| pm.features.iter().any(|x| x.name == f && (x.summary.starts_with("fillet") || x.summary.starts_with("chamfer")));
+    let tag = |f: FaceId| &was.faces[f.ix()].tag;
+    let named = |f: &str| sels.iter().flat_map(|s| s.a.iter().chain(s.b.iter().flatten())).any(|x| x.feature == f);
+    let mut left: Vec<EdgeId> = Vec::new();
+    let mut found: Option<(String, Vec<String>, FaceId)> = None;
+    for sel in sels.iter().filter(|s| s.planes.is_empty() && s.along.is_none()) {
+        let Some(b) = &sel.b else { continue };
+        for (x, y) in [(&sel.a, b), (b, &sel.a)] {
+            for e in (0..was.edges.len() as u32).map(EdgeId) {
+                if picked.contains(&e) || left.contains(&e) || ploceus_kernel::edge_is_smooth(was, e) || ploceus_kernel::edge_is_sharp_outside(was, e) {
+                    continue;
+                }
+                let &[f, g] = &was.edge_faces(e)[..] else { continue };
+                let Some((on, by)) = [(f, g), (g, f)].into_iter().find(|(p, q)| x.iter().any(|s| s.has(tag(*p))) && blend(&tag(*q).feature) && !named(&tag(*q).feature)) else { continue };
+                // The blend runs smoothly into a face of the other thing named.
+                let of = was.edges_of_face(by).into_iter().filter(|&o| o != e).flat_map(|o| was.edge_faces(o)).find(|&h| h != by && h != on && y.iter().any(|s| s.roles.is_none() && s.has(tag(h))));
+                let Some(h) = of else { continue };
+                let of = &mut found.get_or_insert((tag(by).feature.clone(), Vec::new(), on)).1;
+                if !of.contains(&tag(h).feature) {
+                    of.push(tag(h).feature.clone());
+                }
+                left.push(e);
+            }
+        }
+    }
+    let (by, of, on) = found?;
+    let long: f64 = left.iter().map(|&e| was.edges[e.ix()].curve.length(was.edges[e.ix()].t0, was.edges[e.ix()].t1).abs()).sum();
+    let on = tag(on).to_string();
+    let (ofs, them) = (of.iter().map(|f| format!("`{f}`")).collect::<Vec<_>>().join(" and "), if of.len() == 1 { "itself meets" } else { "themselves meet" });
+    let all: Vec<EdgeId> = picked.iter().chain(&left).copied().collect();
+    // (Said as a line, which is then tried with the whole design: a round that goes further may
+    // leave a wall too thin elsewhere.)
+    let pick = match sels {
+        // (By the features of the one pair named, those it left out among them.)
+        [EdgeSel { a, b: Some(b), .. }] if let Some(y) = [a, b].into_iter().find(|y| y.iter().all(|s| s.roles.is_none()) && of.iter().all(|f| y.iter().any(|s| s.feature == *f))) => {
+            let all: Vec<&str> = y.iter().map(|s| s.feature.as_str()).chain([by.as_str()]).collect();
+            format!("edges({on}, [{}])", all.join(", "))
+        }
+        _ => format!("[<those>, edges({on}, {by})]"),
+    };
+    let with = if builds(&all) { format!("take that corner too: `{kind} {pick}`; or ") } else { String::new() };
+    Some(Diag::warning("W0533", format!("`{name}` leaves out {} mm of the corner between {on} and {ofs}: `{by}` took the edges of {ofs} there first, so it is `{by}` that meets {on}", trim((long * 10.0).round() / 10.0)), span).fix(format!(
+        "{with}leave the edges of {ofs} that end up inside or against {on} out of `{by}`: then {ofs} {them} {on}, and this {kind} takes the whole corner"
+    )))
+}
+
+/// The words of `gap_warning` that `lib::joined_later` knows it by.
+pub(crate) const STOPS_AND_STARTS: &str = "stops and starts again at";
+
+/// W0533: the picked edges leave out a curved one that runs on smoothly between two of them (the
+/// foot of a rounded upright, between the feet of the two walls it rounds): the blend ends flat on
+/// each side of it.
+#[allow(clippy::too_many_arguments)]
+fn gap_warning(pm: &PartModel, was: &Body, picked: &[EdgeId], b: &Body, name: &str, kind: &str, span: Span, builds: &dyn Fn(&[EdgeId]) -> bool) -> Option<Diag> {
+    if !b.faces.iter().any(|f| f.tag.feature == name && matches!(f.tag.role.as_str(), "start" | "end")) {
+        return None;
+    }
+    let outside = |e: EdgeId| ploceus_kernel::edge_is_sharp_outside(was, e);
+    // The way out of an edge at its vertex `v`.
+    let out = |e: EdgeId, v: ploceus_kernel::topo::VertexId| {
+        let c = &was.edges[e.ix()];
+        let (t, s) = if c.start == v { (c.t0, -1.0) } else { (c.t1, 1.0) };
+        c.curve.deriv(t).normalized() * s * if c.t0 < c.t1 { 1.0 } else { -1.0 }
+    };
+    // The face it shares with picked edges on both sides, and the one it does not.
+    let between = |x: EdgeId| -> Option<(FaceId, FaceId)> {
+        let ed = &was.edges[x.ix()];
+        let &[f, g] = &was.edge_faces(x)[..] else { return None };
+        if picked.contains(&x) || ed.start == ed.end || ploceus_kernel::edge_is_smooth(was, x) || matches!(ed.curve, ploceus_geom::Curve::Line { .. }) {
+            return None;
+        }
+        let goes_on = |v, f: &FaceId| was.edges_at(v).iter().any(|&o| o != x && picked.contains(&o) && was.edge_faces(o).contains(f) && outside(o) == outside(x) && out(o, v).dot(out(x, v)) < -0.99);
+        [(f, g), (g, f)].into_iter().find(|(f, _)| goes_on(ed.start, f) && goes_on(ed.end, f))
+    };
+    let mut gaps: Vec<(EdgeId, FaceId, FaceId)> = (0..was.edges.len() as u32).map(EdgeId).filter_map(|x| between(x).map(|(f, g)| (x, f, g))).collect();
+    // Else several in a row left out (the edge of a rounded floor, where a rim cut across a hollow
+    // comes down to it): from a picked edge's end on, till another picked one takes over.
+    let many = gaps.is_empty();
+    if many {
+        let creased = |x: EdgeId| was.edges[x.ix()].start != was.edges[x.ix()].end && !ploceus_kernel::edge_is_smooth(was, x);
+        let next = |e: EdgeId, v| was.edges_at(v).iter().copied().find(|&o| o != e && creased(o) && outside(o) == outside(e) && out(o, v).dot(out(e, v)) < -0.99);
+        let far_end = |e: EdgeId, v| if was.edges[e.ix()].start == v { was.edges[e.ix()].end } else { was.edges[e.ix()].start };
+        let mut seen: Vec<EdgeId> = Vec::new();
+        for &e in picked.iter().filter(|&&e| creased(e)) {
+            for mut v in [was.edges[e.ix()].start, was.edges[e.ix()].end] {
+                let (mut at, mut run) = (e, Vec::new());
+                while let Some(o) = next(at, v).filter(|o| !picked.contains(o) && !run.contains(o) && run.len() < 24) {
+                    run.push(o);
+                    v = far_end(o, v);
+                    at = o;
+                }
+                let back = next(at, v).is_some_and(|o| picked.contains(&o) && o != e);
+                if back && run.iter().any(|x| !matches!(was.edges[x.ix()].curve, ploceus_geom::Curve::Line { .. })) && !run.iter().any(|x| seen.contains(x)) {
+                    // (The face it shares with those picked first.)
+                    gaps.extend(run.iter().filter_map(|&x| {
+                        let &[f, g] = &was.edge_faces(x)[..] else { return None };
+                        let with = |f: FaceId| picked.iter().any(|&o| was.edge_faces(o).contains(&f) || was.edge_faces(o).iter().any(|&h| was.faces[h.ix()].tag.feature == was.faces[f.ix()].tag.feature));
+                        Some(if with(f) || !with(g) { (x, f, g) } else { (x, g, f) })
+                    }));
+                    seen.extend(run);
+                }
+            }
+        }
+    }
+    let &(x, f, g) = gaps.first()?;
+    let ed = &was.edges[x.ix()];
+    let p = ed.curve.eval(0.5 * (ed.t0 + ed.t1));
+    let r = |x: f64| trim((x * 10.0).round() / 10.0);
+    let of = |f: FaceId| &was.faces[f.ix()].tag;
+    // With them, by the features the edges along that face are of, where that takes these and no
+    // others.
+    let mut whole: Vec<EdgeId> = picked.iter().copied().chain(gaps.iter().map(|x| x.0)).collect();
+    whole.sort_by_key(|e| e.0);
+    let far = |e: EdgeId| was.edge_faces(e).into_iter().find(|o| *o != f).filter(|_| was.edge_faces(e).contains(&f)).map(|o| of(o).feature.clone());
+    let mut feats: Vec<String> = Vec::new();
+    for t in picked.iter().chain([&x]).filter_map(|&e| far(e)) {
+        if !feats.contains(&t) {
+            feats.push(t);
+        }
+    }
+    let takes: Vec<EdgeId> = (0..was.edges.len() as u32).map(EdgeId).filter(|&e| !ploceus_kernel::edge_is_smooth(was, e) && far(e).is_some_and(|t| feats.contains(&t))).collect();
+    let face = of(f).to_string();
+    let list = if feats.len() == 1 { feats[0].clone() } else { format!("[{}]", feats.join(", ")) };
+    // Else by the faces they lie along, each its own (`b.corner(+x-y)`); a round's four are all one
+    // name, and with those the outline is meant whole.
+    let named: Vec<&ploceus_kernel::Tag> = gaps.iter().map(|x| of(x.2)).fold(Vec::new(), |mut v, t| {
+        if !v.contains(&t) {
+            v.push(t);
+        }
+        v
+    });
+    let along = |t: &ploceus_kernel::Tag| takes.iter().filter(|&&e| was.edge_faces(e).iter().any(|&o| of(o) == t)).count();
+    let (line, all): (String, &Vec<EdgeId>) = if many {
+        // (By the features: the faces of a run are many.)
+        let mut pairs: Vec<String> = Vec::new();
+        for x in &gaps {
+            // (Two faces of one feature by their own names: `edges(base, base)` says nothing.)
+            let t = if of(x.1).feature == of(x.2).feature { format!("edges({}, {})", of(x.1), of(x.2)) } else { format!("edges({}, {})", of(x.1).feature, of(x.2).feature) };
+            if !pairs.contains(&t) {
+                pairs.push(t);
+            }
+        }
+        (format!("take it too, and it runs on round: `{kind} [<those>, {}]`, at the same size", pairs.join(", ")), &whole)
+    } else if takes == whole || named.iter().map(|t| along(t)).sum::<usize>() != gaps.len() {
+        let how = if takes == whole { "take it too, and it runs on round" } else { "take the outline whole, and it runs on round" };
+        (format!("{how}: `{kind} edges({face}, {list})`, at the same size"), &takes)
+    } else {
+        let more: Vec<String> = named.iter().map(|t| format!("edges({face}, {t})")).collect();
+        (format!("take it too, and it runs on round: `{kind} [<those>, {}]`, at the same size", more.join(", ")), &whole)
+    };
+    // (Taken so, it may stop further round: then by the two features, all their edges together.)
+    let stops = |ids: &[EdgeId]| gap_warning(pm, was, ids, b, name, kind, span, &|_| false).is_some();
+    let (one, other) = (of(f).feature.clone(), of(g).feature.clone());
+    let (mut line, mut all) = (line, all.clone());
+    if !feats.is_empty() && feats.iter().all(|t| *t == other) && one != other && stops(&all) {
+        let both: Vec<EdgeId> = (0..was.edges.len() as u32)
+            .map(EdgeId)
+            .filter(|&e| !ploceus_kernel::edge_is_smooth(was, e) && matches!(&was.edge_faces(e)[..], &[x, y] if [(x, y), (y, x)].iter().any(|(x, y)| of(*x).feature == one && of(*y).feature == other)))
+            .collect();
+        if both.len() > all.len() && !stops(&both) && builds(&both) {
+            line = format!("take all their edges together, and it runs on round: `{kind} edges({one}, {other})`, at the same size");
+            all = both;
+        }
+    }
+    // What is in the way there: a round or bevel made before, or a cut.
+    let made = |f: FaceId| pm.features.iter().find(|x| x.name == of(f).feature).map_or("", |x| x.summary.as_str());
+    let round = |f: FaceId| made(f).starts_with("fillet") || made(f).starts_with("chamfer");
+    let why = if round(g) && !round(f) { format!(", which `{}` made there before this line", of(g).feature) } else { String::new() };
+    let mut ways: Vec<String> = Vec::new();
+    if builds(&all) {
+        ways.push(line);
+    }
+    // (A cut: the part is less after it.)
+    let cut = pm.features.iter().position(|x| x.name == of(g).feature).is_some_and(|k| !round(g) && pm.features[k].volume.zip(pm.features[..k].iter().rev().find_map(|r| r.volume)).is_some_and(|(v1, v0)| v1 < v0));
+    if cut {
+        ways.push(format!("if `{}` was meant to take that face away there, let it reach past it", of(g).feature));
+    }
+    let n = if many { gaps.iter().filter(|x| picked.iter().any(|&o| was.edges_at(was.edges[x.0.ix()].start).contains(&o))).count().max(1) } else { gaps.len() };
+    let places = if n == 1 { "place" } else { "places" };
+    let mut d = Diag::warning("W0533", format!("`{name}` {STOPS_AND_STARTS} {n} {places} along {face}, the first near ({}, {}, {}): the corner there, along {}{why}, is not one of those it takes, and a flat end stands on each side of it", r(p.x), r(p.y), r(p.z), of(g)), span);
+    if !ways.is_empty() {
+        d = d.fix(ways.join("; or "));
+    }
+    Some(d)
 }
 
 fn circumradius(a: Vec3, b: Vec3, c: Vec3) -> Option<f64> {
@@ -4801,12 +5541,18 @@ fn own_rim(pm: &PartModel, body: &Body, sel: &EdgeSel, id: EdgeId) -> bool {
     }
     let tags = |f: FaceId| std::iter::once(&body.faces[f.ix()].tag).chain(&body.faces[f.ix()].merged);
     let e = &body.edges[id.ix()];
+    let outside = ploceus_kernel::edge_is_sharp_outside(body, id);
     let mids: Vec<Vec3> = (1..4).map(|k| e.curve.eval(e.t0 + (e.t1 - e.t0) * k as f64 / 4.0)).collect();
     // `m` is named and `f` is one of its faces, but so far from it that it is only `o`'s there.
     // (`body.top` named is all of the face it is part of; a whole feature is what it is itself.)
     let away = |f: FaceId, m: &FaceSel, o: &FaceSel| {
         if m.roles.is_some() || m.feature == o.feature || !tags(f).any(|t| t.feature == o.feature) {
             return false;
+        }
+        // An outside edge between two faces of `o` is `o`'s own, however near `m` comes: what is
+        // added meets it in an inside edge. (A cut's mouth is an outside edge.)
+        if outside && [m, o].iter().all(|x| pm.added.contains(&x.feature)) {
+            return true;
         }
         let boxes: Vec<_> = pm.features.iter().filter(|x| x.name == m.feature).flat_map(|x| crate::copy_boxes(pm, x)).map(|x| x.1).collect();
         !boxes.is_empty() && !mids.iter().any(|p| boxes.iter().any(|(lo, hi)| (0..3).all(|k| p[k] > lo[k] - 0.01 && p[k] < hi[k] + 0.01)))
@@ -4828,6 +5574,82 @@ fn own_rim(pm: &PartModel, body: &Body, sel: &EdgeSel, id: EdgeId) -> bool {
 }
 
 /// Sharp edges of the body matching any selector.
+/// The sharp edges the features named in `sels` do have, each as it is written and where it is, for
+/// a selection that found none: "`edges(body.top, well.side)` near (37, 0, 100)".
+/// Two faces asked for the edge between them that lie level and are one face: what to write for its
+/// outline.
+fn one_face(body: &Body, sels: &[EdgeSel]) -> Option<String> {
+    let [EdgeSel { a, b: Some(b), .. }] = sels else { return None };
+    let ([a], [b]) = (&a[..], &b[..]) else { return None };
+    if a.feature == b.feature || a.roles.is_none() || b.roles.is_none() {
+        return None;
+    }
+    body.faces.iter().find(|f| [a, b].iter().all(|s| std::iter::once(&f.tag).chain(f.merged.iter()).any(|t| s.has(t))))?;
+    let (x, y) = (a.show(), b.show());
+    Some(format!("`{x}` and `{y}` lie level and are one face, with no edge between them. The outline round both is `edges({x}, [{}, {}])`; `{x}.edges` takes the rims of its holes too", a.feature, b.feature))
+}
+
+fn edges_there(body: &Body, sels: &[EdgeSel]) -> String {
+    const SHOWN: usize = 5;
+    let named: Vec<&str> = sels.iter().flat_map(|s| s.a.iter().chain(s.b.iter().flatten())).map(|f| f.feature.as_str()).collect();
+    // (Those with the face or the feature named first, then the longest.)
+    let mut by: Vec<(String, f64, Vec3, usize)> = Vec::new();
+    for (i, e) in body.edges.iter().enumerate() {
+        let id = EdgeId(i as u32);
+        let [f, g] = body.edge_faces(id)[..] else { continue };
+        let (f, g) = (&body.faces[f.ix()].tag, &body.faces[g.ix()].tag);
+        let hit = |t: &Tag| named.contains(&t.feature.as_str());
+        if !hit(f) && !hit(g) || edge_is_smooth(body, id) {
+            continue;
+        }
+        let exact = |t: &Tag| sels.iter().flat_map(|s| s.a.iter().chain(s.b.iter().flatten())).any(|s| s.roles.is_some() && s.has(t));
+        let score = (hit(f) && hit(g) && f.feature != g.feature) as usize * 2 + (exact(f) || exact(g)) as usize;
+        let mut two = [format!("{}.{}", f.feature, f.role), format!("{}.{}", g.feature, g.role)];
+        two.sort();
+        let what = if two[0] == two[1] { format!("`{}.edges`", two[0]) } else { format!("`edges({}, {})`", two[0], two[1]) };
+        let at = |k: usize| e.curve.eval(e.t0 + (e.t1 - e.t0) * k as f64 / 16.0);
+        let len: f64 = (0..16).map(|k| at(k).distance(at(k + 1))).sum();
+        match by.iter_mut().find(|x| x.0 == what) {
+            Some(x) => x.1 += len,
+            None => by.push((what, len, e.curve.eval(0.5 * (e.t0 + e.t1)), score)),
+        }
+    }
+    by.sort_by(|a, b| b.3.cmp(&a.3).then(b.1.total_cmp(&a.1)));
+    let r = |x: f64| trim((x * 10.0).round() / 10.0);
+    let mut out: Vec<String> = by.iter().take(SHOWN).map(|(w, _, p, _)| format!("{w} near ({}, {}, {})", r(p.x), r(p.y), r(p.z))).collect();
+    if by.len() > SHOWN {
+        out.push(format!("and {} more", by.len() - SHOWN));
+    }
+    out.join(", ")
+}
+
+/// `body.edges(along: z)` of a shape whose edges lean from z (a tapered pot with flat sides, a
+/// twisted one): the line that names those that lean up to 45 degrees.
+fn leaning(body: &Body, sels: &[EdgeSel]) -> Option<String> {
+    let [sel] = sels else { return None };
+    let along = sel.along.as_ref()?;
+    let axis = match along.as_str() {
+        "x" => v3(1.0, 0.0, 0.0),
+        "y" => v3(0.0, 1.0, 0.0),
+        _ => v3(0.0, 0.0, 1.0),
+    };
+    let every = EdgeSel { along: None, ..sel.clone() };
+    let leans = |id: EdgeId| {
+        let e = &body.edges[id.ix()];
+        (0..=4).all(|k| e.curve.deriv(e.t0 + (e.t1 - e.t0) * k as f64 / 4.0).normalized().dot(axis).abs() > 0.7)
+    };
+    let found: Vec<EdgeId> = select_edges(body, &[every]).into_iter().filter(|&id| leans(id)).collect();
+    let mut faces: Vec<String> = found.iter().flat_map(|&id| body.edge_faces(id)).map(|f| &body.faces[f.ix()].tag).filter(|t| t.instance == 0).map(|t| format!("{}.{}", t.feature, t.role)).collect();
+    faces.sort();
+    faces.dedup();
+    if faces.len() < 2 || faces.len() > 16 {
+        return None;
+    }
+    let list = faces.join(", ");
+    let line = if let [a, b] = &faces[..] { format!("edges({a}, {b})") } else { format!("edges([{list}], [{list}])") };
+    Some(format!("no edge here runs exactly along {along}. {} lean{} from it: `{line}`, the edges between those faces", found.len(), if found.len() == 1 { "s" } else { "" }))
+}
+
 fn select_edges(body: &Body, sels: &[EdgeSel]) -> Vec<EdgeId> {
     let is = |f: FaceId, sels: &[FaceSel]| {
         let face = &body.faces[f.ix()];
@@ -5110,12 +5932,12 @@ fn world_dir_name(v: Vec3) -> String {
 
 /// Bounds of the faces a feature left in a body: of all its copies, and of each copy (its
 /// faces' instance number), in one pass over the faces.
-fn feature_extents(b: &Body, name: &str) -> (Option<(Vec3, Vec3)>, Vec<(u32, (Vec3, Vec3))>) {
+fn feature_extents(b: &Body, name: &str, rooms: &[(u32, (Vec3, Vec3))]) -> (Option<(Vec3, Vec3)>, Vec<(u32, (Vec3, Vec3))>) {
     let grow = |acc: &mut Option<(Vec3, Vec3)>, (lo, hi): (Vec3, Vec3)| *acc = Some(acc.map_or((lo, hi), |(a, bb)| (a.min(lo), bb.max(hi))));
     let mut all: Option<(Vec3, Vec3)> = None;
     let mut each: Vec<(u32, (Vec3, Vec3))> = Vec::new();
     for (i, f) in b.faces.iter().enumerate() {
-        if f.tag.feature != name {
+        if f.tag.feature != name && (rooms.is_empty() || !f.merged.iter().any(|t| t.feature == name)) {
             continue;
         }
         let mut acc: Option<(Vec3, Vec3)> = b.bulge_bounds(ploceus_kernel::FaceId(i as u32));
@@ -5126,6 +5948,20 @@ fn feature_extents(b: &Body, name: &str) -> (Option<(Vec3, Vec3)>, Vec<(u32, (Ve
             }
         }
         let Some(bx) = acc else { continue };
+        if f.tag.feature != name {
+            for (k, (lo, hi)) in rooms.iter().filter(|r| f.merged.iter().any(|t| t.feature == name && t.instance == r.0)) {
+                let part = (bx.0.max(*lo), bx.1.min(*hi));
+                if (0..3).any(|k| part.1[k] < part.0[k] - 1e-9) {
+                    continue;
+                }
+                grow(&mut all, part);
+                match each.iter_mut().find(|e| e.0 == *k) {
+                    Some((_, e)) => *e = (e.0.min(part.0), e.1.max(part.1)),
+                    None => each.push((*k, part)),
+                }
+            }
+            continue;
+        }
         grow(&mut all, bx);
         match each.iter_mut().find(|(k, _)| *k == f.tag.instance) {
             Some((_, e)) => *e = (e.0.min(bx.0), e.1.max(bx.1)),
@@ -5222,6 +6058,62 @@ fn narrow_face(e: &ploceus_kernel::KernelError) -> Option<(&ploceus_kernel::Tag,
         return None;
     }
     Some((e.fault.entity("narrow")?.tag.as_ref()?, e.fault.number("width")?))
+}
+
+/// A blend that failed, where a picked straight edge runs along a strip of a face too narrow for
+/// it (two outlines crossing just beside a corner of one): the refusal the kernel gives is often
+/// of what came of that further on.
+fn stub_beside(b: &Body, cuts: &[String], picked: &[EdgeId], e: &ploceus_kernel::KernelError, kind: &str, size: f64, span: Span) -> Option<Diag> {
+    if e.is(FaultKind::FaceTooNarrow) || e.fault.number("largest").is_some() {
+        return None;
+    }
+    let normal = |f: FaceId, p: Vec3| {
+        let s = b.surface_of(f);
+        let uv = s.project(p);
+        s.normal(uv.x, uv.y)
+    };
+    let mut worst: Option<(f64, f64, FaceId, FaceId, Vec3)> = None;
+    for &id in picked {
+        let ed = &b.edges[id.ix()];
+        let (ploceus_geom::Curve::Line { .. }, &[f, g]) = (&ed.curve, &b.edge_faces(id)[..]) else { continue };
+        // (Only of flat sides of two shapes put together: of a hole, a tooth or a round the kernel says more.)
+        let (tf, tg) = (&b.faces[f.ix()].tag.feature, &b.faces[g.ix()].tag.feature);
+        let flat = |x: FaceId| matches!(b.surface_of(x), ploceus_geom::Surface::Plane { .. });
+        if tf == tg || cuts.contains(tf) || cuts.contains(tg) {
+            continue;
+        }
+        let at = |k: f64| ed.curve.eval(ed.t0 + (ed.t1 - ed.t0) * k);
+        let cos = normal(f, at(0.5)).dot(normal(g, at(0.5))) * if b.faces[f.ix()].sense == b.faces[g.ix()].sense { 1.0 } else { -1.0 };
+        let half = 0.5 * cos.clamp(-1.0, 1.0).dacos();
+        let need = if kind == "fillet" { size * half.dtan() } else { size };
+        for (face, other) in [(f, g), (g, f)] {
+            if !flat(face) || need > 20.0 * size {
+                continue;
+            }
+            // How far off the next edge along it is, the whole way.
+            let across = b
+                .edges_of_face(face)
+                .into_iter()
+                .filter(|&o| o != id && !ploceus_kernel::edge_is_smooth(b, o))
+                .map(|o| {
+                    let oe = &b.edges[o.ix()];
+                    let (lo, hi) = (oe.t0.min(oe.t1), oe.t0.max(oe.t1));
+                    [0.05, 0.5, 0.95].into_iter().map(|k| oe.curve.eval(oe.curve.project(at(k)).clamp(lo, hi)).distance(at(k))).fold(0.0, f64::max)
+                })
+                .fold(f64::INFINITY, f64::min);
+            if across < need - 1e-6 && worst.is_none_or(|w| across / need < w.0 / w.1) {
+                worst = Some((across, need, face, other, at(0.5)));
+            }
+        }
+    }
+    let (wide, need, face, other, p) = worst?;
+    let (t, o) = (&b.faces[face.ix()].tag, &b.faces[other.ix()].tag);
+    let r = |x: f64| trim((x * 100.0).round() / 100.0);
+    let most = (size * wide / need * 20.0).floor() / 20.0;
+    let smaller = if most >= 0.1 { format!("; or a {kind} of {} mm or less there", r(most)) } else { String::new() };
+    Some(Diag::error("E0520", format!("a {kind} of {} mm does not fit on the edge between {t} and {o}: {t} is only {} mm wide there, and it takes {} mm of it, near ({}, {}, {})", trim(size), r(wide.max(0.01)), r(need), r(p.x), r(p.y), r(p.z)), span).fix(format!(
+        "make {t} wider there: where two shapes cross just beside a corner of one, move that corner (a point of its outline) well inside the other shape, so that the longer side next to it is what meets it{smaller}"
+    )))
 }
 
 /// A refusal from the kernel with the kernel's record of it: the stage that found it and the

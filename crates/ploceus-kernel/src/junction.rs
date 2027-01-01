@@ -71,22 +71,45 @@ fn one_pass(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &s
 /// corners if that is one. (Two rounds meeting walls that lean differently leave a step on the
 /// plane halving their corner: carried on past it they cut each other where they really meet.
 /// So do two fills that meet round the outside of a rim, a bar's side between a round body's
-/// wall and its flat end: each stops at the other's face, and what both fill past it is filled.)
+/// wall and its flat end: each stops at the other's face, and what both fill past it is filled.
+/// And a round that stops flat at a corner whose wall leans outward going down leaves a horn of
+/// that wall standing: carried on, it takes that too.)
 fn right_pass(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str) -> Result<Body, KernelError> {
     let first = one_pass(b, edges, kind, size, feature);
-    let right = |o: &Body| wrong(b, o).is_none() && left_sharp(b, edges, size, o).is_none();
+    let right = |o: &Body| wrong(b, o).is_none() && left_sharp(b, edges, size, o).is_none() && horn(b, edges, o).is_none();
     if first.as_ref().is_ok_and(|o| !right(o))
         && let Some(out) = carried_past(b, edges, kind, size, feature, &mut None).filter(right)
     {
         return Ok(out);
     }
+    if std::env::var_os("PLOCEUS_DEBUG_ROUND").is_some()
+        && let Ok(o) = &first
+        && let Some(p) = horn(b, edges, o)
+    {
+        eprintln!("  a horn is left at {}", show(p));
+    }
     first
+}
+
+/// Where a blend left the tip of a corner standing, or open: the point where a picked edge ends
+/// and only outside edges meet, which any blend along that edge cuts off, or only inside ones,
+/// which any blend fills.
+pub(crate) fn horn(b: &Body, edges: &[EdgeId], out: &Body) -> Option<Vec3> {
+    let outside = |e: EdgeId| edge_is_sharp_outside(b, e);
+    let creased = |e: EdgeId| !crate::blend::edge_is_smooth(b, e);
+    edges.iter().filter(|e| creased(**e)).flat_map(|&e| [(e, b.edges[e.ix()].start), (e, b.edges[e.ix()].end)]).find_map(|(e, v)| {
+        let p = b.vertices[v.ix()].point;
+        let there = b.edges_at(v);
+        (there.len() == 3 && out.vertices.iter().any(|w| w.point.distance(p) < 1e-6) && there.iter().all(|&x| creased(x) && outside(x) == outside(e))).then_some(p)
+    })
 }
 
 /// The blend carried on past the sharp corners its edges make along curved edges or beside curved
 /// faces (`carry`), where that is a right blend; else why the first way of it failed, in `why`.
 fn carried_past(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str, why: &mut Option<KernelError>) -> Option<Body> {
-    if !crate::carry::any(b, edges) || crate::budget::over("carrying a blend on past a corner") {
+    // (A size that each run of edges starts anew steps at every corner, carried on or not.)
+    let steps = size.varies() && !size.by_position();
+    if !(crate::carry::any(b, edges) || !steps && crate::carry::any_leans(b, edges)) || crate::budget::over("carrying a blend on past a corner") {
         return None;
     }
     use crate::carry::How;
@@ -171,6 +194,17 @@ pub(crate) fn guarded(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, f
             }
         }
     }
+    if let Err(e) = &first
+        && let Some(out) = group_by_group(b, edges, kind, size, feature, e)
+    {
+        return Ok(out);
+    }
+    if corner.is_none()
+        && first.as_ref().is_err_and(|e| e.is(crate::FaultKind::ZeroThickness))
+        && let Some(out) = apart(b, edges, kind, size, feature)
+    {
+        return Ok(out);
+    }
     match (first, why) {
         (Err(e), _) => Err(cusps(b, edges, kind, size, feature).unwrap_or(e)),
         (Ok(_), w) => {
@@ -227,6 +261,36 @@ pub(crate) fn guarded(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, f
     }
 }
 
+/// Picked edges that fail in one go, `why`, made one connected run of them after the other (the
+/// outline of a top, then that of its bottom): None where they are one run, where some run fails
+/// by itself, or where what stops them is their size.
+fn group_by_group(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str, why: &KernelError) -> Option<Body> {
+    use crate::FaultKind as K;
+    if [K::FaceTooNarrow, K::TooTight, K::Cusp, K::Budget].iter().any(|&k| why.is(k)) || crate::budget::over("blending edges run by run") {
+        return None;
+    }
+    let ends = |e: EdgeId| [b.edges[e.ix()].start, b.edges[e.ix()].end];
+    let run_from = |from: EdgeId| {
+        let mut run = vec![from];
+        let mut i = 0;
+        while i < run.len() {
+            let at = ends(run[i]);
+            run.extend(edges.iter().copied().filter(|&o| ends(o).iter().any(|v| at.contains(v))).filter(|o| !run.contains(o)).collect::<Vec<_>>());
+            i += 1;
+        }
+        run
+    };
+    // (First the one it failed at: where that fails by itself too, nothing else is tried.)
+    let far = |e: EdgeId| {
+        let ed = &b.edges[e.ix()];
+        why.fault.at.map_or(0.0, |p| crate::mesh_gap::dist_to_edge(&ed.curve, ed.t0, ed.t1, p))
+    };
+    let first = run_from(edges.iter().copied().min_by(|&x, &y| far(x).total_cmp(&far(y)))?);
+    let rest: Vec<EdgeId> = edges.iter().copied().filter(|e| !first.contains(e)).collect();
+    let out = passes(b, &first, &rest, kind, size, feature, guarded)?;
+    (left_sharp(b, edges, size, &out).is_none() && end_too_big(b, edges, kind, size, feature, &out).is_none() && meshes(&out)).then_some(out)
+}
+
 /// Is `out`, blended with the checks of the room beside its edges put off, a right blend of `b`:
 /// a sound solid (its mesh too), nothing of its tools or of the edges left in it, some of every face beside
 /// them, and no more taken off or filled in than such a blend can (`changes_as_much`)?
@@ -249,6 +313,20 @@ fn runs_out_right(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, out: 
     // a hair where the walls lean: a tiny edge, but where it belongs.
     if carried {
         problems.retain(|p| !p.is_short_edge());
+    }
+    // Nor is a narrow face of the blend's own where one picked edge runs on smoothly into the next:
+    // the stretch in which the blend has come to the next face on one side and not yet on the
+    // other, as long as the edge leans from square to the line between those faces.
+    if problems.iter().any(|p| p.kind == crate::validate::Kind::Sliver) {
+        let smooth: Vec<Vec3> = crate::rollball::chains(b, edges)
+            .iter()
+            .flat_map(|c| c.segs.iter().skip(usize::from(!c.closed)).map(|s| b.edges[s.edge.ix()].curve.eval(s.ta)).collect::<Vec<_>>())
+            .collect();
+        let near = 2.0 * size.start.max(size.end);
+        problems.retain(|p| {
+            let own = p.kind == crate::validate::Kind::Sliver && !p.is_short_edge() && p.faces.first().is_some_and(|t| b.faces.iter().all(|f| f.tag != *t));
+            !own || !p.at.is_some_and(|q| smooth.iter().any(|v| v.distance(q) < near))
+        });
     }
     if std::env::var_os("PLOCEUS_DEBUG_ROUND").is_some() {
         eprintln!("  run out: face gone {:?}, sound {}, edges left {}, {:?}", gone.map(|f| b.faces[f.ix()].tag.to_string()), check(out).is_valid(), follow(b, edges, out, "").len(), problems.first());
@@ -321,21 +399,30 @@ pub(crate) fn wrong(before: &Body, after: &Body) -> Option<Wrong> {
 /// over that plane).
 pub(crate) fn left_sharp(b: &Body, edges: &[EdgeId], size: Size, out: &Body) -> Option<Wrong> {
     let far = 2.0 * size.start.max(size.end);
+    // Three points of each edge and how long it is, worked out once: no point of an edge is farther
+    // from its middle than that, which tells most pairs apart.
+    let of_edge = |x: &crate::topo::Edge| ([0.0, 0.5, 1.0].map(|s| x.curve.eval(x.t0 + (x.t1 - x.t0) * s)), x.curve.length(x.t0, x.t1).abs());
+    let known: Vec<([Vec3; 3], f64)> = crate::par::map(&out.edges, of_edge);
+    let reach = |len: f64| 1.05 * len + 1e-3;
     edges.iter().filter(|&&e| !crate::blend::edge_is_smooth(b, e)).find_map(|&e| {
         let ed = &b.edges[e.ix()];
+        let (own, own_len) = of_edge(ed);
         let at = |s: f64| ed.curve.eval(ed.t0 + (ed.t1 - ed.t0) * s);
         let ps = [0.1, 0.3, 0.5, 0.7, 0.9].map(at);
         let on = |x: &crate::topo::Edge, p: Vec3| crate::mesh_gap::dist_to_edge(&x.curve, x.t0, x.t1, p) <= 1e-6;
         let sharp = |i: usize| !crate::blend::edge_is_smooth(out, EdgeId(i as u32));
-        let mut there = out.edges.iter().enumerate().filter(|(_, x)| on(x, ps[2]));
+        let mut there = out.edges.iter().enumerate().filter(|(i, x)| known[*i].0[1].distance(ps[2]) <= reach(known[*i].1) && on(x, ps[2]));
         let whole = there.any(|(i, x)| ps.iter().all(|&p| on(x, p)) && sharp(i)).then_some(ps[2]);
         let ends = [b.vertices[ed.start.ix()].point, b.vertices[ed.end.ix()].point];
         let past = |p: &Vec3| ed.start == ed.end || ends.iter().all(|v| p.distance(*v) > far);
         let part = || {
             out.edges.iter().enumerate().find_map(|(i, x)| {
-                let of = [0.0, 0.5, 1.0].map(|s| x.curve.eval(x.t0 + (x.t1 - x.t0) * s));
+                let (of, len) = known[i];
+                if of[1].distance(own[1]) > reach(own_len) {
+                    return None;
+                }
                 let p = of.into_iter().find(past)?;
-                (x.start != x.end && x.curve.length(x.t0, x.t1).abs() > 0.5 * size.start.max(size.end) && of.iter().all(|&q| on(ed, q)) && sharp(i)).then_some(p)
+                (x.start != x.end && len > 0.5 * size.start.max(size.end) && of.iter().all(|&q| on(ed, q)) && sharp(i)).then_some(p)
             })
         };
         whole.or_else(part).map(|p| Wrong { text: format!("leave a picked edge sharp (near {})", show(p)), kind: crate::FaultKind::NotBuilt, at: Some(p), face: None })
@@ -461,6 +548,40 @@ fn outline_first(b: &Body, edges: &[EdgeId]) -> Vec<(Vec<EdgeId>, Vec<EdgeId>)> 
         }
     }
     found
+}
+
+/// Outside edges alone, three to a corner where walls lean: the outlines of flat faces that do
+/// not meet (a top's and a bottom's) whole, then the rest up to them.
+fn apart(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str) -> Option<Body> {
+    let (one, rest) = outlines_apart(b, edges)?;
+    let out = passes(b, &one, &rest, kind, size, feature, guarded)?;
+    (meshes(&out) && horn(b, edges, &out).is_none() && left_sharp(b, edges, size, &out).is_none() && end_too_big(b, edges, kind, size, feature, &out).is_none()).then_some(out)
+}
+
+/// Picked edges, all outside ones: those round flat faces whose whole outline is picked, taking
+/// faces that share no corner (the flattest-lying first), and the others.
+fn outlines_apart(b: &Body, edges: &[EdgeId]) -> Option<(Vec<EdgeId>, Vec<EdgeId>)> {
+    if !edges.iter().all(|&e| edge_is_sharp_outside(b, e)) {
+        return None;
+    }
+    let ends = |e: EdgeId| [b.edges[e.ix()].start, b.edges[e.ix()].end];
+    let mut faces: Vec<(f64, Vec<EdgeId>)> = (0..b.faces.len() as u32)
+        .map(crate::topo::FaceId)
+        .filter_map(|f| {
+            let ploceus_geom::Surface::Plane { frame } = b.surface_of(f) else { return None };
+            let all: Vec<EdgeId> = (0..b.edges.len() as u32).map(EdgeId).filter(|&e| b.edge_faces(e).contains(&f)).collect();
+            (all.len() >= 3 && all.iter().all(|e| edges.contains(e))).then(|| (frame.z.z.abs(), all))
+        })
+        .collect();
+    faces.sort_by(|x, y| y.0.total_cmp(&x.0));
+    let mut one: Vec<EdgeId> = Vec::new();
+    for (_, of) in faces {
+        if !of.iter().any(|&e| one.iter().any(|&o| ends(o).iter().any(|v| ends(e).contains(v)))) {
+            one.extend(of);
+        }
+    }
+    let rest: Vec<EdgeId> = edges.iter().copied().filter(|e| !one.contains(e)).collect();
+    (!one.is_empty() && !rest.is_empty()).then_some((one, rest))
 }
 
 /// A way of making a blend.

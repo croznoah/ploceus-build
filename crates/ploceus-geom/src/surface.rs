@@ -147,6 +147,15 @@ impl Surface {
         }
     }
 
+    /// Is `uv` at a cone's apex or a sphere's pole, where every u is the same point?
+    pub fn at_tip(&self, uv: Vec2) -> bool {
+        match *self {
+            Surface::Cone { radius, half_angle, .. } => (radius + uv.y * half_angle.dtan()).abs() < 1e-9,
+            Surface::Sphere { radius, .. } => radius * uv.y.dcos().abs() < 1e-9,
+            _ => false,
+        }
+    }
+
     /// Unit natural normal S_u x S_v / |S_u x S_v|. At poles/apex falls back to a geometric normal.
     pub fn normal(&self, u: f64, v: f64) -> Vec3 {
         match *self {

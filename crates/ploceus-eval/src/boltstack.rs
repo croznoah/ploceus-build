@@ -80,7 +80,7 @@ pub(crate) fn asked(ev: &mut Ev, clauses: &[Clause]) -> Option<Asked> {
         if out.nut.is_none() {
             ev.diags.push(
                 Diag::error("E0580", format!("`nut: {n}` is no kind of nut, and no part"), e.span)
-                    .fix("`nut: lock`, `plain`, `thin`, `flange`, `wing` or `cap` puts one on the bolt's end; a nut in a pocket is named by its feature, `nut: base.traps`"),
+                    .fix("`nut: hex`, `lock`, `thin`, `flange`, `wing` or `cap` puts one on the bolt's end; a nut in a pocket is named by its feature, `nut: base.traps`"),
             );
             return None;
         }
@@ -229,18 +229,34 @@ pub(crate) fn put(ev: &mut Ev, a: &Asked, words: &[String], (d, len): (f64, f64)
                 worst = Some((need(end) - tip, need(end) - seat + out, ev.parts[k].name.clone()));
             }
             let at = fr.origin + dir * end;
-            let turned = Frame { origin: at, x: fr.x, y: dir.cross(fr.x), z: dir };
+            let mut turned = Frame { origin: at, x: fr.x, y: dir.cross(fr.x), z: dir };
+            let blocked = |o: Vec3, from: f64, to: f64| ev.parts.iter().find(|q| q.body.as_ref().is_some_and(|b| along(b, at + o, dir).iter().any(|s| s.1 > from + 0.05 && s.0 < to - 0.05))).map(|q| q.name.clone());
+            // A plain hex nut in a pocket cut for it: a circle round its corners would run into the
+            // pocket's flats, so it is tried as the hexagon it is, turned the way that fits.
+            let flats = nut.as_ref().filter(|(_, n)| n.value("span").is_none() && n.value("flange_d").is_none()).and_then(|(_, n)| n.value("flats"));
+            let sits = flats.is_some_and(|f| {
+                let way = (0..24).map(|k| std::f64::consts::TAU / 6.0 * k as f64 / 24.0).find(|turn| {
+                    (0..12).all(|i| {
+                        let t = turn + std::f64::consts::TAU * i as f64 / 12.0;
+                        let r = 0.98 * f * if i % 2 == 0 { 1.0 / 3f64.sqrt() } else { 0.5 };
+                        blocked(turned.x * (r * t.dcos()) + turned.y * (r * t.dsin()), on, on + high).is_none()
+                    })
+                });
+                if let Some(t) = way {
+                    let x = turned.x * t.dcos() + turned.y * t.dsin();
+                    turned = Frame { x, y: dir.cross(x), ..turned };
+                }
+                way.is_some()
+            });
             let ring = |r: f64| (0..12).map(move |i| std::f64::consts::TAU * (i as f64 + 0.37) / 12.0).map(move |t| turned.x * (r * t.dcos()) + turned.y * (r * t.dsin()));
             // Room: nothing of any part where the nut and its washer go.
             let wide = washer.as_ref().filter(|_| on > 0.0).and_then(|w| w.1.value("od")).unwrap_or(0.0);
             let mut hit = None;
             for (r, from, to) in [(0.49 * wide, 0.0, on), (0.37 * wide, 0.0, on), (0.49 * across, on, on + high), (0.4 * across, on, on + high)] {
-                if to - from < 0.1 || hit.is_some() {
+                if to - from < 0.1 || hit.is_some() || (sits && to > on + 1e-9) {
                     continue;
                 }
-                hit = ring(r).find_map(|o| {
-                    ev.parts.iter().find(|q| q.body.as_ref().is_some_and(|b| along(b, at + o, dir).iter().any(|s| s.1 > from + 0.05 && s.0 < to - 0.05))).map(|q| q.name.clone())
-                });
+                hit = ring(r).find_map(|o| blocked(o, from, to));
             }
             let bears = across.max(wide).min(if wide > 0.0 { wide } else { 1e9 });
             // Something flat under it: material right behind it, half way round at least.

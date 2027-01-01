@@ -78,11 +78,11 @@ fn a_force_at_a_face_and_a_weight_on_one() {
     close(b.magnitude, 2.0 * 9.80665, 1e-9);
     assert_eq!(b.direction, v3(0.0, 0.0, -1.0));
     let d = digest(&m, &src, "t.weave");
-    assert!(d.contains("loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)"), "{d}");
+    assert!(d.contains("loads (the `structural:` notes say what the quick models make of them, where one fits; checks run FEA)"), "{d}");
     assert!(d.contains("case main: 2 loads, 1 support; the loads add up to 39.613 N toward -z"), "{d}");
     assert!(d.contains("force 20 N at br.arm.top (50, 0, 5) toward -z on `br`"), "{d}");
     assert!(d.contains("fixed br.base.side(-x) on `br` (200 mm², 1 face, facing -x)"), "{d}");
-    assert!(d.contains("force 19.613 N over br.base.top (800 mm², 1 face) toward -z on `br`"), "{d}");
+    assert!(d.contains("force 19.613 N over br.base.top (800 mm², 1 face, facing +z) toward -z on `br`"), "{d}");
 }
 
 #[test]

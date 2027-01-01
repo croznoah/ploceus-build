@@ -65,6 +65,12 @@ impl FaceSel {
     }
 }
 
+/// The box of an outline, in its own x and y.
+pub(crate) fn outline_box(p: &ploceus_kernel::Profile) -> (ploceus_geom::Vec2, ploceus_geom::Vec2) {
+    let v = ploceus_geom::v2;
+    p.outer.segs.iter().flat_map(|s| s.sample(64)).fold((v(f64::INFINITY, f64::INFINITY), v(f64::NEG_INFINITY, f64::NEG_INFINITY)), |(lo, hi), q| (v(lo.x.min(q.x), lo.y.min(q.y)), v(hi.x.max(q.x), hi.y.max(q.y))))
+}
+
 /// A feature's name and the copy it picks: `posts[2]` is copy 2 of `posts`. A feature value
 /// names one copy this way.
 pub fn split_copy(name: &str) -> (&str, Option<u32>) {
@@ -108,6 +114,8 @@ pub struct Shape {
     pub h: Option<f64>,
     /// Short description for the digest: "box 20x10x5".
     pub desc: String,
+    /// Of an outline grown from one with a name (`shape(grow: -2)`): that one's box, in the same x and y.
+    pub was: Option<(ploceus_geom::Vec2, ploceus_geom::Vec2)>,
 }
 
 #[derive(Clone, Debug)]

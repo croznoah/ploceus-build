@@ -39,6 +39,23 @@ pub fn digest_with(m: &Model, src: &str, file: &str, opts: &DigestOpts) -> Strin
 const NOTE: usize = 420;
 const PASSED: usize = 300;
 
+/// A note without what it says to every design: how the filament was worked out, where each basin of a
+/// thing nobody said gets wet is (`wet`: a check asks about its water), why there is no quick estimate.
+fn brisk(line: &str, wet: bool) -> String {
+    let of = |code: &str| line.strip_prefix("note[").is_some_and(|l| l.starts_with(code));
+    let more = |head: &str, code: &str| format!("{head} … [more: --detail {code}]");
+    if of("N0602") && let Some((head, _)) = line.rsplit_once(" (") {
+        return head.to_string();
+    }
+    if of("N0702") && !wet && let Some((head, _)) = line.split_once(" (nothing to do") {
+        return more(&format!("{head}: fine for a thing that stays dry"), "N0702");
+    }
+    if of("N0600") && line.contains(", so no fast answer; FEA runs") && let Some((head, _)) = line.split_once(": not ").or_else(|| line.split_once(": it ")) {
+        return more(&format!("{head}: no quick estimate for this shape{}", if crate::asked::off() { "" } else { ", `ploceus test` solves it" }), "N0600");
+    }
+    line.to_string()
+}
+
 /// A part that is not made here.
 fn given(b: &Block) -> bool {
     ["(bought", "(reference"].iter().any(|w| b.lines[0].contains(w))
@@ -53,8 +70,9 @@ fn plain(text: &str, opts: &DigestOpts) -> String {
     }
     let mut bs = blocks(text);
     let made = bs.iter().filter(|b| matches!(b.kind, Kind::Part(_)) && !given(b)).count();
+    let wet = bs.iter().any(|b| b.kind == Kind::Checks && b.lines.iter().any(|l| l.contains("water") || l.contains("drain")));
     bs.retain(|b| {
-        b.kind != Kind::Note || named(b, &opts.detail) || !(b.lines[0].starts_with("note[N0100]") || b.lines[0].starts_with("note[N0103] printer: none given") || made < 2 && b.lines[0].starts_with("note[N0102]"))
+        b.kind != Kind::Note || named(b, &opts.detail) || !(b.lines[0].starts_with("note[N0100]") || b.lines[0].starts_with("note[N0103] printer: none given") || b.lines[0].starts_with("note[N0112]") || made < 2 && b.lines[0].starts_with("note[N0102]"))
     });
     for b in &mut bs {
         if named(b, &opts.detail) {
@@ -63,8 +81,9 @@ fn plain(text: &str, opts: &DigestOpts) -> String {
         match b.kind {
             Kind::Note => {
                 let code: String = b.lines[0].split_once('[').map(|x| x.1.chars().take_while(|c| *c != ']').collect()).unwrap_or_else(|| "notes".into());
-                b.lines[0] = cut(&b.lines[0], NOTE, &code);
+                b.lines[0] = cut(&brisk(&b.lines[0], wet), NOTE, &code);
             }
+            Kind::Part(_) => alike(&mut b.lines),
             Kind::Checks => {
                 for l in b.lines.iter_mut().filter(|l| l.trim_start().starts_with("pass")) {
                     *l = cut(l, PASSED, "all");
@@ -74,6 +93,46 @@ fn plain(text: &str, opts: &DigestOpts) -> String {
         }
     }
     bs.iter().flat_map(|b| b.lines.iter()).map(|l| format!("{l}\n")).collect()
+}
+
+/// Features made in a loop (`tooth[i]`) that differ in place only, four or more in a row: one line,
+/// `tooth1..15`, with the room they take together.
+fn alike(lines: &mut Vec<String>) {
+    // Name, number, what it is and does, and its place: `  tooth3  box 2x2x2 at …  +8 mm³  [x 1..3, y …]`.
+    fn read(l: &str) -> Option<(&str, usize, &str, Vec<(f64, f64)>)> {
+        let (head, place) = l.strip_suffix(']')?.rsplit_once("  [x ")?;
+        let (name, rest) = head.trim_start().split_once(' ')?;
+        let stem = name.trim_end_matches(|c: char| c.is_ascii_digit());
+        let room = format!("x {place}").split(", ").map(|p| p.split_once(' ')?.1.split_once("..").and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?)))).collect::<Option<Vec<_>>>()?;
+        (head.starts_with("  ") && !stem.is_empty() && room.len() == 3).then_some((stem, name[stem.len()..].parse().ok()?, rest.trim(), room))
+    }
+    let mut out: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        let Some((stem, first, what, mut room)) = read(&lines[i]) else {
+            out.push(lines[i].clone());
+            i += 1;
+            continue;
+        };
+        let mut n = 1;
+        while let Some((s, k, w, r)) = lines.get(i + n).and_then(|l| read(l)) {
+            if s != stem || k != first + n || w.split_whitespace().ne(what.split_whitespace()) {
+                break;
+            }
+            for (a, b) in room.iter_mut().zip(r) {
+                *a = (a.0.min(b.0), a.1.max(b.1));
+            }
+            n += 1;
+        }
+        if n < 4 {
+            out.extend(lines[i..i + n].iter().cloned());
+        } else {
+            let place: Vec<String> = ["x", "y", "z"].iter().zip(&room).map(|(c, r)| format!("{c} {}..{}", r.0, r.1)).collect();
+            out.push(format!("  {stem}{first}..{}  {what} each  [{} together]", first + n - 1, place.join(", ")));
+        }
+        i += n;
+    }
+    *lines = out;
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -183,7 +242,9 @@ fn cut(line: &str, n: usize, ask: &str) -> String {
     if let Some(sp) = line[..end].rfind(' ') {
         end = sp;
     }
-    format!("{} … [more: --detail {ask}]", &line[..end])
+    // (A check's code stays, so a search for it finds the line.)
+    let code = line.trim_end().rsplit_once("  [C").filter(|x| x.1.len() == 5 && x.1.ends_with(']')).map_or(String::new(), |x| format!("  [C{}", x.1));
+    format!("{} … [more: --detail {ask}]{code}", &line[..end])
 }
 
 /// What a picture needs beside it: the counts, the checks that failed and each problem's first
@@ -224,7 +285,8 @@ pub fn summarise(text: &str, opts: &DigestOpts) -> String {
         if cut { bs.iter().flat_map(|b| b.lines.iter().map(|l| format!("{l}\n"))).collect::<String>() } else { text.to_string() }
     };
     let full = text.chars().count();
-    if full <= opts.budget {
+    // (A little over is not worth a second question.)
+    if full <= opts.budget + opts.budget / 10 {
         return text.to_string();
     }
     let terms = &opts.detail;

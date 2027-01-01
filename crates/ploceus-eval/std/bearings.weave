@@ -3401,7 +3401,7 @@ catalog rubber_foot "Rubber foot, stick-on" @"3M Bumpon Protective Bumpers broch
   "SJ5780": [20, 5.5, 0]
   "SJ5382": [6.4, 1.9, 0]
   "SJ5309": [22.3, 10.1, 0]
-  body = cylinder(d: width, h: (1 - 0.7 * dome) * height)
+  body = cylinder(d: width, h: (0.98 - 0.68 * dome) * height)
   crown = add dome(d: width, h: (0.02 + 0.68 * dome) * height) on body.top
 }
 

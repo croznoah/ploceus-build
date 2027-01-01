@@ -105,7 +105,7 @@ fn a_part_file_names_the_part_it_fits() {
     assert_eq!(m.parts.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["jar", "lid", "bottle", "holder"], "{r}");
     assert!((bounds(&m, "lid").0.z - 20.0).abs() < 1e-5, "{:?} {r}", bounds(&m, "lid"));
     assert!(r.contains("screw together"), "{r}");
-    assert!(r.contains("`bottle` to `holder` 0.49 mm at the closest"), "{r}");
+    assert!(r.contains("`bottle` to `holder` 0.5 mm at the closest"), "{r}");
     assert!(r.contains("pass  gap(bottle, holder) >= 0.4"), "{r}");
     assert!(!r.contains("W0520"), "{r}");
 }

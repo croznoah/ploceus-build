@@ -1,0 +1,18 @@
+[
+ {
+  "id": "e46a-stencil",
+  "prompt": "A stencil of a five-pointed star, 80 mm across, for painting on a wall."
+ },
+ {
+  "id": "e46b-cup-sleeve",
+  "prompt": "A sleeve with a hexagon pattern so a hot paper cup doesn't burn my hand. The cup is 80 mm at the top and 60 mm at the bottom, 110 mm tall."
+ },
+ {
+  "id": "e46c-drawer-stop",
+  "prompt": "A small stop that screws inside a cabinet so the drawer can't fall out."
+ },
+ {
+  "id": "e46d-pin-dish",
+  "prompt": "A magnetic pin dish: a shallow round bowl with room for four 10 by 3 mm magnets underneath."
+ }
+]

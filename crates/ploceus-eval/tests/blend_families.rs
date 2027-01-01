@@ -300,11 +300,14 @@ fn a_round_follows_a_leaf_past_its_sharp_bends() {
 /// A round too large for a bend of its edge says how tight that is, and a size under it builds.
 #[test]
 fn a_round_too_large_for_a_bend_says_how_tight_it_is() {
-    let dish = |r: &str| format!("part p material PLA {{\n  body = box(80, 50, h: 10)\n  dish = cut spline([-30, 0], [0, -15], [25, -2], [27, 0], [25, 2], [0, 15], h: 6) at {{z: 4}}\n  cove = fillet dish.floor.edges {r}\n}}\n");
-    let m = evaluate(&dish("6"));
+    // (On a slope. Where the walls stand square on the face one past its bends builds:
+    // `easy_rounds::a_round_at_a_foot_past_its_bends`, `a_floors_round_holds_what_it_should`.)
+    let knob = |r: &str| format!("part p material PLA {{\n  body = polygon([-45, 0], [45, 0], [45, 14], [-45, 6], h: 80) at {{x: 0, y: 40, z: 0}} along -y\n  knob = add spline([-30, 0], [0, -20], [22, -20], [30, -12], [20, 0], [30, 12], [22, 20], [0, 20], h: 30) at {{x: 0, y: 0, z: 2}}\n  cove = fillet edges(knob, body) {r}\n}}\n");
+    let m = evaluate(&knob("6"));
     let d = m.diags.iter().find(|d| d.code == "E0520").expect("too large");
     let r: f64 = d.message.split("bends to a radius of ").nth(1).and_then(|x| x.split(' ').next()).and_then(|x| x.parse().ok()).unwrap_or_else(|| panic!("{}", d.message));
-    let m = evaluate(&dish(&format!("{:.2}", 0.95 * r)));
+    // (Measured across the slope there: along it the edge bends a little tighter still.)
+    let m = evaluate(&knob(&format!("{:.2}", 0.9 * r)));
     assert_eq!(m.errors(), 0, "{r}: {:?}", m.diags.iter().map(|d| (d.code, d.message.clone())).collect::<Vec<_>>());
 }
 
@@ -942,13 +945,16 @@ fn bevels_that_meet_at_a_lugs_corner_are_no_thin_wall() {
 #[test]
 fn a_flat_notch_where_an_inside_edge_meets_an_outside_one_is_told() {
     let src = |sel: &str| format!("part p material PLA {{\n  a = box(70, 80, h: 6)\n  b = add box(70, 6, h: 90) at {{x: 0, y: 20, z: 3}} along [0, -0.3, 1]\n  j = {sel}\n}}\n");
-    let with = src("fillet edges(b, a.top) 1");
+    // (What meets is the inside edges alone.)
+    let plain = src("fillet edges(b, a.top) 1");
+    let m = evaluate(&plain);
+    assert!(m.diags.is_empty(), "{}", rendered(&m, &plain));
+    let with = src("fillet [edges(b, a.top), edges(a.top, a.side(+x))] 1");
     let m = evaluate(&with);
     let r = rendered(&m, &with);
     assert!(r.contains("W0533") && r.contains("small flat notch at"), "{r}");
-    let at = r.find("(`fillet edges(").expect("a pick") + 2;
-    let pick = &r[at..at + r[at..].find('`').unwrap()];
-    let alone = src(&format!("{pick} 1"));
+    let told = r.split("` takes the inside edge").next().and_then(|t| t.rsplit('`').next()).expect("a pick");
+    let alone = src(&format!("{told} 1"));
     let m = evaluate(&alone);
     let r = rendered(&m, &alone);
     assert!(!r.contains("W0533") && !r.contains("error"), "{alone}{r}");

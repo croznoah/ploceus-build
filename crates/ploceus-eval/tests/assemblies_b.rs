@@ -50,7 +50,7 @@ fn a_lid_on_its_rim_is_seated_with_clearance_round_its_skirt() {
             assert!((value(c) - play).abs() < 0.011, "{play}: {}", c.detail);
             assert_eq!(c.pass, Some(play >= 0.2 - 1e-9), "{}", c.detail);
         }
-        assert!(check(&m, "clearance(lid, box)").detail.contains("left out where they touch"), "{}", check(&m, "clearance(lid, box)").detail);
+        assert!(check(&m, "clearance(lid, box)").detail.contains("where they touch does not count"), "{}", check(&m, "clearance(lid, box)").detail);
     }
 }
 

@@ -106,7 +106,7 @@ impl Finding {
             o += &format!("  --> {f}:{l}:{}\n", self.at.col.unwrap_or(1));
         }
         if let Some(fix) = &self.fix {
-            o += &format!("   = fix: {fix}\n");
+            o += &format!("   = {}: {fix}\n", ploceus_lang::fix_label(fix));
         }
         o
     }
@@ -244,7 +244,7 @@ pub fn check_code(text: &str) -> &'static str {
         "setups" => "C0219",
         "flat_length" => "C0220",
         "flat_width" => "C0221",
-        "min" | "max" | "abs" | "round_down" | "round_up" | "sqrt" | "pow" => "C0001",
+        "min" | "max" | "abs" | "round" | "round_down" | "round_up" | "sqrt" | "pow" => "C0001",
         // (A name that measures nothing is a function of the design's own.)
         other => crate::physics::check_code(other).unwrap_or(if crate::checks::MEASURES.contains(&other) { "C0999" } else { "C0001" }),
     }

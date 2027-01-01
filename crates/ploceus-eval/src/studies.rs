@@ -593,7 +593,7 @@ fn said(what: &str, part: &str, e: FeaError) -> String {
     if let FeaError::OutOfTime { stage, .. } = &e
         && stage.contains(OPEN)
     {
-        return format!("not proven: how the parts round `{part}` press on each other {OPEN}, as where one is pushed many thousand times as hard as another: ask it with the hard push in a load case of its own");
+        return format!("not proven: how the parts round `{part}` press on each other {OPEN}, as where one is pushed many thousand times as hard as another: ask it with the hard push in a load case of its own, or, where something stiff stands on something soft, ask `safety_factor` of each part alone with the push on the face where they meet");
     }
     if matches!(e, FeaError::OutOfTime { .. } | FeaError::Mesh(ploceus_sim::tetmesh::MeshError::Budget { .. })) {
         return format!("{what} of `{part}` {STOPPED}{}", crate::sim::short_of_processor());

@@ -1,0 +1,5 @@
+[
+ {"id": "s3a-robot-gripper", "prompt": "Parallel gripper for a small robot arm, driven by one MG90S servo, opens to 60 mm, both fingers move the same amount and stay parallel. Grips 300 g parts, soft pads on the fingers can be swapped"},
+ {"id": "s3b-planetary", "prompt": "Hand cranked planetary gearbox to show in class, 4:1, three planets, you can see the gears turning through a window, comes apart with screws"},
+ {"id": "s3c-folding-bench-bracket", "prompt": "Wall mounted folding workbench bracket pair from 3 mm steel sheet, laser cut and bent, folds down flat against the wall, locks when it is up, carries 80 kg on a 500 mm deep top"}
+]

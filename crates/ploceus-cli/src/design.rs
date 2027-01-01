@@ -62,14 +62,7 @@ const STUDIES: &[(&str, &str, &str)] = &[
     study!("vessel", "vase pot planter cup pencil holder container loft shell"),
 ];
 
-/// The two best matches that have a word of the query, as (name, source).
-pub fn ranked(query: &str) -> Vec<(&'static str, &'static str)> {
-    let words: Vec<String> = query.to_lowercase().split(|c: char| !c.is_alphanumeric()).map(|w| w.trim_end_matches('s').to_owned()).filter(|w| !w.is_empty()).collect();
-    let has = |s: &(&str, &str, &str)| words.iter().any(|w| s.0 == w || s.1.split_whitespace().any(|t| t.trim_end_matches('s') == w));
-    let first: Vec<_> = references(query).into_iter().filter(|src| STUDIES.iter().any(|s| std::ptr::eq(s.2, *src) && has(s))).collect();
-    first.iter().filter_map(|src| STUDIES.iter().find(|s| std::ptr::eq(s.2, *src)).map(|s| (s.0, s.2))).collect()
-}
-
+/// The two best matches of the query.
 pub fn references(query: &str) -> Vec<&'static str> {
     let words: std::collections::HashSet<_> =
         query.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(|w| w.trim_end_matches('s').to_owned()).collect();
@@ -82,6 +75,37 @@ pub fn references(query: &str) -> Vec<&'static str> {
         std::cmp::Reverse(5 * STUDIES.len() * usize::from(words.contains(*name)) + score)
     });
     ranked.iter().take(2).map(|t| t.2).collect()
+}
+
+/// How `closeness` begins where no example shares a word with the question.
+pub const NONE: &str = "None of the examples is like that";
+
+/// The examples there are, by the words each is found by.
+pub fn listed() -> String {
+    let all: Vec<String> = STUDIES.iter().map(|(n, tags, _)| format!("  {n}: {}\n", tags.split_whitespace().take(5).collect::<Vec<_>>().join(", "))).collect();
+    format!("There are these, each with its source (`ploceus inspire vase`):\n{}", all.concat())
+}
+
+/// Which words of the question each of its two examples was picked by, or that none was.
+pub fn closeness(query: &str) -> String {
+    let words: Vec<String> = query.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| w.len() > 1).map(|w| w.trim_end_matches('s').to_owned()).collect();
+    let by = |src: &str| -> Vec<&String> {
+        let (name, tags) = STUDIES.iter().find(|t| t.2 == src).map_or(("", ""), |t| (t.0, t.1));
+        words.iter().filter(|w| *w == name || tags.split_whitespace().any(|t| t.trim_end_matches('s') == w.as_str())).collect()
+    };
+    let picked: Vec<String> = references(query)
+        .iter()
+        .zip(["A", "B"])
+        .map(|(src, n)| match by(src).as_slice() {
+            [] => format!("{n} by nothing"),
+            some => format!("{n} by {}", some.iter().map(|w| format!("`{w}`")).collect::<Vec<_>>().join(", ")),
+        })
+        .collect();
+    if picked.iter().all(|p| p.ends_with("nothing")) {
+        format!("{NONE}, so draw it from what was asked.\n")
+    } else {
+        format!("Picked by the words they share with the question: {}. There are {} examples in all, so one word may be all that is alike.\n", picked.join(", "), STUDIES.len())
+    }
 }
 
 /// Accept a compact, single-part study without relaxing the file grammar.

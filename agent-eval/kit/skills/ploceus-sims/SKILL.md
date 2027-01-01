@@ -91,6 +91,11 @@ as rubber, so nothing is straight-line):
   check flex_force(clip) <= 15 N               what that takes
   check flex_strain(clip) <= 0.02              how much the material is stretched (0.02 = 2%)
   check flex(bumper) <= 5 mm                   how far it goes under its loads; gives way = fails
+  A clip of two jaws, drawn as printed, so into what it grips: hold one jaw, push the other by all
+  of the overlap (its back held and one jaw pushed half of it asks about three times the force):
+    fixed clip.jaw_a.side(tip)
+    load 1 mm on clip.jaw_b.side(tip) toward +y
+    accept W0520 shelf "springs open"
 
 Parts together (every part it touches or is screwed to, solved at once: faces press, slip with
 friction and come apart; screws through one part into another are found and tightened):
@@ -226,6 +231,12 @@ Sizing by simulation (`ploceus optimize`, `ploceus sweep`; `--minimize mass` for
             sample; `--time 90s` stops it there); `unanswered lighter` and `mesh-sensitive` lines say where
             the simulation, not the design, stopped it.
             Not with flex_, shaking, vibration, heat stress, weld or assembly checks: change those by hand.
+  ploceus sweep design.weave --param arm_t=3:6:1 --require "safety_factor(hook) >= 2"
+            each size with that check solved there; without --require nothing is solved, and every
+            check of the shape says what it measures
+  ploceus test design.weave --time 10m
+            stops there with the answers it has. The solve it stops in is lost and begins again
+            next time, so give a slow one its time (a call may take an hour) instead of trying twice
 ```
 
 - A bought metal thing (a heatsink, an aluminium plate) is its own part with its metal: `part sink bought material aluminium { … }`. A bought part with no material conducts like a circuit board, so a heatsink drawn as part of the board does nothing.

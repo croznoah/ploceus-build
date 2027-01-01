@@ -22,6 +22,20 @@ const END_SNAP: f64 = 1e-4;
 /// Samples along each piece for the straightness test.
 const SAMPLES: usize = 24;
 
+/// The place of sample `k` of `n` along a piece, from 0 to 1. Not evenly apart: a helix of `n`
+/// whole turns is at the same side of its axis at every even step, where it looks like the line
+/// through them.
+fn sample(k: usize, n: usize) -> f64 {
+    const OFF: f64 = 0.190_983_005_625_052_6;
+    let k = match k {
+        0 => 0.0,
+        k if k == n => k as f64,
+        k if k % 2 == 1 => k as f64 + OFF,
+        k => k as f64 - OFF,
+    };
+    k / n as f64
+}
+
 fn straight_between(c: &Curve, t0: f64, t1: f64) -> Option<(Vec3, Vec3)> {
     let (a, b) = (c.eval(t0), c.eval(t1));
     let d = b - a;
@@ -31,7 +45,7 @@ fn straight_between(c: &Curve, t0: f64, t1: f64) -> Option<(Vec3, Vec3)> {
     }
     let dir = d * (1.0 / len);
     for k in 1..SAMPLES {
-        let p = c.eval(t0 + (t1 - t0) * k as f64 / SAMPLES as f64);
+        let p = c.eval(t0 + (t1 - t0) * sample(k, SAMPLES));
         let s = (p - a).dot(dir);
         if s < -STRAIGHT || s > len + STRAIGHT || (a + dir * s).distance(p) > STRAIGHT {
             return None;
@@ -56,8 +70,22 @@ fn onto_both(p: Vec3, sa: &Surface, sb: &Surface) -> Vec3 {
 /// Whether `c` over [lo, hi] runs along curve `e` (extended past its ends), to `STRAIGHT`.
 fn runs_along(c: &Curve, lo: f64, hi: f64, e: &Curve) -> bool {
     (0..=SAMPLES).all(|k| {
-        let p = c.eval(lo + (hi - lo) * k as f64 / SAMPLES as f64);
+        let p = c.eval(lo + (hi - lo) * sample(k, SAMPLES));
         e.eval(e.project(p)).distance(p) <= STRAIGHT
+    })
+}
+
+/// Whether `e`, where `c` over [lo, hi] runs along it, lies on both surfaces as nearly as a march
+/// does, all the way: an edge fitted for one of them may wave about the other.
+fn on_both(c: &Curve, lo: f64, hi: f64, e: &Curve, sa: &Surface, sb: &Surface) -> bool {
+    let n = 8 * SAMPLES;
+    let off = |s: &Surface, p: Vec3| {
+        let uv = s.project(p);
+        s.eval(uv.x, uv.y).distance(p)
+    };
+    (0..=n).all(|k| {
+        let p = e.eval(e.project(c.eval(lo + (hi - lo) * sample(k, n))));
+        off(sa, p) <= STRAIGHT && off(sb, p) <= STRAIGHT
     })
 }
 
@@ -68,7 +96,7 @@ fn range_on(c: &Curve, t0: f64, t1: f64, e: &Curve) -> (f64, f64) {
     let s0 = s;
     if e.is_periodic() {
         for k in 1..=SAMPLES {
-            let x = e.project(c.eval(t0 + (t1 - t0) * k as f64 / SAMPLES as f64));
+            let x = e.project(c.eval(t0 + (t1 - t0) * sample(k, SAMPLES)));
             s = x + ((s - x) / std::f64::consts::TAU).round() * std::f64::consts::TAU;
         }
     } else {
@@ -106,15 +134,24 @@ pub(crate) fn snap_marched(c: &Curve, pieces: Vec<(f64, f64)>, sa: &Surface, sb:
     }
     let lo = pieces.iter().map(|p| p.0.min(p.1)).fold(f64::INFINITY, f64::min);
     let hi = pieces.iter().map(|p| p.0.max(p.1)).fold(f64::NEG_INFINITY, f64::max);
-    // An analytic edge the whole run lies along. (A spline edge is left alone: it is no
-    // more exact than the march.)
-    let along = edges.iter().flat_map(|es| es.iter()).find(|(e, _, _)| matches!(e, Curve::Line { .. } | Curve::Circle { .. }) && runs_along(c, lo, hi, e));
+    // An analytic edge the whole run lies along; or a spline one, marched before (two cuts level
+    // with each other, each through the same free-form side): no more exact than this march, but
+    // two copies of one curve weave across each other, and break into crumbs where they do.
+    let analytic = |e: &Curve| matches!(e, Curve::Line { .. } | Curve::Circle { .. });
+    // (One that comes round to its own start has two parameters there: which one is not known.)
+    let open_spline = |(e, e0, e1): &(Curve, f64, f64)| matches!(e, Curve::Spline(sp) if !sp.closed) && e.eval(*e0).distance(e.eval(*e1)) > SHORT;
+    let every = || edges.iter().flat_map(|es| es.iter());
+    let along = every()
+        .find(|(e, _, _)| analytic(e) && runs_along(c, lo, hi, e))
+        .or_else(|| every().find(|x| open_spline(x) && runs_along(c, lo, hi, &x.0) && on_both(c, lo, hi, &x.0, sa, sb)));
     if let Some((e, e0, e1)) = along {
         let ranges = pieces.into_iter().map(|(t0, t1)| range_on(c, t0, t1, e)).collect();
         // A march stops a few tolerances short of the vertex it runs into (the edge's end,
         // where other faces meet): the piece then ends there, at the vertex itself.
         let (lo, hi) = (e0.min(*e1), e0.max(*e1));
-        let near_end = |s: f64, end: f64| !e.is_periodic() && e.eval(s).distance(e.eval(end)) <= END_SNAP;
+        // (Past the end of this run a fitted edge may part from the other surface.)
+        let snap = if analytic(e) { END_SNAP } else { STRAIGHT };
+        let near_end = |s: f64, end: f64| !e.is_periodic() && e.eval(s).distance(e.eval(end)) <= snap;
         return merged(e, ranges)
             .into_iter()
             .map(|(s0, s1)| (if near_end(s0, lo) { lo } else { s0 }, if near_end(s1, hi) { hi } else { s1 }))

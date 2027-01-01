@@ -341,16 +341,20 @@ fn deform_inner(b: &Body, w: &dyn Warp, tol: f64) -> Result<(Body, DeformReport)
         let reference = g.new.project(w.map(g.zone, b.surfaces[g.surf].eval(uv0.x, uv0.y)));
         let near = |x: f64, to: f64, periodic: bool| if periodic { ((to - x) / TAU).round() * TAU } else { 0.0 };
         for &l in &b.faces[fi].loops {
-            let mut prev: Option<Vec2> = None;
+            let mut prev: Option<(Vec2, Vec2)> = None;
             for &c in &b.loops[l.ix()].coedges {
                 let (from, to) = out.coedge_range(c);
+                // (A loop that runs up a seam to a cone's apex and down it again steps a turn
+                // there, and still does on the surface it is carried to.)
+                let (old_from, old_to) = b.coedge_range(c);
+                let old = &b.coedges[c.ix()].pcurve;
                 let pc = &out.coedges[c.ix()].pcurve;
                 let start = pc.eval(from);
-                let want = prev.unwrap_or(reference);
+                let want = prev.map_or(reference, |(p, was)| if b.surfaces[g.surf].at_tip(was) && g.new.at_tip(p) { p + v2(old.eval(old_from).x - was.x, 0.0) } else { p });
                 let du = near(start.x, want.x, g.new.u_period().is_some());
                 let dv = near(start.y, want.y, g.new.v_period().is_some());
                 let pc = if du != 0.0 || dv != 0.0 { pc.shifted(du, dv) } else { pc.clone() };
-                prev = Some(pc.eval(to));
+                prev = Some((pc.eval(to), old.eval(old_to)));
                 out.coedges[c.ix()].pcurve = pc;
             }
         }
@@ -888,6 +892,12 @@ fn projected(c: &Curve, t0: f64, t1: f64, s: &Surface, anchor: Option<Vec2>, see
         }
         uv.push(q);
         prev = Some(q);
+    }
+    // At a cone's apex or a sphere's pole every u is the same point: where the curve comes in.
+    for (k, a, z) in [(0, 1, 2), (n, n - 1, n - 2)] {
+        if s.at_tip(uv[k]) {
+            uv[k].x = 2.0 * uv[a].x - uv[z].x;
+        }
     }
     let tm = (t0 + t1) / 2.0;
     let uv_c = uv[n / 2];

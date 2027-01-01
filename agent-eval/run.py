@@ -24,6 +24,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import uuid
@@ -92,6 +93,7 @@ def run_agent(task: dict, ws: Path, args, prompt: str | None = None, session: st
         "PATH": f"{ws / 'bin'}:/usr/local/bin:/usr/bin:/bin",
         "HOME": str(home),
         "CLAUDE_CONFIG_DIR": str(home / ".claude"),
+        **({"XDG_CACHE_HOME": os.environ["XDG_CACHE_HOME"]} if os.environ.get("XDG_CACHE_HOME") else {}),
         "CLAUDE_CODE_OAUTH_TOKEN": token(),
         "LANG": "C.UTF-8",
         "DISABLE_AUTOUPDATER": "1",
@@ -99,6 +101,9 @@ def run_agent(task: dict, ws: Path, args, prompt: str | None = None, session: st
         "DISABLE_ERROR_REPORTING": "1",
         "CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1",
     }
+    # (`ploceus test` in the agent's shell answers "not solved": see round.sh.)
+    if os.environ.get("PLOCEUS_SIMULATION"):
+        env["PLOCEUS_SIMULATION"] = os.environ["PLOCEUS_SIMULATION"]
     capture = getattr(args, "capture", "")
     if capture:
         # `ploceus build` / `render` from Bash and the `ploceus mcp` tool keep failed attempts there.
@@ -115,6 +120,11 @@ def run_agent(task: dict, ws: Path, args, prompt: str | None = None, session: st
     if freehand:
         tools = ""
         prompt_path = KIT / "system_freehand.md"
+        if os.environ.get("PLOCEUS_SIMULATION") == "off":
+            # (Known from the start, not from the first build.)
+            off = Path(tempfile.mkdtemp(prefix="ploceus-prompt-")) / "system.md"
+            off.write_text(prompt_path.read_text() + "\nSimulation is switched off in this session: `ploceus test` cannot solve strength, heat or motion here. Leave such checks in the design, size by hand, and say in your reply that they were not solved.\n")
+            prompt_path = off
     allowed = [workbench.SHELL] if freehand else ([t for t in tools.split(",") if t != "Bash"] + ["Bash(ploceus:*)"])
     cmd = [
         claude_bin(), "-p", prompt if prompt is not None else task["prompt"],
@@ -282,7 +292,7 @@ def grade(task: dict, ws: Path, summary: dict) -> dict:
         g["notes"].append("no design.weave")
         return g
     g["file"] = True
-    out = subprocess.run([str(PLOCEUS), "build", str(f), "--json"], capture_output=True, text=True)
+    out = subprocess.run([str(PLOCEUS), "build", str(f), "--json"], capture_output=True, text=True, env=agent_env())
     try:
         d = json.loads(out.stdout)
     except json.JSONDecodeError:
@@ -321,12 +331,17 @@ def grade(task: dict, ws: Path, summary: dict) -> dict:
     return g
 
 
+def agent_env() -> dict:
+    """Our environment with the agent's HOME: `ploceus` keeps the answers of simulated checks there."""
+    return {**os.environ, "HOME": str(ROOT / ".home")}
+
+
 def measure(ws: Path) -> dict | None:
     """The built design as numbers: per part size, volume, topology; None without a file."""
     f = ws / "design.weave"
     if not f.exists():
         return None
-    out = subprocess.run([str(PLOCEUS), "build", str(f), "--json"], capture_output=True, text=True)
+    out = subprocess.run([str(PLOCEUS), "build", str(f), "--json"], capture_output=True, text=True, env=agent_env())
     try:
         d = json.loads(out.stdout)
     except json.JSONDecodeError:
@@ -462,7 +477,7 @@ def ploceus_files(ws: Path) -> list[Path]:
 
 def accepted_text(design: Path) -> str:
     """The warnings the designer kept with `accept` lines, with their reasons, for the judge to weigh."""
-    out = subprocess.run([str(PLOCEUS), "build", str(design), "--json"], capture_output=True, text=True, cwd=design.parent)
+    out = subprocess.run([str(PLOCEUS), "build", str(design), "--json"], capture_output=True, text=True, cwd=design.parent, env=agent_env())
     try:
         acc = json.loads(out.stdout).get("accepted", [])
     except json.JSONDecodeError:
@@ -545,7 +560,7 @@ def run_one(task, rep, args, out_dir):
     session = str(uuid.uuid4())  # kept, so the agent can be interviewed afterwards
     # ms[0] is the starting file (None without one), ms[i] the design after step i.
     events, secs, ms = [], 0.0, [measure(ws)]
-    bench = (workbench.Session(PLOCEUS, ws, ws.parent / f".workbench-{ws.name}", docs=KIT / "skills")
+    bench = (workbench.Session(PLOCEUS, ws, ws.parent / f".workbench-{ws.name}", docs=KIT / "skills", home=ROOT / ".home")
              if args.variant == "H" and args.build_tool else None)
     workflow = []
     for i, prompt in enumerate(steps):
@@ -661,6 +676,11 @@ def main():
         want = args.tasks.split(",")
         tasks = [t for t in tasks if t["id"] in want]
     out_dir = ROOT / "runs" / args.label
+    # What `ploceus` keeps of earlier answers, for this round alone: an agent asked the same once
+    # more would be told what the one before it found.
+    kept = (WORK / args.label / ".cache").resolve()
+    shutil.rmtree(kept, ignore_errors=True)
+    os.environ["XDG_CACHE_HOME"] = str(kept)
     out_dir.mkdir(parents=True, exist_ok=True)
     # The prompts as run, so review_pdf.py can show them beside each render.
     (out_dir / "tasks.json").write_text(json.dumps(tasks, indent=1))

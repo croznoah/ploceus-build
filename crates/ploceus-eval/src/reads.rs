@@ -593,9 +593,9 @@ pub(crate) fn body_key(b: &Body) -> Key {
 /// A key of everything a part holds, but how long its features took and where in the text its
 /// mechanisms were written (two builds of the same lines agree on the rest).
 pub(crate) fn part_key(pm: &PartModel) -> Key {
-    let PartModel { name, given, bought, fixed, material, made, grain, of, color, body, features, feats, failed, screws, last_extent, last_volume, added, threads, water, settles, measured: _, mechs, marks, moved: _, weighs, infill, walls, trims, cuts, unblended } = pm;
+    let PartModel { name, given, soft, bought, fixed, material, made, grain, of, color, body, features, feats, failed, screws, last_extent, last_volume, added, threads, water, settles, measured: _, mechs, marks, moved: _, weighs, infill, walls, trims, cuts, unblended } = pm;
     let mut h = Fp::new("part");
-    h.str(name).of(given).of(bought).of(fixed).debug(material).debug(made).debug(grain).debug(of).debug(color).debug(weighs).debug(infill).debug(walls);
+    h.str(name).of(given).of(soft).of(bought).of(fixed).debug(material).debug(made).debug(grain).debug(of).debug(color).debug(weighs).debug(infill).debug(walls);
     match body {
         None => h.int(0),
         Some(b) => h.int(1).key(body_key(b)),
@@ -611,8 +611,8 @@ pub(crate) fn part_key(pm: &PartModel) -> Key {
         boxed(&mut h, extent);
     }
     h.int(feats.len());
-    for FeatInfo { name, instances } in feats {
-        h.str(name).int(instances.len());
+    for FeatInfo { name, instances, drawn } in feats {
+        h.str(name).int(instances.len()).debug(drawn);
         for Inst { frame, faces, centroid, number, entry, extent } in instances {
             h.of(frame).of(centroid).int(*number as usize).of(&entry.0).of(&entry.1);
             boxed(&mut h, extent);
@@ -621,7 +621,7 @@ pub(crate) fn part_key(pm: &PartModel) -> Key {
                 h.str(role);
                 match place {
                     None => h.int(0),
-                    Some(ploceus_kernel::FacePlace { frame, lo, hi, area, outline }) => h.int(1).of(frame).of(lo).of(hi).num(*area).of(outline),
+                    Some(ploceus_kernel::FacePlace { frame, lo, hi, area, outline, rounded }) => h.int(1).of(frame).of(lo).of(hi).num(*area).of(outline).debug(rounded),
                 };
             }
         }

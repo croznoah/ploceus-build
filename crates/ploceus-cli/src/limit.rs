@@ -6,9 +6,11 @@
 //! the limit, or when asked to end (SIGTERM), it prints `ploceus_eval::progress::report` and
 //! ends the process with [`STOPPED`]. A command that finishes in time prints what it always did.
 //!
-//! Only on Linux and macOS, only where processor time is limited (the thread costs a build about
-//! 1.5%), and only for a command this process runs itself (not in the warm helper, nor what the
-//! helper does for it).
+//! `ploceus test --time 10m` is such a limit on the clock.
+//!
+//! Only on Linux and macOS, only for a command this process runs itself (not in the warm helper, nor
+//! what the helper does for it), and only where there is a limit (the thread costs a build about
+//! 1.5%) or the command is one that can take long: `test`, `sweep`, `optimize`.
 
 /// The exit code of a command stopped before its end, as `timeout` has it.
 #[cfg(unix)]
@@ -71,9 +73,19 @@ mod here {
 
     /// Run a command; if it comes to its limit first, print what is known and end the process.
     pub fn watched<R>(args: &[String], f: impl FnOnce() -> R) -> R {
-        let Some(limit) = limit() else { return f() };
-        ploceus_kernel::times::follow();
-        ploceus_eval::sim::set_processor_limit(limit);
+        let name = args.first().map_or("", String::as_str);
+        let (limit, tests) = (limit(), name == "test");
+        // (What it says is wrong with it is said by the command.)
+        let time = args.iter().position(|a| a == "--time").filter(|_| tests).and_then(|i| crate::explore::time(args.get(i + 1)?).ok());
+        if limit.is_none() && !matches!(name, "test" | "sweep" | "optimize") {
+            return f();
+        }
+        if limit.is_some() || !tests {
+            ploceus_kernel::times::follow();
+        }
+        if let Some(limit) = limit {
+            ploceus_eval::sim::set_processor_limit(limit);
+        }
         // SAFETY: the handler only sets a flag.
         unsafe { libc::signal(libc::SIGTERM, asked as extern "C" fn(libc::c_int) as libc::sighandler_t) };
         let args = args.to_vec();
@@ -87,14 +99,17 @@ mod here {
                 // How fast it goes: the fastest lately, so a pause does not hide it.
                 rate = ((cpu - before.1) / took.max(1e-3)).max(rate * 0.95);
                 before = (Instant::now(), cpu);
-                let near = cpu >= limit - (rate * TELLING).max(0.5).min(limit * 0.3);
-                if !near && !ASKED.load(Ordering::Relaxed) {
+                let near = limit.filter(|limit| cpu >= limit - (rate * TELLING).max(0.5).min(limit * 0.3));
+                let late = time.filter(|t| start.elapsed() >= *t);
+                if near.is_none() && late.is_none() && !ASKED.load(Ordering::Relaxed) {
                     continue;
                 }
                 let secs = |s: f64| format!("{} s", ploceus_lang::units::trim(if s < 10.0 { (s * 10.0).round() / 10.0 } else { s.round() }));
                 let clock = secs(start.elapsed().as_secs_f64());
-                let why = if near {
+                let why = if let Some(limit) = near {
                     format!("after {} of processor time ({clock} on the clock): the limit here is {}, and every thread counts towards it", secs(cpu), secs(limit))
+                } else if late.is_some() {
+                    format!("after {clock}, the `--time` it was given")
                 } else {
                     format!("from outside after {clock}")
                 };
@@ -122,7 +137,11 @@ mod here {
 
     /// The report, a piece at a time: with the digest so far for a command that builds one design.
     fn tell(args: &[String], why: &str, say: &dyn Fn(String)) {
-        let builds = args.first().is_some_and(|c| matches!(c.as_str(), "build" | "render" | "inspect" | "verify"));
+        if args.first().is_some_and(|c| c == "test") {
+            let file = args.get(1).map_or("", String::as_str);
+            return say(ploceus_eval::digest::tested_so_far(&ploceus_eval::running::now(), why, file));
+        }
+        let builds = args.first().is_some_and(|c| matches!(c.as_str(), "build" | "render"));
         let src = args.get(1).filter(|_| builds && !args.iter().any(|a| a == "--json")).and_then(|p| Some((p, std::fs::read_to_string(p).ok()?)));
         match &src {
             Some((path, src)) => {

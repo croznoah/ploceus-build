@@ -16,6 +16,10 @@ pub struct FacePlace {
     /// The outer boundary's corners in the frame's x, y, anticlockwise seen from outside,
     /// when that boundary is all straight lines.
     pub outline: Option<Vec<Vec2>>,
+    /// The same with rounded corners: each corner where its two straight sides would meet, and
+    /// the radius of the round there (0: sharp), when the outer boundary is straight lines
+    /// and rounds between them and nothing else.
+    pub rounded: Option<Vec<(Vec2, f64)>>,
 }
 
 /// Placement data for a flat face; `None` if the face is curved.
@@ -42,33 +46,50 @@ pub fn face_place(b: &Body, f: FaceId) -> Option<FacePlace> {
             }
         }
     }
-    // The outer loop (largest area) as corners, if it is all lines.
+    // The outer loop (largest area) as corners, if it is all lines or lines and rounds.
     let mut outline: Option<Vec<Vec2>> = None;
+    let mut rounded: Option<Vec<(Vec2, f64)>> = None;
     let mut best = 0.0;
     for &l in &face.loops {
-        let mut pts = Vec::new();
-        let mut straight = true;
+        // Each edge the way the loop runs: where it starts, where it ends, its radius if round.
+        let mut sides: Vec<(Vec2, Vec2, Option<f64>)> = Vec::new();
+        let mut other = false;
+        // The area inside the loop, its curves by points along them.
+        let mut walk: Vec<Vec2> = Vec::new();
         for &ce in &b.loops[l.ix()].coedges {
             let co = &b.coedges[ce.ix()];
             let e = &b.edges[co.edge.ix()];
-            if !matches!(e.curve, ploceus_geom::Curve::Line { .. }) {
-                straight = false;
-                break;
-            }
-            let t = if co.forward { e.t0 } else { e.t1 };
-            { let q = frame.to_local(e.curve.eval(t)); pts.push(v2(q.x, q.y)); }
+            let (t0, t1) = if co.forward { (e.t0, e.t1) } else { (e.t1, e.t0) };
+            let at = |t: f64| {
+                let q = frame.to_local(e.curve.eval(t));
+                v2(q.x, q.y)
+            };
+            let round = match &e.curve {
+                ploceus_geom::Curve::Line { .. } => None,
+                ploceus_geom::Curve::Circle { radius, .. } => Some(*radius),
+                _ => {
+                    other = true;
+                    None
+                }
+            };
+            sides.push((at(t0), at(t1), round));
+            let k = if round.is_none() && !other { 1 } else { e.curve.segments_for(e.t1 - e.t0, 1e-3, 0.05).max(1) };
+            walk.extend((0..k).map(|j| at(t0 + (t1 - t0) * j as f64 / k as f64)));
         }
-        if !straight || pts.len() < 3 {
+        let a: f64 = (0..walk.len()).map(|i| walk[i].cross(walk[(i + 1) % walk.len()])).sum::<f64>() / 2.0;
+        if a.abs() <= best {
             continue;
         }
-        let a: f64 = (0..pts.len()).map(|i| pts[i].cross(pts[(i + 1) % pts.len()])).sum::<f64>() / 2.0;
-        if a.abs() > best {
-            best = a.abs();
-            if a < 0.0 {
-                pts.reverse();
+        best = a.abs();
+        if a < 0.0 {
+            sides.reverse();
+            for s in &mut sides {
+                *s = (s.1, s.0, s.2);
             }
-            outline = Some(pts);
         }
+        let straight = !other && sides.len() >= 3 && sides.iter().all(|s| s.2.is_none());
+        outline = straight.then(|| sides.iter().map(|s| s.0).collect());
+        rounded = if other { None } else { round_corners(&sides) };
     }
     Some(FacePlace {
         frame,
@@ -76,7 +97,54 @@ pub fn face_place(b: &Body, f: FaceId) -> Option<FacePlace> {
         hi,
         area: area.abs(),
         outline,
+        rounded,
     })
+}
+
+/// An anticlockwise boundary of straight sides and rounds as its corners: where two straight
+/// sides meet, or would without the round between them. `None` when a curved side is not such
+/// a round (it does not run on smoothly from both its neighbours, or turns half a circle).
+fn round_corners(sides: &[(Vec2, Vec2, Option<f64>)]) -> Option<Vec<(Vec2, f64)>> {
+    let n = sides.len();
+    let first = sides.iter().position(|s| s.2.is_none())?;
+    let dir = |k: usize| (sides[k].1 - sides[k].0).normalized();
+    let mut out: Vec<(Vec2, f64)> = Vec::new();
+    let mut last = first;
+    let mut arc: Option<(usize, usize, f64)> = None;
+    for i in 1..=n {
+        let k = (first + i) % n;
+        if let Some(r) = sides[k].2 {
+            // (A round cut in two by a vertex is one round.)
+            arc = match arc {
+                None => Some((k, k, r)),
+                Some((a, _, r0)) if (r - r0).abs() < 1e-6 => Some((a, k, r0)),
+                Some(_) => return None,
+            };
+            continue;
+        }
+        let (d0, d1) = (dir(last), dir(k));
+        let turn = d0.cross(d1);
+        match arc.take() {
+            None if turn.abs() < 1e-9 && d0.dot(d1) > 0.0 => {} // one side in two pieces
+            None => out.push((sides[k].0, 0.0)),
+            Some((a, z, r)) => {
+                if turn.abs() < 1e-9 {
+                    return None;
+                }
+                let (p, q) = (sides[a].0, sides[z].1);
+                let c = p + d0 * ((q - p).cross(d1) / turn);
+                // A round of radius r at a corner takes the same length off both sides.
+                let half = turn.atan2(d0.dot(d1)).abs() / 2.0;
+                let off = r * half.tan();
+                if ((c - p).dot(d0) - off).abs() > 1e-5 * r.max(1.0) || ((q - c).dot(d1) - off).abs() > 1e-5 * r.max(1.0) {
+                    return None;
+                }
+                out.push((c, r));
+            }
+        }
+        last = k;
+    }
+    (out.len() >= 3).then_some(out)
 }
 
 /// A round face (cylinder or cone) as a placement target. `axis` has its origin on the axis,

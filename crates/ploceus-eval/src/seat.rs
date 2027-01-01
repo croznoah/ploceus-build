@@ -20,6 +20,8 @@ use ploceus_lang::units::trim;
 
 /// Closer than this (mm) is touching: printed fits have 0.1 mm of play or more.
 pub(crate) const CONTACT: f64 = 0.02;
+/// How far a facet may be from its curved face, mm.
+const SAG: f64 = 0.02;
 /// Sample spacing on the faces, mm.
 const STEP: f64 = 0.8;
 
@@ -73,7 +75,7 @@ fn samples(m: &Mesh) -> Vec<Sample> {
 /// A part's mesh, or only the faces from one of its features.
 fn mesh_of<'a>(pm: &'a PartModel, feat: Option<&str>) -> Result<(Mesh, &'a Body), String> {
     let body = pm.body.as_ref().ok_or_else(|| format!("`{}` did not build", pm.name))?;
-    let params = MeshParams { chord_tol: 0.02, max_angle: 0.25 };
+    let params = MeshParams { chord_tol: SAG, max_angle: 0.25 };
     let Some(f) = feat else {
         return Ok((ploceus_kernel::tessellate(body, &params), body));
     };
@@ -95,6 +97,10 @@ struct Side {
     coverage: f64,
     lo: Option<(Vec3, Vec3)>,
     pairs: Vec<(String, String)>,
+    /// Which way the touching faces look, summed over their area.
+    faces: Vec3,
+    /// Which way the face looks where that gap is.
+    gap_n: Vec3,
     /// The smallest facing gap: its size, the two points, the two faces.
     gap: Option<(f64, Vec3, Vec3, String, String)>,
     /// The nearest approach at all (touching or not): size and the points.
@@ -109,12 +115,15 @@ fn feature_of(b: &Body, face: usize) -> String {
     b.faces.get(face).map_or(String::new(), |f| f.tag.feature.clone())
 }
 
-fn side(sa: &[Sample], ba: &Body, mb: &Mesh, bb: &Body, reach: f64) -> Side {
+/// `solid`: the whole part `mb` is some faces of (none where it is all of them): what is inside.
+fn side(sa: &[Sample], ba: &Body, mb: &Mesh, bb: &Body, solid: Option<&Mesh>, reach: f64) -> Side {
     let Some((mb_lo, mb_hi)) = crate::mesh_box(mb) else {
         return Side::default();
     };
     let tree = crate::tree_of(mb);
-    let rays = crate::checks::Bvh::new(mb.clone());
+    let whole = solid.map(crate::tree_of);
+    // (Some faces of a part close nothing in: what is inside it is asked of the whole.)
+    let rays = crate::checks::Bvh::new(solid.unwrap_or(mb).clone());
     let inside = |p: Vec3| {
         let odd = |d: Vec3| rays.count_hits(p, d, 1e-6) % 2 == 1;
         odd(Vec3 { x: 0.31, y: 0.57, z: 0.76 }.normalized()) && odd(Vec3 { x: -0.62, y: 0.23, z: -0.75 }.normalized())
@@ -125,6 +134,62 @@ fn side(sa: &[Sample], ba: &Body, mb: &Mesh, bb: &Body, reach: f64) -> Side {
     for x in sa {
         per_face.entry(x.face).or_default().0 += x.w;
     }
+    // Two curved faces that fit (a cone in its seat) are cut into facets each its own way: a
+    // little further than touching, how far they are is asked of the faces themselves.
+    let settled = |x: &Sample, d: f64, k: usize| {
+        if d <= CONTACT || d >= CONTACT + 2.0 * SAG {
+            return d;
+        }
+        let (sa, sb) = (ba.surface_of(ploceus_kernel::FaceId(x.face as u32)), bb.surface_of(mb.tri_face[k]));
+        let flat = |s: &ploceus_geom::Surface| matches!(s, ploceus_geom::Surface::Plane { .. });
+        if flat(sa) && flat(sb) {
+            return d;
+        }
+        let onto = |s: &ploceus_geom::Surface, p: Vec3| {
+            let uv = s.project(p);
+            s.eval(uv.x, uv.y)
+        };
+        let p = onto(sa, x.p);
+        let real = p.distance(onto(sb, p));
+        if p.distance(x.p) < 2.0 * SAG && real < CONTACT { real } else { d }
+    };
+    // Where the two touch, on a grid of 1 mm, with the way this side looks there.
+    let cell = |p: Vec3| ((p.x).floor() as i64, (p.y).floor() as i64, (p.z).floor() as i64);
+    let mut touching: std::collections::HashMap<(i64, i64, i64), Vec3> = std::collections::HashMap::new();
+    let mut hint = usize::MAX;
+    for x in sa {
+        let lim = CONTACT + 2.0 * SAG;
+        if crate::box_d2(x.p, &mb_lo, &mb_hi) <= lim * lim
+            && let Some((d, _, k)) = tree.nearest_tri_hint(x.p, lim, hint)
+        {
+            hint = k;
+            if settled(x, d, k) <= CONTACT {
+                touching.insert(cell(x.p), x.n);
+            }
+        }
+    }
+    // A chamfer or a round that leaves the place where they touch: the gap there starts at
+    // nothing and opens the way the seat faces, and is no play between the two.
+    let leaves = |x: &Sample, q: Vec3, d: f64, k: usize, there: Vec3| {
+        let far = 2.0 * d + 2.0 * d.sqrt() + 1.0;
+        if touching.is_empty() || far > 6.0 {
+            return false;
+        }
+        let plane = |s: &ploceus_geom::Surface| matches!(s, ploceus_geom::Surface::Plane { .. });
+        let planes = plane(ba.surface_of(ploceus_kernel::FaceId(x.face as u32))) && plane(bb.surface_of(mb.tri_face[k]));
+        let (c, m) = (cell(x.p), far.ceil() as i64);
+        (-m..=m).any(|i| {
+            (-m..=m).any(|j| {
+                (-m..=m).any(|l| {
+                    touching.get(&(c.0 + i, c.1 + j, c.2 + l)).is_some_and(|n| {
+                        // (A flat step beside the seat, level with it, is a gap that was meant.)
+                        let flat = |v: Vec3| planes && v.dot(*n).abs() > 0.999;
+                        (q - x.p).dot(*n).abs() > 0.65 * d && !(flat(x.n) && flat(there))
+                    })
+                })
+            })
+        })
+    };
     // Quick strided pre-probe of samples near `mb` to tighten `ub_nearest` and `ub_gap`
     // immediately before the ordered pass, so distant samples outside `mb`'s box are skipped.
     let mut ub_nearest = reach;
@@ -142,6 +207,7 @@ fn side(sa: &[Sample], ba: &Body, mb: &Mesh, bb: &Body, reach: f64) -> Side {
         }
         let Some((d, q, k)) = tree.nearest_tri_hint(x.p, lim, hint) else { continue };
         hint = k;
+        let d = settled(x, d, k);
         if d < ub_nearest {
             ub_nearest = d;
         }
@@ -149,7 +215,7 @@ fn side(sa: &[Sample], ba: &Body, mb: &Mesh, bb: &Body, reach: f64) -> Side {
             let t = &mb.triangles[k];
             let [ta, tb, tc] = t.map(|i| mb.positions[i as usize]);
             let behind = (x.p - q).dot((tb - ta).cross(tc - ta)) < 0.0;
-            if !(behind && inside(x.p)) && (q - x.p).dot(x.n) >= cos45 * d {
+            if !(behind && inside(x.p)) && (q - x.p).dot(x.n) >= cos45 * d && !leaves(x, q, d, k, (tb - ta).cross(tc - ta).normalized()) {
                 ub_gap = d;
             }
         }
@@ -186,8 +252,9 @@ fn side(sa: &[Sample], ba: &Body, mb: &Mesh, bb: &Body, reach: f64) -> Side {
                 }
             }
         };
-        let Some((d, q, k)) = hit else { continue };
+        let Some((mut d, q, k)) = hit else { continue };
         hint = k;
+        d = settled(x, d, k);
         if s.nearest.as_ref().is_none_or(|n| d < n.0) {
             s.nearest = Some((d, x.p, q));
             if d < ub_nearest {
@@ -197,6 +264,7 @@ fn side(sa: &[Sample], ba: &Body, mb: &Mesh, bb: &Body, reach: f64) -> Side {
         let fb = mb.tri_face[k].ix();
         if d <= CONTACT {
             s.contact += x.w;
+            s.faces = s.faces + x.n * x.w;
             per_face.entry(x.face).or_default().1 += x.w;
             s.lo = Some(match s.lo {
                 None => (x.p, x.p),
@@ -214,14 +282,17 @@ fn side(sa: &[Sample], ba: &Body, mb: &Mesh, bb: &Body, reach: f64) -> Side {
         let [ta, tb, tc] = t.map(|i| mb.positions[i as usize]);
         let behind = (x.p - q).dot((tb - ta).cross(tc - ta)) < 0.0;
         if behind && inside(x.p) {
-            if s.inside.is_none_or(|(t, _)| d > t) {
+            // (In another feature of that part, nearer than the one asked about, is not in this one.)
+            let own = whole.as_ref().is_none_or(|w| w.nearest_tri_hint(x.p, d, usize::MAX).is_none_or(|(near, ..)| near > d - 1e-3));
+            if own && s.inside.is_none_or(|(t, _)| d > t) {
                 s.inside = Some((d, x.p));
             }
             continue;
         }
         // A gap the face looks across: the other part lies along its outward normal.
-        if (q - x.p).dot(x.n) >= cos45 * d && s.gap.as_ref().is_none_or(|g| d < g.0) {
+        if (q - x.p).dot(x.n) >= cos45 * d && s.gap.as_ref().is_none_or(|g| d < g.0) && !leaves(x, q, d, k, (tb - ta).cross(tc - ta).normalized()) {
             s.gap = Some((d, x.p, q, feature_of(ba, x.face), feature_of(bb, fb)));
+            s.gap_n = x.n;
             if d < ub_gap {
                 ub_gap = d;
             }
@@ -238,6 +309,9 @@ fn side(sa: &[Sample], ba: &Body, mb: &Mesh, bb: &Body, reach: f64) -> Side {
 #[derive(Clone)]
 struct Seat {
     contact: f64,
+    /// The smallest gap is between walls that stand across the seat (a skirt in its hole), not
+    /// where a rounded edge leaves it.
+    across: bool,
     lo: Option<(Vec3, Vec3)>,
     pairs: Vec<(String, String)>,
     gap: Option<(f64, Vec3, Vec3, String, String)>,
@@ -246,7 +320,7 @@ struct Seat {
     below: Option<(f64, Vec3)>,
 }
 
-fn seat(ma: &Mesh, ba: &Body, mb: &Mesh, bb: &Body) -> Seat {
+fn seat(ma: &Mesh, ba: &Body, mb: &Mesh, bb: &Body, whole: [Option<&Mesh>; 2]) -> Seat {
     let reach = match (crate::mesh_box(ma), crate::mesh_box(mb)) {
         (Some(x), Some(y)) => (x.1.max(y.1) - x.0.min(y.0)).length() + 1.0,
         _ => 1.0,
@@ -254,10 +328,10 @@ fn seat(ma: &Mesh, ba: &Body, mb: &Mesh, bb: &Body) -> Seat {
     let sides = ploceus_kernel::par::map(&[0u8, 1], |&which| {
         if which == 0 {
             let sa = samples(ma);
-            side(&sa, ba, mb, bb, reach)
+            side(&sa, ba, mb, bb, whole[1], reach)
         } else {
             let sb = samples(mb);
-            side(&sb, bb, ma, ba, reach)
+            side(&sb, bb, ma, ba, whole[0], reach)
         }
     });
     let mut it = sides.into_iter();
@@ -274,6 +348,12 @@ fn seat(ma: &Mesh, ba: &Body, mb: &Mesh, bb: &Body) -> Seat {
             pairs.push(p);
         }
     }
+    let across = |s: &Side| s.faces.length() > 0.5 * s.contact && s.gap_n.dot(s.faces).abs() < 0.3 * s.faces.length() && s.gap.as_ref().is_some_and(|(d, p, q, ..)| (*q - *p).dot(s.gap_n) > 0.95 * d);
+    let across = match (&ab.gap, &ba_.gap) {
+        (Some(g), Some(h)) if h.0 < g.0 => across(&ba_),
+        (None, _) => across(&ba_),
+        _ => across(&ab),
+    };
     let gap = match (ab.gap, ba_.gap) {
         (Some(g), Some(h)) => Some(if g.0 <= h.0 { g } else { (h.0, h.2, h.1, h.4, h.3) }),
         (Some(g), None) => Some(g),
@@ -288,7 +368,7 @@ fn seat(ma: &Mesh, ba: &Body, mb: &Mesh, bb: &Body) -> Seat {
         (Some(g), Some(h)) => Some(if g.0 >= h.0 { g } else { h }),
         (g, h) => g.or(h),
     };
-    Seat { contact, lo, pairs, gap, nearest, inside, below: ab.below }
+    Seat { contact, across, lo, pairs, gap, nearest, inside, below: ab.below }
 }
 
 fn r2(x: f64) -> String {
@@ -345,7 +425,8 @@ fn seat_cached(pa: &PartModel, fa: Option<&str>, pb: &PartModel, fb: Option<&str
     let s = crate::cache::memo(key, || {
         let (ma, _) = mesh_of(pa, fa).unwrap();
         let (mb, _) = mesh_of(pb, fb).unwrap();
-        seat(&ma, ba, &mb, bb)
+        let whole = [(pa, fa), (pb, fb)].map(|(p, f)| f.map(|_| mesh_of(p, None).unwrap().0));
+        seat(&ma, ba, &mb, bb, [whole[0].as_ref(), whole[1].as_ref()])
     });
     Ok(s)
 }
@@ -356,18 +437,34 @@ pub(crate) fn check_seated(ev: &Ev, args: &[Arg]) -> Result<(bool, String), Stri
     let s = seat_cached(pa, fa.as_deref(), pb, fb.as_deref())?;
     let (na, nb) = (named(pa, &fa, ""), named(pb, &fb, ""));
     if let Some((d, at)) = s.inside {
-        return Ok((false, format!("{na} runs {} mm into {nb} near {}: seated parts touch without overlapping; move it out by that much or make room", r2(d), pt(at))));
+        // (What is squeezed in there sits, by that much.)
+        if pa.soft || pb.soft {
+            let soft = if pb.soft { &nb } else { &na };
+            return Ok((true, format!("{na} is pressed {} mm into {nb} near {}, and {soft} is `soft`: it gives way there and holds on", r2(d), pt(at))));
+        }
+        return Ok((false, format!("{na} runs {} mm into {nb} near {}: seated parts touch without overlapping; move it out by that much or make room (a rubbery part meant to be squeezed there is written `part … soft`)", r2(d), pt(at))));
     }
     // A little area: a point or a line of contact is not a seat (it rocks).
     if s.contact >= 0.5 {
         let rest = match &s.gap {
-            Some((g, p, q, x, y)) => format!("; elsewhere the closest gap is {} mm (`{}.{x}` to `{}.{y}` near {}): `clearance({}, {})` checks it", r2(*g), pa.name, pb.name, pt((*p + *q) * 0.5), pa.name, pb.name),
+            Some((g, p, q, x, y)) => format!("; elsewhere the closest gap is {} mm (`{}.{x}` to `{}.{y}` near {}){}: `clearance({}, {})` checks it", r2(on_exact_faces(pa, fa.as_deref(), pb, fb.as_deref(), *g, (*p + *q) * 0.5)?), pa.name, pb.name, pt((*p + *q) * 0.5), if *g < 0.1 && s.across { ", so tight that it rubs or binds there (right for one pressed in to stay)" } else { "" }, pa.name, pb.name),
             None => String::new(),
         };
         return Ok((true, format!("{na} sits on {nb} over {}{rest}", touching_text(&s, pa, pb))));
     }
+    // A cone in the mouth of a glass, a ball in a ring: an edge all round, and no area.
+    let on_edges = if s.nearest.is_some_and(|x| x.0 < 0.5) { edge_contact(pa, fa.as_deref(), pb, fb.as_deref()) } else { Vec::new() };
+    if let Some(&p) = on_edges.first() {
+        let q = *on_edges.iter().max_by(|x, y| x.distance(p).total_cmp(&y.distance(p))).expect("one at least");
+        let long = q.distance(p);
+        let wide = on_edges.iter().map(|x| (*x - p).cross(q - p).length() / long.max(1e-9)).fold(0.0, f64::max);
+        if long > 1.0 && wide > 0.25 * long {
+            return Ok((true, format!("{na} sits on {nb} along an edge, all round a place {} mm across near {}: a line, not an area", r2(long), pt((p + q) * 0.5))));
+        }
+        return Ok((false, format!("{na} touches {nb} along no more than a line, near {}: no area to sit on, so it rocks; give one of them a flat or a matching slope there", pt(p))));
+    }
     // Over it: how far it is to come down (the usual slip: a lid modelled above its rim).
-    if let Some((t, at)) = s.below {
+    if let Some((t, at)) = s.below.map(|b| drop_of_edges(pa, fa.as_deref(), pb, fb.as_deref(), b)) {
         let near = s.nearest.map_or(String::new(), |(d, p, q)| if d < t - 0.01 { format!("; elsewhere it comes within {} mm of it, near {}", r2(d), pt((p + q) * 0.5)) } else { String::new() });
         return Ok((false, format!("{na} does not touch {nb}: it is {} mm above it, near {}; move {na} down {} mm to seat it{near}", r2(t), pt(at), r2(t))));
     }
@@ -379,6 +476,89 @@ pub(crate) fn check_seated(ev: &Ev, args: &[Arg]) -> Result<(bool, String), Stri
         }
         None => Ok((false, format!("{na} is nowhere near {nb}"))),
     }
+}
+
+/// How far `a` is above `b` by the points sampled on its faces (`by`), or by the edges of either, where
+/// one of them is met first: a cone comes down on the rim under it, between any two points of its face.
+fn drop_of_edges(pa: &PartModel, fa: Option<&str>, pb: &PartModel, fb: Option<&str>, by: (f64, Vec3)) -> (f64, Vec3) {
+    let mut best = by;
+    let (Ok((ma, ba)), Ok((mb, bb))) = (mesh_of(pa, fa), mesh_of(pb, fb)) else { return best };
+    for (body, f, onto, way) in [(ba, fa, mb, -1.0), (bb, fb, ma, 1.0)] {
+        let rays = crate::checks::Bvh::new(onto);
+        for (_, face) in body.faces.iter().enumerate().filter(|(k, _)| f.is_none_or(|f| feature_of(body, *k) == f)) {
+            for c in face.loops.iter().flat_map(|l| &body.loops[l.ix()].coedges) {
+                let e = &body.edges[body.coedges[c.ix()].edge.ix()];
+                for i in 0..=32 {
+                    let x = e.curve.eval(e.t0 + (e.t1 - e.t0) * i as f64 / 32.0);
+                    if let Some((t, _)) = rays.first_hit_before(x, Vec3 { x: 0.0, y: 0.0, z: way }, 1e-6, best.0) {
+                        best = (t, x);
+                    }
+                }
+            }
+        }
+    }
+    best
+}
+
+/// Where the edges of either part lie on a face of the other.
+fn edge_contact(pa: &PartModel, fa: Option<&str>, pb: &PartModel, fb: Option<&str>) -> Vec<Vec3> {
+    use ploceus_kernel::{FaceId, uvpoly};
+    let mut out = Vec::new();
+    for ((p, f), (q, g)) in [((pa, fa), (pb, fb)), ((pb, fb), (pa, fa))] {
+        let (Ok((_, bp)), Ok((mq, bq))) = (mesh_of(p, f), mesh_of(q, g)) else { continue };
+        // (The faces asked about, each with the box of its facets, which cut inside its curves.)
+        let mut boxes: std::collections::BTreeMap<usize, (Vec3, Vec3)> = Default::default();
+        for (t, f) in mq.triangles.iter().zip(&mq.tri_face) {
+            for x in t.map(|i| mq.positions[i as usize]) {
+                let b = boxes.entry(f.ix()).or_insert((x, x));
+                *b = (b.0.min(x), b.1.max(x));
+            }
+        }
+        let over = ploceus_geom::v3(0.5, 0.5, 0.5);
+        let faces: Vec<_> = boxes
+            .into_iter()
+            .map(|(k, (lo, hi))| {
+                let id = FaceId(k as u32);
+                (bq.surface_of(id), uvpoly::FacePoly::new(&uvpoly::face_loops(bq, id), bq.surface_of(id)), lo - over, hi + over)
+            })
+            .collect();
+        let mut seen = std::collections::HashSet::new();
+        for (k, face) in bp.faces.iter().enumerate() {
+            if f.is_some_and(|f| feature_of(bp, k) != f) {
+                continue;
+            }
+            for c in face.loops.iter().flat_map(|l| &bp.loops[l.ix()].coedges) {
+                let id = bp.coedges[c.ix()].edge;
+                if !seen.insert(id.ix()) {
+                    continue;
+                }
+                let e = &bp.edges[id.ix()];
+                for i in 0..=24 {
+                    let x = e.curve.eval(e.t0 + (e.t1 - e.t0) * i as f64 / 24.0);
+                    let on = |(s, poly, lo, hi): &(&ploceus_geom::Surface, uvpoly::FacePoly, Vec3, Vec3)| {
+                        (0..3).all(|a| lo[a] <= x[a] && x[a] <= hi[a]) && {
+                            let uv = s.project(x);
+                            let y = s.eval(uv.x, uv.y);
+                            y.distance(x) < 0.005 && uvpoly::point_on_face(s, poly, y, 1e-3)
+                        }
+                    };
+                    if faces.iter().any(on) {
+                        out.push(x);
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The gap `g` measured on the meshes near `at`, settled on the exact faces there: facets cut
+/// inside curves.
+fn on_exact_faces(pa: &PartModel, fa: Option<&str>, pb: &PartModel, fb: Option<&str>, g: f64, at: Vec3) -> Result<f64, String> {
+    let (ma, ba) = mesh_of(pa, fa)?;
+    let (mb, bb) = mesh_of(pb, fb)?;
+    let exact = crate::exact_gap(ba, &ma, bb, &mb, at, g);
+    Ok(if exact.is_finite() && (exact - g).abs() < 0.05 { exact } else { g })
 }
 
 /// `clearance(lid, box)`: the smallest gap between faces that look at each other, leaving out
@@ -396,14 +576,10 @@ pub(crate) fn clearance_with(ev: &Ev, args: &[Arg], posed: &dyn Fn(&PartModel) -
     if let Some((d, at)) = s.inside {
         return Ok((0.0, format!(": they overlap, {} running {} mm into {} near {}", named(pa, &fa, ""), r2(d), named(pb, &fb, ""), pt(at))));
     }
-    let touch = if s.contact >= 0.5 { format!("; left out where they touch: {}", touching_text(&s, pa, pb)) } else { String::new() };
+    let touch = if s.contact >= 0.5 { format!("; where they touch does not count, nor the chamfers and rounds beside it: {}", touching_text(&s, pa, pb)) } else { String::new() };
     let Some((g, p, q, x, y)) = s.gap else {
         return Err(format!("no faces of {} and {} face each other across a gap{touch}", named(pa, &fa, ""), named(pb, &fb, "")));
     };
-    // The facets cut inside curves: settle it on the exact faces there.
-    let (ma, ba) = mesh_of(pa, fa.as_deref())?;
-    let (mb, bb) = mesh_of(pb, fb.as_deref())?;
-    let exact = crate::exact_gap(ba, &ma, bb, &mb, (p + q) * 0.5, g);
-    let g = if exact.is_finite() && (exact - g).abs() < 0.05 { exact } else { g };
+    let g = on_exact_faces(pa, fa.as_deref(), pb, fb.as_deref(), g, (p + q) * 0.5)?;
     Ok((g, format!(", between `{}.{x}` and `{}.{y}` near {}{touch}", pa.name, pb.name, pt((p + q) * 0.5))))
 }

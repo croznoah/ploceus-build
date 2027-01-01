@@ -57,13 +57,15 @@ To look at the flat pattern with its bends lettered: `ploceus drawing design.wea
 
 # Cut from flat sheet
 
-`made: cut`: laser, water, router or saw, straight through. A flat `box`, `polygon` or `rounded_box` as thick as the sheet, holes `through`. In wood, screw holes, countersinks and holes drilled into an end are fine too. A part with pockets or grooves (router to a depth) is `made: machined`.
+`made: cut`: laser, water, router or saw, straight through. A flat `box`, `polygon` or `rounded_box` as thick as the sheet, holes `through`. In wood, screw holes, countersinks and holes drilled into an end are fine too. A part with pockets or grooves (router to a depth) is `made: machined`, which gives no flat DXF. An edge routed round or bevelled after cutting out stays `made: cut`: W0768 lists it as a second step, for your reply to name.
 
 - **Router** (plywood, MDF, thick plastic): a round bit leaves a round inside corner, so a square tab does not go into a
   plain slot. `cut routed_box(w, d, h:, bit: 6)` is the opening with a small round relief in each corner (dogbones), placed as a `box` is.
   A notch from an edge: the same shape with its middle on the edge, twice as long as the notch is deep.
-- **Laser** (acrylic, plywood to about 6 mm, thin steel): corners come out sharp; `cut box` is right. The beam takes about 0.1 to 0.2 mm: say so in your reply, the shop offsets for it.
-- Slot width = the other sheet's real thickness + 0.2 (plywood sold as 18 mm is often 17.5: make it a `param`).
+- **Laser** (acrylic, plywood to about 6 mm, thin steel): corners come out sharp; `cut box` is right. Draw every part at its finished size: the DXF is that size, and the shop offsets for the beam (0.1 to 0.2 mm wide). Cut without an offset, each joint is looser by the width of the beam. Say in your reply which it is drawn for.
+- Slot width = the other sheet's real thickness + 0.2 for a router, + 0.1 for a laser (plywood sold as 18 mm is often 17.5: make it a `param`).
+- Boards that cross (dividers, a wine rack, an egg-crate base) take a slot each, half their height: the ones from the top, the others from below, a little deeper than half so that the edges end level:
+  `slots = cut box(sheet + 0.2, sheet + 2, h: h/2 + 1.25) at [for x in xs: {x: x, y: ys[j], z: -1}]` in the one, and at `z: h/2 - 0.25` in the other with the first two sizes the other way round. `seated` and `clearance(a, b) >= 0.05` check the joint. Boards that stay together are glued (`glue a to b 5 MPa`, a line at the top level) or screwed; a slot holds nothing down.
 - Wood is strong along its grain only; plywood along its two directions, weak through its thickness and a quarter as stiff pulled slantwise between them. A part is taken as cut with most of its straight edges along those directions.
 - Many holes: `at grid(…)`, or a honeycomb: `hexgrid(pitch, d: 80)` (points within a circle) or `hexgrid(pitch, w: 100, h: 60)`,
   one in the middle, `along: y` to turn it, `centre: {x: …, y: …}` to move it. Leave the hole's own size off: `hexgrid(14, d: 80 - 12)`.

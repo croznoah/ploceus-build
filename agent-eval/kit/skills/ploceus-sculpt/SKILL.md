@@ -17,7 +17,7 @@ part strap material PETG {
 
 - `bend(angle, toward:, r:, at:, along:)`: curls the part toward `toward` round an inside radius `r` (default: the part's thickness). It bends along `along` (default: the part's longest side), starting `at` that coordinate (default: so the bend is centred). The part's middle layer keeps its length.
 - `twist(angle, along:, from:, to:)`: turns the part about its middle line along `along` (default: its longest side), evenly from `from` to `to` (default: end to end). Past `to` the part is turned through the whole angle.
-- `bulge(amount, along:, from:, to:)` / `pinch(amount, …)`: the sides move out (or in) by `amount` at most, half way between `from` and `to`, fading smoothly to nothing at both. A pinch that would squeeze the part to nothing is refused, and the fix says how much is possible.
+- `bulge(amount, along:, from:, to:)` / `pinch(amount, …)`: the sides move out (or in) by `amount` at most, half way between `from` and `to`, fading smoothly to nothing at both. Only the outermost points move by all of it: what is nearer the middle line moves less in proportion, so a hollow part's walls get thinner in a pinch and thicker in a bulge. A pinch that would squeeze the part to nothing is refused, and the fix says how much is possible.
 
 The digest says how exact the result is: `all 16 faces exact` (a bent flat is an exact cylinder) or `18 faces exact, 8 fitted within 2e-7 mm`.
 
@@ -27,6 +27,25 @@ part vase material PLA {
   turn  = twist(90 deg, along: +z)
   belly = bulge(6, along: +z, from: 10, to: 90)
 }
+```
+
+A part that is hollow already twists walls and all. A lobed vase: two radii in turn give the lobes, `r:` softens them, the same outline a wall smaller is the inside, and the twist comes last:
+
+```
+param tall = 150 in 120..180
+param turn = 100 in 40..140           // degrees
+param wall = 2.4 in 2..3
+let at_r(d, i, g) = d/2*(if i % 2 == 0 then 1 else 0.75) - g
+let star(d, g: 0) = polygon([for i in 0..9: [at_r(d, i, g)*cos(36*i), at_r(d, i, g)*sin(36*i)]], r: d*0.1)
+let inner = 1.25*wall                 // along the radius, so the slanting flanks keep the wall
+
+part vase material PLA {
+  body   = loft(star(52), star(66), star(30), star(40), at: [0, 0.3*tall, 0.8*tall, tall])
+  hollow = cut loft(star(52, g: inner), star(66, g: inner), star(30, g: inner), star(40, g: inner), at: [0, 0.3*tall, 0.8*tall, tall]) at {x: 0, y: 0, z: 0}
+  floor  = add loft(star(52, g: inner/2), star(54, g: inner/2), h: 5) at {x: 0, y: 0, z: 0}
+  spiral = twist(turn, along: +z)
+}
+check min_wall(vase) >= 1.6
 ```
 
 # Animals, figures and grips
@@ -47,7 +66,7 @@ Let each piece go well into the body (a third of its size), clear of the next on
 
 # Text and outlines on a curved face
 
-Text placed on a round face (`on mug.side`, a cone, a ball) is wrapped onto it: each letter keeps its size along the face, and cut text's floors follow the face at the same depth everywhere (a cylinder `depth` smaller). A flat outline (`box`, `slot`, `polygon`, `spline` outlines) wraps the same way when you write `wrap` after it; without `wrap` it is placed straight, as before.
+Text placed on a round face (`on mug.side`, a cone, a ball) is wrapped onto it: each letter keeps its size along the face, and cut text's floors follow the face at the same depth everywhere (a cylinder `depth` smaller). A flat outline (`box`, `slot`, `polygon`, `spline` outlines) wraps the same way when you write `wrap` after it; without `wrap` it is placed straight, as before. Copies of a wrapped cut that make one running line (a wavy rim: one wave, `repeat 6 around z`) meet end to end when the outline is exactly one wave wide (`pi*d/6`) and leaves at the height and in the direction it came in (start and end halfway up a slope, not at a crest); its rim is then rounded with `fillet edges(edge, [body, bore]) 1`.
 
 ```
 part mug material PLA {

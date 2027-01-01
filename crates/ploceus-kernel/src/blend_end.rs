@@ -182,7 +182,11 @@ pub(crate) fn walls(b: &Body, v: VertexId, sup: [FaceId; 2], out: Vec3, ahead: V
                 }
                 let q = ed.curve.eval(ed.curve.project(p).clamp(ed.t0.min(ed.t1), ed.t0.max(ed.t1)));
                 // (The other side of the plate the blend stands on is never in its way.)
-                let behind = sup.iter().any(|&s| normal_at(b, s, p).dot(normal_at(b, g, q)) < -0.9);
+                // (Nor is one across the wall the blend runs up: the tool fills on this side of it.)
+                let behind = sup.iter().any(|&s| {
+                    let n = normal_at(b, s, p);
+                    n.dot(normal_at(b, g, q)) < -0.9 || matches!(b.surface_of(s), Surface::Plane { .. }) && (q - p).dot(n) < -1e-4
+                });
                 if q.distance(p) > near || behind || !(crate::blend::edge_is_smooth(b, e) || crate::blend::edge_is_sharp_outside(b, e)) {
                     continue;
                 }

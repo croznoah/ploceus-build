@@ -1,9 +1,11 @@
 """Offline Freehand harness integration tests. Run after cargo build --release."""
+import argparse
 import json
 import base64
 import os
 import struct
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -17,6 +19,14 @@ part base material PLA {
     x = box(12,12,h: high)
 }
 check height(base) >= 20
+"""
+HELD = """printer { nozzle: 0.4 mm, layer: 0.2 mm }
+part arm material PETG {
+  body = box(80, 20, h: 8)
+}
+fixed arm.body.side(-x)
+load 10 N on arm.body.side(+x) toward -z
+check safety_factor(arm) >= 2
 """
 
 
@@ -45,11 +55,27 @@ class WorkbenchTests(unittest.TestCase):
         self.assertIn("[unchanged]", again)
         self.assertTrue(again.rstrip().endswith("end: 0 errors, 0 warnings"), again)
 
+    def test_a_problem_told_twice_in_one_call_is_told_once(self):
+        one = "error[E0514] base.c: no such face\n  --> design.weave:3:5\n   = fix: did you mean `b.top`\n"
+        said = wb.once("built\n" + one + "end: 1 error\nno check was run\n" + one + "wrote a.png\n")
+        self.assertEqual(said, "built\n" + one + "end: 1 error\nno check was run\n(1 problem as above)\nwrote a.png\n")
+        self.assertEqual(wb.once(one + one.replace("base.c", "base.d")), one + one.replace("base.c", "base.d"))
+
+    def test_the_gate_finds_the_answers_the_agents_shell_kept(self):
+        home = self.s.state / "home"
+        s = wb.Session(run.PLOCEUS, self.root, self.s.state / "2", docs=self.docs, home=home)
+        s.start("A 20 mm cube")
+        with mock.patch.object(wb.subprocess, "run", side_effect=lambda *a, **k: self.assertEqual(k["env"]["HOME"], str(home)) or mock.DEFAULT) as ran:
+            ran.return_value = subprocess.CompletedProcess([], 1, "{}", "")
+            s.path.write_text(BOX)
+            s.check()
+        self.assertTrue(ran.called)
+
     def test_exploration(self):
         self.s.path.write_text(BOX)
-        self.assertIn("12 x 12 x 24", self.cli("inspect", "design.weave", "--set", "high=24"))
-        self.cli("verify", "design.weave", "--set", "high=12", success=False)
-        self.cli("verify", "design.weave")
+        self.assertIn("12 x 12 x 24", self.cli("build", "design.weave", "--set", "high=24"))
+        self.cli("build", "design.weave", "--strict", "--set", "high=12", success=False)
+        self.cli("build", "design.weave", "--strict")
         rows = self.cli("sweep", "design.weave", "--param", "high=10:30:10", "--require", "checks")
         self.assertIn("reject high=10", rows)
         self.assertIn("pass high=20", rows)
@@ -143,14 +169,35 @@ ploceus render design.weave a.png --view iso --max-dim 672x476 --then b.png --vi
         self.assertTrue(self.s.check())
 
     def test_a_design_is_not_done_before_its_simulated_checks_ran(self):
-        self.s.path.write_text("printer { nozzle: 0.4 mm, layer: 0.2 mm }\npart arm material PETG {\n  body = box(80, 20, h: 8)\n}\nfixed arm.body.side(-x)\n"
-                               "load 10 N on arm.body.side(+x) toward -z\ncheck safety_factor(arm) >= 2\n")
+        self.s.path.write_text(HELD)
         with mock.patch.dict(os.environ, {"PLOCEUS_SIM_CACHE": str(self.s.state / "kept")}):
             said = self.s.check()[0]["text"]
             self.assertIn("safety_factor(arm) >= 2", said)
             self.assertIn("ploceus test design.weave", said)
             self.cli("test", "design.weave")
             self.assertEqual(self.s.check(), [])
+
+    @unittest.skipUnless(wb.bash(), "requires Bash")
+    def test_simulation_switched_off_reaches_the_agents_shell_and_the_gate(self):
+        """From `run.py` down: what it gives Claude Code, what that gives the tool server, and its shell."""
+        fake = self.root.parent / "claude"
+        fake.write_text(f"""#!{sys.executable}
+import json, os, sys
+servers = json.loads(sys.argv[sys.argv.index("--mcp-config") + 1])["mcpServers"]
+print(json.dumps({{"type": "seen", "own": os.environ.get("PLOCEUS_SIMULATION"), "server": servers["ploceus"].get("env")}}))
+""")
+        fake.chmod(0o755)
+        args = argparse.Namespace(model="m", effort="medium", budget=1, build_tool=True, variant="H", timeout=60, capture="")
+        for value in ("off", None):
+            given = {"CLAUDE_BIN": str(fake), "PLOCEUS_EVAL_TOKEN": "test", **({"PLOCEUS_SIMULATION": value} if value else {})}
+            with mock.patch.dict(os.environ, given):
+                if value is None:
+                    os.environ.pop("PLOCEUS_SIMULATION", None)
+                events, _ = run.run_agent({"id": "t", "prompt": "p"}, self.root, args)
+                self.assertEqual((events[0]["own"], events[0]["server"]), (value, {"PLOCEUS_SIMULATION": value} if value else None))
+                self.assertIn(f"={value or ''}=", self.b.shell({"command": "echo =${PLOCEUS_SIMULATION}="})[0]["text"])
+                self.s.path.write_text(HELD)
+                self.assertEqual("not run since" in "".join(b["text"] for b in self.s.check()), value is None)
 
     def test_a_check_that_is_not_proven_is_no_pass(self):
         self.s.path.write_text("part arm material al6061 {\n  a = box(100, 20, h: 10)\n}\nfixed arm.a.side(-x)\nload 240 N on arm.a.side(+x) toward -z\n"

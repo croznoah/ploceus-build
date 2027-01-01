@@ -604,7 +604,8 @@ pub fn search(query: &str) -> Vec<(&'static Entry, Option<usize>)> {
             } else if digits && let Some(it) = Item::sized(e, w) {
                 score += 2;
                 row = it.row;
-            } else if e.calls.iter().flatten().any(|c| c.starts_with(w.as_str())) || e.kind.starts_with(w.as_str()) {
+            } else if e.calls.iter().flatten().any(|c| c.starts_with(w.as_str())) || e.kind.starts_with(w.as_str()) || w.len() > 1 && e.sizes.iter().any(|s| norm_size(s).starts_with(w.as_str())) {
+                // (`SJ`: how a maker's numbers begin.)
                 score += 1;
             } else {
                 all = false;
@@ -652,6 +653,7 @@ pub(crate) fn number(e: &Expr, env: &[(String, f64)]) -> Option<f64> {
                 ("min", [a, b]) => Some(a.min(*b)),
                 ("max", [a, b]) => Some(a.max(*b)),
                 ("round_down", [a]) => Some((a + 1e-9).floor()),
+                ("round", [a]) => Some((a + 0.5 + 1e-9).floor()),
                 ("round_up", [a]) => Some((a - 1e-9).ceil()),
                 ("sqrt", [a]) if *a >= 0.0 => Some(a.sqrt()),
                 ("tan", [a]) => Some(a.to_radians().dtan()),

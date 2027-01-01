@@ -146,7 +146,7 @@ fn the_digest_names_its_problems_first_and_ends_with_the_first_fix() {
     assert!(lines[..4].iter().any(|l| l.starts_with("problems: E0514 base.c")), "{d}");
     // `tail -1` shows the counts and what to do first.
     let last = lines.last().unwrap();
-    assert!(last.starts_with("end: 1 error, 0 warnings; first error[E0514] base.c; fix: did you mean `b.top`"), "{last}");
+    assert!(last.starts_with("end: 1 error, 0 warnings; first error[E0514] base.c; idea: did you mean `b.top`"), "{last}");
     // Summarised, the end line is still last.
     let short = digest_with(&m, src, "e.weave", &DigestOpts { budget: 300, detail: vec![] });
     assert_eq!(short.lines().last(), Some(*last), "{short}");

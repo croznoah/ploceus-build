@@ -15,6 +15,8 @@ Sweeps and lofts take flat outlines. Any flat shape written without a height is 
 
 A `spline` outline with `h:` is a shape like any other: `blob = spline([0, 0], [30, -4], [42, 12], [25, 30], h: 8)`, `cut spline(…, depth: 3) on body.top`. It can be revolved (`revolve(spline(…))`, kept off the axis: x > 0 all round) and drafted. Its edges round like any other (`fillet body.top.edges 2`, `fillet outside 1.5`; see `ploceus-edges`).
 
+For straights that flow into curves (a teardrop, a pear, a spoon rest) use a `polygon` with large corner radii, `[x, y, r: 60]`: each arc leaves its sides smoothly, so a fillet runs all the way round. A spline meets a straight side at whatever angle its points give, and a crease of a degree or two there stops fillets and leaves slivers.
+
 Part smooth, part straight: inside a `polygon`, `spline([x, y], …)` with one or more points is a smooth run through them, from the point before to the point after, which stay sharp corners: `polygon([0, 0], [20, 0], spline([28, 25], [16, 50]), [12, 70], [0, 70])` is a vase side with a straight base and top. The run is one face, `side(i)` from the corner it starts at (here `side(2)`). Corners next to a run cannot be rounded. It extrudes, cuts, drafts and revolves like any polygon (for a revolve, keep the run off the axis).
 
 # Sweep
@@ -45,6 +47,8 @@ Faces: `name.bottom` (the start), `name.top` (the end: place things on it, `knob
 # Loft
 
 `loft(outline1, outline2, …, h: 30)` blends from each outline to the next, spread evenly over the height; `at: [0, 10, 30]` gives a height per outline instead. Two outlines join with straight (ruled) sides; three or more with a smooth curve through them (`ruled: true` keeps straight sides between each pair). The curve swells past two equal outlines in a row, to turn into the next ones: a straight stretch is two lofts, or `ruled: true`; the digest line says by how much. Each outline is parallel to the face. To lean a support or shift a grip, specify local origins instead of heights, e.g. `loft(rect(36,24,r: 6),rect(24,16,r: 5),at: [[0,0,0],[0,12,50]])`. The top shifts 12 along local y and rises 50. Give one triple per outline with increasing z. Use `ruled: true` if smooth interpolation would overshoot.
+
+The same bar both ways: 16 high and 28 deep, running along x. `loft(ellipse(28, 16), …) … along +x` takes `[y, z]`, so depth first. `sweep(ellipse(16, 28), along: path([0, 0, -40], [0, 0, 0], [60, 0, 0], r: 16))` starts upright, where the outline is `[x, y]`, and what was x turns up with the bend: height first.
 
 Along a path (a spine): `loft(circle(d: 20), rect(12, 12), along: path([0, 0, 0], [0, 0, 40], [40, 0, 40], r: 20))` stands each outline square to the path and bends with it, the outline changing with distance along it (a horn, a curved grip, a duct from round to square round a corner). `at: [0, 30, 71.4]` gives each outline's distance along the path (mm), or its share of the path from 0 to 1 (`at: [0, 0.3, 1]`, which keeps its places when a param changes the path); the digest line says how long the path is; without `at` they spread over its whole length. `h:` does not apply (E0575). The path's corners must be rounded wider than the outlines reach, as for a sweep.
 
@@ -85,6 +89,8 @@ By default a thread is **cosmetic**: added, it is a plain cylinder at the major 
 
 - **Cosmetic**: the thread is made after printing or machining (a tap or die cuts it, or a self-tapping screw forms it in plastic). A hole for a metal screw is the usual case.
 - **`real: true`**: the printed part itself must screw onto or into another part: a bottle neck and its cap, a printed nut and bolt, a jar lid. This models the helical ISO thread (60-degree flanks, right hand). It takes a few seconds to build, and later features on that part take a little longer, so add it near the end. Cutting through it afterwards works (`mouth = cut cylinder(d: 14, depth: 40) on neck.top`).
+
+A groove cut by `cut thread` fades out over its last turn: right through a part, give it a `depth:` at least a pitch more than the part is thick, or the screw runs into what is left there.
 
 Two modelled threads mesh only when they are turned to match. Write `mates:` in the one lower down in the file: `spindle = add thread(d: 12, pitch: 1.75, l: 40, real: true, mates: base.nut) on journal.top`. The build turns it to run down the middle of the other's groove, and keeps it there when sizes change; do not search for a `spin` angle by hand. Same axis, same pitch, one added and one cut.
 

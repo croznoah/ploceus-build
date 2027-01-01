@@ -450,7 +450,7 @@ fn line_with(words: &[String], count: u32, clauses: &[ploceus_lang::ast::Clause]
     let words: Vec<String> = words.iter().map(|w| if screw_size(std::slice::from_ref(w)).is_some() || (size.contains('x') && w.contains('x') && w.split('x').all(|p| p.parse::<f64>().is_ok())) { size.to_string() } else { w.clone() }).collect();
     let count = clauses.iter().find(|c| c.kw.name == "count").and_then(|c| c.value.as_ref()).map_or(count.to_string(), |v| format!("{{{}}}", crate::expr::render(v)));
     let mut out = format!("hardware {} x{count}", words.join(" "));
-    for c in clauses.iter().filter(|c| c.kw.name != "count") {
+    for c in clauses.iter().filter(|c| c.kw.name != "count" && !(nut.is_some() && c.kw.name == "nut")) {
         let Some(v) = &c.value else { continue };
         let sep = if c.kw.name == "at" { " " } else { ": " };
         out += &format!(" {}{sep}{}", c.kw.name, crate::expr::render(v));
@@ -1025,7 +1025,9 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
                         .fix(format!("cut the hole from the other side of `{}`, where the head goes: `on` the face that looks away from `{other}`, or `along {}`", pm.name, crate::plan::dir_word(*z))),
                 );
             }
-            let meets = over.is_none() && ev.screwed.iter().any(|(a, b)| a != b && *a == pm.name) || !worst.is_empty();
+            // (One that goes into a wall that is not drawn reaches no part, whatever else is screwed to this one.)
+            let outside = worst.is_empty() && all_frames.iter().any(|(i, f, _)| into_the_world(file, ev, *i, f, note));
+            let meets = !outside && over.is_none() && ev.screwed.iter().any(|(a, b)| a != b && *a == pm.name) || !worst.is_empty();
             // (In a printed part it holds in less, and in a thin plate it goes right through.)
             let through = worst.last().is_some_and(|x| x.2 > 0.0);
             if meets && bite < if wood { 2.0 * d } else { 1.5 * d } && !(through && !wood) {
@@ -1052,7 +1054,11 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
                         .fix({
                             let shorter = ((l - out - 2.0) / 5.0).floor() * 5.0;
                             if bite - (l - out - shorter) < 2.0 * d {
-                                format!("thicker wood there: a shorter screw would have less than {} mm to hold in", trim(2.0 * d))
+                                if ev.parts[*k].given && !ev.parts[*k].bought {
+                                    format!("draw `{}` as thick as the real one is, {} mm or more for this screw: a shorter screw would have less than {} mm to hold in", ev.parts[*k].name, trim((bite + out + 2.0).ceil()), trim(2.0 * d))
+                                } else {
+                                    format!("thicker wood there: a shorter screw would have less than {} mm to hold in", trim(2.0 * d))
+                                }
                             } else {
                                 format!("`{}`, or thicker wood there", line(shorter))
                             }
@@ -1132,7 +1138,9 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
             };
             // Narrower: a pilot the screw threads into, or a clearance hole cut too small.
             let cut = if bore.is_some_and(|r| 2.0 * r < d) { format!("`hole(M{dd} tap)` if the screw threads into it, `hole(M{dd} clearance)` if it passes through") } else { format!("`hole(M{dd} clearance)`") };
-            if inserts.iter().any(|x| x.part == pi && x.d == d && x.path.split('`').any(|p| crate::value::split_copy(p).0 == crate::value::split_copy(&path).0)) {
+            if captive.is_some() {
+                text += &format!(": its length checked against the nut (the note above); what is under its head is not ({why})");
+            } else if inserts.iter().any(|x| x.part == pi && x.d == d && x.path.split('`').any(|p| crate::value::split_copy(p).0 == crate::value::split_copy(&path).0)) {
                 text += ": it turns in the insert there (its length not checked: nothing it goes through is named)";
             } else if tapped {
                 text += &format!(": length not checked (`{path}` is the hole it threads into; put `at` on the clearance hole it goes in through, if one is modelled)");
@@ -1365,7 +1373,7 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
                     // Through two parts or more, it is there to hold them: with no nut it does not.
                     // (Through one, what it goes into may be outside the design: a wall, a desk.)
                     let elsewhere = nuts_at.iter().any(|(p, size)| (size - d).abs() < 0.01 && names.iter().any(|n| n == p));
-                    if names.len() > 1 && insert.is_none() && on_bolt.is_none() && !elsewhere {
+                    if names.len() > 1 && insert.is_none() && on_bolt.is_none() && !elsewhere && !ev.diags.iter().any(|x| x.code == "E0580" && clauses.iter().any(|c| c.value.as_ref().is_some_and(|v| v.span == x.span))) {
                         ev.diags.push(
                             Diag::warning("W0730", format!("the {what} at `{path}` goes right through `{}` and out the far side with no nut there: the design has nothing for it to hold with, so no check counts it", names.join("`, `")), *span)
                                 .path(path.clone())
@@ -1479,13 +1487,13 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
         }
         // (Two of one product are that also where they are drawn differently: a left and a right wheel.)
         if let Some((_, l)) = own_things.iter_mut().find(|(j, l)| (named || *j == like[i]) && l.words == words) {
-            l.count += 1;
+            l.count += pieces(ev, i, &words);
             l.drawn.push(p.name.name.clone());
             add_told(l, page, specs);
             continue;
         }
         let none = Thing { item: Err(Miss::Kind(Vec::new())), screw: None, nut: None, insert: None };
-        let mut l = line(&none, p.name.span, 1, &words, &None);
+        let mut l = line(&none, p.name.span, pieces(ev, i, &words), &words, &None);
         (l.source, l.specs, l.drawn, l.each) = (page, specs, vec![p.name.name.clone()], true);
         // (Its own size, longest first: an axle is bought by its length.)
         l.dims = own_size(room);
@@ -1501,6 +1509,18 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
         model.hardware.push(l);
     }
     bom
+}
+
+/// How many of it one bought part is: four equal discs drawn in one part are four pads to buy,
+/// unless its words say that they come together ("a pack of 4", "pair of hinges").
+fn pieces(ev: &Ev, i: usize, words: &str) -> u32 {
+    let Some(b) = &ev.parts[i].body else { return 1 };
+    let together = ["pack", "set", "pair", "kit", "strip", "sheet", "bag", "box", "assembly", "chain"];
+    if b.shells.len() < 2 || words.split(|c: char| !c.is_alphabetic()).any(|w| together.contains(&w.to_lowercase().trim_end_matches('s'))) {
+        return 1;
+    }
+    let v = ploceus_kernel::shell_volumes(b);
+    if v.iter().all(|x| *x > 0.0 && (x - v[0]).abs() < 1e-6 * v[0]) { v.len() as u32 } else { 1 }
 }
 
 /// How long, wide and high what is drawn is, longest first.
@@ -1859,7 +1879,11 @@ fn buried_head(ev: &mut Ev, it: &Bought, what: &str, places: &[(usize, String, V
             ev.diags.push(
                 Diag::warning("W0584", format!("no room for the {name} of the {what} at `{path}`: it stands {} to {} mm out of the face at ({}, {}, {}), {} mm across, and `{other}` is there", trim(r1(from)), trim(r1(to)), r1(o.x), r1(o.y), r1(o.z), trim(r1(d))), span)
                     .path(path)
-                    .fix(if name == "head" { format!("sink the head (`cut hole(… counterbore)`, a countersunk screw in a countersunk hole), or cut room for it in `{other}`; if the head goes on the other side of `{own}`, cut the hole from there") } else { format!("sink it deeper (a wider seat for the collar), or cut room for it in `{other}`: a ball needs its dent there") }),
+                    .fix(if name == "head" { {
+                        // Most often the hole was cut from the wrong end: the head goes where it starts.
+                        let base = crate::value::split_copy(feat).0;
+                        format!("if the head goes at the hole's other end, cut `{base}` from there: the head sits where the hole starts, and a hole placed with `at` alone starts at its point and goes up (`along -z` from the top goes down). Else sink the head (`cut hole(… counterbore)`, a countersunk screw in a countersunk hole), or cut room for it in `{other}`")
+                    } } else { format!("sink it deeper (a wider seat for the collar), or cut room for it in `{other}`: a ball needs its dent there") }),
             );
         }
     }
@@ -2054,7 +2078,28 @@ pub(crate) fn part_lines(ev: &Ev) -> Vec<BomLine> {
 
 /// The bill of materials as one digest note.
 pub(crate) fn note(lines: &[BomLine]) -> Option<crate::Note> {
-    let group = |k: BomKind| lines.iter().filter(|l| l.kind == k).map(|l| if l.count > 1 { format!("{}x {}", l.count, l.what) } else { l.what.clone() }).collect::<Vec<_>>();
+    // What is bought in several places for the same is one line; so are parts that weigh the same.
+    let group = |k: BomKind| {
+        let mut all: Vec<(u32, Vec<&str>, &str)> = Vec::new();
+        for l in lines.iter().filter(|l| l.kind == k) {
+            let (name, rest) = if k == BomKind::Made { l.what.split_once(" (").unwrap_or((&l.what, "")) } else { ("", l.what.as_str()) };
+            match all.iter_mut().find(|a| a.2 == rest && !rest.is_empty()) {
+                Some(a) => {
+                    a.0 += l.count;
+                    a.1.push(name);
+                }
+                None => all.push((l.count, vec![name], rest)),
+            }
+        }
+        all.into_iter()
+            .map(|(n, names, rest)| match k {
+                BomKind::Made if rest.is_empty() => names.join(", "),
+                BomKind::Made => format!("{} ({}{rest}", names.join(", "), if names.len() > 1 { "each " } else { "" }),
+                _ if n > 1 => format!("{n}x {rest}"),
+                _ => rest.to_string(),
+            })
+            .collect::<Vec<_>>()
+    };
     let (made, bought, refs) = (group(BomKind::Made), group(BomKind::Bought), group(BomKind::Reference));
     if made.len() + bought.len() < 2 && refs.is_empty() {
         return None;

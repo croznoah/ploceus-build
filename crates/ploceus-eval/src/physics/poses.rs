@@ -39,12 +39,8 @@ pub(crate) fn tip_angle(cx: &Cx, args: &[ploceus_lang::ast::Arg]) -> Res<Answer>
     let i = cx.part_arg(first)?;
     let mut group = vec![i];
     if let Some(w) = named(args, "with") {
-        let items: Vec<&ploceus_lang::ast::Expr> = match &w.kind {
-            ExprKind::List(v) => v.iter().collect(),
-            _ => vec![w],
-        };
-        for it in items {
-            let k = cx.part_arg(it)?;
+        for it in cx.ev.with_each(w) {
+            let k = cx.part_arg(&it)?;
             if !group.contains(&k) {
                 group.push(k);
             }

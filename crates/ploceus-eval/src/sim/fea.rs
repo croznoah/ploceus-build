@@ -1609,9 +1609,9 @@ pub(crate) fn answer(o: &FeaOut, mat: &SimMat) -> Answer {
             why = if o.notes.iter().any(|n| n == STANDS) {
                 format!("it still stands at {} times these loads, but the squeeze bends it more than they do at first: {} times alone, {why}", g(b), g(safety))
             } else if s > 0.98 * b {
-                format!("it buckles at {} times these loads, before anything in it gives way: {} times alone, {why}", g(b), g(safety))
+                format!("it buckles at {} times these loads, before anything in it gives way: stress alone would allow {} times, {why}", g(b), g(safety))
             } else {
-                format!("the nearer it comes to {} times these loads, where it buckles, the more they bend it: {} times alone, {why}", g(b), g(safety))
+                format!("it buckles at {} times these loads and bends more on the way there; stress alone would allow {} times, {why}", g(b), g(safety))
             };
             off.0 = off.0.zip(buckling_off).map(|(a, by)| nearing_off(&leans, safety, b, a, by));
             safety = s;

@@ -40,13 +40,13 @@ const MOST_MEMORY: u64 = 3 << 30;
 pub const SERVE: &str = "__warm";
 
 /// The commands worth a helper: those that build a design.
-const COMMANDS: &[&str] = &["build", "inspect", "verify", "render", "probe", "drawing"];
+const COMMANDS: &[&str] = &["build", "render", "probe", "drawing"];
 
 /// Settings a helper can be started with (they are part of its `identity`). With any other
 /// `PLOCEUS_…` variable the command runs by itself: those print to the terminal, time or record
 /// a run, or turn caches off.
 const SETTINGS: &[&str] = &[
-    "PLOCEUS_WARM_DIR", "PLOCEUS_NO_HISTORY", "PLOCEUS_HISTORY_DIR", "PLOCEUS_SIM_CACHE", "PLOCEUS_THREADS", "PLOCEUS_FEATURE_BUDGET_S", "PLOCEUS_FIX_BUDGET_MS", "PLOCEUS_ROUND_BUDGET_S",
+    "PLOCEUS_WARM_DIR", "PLOCEUS_SIMULATION", "PLOCEUS_NO_HISTORY", "PLOCEUS_HISTORY_DIR", "PLOCEUS_SIM_CACHE", "PLOCEUS_THREADS", "PLOCEUS_FEATURE_BUDGET_S", "PLOCEUS_FIX_BUDGET_MS", "PLOCEUS_ROUND_BUDGET_S",
 ];
 
 /// This process is itself one that stays (`ploceus mcp`, a helper): it runs commands itself.

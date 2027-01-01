@@ -1,0 +1,18 @@
+[
+ {
+  "id": "e80a-ladder-feet",
+  "prompt": "Feet for a wooden ladder, the legs are 60 by 25 mm, so it does not scratch the floor."
+ },
+ {
+  "id": "e80b-seed-dibber",
+  "prompt": "A tool to poke holes for seeds at the right depth, with marks each centimetre."
+ },
+ {
+  "id": "e80c-toothbrush-travel-cap",
+  "prompt": "A travel cover for my toothbrush head."
+ },
+ {
+  "id": "e80d-lamp-pull",
+  "prompt": "A pull knob shaped like a little lighthouse for a lamp cord 2 mm thick."
+ }
+]

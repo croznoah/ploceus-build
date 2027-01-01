@@ -298,7 +298,7 @@ pub(crate) fn call(base_dir: Option<&Path>, a: &mut Args, s: Span) -> R<Value> {
         let colour = p.colour.map(|c| format!(", colour {}", hex(c))).unwrap_or_default();
         let desc = format!("import \"{file}\" (solid {number} of {n}, {} faces{name}{colour})", p.body.faces.len());
         let spec = ImportSpec { file, body: Arc::new(p.body.clone()), healed: p.healed.clone() };
-        return Ok(Value::Shape(Box::new(Shape { kind: ShapeKind::Freeform(Arc::new(Spec::Import(Arc::new(spec)))), h: None, desc })));
+        return Ok(Value::Shape(Box::new(Shape { kind: ShapeKind::Freeform(Arc::new(Spec::Import(Arc::new(spec)))), h: None, desc, was: None })));
     }
     if let Some(d) = missing(&file, &imp, fs) {
         return Err(Fail::D(d));
@@ -321,7 +321,7 @@ pub(crate) fn call(base_dir: Option<&Path>, a: &mut Args, s: Span) -> R<Value> {
         imp.body.faces.len()
     );
     let spec = ImportSpec { file, body: Arc::new(imp.body.clone()), healed: imp.healed.clone() };
-    Ok(Value::Shape(Box::new(Shape { kind: ShapeKind::Freeform(Arc::new(Spec::Import(Arc::new(spec)))), h: None, desc })))
+    Ok(Value::Shape(Box::new(Shape { kind: ShapeKind::Freeform(Arc::new(Spec::Import(Arc::new(spec)))), h: None, desc, was: None })))
 }
 
 /// The CAD file a part is all of (`body = import("robot.step", solid: 3)`), as written: none
@@ -388,6 +388,6 @@ pub(crate) fn notes(sh: &crate::value::Shape, path: &str, span: Span) -> Vec<Dia
     vec![
         Diag::warning("W0614", format!("\"{}\" needed mending on the way in: {}", t.file, may.join("; ")), span)
             .path(path.to_string())
-            .fix("nothing to change if the part measures right (`ploceus inspect`); for an exact copy, export it again from its CAD program as a solid (STEP AP214 or AP242)"),
+            .fix("nothing to change if the part measures right (`ploceus build`); for an exact copy, export it again from its CAD program as a solid (STEP AP214 or AP242)"),
     ]
 }

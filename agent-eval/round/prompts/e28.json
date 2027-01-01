@@ -1,0 +1,18 @@
+[
+ {
+  "id": "e28a-microscope-slide",
+  "prompt": "A box for 10 microscope slides, 76 x 26 x 1 mm, standing on edge, with a lid."
+ },
+ {
+  "id": "e28b-laptop-riser",
+  "prompt": "Two feet that raise the back of a laptop by 40 mm."
+ },
+ {
+  "id": "e28c-trellis",
+  "prompt": "A small trellis for a pot plant, 200 mm high, printed flat, that pushes into the soil."
+ },
+ {
+  "id": "e28d-doorstop-hook",
+  "prompt": "A hook that hangs over the top of a 40 mm door and holds a bathrobe."
+ }
+]

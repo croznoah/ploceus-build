@@ -44,7 +44,11 @@ pub fn glue(a: &Body, fa: FaceId, b: &Body, fb: FaceId) -> Result<Body, KernelEr
         let found = ea.iter().find_map(|&o| {
             let od = &a.edges[o.ix()];
             let (os, oz) = (pt(a, od.start), pt(a, od.end));
-            let same = if os.distance(s) < MATCH * (1.0 + s.length()) && oz.distance(z) < MATCH * (1.0 + z.length()) {
+            // (A whole circle starts where it ends: which way it runs says whether it is the same.)
+            let round = ed.start == ed.end && od.start == od.end && os.distance(s) < MATCH * (1.0 + s.length());
+            let same = if round {
+                ed.curve.deriv(ed.t0).dot(od.curve.deriv(od.t0)) > 0.0
+            } else if os.distance(s) < MATCH * (1.0 + s.length()) && oz.distance(z) < MATCH * (1.0 + z.length()) {
                 true
             } else if os.distance(z) < MATCH * (1.0 + z.length()) && oz.distance(s) < MATCH * (1.0 + s.length()) {
                 false

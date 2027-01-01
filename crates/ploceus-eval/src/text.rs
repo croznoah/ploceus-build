@@ -26,6 +26,31 @@ pub struct TextSpec {
     pub outline: TextOutline,
     pub size: f64,
     pub bold: bool,
+    /// All ten digits at that size, where the words are a number: its neighbours on a scale, a dial
+    /// or a row of days have other digits.
+    pub digits: Option<TextOutline>,
+    /// Its letters set again at another size or spacing, for the fix of a warning.
+    again: Again,
+}
+
+/// What it takes to set the same words again.
+struct Again {
+    font: std::borrow::Cow<'static, [u8]>,
+    spacing: f64,
+    align: Align,
+}
+
+impl std::fmt::Debug for Again {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "font of {} bytes, spacing {}", self.font.len(), self.spacing)
+    }
+}
+
+impl TextSpec {
+    fn set(&self, size: f64, more: f64, bold: bool) -> Option<TextOutline> {
+        let font: &[u8] = if bold && !self.bold { ploceus_kernel::text::bundled(true) } else { &self.again.font };
+        ploceus_kernel::text::outline(font, &self.text, &TextStyle { size, spacing: self.again.spacing + more, align: self.again.align }).ok()
+    }
 }
 
 fn err(code: &'static str, msg: impl Into<String>, span: Span) -> Fail {
@@ -83,7 +108,7 @@ pub(crate) fn call(base_dir: Option<&std::path::Path>, a: &mut Args, s: Span) ->
     if words.trim().is_empty() {
         return Err(err("E0600", "the text is empty", s));
     }
-    let data: std::borrow::Cow<[u8]> = match &font {
+    let data: std::borrow::Cow<'static, [u8]> = match &font {
         None => ploceus_kernel::text::bundled(bold).into(),
         Some((f, _)) if f.eq_ignore_ascii_case("figtree") => ploceus_kernel::text::bundled(bold).into(),
         Some((f, fs)) => {
@@ -125,8 +150,10 @@ pub(crate) fn call(base_dir: Option<&std::path::Path>, a: &mut Args, s: Span) ->
         if spacing.abs() > 1e-9 { format!(" spacing {}", trim(spacing)) } else { String::new() },
         h.map(|h| format!(" h{}", trim(h))).unwrap_or_default()
     );
-    let spec = TextSpec { text: words, outline, size, bold };
-    Ok(Value::Shape(Box::new(Shape { kind: ShapeKind::Freeform(Arc::new(Spec::Text(Arc::new(spec)))), h, desc })))
+    let number = !words.is_empty() && words.chars().all(|c| c.is_ascii_digit());
+    let digits = number.then(|| ploceus_kernel::text::outline(&data, "0123456789", &style).ok()).flatten();
+    let spec = TextSpec { text: words, outline, size, bold, digits, again: Again { font: data, spacing, align } };
+    Ok(Value::Shape(Box::new(Shape { kind: ShapeKind::Freeform(Arc::new(Spec::Text(Arc::new(spec)))), h, desc, was: None })))
 }
 
 /// The lettering in its own frame: z = 0 on the face. Added, it stands up to `h`; cut, it
@@ -165,6 +192,8 @@ pub(crate) fn notes(sh: &Shape, path: &str, span: Span, printed: bool) -> Vec<Di
     // Two lines of the printer's nozzle (`printer { nozzle: … }`).
     let min_stroke = crate::printer::current().min_wall();
     let (ink, gap) = ploceus_kernel::text::thin_spots(&t.outline, min_stroke);
+    // (A size for a number is one for every number.)
+    let sized = t.digits.as_ref().unwrap_or(&t.outline);
     // Where, as a distance along the line from the left end of the ink.
     let at = |p: ploceus_geom::Vec2| format!("{} mm from its left end", trim(((p.x - t.outline.lo.x) * 10.0).round() / 10.0));
     if printed && (ink.is_some() || gap.is_some()) {
@@ -176,13 +205,39 @@ pub(crate) fn notes(sh: &Shape, path: &str, span: Span, printed: bool) -> Vec<Di
             parts.push(format!("gaps down to {} mm ({})", trim((w * 100.0).round() / 100.0), at(p)));
         }
         // Size at which the thinnest stroke reaches the limit.
-        let thinnest = ink.map_or(f64::INFINITY, |x| x.0).min(gap.map_or(f64::INFINITY, |x| x.0));
+        let of = ploceus_kernel::text::thin_spots(sized, min_stroke);
+        let thinnest = [ink, gap, of.0, of.1].iter().flatten().fold(f64::INFINITY, |m, x| m.min(x.0));
         let need = (t.size * min_stroke / thinnest.max(1e-6) * 2.0).ceil() / 2.0;
+        // (Or sooner: a narrow spot in a crotch of a letter closes up and is none once it is small.)
+        let clear = |size: f64| matches!(ploceus_kernel::text::thin_spots_grown(sized, min_stroke, size / t.size), (None, None));
+        let half = |k: i64| k as f64 / 2.0;
+        let need = ((t.size * 2.0).floor() as i64 + 1..(need * 2.0) as i64).map(half).find(|&z| clear(z)).unwrap_or(need);
         let wide = (t.outline.hi.x - t.outline.lo.x) * need / t.size;
+        // The smallest size that does with thicker strokes or more room between the letters, where that
+        // is smaller. (A row of digits is set by its size: any of them may come.)
+        let own = !matches!(t.again.font, std::borrow::Cow::Owned(_));
+        let spaced = t.digits.is_none()
+            .then(|| {
+                let does = |z: f64, more: f64, bold: bool| t.set(z, more, bold).filter(|o| matches!(ploceus_kernel::text::thin_spots(o, min_stroke), (None, None)));
+                let sizes = std::iter::once(t.size).chain(((t.size * 2.0).floor() as i64 + 1..(need * 2.0) as i64).map(half)).take(16);
+                let bolds: &[bool] = if t.bold || !own { &[t.bold] } else { &[false, true] };
+                sizes.flat_map(|z| bolds.iter().map(move |b| (z, *b))).find(|&(z, b)| does(z, 0.8, b).is_some()).and_then(|(z, b)| {
+                    [0.0, 0.2, 0.4, 0.6, 0.8].into_iter().find_map(|more| does(z, more, b).map(|o| (z, b, more, o.hi.x - o.lo.x)))
+                })
+            })
+            .flatten()
+            .map_or(String::new(), |(z, b, more, wide)| {
+                let with: Vec<String> = [
+                    (z > t.size).then(|| format!("size: {}", trim(z))),
+                    (b && !t.bold).then(|| "bold: true".to_string()),
+                    (more > 0.0).then(|| format!("spacing: {}", trim(((t.again.spacing + more) * 100.0).round() / 100.0))),
+                ].into_iter().flatten().collect();
+                format!("`{}` clears (tried: {} mm wide then); or ", with.join(", "), trim(wide.round()))
+            });
         out.push(
             Diag::warning("W0600", format!("text \"{}\" at size {} has {}: under {} mm will not print cleanly", t.text.replace('\n', "\\n"), trim(t.size), parts.join("; "), trim(min_stroke)), span)
                 .path(path.to_string())
-                .fix(format!("make it size: {} or more ({} mm wide then; `\\n` in the words starts a new line){}{}", trim(need), trim(wide.round()), if t.bold { "" } else { ", or `bold: true` (thicker strokes)" }, if gap.is_some() { "; `spacing: 0.4` opens the gaps between letters" } else { "" })),
+                .fix(format!("{spaced}make it size: {} or more{} ({} mm wide then, {} now: see that it clears what stands beside it; `\\n` in the words starts a new line){}{}", trim(need), if t.digits.is_some() { ", which does for every digit" } else { "" }, trim(wide.round()), trim((t.outline.hi.x - t.outline.lo.x).round()), if t.bold || !spaced.is_empty() { "" } else { ", or `bold: true` (thicker strokes)" }, if gap.is_some() && spaced.is_empty() { "; `spacing: 0.4` opens the gaps between letters" } else { "" })),
         );
     }
     // Raised or sunk less than one layer, the lettering does not show in the print.
@@ -238,6 +293,9 @@ pub(crate) fn off_the_face(sh: &Shape, fr: &Frame, face: &str, solid: &dyn Fn(pl
         size -= 0.5;
     }
     let mut ways: Vec<String> = Vec::new();
+    if size < 0.7 * t.size {
+        ways.push(format!("see that {face} is the face you mean: it faces {} and is far smaller than these words (a name in an outline is the side that starts at its point)", dir(fr.z)));
+    }
     if on(1.0, true) == tips.len() {
         ways.push("turn it with `spin 90` (it fits that way)".into());
     }

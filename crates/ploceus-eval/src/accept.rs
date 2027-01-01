@@ -30,9 +30,12 @@ fn covers(want: Option<&str>, d: &Diag) -> bool {
         // the feature it names.
         // (`accept W0520 screw.shank`, where it says only which two parts they are.)
         let of = w.split('.').next().unwrap_or(w);
-        return d.message.lines().next().is_some_and(|l| l.contains(&format!("`{w}`")) || of != w && d.code == "W0520" && l.contains(&format!("`{of}`")));
+        // (`accept W0533 band.root1`, said of `root1`.)
+        let feat = w.split_once('.').map(|(_, f)| format!("`{f}`"));
+        return d.message.lines().next().is_some_and(|l| l.contains(&format!("`{w}`")) || of != w && d.code == "W0520" && l.contains(&format!("`{of}`")) || d.code != "W0520" && feat.is_some_and(|f| l.starts_with(&f)));
     };
-    if g == w || g.strip_prefix(w).is_some_and(|r| r.starts_with('.')) {
+    // (`ruler.num`: every `num[i]` of a loop, `num1` to `num16`.)
+    if g == w || g.strip_prefix(w).is_some_and(|r| r.starts_with('.') || w.contains('.') && r.chars().all(|c| c.is_ascii_digit())) {
         return true;
     }
     let Some((part, feat)) = w.split_once('.') else { return false };
@@ -156,7 +159,12 @@ pub fn apply<'a>(items: impl IntoIterator<Item = &'a Item>, model: &mut Model, s
         let (hit, keep): (Vec<Diag>, Vec<Diag>) =
             std::mem::take(&mut model.diags).into_iter().partition(|d| d.severity == Severity::Warning && d.code == c && covers(want, d));
         model.diags = keep;
-        let before = model.accepted.iter().any(|a| a.diag.code == c && covers(want, &a.diag));
+        // (Parts that are alike are warned of once, under the first: a line for each of them is fine.)
+        let alike = |g: &str| want.is_some_and(|w| {
+            let base = |s: &str| s.trim_end_matches(|c: char| c.is_ascii_digit()).to_string();
+            w != base(w) && g != base(g) && base(w) == base(g)
+        });
+        let before = model.accepted.iter().any(|a| a.diag.code == c && (covers(want, &a.diag) || a.diag.path.as_deref().is_some_and(alike) || a.diag.path.is_none() && a.diag.message.split('`').skip(1).step_by(2).take(2).any(alike)));
         if hit.is_empty() && !before {
             // A build with errors is partial: the warning may be behind the error.
             if !stale || model.errors() > 0 {

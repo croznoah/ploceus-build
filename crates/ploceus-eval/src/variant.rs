@@ -124,6 +124,19 @@ pub(crate) fn unused(given: &Overrides, file: &File, plan: &Plan) -> Vec<Diag> {
     out
 }
 
+/// W0559: params of the design's own file that nothing in it names again: a slider that does nothing.
+/// (By the words of the file, so one that is only written out in a text, `"{w} mm"`, is used.)
+pub(crate) fn idle(file: &File, src: &str) -> Vec<Diag> {
+    if !file.items.iter().any(|i| matches!(i, Item::Part(_))) {
+        return Vec::new();
+    }
+    let code: String = src.lines().map(|l| l.split("//").next().unwrap_or("")).collect::<Vec<_>>().join("\n");
+    let mut times: std::collections::HashMap<&str, usize> = Default::default();
+    code.split(|c: char| !(c.is_alphanumeric() || c == '_')).filter(|w| !w.is_empty()).for_each(|w| *times.entry(w).or_default() += 1);
+    let of = |it: &Item| if let Item::Param(p) = it && times.get(p.name.name.as_str()).is_none_or(|n| *n < 2) { Some((p.name.name.clone(), p.name.span)) } else { None };
+    file.items.iter().filter_map(of).map(|(n, span)| Diag::warning("W0559", format!("nothing uses the param `{n}`: moving it changes nothing"), span).path(n.clone()).fix(format!("write `{n}` where its size is meant, or take the line out"))).collect()
+}
+
 /// Build every variant, each on its own thread.
 pub(crate) fn build_all(src: &str, dir: Option<&std::path::Path>, todo: &[Given], _design: &Model) -> Vec<VariantReport> {
     let built: Vec<Option<Model>> = std::thread::scope(|sc| {

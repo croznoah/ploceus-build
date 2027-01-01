@@ -143,7 +143,7 @@ fn tool() -> Json {
                                 ("description", s("Two or three temporary scripts to compare side by side. Use alone. No files written.")),
                             ]),
                         ),
-                        ("section", prop("string", "cut the parts open on a plane, e.g. 'y=0' or 'z=12'; cut material is red")),
+                        ("section", prop("string", "cut the parts open on a plane, e.g. 'y=0' or 'z=12'; cut material is red; one large view unless `view` says")),
                         ("view", obj(vec![("type", s("string")), ("enum", Json::Arr(views)), ("description", s("one large view instead of four"))])),
                         ("highlight", prop("string", "features to colour orange, comma separated, e.g. 'vents,posts'")),
                         ("part", prop("string", "draw only this part")),
@@ -176,7 +176,8 @@ pub(crate) fn build(args: &Json, ploceus: &Path) -> Result<Vec<Json>, String> {
         }
         let (report, png) =
             std::panic::catch_unwind(|| crate::design::studies(&sources, given("inspire").is_some())).map_err(|_| "could not draw concepts")?;
-        return Ok(vec![text(&report), picture(&png)]);
+        let picked = if concepts.is_none() { given("inspire").and_then(Json::as_str).map_or(String::new(), crate::design::closeness) } else { String::new() };
+        return Ok(vec![text(&(picked + &report)), picture(&png)]);
     }
     let file = args.get("file").filter(|f| f.truthy()).map_or("design.weave".to_string(), Json::py_str);
     if !Path::new(&file).exists() {

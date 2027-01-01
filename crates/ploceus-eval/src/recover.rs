@@ -132,12 +132,24 @@ pub(crate) fn upstream_line(m: &Model, d: &Diag) -> String {
     if d.severity == Severity::Error && (d.code.starts_with("E03") && d.code != "E0311" || d.code.starts_with("E01") || d.code == "E0507") {
         return String::new();
     }
+    // A face name its feature never has (E0641): the feature itself was built. A line that says no
+    // place (W0513) says none whatever failed. A screw put in from the wrong end (W0584) is.
+    if matches!(d.code, "E0641" | "W0513" | "W0584") {
+        return String::new();
+    }
     let own = d.path.as_deref().unwrap_or("");
     let failed = chains(m).into_iter().map(|c| c.failed).find(|f| {
         let Some((part, _)) = f.split_once('.') else { return false };
         let names = own == part || own.strip_prefix(part).is_some_and(|r| r.starts_with('.')) || d.message.contains(&format!("`{part}`")) || d.message.contains(&format!("`{part}."));
-        // (An error is its own cause unless it stands after the failure in the same part.)
-        let after = m.diags.iter().any(|x| x.severity == Severity::Error && x.path.as_deref() == Some(f) && (d.severity == Severity::Warning || x.span.start < d.span.start));
+        // (What is said of a feature is its own fault unless it stands after the failure; what is
+        // said of the whole part, a thin wall, may come from any of its features.)
+        let whole = d.severity == Severity::Warning && !own.contains('.');
+        // (A round or a chamfer that is missing puts no two parts into each other.)
+        let blend = m.diags.iter().any(|x| x.severity == Severity::Error && x.path.as_deref() == Some(f) && matches!(x.code, "E0520" | "E0904" | "E0597" | "E0598" | "E0700") && (x.message.contains("fillet") || x.message.contains("chamfer")));
+        if blend && matches!(d.code, "W0520" | "W0530" | "W0570" | "W0577" | "W0513" | "W0518" | "W0511") {
+            return false;
+        }
+        let after = m.diags.iter().any(|x| x.severity == Severity::Error && x.path.as_deref() == Some(f) && (whole || x.span.start < d.span.start));
         *f != own && names && after
     });
     failed.map_or(String::new(), |f| format!("   = may only come from `{f}` failing: fix that first, then look at this again\n"))

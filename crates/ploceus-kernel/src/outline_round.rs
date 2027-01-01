@@ -51,7 +51,7 @@ use std::sync::Arc;
 /// converge.
 fn corner_from(prev: &Seg, cur: &Seg, d: f64, g: (f64, f64)) -> Option<(f64, f64)> {
     let (t_in, t_out) = (off(prev, 1.0, 0.0).1.normalized(), off(cur, 0.0, 0.0).1.normalized());
-    if t_in.cross(t_out).abs() < 1e-9 && t_in.dot(t_out) > 0.0 {
+    if crate::draft::smooth_joint(t_in, t_out) {
         return Some((1.0, 0.0));
     }
     newton_meet(prev, cur, d, g)
@@ -272,6 +272,26 @@ pub(crate) fn round_band(frame: &Frame, profile: &Profile, r: f64, flat: bool, n
     Ok(b)
 }
 
+/// What an opening `hole` widens to within `r` of the face, as a solid of its own: `hole` at depth
+/// `r` (tagged `names.top`), `r` wider all round on the face (`names.bottom`), the round between.
+pub(crate) fn funnel(frame: &Frame, hole: crate::ProfileLoop, r: f64, flat: bool, names: &ExtrudeNames) -> Result<Body, KernelError> {
+    crate::budget::guard(if flat { "bevelling an outline" } else { "rounding an outline" })?;
+    // (Inside a wide square, so that it is taken as a hole.)
+    let wide = hole.segs.iter().flat_map(|g| g.sample(16)).map(|p| p.x.abs().max(p.y.abs())).fold(r, f64::max) * 4.0;
+    let profile = Profile { outer: Profile::rect(wide, wide).outer, holes: vec![hole] }.normalized();
+    let mut b = Body::default();
+    let shell = b.add_shell();
+    let top_frame = frame.offset(v3(0.0, 0.0, r));
+    let (bottom, top) = (b.add_surface(Surface::Plane { frame: *frame }), b.add_surface(Surface::Plane { frame: top_frame }));
+    let ring = Band { f: frame, r, flat }.ring(&mut b, shell, &profile.holes[0], names)?;
+    let low = ring.iter().rev().filter_map(|x| x.0.map(|e| (e, !x.2, pcurve_on_plane(&b.edges[e.ix()].curve, frame)))).collect::<Vec<_>>();
+    let high = ring.iter().map(|x| (x.1, x.2, pcurve_on_plane(&b.edges[x.1.ix()].curve, &top_frame))).collect::<Vec<_>>();
+    // (The rounds as the band's, whose material is on their other side: all turned over after.)
+    b.add_face(shell, bottom, true, Tag::new(names.feature, names.bottom), vec![low]);
+    b.add_face(shell, top, false, Tag::new(names.feature, names.top), vec![high]);
+    Ok(crate::text::reversed(&b))
+}
+
 /// The parameter across a canal surface at angle psi from the face.
 fn quarter_v(psi: f64) -> f64 {
     let (mut lo, mut hi) = (0.0, 1.0);
@@ -304,7 +324,7 @@ struct Meet<'s> {
 impl<'s> Meet<'s> {
     fn new(prev: &'s Seg, cur: &'s Seg, d: f64, a: f64, b: f64) -> Self {
         let (t_in, t_out) = (off(prev, 1.0, 0.0).1.normalized(), off(cur, 0.0, 0.0).1.normalized());
-        let smooth = d == 0.0 && t_in.cross(t_out).abs() < 1e-9 && t_in.dot(t_out) > 0.0;
+        let smooth = d == 0.0 && crate::draft::smooth_joint(t_in, t_out);
         // (An arc folds all along at once: it rounds away as a side.)
         let of = |s: &Seg, x: f64| if matches!(s, Seg::Spline { .. }) { folds_at(s, x) } else { f64::INFINITY };
         let fold = Some(of(prev, 1.0).min(of(cur, 0.0))).filter(|f| smooth && f.is_finite());
@@ -1040,6 +1060,11 @@ impl Band<'_> {
                 let a = *ss.last().expect("a start");
                 let (a_node, z_node) = (*at_node.last().expect("a start"), z == w[1]);
                 if piece_err(a, z, a_node, z_node) < 0.25 * FIT_TOL {
+                    ss.push(z);
+                    at_node.push(z_node);
+                    todo.pop();
+                } else if z - a < (w[1] - w[0]) / 16384.0 && piece_err(a, z, a_node, z_node) < FIT_TOL * r.clamp(1.0, 5.0) {
+                    // (A hair of a side cut from a longer curve: what is left there is rounding.)
                     ss.push(z);
                     at_node.push(z_node);
                     todo.pop();

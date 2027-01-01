@@ -1003,6 +1003,26 @@ fn dist_to(c: &Curve, p: Vec3) -> f64 {
     }
 }
 
+/// From `t`, the place on `c` beside `p`, to the nearest one. A section is projected onto by the
+/// angle round its base alone: where the other surface runs nearly along the base (a groove at
+/// half a degree to the slope it is cut in), 6e-9 mm round it is 2e-6 mm along the section.
+fn nearest_from(c: &Curve, mut t: f64, p: Vec3) -> f64 {
+    if !matches!(c, Curve::Section(_)) {
+        return t;
+    }
+    let mut off = c.eval(t).distance(p);
+    for _ in 0..4 {
+        let d = c.deriv(t);
+        let next = t + (p - c.eval(t)).dot(d) / d.length_sq().max(1e-300);
+        let now = c.eval(next).distance(p);
+        if !(now < off) {
+            break;
+        }
+        (t, off) = (next, now);
+    }
+    t
+}
+
 fn spline_other(s: &SplineCurve, other: &Curve, near: Option<&(Vec3, Vec3)>) -> Vec<(f64, f64)> {
     let (d0, d1) = s.domain();
     let mut ts = Vec::new();
@@ -1075,7 +1095,7 @@ fn spline_other(s: &SplineCurve, other: &Curve, near: Option<&(Vec3, Vec3)>) -> 
             }
         }
         let p = s.eval(m);
-        let t_other = other.project(p);
+        let t_other = nearest_from(other, other.project(p), p);
         if other.eval(t_other).distance(p) > 1e-6 {
             continue;
         }

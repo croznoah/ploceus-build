@@ -492,11 +492,15 @@ fn group(loops: Vec<ProfileLoop>) -> Vec<Profile> {
 
 /// A loop as a polygon fine enough for inside tests and stroke measures.
 fn polyline(l: &ProfileLoop) -> Vec<Vec2> {
+    polyline_by(l, 0.05)
+}
+
+fn polyline_by(l: &ProfileLoop, step: f64) -> Vec<Vec2> {
     let mut out = Vec::new();
     for s in &l.segs {
         let n = match s {
             Seg::Line { .. } => 1,
-            _ => ((s.length() / 0.05).ceil() as usize).clamp(4, 64),
+            _ => ((s.length() / step).ceil() as usize).clamp(4, 64),
         };
         let pts = s.sample(n);
         out.extend_from_slice(&pts[..n]);
@@ -884,11 +888,17 @@ pub(crate) fn drop_faces(b: &mut Body, dead: &[FaceId]) {
 /// other) and the narrowest gap between pieces of ink, where either is under `limit` over
 /// more than a speck of outline: (width, where).
 pub fn thin_spots(t: &TextOutline, limit: f64) -> (Option<(f64, Vec2)>, Option<(f64, Vec2)>) {
+    thin_spots_grown(t, limit, 1.0)
+}
+
+/// As [`thin_spots`], were the text `times` as large. (Told in the sizes it has.)
+pub fn thin_spots_grown(t: &TextOutline, limit: f64, times: f64) -> (Option<(f64, Vec2)>, Option<(f64, Vec2)>) {
+    let limit = limit / times;
     // Normalised profiles: ink on the left of every loop's direction.
     let mut segs: Vec<(Vec2, Vec2)> = Vec::new();
     for p in &t.profiles {
         for l in std::iter::once(&p.outer).chain(&p.holes) {
-            let poly = polyline(l);
+            let poly = polyline_by(l, 0.05 / times);
             for k in 0..poly.len() {
                 segs.push((poly[k], poly[(k + 1) % poly.len()]));
             }
@@ -968,7 +978,7 @@ pub fn thin_spots(t: &TextOutline, limit: f64) -> (Option<(f64, Vec2)>, Option<(
             }
         }
     }
-    let pick = |a: (f64, Vec2, f64)| (a.0.is_finite() && a.2 >= 0.3).then_some((a.0, a.1));
+    let pick = |a: (f64, Vec2, f64)| (a.0.is_finite() && a.2 * times >= 0.3).then_some((a.0, a.1));
     (pick(ink), pick(gap))
 }
 

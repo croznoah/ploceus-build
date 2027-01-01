@@ -25,6 +25,204 @@ pub const TOPICS: &[(&str, &str)] = &[
     ("colours", "filament colours by name"),
 ];
 
+/// `ploceus docs [topic] [words]`: the topic, or of it only what has all of those words.
+pub fn ask(args: &[String]) -> Result<String, String> {
+    let topics = TOPICS.iter().map(|t| t.0).collect::<Vec<_>>().join(", ");
+    if let Some(bad) = args.iter().find(|a| a.starts_with("--")) {
+        return Err(format!("`ploceus docs` has no option {bad}: it is `ploceus docs <topic> [words]`, the topics being {topics}\n"));
+    }
+    let Some(name) = args.first() else { return Ok(topic("all")) };
+    let words: Vec<String> = args[1..].iter().flat_map(|a| a.split_whitespace()).map(str::to_lowercase).collect();
+    // The full guides, where they are at hand: `shapes`, `outlines`, `ploceus-sims`.
+    let guide = guide(name);
+    let known = TOPICS.iter().any(|t| t.0 == name);
+    if let (Some(text), false) = (&guide, known) {
+        if words.is_empty() {
+            let heads: Vec<&str> = text.lines().filter(|l| l.starts_with("## ") || l.starts_with("# ")).map(|l| l.trim_start_matches('#').trim()).collect();
+            let sections = if heads.is_empty() { String::new() } else { format!(". Its sections: {}", heads.join("; ")) };
+            return Ok(format!("`{name}` is a guide of {} lines, at $PLOCEUS_DOCS/ploceus-{name}/SKILL.md: read it there, or `ploceus docs {name} <words>` for the lines that have them{sections}\n", text.lines().count()));
+        }
+        let found = lines(text, &words);
+        if !found.is_empty() {
+            return Ok(found);
+        }
+    }
+    if guide.is_none() && name != "all" && !TOPICS.iter().any(|t| t.0 == name) && topic(name) == topic("all") {
+        // (Most likely it is a word of one.)
+        let of = having(&[name.to_lowercase()]);
+        let hint = if of.is_empty() { String::new() } else { format!("; it is found in {}", of.iter().take(5).map(|t| format!("`ploceus docs {t} {name}`")).collect::<Vec<_>>().join(", ")) };
+        let mut long: Vec<String> = guides().into_iter().filter(|g| !TOPICS.iter().any(|t| t.0 == g)).collect();
+        long.sort();
+        let long = if long.is_empty() { String::new() } else { format!("; and the full guides: {}", long.join(", ")) };
+        return Err(format!("no topic `{name}`{hint}. The topics: {topics}{long}\n"));
+    }
+    if words.is_empty() {
+        return Ok(topic(name));
+    }
+    let mut found = if known || name == "all" { lines(&topic(name), &words) } else { String::new() };
+    if found.is_empty() && known {
+        found = guide.map_or(String::new(), |g| lines(&g, &words));
+    }
+    if found.is_empty() {
+        let of = having(&words);
+        // (What the first of them says, with it: one question less to ask.)
+        if let Some(first) = of.iter().find(|t| !matches!(t.as_str(), "codes" | "errors"))
+            && let Ok(text) = ask(&[vec![first.clone()], words.clone()].concat())
+        {
+            // (A long answer by its start, up to the end of a line.)
+            let text = if text.len() < 1500 {
+                text
+            } else {
+                let end = text.match_indices('\n').map(|x| x.0).take_while(|&i| i < 1500).last().unwrap_or(0);
+                format!("{}\n… (the rest: `ploceus docs {first} {}`)\n", &text[..end], words.join(" "))
+            };
+            let rest: Vec<String> = of.iter().filter(|t| *t != first).take(7).map(|t| format!("`ploceus docs {t} {}`", words.join(" "))).collect();
+            let rest = if rest.is_empty() { String::new() } else { format!("; also in {}", rest.join(", ")) };
+            return Ok(format!("`{name}` has no line with `{}`. From `{first}`{rest}:\n{text}", words.join(" ")));
+        }
+        // (All of them in one entry is nowhere: each by itself, where it is.)
+        if of.is_empty() && words.len() > 1 {
+            let each: Vec<String> = words.iter().filter(|w| w.chars().count() > 2).map(|w| match having(std::slice::from_ref(w)) {
+                v if v.is_empty() => format!("  {w}: nowhere"),
+                v => format!("  {w}: {}", v.iter().take(4).map(|t| format!("`ploceus docs {t} {w}`")).collect::<Vec<_>>().join(", ")),
+            }).collect();
+            return Err(format!("no entry has all of `{}` together. Each by itself:\n{}\n", words.join(" "), each.join("\n")));
+        }
+        let hint = if of.is_empty() { "no other topic has".to_string() } else { format!("found in {}", of.iter().take(5).map(|t| format!("`ploceus docs {t} {}`", words.join(" "))).collect::<Vec<_>>().join(", ")) };
+        return Err(format!("`{name}` has no line with `{}`: {hint}\n", words.join(" ")));
+    }
+    Ok(found)
+}
+
+/// The topics with these words in one entry, those with the most such lines first.
+fn having(words: &[String]) -> Vec<String> {
+    let much = |text: &str| lines(text, words).lines().count();
+    let mut all: Vec<(String, usize)> = TOPICS.iter().filter(|t| t.0 != "cli").map(|t| (t.0.to_string(), much(&topic(t.0)))).collect();
+    for g in guides() {
+        let n = guide(&g).map_or(0, |t| much(&t));
+        match all.iter_mut().find(|x| x.0 == g) {
+            // (`docs assembly` is the short one: the guide answers only where that has nothing.)
+            Some(x) if x.1 > 0 => {}
+            Some(x) => x.1 = n,
+            None => all.push((g, n)),
+        }
+    }
+    all.retain(|x| x.1 > 0);
+    // (`soft` is a word of its own there, or the start of a name as `flex` of `flex_strain`; not the
+    // front of `softens`.)
+    let whole = |t: &str| {
+        let has = |text: String| {
+            let text = text.to_lowercase();
+            words.iter().all(|w| text.match_indices(w.as_str()).any(|(i, _)| {
+                let edge = |c: Option<char>| c.is_none_or(|c| !c.is_alphanumeric());
+                edge(text[..i].chars().next_back()) && edge(text[i + w.len()..].chars().next())
+            }))
+        };
+        has(topic(t)) || guide(t).is_some_and(has)
+    };
+    all.sort_by_cached_key(|a| (!whole(&a.0), std::cmp::Reverse(a.1), a.0.clone()));
+    all.into_iter().map(|x| x.0).collect()
+}
+
+/// The folder of the full guides an agent is given (`$PLOCEUS_DOCS/ploceus-<name>/SKILL.md`).
+fn guides() -> Vec<String> {
+    let Some(dir) = std::env::var_os("PLOCEUS_DOCS").and_then(|d| std::fs::read_dir(d).ok()) else { return Vec::new() };
+    dir.flatten().filter_map(|e| e.file_name().to_str()?.strip_prefix("ploceus-").map(str::to_string)).collect()
+}
+
+/// One of them, with or without its `ploceus-`.
+fn guide(name: &str) -> Option<String> {
+    let name = name.strip_prefix("ploceus-").unwrap_or(name);
+    // (A name, not a way out of the folder.)
+    if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        return None;
+    }
+    std::fs::read_to_string(std::path::Path::new(&std::env::var_os("PLOCEUS_DOCS")?).join(format!("ploceus-{name}")).join("SKILL.md")).ok()
+        // (Its front matter is for a program that picks guides.)
+        .map(|t| t.strip_prefix("---\n").and_then(|r| r.split_once("\n---\n")).map_or(t.clone(), |(_, body)| body.to_string()))
+}
+
+/// Whether some word of the text begins so (`arc` is in `arcs`, not in `search`).
+fn begins(text: &str, word: &str) -> bool {
+    text.match_indices(word).any(|(i, _)| !word.starts_with(char::is_alphanumeric) || !text[..i].ends_with(char::is_alphanumeric))
+}
+
+/// The entries of a text (a line, with those under it that are further in) that have all the words,
+/// each under the heading it stands under: a title, the first row of a table.
+fn lines(text: &str, words: &[String]) -> String {
+    const MOST: usize = 6000;
+    let all: Vec<&str> = text.lines().collect();
+    let deep = |l: &str| l.len() - l.trim_start().len();
+    // `# …`, `THE TABLE (…)`: a section's.
+    let top = |l: &str| l.starts_with('#') || l.split([' ', '(']).next().is_some_and(|w| w.len() > 1 && w.chars().all(|c| c.is_ascii_uppercase()));
+    let title = |i: usize| {
+        let l = all[i];
+        top(l) || l.starts_with('|') && !all[..i].last().is_some_and(|p| p.starts_with('|')) || deep(l) == 0 && all.get(i + 1).is_some_and(|n| deep(n) > 0) && !l.starts_with(['|', '-', '`'])
+    };
+    let (mut o, mut heads, mut told): (String, Vec<usize>, Vec<usize>) = (String::new(), Vec::new(), Vec::new());
+    let mut left = 0;
+    let mut i = 0;
+    while i < all.len() {
+        if all[i].trim().is_empty() {
+            i += 1;
+            continue;
+        }
+        if title(i) {
+            // (A table's heading, or a group's, stands under its section's.)
+            heads.retain(|&h| !top(all[i]) && top(all[h]));
+            heads.push(i);
+            i += 1;
+            continue;
+        }
+        let mut end = i + 1;
+        while end < all.len() && !all[end].trim().is_empty() && deep(all[end]) > deep(all[i]) {
+            end += 1;
+        }
+        // (A line that leads to an example has it with it.)
+        if all[end - 1].trim_end().ends_with(':')
+            && let Some(open) = (end..all.len()).find(|&k| !all[k].trim().is_empty()).filter(|&k| all[k].trim_start().starts_with("```"))
+            && let Some(shut) = (open + 1..all.len()).find(|&k| all[k].trim_start().starts_with("```"))
+        {
+            end = shut + 1;
+        }
+        if !all[i].starts_with('|') {
+            heads.retain(|&h| !all[h].starts_with('|'));
+        }
+        let entry = all[i..end].join("\n");
+        let has = entry.to_lowercase();
+        if words.iter().all(|w| begins(&has, w)) {
+            if o.len() > MOST {
+                left += 1;
+            } else {
+                for &h in heads.iter().filter(|h| !told.contains(h)) {
+                    o += &format!("{}\n", all[h]);
+                }
+                told = heads.clone();
+                o += &format!("{entry}\n");
+            }
+        }
+        i = end;
+    }
+    if left > 0 {
+        o += &format!("({left} more: add a word)\n");
+    }
+    // Words that only a heading has: what stands under it.
+    if o.is_empty() {
+        for i in (0..all.len()).filter(|&i| title(i) && words.iter().all(|w| begins(&all[i].to_lowercase(), w))) {
+            let end = (i + 1..all.len()).find(|&k| if top(all[i]) { top(all[k]) } else { title(k) || deep(all[k]) == 0 }).unwrap_or(all.len());
+            if o.len() < MOST {
+                o += &format!("{}\n", all[i..end].join("\n").trim_end());
+            }
+        }
+        if o.len() > MOST {
+            let cut = o[..MOST.min(o.len())].rfind('\n').unwrap_or(0);
+            o.truncate(cut);
+            o += "\n(more: read the section)\n";
+        }
+    }
+    o
+}
+
 /// The text of a topic (`all` or anything unknown: the quick reference).
 pub fn topic(name: &str) -> String {
     match name {
@@ -98,6 +296,12 @@ MATERIALS
   arm.material.yield, material(al6061).E  // as values in checks
   Every part has one: its own, or the printer's (`printer { material: PETG }`), else E0622. Only
   a `bought`, `reference` or `fixed` part may leave it out.
+  A sheet stuck on (felt, foam, cork, rubber) is a part of its own, `part liner bought soft { … }`: the
+  face's outline as thick as the sheet, or a `stroke` of that `w:` where it goes round. Its `soft`
+  lets what lies in it press in. Leave its thickness out of the room, and give its flat size in the reply.
+  Food and drink: printed layers hold dirt whatever the plastic is. PETG and PP are the usual ones,
+  PLA goes soft in hot water (60 C), stainless 304 and 316 and silicone are sold as food safe; that
+  the spool or the sheet is, only its maker can say. Tell the user, and suggest a coating or a liner.
   include \"arm.step\" material al6061      // for each part of a file that names none (or `bought`)
 HOW A PART IS MADE
   part arm material al6061 made: machined { … }
@@ -170,6 +374,7 @@ pub const FREEFORM: &str = "\
 FREEFORM (more: the ploceus-freeform and ploceus-sculpt skills)
   polygon([x,y], [x,y], spline([x,y], [x,y]), h: 10)              // square brackets; a smooth run
   revolve(polygon([0,0],[r,0],spline([r1,z1],[r2,z2]),[r3,z3],[0,z3]))  // flat into the axis r=0
+  revolve(circle(d: 10) at [30, 0], angle: 180, start: -90)       // half a ring of 10 mm bar, 30 mm radius
   sweep(circle(d:12)|rect(w,h,r:2), along: path([x,y,z],...,r:18))  // also helix(d:, pitch:, turns:)
   loft(rect(40,24,r:6), circle(d:20), h: 30)                      // or at: [0, 10, 48] per outline
   loft(circle(d:20), rect(12,12), along: path(...))               // along a spine

@@ -217,10 +217,15 @@ fn paths(part: &str, loads: &[LoadCase]) -> Vec<(Vec3, String, String)> {
     for case in loads {
         for s in case.supports.iter().filter(|s| s.part == part && s.faces.area > 0.0) {
             for l in case.loads.iter().filter(|l| l.part == part && l.kind != crate::loads::LoadKind::Torque) {
-                if let Some(d) = (l.point - s.faces.centroid).try_normalized() {
+                // (Where the load acts close over a wide held face, on a finger standing on a held
+                // floor, it goes straight down to what is under it, not across to the middle.)
+                let under = s.faces.nearest(l.point);
+                let near = l.point.distance(under);
+                let from = if near >= 5.0 && near < 0.5 * l.point.distance(s.faces.centroid) { under } else { s.faces.centroid };
+                if let Some(d) = (l.point - from).try_normalized() {
                     // (Pressed straight onto what holds it, the layers are squeezed together.)
                     let mid = l.faces.as_ref().filter(|_| l.spread).map_or(l.point, |f| f.centroid);
-                    let away = (mid - s.faces.centroid).try_normalized().unwrap_or(d);
+                    let away = (mid - from).try_normalized().unwrap_or(d);
                     if l.resultant().try_normalized().is_some_and(|f| f.dot(away) < -0.95) {
                         continue;
                     }
@@ -316,7 +321,9 @@ pub(crate) fn part_print(pm: &PartModel, loads: &[LoadCase], seed: Option<&Mesh>
             let runs = if ps.len() == 1 { "runs" } else { "run" };
             format!("the load {paths} from {} to `{to}` {runs} along the layers (the strong way for what pulls or bends it that way, not for what pulls them apart)", froms.join(", "))
         } else {
-            let better = SIDES.iter().filter(|s| across(&ps, s) < 0.25).min_by(|a, b| {
+            // (Not a side that costs more in support, or stands on less, than it saves.)
+            let cost = |s: &str| known(key, s).map_or(f64::MAX, |a| score(&a, &ps, &p.bed));
+            let better = SIDES.iter().filter(|s| across(&ps, s) < 0.25 && cost(s) < cost(&side)).min_by(|a, b| {
                 let sa = sides.iter().find(|x| x.0 == **a).map_or(f64::MAX, |x| x.1);
                 let sb = sides.iter().find(|x| x.0 == **b).map_or(f64::MAX, |x| x.1);
                 sa.total_cmp(&sb)
@@ -324,7 +331,7 @@ pub(crate) fn part_print(pm: &PartModel, loads: &[LoadCase], seed: Option<&Mesh>
             format!(
                 "the load path from {from} to `{to}` crosses the layers, {}{}",
                 crate::material::lookup(&material).filter(|m| m.tensile_z > 0.0 && m.tensile_xy > 0.0).map_or("where a printed part is weaker".into(), |m| {
-                    format!("where {} holds {} MPa and not the {} it does along them", m.name, trim(m.tensile_z), trim(m.tensile_xy))
+                    format!("where {} breaks at {} MPa and not the {} it does along them", m.name, trim(m.tensile_z), trim(m.tensile_xy))
                 }),
                 better.map_or(String::new(), |b| format!(": lying on its {b} side (`print: {b}`) the layers run along it"))
             )
@@ -461,11 +468,23 @@ fn at(lo: Vec3, hi: Vec3) -> String {
     format!("[x {}, y {}, z {}]", sp(lo.x, hi.x), sp(lo.y, hi.y), sp(lo.z, hi.z))
 }
 
+/// The feature an island is of and the cut it hangs in, where that was made before it: a knob or a
+/// spot put on a lid that is hollow already, which comes through its ceiling.
+fn pokes_into(pm: &crate::PartModel, x: &analyse::Issue) -> Option<(String, String)> {
+    let f = crate::value::split_copy(x.face.split('.').next()?).0.to_string();
+    let at = pm.features.iter().position(|r| r.name == f)?;
+    let c = (x.lo + x.hi) * 0.5;
+    let within = |(lo, hi): (Vec3, Vec3)| c.x > lo.x && c.x < hi.x && c.y > lo.y && c.y < hi.y && c.z > lo.z && c.z < hi.z + 1e-6;
+    let own = pm.features[at].extent?;
+    // (One that stands wholly in the hollow was meant to be in it.)
+    pm.features[..at].iter().rev().find(|r| pm.cuts.contains(&r.name) && r.extent.is_some_and(|e| within(e) && own.1.z > e.1.z + 0.05)).map(|r| (f.clone(), r.name.clone()))
+}
+
 fn issue_text(i: &analyse::Issue, s: &Settings) -> String {
     let what = match &i.kind {
-        Kind::Overhang { deg } => format!("overhangs at {} deg from upright (50 prints)", trim(*deg)),
+        Kind::Overhang { deg } => format!("overhangs at {} deg from upright (50 prints)", if *deg > 50.0 && *deg < 50.5 { "just over 50".into() } else { trim(*deg) }),
         Kind::Ledge { reach } => format!("a flat underside sticking out {} mm over nothing (held at one end only, or cut through on the way across, so it is no bridge)", trim(*reach)),
-        Kind::Bridge { span } => format!("a flat underside bridging {} mm, more than the {} mm the material spans", trim(*span), trim(s.max_bridge)),
+        Kind::Bridge { span } => format!("a flat underside bridging {} mm, more than the {} mm the material spans{}", trim(*span), trim(s.max_bridge), i.widest.map_or(String::new(), |p| format!(" (widest near ({}, {}, {}))", r1(p.x), r1(p.y), r1(p.z)))),
         Kind::Island => "starts in mid-air: nothing under it and no wall to grow from".to_string(),
         Kind::Hole { d } => format!("a d{} hole lying level: its top arc sags past {} mm", trim(*d), trim(s.max_hole)),
     };
@@ -474,6 +493,24 @@ fn issue_text(i: &analyse::Issue, s: &Settings) -> String {
 
 /// The side, among those that fit the bed, with the least support (if it is much less than
 /// lying on `side`).
+/// What a part stands on where a feature sticks a little out of the flat face it was meant to lie
+/// on: the feature, how far, and the face.
+fn pokes_out(p: &crate::PartModel, pp: &PartPrint, over: &[&analyse::Issue]) -> Option<(String, f64, String)> {
+    let x = over.iter().max_by(|a, b| a.area.total_cmp(&b.area))?;
+    if !(x.height > 1e-3 && x.height <= 3.0 && x.area > 50.0 && x.area > 10.0 * pp.analysis.contact) {
+        return None;
+    }
+    let axis = "xyz".find(pp.side.chars().nth(1)?)?;
+    let up = pp.side.starts_with('+');
+    let on = |v: ploceus_geom::Vec3| [v.x, v.y, v.z][axis] * if up { 1.0 } else { -1.0 };
+    if (on(x.hi) - on(x.lo)).abs() > 1e-6 {
+        return None;
+    }
+    let of = crate::value::split_copy(x.face.split('.').next().unwrap_or("")).0;
+    let far: Vec<&str> = p.features.iter().filter(|f| f.name != of && !p.cuts.contains(&f.name)).filter(|f| f.extent.is_some_and(|(lo, hi)| (on(lo).max(on(hi)) - on(x.lo) - x.height).abs() < 0.02)).map(|f| f.name.as_str()).collect();
+    (far.len() == 1).then(|| (far[0].to_string(), x.height, x.face.clone()))
+}
+
 fn better_side(pp: &PartPrint) -> Option<(String, f64)> {
     let cur = pp.sides.iter().find(|x| x.0 == pp.side)?;
     // A part that carries a load turns only to sides where its load path runs along the layers.
@@ -483,13 +520,32 @@ fn better_side(pp: &PartPrint) -> Option<(String, f64)> {
     (c - b >= 20.0 && b <= 0.5 * c).then(|| (best.0.clone(), best.1))
 }
 
+/// The side with far less support that [`better_side`] passes over, with what lying on it costs:
+/// said, not offered, since which matters more is the designer's to weigh.
+fn side_at_a_price(pp: &PartPrint) -> Option<String> {
+    let cur = pp.sides.iter().find(|x| x.0 == pp.side)?;
+    let need = |x: &(String, f64, usize, bool)| x.1 + 300.0 * x.2 as f64;
+    let best = pp.sides.iter().filter(|x| x.3 && x.0 != pp.side).min_by(|a, b| need(a).total_cmp(&need(b)).then((pp.small_feet.contains(&a.0)).cmp(&pp.small_feet.contains(&b.0))))?;
+    if need(cur) - need(best) < 100.0 || need(best) > 0.1 * need(cur) {
+        return None;
+    }
+    let mut costs = Vec::new();
+    if !pp.along.is_empty() && !pp.along.contains(&best.0) {
+        costs.push("the load crosses the layers there, the weak way");
+    }
+    if pp.small_feet.contains(&best.0) {
+        costs.push("its foot is small there, so it wants a brim");
+    }
+    (!costs.is_empty()).then(|| format!("; lying on its {0} side it needs {1} mm² of support (`print: {0}`), but {2}", best.0, r1(best.1), costs.join(", and ")))
+}
+
 /// The note for one part (N0604).
 fn note(pp: &PartPrint, p: &Printer) -> String {
     let a = &pp.analysis;
     let s = settings(p, &pp.material);
     let how = match pp.how {
         How::Modelled => "as modelled".to_string(),
-        How::Written => format!("(`print: {}`)", pp.side),
+        How::Written => "(as `print:` says)".to_string(),
         How::Auto => {
             let modelled = pp.sides.iter().find(|x| x.0 == "-z").map_or(0.0, |x| x.1);
             format!("(picked by `print: auto`; as modelled it would need {} mm² of support)", r1(modelled))
@@ -516,6 +572,13 @@ fn note(pp: &PartPrint, p: &Printer) -> String {
     }
     if let Some(st) = &pp.strength {
         t += &format!("; {st}");
+        // The stronger way up costs support, or does not: said, or it reads as advice.
+        if let Some(side) = st.split("(`print: ").nth(1).and_then(|r| r.split('`').next())
+            && better_side(pp).is_none_or(|b| b.0 != side)
+            && let Some((_, sup, ..)) = pp.sides.iter().find(|x| x.0 == side)
+        {
+            t += &if *sup > 1.0 { format!(", but there it needs {} mm² of support", r1(*sup)) } else { ", and there it needs no support either".to_string() };
+        }
     }
     if pp.how != How::Auto
         && let Some((side, sup)) = better_side(pp)
@@ -527,6 +590,8 @@ fn note(pp: &PartPrint, p: &Printer) -> String {
         } else {
             t += &format!("; lying on its {side} side it needs {} mm² (`print: {side}`, or `print: auto` to pick)", r1(sup));
         }
+    } else if pp.how == How::Written || pp.how == How::Modelled {
+        t += &side_at_a_price(pp).unwrap_or_default();
     }
     if pp.lay != pp.side {
         t += &format!("; on the bed and in a 3MF it is laid on its {} side (`print: -z` keeps it as modelled)", pose::plain(&pp.lay));
@@ -557,9 +622,16 @@ fn flat_of_its_own(pm: &PartModel, pp: &PartPrint) -> Option<String> {
 
 /// The fix for a part's printability warning: turn it where that helps, else the shape fix.
 fn fix_for(pp: &PartPrint, shape: &str) -> String {
+    // (A side whose only price is the way the load runs is told of as well: which matters more is not
+    // known here. One it would not stay stuck down on is not.)
+    let price = side_at_a_price(pp).filter(|t| !t.contains("its foot is small")).map_or(String::new(), |t| t.replacen("; lying", ". Lying", 1));
+    let or = |with: &str| if shape.is_empty() { String::new() } else { format!("{with}{shape}") };
     match better_side(pp) {
-        Some((side, sup)) => format!("print it on its {side} side, `{} print: {side} {{` ({} mm² of support there), or {shape}", pp.opening, r1(sup)),
-        None => shape.to_string(),
+        // (A slope that still needs a good deal of support there: its shape is what to look at first.)
+        Some((side, sup)) if !shape.is_empty() && sup > 20.0 && sup > 0.25 * pp.analysis.support && pp.analysis.issues.iter().all(|x| matches!(x.kind, Kind::Overhang { .. })) => format!("{shape}; or print it on its {side} side, which needs less, `{} print: {side} {{` ({} mm² of support there){price}", pp.opening, r1(sup)),
+        Some((side, sup)) => format!("print it on its {side} side, `{} print: {side} {{` ({} mm² of support there){}{price}", pp.opening, r1(sup), or(", or ")),
+        None if shape.is_empty() => price.trim_start_matches(['.', ' ']).to_string(),
+        None => format!("{shape}{price}"),
     }
 }
 
@@ -645,19 +717,35 @@ pub(crate) fn finish(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
         if strict && ev.parts[*i].failed.is_empty() {
             let pick = |f: &dyn Fn(&Kind) -> bool| a.issues.iter().filter(|x| f(&x.kind)).collect::<Vec<_>>();
             let islands = pick(&|k| matches!(k, Kind::Island));
-            let over = pick(&|k| matches!(k, Kind::Overhang { .. } | Kind::Ledge { .. }));
+            let mut over = pick(&|k| matches!(k, Kind::Overhang { .. } | Kind::Ledge { .. }));
+            // (The roof of a nut's side slot, a few mm from wall to wall with the screw's hole in it.)
+            over.retain(|x| {
+                let trap = |f: &str| ev.parts[*i].features.iter().any(|r| r.name == f && r.summary.starts_with("nut trap"));
+                !(matches!(x.kind, Kind::Ledge { reach } if reach < s.max_bridge) && x.face.ends_with(".roof") && trap(crate::value::split_copy(x.face.split('.').next().unwrap_or("")).0))
+            });
             let long = pick(&|k| matches!(k, Kind::Bridge { .. }));
             let holes = pick(&|k| matches!(k, Kind::Hole { .. }));
             let list = |v: &[&analyse::Issue]| v.iter().take(3).map(|i| issue_text(i, &s)).collect::<Vec<_>>().join("; ") + &if v.len() > 3 { format!("; and {} more", v.len() - 3) } else { String::new() };
-            if !islands.is_empty() {
+            // (A scrap a cut left behind is told of as that, W0511: nobody holds it up with a post.)
+            let scrap = ev.diags.iter().any(|d| d.code == "W0511" && d.message.contains("` cuts `") && d.path.as_deref().is_some_and(|q| q.split('.').next() == Some(pp.part.as_str())));
+            if !islands.is_empty() && !scrap {
                 diags.push(
                     Diag::warning("W0750", format!("`{}` lying on its {} side has {} that {} in mid-air and {} without support: {}", pp.part, pp.side, if islands.len() == 1 { "an island".to_string() } else { format!("{} islands", islands.len()) }, if islands.len() == 1 { "starts" } else { "start" }, if islands.len() == 1 { "fails" } else { "fail" }, list(&islands)), span)
                         .path(pp.part.clone())
-                        .fix(fix_for(pp, &{
+                        .fix(fix_for(pp, &if islands.iter().all(|x| x.area < 5.0) && ev.diags.iter().any(|d| d.code == "W0603" && d.path.as_deref().is_some_and(|q| q.split('.').next() == Some(pp.part.as_str()))) {
+                            // (What is left of a wall where letters run off it.)
+                            "it is most likely what the lettering that runs off its face leaves (W0603): put that right first".to_string()
+                        } else if let Some((f, cut)) = islands.iter().find_map(|x| pokes_into(&ev.parts[*i], x)) {
+                            format!("`{f}` was added after `{cut}` was cut, so what of it reaches into that hollow hangs there: write `{f}` above `{cut}`, and the cut takes it off (or start it further out)")
+                        } else {
                             let mut taken: Vec<String> = ev.parts[*i].features.iter().map(|f| f.name.clone()).collect();
                             let posts: Vec<String> = islands.iter().take(3).filter_map(|x| fixes::island_post(ev, *i, pp, x, &s, &mut taken)).collect();
                             if posts.len() == islands.len().min(3) && !posts.is_empty() {
-                                format!("hold {} up with a post from below: {} as the part's last line{} (built and checked: it prints)", if posts.len() == 1 { "it" } else { "them" }, posts.iter().map(|b| format!("`{b}`")).collect::<Vec<_>>().join(", "), if posts.len() == 1 { "" } else { "s" })
+                                let first = "start the feature itself further in or lower, so that it grows out of the wall or floor (an arm whose low corner stands just outside a wall: its end a mm or two further into it)";
+                                // (A corner of a mm or two is seldom worth a post.)
+                                if islands.iter().all(|x| x.area < 5.0) {
+                                    format!("{first}; or hold it up from below: {} as the part's last line (built and checked: it prints; it stays on the part, so not where something else goes)", posts.iter().map(|b| format!("`{b}`")).collect::<Vec<_>>().join(", "))
+                                } else { format!("hold {} up with a post from below: {} as the part's last line{} (built and checked: it prints; it stays on the part, so not where something else goes); or, where a post would show, start the feature itself lower or further in, so it grows out of the wall or floor", if posts.len() == 1 { "it" } else { "them" }, posts.iter().map(|b| format!("`{b}`")).collect::<Vec<_>>().join(", "), if posts.len() == 1 { "" } else { "s" }) }
                             } else {
                                 "join it to the part below (a rib or post under it), or give it a 45 degree slope down to a wall".to_string()
                             }
@@ -670,26 +758,63 @@ pub(crate) fn finish(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
                 let mut taken: Vec<String> = ev.parts[*i].features.iter().map(|f| f.name.clone()).collect();
                 let braces: Vec<String> = over.iter().take(if kept("W0751", &pp.part) { 0 } else { 3 }).filter_map(|x| brace(ev, *i, pp, x, &s, &mut taken).or_else(|| fixes::rib_brace(ev, *i, pp, x, &s, &mut taken))).collect();
                 // A round underside that lies on the bed: there is no edge to chamfer.
-                let rests = over.iter().all(|x| matches!(x.kind, Kind::Overhang { .. })) && a.foot < 0.25 * area;
-                let own = flat_of_its_own(&ev.parts[*i], pp);
-                let leans = own.is_some();
-                let shape = if let Some(f) = own {
+                let rests = over.iter().all(|x| matches!(x.kind, Kind::Overhang { .. })) && a.foot < 0.25 * area && over.iter().any(|x| x.height < 1.0);
+                let pokes = pokes_out(&ev.parts[*i], pp, &over);
+                let own = if pokes.is_some() { None } else { flat_of_its_own(&ev.parts[*i], pp) };
+                let leans = own.is_some() || pokes.is_some();
+                let shape = if let Some((f, by, face)) = &pokes {
+                    format!("`{f}` sticks out {} mm past `{face}`, so the part stands on that alone: end `{f}` inside the part, level with that face or short of it (the round end of a stroke reaches half its width past its last point)", trim((by * 100.0).round() / 100.0))
+                } else if let Some(f) = own {
                     format!("it is only modelled leaning: `{} print: {f} {{` lays that flat face on the bed, where it needs no support", pp.opening)
                 } else if braces.is_empty() && rests {
                     format!("it lies on a round: cut a flat across its {} side, deep enough that the slope beside the flat is 45 degrees or steeper (0.15 of the round's diameter), which also gives it a foot on the bed", pp.side)
+                } else if braces.is_empty() && over.iter().all(|x| matches!(x.kind, Kind::Overhang { deg } if deg > 70.0) && x.height < 0.3)
+                    && let Some(f) = over.iter().map(|x| x.face.split('.').next().unwrap_or("")).find(|n| ev.parts[*i].features.iter().any(|f| f.name == *n && f.summary.starts_with("fillet")))
+                {
+                    format!("`{f}` rounds an edge that lies on the bed: leave that edge out of it, or give it a `chamfer` in its place")
+                } else if braces.is_empty() && over.iter().all(|x| matches!(x.kind, Kind::Overhang { deg } if deg > 70.0) && x.height < 0.3 && x.face.contains(".round(")) {
+                    // A rounded corner of an outline or a stroke, not a bar lying down.
+                    "it is a corner's `r:` that starts out level on the bed: write a 45 degree slope there, two sharp points where the round one is, or leave that point's `r:` out".to_string()
+                } else if braces.is_empty() && over.iter().all(|x| matches!(x.kind, Kind::Overhang { deg } if deg > 70.0) && x.height < 0.3) {
+                    // (A round bar of a part that stands well enough on the rest of it.)
+                    format!("it is a round lying on the bed: sink it, or cut a flat across its {} side, by 0.15 of its diameter: from there its sides climb at 45 degrees or steeper", pp.side)
+                } else if braces.is_empty() && over.iter().all(|x| x.face.contains(".flank(")) {
+                    "it is a thread too coarse to print in the air: a finer pitch (4 mm or less), or stand the part so that the thread's axis is upright".to_string()
+                } else if braces.is_empty() && over.iter().all(|x| matches!(x.kind, Kind::Overhang { .. }) && {
+                    let feat = crate::value::split_copy(x.face.split('.').next().unwrap_or("")).0.to_string();
+                    ev.parts[*i].features.iter().any(|f| f.name == feat && ev.parts[*i].cuts.contains(&feat) && (f.summary.starts_with("hole") || f.summary.starts_with("cylinder")))
+                }) {
+                    "bore these holes level (along the bed), where a small round hole prints without support, or make them teardrops; a slanting round hole hangs over at its upper side".to_string()
+                } else if braces.is_empty() && over.iter().all(|x| matches!(x.kind, Kind::Overhang { .. }) && x.face.contains(".round(")) {
+                    // The rounded bend or corner of an outline or a stroke: it has no edge below it.
+                    "it is a rounded corner, which starts out level: put a slope at 45 degrees in its place, two sharp corners (points without `r:`) where the round one is, or turn the part so that the outline lies flat (a `stroke`'s bend is `r:` plus half its width round on the outside, and sharp without `r:`)".to_string()
+                } else if braces.is_empty() && over.iter().any(|x| matches!(x.kind, Kind::Ledge { .. })) && over.iter().all(|x| x.face.ends_with(".start") || x.face.ends_with(".end")) {
+                    "a round or a cut stops there and leaves a corner standing out over it: round those upright edges before the features that cross them are added, or let the round run the whole height".to_string()
+                } else if braces.is_empty() && over.iter().all(|x| matches!(x.kind, Kind::Overhang { .. }) && (x.face.contains(".side(") || x.face.contains(".corner(")) && ev.parts[*i].cuts.iter().any(|c| c == crate::value::split_copy(x.face.split('.').next().unwrap_or("")).0)) {
+                    "it is the upper side of a cutout: let that side climb at 45 degrees or steeper (the outline taller and narrower, turned nearer to upright, or running up to a point); a small one, a few mm across, bridges as it is".to_string()
+                } else if braces.is_empty() && over.iter().all(|x| {
+                    let feat = crate::value::split_copy(x.face.split('.').next().unwrap_or("")).0;
+                    ev.parts[*i].features.iter().any(|f| f.name == feat && f.summary.starts_with("chamfer"))
+                }) {
+                    "it is the bevel itself, cut where the wall above it already leans out: leave that edge out of the chamfer, or make the wall above upright there".to_string()
+                } else if braces.is_empty() && over.iter().all(|x| {
+                    let feat = crate::value::split_copy(x.face.split('.').next().unwrap_or("")).0;
+                    matches!(x.kind, Kind::Overhang { .. }) && ev.parts[*i].features.iter().any(|f| f.name == feat && ["revolve", "loft"].iter().any(|k| f.summary.starts_with(k)))
+                }) {
+                    // A wall drawn by its outline: there is no edge under it to chamfer.
+                    "it is a wall that goes sideways faster than it climbs there (outward on the outside, inward on an inside): between those two points of its outline let it climb at least as far as it goes sideways, by raising the upper one or bringing them nearer to one line".to_string()
                 } else if braces.is_empty() {
-                    "chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper".to_string()
+                    // (That it needs a slope of 45 degrees there is what the warning says.)
+                    String::new()
                 } else {
                     let them = if braces.len() == 1 { "it" } else { "them" };
                     // A brace may be two lines (a rib each side of a T's stem).
                     let lines = if braces.len() == 1 && !braces[0].contains("`, `") { "line" } else { "lines" };
                     format!("brace {them} with a 45 degree slope down to the wall: {} as the part's last {lines} (built and checked: the slope prints without support)", braces.iter().map(|b| format!("`{b}`")).collect::<Vec<_>>().join(", "))
                 };
-                diags.push(
-                    Diag::warning("W0751", format!("`{}` lying on its {} side needs support under {} mm²: {}", pp.part, pp.side, r1(area), list(&over)), span)
-                        .path(pp.part.clone())
-                        .fix(if leans { shape } else { fix_for(pp, &shape) }),
-                );
+                let mut d = Diag::warning("W0751", format!("`{}` lying on its {} side needs support under {} mm²: {}", pp.part, pp.side, r1(area), list(&over)), span).path(pp.part.clone());
+                d.fix = Some(if leans { shape } else { fix_for(pp, &shape) }).filter(|f| !f.is_empty());
+                diags.push(d);
             }
             if !long.is_empty() {
                 // A bridge over a slot a sliding part runs along: narrowing it or a rib across it
@@ -700,12 +825,30 @@ pub(crate) fn finish(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
                 let mut said: Vec<String> = slots.iter().take(3).map(|x| slot_bridge_fix(ev, *i, pp, x, &joints, meshes, &s)).collect();
                 if !plain.is_empty() {
                     let mut taken: Vec<String> = ev.parts[*i].features.iter().map(|f| f.name.clone()).collect();
-                    let ribs: Vec<String> = plain.iter().take(3).filter_map(|x| fixes::bridge_ribs(ev, *i, pp, x, &s, &mut taken)).collect();
                     let rest = if slots.is_empty() { "" } else { "for the other bridges: " };
-                    said.push(if ribs.len() == plain.len().min(3) && !ribs.is_empty() {
-                        format!("{rest}narrow the opening to {} mm or less, or split the span with ribs under it: {} as the part's last line{} (built and checked: the shorter bridges hold)", trim(s.max_bridge), ribs.iter().map(|b| format!("`{b}`")).collect::<Vec<_>>().join(", "), if ribs.len() == 1 { "" } else { "s" })
+                    // (The round end of a hole, or a recess a mm or two deep: a rib would fill what
+                    // the hole is for.)
+                    let ends: Vec<Option<String>> = plain.iter().take(3).map(|x| fixes::cone_end(ev, *i, pp, x, &s, &mut taken).or_else(|| fixes::sloped_ledge(ev, *i, pp, x, &s, &mut taken))).collect();
+                    let done = ends.iter().all(Option::is_some);
+                    let ribs: Vec<String> = if done { Vec::new() } else { plain.iter().take(3).filter_map(|x| if fixes::round_end(&ev.parts[*i], x) { None } else { fixes::bridge_ribs(ev, *i, pp, x, &s, &mut taken) }).collect() };
+                    // (The way it is that wide: making it lower does not help.)
+                    let narrow = |over: &[&analyse::Issue]| {
+                        let way = |x: &analyse::Issue| {
+                            let Kind::Bridge { span, .. } = x.kind else { return None };
+                            let along: Vec<&str> = ["x", "y", "z"].into_iter().enumerate().filter(|(k, _)| (x.hi[*k] - x.lo[*k] - span).abs() < 0.1).map(|(_, n)| n).collect();
+                            (along.len() == 1).then(|| along[0])
+                        };
+                        match over.first().and_then(|x| way(x)).filter(|w| over.iter().all(|x| way(x) == Some(*w))) {
+                            Some(w) => format!("narrow the opening in {w}"),
+                            None => "narrow the opening".to_string(),
+                        }
+                    };
+                    said.push(if done {
+                        format!("{rest}let it close at 45 degrees and not flat: {} as the part's last line{} (built and checked: it prints)", ends.iter().flatten().map(|b| format!("`{b}`")).collect::<Vec<_>>().join(", "), if ends.len() == 1 { "" } else { "s" })
+                    } else if ribs.len() == plain.len().min(3) && !ribs.is_empty() {
+                        format!("{rest}{} to {} mm or less, or split the span with ribs under it: {} as the part's last line{} (built and checked: the shorter bridges hold)", narrow(&plain), trim(s.max_bridge), ribs.iter().map(|b| format!("`{b}`")).collect::<Vec<_>>().join(", "), if ribs.len() == 1 { "" } else { "s" })
                     } else {
-                        format!("{rest}narrow the opening to {} mm or less, or add a rib across it", trim(s.max_bridge))
+                        format!("{rest}{} to {} mm or less, or close it with a slope of 45 degrees and not flat (a cone at the end of a round hole, a chamfer at the edge of a shallow recess), or add a rib across it", narrow(&plain), trim(s.max_bridge))
                     });
                 }
                 diags.push(
@@ -725,7 +868,7 @@ pub(crate) fn finish(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
                                 names.dedup();
                                 format!("give {} a 45 degree point on top: add `print: teardrop` inside the brackets of {} (no support under its roof), or turn the part so the hole stands upright", if names.len() == 1 { "the hole" } else { "the holes" }, names.iter().map(|n| format!("`{n} = cut hole(…, print: teardrop)`")).collect::<Vec<_>>().join(", "))
                             } else {
-                                format!("turn the part so the hole stands upright, or make it {} mm or less", trim(s.max_hole))
+                                format!("turn the part so the hole stands upright, make it {} mm or less, or cut it as `hole(d: …, print: teardrop)` in place of a cylinder, which gives it a 45 degree point on top that needs no support (a shaft still turns in it: the round part keeps its size); an outline with rounded top corners takes a gable of 45 degree slopes in their place, its peak sharp or rounded to {} mm or less", trim(s.max_hole), trim(s.max_hole / 2.0))
                             }
                         })),
                 );
@@ -735,12 +878,22 @@ pub(crate) fn finish(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
                 let wide = pp.sides.iter().filter(|x| x.3 && x.0 != pp.side && !pp.small_feet.contains(&x.0) && (pp.along.is_empty() || pp.along.contains(&x.0))).filter_map(|x| analysis(&ev.parts[*i], &x.0, None).map(|b| (x.0.clone(), b.foot, b.support))).filter(|b| b.1 >= 3.0 * a.foot.max(1.0) && b.2 <= a.support + 20.0)
                     // On a tie the side earlier in `SIDES` (as modelled first): `max_by` keeps the last.
                     .collect::<Vec<_>>().into_iter().rev().max_by(|x, y| x.1.total_cmp(&y.1));
+                // (The side its overhangs are told to turn it to, where that has the foot: one answer to both.)
+                let wide = better_side(pp).and_then(|b| analysis(&ev.parts[*i], &b.0, None).map(|a| (b.0, a.foot, a.support))).filter(|b| b.1 >= 3.0 * a.foot.max(1.0)).or(wide);
                 let fix = match wide {
                     Some((side, c, _)) => format!("print it on its {side} side, `{} print: {side} {{` ({} mm² on the bed), or widen its foot; a brim in the slicer also helps", pp.opening, r1(c)),
-                    None => "widen its foot (a flange or a flat on the bottom), or add a brim in the slicer".to_string(),
+                    None => format!("widen its foot (a flange or a flat on the bottom); or print it with a brim, and write that down: `accept W0754 {} \"printed with a brim\"`", pp.part),
+                };
+                // (A stub left standing out by mistake is all that touches: say which.)
+                let on = match &a.contact_faces[..] {
+                    [] => String::new(),
+                    [f] => format!(" (`{f}` alone touches it)"),
+                    f if f.len() <= 3 => format!(" (only {} touch it)", f.iter().map(|x| format!("`{x}`")).collect::<Vec<_>>().join(", ")),
+                    _ => String::new(),
                 };
                 diags.push(
-                    Diag::warning("W0754", format!("`{}` lying on its {} side stands {} mm tall on {} mm² of bed: too small a foot to stay stuck down", pp.part, pp.side, r1(a.size[2]), r1(a.foot)), span)
+                    // (A flat foot's own area, as its note has it: a chamfer's first layer beside it is little.)
+                    Diag::warning("W0754", format!("`{}` lying on its {} side stands {} mm tall on {} mm² of bed{on}: too small a foot to stay stuck down", pp.part, pp.side, r1(a.size[2]), r1(if a.contact > 0.8 * a.foot { a.contact } else { a.foot })), span)
                         .path(pp.part.clone())
                         .fix(fix),
                 );
@@ -810,7 +963,11 @@ pub(crate) fn finish(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
         lines.truncate(8);
         let more = if n > 8 { format!("; and {} more", n - 8) } else { String::new() };
         let total = if n > 1 { format!("; in all {}", by_mat.iter().map(|(m, g, l)| format!("{m} {} g, {} m", r1(*g), trim((l * 100.0).round() / 100.0))).collect::<Vec<_>>().join(", ")) } else { String::new() };
-        let made = if r.infill > 0.999 {
+        // (Where every part says its own, the printer's says nothing of them.)
+        let all_own = prints.iter().filter(|(_, pp)| pp.estimate.is_some()).all(|(i, _)| ev.parts[*i].infill.is_some() && ev.parts[*i].walls.is_some());
+        let made = if all_own {
+            format!("{} top and bottom layers, {} mm filament", trim(r.skins), trim(r.filament))
+        } else if r.infill > 0.999 {
             format!("printed solid, {} mm filament: `printer {{ infill: 20, walls: 3 }}` for a sparse inside", trim(r.filament))
         } else {
             format!("printed with {} walls, {} top and bottom layers and {}% infill, {} mm filament: `printer {{ infill: 20, walls: 3 }}` to change", trim(r.walls), trim(r.skins), trim(r.infill * 100.0), trim(r.filament))
@@ -1379,13 +1536,19 @@ fn elephant_foot(ev: &mut Ev, i: usize, pp: &PartPrint, meshes: &[Option<Mesh>],
         trees.push((j, crate::tree_of(mj)));
     }
     let hits = foot_hits(&flares, &trees, reach, up, &done);
+    // Its own chamfer there was refused: that error is what to see to, and once it is right the
+    // gap may be too.
+    if ev.diags.iter().any(|d| d.severity == ploceus_lang::Severity::Error && d.message.contains("chamfer of") && d.path.as_deref().is_some_and(|x| x.starts_with(&format!("{}.", pm.name)))) {
+        return out;
+    }
     let mut faces: Vec<String> = Vec::new();
     for h in &hits {
         if !faces.contains(&h.face) {
             faces.push(h.face.clone());
         }
     }
-    let mut taken: Vec<String> = pm.features.iter().map(|f| f.name.clone()).collect();
+    // (Nor a param's or a `let`'s: a feature of that name would hide it.)
+    let mut taken: Vec<String> = pm.features.iter().map(|f| f.name.clone()).chain(ev.vars.keys().cloned()).collect();
     let mm = |x: f64| trim((x * 100.0).round() / 100.0);
     let at = |pt: Vec3| format!("({}, {}, {})", r1(pt.x), r1(pt.y), r1(pt.z));
     // One warning for the part (one report per code and place): every bed face's binding

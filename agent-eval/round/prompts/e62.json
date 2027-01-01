@@ -1,0 +1,18 @@
+[
+ {
+  "id": "e62a-mushroom-box",
+  "prompt": "A little box shaped like a mushroom, the cap is the lid."
+ },
+ {
+  "id": "e62b-screen-door-handle",
+  "prompt": "A pull handle for a screen door, 90 mm between screws."
+ },
+ {
+  "id": "e62c-spool-adapter",
+  "prompt": "An adapter so a spool with a 52 mm hole turns on a 20 mm rod."
+ },
+ {
+  "id": "e62d-pet-bowl-riser",
+  "prompt": "A riser that lifts a 130 mm dog bowl 80 mm off the floor."
+ }
+]

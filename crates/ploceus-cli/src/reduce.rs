@@ -89,8 +89,8 @@ pub fn messages(digest: &str, code: &str) -> Vec<String> {
             Some((path, m)) if !path.contains(' ') => m,
             _ => rest,
         };
-        // Its fix: the `= fix:` line under it, before the next problem.
-        let fix = lines[i + 1..].iter().take_while(|n| !n.contains("error[") && !n.contains("warning[") && !n.contains("note[")).find_map(|n| n.trim_start().strip_prefix("= fix:")).unwrap_or("");
+        // Its fix: the `= fix:` (or `= idea:`) line under it, before the next problem.
+        let fix = lines[i + 1..].iter().take_while(|n| !n.contains("error[") && !n.contains("warning[") && !n.contains("note[")).find_map(|n| ["= fix:", "= idea:", "= tried:"].iter().find_map(|l| n.trim_start().strip_prefix(l))).unwrap_or("");
         out.push(without_numbers(&format!("{} | {}", msg.trim(), fix.trim())));
     }
     out

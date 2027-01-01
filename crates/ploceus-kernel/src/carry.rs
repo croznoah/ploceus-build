@@ -221,6 +221,20 @@ pub(crate) fn any(b: &Body, edges: &[EdgeId]) -> bool {
     })
 }
 
+/// Is there an end of these edges, at a corner or out through a face, where the wall it meets
+/// does not stand square to it? (A tool ending flat there stops short of the wall lower down.)
+pub(crate) fn any_leans(b: &Body, edges: &[EdgeId]) -> bool {
+    edges.iter().any(|&e| {
+        let ed = &b.edges[e.ix()];
+        ed.start != ed.end
+            && ends(b, e).into_iter().any(|(v, t, s)| {
+                let out = ed.curve.deriv(t).normalized() * s;
+                let wall = corner(b, e, v, out, edges).map(|c| c.wall).or_else(|| leaves_by(b, e, v, out, edges));
+                wall.is_some_and(|w| normal(b, w, b.vertices[v.ix()].point).dot(out) < 1.0 - 1e-9)
+            })
+    })
+}
+
 /// Is there a corner of these edges that turns in?
 pub(crate) fn any_turns_in(b: &Body, edges: &[EdgeId]) -> bool {
     edges.iter().any(|&e| {

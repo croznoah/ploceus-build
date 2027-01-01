@@ -241,6 +241,61 @@ pub(super) fn bridge_ribs(ev: &mut Ev, i: usize, pp: &PartPrint, issue: &Issue, 
     None
 }
 
+/// Is it the flat round end of something cut (a blind bore, a socket, the ceiling of a pot)?
+pub(super) fn round_end(p: &crate::PartModel, issue: &Issue) -> bool {
+    let Kind::Bridge { span } = issue.kind else { return false };
+    let feature = crate::value::split_copy(issue.face.split('.').next().unwrap_or("")).0;
+    let ext = issue.hi - issue.lo;
+    let round = std::f64::consts::FRAC_PI_4 * ext.x * ext.y;
+    p.cuts.iter().any(|c| c == feature) && ext.x > 0.8 * span && ext.y > 0.8 * span && (issue.area / round - 1.0).abs() < 0.05
+}
+
+/// The flat round end of a hole closed by a cone at 45 degrees, as a line that was built and
+/// checked. A rib there would stand in the way of what goes into the hole.
+pub(super) fn cone_end(ev: &mut Ev, i: usize, pp: &PartPrint, issue: &Issue, s: &Settings, taken: &mut Vec<String>) -> Option<String> {
+    let ext = issue.hi - issue.lo;
+    if pp.side != "-z" || !round_end(&ev.parts[i], issue) || (ext.x - ext.y).abs() > 0.05 * ext.x {
+        return None;
+    }
+    let feature = issue.face.split(['.', '[']).next()?;
+    let name = fresh(&format!("{feature}_roof"), taken);
+    let (d, c) = (ext.x.min(ext.y), (issue.lo + issue.hi) * 0.5);
+    let r = |x: f64| trim((x * 100.0).round() / 100.0);
+    // (A hair inside the rim, so that the cone meets the end and not the wall.)
+    let foot = ((d - 0.1) * 10.0).floor() / 10.0;
+    let line = format!("{name} = cut cone({}, 1.6, h: {}) at {{x: {}, y: {}, z: {}}}", r(foot), r((foot - 1.6) / 2.0), r(c.x), r(c.y), r(issue.lo.z));
+    let after = trial(ev, i, pp, &line, s)?;
+    let still = |x: &Issue| matches!(x.kind, Kind::Bridge { .. }) && x.face == issue.face;
+    (better(pp, issue, &after, still) && after.bridges.iter().all(|x| x.face != issue.face)).then(|| {
+        taken.push(name);
+        line
+    })
+}
+
+/// The long upper edge of a shallow recess (an inlay's seat), sloped at 45 degrees nearly as deep
+/// as the recess, as a line that was built and checked.
+pub(super) fn sloped_ledge(ev: &mut Ev, i: usize, pp: &PartPrint, issue: &Issue, s: &Settings, taken: &mut Vec<String>) -> Option<String> {
+    let feature = issue.face.split('.').next()?;
+    if !ev.parts[i].cuts.iter().any(|c| c == crate::value::split_copy(feature).0) || issue.face.contains('[') {
+        return None;
+    }
+    let ext = issue.hi - issue.lo;
+    let mut across = [ext.x, ext.y, ext.z];
+    across.sort_by(f64::total_cmp);
+    let deep = across[1];
+    if !(deep > 0.4 && deep <= 3.0 && across[2] > 4.0 * deep) {
+        return None;
+    }
+    let name = fresh(&format!("{feature}_slope"), taken);
+    let line = format!("{name} = chamfer edges({}, {feature}.opening) {}", issue.face, trim(((deep - 0.4) * 10.0).round() / 10.0));
+    let after = trial(ev, i, pp, &line, s)?;
+    let still = |x: &Issue| x.face == issue.face && matches!(x.kind, Kind::Bridge { span } if span > s.max_bridge);
+    better(pp, issue, &after, still).then(|| {
+        taken.push(name);
+        line
+    })
+}
+
 /// A round hole lying level, too big to bridge: a plain `hole(…)` takes a 45-degree point on
 /// top (`print: teardrop`). The feature's name and its call, for the fix line.
 pub(super) fn teardrop(ev: &Ev, i: usize, issue: &Issue) -> Option<String> {

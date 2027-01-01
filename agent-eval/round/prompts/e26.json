@@ -1,0 +1,18 @@
+[
+ {
+  "id": "e26a-tapedisp",
+  "prompt": "A dispenser for a roll of clear tape, 25 mm core, with a place for a metal cutting blade."
+ },
+ {
+  "id": "e26b-dicetower",
+  "prompt": "A dice tower about 150 mm high."
+ },
+ {
+  "id": "e26c-spicerack",
+  "prompt": "A stepped spice rack for a shelf: three steps, jars are 45 mm in diameter."
+ },
+ {
+  "id": "e26d-fanring",
+  "prompt": "A spacer to hold a 40 mm fan off a case by 10 mm, M3 screws."
+ }
+]

@@ -200,7 +200,7 @@ impl Ev {
                         ),
                         s,
                     )
-                    .fix(format!("write `on {}` (or keep `on {shown}.{role}` and give `at` a point on the piece you mean)", piece_name(&shown, role, &labels[0]))),
+                    .fix(format!("write `on {}` (or keep `on {shown}.{role}` and give `at` a point on the piece you mean). For one feature across all of them (a second groove crossing the first), leave `on` out and place it in the part: `at {{x: {}, y: {}, z: {}}}`, with `along` the way it goes", piece_name(&shown, role, &labels[0]), trim((c.x * 100.0).round() / 100.0), trim((c.y * 100.0).round() / 100.0), trim((c.z * 100.0).round() / 100.0))),
                 ));
             }
         }

@@ -118,6 +118,47 @@ impl Path {
         r
     }
 
+    /// Where a swept outline would fold over on the inside of a bend: the bend's radius, how far
+    /// the outline reaches towards its middle there, and where. (How wide it is the other way
+    /// is all the same: a flat bar bends round a small corner on its flat.)
+    pub(crate) fn folds(&self, outlines: &[&Profile]) -> Option<(f64, f64, Vec3)> {
+        let far = outlines.iter().map(|p| reach(p)).fold(0.0, f64::max);
+        if far < self.tightest().0 * (1.0 - 1e-9) {
+            return None;
+        }
+        let pts: Vec<Vec2> = outlines.iter().flat_map(|p| std::iter::once(&p.outer).chain(&p.holes)).flat_map(|l| &l.segs).flat_map(|s| s.sample(64)).collect();
+        let (c, xs, ys) = (self.spine(), self.curve(&self.x), self.curve(&self.y));
+        let (a, b) = self.domain();
+        let mut ts = vec![a];
+        ts.extend(c.breaks(a, b));
+        ts.push(b);
+        let mut worst: Option<(f64, f64, Vec3)> = None;
+        for w in ts.windows(2) {
+            // (Beside the ends of a piece, not at them: a line and an arc share the point.)
+            for k in 0..=16 {
+                let t = w[0] + (w[1] - w[0]) * (k as f64 / 16.0).clamp(1e-6, 1.0 - 1e-6);
+                let d = c.derivs(t);
+                let s = d[1].length();
+                if s < 1e-12 {
+                    continue;
+                }
+                let along = d[1] / s;
+                let bend = (d[2] - along * d[2].dot(along)) / (s * s);
+                let kappa = bend.length();
+                if kappa < 1e-12 || far * kappa < 1.0 - 1e-9 {
+                    continue;
+                }
+                let (n, x, y) = (bend / kappa, xs.eval(t), ys.eval(t));
+                let (nx, ny) = (n.dot(x), n.dot(y));
+                let r = pts.iter().map(|q| q.x * nx + q.y * ny).fold(0.0, f64::max);
+                if r * kappa >= 1.0 - 1e-9 && worst.is_none_or(|(bend, had, _)| r * kappa > had / bend + 1e-9) {
+                    worst = Some((1.0 / kappa, r, d[0]));
+                }
+            }
+        }
+        worst
+    }
+
     fn from_pieces(pieces: &[Piece], x0: Vec3, y0: Vec3) -> Path {
         let (mut p, mut x, mut y, mut w) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         let mut knots = vec![0.0; 3];
@@ -228,6 +269,12 @@ impl Path {
             let len = pts[i].distance(pts[i + 1]);
             let (a, b) = trims[i];
             if a + b > len + 1e-9 {
+                // (Bends past a right angle eat the most: the path most likely turns back by mistake.)
+                let back = |k: usize| (k > 0 && k < n - 1).then(|| dir(k - 1).dot(dir(k)).clamp(-1.0, 1.0).dacos().to_degrees()).filter(|t| *t > 100.0);
+                if let Some((k, t)) = [i, i + 1].into_iter().find_map(|k| Some((k, back(k)?))) {
+                    let q = |p: Vec3| [p.x, p.y, p.z].map(|v| ((v * 100.0).round() / 100.0 + 0.0).to_string()).join(", ");
+                    return Err(format!("the path turns back on itself: at point {} ([{}]) it bends by {:.0} degrees toward point {} ([{}]), and the corner radii at the ends of the line between points {} and {} need {:.3} mm where it is {:.3} mm long", k + 1, q(pts[k]), t, k + 2, q(pts[k + 1]), i + 1, i + 2, a + b, len));
+                }
                 return Err(format!("the corner radii at the ends of the line from point {} to {} need {:.3} mm, the line is {:.3} mm", i + 1, i + 2, a + b, len));
             }
             if len - a - b > 1e-9 {
@@ -603,14 +650,12 @@ pub fn sweep(profile: &Profile, path: &Path, names: &SweepNames) -> Result<Body,
 fn sweep_inner(profile: &Profile, path: &Path, names: &SweepNames) -> Result<Body, KernelError> {
     crate::budget::guard("sweeping an outline along a path")?;
     let profile = check_loops(profile)?;
-    let r = reach(&profile);
-    let (bend, at) = path.tightest();
-    if r >= bend * (1.0 - 1e-9) {
+    if let Some((bend, r, at)) = path.folds(&[&profile]) {
         return Err(KernelError::new(format!(
-            "the path bends tighter near ({:.1}, {:.1}, {:.1}) (radius {:.3} mm) than the outline reaches from it ({:.3} mm): the sweep would run into itself",
+            "the path bends tighter near ({:.1}, {:.1}, {:.1}) (radius {:.3} mm) than the outline reaches towards the inside of that bend ({:.3} mm): the sweep would run into itself",
             at.x, at.y, at.z, bend, r
         ))
-        .hint("use larger corner radii (on a spline: move the points there further apart, or draw it as `path(…, r: 20)`), or a smaller outline"));
+        .hint("use larger corner radii (on a spline: move the points there further apart, or draw it as `path(…, r: 20)`), or an outline that is flatter that way"));
     }
     // Straight and unturned it is the outline pulled out: planes and cylinders, not splines.
     if let Some((frame, length)) = path.straight() {
@@ -639,6 +684,70 @@ fn sweep_inner(profile: &Profile, path: &Path, names: &SweepNames) -> Result<Bod
     }
     let (v0, v1) = path.domain();
     tube(loops, (v0, v1), path.frame_at(v0), path.frame_at(v1), names)
+}
+
+/// The same solid as [`sweep`], made of straight and turned pieces joined end to end, so that its
+/// sides are planes, cylinders and tori: for a boolean that has to know where a side lies flat on
+/// another face, which a fitted surface does not say. `None` for a path that is not lines and
+/// arcs alone, or that twists.
+pub fn sweep_in_pieces(profile: &Profile, path: &Path, names: &SweepNames) -> Option<Body> {
+    let profile = check_loops(profile).ok()?;
+    if path.degree != 2 || path.tol != 0.0 || path.folds(&[&profile]).is_some() {
+        return None;
+    }
+    let near = |a: Vec3, b: Vec3| (a - b).length() < 1e-9;
+    let mut out: Option<Body> = None;
+    for k in (0..path.p.len().checked_sub(2)?).step_by(2) {
+        let (p, x, y, w) = (&path.p[k..k + 3], &path.x[k..k + 3], &path.y[k..k + 3], path.w[k + 1]);
+        let t = x[0].cross(y[0]);
+        let last = k + 3 == path.p.len();
+        let piece = if (w - 1.0).abs() < 1e-12 {
+            let l = p[2] - p[0];
+            if !near(l.try_normalized()?, t) || !near(x[2], x[0]) || !near(y[2], y[0]) {
+                return None;
+            }
+            crate::extrude(&Frame { origin: p[0], x: x[0], y: y[0], z: t }, &profile, l.length(), &crate::ExtrudeNames { feature: names.feature, top: names.end, bottom: names.start })
+        } else {
+            // About the axis square to both ends' directions; the middle point is where the
+            // tangents cross.
+            let half = w.clamp(-1.0, 1.0).dacos();
+            let (a, b) = (p[1] - p[0], p[2] - p[1]);
+            let n = a.cross(b).try_normalized()?;
+            let inward = n.cross(t);
+            let r = a.length() / half.dtan();
+            let c = p[0] + inward * r;
+            if !near(a.normalized(), t) || !near(rot(x[0], n, 2.0 * half), x[2]) || !near(rot(y[0], n, 2.0 * half), y[2]) {
+                return None;
+            }
+            // The outline seen from the axis: how far from it, and how far along it.
+            let at = |q: Vec2| {
+                let d = x[0] * q.x + y[0] * q.y;
+                v2(r - d.dot(inward), d.dot(n))
+            };
+            let map = |l: &ProfileLoop| ProfileLoop { segs: l.segs.iter().map(|s| s.mapped(at)).collect() };
+            let turned = Profile { outer: map(&profile.outer), holes: Vec::new() };
+            let mut body = None;
+            for l in std::iter::once(&turned.outer).chain(&profile.holes.iter().map(map).collect::<Vec<_>>()) {
+                let one = Profile { outer: l.clone(), holes: Vec::new() };
+                let b = crate::revolve(&Frame { origin: c, x: -inward, y: t, z: n }, &one, 2.0 * half, &crate::RevolveNames { feature: names.feature, start: names.start, end: names.end });
+                body = Some(match body {
+                    None => b.ok()?,
+                    Some(whole) => crate::boolean(&whole, &b.ok()?, crate::BoolOp::Subtract).ok()?,
+                });
+            }
+            Ok(body?)
+        }
+        .ok()?;
+        let end = |b: &Body, role: &str| b.faces.iter().position(|f| f.tag.role == role).map(|i| crate::FaceId(i as u32));
+        out = Some(match out {
+            None => piece,
+            Some(so_far) => crate::glue::glue(&so_far, end(&so_far, names.end)?, &piece, end(&piece, names.start)?).ok()?,
+        });
+        if last {
+            break;
+        }
+    }
+    out
 }
 
 /// The body bounded by side surfaces S(u, v) over [u0, u1] x [v0, v1] (one list per loop of
@@ -712,9 +821,54 @@ pub(crate) fn tube_bands(loops: Vec<Vec<(Vec<SplineSurface>, String)>>, vb: &[f6
 // ---------------------------------------------------------------------------------------
 // Lofts
 
+/// How many pieces each side of a loft without creases is made of.
+const EVEN_PIECES: usize = 2;
+
+/// How far round a circle of radius `r` each piece goes that is lofted against a side of `like`,
+/// an outline of lines and arcs without a corner: so far that the loft has no crease either
+/// between one side and the next. Along each side's own parameter the two outlines then run at
+/// speeds in one proportion wherever two sides meet, and so does every outline between them.
+fn even_turns(r: f64, like: &ProfileLoop) -> Option<Vec<f64>> {
+    let n = like.segs.len();
+    for k in 0..n {
+        let (a, b) = (way(&like.segs[k], true)?, way(&like.segs[(k + 1) % n], false)?);
+        if a.distance(b) > 1e-6 {
+            return None;
+        }
+    }
+    // The speed at a side's ends in `compatible`'s form of it, in `EVEN_PIECES` equal pieces of
+    // degree 2 (always as many: a piece of one kind here and of another there runs unevenly).
+    let m = EVEN_PIECES as f64;
+    if like.segs.iter().any(|g| matches!(g, Seg::Arc { sweep, .. } if sweep.abs() > m * PI / 2.0 + 1e-9)) {
+        return None;
+    }
+    let turn = |g: &Seg, by: f64| {
+        let speed = match g {
+            Seg::Arc { r, sweep, .. } => m * 2.0 * r * (sweep.abs() / (2.0 * m)).dsin(),
+            _ => g.start().distance(g.end()),
+        };
+        2.0 * m * (by * speed / (2.0 * m * r)).min((PI / 4.0).dsin()).dasin()
+    };
+    let total = |by: f64| like.segs.iter().map(|g| turn(g, by)).sum::<f64>();
+    let (mut lo, mut hi) = (0.0, TAU * r / like.segs.iter().map(|g| g.start().distance(g.end())).fold(f64::MAX, f64::min).max(1e-6));
+    for _ in 0..80 {
+        let mid = 0.5 * (lo + hi);
+        if total(mid) < TAU { lo = mid } else { hi = mid }
+    }
+    let turns: Vec<f64> = like.segs.iter().map(|g| turn(g, lo)).collect();
+    let all: f64 = turns.iter().sum();
+    ((all - TAU).abs() < 1e-9 && turns.iter().all(|&t| t > 1e-6)).then(|| turns.iter().map(|t| t * TAU / all).collect())
+}
+
 /// A circle split into arcs at the angles (about its centre) of `like`'s vertices, so it can
 /// be lofted against that loop side for side.
 pub(crate) fn split_circle(circle: &Seg, like: &ProfileLoop) -> Option<Vec<Seg>> {
+    split_circle_evenly(circle, like).map(|x| x.0)
+}
+
+/// As [`split_circle`], and whether the loft against `like` is without a crease between its
+/// sides once each is made of `EVEN_PIECES` pieces (`even_turns`).
+pub(crate) fn split_circle_evenly(circle: &Seg, like: &ProfileLoop) -> Option<(Vec<Seg>, bool)> {
     let Seg::Arc { c, r, sweep, role, .. } = circle else { return None };
     if !circle.is_full_circle() {
         return None;
@@ -723,6 +877,16 @@ pub(crate) fn split_circle(circle: &Seg, like: &ProfileLoop) -> Option<Vec<Seg>>
     let cen = like.segs.iter().map(|s| s.start()).fold(v2(0.0, 0.0), |a, p| a + p) * (1.0 / n as f64);
     let ang: Vec<f64> = like.segs.iter().map(|s| (s.start() - cen).y.datan2((s.start() - cen).x)).collect();
     let dir = sweep.signum();
+    if let Some(turns) = even_turns(*r, like) {
+        // Turned to where the corners would have it, on the whole.
+        let mut ends = vec![0.0];
+        for t in &turns[..n - 1] {
+            ends.push(ends[ends.len() - 1] + t * dir);
+        }
+        let off = |k: usize| (ang[k] - ang[0] - ends[k] + PI).rem_euclid(TAU) - PI;
+        let from = ang[0] + (0..n).map(off).sum::<f64>() / n as f64;
+        return Some(((0..n).map(|k| Seg::Arc { c: *c, r: *r, a0: from + ends[k], sweep: turns[k] * dir, role: role.clone() }).collect(), true));
+    }
     let mut out = Vec::new();
     for k in 0..n {
         let a0 = ang[k];
@@ -742,7 +906,7 @@ pub(crate) fn split_circle(circle: &Seg, like: &ProfileLoop) -> Option<Vec<Seg>>
     if (total - TAU * dir).abs() > 1e-6 {
         return None;
     }
-    Some(out)
+    Some((out, false))
 }
 
 /// A loop's points by how far round its middle they are: samples along each segment with
@@ -1059,6 +1223,11 @@ pub(crate) fn match_loops(lps: &[&ProfileLoop]) -> Result<Vec<Vec<Seg>>, KernelE
 
 /// One segment across all sections as compatible plane B-splines (same degree and knots).
 pub(crate) fn compatible(segs: &[&Seg], closed_loop: bool) -> Result<Vec<Planar>, KernelError> {
+    compatible_in(segs, closed_loop, 1)
+}
+
+/// As [`compatible`], lines and arcs in at least `least` pieces.
+fn compatible_in(segs: &[&Seg], closed_loop: bool, least: usize) -> Result<Vec<Planar>, KernelError> {
     if segs.iter().all(|s| matches!(s, Seg::Spline { .. })) {
         let ps: Vec<Planar> = segs.iter().map(|s| planar(s)).collect::<Result<_, _>>()?;
         if ps.iter().all(|p| p.degree == ps[0].degree && p.knots.len() == ps[0].knots.len() && p.knots.iter().zip(&ps[0].knots).all(|(a, b)| (a - b).abs() < 1e-12)) {
@@ -1081,7 +1250,8 @@ pub(crate) fn compatible(segs: &[&Seg], closed_loop: bool) -> Result<Vec<Planar>
             _ => 1,
         })
         .max()
-        .unwrap_or(1);
+        .unwrap_or(1)
+        .max(least);
     let scale = if closed_loop { TAU } else { 1.0 };
     let mut interior = Vec::new();
     for k in 1..m {
@@ -1119,6 +1289,78 @@ pub(crate) fn compatible(segs: &[&Seg], closed_loop: bool) -> Result<Vec<Planar>
         out.push(Planar { degree: 2, knots: knots.clone(), ctrl, w, closed: closed_loop });
     }
     Ok(out)
+}
+
+/// The direction a line or arc runs in at its start or its end (a spline's: none).
+fn way(g: &Seg, end: bool) -> Option<Vec2> {
+    match g {
+        Seg::Line { a, b, .. } => Some((*b - *a) * (1.0 / a.distance(*b))),
+        Seg::Arc { a0, sweep, .. } => {
+            let t = if end { a0 + sweep } else { *a0 };
+            Some(v2(-t.dsin(), t.dcos()) * sweep.signum())
+        }
+        Seg::Spline { .. } => None,
+    }
+}
+
+/// How each straight side is run through so that a straight loft between outlines whose lines
+/// and arcs run smoothly into each other is as smooth between its sides: for each outline and
+/// side, where the two inner points of a cubic along the line stand (a third and two thirds
+/// would run evenly). None where nothing is to be gained; None for a side left as it is.
+///
+/// Both outlines may be smooth and the loft still have a crease between two sides, halfway up:
+/// the way it runs there is `(1 - t) c0' + t c1'`, and turns where one side's `c1'` is to its
+/// `c0'` as another number than its neighbour's (the outlines run different ways there, so the
+/// sum turns with it). So a line leaves an arc at that arc's own speed, times one number for
+/// all the outlines. Arcs side by side keep what crease they have.
+fn even_lines(segs: &[Vec<Seg>]) -> Option<Vec<Option<Vec<[f64; 2]>>>> {
+    let (n, ns) = (segs[0].len(), segs.len());
+    if n < 2 || segs.iter().flatten().any(|g| matches!(g, Seg::Spline { .. })) {
+        return None;
+    }
+    let lines: Vec<bool> = (0..n).map(|i| segs.iter().all(|s| matches!(s[i], Seg::Line { .. }))).collect();
+    // Speeds over a side's parameter from 0 to 1, as `compatible` writes it.
+    let speed: Vec<Vec<f64>> = (0..n)
+        .map(|i| {
+            let m = segs.iter().map(|s| if let Seg::Arc { sweep, .. } = s[i] { (sweep.abs() / (FRAC_PI_2 + 1e-9)).ceil().max(1.0) } else { 1.0 }).fold(1.0, f64::max);
+            segs.iter()
+                .map(|s| match &s[i] {
+                    Seg::Arc { r, sweep, .. } => m * 2.0 * r * (sweep.abs() / (2.0 * m)).dsin(),
+                    g => g.start().distance(g.end()),
+                })
+                .collect()
+        })
+        .collect();
+    // At each joint that is smooth in every outline: the speeds its lines take there.
+    let mut creased = false;
+    let joints: Vec<Option<Vec<f64>>> = (0..n)
+        .map(|i| {
+            let j = (i + 1) % n;
+            let ways: Vec<Vec2> = segs.iter().map(|s| way(&s[i], true).zip(way(&s[j], false)).filter(|(a, b)| a.distance(*b) < 1e-6).map(|x| x.0)).collect::<Option<_>>()?;
+            if !lines[i] && !lines[j] {
+                return None;
+            }
+            creased |= (1..ns).any(|k| ways[k].distance(ways[k - 1]) > 1e-6 && (speed[i][k] * speed[j][k - 1] / (speed[i][k - 1] * speed[j][k]) - 1.0).abs() > 1e-6);
+            Some((0..ns).map(|k| if !lines[i] { speed[i][k] } else if !lines[j] { speed[j][k] } else { (speed[i][k] * speed[j][k]).sqrt() }).collect())
+        })
+        .collect();
+    if !creased {
+        return None;
+    }
+    let side = |i: usize| -> Option<Vec<[f64; 2]>> {
+        if !lines[i] {
+            return None;
+        }
+        let end = |joint: &Option<Vec<f64>>| -> Vec<f64> {
+            let Some(t) = joint else { return vec![1.0 / 3.0; ns] };
+            let by = ((0..ns).map(|k| (speed[i][k] / t[k]).dln()).sum::<f64>() / ns as f64).dexp();
+            (0..ns).map(|k| by * t[k] / speed[i][k] / 3.0).collect()
+        };
+        let (a, b) = (end(&joints[(i + n - 1) % n]), end(&joints[i]));
+        // (A side next to nothing in one outline and long in another is left as it is.)
+        a.iter().chain(&b).all(|x| (0.02..=0.8).contains(x)).then(|| a.iter().zip(&b).map(|(a, b)| [*a, 1.0 - *b]).collect())
+    };
+    Some((0..n).map(side).collect())
 }
 
 /// Loft through `sections` (each a profile in its frame's xy, stacked along the frames' z):
@@ -1161,26 +1403,43 @@ fn loft_inner(sections: &[(Profile, Frame)], smooth: bool, names: &SweepNames) -
         let lps: Vec<&ProfileLoop> = profiles.iter().map(|p| if li == 0 { &p.outer } else { &p.holes[li - 1] }).collect();
         let nseg = lps.iter().map(|l| l.segs.len()).max().unwrap();
         let mut segs: Vec<Vec<Seg>> = Vec::new();
+        let mut pieces = 1;
         for (k, l) in lps.iter().enumerate() {
             // A circle splits to match the nearest outline that has sides: the lines between
             // the sides then run on smoothly across it.
             let like = (0..ns).filter(|&j| lps[j].segs.len() == nseg).min_by_key(|&j| (j as isize - k as isize).unsigned_abs()).map(|j| lps[j]).unwrap();
             if l.segs.len() == nseg {
                 segs.push(l.segs.clone());
-            } else if let (1, Some(split)) = (l.segs.len(), split_circle(&l.segs[0], like)) {
+            } else if let (1, Some((split, even))) = (l.segs.len(), split_circle_evenly(&l.segs[0], like)) {
                 segs.push(split);
+                if even {
+                    pieces = EVEN_PIECES;
+                }
             } else {
                 // Different numbers of sides: match corners by angle, splitting sides.
                 segs = match_loops(&lps)?;
+                pieces = 1;
                 break;
             }
         }
         let nseg = segs[0].len();
         let closed = nseg == 1;
+        let runs = if smooth || pieces > 1 { None } else { even_lines(&segs) };
         let mut faces = Vec::new();
         for si in 0..nseg {
             let col: Vec<&Seg> = segs.iter().map(|s| &s[si]).collect();
-            let pls = compatible(&col, closed)?;
+            let pls = match runs.as_ref().and_then(|r| r[si].as_ref()) {
+                Some(at) => col
+                    .iter()
+                    .zip(at)
+                    .map(|(s, at)| {
+                        let (a, b) = (s.start(), s.end());
+                        let ctrl = [0.0, at[0], at[1], 1.0].map(|f| a + (b - a) * f).to_vec();
+                        Planar { degree: 3, knots: clamped_knots(3, 0.0, 1.0, &[]), ctrl, w: vec![1.0; 4], closed: false }
+                    })
+                    .collect(),
+                None => compatible_in(&col, closed, pieces)?,
+            };
             let nu = pls[0].ctrl.len();
             // Homogeneous control points per section, placed in 3D.
             let hp: Vec<Vec<(Vec3, f64)>> = (0..ns)

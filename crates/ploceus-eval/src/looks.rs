@@ -63,7 +63,7 @@ const ONLY_ANATOMY: &[&str] = &["eye", "nose", "tail", "whisker", "paw", "snout"
 const ON_MACHINES: &[&str] = &["ear", "eye", "nose", "tail", "cheek", "mouth", "tongue", "tooth", "teeth"];
 
 /// Parts that only a machine has: what their features are called says nothing of a creature.
-const MACHINE_PARTS: &[&str] = &["pawl", "lever", "link", "rack", "pinion", "gear", "ratchet", "latch", "clamp", "crank", "shackle", "carriage", "bracket", "trigger", "slider", "rocker", "linkage", "cam", "hinge", "gate", "door", "lug", "strap", "leaf", "post", "pintle"];
+const MACHINE_PARTS: &[&str] = &["pawl", "lever", "link", "rack", "pinion", "gear", "ratchet", "latch", "clamp", "crank", "shackle", "carriage", "bracket", "trigger", "slider", "rocker", "linkage", "cam", "hinge", "gate", "door", "lug", "strap", "leaf", "post", "pintle", "hook", "hanger", "clip", "swivel", "turnbuckle"];
 
 /// What a mechanical feature is named for: `ear_pilots` are screw holes, not ears.
 const MECHANICAL: &[&str] = &["pilot", "screw", "bolt", "bore", "boss", "mount", "clearance", "relief", "seat", "pin", "gear", "tap", "nut"];
@@ -74,7 +74,8 @@ fn anatomy(name: &str) -> Option<&'static str> {
     if lower.split(|c: char| !c.is_ascii_alphabetic()).any(|w| MECHANICAL.contains(&w.strip_suffix('s').unwrap_or(w))) {
         return None;
     }
-    for w in lower.split(|c: char| !c.is_ascii_alphabetic()).filter(|w| !w.is_empty()) {
+    // (A face has one mouth: `mouths` are where slots open.)
+    for w in lower.split(|c: char| !c.is_ascii_alphabetic()).filter(|w| !w.is_empty() && *w != "mouths") {
         let sing = w.strip_suffix("es").filter(|s| ANATOMY.contains(s)).or_else(|| w.strip_suffix('s')).unwrap_or(w);
         if let Some(a) = ANATOMY.iter().find(|a| **a == w || **a == sing) {
             return Some(a);
@@ -232,7 +233,7 @@ fn said(src: &str) -> Option<(Span, String)> {
         let lead = line.len() - t.len();
         let span = Span::new(start + lead, start + line.trim_end().len());
         let quoted: String = said.trim().trim_end_matches('"').chars().take(80).collect();
-        return Some((span, format!("the requirements ask for a look (\"{quoted}\": \"{word}\"), but no `check looks(…)` says what it is, so nothing holds the design to it")));
+        return Some((span, format!("the design's own words at the top ask for a look (\"{quoted}\": \"{word}\"), but no `check looks(…)` says what it is, so nothing holds the design to it")));
     }
     None
 }

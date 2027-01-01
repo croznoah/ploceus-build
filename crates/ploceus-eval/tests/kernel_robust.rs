@@ -71,7 +71,7 @@ fn a_post_rounded_on_every_edge_at_half_its_width_is_never_creased() {
     let m = evaluate(src);
     let r = rendered(&m, src);
     if m.errors() > 0 {
-        assert!(r.contains("E0520") && r.contains("= fix:"), "{r}");
+        assert!(r.contains("E0520") && r.contains("= idea:"), "{r}");
         clean(&src.replace("edges 2", "edges 1.99"));
     } else {
         assert!((volume(&m, "p") - 544.8).abs() > 0.5, "creased: {}", volume(&m, "p"));

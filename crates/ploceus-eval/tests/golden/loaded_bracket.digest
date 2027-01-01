@@ -14,7 +14,7 @@ checks
   pass  fits_bed(bracket)  (on the 256 x 256 x 256 mm printer bed)  [C0102]
   pass  material.softening - 15 K >= 50 degC  (material.softening - 15 K is 55 °C)  [C0001]
   pass  width(bracket) <= 100  (width(bracket) is 50 mm)  [C0204]
-note[N0604] print: `bracket` lies on its -z side as modelled: 50 x 65 x 61 mm, 250 mm² on the bed; needs support under 1 face (1800 mm²): `arm.side(-z)` a flat underside sticking out 60 mm over nothing (held at one end only, or cut through on the way across, so it is no bridge), 1800 mm² at [x -15..15, y 2.5..62.5, z 39]; the load path from `bracket.plate.side(-y)` to `bracket.arm.side(+z)` crosses the layers, where PETG holds 32 MPa and not the 48 it does along them: lying on its -x side (`print: -x`) the layers run along it, where it needs 760 mm² of support
+note[N0604] print: `bracket` lies on its -z side as modelled: 50 x 65 x 61 mm, 250 mm² on the bed; needs support under 1 face (1800 mm²): `arm.side(-z)` a flat underside sticking out 60 mm over nothing (held at one end only, or cut through on the way across, so it is no bridge), 1800 mm² at [x -15..15, y 2.5..62.5, z 39]; the load path from `bracket.plate.side(-y)` to `bracket.arm.side(+z)` crosses the layers, where PETG breaks at 32 MPa and not the 48 it does along them: lying on its -x side (`print: -x`) the layers run along it, where it needs 760 mm² of support
 note[N0602] material: `bracket` PETG 47.8 g solid, about 47.8 g printed, 15.65 m of filament (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
 note[N0600] structural: `bracket` case main, reduced: cantilever beam 65 mm along +y, section 12 deep × 30 wide, 360 mm²: deflection 0.16 mm at (0, 62.5, 45) toward -z; stress 1.57 MPa at (14.9, 2.8, 39); safety factor 28.6 against PETG yield 45 MPa along the beam (along the layers). Assumes Euler-Bernoulli bending with Timoshenko shear, sections cut from the solid every 0.406 mm; E 2000 MPa along the beam (PETG along the layers); fully fixed at the held face; linear elastic, small deflection; each part on its own; its own weight section by section; PETG taken as printed as modelled, its -z side down (say `print: auto` or another side on the part); solid (100% infill); a hand formula: FEA runs when a check reads it
 note[N0601] stress concentration: `bracket` case main: where `bracket.arm` meets `bracket.plate.side(+y)`, near (0, 3.2, 39), the section steps from 60 to 12 mm deep with the inside corner left sharp (taken as r 0.2 mm, half a nozzle's line): stress concentration Kt at least 1.94 raises the 1.57 MPa there to about 3.05 MPa (6.79% of yield); a 3 mm fillet brings Kt to 1.49 and the stress to about 2.33 MPa
@@ -22,27 +22,27 @@ note[N0600] structural: `bracket` case lean, reduced: cantilever beam 65 mm alon
 note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 256 x 256 x 256 mm, material PETG; walls under 0.8 mm are flagged
 note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints). Not checked: fit to anything not modelled (add the board or shaft as a `bought` part, the phone or table as a `reference`), strength beyond the load cases written, slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
 
-loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+loads (the `structural:` notes say what the quick models make of them, where one fits; checks run FEA)
   case main: 1 load, 1 support; the loads add up to 20.082 N toward -z
     force 19.613 N at bracket.lip.top (0, 60, 61) toward -z on `bracket`
     fixed bracket.plate.side(-y) on `bracket` (2,968.2 mm², 1 face, facing -y)
     self-weight toward -z (1 g): `bracket` 47.804 g PETG at (0, 20.6, 39.5)
   case lean: 1 load, 1 support; the loads add up to 150.469 N toward -z
-    force 150 N over bracket.arm.side(+z) (1,680 mm², 1 face) toward -z on `bracket`
+    force 150 N over bracket.arm.side(+z) (1,680 mm², 1 face, facing +z) toward -z on `bracket`
     fixed bracket.plate.side(-y) on `bracket` (2,968.2 mm², 1 face, facing -y)
     self-weight toward -z (1 g): `bracket` 47.804 g PETG at (0, 20.6, 39.5)
 
 variants (2 built and checked with the design)
   small (line 29: width 20, reach 45): bracket 40 x 50 x 61 mm; 4 checks pass; 1 problem the design does not have (0 errors)
-    warning[W0751] line 12: `bracket` lying on its -z side needs support under 900 mm²: `arm.side(-z)` a flat underside sticking out 45 mm over nothing (held at one end only, or cut through on the way across, so it is no bridge), 900 mm² at [x -10..10, y 2.5..47.5, z 39]; fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+    warning[W0751] line 12: `bracket` lying on its -z side needs support under 900 mm²: `arm.side(-z)` a flat underside sticking out 45 mm over nothing (held at one end only, or cut through on the way across, so it is no bridge), 900 mm² at [x -10..10, y 2.5..47.5, z 39]
   long (line 30: reach 110): bracket 50 x 115 x 61 mm; 1 of 4 checks FAILED; 1 problem the design does not have (0 errors)
     FAIL  mass(bracket) <= 60 g  (mass(bracket) is 70.664 g (PETG, solid as modelled))  [C0213]
-    warning[W0751] line 12: `bracket` lying on its -z side needs support under 3300 mm²: `arm.side(-z)` a flat underside sticking out 110 mm over nothing (held at one end only, or cut through on the way across, so it is no bridge), 3300 mm² at [x -15..15, y 2.5..112.5, z 39]; fix: print it on its -x side, `part bracket print: -x {` (1360 mm² of support there), or chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+    warning[W0751] line 12: `bracket` lying on its -z side needs support under 3300 mm²: `arm.side(-z)` a flat underside sticking out 110 mm over nothing (held at one end only, or cut through on the way across, so it is no bridge), 3300 mm² at [x -15..15, y 2.5..112.5, z 39]; fix: print it on its -x side, `part bracket print: -x {` (1360 mm² of support there). Lying on its -y side it needs 300 mm² of support (`print: -y`), but the load crosses the layers there, the weak way
 
 problems
 warning[W0751] bracket: `bracket` lying on its -z side needs support under 1800 mm²: `arm.side(-z)` a flat underside sticking out 60 mm over nothing (held at one end only, or cut through on the way across, so it is no bridge), 1800 mm² at [x -15..15, y 2.5..62.5, z 39]
   --> loaded_bracket.weave:12:6
    |  part bracket {
    |       ^^^^^^^
-   = fix: print it on its -x side, `part bracket print: -x {` (760 mm² of support there), or chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
-end: 0 errors, 1 warning; 4 checks pass; variant `long` 1 failed check; first warning[W0751] bracket; fix: print it on its -x side, `part bracket print: -x {` (760 mm² of support there), or chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make th…; all of them, with fixes, under `problems` above
+   = idea: print it on its -x side, `part bracket print: -x {` (760 mm² of support there)
+end: 0 errors, 1 warning; 4 checks pass; variant `long` 1 failed check; first warning[W0751] bracket; idea: print it on its -x side, `part bracket print: -x {` (760 mm² of support there); all of them, with fixes, under `problems` above

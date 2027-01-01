@@ -241,6 +241,16 @@ fn small(s: &Shape, m: &Material, t: f64, hole: f64, web: f64, r: &mut Report) {
     // itself takes a few tenths of a millimetre: a slit no wider than that is one pass of it, as at
     // the corners of a folded box.)
     let slot = if m.class.is_metal() { rules::CUT_HOLE.min(hole) * t } else { 0.2 };
+    // (A line engraved in it has a floor: from half way across, one way along the sheet's thickness is not open.)
+    let mut ways: Vec<Vec3> = Vec::new();
+    for f in (0..s.b.faces.len()).map(|f| FaceId(f as u32)).filter(|f| a_side(s, *f, t)) {
+        if let Surface::Plane { frame } = s.b.surface_of(f)
+            && !ways.iter().any(|w| w.dot(frame.z).abs() > 0.999)
+        {
+            ways.push(frame.z);
+        }
+    }
+    let floored = |p: Vec3, n: Vec3| ways.iter().filter(|w| w.dot(n).abs() < 0.3).any(|w| [*w, -*w].iter().any(|d| s.far(p, *d).is_some_and(|h| h < t)));
     let facing = s.each(|i| {
         let x = &s.spots[i];
         if s.skipped(x.face) || !s.body(x.face) || matches!(s.b.surface_of(x.face), Surface::Cylinder { .. }) || a_side(s, x.face, t) {
@@ -248,7 +258,7 @@ fn small(s: &Shape, m: &Material, t: f64, hole: f64, web: f64, r: &mut Report) {
         }
         let d = s.far(x.p + x.n * 1e-4, x.n).filter(|d| *d < slot - 2e-3 && !(m.class.is_metal() && (rules::SLIT.0.max(0.04 * t)..=rules::SLIT.1).contains(d)))?;
         let over = s.spots.iter().any(|y| y.face != x.face && y.n.dot(x.n) < -0.95 && (y.p - (x.p + x.n * d)).dot(x.n).abs() < 0.02 && y.p.distance(x.p + x.n * d) < 2.0 * t.max(1.0));
-        over.then_some((d, x.p, x.area, x.face))
+        (over && !floored(x.p + x.n * (0.5 * d), x.n)).then_some((d, x.p, x.area, x.face))
     });
     let mut narrow: Vec<_> = facing.into_iter().flatten().collect();
     narrow.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -288,14 +298,31 @@ fn drilled(s: &Shape, m: &Material, f: FaceId) -> bool {
         && (matches!(tag.role.as_str(), "bore" | "countersink" | "counterbore" | "seat" | "tip") || tag.role == "floor" && s.b.faces.iter().any(|g| *g.tag.feature == *tag.feature && g.tag.role == "bore"))
 }
 
+/// How far a spot's face looks along `a` (0: it stands along it, 1: square to it). A curved side's
+/// facet can lean a degree or two where the side itself does not: asked of the side then.
+fn leans(s: &Shape, x: &super::shape::Spot, a: Vec3) -> f64 {
+    let c = x.n.dot(a).abs();
+    let surf = s.b.surface_of(x.face);
+    if !(0.02..0.2).contains(&c) || matches!(surf, Surface::Plane { .. }) {
+        return c;
+    }
+    let uv = surf.project(x.p);
+    surf.normal(uv.x, uv.y).dot(a).abs()
+}
+
 /// Which way flat stock lies, how thick it is, and how much of its skin is slanted to that: every
 /// face of it looks along one way, or stands along it.
 pub(super) fn lies(s: &Shape, m: &Material) -> Option<(Vec3, f64, f64)> {
     let total: f64 = s.spots.iter().map(|x| x.area).sum();
-    let off = |a: Vec3| -> f64 { s.spots.iter().filter(|x| { let c = x.n.dot(a).abs(); c > 0.02 && c < 0.999 && !drilled(s, m, x.face) }).map(|x| x.area).sum() };
+    let off = |a: Vec3| -> f64 { s.spots.iter().filter(|x| { let c = leans(s, x, a); c > 0.02 && c < 0.999 && !drilled(s, m, x.face) }).map(|x| x.area).sum() };
     let thick = |a: Vec3| { let z: Vec<f64> = s.spots.iter().map(|x| x.p.dot(a)).collect(); z.iter().copied().fold(f64::NEG_INFINITY, f64::max) - z.iter().copied().fold(f64::INFINITY, f64::min) };
     let ways: Vec<Vec3> = s.directions().into_iter().step_by(2).collect();
-    let Some((a, slant)) = ways.iter().map(|a| (*a, off(*a))).min_by(|a, b| (a.1 > 0.02 * total).cmp(&(b.1 > 0.02 * total)).then(thick(a.0).total_cmp(&thick(b.0)))) else { return None };
+    let all: Vec<(Vec3, f64, f64)> = ways.iter().map(|a| (*a, off(*a), thick(*a))).collect();
+    let thinnest = |most: f64| all.iter().filter(|x| x.1 <= most * total).min_by(|a, b| a.2.total_cmp(&b.2)).copied();
+    // (A thin sheet with its edges rounded is slanted by those, and straight along its own length.)
+    let clean = thinnest(0.02);
+    let rounded = thinnest(0.3).filter(|r| clean.is_none_or(|c| r.2 < 0.5 * c.2));
+    let Some((a, slant, _)) = rounded.or(clean).or_else(|| all.iter().min_by(|a, b| a.2.total_cmp(&b.2)).copied()) else { return None };
     Some((a, thick(a), slant))
 }
 
@@ -310,7 +337,7 @@ pub fn cut(s: &Shape, m: &Material, r: &mut Report) {
         .spots
         .iter()
         .filter(|x| {
-            let c = x.n.dot(a).abs();
+            let c = leans(s, x, a);
             let z = x.p.dot(a);
             c > 0.02 && c < 0.999 || c >= 0.999 && z > lo + 0.02 * t && z < hi - 0.02 * t
         })
@@ -323,7 +350,7 @@ pub fn cut(s: &Shape, m: &Material, r: &mut Report) {
         return;
     }
     if area > 1.0 {
-        r.add("W0768", "Needs machining after", &step.iter().map(|x| x.p).step_by((step.len() / 12).max(1)).collect::<Vec<_>>(), format!("not straight through the {1} mm sheet, so machined after it is cut out: {0}", names(s, step.iter().map(|x| x.face)), mm(t)), "take it through, or say `made: machined`".into());
+        r.add("W0768", "Needs machining after", &step.iter().map(|x| x.p).step_by((step.len() / 12).max(1)).collect::<Vec<_>>(), format!("not straight through the {1} mm sheet, so machined after it is cut out: {0}", names(s, step.iter().map(|x| x.face)), mm(t)), "take it through; or keep it as a second step in the shop (an edge routed round, a pocket milled) and say so in the design's words: the drawing for the cutter (DXF) has the outline and the holes only. `made: machined` is for a part milled from a block".into());
     } else {
         r.ok("flat, cut straight through");
     }

@@ -227,12 +227,19 @@ fn closes_in_u(b: &Body, face: &crate::topo::Face, sp: &ploceus_geom::SplineSurf
         let cs = &b.loops[l.ix()].coedges;
         let end = |c: crate::topo::CoedgeId, last: bool| {
             let (t0, t1) = b.coedge_range(c);
-            b.coedges[c.ix()].pcurve.eval(if last { t1 } else { t0 }).x
+            b.coedges[c.ix()].pcurve.eval(if last { t1 } else { t0 })
         };
         (0..cs.len()).all(|k| {
-            let mut gap = end(cs[(k + 1) % cs.len()], false) - end(cs[k], true);
+            let (at, next) = (end(cs[k], true), end(cs[(k + 1) % cs.len()], false));
+            let mut gap = next.x - at.x;
             if sp.closed_u {
-                gap -= (gap / (ub - ua)).round() * (ub - ua);
+                let turns = (gap / (ub - ua)).round() * (ub - ua);
+                // (A whole turn at the tip of a cone or the pole of a ball is a gap too: the
+                // surface is one point all the way round there. Along a ring it is not.)
+                let other = at.x + if at.x + 0.5 * (ub - ua) <= ub { 0.5 } else { -0.5 } * (ub - ua);
+                if turns == 0.0 || sp.eval(at.x, at.y).distance(sp.eval(other, at.y)) > 1e-4 {
+                    gap -= turns;
+                }
             }
             (gap * scale).abs() < 1e-3
         })

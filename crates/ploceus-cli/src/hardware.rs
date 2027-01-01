@@ -37,7 +37,12 @@ pub fn text(query: &str, weave: bool, all: bool) -> Result<String, String> {
         }
         return Ok(one(&it, all));
     }
-    let hits = catalog::search(query);
+    let mut hits = catalog::search(query);
+    // `rubber feet`, `magnets`: one of them.
+    if hits.is_empty() {
+        let one = |w: &str| if w.eq_ignore_ascii_case("feet") { "foot".to_string() } else { w.strip_suffix('s').filter(|x| x.len() > 2).unwrap_or(w).to_string() };
+        hits = catalog::search(&query.split_whitespace().map(one).collect::<Vec<_>>().join(" "));
+    }
     if hits.is_empty() {
         // The thing is there, in other sizes.
         if let Err(catalog::Miss::Size(title, sizes)) = catalog::find(&given, &[])
@@ -112,7 +117,7 @@ fn one(it: &Item, all: bool) -> String {
         let _ = writeln!(o, "  its hole:  cut hole({w}) on body.top{}", if it.number("depth").is_some() { "" } else { " through" });
     }
     if it.number("hex").is_some() {
-        let _ = writeln!(o, "  its pocket: cut hex({w}) on body.top");
+        let _ = writeln!(o, "  its pocket: cut hex({w}) on body.top (in an upright wall, one corner up as it prints, or its roof needs support: `spin 30` turns it so)");
     }
     if it.cutout().is_some() || it.cutout_d().is_some() {
         let _ = writeln!(o, "  its panel opening: cut cutout({w}) on body.side(-y) through{}", if it.number("hole_pitch").is_some() || it.number("hole_x").is_some() { " (the opening only: cut its screw holes on their own, by the hole sizes above)" } else { "" });
@@ -134,11 +139,28 @@ fn one(it: &Item, all: bool) -> String {
             None => f.name.clone(),
         }).collect();
         let _ = writeln!(o, "  features:  {}", named.join(", "));
+        // Where it is screwed down: what a mount, a spacer or a case is drawn from.
+        for f in p.features.iter().filter(|f| f.summary.starts_with("hole d")) {
+            let at = ploceus_eval::copy_middles(p, f);
+            if at.len() > 1 {
+                let d = f.summary.split_whitespace().nth(1).unwrap_or_default();
+                let _ = writeln!(o, "  {}:{}{d} at {}; `add cylinder(…) on floor.top at board.{}` puts one under each, `board` being its part", f.name, " ".repeat(10usize.saturating_sub(f.name.len()).max(1)), at.iter().map(|c| format!("({}, {})", near(c.x), near(c.y))).collect::<Vec<_>>().join(", "), f.name);
+            }
+        }
     }
     let sizes = &it.entry.sizes;
     if sizes.len() > 1 {
         let shown = if all { sizes.len() } else { 30.min(sizes.len()) };
-        let _ = writeln!(o, "  sizes:     {}{}", sizes[..shown].join(", "), if shown < sizes.len() { format!(", … ({} in all: --all)", sizes.len()) } else { String::new() });
+        // (Numbers a maker gives say nothing of the size: with what each measures.)
+        let coded = |s: &String| s.chars().next().is_some_and(|c| c.is_ascii_alphabetic()) && sizes.len() <= 30;
+        let each: Vec<String> = sizes[..shown]
+            .iter()
+            .map(|s| match Item::sized(it.entry, s).filter(|_| sizes.iter().all(coded)).map(|x| catalog::spec(&x.dims(), ", ")).filter(|d| !d.is_empty() && d.len() < 50) {
+                Some(d) => format!("{s} ({d})"),
+                None => s.clone(),
+            })
+            .collect();
+        let _ = writeln!(o, "  sizes:     {}{}", each.join(", "), if shown < sizes.len() { format!(", … ({} in all: --all)", sizes.len()) } else { String::new() });
     }
     o
 }

@@ -33,11 +33,13 @@ use std::time::{Duration, Instant};
 pub const BUILDS: &str = " (tried: it builds)";
 /// What it adds after one that was tried and does not build.
 pub const DOES_NOT: &str = " (tried: as written it does not build here, so adapt it)";
+/// How that begins, where why it does not is told.
+pub const DOES_NOT_START: &str = " (tried: as written it does not build here";
 /// What it adds after one that builds but leaves the problem.
 pub const NOT_CURED: &str = " (tried: it builds but does not clear this, so adapt it)";
 /// What it adds after one that clears the problem but brings another: these around what.
-pub const NEW_PROBLEM_START: &str = " (tried: it builds, but then ";
-pub const NEW_PROBLEM_END: &str = ", so adapt it)";
+pub const NEW_PROBLEM_START: &str = ploceus_lang::BUT_THEN;
+pub const NEW_PROBLEM_END: &str = ")";
 /// What it adds after one that clears the problem, where the build then gets further along the
 /// same line and refuses something there that could not be seen before: these around what.
 pub const REVEALS_START: &str = " (tried: it clears this; then ";
@@ -92,11 +94,13 @@ pub fn candidates(model: &Model, src: &str) -> Vec<Candidate> {
             out.extend(smaller(i, d, src, &file));
             out.extend(smooth_point(i, d, src, &file));
             out.extend(whole_foot(i, d, src, &file));
+            out.extend(as_chamfer(i, d, src, &file));
         }
         let Some(fix) = &d.fix else { continue };
         for (a, b) in snippets(fix) {
             let code = &fix[a + 1..b - 1];
-            if is_pattern(code) {
+            // (An order of moves is run by `ploceus test` only: a build says nothing of it.)
+            if is_pattern(code) || code.starts_with("check sequence(") {
                 continue;
             }
             let before = &fix[..a];
@@ -110,6 +114,28 @@ pub fn candidates(model: &Model, src: &str) -> Vec<Candidate> {
     out
 }
 
+/// A notch left by a blend (W0533) whose advice says what to pick in place of its edges,
+/// "`fillet edges(a, b)`": the line itself, with the name and the size it has, so that it can be
+/// tried and then written as it stands.
+fn whole_lines(model: &mut Model, src: &str) {
+    let (file, pd) = ploceus_lang::parser::parse(src);
+    if !pd.is_empty() {
+        return;
+    }
+    for d in model.diags.iter_mut().filter(|d| d.code == "W0533" && model.sources.file_of(d.span).is_none()) {
+        let Some(fix) = d.fix.as_mut() else { continue };
+        let of = file.items.iter().filter_map(|i| if let Item::Part(p) = i { Some(&p.features) } else { None }).flatten();
+        let Some((f, kind, edges)) = of.filter(|f| f.span.start <= d.span.start && d.span.end <= f.span.end).find_map(|f| if let FeatureOp::Dress { kind, edges, .. } = &f.op { Some((f, kind, edges)) } else { None }) else { continue };
+        let (Some(head), Some(tail)) = (src.get(f.span.start as usize..edges.span.start as usize), src.get(edges.span.end as usize..f.span.end as usize)) else { continue };
+        for (a, b) in snippets(fix).into_iter().rev() {
+            if let Some(pick) = fix[a + 1..b - 1].strip_prefix(&format!("{} ", kind.name)) {
+                let line = format!("`{head}{pick}{tail}`");
+                fix.replace_range(a..b, &line);
+            }
+        }
+    }
+}
+
 /// The backticked spans of a text, as byte ranges including the backticks.
 pub fn snippets(t: &str) -> Vec<(usize, usize)> {
     let ticks: Vec<usize> = t.match_indices('`').map(|(i, _)| i).collect();
@@ -118,7 +144,9 @@ pub fn snippets(t: &str) -> Vec<(usize, usize)> {
 
 /// Code with a placeholder in it: a pattern to follow, not a fix for this design.
 pub fn is_pattern(code: &str) -> bool {
-    code.contains('…') || code.contains("...") || code.contains('<') && code.split('<').skip(1).any(|r| r.chars().next().is_some_and(|c| c.is_ascii_alphabetic())) || code.trim().is_empty()
+    // (`check flex_strain`, with nothing it is held to: which check is meant, not one to write.)
+    let named_only = code.trim().strip_prefix("check ").is_some_and(|c| c.trim().chars().all(|c| c.is_ascii_alphanumeric() || c == '_'));
+    named_only || code.contains('…') || code.contains("...") || code.contains('<') && code.split('<').skip(1).any(|r| r.chars().next().is_some_and(|c| c.is_ascii_alphabetic())) || code.trim().is_empty()
 }
 
 /// The source with one fix's code applied, when the code says where it goes: a corrected name
@@ -200,6 +228,10 @@ pub fn apply_snippet(code: &str, before: &str, d: &ploceus_lang::Diag, src: &str
         let p = part_named(&name)?;
         let text = &src[p.span.start as usize..p.span.end as usize];
         let brace = p.span.start as usize + text.find('{')?;
+        // (A part a `for` makes keeps the name written there, `cap[i]`: `cap1` in it would be made twice.)
+        let written = text.strip_prefix("part")?.trim_start();
+        let written = &written[..written.find(|c: char| c.is_whitespace() || c == '{')?];
+        let code = code.replacen(&name, written, 1);
         return Some(format!("{}{}{}", &src[..p.span.start as usize], code, &src[brace + 1..]));
     }
     // `printer { bed: size(400, 400, 400) }`: its fields put into the design's printer block,
@@ -226,6 +258,11 @@ pub fn apply_snippet(code: &str, before: &str, d: &ploceus_lang::Diag, src: &str
         if src.lines().any(|l| l.trim() == code) {
             return None;
         }
+        // (One that cannot fail is the line itself put right, not one more.)
+        if d.code == "W0557" {
+            let old = file.items.iter().find_map(|i| if let Item::Check { expr, span, .. } | Item::Require { expr, span, .. } = i && expr.span == d.span { Some(*span) } else { None })?;
+            return Some(format!("{}{code}{}", &src[..old.start as usize], &src[old.end as usize..]));
+        }
         let sep = if src.ends_with('\n') { "" } else { "\n" };
         return Some(format!("{src}{sep}{code}\n"));
     }
@@ -243,12 +280,16 @@ pub fn apply_snippet(code: &str, before: &str, d: &ploceus_lang::Diag, src: &str
     if id.is_empty() || !rest.starts_with('=') || rest.starts_with("==") || !id.starts_with(|c: char| c.is_ascii_alphabetic()) {
         return None;
     }
-    let path = d.path.as_deref()?;
+    // (A warning of a blend names no part: the one its line stands in.)
+    let around = || file.items.iter().find_map(|it| if let Item::Part(p) = it && p.span.start <= d.span.start && d.span.end <= p.span.end { Some(p) } else { None });
     // "in `case`: `plug_room = …`": a line for another part than the problem's own.
     let other = before.trim_end().strip_suffix("`:").and_then(|b| b.rsplit_once("in `")).and_then(|(_, n)| part_named(n));
     let part = match other {
         Some(p) => p,
-        None => part_named(path.split('.').next()?)?,
+        None => match d.path.as_deref() {
+            Some(path) => part_named(path.split('.').next()?)?,
+            None => around()?,
+        },
     };
     if let Some(f) = part.features.iter().find(|f| f.name.name == id) {
         // "… in place of both lines: `a = …`": `a`'s line replaced and the refused line, after
@@ -272,9 +313,15 @@ pub fn apply_snippet(code: &str, before: &str, d: &ploceus_lang::Diag, src: &str
         return None;
     }
     let last = part.features.last()?;
-    let line_start = src[..last.span.start as usize].rfind('\n').map_or(0, |i| i + 1);
-    let indent: String = src[line_start..].chars().take_while(|c| *c == ' ' || *c == '\t').collect();
-    let end = src[last.span.end as usize..].find('\n').map_or(src.len(), |i| last.span.end as usize + i);
+    let indent_of = |f: &ploceus_lang::ast::Feature| -> String {
+        let line_start = src[..f.span.start as usize].rfind('\n').map_or(0, |i| i + 1);
+        src[line_start..].chars().take_while(|c| *c == ' ' || *c == '\t').collect()
+    };
+    let indent = part.features.iter().map(indent_of).min_by_key(String::len)?;
+    // (After the `}` of a `for` the last feature stands in: in the loop it would be made each time.)
+    let from = last.span.end as usize;
+    let from = src.get(from..close)?.rfind('}').map_or(from, |i| from + i);
+    let end = src[from..].find('\n').map_or(src.len(), |i| from + i);
     if end > close {
         return None;
     }
@@ -304,9 +351,13 @@ fn smaller(i: usize, d: &ploceus_lang::Diag, src: &str, file: &File) -> Vec<Cand
             // before the fixed ladder.
             let most = [d.fix.as_deref().unwrap_or(""), d.message.as_str()]
                 .iter()
-                .find_map(|t| t.split_once("just under ").and_then(|(_, r)| r.split_once(" mm")).and_then(|(n, _)| n.parse::<f64>().ok()))
+                .find_map(|t| t.split_once("just under ").or_else(|| t.split_once("thinner than ")).and_then(|(_, r)| r.split_once(" mm")).and_then(|(n, _)| n.parse::<f64>().ok()))
                 .map(|n| ((n * 20.0).ceil() - 1.0) / 20.0);
             let mut x: Vec<f64> = most.into_iter().chain([0.75, 0.5, 0.3].iter().map(|k| (value * k * 20.0).round() / 20.0)).filter(|x| *x > 0.0 && *x < *value).collect();
+            // (A larger one may build, and leave a ridge where two rounds run into each other.)
+            if let Some(m) = most.filter(|m| *m > 0.0) {
+                x.retain(|x| *x <= m);
+            }
             // Largest first: the first that builds is the largest that does.
             x.sort_by(|a, c| c.total_cmp(a));
             let mut v: Vec<String> = x.into_iter().map(|x| format!("{}{unit}", ploceus_lang::units::trim(x))).collect();
@@ -325,6 +376,28 @@ fn smaller(i: usize, d: &ploceus_lang::Diag, src: &str, file: &File) -> Vec<Cand
             Candidate { diag: i, snippet: None, src: new, shown: line, size: Some(s), repair: None }
         })
         .collect()
+}
+
+/// A fillet refused as not built yet: the same edges and size as a chamfer, which has flat or
+/// conical faces where a round's would have to be followed past a corner, and often builds.
+fn as_chamfer(i: usize, d: &ploceus_lang::Diag, src: &str, file: &File) -> Vec<Candidate> {
+    if d.code != "E0904" || !d.message.contains("a fillet ") || !d.message.contains("not built yet") {
+        return Vec::new();
+    }
+    let Some((part, feat)) = d.path.as_deref().and_then(|p| p.split_once('.')) else { return Vec::new() };
+    let found = file.items.iter().find_map(|it| match it {
+        Item::Part(p) if p.name.name == part => p.features.iter().find(|f| f.name.name == feat),
+        _ => None,
+    });
+    let Some(f) = found.filter(|f| matches!(f.op, FeatureOp::Dress { .. })) else { return Vec::new() };
+    let was = &src[f.span.start as usize..f.span.end as usize];
+    // (`fillet outside` leaves out what does not build by itself.)
+    if was.matches("fillet ").count() != 1 || was.contains("outside") {
+        return Vec::new();
+    }
+    let line = was.replacen("fillet ", "chamfer ", 1);
+    let new = format!("{}{line}{}", &src[..f.span.start as usize], &src[f.span.end as usize..]);
+    vec![Candidate { diag: i, snippet: None, src: new, shown: line, size: None, repair: Some("a bevel of that size in place of the round".into()) }]
 }
 
 /// A polygon corner refused a radius because a `spline(…)` run is beside it (E0341): the same
@@ -491,6 +564,8 @@ fn is_word(e: &Expr) -> bool {
 pub enum Outcome {
     Builds,
     DoesNot,
+    /// It does not build: why (the first refusal that was not there).
+    Refused(String),
     NotCured,
     /// It cures this, but brings a problem that was not there (a check that now fails, a new
     /// kind of warning): what.
@@ -510,7 +585,8 @@ pub fn cures(before: &Model, d: &ploceus_lang::Diag, trial: &Model) -> bool {
 
 /// How a trial build went for diagnostic `d` of `before` (built from `src`), the trial built
 /// from `trial_src`: as [`outcome`], but a fix that clears its problem and only lets the same
-/// line get further, to a refusal hidden behind it, is [`Outcome::Reveals`], not "does not build".
+/// line, or what waited on it, get further, to a refusal hidden behind it, is [`Outcome::Reveals`],
+/// not "does not build".
 pub fn outcome_at(before: &Model, d: &ploceus_lang::Diag, src: &str, trial: &Model, trial_src: &str) -> Outcome {
     let o = outcome(before, d, trial);
     if o != Outcome::DoesNot {
@@ -524,13 +600,26 @@ pub fn outcome_at(before: &Model, d: &ploceus_lang::Diag, src: &str, trial: &Mod
     let new: Vec<&ploceus_lang::Diag> = trial.diags.iter().filter(is_err).filter(|x| !known(x)).collect();
     let old = trial.diags.iter().filter(is_err).count() - new.len();
     let before_errs = before.diags.iter().filter(is_err).count();
-    // Same-line refusals only, in this file, and every other refusal was there before.
-    let same_line = !new.is_empty() && new.iter().all(|x| trial.sources.file_of(x.span).is_none() && line(trial_src, x.span.start) == Some(here) && !(x.code == d.code && x.path == d.path));
-    if gone && same_line && old < before_errs {
-        let what: Vec<String> = new.iter().map(|x| format!("{} refuses {}", x.code, x.message.split(':').next().unwrap_or(&x.message).trim())).collect();
+    // (Two names wrong in one line are two problems of one kind; a size still too large is the same one.)
+    // Refusals of this line or a later one only, in this file (what waited on the refused line, and
+    // was not looked at before), and every other was there before.
+    // (Nor a rounding refused in another way at the size tried: no size was found that fits.)
+    let blend = |c: &str| SIZED.contains(&c);
+    let still = blend(d.code) && new.iter().any(|x| blend(x.code) && x.path == d.path);
+    let further = !still && d.severity == Severity::Error && !new.is_empty() && new.iter().all(|x| trial.sources.file_of(x.span).is_none() && line(trial_src, x.span.start) >= Some(here) && (d.code == "E0514" || !(x.code == d.code && x.path == d.path)));
+    if gone && further && old < before_errs {
+        let what: Vec<String> = new.iter().take(2).map(|x| format!("{} refuses {}", x.code, x.message.split(':').next().unwrap_or(&x.message).trim())).collect();
         return Outcome::Reveals(what.join("; "));
     }
     o
+}
+
+/// The first refusal of a trial build that was not there before, in short.
+fn why_not(before: &Model, trial: &Model) -> Option<String> {
+    let x = trial.diags.iter().filter(|x| x.severity == Severity::Error).find(|x| !before.diags.iter().any(|b| b.code == x.code && b.path == x.path && b.message == x.message))?;
+    const MOST: usize = 140;
+    let said: String = if x.message.chars().count() > MOST { x.message.chars().take(MOST).chain("…".chars()).collect() } else { x.message.clone() };
+    Some(format!("{}{} {said}", x.code, x.path.as_deref().map_or(String::new(), |p| format!(" {p}:"))))
 }
 
 /// How a trial build went for diagnostic `d` of `before`.
@@ -608,7 +697,10 @@ pub fn trial(model: &Model, src: &str, cands: &[Candidate], dir: Option<&Path>, 
                 open[k] = false;
                 let d = &model.diags[cands[k].diag];
                 out[k] = match m {
-                    Some(m) => outcome_at(model, d, src, &m, &cands[k].src),
+                    Some(m) => match outcome_at(model, d, src, &m, &cands[k].src) {
+                        Outcome::DoesNot => why_not(model, &m).map_or(Outcome::DoesNot, Outcome::Refused),
+                        o => o,
+                    },
                     None => Outcome::DoesNot,
                 };
                 if cands[k].size.is_some() && out[k] == Outcome::Builds {
@@ -633,6 +725,7 @@ pub fn verify(model: &mut Model, src: &str, dir: Option<&Path>, budget: Duration
     if !model.diags.iter().any(|d| d.fix.is_some() || SIZED.contains(&d.code)) {
         return;
     }
+    whole_lines(model, src);
     let cands = candidates(model, src);
     if cands.is_empty() {
         return;
@@ -653,6 +746,9 @@ pub fn verify(model: &mut Model, src: &str, dir: Option<&Path>, budget: Duration
                 match o {
                     Outcome::Builds => BUILDS.to_string(),
                     Outcome::DoesNot => DOES_NOT.to_string(),
+                    Outcome::Refused(why) => format!("{DOES_NOT_START}: {why})"),
+                    // (One of several lines that do it together, as was tried where they were made.)
+                    Outcome::NotCured if model.diags[c.diag].fix.as_deref().is_some_and(|f| f[b..].contains("(built and checked")) => BUILDS.to_string(),
                     Outcome::NotCured => NOT_CURED.to_string(),
                     Outcome::NotTried => NOT_TRIED.to_string(),
                     Outcome::NewProblem(w) => format!("{NEW_PROBLEM_START}{w}{NEW_PROBLEM_END}"),
@@ -695,20 +791,157 @@ pub fn verify(model: &mut Model, src: &str, dir: Option<&Path>, budget: Duration
                 } else {
                     format!("{lead}. Or: {fix}")
                 };
+            } else if let Some((size, line, w)) = s.iter().find_map(|x| match &x.2 {
+                // It builds there; what is wrong then is something else, and said to be.
+                Outcome::NewProblem(w) => Some((&x.0, &x.1, format!("{NEW_PROBLEM_START}{w}{NEW_PROBLEM_END}"))),
+                Outcome::Reveals(w) => Some((&x.0, &x.1, format!("{REVEALS_START}{w}{REVEALS_END}"))),
+                _ => None,
+            }) {
+                if d.code == "E0904" && d.message.contains("not built yet") {
+                    d.message = format!("too large for these edges, where {size} builds: {}", d.message);
+                }
+                fix = if fix.is_empty() { format!("`{line}`{w}") } else { format!("`{line}`{w}. Or: {fix}") };
             } else if s.iter().all(|x| x.2 != Outcome::NotTried) {
                 let said = format!("smaller sizes tried ({}) do not build either", all.join(", "));
-                fix = if fix.is_empty() { said } else { format!("{fix} ({said})") };
+                // Not "the largest that fits is 0.25 mm" where 0.2 was tried and does not build.
+                fix = if fix.is_empty() || fix.contains(" that fits there is just under ") {
+                    format!("no smaller size builds there ({} tried): two features touch or all but touch, so the face between them narrows to nothing. Move them further apart than the {}, or leave those edges out; or round the shape on its own first: its line and its rounding before the lines that join the others to it", all.join(", "), if d.message.contains("chamfer") { "chamfer is wide" } else { "fillet's radius" })
+                } else if matches!(fix.as_str(), "use a smaller chamfer" | "use a smaller fillet") {
+                    // No size will do: the edge runs into the next one there.
+                    let kind = if fix.ends_with("chamfer") { "chamfer" } else { "fillet" };
+                    format!("no size fits ({}, smaller, do not build either): at that point the edge comes right up to the next one, which leaves no face between them for the {kind}. Move one of the two away by the {kind}'s size or more, or leave this edge out", all.join(", "))
+                } else if let Some((outline, _)) = fix.split_once(crate::part::FOR_ALL) {
+                    format!("{outline} ({said} for all of them)")
+                } else {
+                    format!("{fix} ({said})")
+                };
             }
+        }
+        // (Nor to use a smaller one, or to widen what it goes round.)
+        if fix.contains(BUILDS)
+            && let Some((lead, last)) = fix.rsplit_once(". Or: use a ")
+            && (last.starts_with("smaller ") && !last.contains([';', ',']) || last.contains(" of just under "))
+        {
+            fix = lead.to_string();
+        }
+        // A size tried and building is what fits: not also "the largest is just under" another.
+        if fix.contains(BUILDS)
+            && let Some((lead, last)) = fix.rsplit_once(". Or: the largest ")
+            && last.contains(" that fits there is just under ")
+            && !last.contains(BUILDS)
+        {
+            fix = lead.to_string();
+        }
+        // (No hollow offered that cannot be made.)
+        if d.code == "W0670"
+            && fix.contains(DOES_NOT_START)
+            && let Some((_, rest)) = fix.split_once(", or if the weight is wanted ")
+        {
+            fix = format!("a hollow all round (`shell`) does not build here: open it from a side that does not show (`cut pocket(inset: 3, depth: …) on` its underside), or print it with infill; or if the weight is wanted {rest}");
         }
         // A repair that builds leads, with what it changes; one that does not is not offered.
         if let Some((what, line, _)) = rewrites[i].iter().find(|x| x.2 == Outcome::Builds) {
             fix = if fix.is_empty() { format!("`{line}`{BUILDS}: {what}") } else { format!("`{line}`{BUILDS}: {what}. Or: {fix}") };
         }
         if !fix.is_empty() {
-            d.fix = Some(fix);
+            d.fix = Some(settled(&fix));
         }
     }
 }
+
+/// The ways out a fix line gives, each on its own: what stands between "; or", ". Or:" and the
+/// like, outside code and brackets.
+fn ways<'a>(fix: &'a str, between: &[&str]) -> Vec<&'a str> {
+    let (mut out, mut from, mut deep, mut code) = (Vec::new(), 0, 0i32, false);
+    for (i, c) in fix.char_indices() {
+        if i < from {
+            continue;
+        }
+        match c {
+            '`' => code = !code,
+            '(' if !code => deep += 1,
+            ')' if !code => deep -= 1,
+            _ => {}
+        }
+        if !code
+            && deep == 0
+            && let Some(b) = between.iter().find(|b| fix[i..].starts_with(**b))
+        {
+            out.push(&fix[from..i]);
+            from = i + b.len();
+        }
+    }
+    out.push(&fix[from..]);
+    out.into_iter().map(|w| w.trim().trim_start_matches(", ").trim_end_matches([',', ';'])).filter(|w| !w.is_empty()).collect()
+}
+
+/// A fix line by the one rule for all of them: what was tried and does not clear the problem is
+/// not offered, what was tried, does and spoils nothing comes first, and the rest are ideas.
+/// Where nothing is left, that says what was tried and why it does not work.
+pub fn settled(fix: &str) -> String {
+    let fails = |w: &str| w.contains(DOES_NOT_START) || w.contains(NOT_CURED);
+    let mut kept: Vec<String> = Vec::new();
+    let mut failed: Vec<&str> = Vec::new();
+    for w in ways(fix, &["; or, ", "; or ", ". Or: ", ". Or, "]) {
+        if !fails(w) {
+            kept.push(w.trim_end_matches('.').to_string());
+            continue;
+        }
+        // (What only goes on about what was dropped goes with it; a sentence of its own stays.)
+        let mut left: Vec<String> = Vec::new();
+        for line in ways(w, &[". "]) {
+            // (Nor do the other ways a list gives go with the one that fails: "a; b; c".)
+            let mut stay: Vec<String> = Vec::new();
+            for part in ways(line, &["; "]) {
+                let (bad, good): (Vec<&str>, Vec<&str>) = if fails(part) { ways(part, &[", or "]).into_iter().partition(|x| fails(x)) } else { (Vec::new(), vec![part]) };
+                failed.extend(bad);
+                if !good.is_empty() {
+                    stay.push(good.join(", or "));
+                }
+            }
+            if !stay.is_empty() {
+                left.push(stay.join("; "));
+            }
+        }
+        if !left.is_empty() {
+            kept.push(left.join(". "));
+        }
+    }
+    if kept.is_empty() && !failed.is_empty() {
+        // (Each piece of code and why it is none, without the words round it.)
+        let said: Vec<String> = failed
+            .iter()
+            .flat_map(|w| {
+                snippets(w).into_iter().filter_map(|(a, b)| {
+                    let (code, after) = (&w[a..b], &w[b..]);
+                    if after.starts_with(NOT_CURED) {
+                        return Some(format!("{code} builds but does not clear this"));
+                    }
+                    let why = after.strip_prefix(DOES_NOT_START)?;
+                    // (Up to its closing bracket: a reason may have brackets of its own.)
+                    let mut deep = 1;
+                    let end = why.char_indices().find(|(_, c)| {
+                        deep += match c { '(' => 1, ')' => -1, _ => 0 };
+                        deep == 0
+                    });
+                    let why = why[..end.map_or(why.len(), |e| e.0)].trim_start_matches(": ").trim_start_matches(", so adapt it");
+                    Some(if why.is_empty() { format!("{code} does not build here") } else { format!("{code} does not build here ({why})") })
+                })
+            })
+            .collect();
+        return format!("{}{}", ploceus_lang::NOTHING_WORKS, said.join("; "));
+    }
+    let (tried, ideas): (Vec<String>, Vec<String>) = kept.into_iter().partition(|w| ploceus_lang::clears(w));
+    match (tried.is_empty(), ideas.is_empty()) {
+        (false, false) => format!("{}. {UNTRIED}{}", tried.join("; or "), ideas.join("; or ")),
+        (false, true) => tried.join("; or "),
+        _ if failed.is_empty() => fix.to_string(),
+        _ => ideas.join("; or "),
+    }
+}
+
+/// What stands before the ideas in a fix line that also has something tried.
+pub const UNTRIED: &str = "Other ideas: ";
 
 /// The code fixes a fix line offers as tried and building: each snippet followed by
 /// [`BUILDS`]. Used by the tests that check them.
@@ -719,14 +952,14 @@ pub fn offered(fix: &str) -> Vec<String> {
 /// Every snippet of `d`'s fix that is code this module can apply to `src` and carries no verdict:
 /// after `verify`, there is none.
 pub fn unmarked(d: &ploceus_lang::Diag, src: &str) -> Vec<String> {
-    let Some(fix) = d.fix.as_deref() else { return Vec::new() };
+    let Some(fix) = d.fix.as_deref().filter(|f| !f.starts_with(ploceus_lang::NOTHING_WORKS)) else { return Vec::new() };
     let (file, pd) = ploceus_lang::parser::parse(src);
     snippets(fix)
         .into_iter()
         .filter(|(a, b)| {
             let code = &fix[a + 1..b - 1];
             !is_pattern(code)
-                && ![BUILDS, DOES_NOT, NOT_CURED, NOT_TRIED, NEW_PROBLEM_START, REVEALS_START].iter().any(|m| fix[*b..].starts_with(m))
+                && ![BUILDS, DOES_NOT_START, NOT_CURED, NOT_TRIED, NEW_PROBLEM_START, REVEALS_START].iter().any(|m| fix[*b..].starts_with(m))
                 // (Tried where the fix was made.)
                 && !fix[*b..].contains("(built and checked")
                 && apply_snippet(code, &fix[..*a], d, src, &file, pd.is_empty()).is_some_and(|n| n != src)

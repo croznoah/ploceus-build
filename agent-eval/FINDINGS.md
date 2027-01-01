@@ -1476,3 +1476,737 @@ as one that reverses (`reversed: true` is there for it).
 
 **Speed after the audit** (`docs/kernel-speed.md`): builds take 0.84 times what they did with the fixes above, 1.21 times what they took before the audit; no answer changed. A part whose mesh is large but can be solved
 (120,000 to 200,000 elements) and has no small detail to leave out is solved now, where it was refused; the first one it was tried on failed its check, 1.7 for 2. Messages about size no longer speak of a time budget.
+
+## Easy rounds with Opus 5.6 at medium effort (December 2026)
+
+Everyday prompts of one or two parts (`agent-eval/round/prompts/s1.json`, `e2.json`, `e3.json`), run until two rounds in a row bring up no fault of the language, docs or tools. The solver is left out: it is worked on elsewhere.
+
+**Round s1** (hose clip, dice tray, bag clip, aluminium knob):
+
+| area | finding | fix |
+|---|---|---|
+| harness | Every design with a simulated check was failed as "not run since the last change": the last look built with another HOME than the agent's shell, where the answers are kept. Each cost a turn more | the look uses the agent's HOME |
+| language | `pocket(inset:)` on a hexagon with rounded corners cut the rectangle round it, and W0523 blamed sides that lean in | follows the outline; the warning tells the two apart |
+| language | `cut text(…, h:) at {x, y, z}` with no face came out mirrored, while the digest said it read right | reads right, and starts at its point |
+| language | no hole for a wood screw, though `hardware 4x20 wood screw` is known; E0327's fix did not help | `hole(4x20 wood screw [countersunk or pilot])` |
+| messages | "may only come from `X` failing" under problems of features written before `X`, and under wrong face names (two agents) | said only of what stands after the failure, or of the whole part |
+| messages | a sliver without its place (W0598); `reference "name"`; "image not found" after a command that stopped; "touches" for 0.05 mm of play | each says so |
+| tools | build, test and render in one command told each problem two or three times | told once, then "(2 problems as above)" |
+| prompt | "Python + PIL" (neither PIL nor numpy may be there), 4 GB where the tool said 8, `.bottom` of a cut, thin walls of milled parts, engraved text missing | corrected |
+| prompt | agents searched for the force that bends a clip its known way, one long solve at a time (hose clip 17 minutes) | push by the distance; what to do with an answer that cannot be right |
+| solver, left | `flex_strain` "gives way at 8% of its load" at 0.1% stretch, where small chamfers and joins are; `flex` and `flex_strain` differ four times over for one shape | for the solver |
+
+**The same prompts again:** the tray passed in 93 s (143), the knob on its first build in 4 turns (7), and both clips asked for stretch and force with one push. New:
+
+| area | finding | fix |
+|---|---|---|
+| messages | a nameless `cut text(…)` in a `for`: the fix gave a plain name, which the next build refused (E0201) | the fix gives `opening[i] = …`; the prompt shows a feature made in a loop |
+| messages | E0520 said a chamfer "just under 0.25 mm" fits, and that 0.25 and 0.2 do not build | where no size builds: the two features touch, move them apart |
+| messages | the grooves of a grip were hollows "with nothing modelled in them" (N0101); the heading of the loads said "solved on every build" beside "no fast answer" | grooves open along their side are left out; the heading says what holds |
+| prompt | both bag clips made a V-shaped ridge as a bar with its edges chamfered away, which the kernel does not build where the ridge bends (E0904) | draw the ridge's section and run it along |
+
+**Round e2** (cable comb, soap dish, spool adapter, SD card holder). Three passed in 34 to 58 s, in one or two builds; the comb lost three builds to one fault:
+
+| area | finding | fix |
+|---|---|---|
+| language | `let xs = [for i in 1..5: …]` then `for i, x in xs { … }` put the inner `for` itself in place of `x`: "expected `)`, found `i`" and three more errors that were not there | such a list is worked out first (ranges, lists, several at once, `if`); where its numbers are not known, the message shows `xs[i]` |
+| messages | `check gap(a, b) >= 0` passes whatever the design is, and the agent took it for a check of the fit | W0557, with `seated`, `clearance` or a gap above 0 in its place |
+| prompt | a strength solve for a comb that holds cables: 13 GB and over 14 minutes, for an answer never in doubt | none where only a few grams are held |
+| prompt | thin letters (W0600), and the edge a later cut makes left sharp | small printed letters are `bold`; `edges(base.top, [base, step])` |
+| docs | `min_wall` went from 2.6 to 4.7 mm as a label grew. Not a fault: the letters faced the slot over 0.3 mm of height, and spots under 0.5 mm² are no wall | said where `min_wall` is explained |
+| harness | three solves at once filled 16 GB and the swap | rounds with solves run one or two at a time |
+
+The comb again (`e2-again`): built the first time, 2 turns, passed. The hose clip (`s1-again`) passed too. The bag clip's re-run was stopped after 20 minutes in one solve of a design whose answers "give way at 1% of its load" (for the solver).
+
+| area | finding | fix |
+|---|---|---|
+| harness | a re-run was told "before that it passed: 2.19", found by the agent before it: all rounds kept their answers in one place | each round has its own (`XDG_CACHE_HOME`) |
+| messages | "the stress peaks at the edge of `bore`: move it", with the peak in the sharp corner of the ring and its plate, 2 mm off | such a corner is named, with the `fillet edges(…)` that rounds it |
+| messages | pictures wrote the colour `#D8D8D0` without its `#` | the letter is drawn |
+| prompt | `within` shown for a load only | also for `fixed` |
+
+**Round e3** (shelf pegs, plant markers, funnel, phone stand):
+
+| area | finding | fix |
+|---|---|---|
+| messages | "safety factor at most 0.683" (N0600) for a peg that came to 5.53: the bound took the pin to carry all, though the peg's heel leans on the wall at the same plane | no such section where a face holds right at it |
+| messages | W0754 "stands on 1.4 mm² of bed", for a stub of the pin left standing by mistake: both agents' fixes turned the print | says which face alone touches the bed |
+| messages | "it nears 1 times these loads, where it buckles, the more they bend it: 12.7 times alone" (two agents) | "it buckles at 1 times these loads …; stress alone would allow 12.7 times" |
+| messages | "case main has no answer: not proven … It is 2.02" | "case main is not proven: …" |
+| kernel | `min_wall` of a cone round a bore: 1.592 mm at a point 0.4 mm past the end of the part | measured where both faces still are: 1.6 mm at the end |
+| tools | "Shell exit 1" after a picture that was drawn | "(a check fails)" beside it |
+| prompt | which way an outline's x and y go `along` a slanting way: a slot on the wrong side, one build | said, and checked by building |
+| prompt | build, test and render in the first command: a solve of minutes for a shape nobody had looked at (a load held at the wrong face, 200 s) | build and render first, test once shape, supports and loads are right |
+| messages | W0524 for corners a cut made: "leave them sharp, or a separate chamfer"; what worked was to round before the cut | said first, with both names |
+
+**Round e4** (door wedge, battery tray, luggage tag, towel hook):
+
+| area | finding | fix |
+|---|---|---|
+| messages | W0557 (new in this series) caught `gap(…) >= 0`, but said of each line it offers "tried: does not clear this": it had been added, not put in place of the old one | tried in its place; `seated`, `clearance` and `gap` each explained in the prompt |
+| messages | what to do about buckling left out infill, for a print taken as 15 or 40% filled | said first where it is sparse |
+| messages | `rests` on a miscounted side: nothing there, loads going away from it, a door drawn against another face; the solve went ahead with it | W0642 names the face the door is on (0 of 89 earlier designs with `rests` warn) |
+| prompt | a hook drawn from the side came out half beside its screws | how to centre an outline drawn from the side |
+| prompt | letters too wide for their plate, sized by guess (two agents) | `fit: 50` |
+| solver, left | a TPU door wedge, 45 mm wide and 10 mm high where it is pressed, "buckles at 0.121 times these loads" on `rests` | for the solver |
+
+**Round e5** (pencil cup, star cookie cutter, drill bit stand, bag hook on a table edge): 4 of 4 pass, 7 builds lost to what follows.
+
+| area | finding | fix |
+|---|---|---|
+| docs | sides of a drawn outline counted wrong: four agents in three rounds (e3 stand, e4 hook, e5 bit stand, e5 bag hook) | `side(-z)`, the side that looks that way, already worked everywhere and was only not in the prompt: now said first, the count second |
+| kernel, silent | a load or a `fixed` on `side(+z)` of an outline with two such sides took both: 6 of 103 earlier designs hold or load more than they mean | E0641 names each with its height; `within` settles it |
+| language | `polygon(for k in 0..4: [tip, dip])`: "expected a length, got a list" | two points a pass are taken |
+| language | `star(grow: 6.6)` refused where an inner round is used up | it ends as a sharp corner, as a true offset does |
+| language | a `let` with an error, and one more error for each line that uses it | one problem |
+| language | `twist(turn)` refused at 0, the low end of its param | nothing to do is no error |
+| language | `edges(well.opening, well)` found nothing | the well's rim |
+| messages | E0532 "matches no sharp edges" did not say which there are | lists them, ready to paste |
+| messages | `twist(turn deg)`: a stock example | says to leave out `deg` |
+| language | `with: bit` for `bit[1]` … `bit[10]`: "no part `bit`" | all of them |
+| digest | a load line did not say which way its face looks, a held one did | both do |
+| digest | how a dry tray or cup drains (three agents: noise) | said in one line, with when it matters |
+| true | min_wall 0.474 mm on the bit stand: a horn left where one edge of a corner is rounded and the next is not | none |
+
+**Round e6** (toothbrush holder, four numbered napkin rings, 96 mm drawer handle, coaster): 4 of 4 pass, three with no error at all; the handle lost 3 builds and a redraw to the first line.
+
+| area | finding | fix |
+|---|---|---|
+| kernel, silent | a round or chamfer along a curved side that meets a flat face off square stopped in a flat end, and left a sliver standing against the face: refused from 2 mm on ("a wall 0 mm thick"), kept without a word below it | the curve is carried on along its two faces and the tool cut by the face, as for straight and round edges |
+| tools | a design's own param ranges break it, and nothing says so: all four agents asked for this, and two had offered sizes they never built | `ploceus sweep design.weave`: each param at both ends of its range, what breaks there; of four finished designs three had such a range |
+| digest | `tip_angle` did not say what the parts were taken to weigh (three agents could not tell printed from solid) | said, heaviest first |
+| messages | two feet in one plane, `side(+y)`: "name the one you mean", where either does | said |
+| docs | what a pinch does to a wall; that a `spline(…)` in an outline is one side and its points count; that `water_held` is of the part by itself | said |
+| digest | "left out in the wet" for a dish checked to hold water | not said there |
+
+**Between e6 and e7: the kernel tried directly** on small everyday shapes (12 outlines, each rounded and chamfered in several sizes, and 22 common features), as each round had been finding one kernel fault at a time.
+
+| area | finding | fix |
+|---|---|---|
+| kernel | a twisted square or a twisted bar's rim refused at most angles | the rolling ball's section is allowed the error the twist itself is fitted to; at 88 to 92 degrees only 0.5 mm still builds, and the message offers it |
+| kernel | a loft from a rounded rectangle or a slot to a circle: rim and foot refused, with advice to give the corners a radius they had. The sides met without a crease at the ends and with a slight one between | the circle is divided so that no crease arises (this moves the sides of such lofts a little) |
+| kernel | top and bottom outline of a drop chamfered in one line: refused, one after the other fine | connected runs of edges are made one after the other where all in one go fails |
+| messages | the tip of a wedge, sharp as drawn, called a fin left by the round | not said of a tip |
+| messages | W0598 for an edge under 0.0001 mm between two faces of one line | not said |
+| messages | W0510 "the cutter misses the body" for a cut in a hollow that is there already | says that it is empty there |
+| kernel | a handle's foot refused at some sizes over "a wall 0.01 mm thick": one face measured against itself, across a sliver of its own mesh | a face that looks the same way at both spots is no wall |
+| kernel | a vase with its rim rounded: the next round "would reach outside the part". The part's box fell 0.02 mm short where the widest place lies on the seam of the round side | the box is right there too |
+| language | `shell(2, open: top)`, `shell 2 open: …`; `param`, `check`, `load` … inside a part; `side(+x)` of a cylinder; `side` of a hexagon; `star`, `hexagon`, `wedge`, `pipe`: errors that did not say what to write | each says it, with a line that builds |
+| kernel, open | rim of a loft from a square with sharp corners to a circle, from a rounded rectangle to an ellipse, or through three outlines: a fillet is refused | a chamfer builds, and the message says so |
+
+**Round e7** (key rack, egg cup, cable winder, shelf bracket). The key rack: pass, no build lost; 40 of its 49 minutes were four solves of a million elements each, two of them beside another solve and short of memory.
+
+| area | finding | fix |
+|---|---|---|
+| kernel | a check's answer named `trim.bottom`, which is nothing in the design: the face of a shape the kernel cut a round's tool with | such a face takes the round's own name (6 of 100 probe shapes had one) |
+| tools | `ploceus test` counted a check "without an answer" on its last line and named it only on a `skip` line, which the agent's filter for `pass` and `FAIL` hid: one more call | named on the last line |
+| docs | which details may be left out of a strength check (`ignore:`) and which not | said |
+| messages | corner radii that do not fit were told one pair at a time, and not what would fit | all at once, each with the radii that do |
+| language | `let plate = polygon(…)`: "`plate` is a built-in name", though `plate` alone means nothing | a `param` or `let` may be named like a shape or helper that is only ever called |
+| false | a winder with `eyes` and `mouths` (wire notches) called a figure, to be judged by its looks | `mouths` is no part of a face |
+| false | the round core of a spool printed on its edge, 4.8 mm between its two plates: "needs support" | each line under it is followed to the walls at its ends: it bridges, as long as it is |
+| false | "too short" for a screw into a wall that is not drawn, because a shelf was screwed to the same bracket | what is said to go into a wall is not measured against the shelf |
+| digest | a side that needs no support was left out where the load would cross the layers there; the winder was redrawn for want of it | said, with what it costs |
+| messages | `hole … on arm.side(-y) within z 0..50`: "did you mean `with`?" | says to name the side by its number |
+| docs | how long a side two radii need; a rounded tip pulls the overall size in | said |
+| messages | a round refused at one inside edge of several: only a smaller one was offered | the selection without that edge too, once tried |
+| digest | a long check line lost its code where it was cut; `ploceus test` lines were not indented as `build`'s, so filters made for one missed the other (two agents) | both fixed |
+| tools | `sweep` ended "all are as good as the design itself (nothing solved)" | says how many simulated checks are not known at those sizes |
+| solver, left | a hook rack takes a million elements; nothing says beforehand how long a check will take; "may be off by 50%" at the rim of a held screw hole | for the solver |
+
+**Round e8** (key tray, twisted bud vase, bookend, tealight holder): 4 of 4, one to three minutes each, one build lost.
+
+| area | finding | fix |
+|---|---|---|
+| language | `twist(turn deg, …)` refused, though `turn` is a number (second time) | a name and `deg`, `mm` or `cm` is that value in it |
+| digest | a rim rounded on a leaning wall took 0.94 mm off a tray's length, and nothing said so (egg cup too) | the round's line gives the overall size before and after |
+| false | "keeps 21 ml of water" in a holder with a 28 mm hole in its floor: the table under it was taken for a plug | only `check water_held` counts it so |
+| messages | "does not fit the bed Ploceus assumed" beside a check that names another bed | the check's bed is the bed |
+| digest | a bound of 0.136 MPa where the solve gave 10.3 | such a bound is left out |
+| docs | a hollow lobed vase that twists; `looks(…, seen:)` in the quick reference | written, and built |
+| harness | `sed -i` as on Linux fails on a Mac (several agents) | the shell tool says so on a Mac |
+
+
+**Round e9** (door sign, TPU feet, lid for a tin, headphone hanger): 4 of 4, half a minute to nine minutes each, one build lost. The kernel finds are from shapes tried beside the round.
+
+| area | finding | fix |
+|---|---|---|
+| kernel | an oval or free outline hollowed by `shell`: no round of any size at its rim or floor. The inside wall is fitted in pieces that met with a kink of 0.0000002 | the pieces share one direction and speed where they meet, with finer nodes beside a join until they can |
+| messages | `edges(lid.top)` inside `part lid`: "name one of its features, e.g. `body.top`", which the design does not have | names its own features, and the form for several that make one outline |
+| digest | a bead of 0.6 mm round a rim "passes through 0.85 mm": measured along x and y, aslant half way round | measured straight across; the "too stiff to snap" warning goes by it too |
+| false | each of four feet "falls over" with the whole stand on it | what stands beside it under the same thing carries it too |
+| digest | one screw four times in the parts list, and each like foot by itself | one entry each |
+| digest | "safety factor at most 2.89" for a part printed at 15% infill: the test gave 1.54 | says that the bound takes it as solid |
+| messages | "`infill: 50` or `walls: 4`" for a part that has 4 walls | asks for more than there is |
+| messages | "`0.65` (tried: it builds). Or: the largest that fits is just under 0.14" | only what was tried |
+| docs | a bead all round has no arm to bend | how far the ring stretches, and what that suits |
+| wishes | the force to push a ring over a rim; screws pulling out of wood; a rough safety factor of a bent hook before the solve | not made |
+| kernel | a pot from a rounded square to a circle, or through three outlines, hollowed: no round at its rim (open since round e6) | the inside wall's slant is measured on both sides of each join, and refined until it is one |
+| kernel | a hollowed leaf refused at 2.3 to 2.5 mm walls and not at 2 or 3: its box came out 0.01 mm too tall | a spot past the edges is asked of the outline's curves, not of the chords they are walked by |
+| false | a funnel on the end of a tube, hollowed after: "joins only over a sliver, it snaps off" | what covers a whole end is as firm as what it stands on |
+| language | `grid(4, 3, pitch: 16)`: "needs `px`" | the same step both ways |
+
+**Round e9-again** (bit stand, drawer handle, tin lid once more): 3 of 3, one build lost.
+
+| area | finding | fix |
+|---|---|---|
+| messages | "no face `side(4)`: did you mean `side(1)`", and lists of numbers with nothing to tell them apart (rounds e6, e9: points counted by hand, wrong side drilled) | each numbered side with the way it looks and where it is: `side(5) (faces +y, x 30..40, y 0)`, `side(7) (round, r 38.4, faces out, z 54..61)`; no other number is guessed |
+| digest | sharp edges left were told by their coordinates alone | with the `edges(a, b)` that picks each |
+| digest | "infill 40%, 4 walls" and "printed with 2 walls and 15% infill" in one note | the second only where a part goes by it |
+| messages | "within 93.1% of the limit", "give it a little more room" where the mesh had not settled (off by 145%) | "keeps the limit by 93%", and what to do about the mesh |
+| solver, left | the peak at a held insert's floor edge; a 3 mm fillet suggested in a 5.6 mm hole | for the solver |
+| wishes | names for an outline's sides; an arc through a point; a spline that leaves a straight side smoothly; a ring snap's force | not made |
+
+**Round e10** (planter with saucer, spoon rest, stove knob, card holder; my own shapes beside it):
+
+| area | finding | fix |
+|---|---|---|
+| messages | `water_held(pot)` fails with "212 ml" on a pot with seven open holes: a call lost to probing whether the check was wrong | says the holes are shut by the counter it lies flat on, and what lets it run off; so does the first page |
+| false | `min_wall` 1.4 mm in a solid rim: measured from a small inside crease out through the top at a slant | from an inside corner too, only to a face looked at squarely |
+| messages | a D-hole's flat "on the face's +y side" is the part's -y seen from below: bored the wrong way round | the digest says which way it came out: `flat 1.7 from centre, toward -y` |
+| messages | "already inside `rest`" for a dropped spoon, not how far to lift it | says both heights and the lift that clears |
+| checks | `top(tray.pocket.floor)`: "give a part, or part.feature" | `top`, `bottom`, `width`, `depth`, `height` take a face |
+| docs | names for an outline's sides, wished for in three rounds, were there (`toe: [40, 0]` makes `side(toe)`) and not found | on the first page, and in the message about a missing side |
+| docs | a teardrop from a spline and straight sides: a crease of a degree stops every fillet | large corner radii for these, said in the freeform page |
+| messages | "`c` is not placed" for a turned cut or a loft drawn where it stands (rounds e6, e7) | not said of these |
+| kernel | the inside floor of a tapered square pot took no round of 2 mm or more | a fitted edge leaves its ends the way the true one does |
+| messages | a round over a fluted, tapered knob's top refused, though a chamfer builds | the same line as a chamfer is tried, and offered where it builds |
+| kernel, open | that round itself: sharp cusps between leaning walls, over about 0.5 to 1.2 mm | not built; said so |
+| kernel | a round (or chamfer) at the top of leaning walls left a thin horn as tall as its size at every sharp corner, and where a groove runs out through the rim; in a leaning pocket or shell, a notch in every corner of the floor. Built with 0 errors: seen only in the picture of the stove knob | a corner point left standing is looked for, and the round then carried on past the corner till the walls end it; both kinds, every lean |
+| kernel | `fillet b.edges` of a leaning box: "zero thickness", with advice about a thin wall that is not there | top and bottom outlines first, then the uprights up to them, as `outside` did |
+| false | cards leaning in a slot drawn leaning: "locked in, straight ways out blocked" (W0577), "too stiff to snap" (W0585) | ways out along the parts' own slanted sides are tried too |
+| messages | a round after the cut that took its room: offered smaller sizes only | says to write the round before the cut |
+| tools | `sweep` told of a failure at every value that is there as written | listed once, first |
+| tools | `--pose lean=8` where `lean` is a parameter: "no joint `lean`" | `--set lean=8` draws it |
+| kernel, open | all edges of a cone cut by a flat, rounded: a tooth of 0.3 mm in the corner where the three rounds meet; a loft between two unlike triangles (its sides warp) takes no round | not built |
+| solver, left | `heat_safety` 1.05 at 1.5 N m and 1.17 at 0.01 N m: the held face's own stress is most of it | for the solver |
+
+**Round e11** (cable clip, funnel for a bird feeder, lens cap, glasses stand):
+
+| area | finding | fix |
+|---|---|---|
+| language | a side with a name (`foot: [18, 5]`) lost it once its feature had `repeat`: "is one with a neighbour's now, name `side(4)`", the same side | a copy's faces are numbered under every name they have |
+| messages | a foot fillet on `edges(base.top, [nose, taper])` left out the feet of the rounds between them: eight flat ends at the corners, built without a word | W0533 `stops and starts again at 4 places`, with the edges to add, tried first |
+| false | a lens cap's snap finger, held by the floor it stands on: its load "runs along the layers (the strong way)" | taken from the root under it, not from the middle of the held face; another side to print on is offered only where it costs less than it saves |
+| false | the same finger "strains about 2%" where the solve gives 0.99%: its bead was taken for its thickness | the arm's thickness along its run |
+| messages | "`base` is not placed: may only come from `ridge` failing" | not said of W0513 |
+| messages | a param whose range goes by another param falls out of it when that one moves | E0401 says to make the param the difference |
+| tools | `sweep` said which end of a range fails, not how far it holds | says the last size that is right |
+| tools | the meter's "last: 1 warn" after a clean `ploceus test` | "last build:" |
+| solver, left | the funnel's strength solve: 14 minutes, once over 40 | copy kept for the solver |
+| kernel | (re-run) `edges(plate, bow)` of a curved spring flush with its plate took the outside edges along the shared top too: notches, four redesigns and a 26 minute solve of the wrong shape. A box in its place took only the corners | an outside edge between two faces of one added thing is its own rim, not where the two meet |
+| false | (re-run) a section through a part lying on another drew its cut face speckled or not at all | the cut face wins where it lies on another part's face |
+| language | (re-run) `for i, s in [1, -1] { plate[i] = add … }` first in a part: E0203 | the first pass makes the body |
+| messages | (re-run) `ignore:` naming the part's first feature, or none, was told only after the wait for `test` | told by `build` |
+| messages | (re-run) a side gap of 0.04 mm inside a passing `seated` | says that it rubs or binds |
+
+**Round e12** (soap dish, desk grommet, hexagonal dice tray, vacuum hose adapter; the adapter clean at the first build):
+
+| area | finding | fix |
+|---|---|---|
+| kernel | a chamfer round a slanted top over rounded upright corners: "could not build the chamfer tool (kernel bug)", at every size; its advice did not help | a wedge of the tool beside the seam of the corner's cylinder had one side a turn off, and came out inside out |
+| false | `min_wall` 2.32 mm on a 3 mm wall with its rim rounded 0.8; a param's range narrowed for it | the round of a rim is not the wall; refined only where the two sides still face each other |
+| language | `load … on dish.rib[m]` with `m` worked out: "no feature `rib`" | the number is worked out there too |
+| docs | the rim of a hexagon stopped at its rounded corners (W0533 told it, with the line that builds) | corners first, then `edges(base.top, [base, vert])`, on the first page |
+| docs | a lead-in put on `sleeve.bottom`, the end that stands on the cap; `sleeve.side` of a tube | which end is `.top`, and a tube's faces, on the first page; the digest says that a chamfer adds material |
+| messages | "`walls` is not placed" for an outline drawn round the part's origin | not said of an outline whose middle is elsewhere |
+| messages | `fn f(y) = …`: "did you mean `fan`?" | says how a function is written |
+| messages | a round wall "facing -y" in the loads | "going all round" |
+| solver, left | buckling of a 3 mm wall at 1.51 with 2 walls and 15% infill, 32.3 with 4 walls; no place given; the first solve about 10 minutes (725,745 elements); 1,095,036 elements for a plain tube | for the solver |
+| messages | W0598 on a chamfer's own strips, 1.5e-4 mm wide, at every size: "two faces nearly line up" | not said of a blend's own faces under a micron wide; the kernel still leaves them where a curved top crosses a rounded inside corner (open) |
+
+**e12-again** (soap dish 1174 → 92 s, grommet 125 → 45 s, dice tray 30 → 18 s; no failed build):
+
+| area | finding | fix |
+|---|---|---|
+| messages | `water_held` gave one box round two pools at the sides; the range was narrowed "without finding the cause" | each pool: how much, its deepest point, where it runs over |
+| messages | "so tight that it rubs or binds there" of a bar that rests on rounded ribs, and of a cone in its seat (new in round 11) | only of a wall that stands across the seat |
+| missing | a param nothing uses built with no word | W0559 |
+| docs | `print: auto`, what `tilt` turns about, `grow:` below zero | on the first page |
+
+**Round e13** (square tube cap, snowflake ornament, TV remote holder, coffee scoop):
+
+| area | finding | fix |
+|---|---|---|
+| checks | `seated(leg, cap)` fails on a rubber cap whose ribs bite the tube, so the check was thrown out | a `soft` part may be pressed into; the refusal of a hard one names `soft` |
+| kernel advice | the scoop: a fillet where the handle meets the bowl fails at 1.8 (E0904), with only smaller sizes offered; several tries | says to round the handle before the two join, and the largest size that builds |
+| loads | `load … on scoop.handle.top`: not found once the label "10 ml" was cut in it, as the insides of its closed digits are pieces of their own | a face in several pieces is still that face |
+| messages | W0600 asked for size 10 where 7 prints | the smallest half millimetre that is clear |
+| messages | W0598 on a hairline edge beside a blend, at some sizes of the scoop only | edges under 0.0001 mm beside a blend are not reported |
+| docs | `repeat 6 around y` works and was not written anywhere; two tries | on the first page: `around z (or x, y)` |
+| solver, left | the cap and its tube solved together: about 15 minutes for two simple blocks; `assembly_safety` passes at 7.45 and says in the same line that `cap` is nearer its limit, at 1.83 | for the solver |
+
+**Command line, between rounds 13 and 14** (from an audit of how 24 designs used it; ten changes, all approved):
+
+| was | is |
+|---|---|
+| a solve of over half an hour was cut off by the client ("sent no response or progress for 1800s"), though the tool promises an hour | the server's own `timeout` is given with it (tried with a silent tool: cut off without it, answered with it); `ploceus test --time 10m`; a test stopped by either says which answers it has and what it was at |
+| a FAIL line gave its fix after 300 characters of mesh and assumptions | the fix right after the value; `checks` heading; the last line names the check closest to its limit |
+| `sweep --param` solved every simulated check at every size | solves nothing but what `--require` names, and says what every check measures at each size (five sizes of a scoop: 1.7 s) |
+| `--set a=1,b=2` "expected finite number"; a wrong name: "no top-level param" | commas; the names there are |
+| plain `sweep` built one end after another | three at once; all params at their smallest and largest at once, told apart as information; W0553 is no fault of a size |
+| `--section`, `--at` drew four small views | one large one from the side the cut opens, unless `--view` says |
+| N0112, N0702, N0602, N0600 in full in every build | N0112 on request; a dry thing's puddle and a shape with no quick estimate in one line; the bound before its reason |
+| `docs materials tpu` printed 10,331 characters; `docs nonsense` the quick reference | the lines with those words, under their heading; an unknown topic is told, with where the word is found |
+| `search` (never found anything), `inspect`, `verify`, `--studio`, `--top`, `--no-hardware` | gone (`inspire`, `build`, `build --strict`, `--style studio`, `--view top`) |
+| a wrong command printed the usage of all of them, kept by hand in four places | one line with what is wrong, then that command's own usage, from the one list `--help` prints; developer commands under `help dev` |
+
+**Round e13-again** (tube cap, remote holder, coffee scoop on the new command line): 3/3 passed, $1.26; not clean.
+
+| design | what went wrong | what was done |
+|---|---|---|
+| scoop (220 s, was 492) | a cup with a round bottom: `[r, z, r: r]` turned about its own axis was "not a valid solid", or E0520 at the next cut | kernel: an arc centred on the axis that stops short of it is a band of a sphere standing on the axis, turned in one piece; volume right to 1e-4 at four sizes |
+| scoop | no arc found in the docs (`docs syntax arc`, `docs shapes sphere` gave nothing) | an arc is a corner's `r:`, said on the first page and in `outlines` with a cup; `ploceus docs` looks in the full guides too, and by the start of a word |
+| tube cap (2,974 s) | `--time 10m`, then `8m` twice: each threw away a solve that takes 17 minutes | the first page says what a cut-off solve costs, and to let it finish |
+| tube cap | nothing before the solve said that a 1.5 mm steel edge presses on rubber at 3.3 MPa | the `loads` block says the pressure where it is over a quarter of what the material takes |
+| tube cap | the first page let it wave away a true "gives way" of rubber | says that rubber and thin walls really do |
+| tube cap | contact of PLA on TPU "did not settle: ask it in a load case of its own" with only one load | says to ask each part alone where a stiff one stands on a soft one |
+| remote (424 s) | `sweep` hid that a check failing by 0.1 mm fell to 0.001 mm at one end | told again where it gets much worse |
+| remote | a round on the edge that lies on the bed | first page: a chamfer there |
+
+**Round e13-again2** (scoop, tube cap; real solves): 2/2 passed. Tube cap 207 s (was 2,974), scoop 660 s, most of it solves of its own changes.
+
+| design | what went wrong | what was done |
+|---|---|---|
+| scoop | `volume(hollow) <= capacity * 1.01` meant 15.15 mm³, not ml; the `>=` line passed and meant nothing | a volume about a thousand times a bare number says so, passing or failing |
+| tube cap | W0523 "where the sides lean in" of a pocket as deep as its body | says it comes out where the body is no deeper, and how to go through on purpose |
+| battery tray (e14, before it was stopped) | how to stand a battery in each well; "12 SEPARATE SOLIDS" of a reference | first page: `on tray.wells.floor` puts one in each, `grid(…) + {z: 5}`; references say "12 solids" |
+| open | a load on a whole face of which a tube's rim touches a quarter passed at 3.32 (1.06 on the rim) | not done: the `loads` block could say what touches there |
+
+**Practice rounds without solves.** `PLOCEUS_SIMULATION=off`: `ploceus test`, `sweep --require` of a simulated check and `optimize` say at once that strength, heat and motion are not solved here and that asking again changes nothing. No answer is made up, and every check of the shape is still measured. Rounds from e14 on run so, four designs at a time; one round with real solves comes before the medium designs.
+
+**Round e14** (AA battery tray, toothpaste squeezer, four Pi standoffs, house number 27): 3/4, not clean. It was meant to run without solves and did not: `run.py` gives Claude Code an environment of its own, and the switch was not in it. The squeezer took 916 s, and the house number was cut off at 2,400 s in its solve.
+
+| design | what went wrong | what was done |
+|---|---|---|
+| all | the switch never reached the agent; the gate would then have failed every design for checks "not run" | passed on by `run.py` and by the tool server; the gate leaves them out; a test from `run.py` down to the agent's shell |
+| battery tray | `part cell[cols*(r - 1) + c]` in a `for`: "is for a part made in a `for`" (twice), as only plain numbers were worked out there | language: params and `let`s count too; a number not known before the build is told as that, once |
+| squeezer | W0753 on a hole cut with a cylinder said to turn the part or make it smaller; the agent worked out a 45 degree roof itself | names `hole(d: …, print: teardrop)` |
+| squeezer | "I wanted a check that it clicks one way": `one_way(pawl, wheel)` exists | on the first page, with `infill: 100 walls: 4` of one part |
+| standoffs | 16.9 mm² on the bed in one note, 18.6 mm² in the warning beside it | one number |
+| standoffs | the Pi's hole pattern was written from memory | `ploceus hardware <board>` prints its holes: size, places, how to use them |
+| house number | `docs outlines text` pointed to five topics, not to `shapes` | those with the most such lines first |
+
+**Round e14-again** (the same four, solves really off): 4/4, no failed build; tray 19 s, standoffs 21 s, squeezer 75 s (was 916), house number 92 s (was cut off at 2,400).
+
+| design | what went wrong | what was done |
+|---|---|---|
+| squeezer | a message named `key.end_trim`, which nobody wrote: a chamfer's cut-off tool left its name on a face | kernel: such a face has the name of the face it lies on |
+| tray | the same gap was 0.38 mm in `seated` and 0.4 mm in `clearance`; the same puddle 54.6 and 54.85 ml | one measure for both; whole millilitres in the part's line |
+| house number | `ploceus inspire "…"` without a picture printed its usage | prints the two examples' source |
+| standoffs, open | the board drawn to try the fit stood 10 mm off, and "touches" read as a pass | not done: a fact on whether holes of touching parts are in line |
+| tray, open | at `wall = 1.6` the chamfers of two wells meet in a ridge, and `sweep` says nothing | not done |
+
+**Round e15** (sponge holder, watering spike for a bottle, leaf ring dish, paint stirrer handle; no solves): 4/4, $2.00, not clean.
+
+| design | what went wrong | what was done |
+|---|---|---|
+| leaf dish | `for i, x in [...], j, s in [-1, 1]`: the second loop was not seen, and the error was about the name's `[` (10 errors) | language: loops over lists with their numbers can follow one another; `-1` in a list counts as a number in `if` |
+| stirrer | `round(x)` did not exist, though the fix of another message used it | language: `round(x)`; on the first page with `floor` and `ceil` |
+| watering spike | `side(lip)`, named in the outline, was "no such face" as that side was also `top`; the face offered instead was the wrong one | a flat end of a revolve keeps its number and name beside `top` |
+| stirrer | `side(2)` and `side(5)` of a hexagon did not exist: they are `side(+y)` and `side(-y)` | both names work |
+| watering spike | `seated` failed by 0.02 mm for a cone in its own cone: both are measured on facets | what is a hair further than touching is settled on the exact faces |
+| stirrer | a sharp pocket corner in a rounded body failed `min_wall` with no way out given | the check says so and gives the radius |
+| all | the build said "NOT RUN (`ploceus test` runs them)" with solves off | says they are switched off |
+| all | `within` was described as of one face; it is of the whole line. `repeat` was put before `at` | said on the first page, with `torque … around` |
+| leaf dish, open | rim fillet round a sharp leaf tip and a stem | known limits of the kernel |
+| leaf dish, open | raised lines on a curved floor take four features | a wish: relief on curved faces |
+
+**Round e15-again** (the same four): 4/4, $1.56; stirrer 69 s (was 230), spike 87 s (142), leaf dish 187 s (331), sponge holder 77 s (74). No kernel fault, and nothing of e15 came back. Two builds failed, both for one reason.
+
+| design | what went wrong | what was done |
+|---|---|---|
+| spike, leaf dish | `print: -z` on a line of its own inside the part: "every feature line is `print = …`" | language: `print:`, `infill:`, `walls:`, `made:`, `grain:`, `color:` and `material:` may stand inside the braces; said twice is E0108 |
+| sponge holder | the span a flat underside bridges is told only once it is too long | on the first page: 20 mm in PLA, 15 in PETG, 6 in TPU |
+| sponge holder, stirrer | W0513 "is not placed" of what was meant to stand at the origin | the fix gives the line that says so |
+| spike | W0754 suggests a brim, but not how to settle the warning with one | gives the `accept` line |
+| spike, stirrer | `ploceus test` run though solves are off; "size by the quick figures", where the build has none | both say so |
+| leaf dish | W0533 where a cut stopped short of the rim's end: told only to round the rest too | also says to let the cut reach |
+| two | "observation recorded, visual match unverified": is it done? | says what was seen is written down, and that no program judges it |
+| leaf dish (e15) | W0750 gives a post, ugly on a dish | also: start the feature lower or further in |
+
+**Round e16** (paint brush rack, bird feeder, mountain bookends, broom clip): 4/4, $1.90, 75 to 135 s. No kernel fault; not counted as clean, as the command line itself said wrong things.
+
+| design | what went wrong | what was done |
+|---|---|---|
+| three of four | `print: bottom` is "not a side"; the first page has `print: ramp.bottom` | language: `print: bottom` is -z, `print: top` is +z |
+| broom clip | for `side(-x)` of a lip at a slant, its round end was offered ("tried: it builds") | a flat side at a slant comes first |
+| broom clip | "all filled by `lip_l`" of an open mouth: the lip only grew from its wall | says so only where as much material went in |
+| bird feeder | `tray.top` of a revolve: a list of numbered faces with no word where they are; `side(knot)` was the bore and not the cone, seen by nobody | faces are listed with where they are; held and loaded faces that look several ways say how far they reach |
+| bookends | a range narrowed by hand three times | `sweep` ends with the ranges that hold, ready to copy |
+| bookends | the lines on form printed anew for every picture of one command | once |
+| all | solves being off was known only after the first build | the agent is told at the start of a practice round |
+| broom clip, open | a stem that ends 0.5 mm short of a round ring at its corners: only a fillet that failed there showed it | not done |
+
+**Round e16-again** (the same four): 4/4, $1.73; broom clip 58 s, bird feeder 91 s (no failed build), bookends 102 s, brush rack 121 s. No kernel fault. What was new:
+
+| design | what went wrong | what was done |
+|---|---|---|
+| bookends | `for j, p in e[3] { … }` in a loop over `e`: read as a list of the wrong thing, "got a number" | language: a loop goes through a list that is an item of another one |
+| bookends | "`part snowcap1 … print: +x {` (tried: as written it does not build here)": it does; the part is made by a loop, and the try made it twice | the try keeps the name written there |
+| brush rack | W0584 "no room for the head": the hole was cut from the wrong end, said last | said first, with why (`at` alone goes up) and what turns it round |
+| broom clip | W0511 on a cut that leaves a sliver loose: "make the cut shorter" | names the piece, its size and place; if it is waste, reach past it |
+| bird feeder, bookends | a round on an outline's furthest corner makes the part smaller than its param (140 is 137) | the digest line says so: "rounded, it reaches y 55.23 and not 60" |
+| broom clip | a load that pushes by a distance was printed as "force 1 N" and added up | says the force is not worked out, and adds nothing up |
+
+**Round e17** (bag clip, garden hose hook, hexagonal planter, drawer dividers): 4/4, $1.47, 41 to 239 s. No kernel fault; not counted as clean.
+
+| design | what went wrong | what was done |
+|---|---|---|
+| planter | the first page says a cut's closed end is `.floor`; a cut loft had only `bottom` | language: a cut loft or sweep has `.floor` and `.opening` too |
+| dividers | `param columns = 3 in 2..5 step 1`: refused | language: steps are read; on the first page as the way to write a count |
+| dividers | nothing on boards that cross in half-height slots | in the sheet guide |
+| hose hook | a point `seat:` and a param `seat`: `side(seat)` became `side(92)` | the point is meant |
+| bag clip, hose hook | "points 48 and 49 do not fit": nobody counts to 48 | says where they are |
+| planter | `docs checks water`: "no line with it", though `water_held` is a check | it, `seated` and `clearance` are in that topic; where another topic has the words, its lines are printed at once |
+| hose hook | "holds 21 MPa" in the note, 30 in the table (yield) | "breaks at" |
+| hose hook, open | a foot fillet that runs into a screw's countersink is "not built yet", without saying it is the screw | not done |
+
+**Round e17-again** (the same four): 4/4, $1.77, and **e18** (coasters in a holder, lampshade with holes, cable clip, watch stand): 4/4, $0.91, 60 to 158 s. No kernel fault in either; neither counts as clean.
+
+| design | what went wrong | what was done |
+|---|---|---|
+| planter (twice), coasters | `clearance` FAILED at 0.02 to 0.19 mm: the wedge a chamfered or rounded foot opens beside where it stands. Agents took the check out, or would have narrowed good ranges | that wedge is left out, as the touching is; a flat step beside the seat still counts |
+| bag clip (twice), lampshade | no arc by its centre in an outline: corners and sines worked out by hand | language: `arc([20, 0], r: 5, from: -90, to: 90)` among the points of a `polygon`, one exact round face |
+| watch stand, bookends | "may only come from `stand.neck` failing" of two parts that overlap; `neck` was a fillet | a missing round or chamfer is not blamed for that |
+| dividers | "this feature has no placement" where a list came out empty at one size | says so, with the loop of lines that may go round no times |
+| coasters | a stack: the order offered was that of two of the four, and "does not clear this" | the whole stack, outermost first; an order of moves is not tried, as only `test` runs it |
+| lampshade | slanting round holes: "chamfer the edge under it" | bore them level, or teardrops |
+| lampshade | holder and shade "locked together": the ring that screws on was drawn in one piece with the holder | the fix says such a ring is a part of its own |
+| cable clip | tape "falls clear of everything: say what holds it" | glue or tape needs no more than a word in the reply |
+| dividers | digest summarised for 123 characters over 8000 | a tenth over is let through |
+| three | `docs outlines hex` printed a planetary gear (what I had added after e17) | prints another topic's lines only where they are few, and never the list of codes |
+| watch stand | "rounded, it reaches x 20.31" is the outline's own x | says so |
+| open | `inspire` shows a phone stand for a bag clip, with no word that nothing close was found; a rough strength where solves are off and a part is held by `rests`; a fillet size that builds as written and not at the ends of the ranges | not done |
+
+**Round e19** (fish bottle opener, thread spool rack, chess pawn and rook, couch risers): 4/4, $1.40, 30 to 148 s, and **e20** (measuring cup, over-the-door wreath hook, pipe bracket, card holder): 4/4, $1.39, 52 to 114 s. No kernel fault in either; neither counts as clean, for what the tool itself said wrongly.
+
+| design | what went wrong | what was done |
+|---|---|---|
+| couch risers | `sweep`: "4 go wrong: narrow those ranges" counted a heavy part with a failed fit; good ranges were cut down | weight is advice, on a line of its own that says the range can stay; a part with its own `infill:` is judged by what it weighs printed |
+| opener | `gap(fish, cap) >= 0` read `pass` where the two overlap | it fails there. Found on the way: two boxes as high and wide as each other, 5 mm into one another, "touch" (only corners were tried) |
+| opener | a line engraved 0.3 mm deep was "a slot too narrow to be cut" | a slot goes through |
+| opener | no flat pattern: "keep what is added clear of its bends", of a part with none | names rounds, engraving and recesses. Found on the way: 3 mm plate with a rounded edge was taken for 80 mm sheet |
+| opener | a corner beside a `spline` refused, one point at a time | all of them at once |
+| opener | a param of an included file: "define it first" | says which `use` brings it |
+| chess | `repeat 6 around body.side` of a turned body: no such face | language: `around body`, its axis |
+| measuring cup | `.bore` of a cylinder cut out: no such face | language: either name |
+| measuring cup | a loose scrap above the rim: first problem was W0750, with a post 63 mm high to hold it up | a scrap is told of once, as that |
+| measuring cup | "chamfer the edge under it" of a rounded bend | two sharp corners in its place |
+| card holder, spool rack (and earlier ones) | `.bottom` of an outline that lies on its side is an end of it: held or chamfered the wrong face | a line of its own on the first page; the loads list says "a flat end of the outline, not the underside" |
+| card holder | a scoop through the front wall went on into the back one, with 0 warnings | the cut's line says "in 2 separate places: y … and …" |
+| pipe bracket | "thicker wood there" of a wall drawn too thin | draw the wall as thick as it is |
+| spool rack | `color` from a list, 12 errors; `if` round a feature | both on the first page |
+| cup, card holder | "left out in the wet" | only where the design asks about water |
+| open | a rough strength for what rests on something while solves are off; the volume up to a height; `seen:` needs a second build; engraving as a step after cutting, off the flat pattern | not done |
+
+**Round e20-again** (opener, risers, measuring cup, card holder): 4/4, $1.67, **e21** (taper candle holder, shelf pegs, toy car, napkin holder): 4/4, $1.27, and **e22** (paper clip tray, plant labels, lens cap, step stool): 4/4, $1.04. Kernel faults in three designs, so none counts as clean.
+
+| design | what went wrong | what was done |
+|---|---|---|
+| measuring cup | kernel: a swept handle whose end lies flush with the body did not join | a sweep of straight runs and bends is built of planes, cylinders and tori where the fitted one does not join |
+| paper clip tray | kernel: the fillet in a bay was refused beside a bay that had one | a face behind the end of the round is not taken for the next wall |
+| toy car | kernel: the round of an upright edge that stands in another round | the wall's end is cut away behind it too; straight stretches of a round stay exact beside fitted ones |
+| toy car, open | the same at 6 mm, where the foot straddles the ridge between two rounded slopes | not done; the error says 3 builds |
+| napkin holder | `edges(base.top, [front, back])` took a few edges and left the rest: an earlier round had those | W0533 names the round that took them, and how long |
+| opener | "does not fit" of a joint where the edge is hardly there | says how wide the wall is there, and to move that corner inside |
+| opener | faces an `intersect` leaves: `floor`, `opening`, facing in | language: `top`, `bottom`, facing out |
+| opener, stool | W0768 on the curved side of a sheet: a facet leaned, the side did not | asks the side. For a routed edge the fix says it may stay, as a second step |
+| candle holder | "in 2 separate places" of an added body | for cuts only |
+| candle holder | `tip_angle` FAILED on a part whose foot did not build | no answer, as for a pass |
+| candle holder, napkin holder | "chamfer the edge under it" of the upper side of a cutout, and of a chamfer | the side climbs steeper; that edge out of the chamfer |
+| tray, labels | "keeps N ml of water standing after a rinse" of a dry thing | only where the design has to do with water |
+| lens cap | `revolve(circle(d: 1.9) at [11.5, 0])` for a ring: "`revolve` takes angle, start" | shows how a ring is drawn |
+| pegs, stool | "the loads add up to" of loads on parts that have nothing to do with each other | not said there |
+| open | a rough strength while solves are off; the volume up to a height; text margin to the edge; ribs that come out of the far side of a wall | not done |
+
+**Round e22-again** (opener, measuring cup, napkin holder, paper clip tray): 4/4, $1.34; nothing of what was fixed came back. **e23** (guitar hanger, ice cube tray, holder for AA cells, hinge with a steel pin): 4/4, $1.26, 17 to 132 s, no kernel fault. Not counted as clean, for `.floor` below.
+
+| design | what went wrong | what was done |
+|---|---|---|
+| ice tray | a cut loft had no `.floor` while both its ends were shut in (a later cut opens it) | language: always, by the way it is drawn |
+| ice tray | "bridging 10.8 mm": where? "bridging 6 mm, more than the 6 mm": | where it is widest; the decimal that matters |
+| napkin holder | `for …, k in 1..3 if k <= g[2]`: refused | language: a number out of a list item, in `if` and in ranges |
+| opener | `tail: spline(…)`: "`polygon` takes h, depth, r" | language: a run is named like a point |
+| opener | a round on an outline with splines: advice about lofts | what to change at the corner, or to say that the edges are broken by hand |
+| hinge | "points 28 and 29 are the same" of an arc's end written twice | taken as one |
+| measuring cup | a path that turned back: "the radii need 42 mm, the line is 7" | says that it turns back, where and by how much |
+| measuring cup | a handle's corner in the air: a post came first | start further in, first |
+| hinge, hanger | screw holes "flat against the wall: no water gets through" | not said of a screw's hole |
+| paper clip tray | "`soft2` already cut into it": another compartment's | looks only beside the edge that failed |
+| paper clip tray | `docs codes E0904`: a row of dots | words |
+| guitar hanger | `inspire`: a phone stand and a ribbon for a wall hook | where nothing is alike, the list of what there is |
+| ice tray, cup, hanger | nothing on food, or on a felt lining | in `docs materials` |
+| opener | `--set` of a param the scratch file includes: "the design has none" | says whose it is |
+| open | what swings past the face a part is screwed to; the flat left between two chamfers; the volume up to a height | not done |
+
+**Rounds e24** (paper roll holder, dog bowl stand, photo frame, honeycomb pencil cup) and **e25** (tablet stand, sand shovel, seed tray, tic tac toe): 8/8, $2.96, 26 to 309 s. Three kernel faults, so neither is clean.
+
+| design | what went wrong | what was done |
+|---|---|---|
+| photo frame | kernel: a round on a rib that meets a wall at 11 degrees or less left a step; how far the tool is cut behind the wall did not follow the slope | it does |
+| dog bowl | kernel: a bevel over a joint of two faces 0.04 degrees from square to its edge has a stretch 0.0007 mm long, taken for a sliver; the refusal then named another corner | such a stretch is right; the same bevel builds, eight times as fast |
+| sand shovel | kernel: two cuts level with each other, one drawn along y and one along z, through one free-form side: its curve twice, a millionth apart, in 14 crumbs; a round along it was refused, after 87 s | the second takes the first one's curve; 10 s, and the round builds |
+| honeycomb cup | `for i in 1..rows`, `rows` worked out with `PI` and `cos(30)`: refused without saying why | language: worked out |
+| photo frame | `fin` of `fin[i]`: "did you mean `fin1`?" | says that it was made in a loop, and `fin[1]` |
+| paper roll | a printed thread's flank warned of on one part and not on the other alike | a thread of 4 mm pitch or less prints as it is |
+| paper roll | printed threads found only after a search | on the first page |
+| dog bowl, paper roll, tablet stand | `tip_angle` left out the bought feet, said at the end of a long line | counted in, and said; and what push at the top tips it |
+| dog bowl, tablet stand | glued feet "fall clear of everything" | not said of a bought foot under it all |
+| dog bowl | a gable's rounded peak warned of again; `--section y=x` | how far a peak may be rounded; what a section can be |
+| tablet stand | a stroke closed on itself: "move the points apart" | how to close a loop |
+| tablet stand | `cut fit(tablet.usb)` "does not build here" | says that the tablet must stand above in the file, or what to cut |
+| tablet stand, paper roll | the sizes of the feet only one by one; `SJ` finds nothing | each number with what it measures; found |
+| sand shovel | a round bar on the bed: "chamfer the edge under it" | how far to sink it |
+| tic tac toe | every param at its smallest: a failed check under "for your information", cut short | said as wrong, in full |
+| seed tray, cup | "1 look to judge" after it was judged | only while it is not |
+| open | a tilted frame to work in; patterns wrapped round a wall; `within` that catches little of what was named; a round on an edge a later line cuts away | not done |
+
+**Rounds e24-again and e25-again:** 8/8, $3.01; what was fixed did not come back, and one more kernel fault (the shovel). **e26** (tape dispenser, dice tower, spice rack, fan spacer): 4/4, $0.92, no kernel fault. **e27** (deck box, ruler, ribbon spool, bird house): 4/4, $0.87, a gap measured wrong. Not counted as clean: each had a message that was wrong.
+
+| design | what went wrong | what was done |
+|---|---|---|
+| sand shovel | kernel: the round on a lofted grip's end, lying on a flat, left two square horns from 5 mm up; nothing was said | rolled once round, as on a cylinder |
+| sand shovel | a round on a rim left out the edges where a scoop crosses it | said, with the line that takes them too |
+| ribbon spool | `clearance(knob, plate)` 0.28 for 0.30: measured to a flat past its own edge | to the face itself |
+| ribbon spool, photo frame | a spline that repeats the point it starts from: "the same point twice" | language: taken as one |
+| tic tac toe | `[a.top, b.top].edges` | language: the edges of each |
+| ruler | `for` with 5 short lines, 151 times: "755 lines", counted with empty lines and comments | lines that say something |
+| ruler | sweep: "fix syntax before varying parameters" of a file that built | what it says at that size |
+| ruler | words on a face of 30 x 0.3 mm: "make it size 0.4" | is it the face you mean, and which way it faces |
+| ruler | a size for "3" and another for "5" | one for all digits |
+| ruler | a wall between two marks: "make it 1.2 mm" | the two features further apart |
+| dice tower, others | `tip_angle`: a push, but which way? | said |
+| dice tower | `print: panel.side(-y)` of a leaning panel | its real name |
+| dice tower | the way out of W0755 "does not build here": its `foot` was a param | another name |
+| tape dispenser | "stale: piped build hid summary" after a syntax error | "of an earlier build" |
+| tape dispenser, cup | fifteen lines for `tooth[1..15]` | one, where they differ in place only |
+| fan spacer | N0200 "drive them before it goes on" of a part on a hinge | "or with it moved clear" |
+| spool | "stick-on foot SJ5312" drawn 3.57 for 3.5 | 3.5 |
+| open | a tilted frame to work in; the push that tips a thing, as a check; patterns wrapped round a wall | not done |
+
+**Rounds e26-again and e27-again:** 8/8, $2.85; what was fixed did not come back. **e28** (slide box, laptop feet, trellis, door hook): 4/4, $0.77. **e29** (butter dish, pen tray, switch cover, hose guide): 4/4, $0.92. No broken shape in any of the sixteen, but wrong numbers and one wrong warning, so not counted as clean.
+
+| design | what went wrong | what was done |
+|---|---|---|
+| bird house | `visible(front.board.side(face))`: "no faces left to see", for any side named by its corner or by the way it looks | the same faces as a load takes |
+| trellis | `fixed trellis.stakes.top`, three stakes level with the frame: held one of the three, and said nothing | all of them, each as far as it goes |
+| trellis | stakes 55 mm long listed as z 0..25: a face that became one with a neighbour's did not count | counts |
+| butter dish | a corner in a rounded corner: gap 5.568 for 5.586 | measured to edges and corners too, and in N0110 |
+| butter dish | "61% filled by `plinth`" of 69% | by what was taken out and put in |
+| laptop feet | two pads drawn in one bought part: "buy 4x" for 6 | equal separate pieces are counted, unless the words say pack, set or pair |
+| tape dispenser | "locked together" of a hub that slides out at a slant, as its joint says | the joint's way is tried |
+| ruler | a hole 0.5 mm from the edge at one end of a range, hidden by an `accept` for the marks | the sweep says that it is another place |
+| dice tower | a doorway cut half of the ramp away, and every check passed | the ramp's line says how much of it was cut away, and by what |
+| bird house | `makeable` failed on what `accept W0768` had weighed; a hinge's screw "crosses a 2 mm gap" | passes, and says so; not said of a hinge |
+| spool | four warnings about a nut trap's own side slot | not said of it |
+| spool | an edge that an earlier chamfer took: "those faces do not meet" | which line took it |
+| fan spacer | `nut: M3`: two errors, and a fix that kept it | one, and a fix without it |
+| ruler | `accept W0600 ruler.num` of `num[i]` | covers the loop |
+| hose guide | `side(crown)` that runs along the axis of a revolve | says that it is no face |
+| door hook | a chamfer on a corner of 0.5 mm: only "0.2" | also how much to round that corner |
+| trellis | "it fits on its -z side" of a flat print | not stood on edge |
+| butter dish, deck box | "nothing stops it at 80 mm" of a lid | right for a lid |
+| switch cover, others | where a box is centred with `along`; `within` in two directions; `nut:` kinds; sizes in figures | on the first page |
+| `rubber feet` | "the catalogue has nothing" | found |
+| open | a quick strength figure at the weakest section; a tilted frame; a groove for a ball cutter; low ridges on a solid base told as walls | not done |
+
+**Rounds e28-again and e29-again:** 8/8, $2.08. **e30** (jewellery tree, tea box, torch bracket, glasses stand): 4/4, $2.00. **e31** (yo-yo, utensil rail, shape puzzle, tripod cap): 4/4, $1.11. No broken shape in the sixteen; some false or misleading messages, so not counted as clean.
+
+| design | what went wrong | what was done |
+|---|---|---|
+| yo-yo, torch bracket | "no room for the lock nut" in the hexagon cut for it: the nut was tried as a circle round its corners | tried as a hexagon, turned the way that fits, and drawn that way |
+| torch bracket | "only 0.75 mm is left around the hole" where the wall is 3.75 mm off: measured to where the flange's rounded edge starts | measured to the wall |
+| torch bracket | the chamfer that opens a tight fit failed, and the next warning said that no chamfer would do | not said until the chamfer is right |
+| shape puzzle | `chamfer handle.bottom.edges` took the tray's edges as well, the two bottoms being one face | the chamfer's line says so |
+| slide box | `row(10, 5)` along x where y was meant: "put them further apart" | says which way they stand, and how to set them out along y; on the first page too |
+| slide box | picture refused, then "nothing new to show" | says that it is an earlier picture |
+| trellis | `== 200 +- 0.1` read as 199.9 | an error that names the range |
+| laptop feet | "stands on `laptop`" | only on what is under it there |
+| tripod cap | ribs 0.1 mm into a tube: no word of a press fit | the fix offers it |
+| hose guide | "length not checked" beside the line that checked it | one says what the other did not |
+| utensil rail | a stronger way up named without its support; 300 mm on a 256 mm bed only "pass" | the support is given; "only corner to corner" |
+| jewellery tree | a chamfer refused by a narrow face of the branch: only a smaller size offered | also to chamfer the leaf before it joins |
+| glasses stand | a rounded edge on the bed: "sink it" | leave that edge out |
+| switch cover, glasses stand | `sign(x)`: "did you mean `sin`"; `polygon(grow:)` | how each is written |
+| open | a cut that lies half outside the part; a line that takes a nut's type and its pocket; `looks` warns before anyone could look; a check that a piece does not go through a hole | not done |
+
+**Rounds e30-again and e31-again:** 8/8, $3.25. **e32** (soap box, cable comb, plant pot, shelf bracket): 4/4, $0.96, no broken shape. **e33** (napkin ring, remote tray, sink strainer, electronics box): 4/4, $1.17; the napkin ring took 8 builds, for a fault of the kernel, so the count starts again.
+
+| design | what went wrong | what was done |
+|---|---|---|
+| napkin ring | a rounding over a wavy rim, one wave cut six times: "could not decide whether a face is inside the other body". The rounding's tool ran on past the joint over the next wave's face, which is the same surface fitted again, 2e-8 mm off, and the two were taken to touch only | faces that lie on each other within the resolution are one surface, also where a joint is smooth |
+| napkin ring | two copies whose end walls meet: "inside out, swap `add` and `cut`". The walls were 1e-9 of a turn apart, pi having been written to eight places | flat faces within the resolution of each other's plane are one plane; `pi` is on the first page |
+| napkin ring | copies that overlap on one slope: "cannot intersect" | builds |
+| electronics box | `usb_y = 0 in -8..8`: the sweep found "no range to try" | a range that starts below nought is one |
+| shelf bracket | `channel.side(+y)` "no longer exists; write `body.side(5)`" | names the wall the cut still has, opposite |
+| jewellery tree, utensil rail | "no smaller size builds: move them apart" | or round the shape before it joins |
+| utensil rail, bracket | a corner's `r:` level on the bed: "sink it, or cut a flat" | a 45 degree slope in its place |
+| torch bracket | `trap.side` of a hexagon | all its walls, ready to copy |
+| torch bracket, puzzle | `bed: 256, 256, 256`; `edges(along: y) and top` | how each is written |
+| open | which features overlap is not named by W0520; a rib under a groove; one contact told once per cable | not done |
+
+**Rounds e32-again and e33-again:** 8/8, $1.97; the napkin ring took 2 builds for 8. **e34** (toothpick cup, corner cap for glass, ring dish, earphone winder): 4/4, $0.89. **e35** (paint pyramids, straw holder, pill box, spinning top): 4/4, $0.81. No fault of the kernel in the sixteen; some misleading messages.
+
+| design | what went wrong | what was done |
+|---|---|---|
+| four earlier designs | `20 + far(-2)` of one's own `let` read as `+-` and refused: a check made for round e30 | only where the two signs stand side by side in the text |
+| toothpick cup | a lid on its thread, written as `slide`: "snaps past `cup`, something must bend" four times | says that it is screwed on, and writes the `screw` line; on the first page too |
+| nearly all | "this look has not been judged" on the first build, before there is a picture | no warning; counted as left to judge |
+| earphone winder, shelf bracket | "comes loose" only because a `fixed` line or a hole had failed | not said until that is right |
+| remote tray | two parts overlap: not which features | named |
+| ring dish | a rounded rim draws the outline in from 55 to 53.53 | where to draw the corner |
+| straw holder | "nothing lies within that stretch" of a side named by its wrong end | the sides that do lie there |
+| napkin ring | waves cut from crest to crest meet at an angle: "give the corner a radius" | says so, and how to cut them |
+| pill box | a larger size for one word, which runs it into the next | how much wider it gets |
+| open | two labels a millimetre apart; a load on two mirrored arms pushes one in and one out; which arm of a snap bends (N0301); parts in a second place (stacked) | not done |
+
+**Rounds e36** (toilet roll holder, salt pig, hinge pin stop, CD hook) and **e37** (bath duck, key rack, lens case, table number), both run twice: 16/16. **e38** (comb, jar opener, cress tray, luggage tag): 4/4, $1.01, no fault of the kernel. **e39** (light pull, knife block, cookie stamp, hose hook) and **e40** (egg timer stand, crayon box, bottle pourer, window wedge): 4/4 each, each with one fault of the kernel.
+
+| design | what went wrong | what was done |
+|---|---|---|
+| bath duck, others | a straight loft between two smooth outlines had a crease between its sides, so its rim took no round; `shell` failed where an arc is smaller than the wall | the loft's lines are laid evenly; an inset past an arc's middle is built |
+| toilet roll post | a side that bows less than a circle about the axis would (a barrel, a gentle taper): "an edge does not lie on its torus", whatever came after | it revolves, and is hollowed and rounded like any other |
+| toilet roll, light pull | `revolve(circle(d: 10) at [30, 0])` refused | a ring |
+| hose hook | a round at a hook's end, where its flange stands on the plate by a 1 mm edge: "zero thickness", far from the cause | the round stops at the plate |
+| light pull, timer stand | a bent bar that goes on from a post of its own width: "no intersection curve found". The pieces were made, but not joined: a whole circle starts where it ends, so which way it ran was guessed | builds |
+| bottle pourer | a loft that starts with the circle of the cylinder under it, sunk 0.02 mm: "too close to an edge" | says to start it flush, or 1 mm down |
+| timer stand | a hole to push the timer out by: "a cable through it is crushed" | only where the design has something to bring out there |
+| hose hook | screws "go into nothing in the design" though it is `mounted on wall` | into what it is mounted on |
+| hose hook, pourer | thin skins and overlaps "may only come from" a round that failed | not said of a round, which makes neither |
+| hose hook | 19 features after one failure, a line each | one line |
+| crayon box | `sweep`: "the nearest tried, 1.95, is not", of a count | tries only the values the param may have |
+| knife block | weighed knives of no material without a word | says what they are taken as |
+| cookie stamp, comb | two-colour text: how the inlay fits | in `ploceus-shapes` |
+| open | a bent loft hollowed has a crease at its chin (salt pig); pairs of params in `sweep`; W0544 does not see an open end; a chamfer round `body.bottom.edges` takes the feet of what stands on it | not done |
+
+**Rounds e36, e39, e40 run again** (12/12) and **e41** (squeegee hook, toast rack, knife block, timer stand), **e42**, **e43** (12/12). Every design looks right. e42 had no kernel fault; e41 and e43 had one each.
+
+| where | what went wrong | now |
+|---|---|---|
+| salt pig | hollowed at 97 or 115 mm, not at 108: where the pot, its hood and their blend lie flat to each other, the corner inside had no one place | such a corner stops where all agree: it builds from 97 to 129 mm |
+| CD hook | `check clearance(hook, door) >= 0` passed while the two overlapped | fails, with how deep |
+| CD hook, squeegee hook | an arm that starts in a plate could only be rounded at both ends | `stroke(…, round: end)` |
+| toast rack, others | what tips rested on the weight of toast taken as solid PLA, said in brackets | a warning of its own (W0732) |
+| toast rack | a rounded peak of 3 mm "needs support" by one rule and not by the other | one rule: up to 7 mm prints |
+| toast rack, card stand | a fillet of `.edges` that leaves notches: only told to leave edges out | first the outline alone, written out: `edges(hoop1.top, hoop1)` |
+| squeegee hook | "use a smaller chamfer" where no size fits | says the edge runs into the next, and to move one |
+| foot | a screw's head at the wrong end; a second groove across the first | on the first page; the place to write is given |
+| timer stand | "it is turned from a profile" of an outline pushed up | says what it is, and `arch.top.edges` |
+| knife block | told to `shell` what does not build hollowed | says so, and what to do in its place |
+| candle designs | heat told in degrees only | a flame, an ember: a liner of metal, glass or ceramic |
+| broom clip | arcs that touch each other in a `polygon` gave their names to the wrong faces, so a load stood on the wrong face | each arc keeps its own name, in any order |
+| broom clip | a lip whose round end just touches both walls built on the left and not on the right | touching, to the last digit either way, is one line |
+| tea bag dish | `grow: -wall` refused for an outline with a `spline` | works, and says which side is in the way where it cannot |
+| nail holder | the fix offered for a round that stops short stopped short too | tried first: the two features' edges together; the line is written out |
+| labels | "make it size: 16" for letters that only stood too near each other | the smallest that clears, with `bold:` and `spacing:` tried: size 8 |
+| card stand | no way to name all the cards of a loop in one check | `[for i in 1..n: card[i]]`, and the message says so |
+| several | `sweep` hid a warning on a new face when the same kind was there as written | told by the face too |
+| broom clip, scoop (rounds 44 to 46) | a sliver of 0.00002 mm where a round end is exactly as wide as what it meets | two circles in a plane that touch meet in one point |
+| tea bag dish | the inside of a lopsided outline, cut on its top, stood to one side of it; the outline was redrawn to get round it | it lines up by itself |
+| broom clip, pegboard clip, cable clip | a clip took two arcs and two legs joined by angles worked out by hand | an `arc(…)` among a `stroke`'s points |
+| nail holder | "has no face `side(+z)`" while a face listed there faces that way | says the other faces that look that way, and how to take the whole outline |
+| wrong advice | "cut a flat" for a part that stands flat, its slopes high up; a post offered with no word that it stays; an island that was left by letters running off | each said only where it is so |
+| `sweep` | a guessed weight counted as a wrong; "all at their largest" that never could go together | not counted; says so |
+| leaf (47) | a round along an outline refused at 1.2 mm (0.9 built) because the face has a hole that was not picked | the hole is left as it is |
+| leaf (47) | once its outline is rounded, a face forgot the names of the faces that had become one with it: `edges(eye.top, hole)` found nothing | every name it had stays |
+| cup sleeve (46) | `clearance(sleeve.body, cup)` said "overlap 3.29 mm" where the gap was 1.99 (a feature's faces alone close nothing in) | what is inside is asked of the whole part; how deep only of the feature named |
+| cup sleeve (46) | the rims of 720 hexagons took 84 s: each tool cut from the whole part by itself, and every edge measured against every other | tools that stand clear go in one cut; 19 s for the whole design |
+| snowman (48) | `min_wall` at a sharp wedge slid to its tip, and nothing said that no size mends it | not closed in on; says how sharp the edge is and what to do |
+| `sweep` | an `accept` counted as "for another place" when another size named another face of the same feature; one no longer needed counted as a wrong; "all build" after none was tried | by the features it is about; not counted; says that nothing was tried |
+| words | `docs a b c` with no entry that has all; `rotate_z`; `heat 80 degC on a, b`; `accept W0754 pin2` for parts that are alike | each word by itself; `spin`; one line for each; fine |
+| bag carrier (50) | a flat oval bar refused round a bend its narrow side takes easily: the bend was held against how far the outline reaches any way at all | against how far it reaches towards the inside of the bend |
+| bag carrier (50) | a round end as wide as an oval bar left slivers or was refused: the oval was drawn to 0.003 mm, and the two surfaces touch all along the rim, where a march finds only noise | an oval is drawn exactly; faces known to touch along a rim are not marched, and the flat end is cut along its own edge |
+| snowman (48) | two arcs about one centre, "zero length", at some heights and not at others | the points of an `arc(…)` are no longer rounded to 1e-10 mm |
+| pizza cutter (47) | a bevel or round along an outline that goes on into an arc all but smoothly: 53 of 128 such corners refused | such an outline is offset as a whole; none refused |
+| umbrella stand (47) | a bent hook starting inside a round handle of its own size, refused on a `reference` part only | tried in straight and bent pieces there too |
+| hollow oval | walls refused as thicker than a bend that was drawn tighter than it is | the bend is the oval's own |
+| wrong advice | a round of 0.45 mm offered for both edges of a 0.6 mm wall; `edges(a.top, b.top)` of two level faces "do not meet"; `looks(…)` "does not start an item"; a nut's own pocket "breaks into" its screw's hole | only sizes there is room for; says that they are one face, and how to take its outline; `check looks(…)`; not said of a pocket that `nut:` names |
+| whale tray (53) | the round at a floor's edge refused at 3 mm (2.25 built): the outline turns a sharp corner between curved sides, and one side is all but used up | the hollow is filled by the size and its rounded bottom taken out again; bevels too, and with something standing on the floor |
+| whale tray (53) | the inside of a curved outline stood 13 mm to one side again: it was known by growing it back, which a curve does not do exactly | the outline it came from is kept with it |
+| bag carrier (50) | a grip exactly as wide as its bar, ending just inside a bend: "edge 0 is used by 1 coedges", at the far end of the part | says that the two run along each other, with a move that was tried |
+| `sweep` | an overlap told of as written hid another pair's: a long message was compared cut short | compared whole, and by the two parts |
+| ladle clip (53) | "cannot use + on a length and a plain number"; "comes loose" of a clip whose legs had failed | names the side and the name without its unit; not said of a part with pieces missing |
+| shelf label (53) | a clip of two jaws: which to hold and how far to push was guessed, three times too stiff | an example of it; the overlap's fix says how a clip is drawn |
+| `docs` | `assembly soft` answered with a vase | `reference soft`, `reference fixed` described; a whole word counts before part of one |
+| whale tray (53, again) | a rim round refused where the opening is one closed curve with a sharp corner in it: its two halves were taken to meet in a second corner, and a rim was only rounded with the face's outer edge | smooth joints told by one measure; the opening's rounded mouth is made as a solid of its own, taken away at a rim and added at a foot |
+| plant saucer (53, again) | `water_held` 62 ml for a dish of 712: its map was coarser than the 1 mm wall | no coarser than two printed lines |
+| faucet extender (56) | "smaller sizes do not build either" of three that did: a check failed at them | says that it builds, and what then goes wrong |
+| tent peg (56) | a strength check no solve could pass stood as "not run"; the bound was a note | fails at once in the build, with the section that decides it |
+| ladle clip (53, again) | `atan(a / b)` "takes a plain number": "divide two lengths", which it did; then `sin` got "the words `b`" | names what has no unit; what waits on a failed line says nothing |
+| eraser shield (55) | a flat card 0.6 mm thick told of as a wall two lines wide | layers, not lines, where it lies flat |
+| mouse ears (55) | `accept W0533 part.feature` matched nothing where the feature alone did | matches |
+| watering spout (55) | a spout that screws on "comes off past a catch: something must bend" | not said of what a `screw` line turns |
+| mouse ears (55), faucet extender, bottle opener (56) | not built: a rim round into a cusp beside an earlier round; rounds on leaning walls where the face between narrows to a point | open |
+| whale tray (53, a third time) | the hollow made by `hull(grow: …)` stood 6 mm to one side once the tail had joined the body's top, without a word | goes by the outline each feature was drawn with, not by the size of the face |
+| whale tray (53, a third time) | rim and foot refused where two curved outlines join, as soon as the part had a hollow: the point where a closed curve starts was taken for a corner without a wall | straight over it; 90 of 90 such joins build |
+| lemon juicer (57) | `seated`: "0.41 mm above it, move it down" of a cone resting in the mouth of a glass | an edge that touches all round is a seat; a line that does not is said to rock |
+| lemon juicer, seahorse, chalk holder (57, 59) | loads on `x.side` of a many-sided outline, on `side(+z)` of a closed curve, on a side named by the point where it ends | the quick reference and the fixes say what to write |
+| skateboard hook, rocket (57) | told to print on a side that needs 122 mm² of support, not that the one opposite needs none; two warnings of one part gave two sides | both told, with what the other costs; one side for both |
+| skateboard hook (57) | "`fixed` is not a clause" with 25 clauses listed | says that a still part needs no line |
+| seahorse, chalk holder (59) | "partial" and "PARTIAL MODEL" where only a load line was wrong | "every part is built whole" |
+| `docs` | `checks flex`: "found in `sims`", and no more | answers with the start of it |
+| leaf dish (60) | a leaning pocket by a curved outline made smaller refused: the wall that a curve grows past its end ran on straight, not along the bend | it runs on round the circle it ends on; 160 outlines, 47 refused before and 10 now, of which 6 leave nothing |
+| leaf dish (60) | "the draft is too steep" and no more; a cavity that widens upward drawn from below | says which draft fits here (tried), and to draw it at its top and lean it inward |
+| whale tray (53, once more) | a rim that crosses a crease of a degree or two refused: 32 of 72 | built past it, or without that crease, which the line then says; 4 of 72 left |
+| screen door handle, pet bowl riser (62) | the load on a face it only slides along, "0 warnings": a name in an outline is of the side that starts there | W0654 names the side beside it that takes the push; two of the past designs had it too |
+| mushroom box (62) | a spot added to a lid hollowed before: "hold it up with a post" | says to write it above the cut |
+| plant saucer (53, a third time) | ribs `on dish.top`, the rim, 24 mm over the floor: "not connected" | names the face that lies under it, how far down and where |
+| fixes | "as written it does not build here", and not why | says what refuses it |
+| pet bowl riser, ice cream rest (60, 62) | "write `weighs 120 g` on it", which was then written | says to weigh it or look it up |
+| all advice | of 91 fixes agents were shown in rounds 53 to 62, 20 had been tried and worked, 9 had been tried and failed, 62 had not been tried, and all read alike | one rule in `fixes::settled`: `= fix:` was tried here and clears it, `= idea:` was not tried, `= tried:` nothing works; what failed is dropped. Checked over 280 drafts of rounds 40 to 62 |
+| bevel on a leaning curved wall | took 45 degrees from the line the size in, which ends short of the size on the face; right before only because the fit gave up | goes by the outline set back by the size there |
+| open | a loft that ends exactly on the curve of a turned end keeps a hair of an edge (moving one by 0.05 mm clears it); `min_wall` skips a rim beside a slope of more than 26 degrees; a round along a curve that ends where two rounded edges meet (what to do instead is said, and builds); the salt pig takes 17 s | not done |
+| old and new advice side by side (28 designs, both ways) | the rule above against the text before it: all 56 finished with nothing wrong; builds 105 to 101, cost $9.13 to $8.31, cost lower in 17 pairs and higher in 11, which chance alone can give | kept. The transcripts showed two faults of the rule, below |
+| overlap W0520 (16 of 280 drafts) | `check flex_strain`, a check only named, was tried as code, failed, and took "make room", `soft` and `accept … "press fit"` with it: "move one" was all that was left | a check with nothing it is held to is not tried; only the clause that fails is dropped |
+| chair glide, paint roller hook (63) | `= fix:` on what clears the warning and fails a check | `= fix:` only where nothing else is spoiled; else `= idea:`, with what it costs |
+| duck planter (64) | a fillet stopped by the neck's flat lower end, which poked out: "give the outline's corners a radius", of an ellipse | says that end stands out, and to start it further inside |
+| duck planter (64) | "the blend surface did not converge" at 2.5 mm, where 2.45 builds and 2.6 has no room | says the size is at the limit |
+| mushroom box (62) | a turned dome (an arc to the axis) had no `.bottom`, though the docs say every `revolve` has | it has, as a second name |
+| pet bowl riser (62) | `mounted on floor` was taken, and switched off what is asked of things that stand | W0655: the line is not used, and what to write |
+| paint roller hook (63) | a hook with an `eye` and a `mouth` was asked how it should look, as a figure | hooks, hangers, clips are not |
+| fridge shelf clip (64) | `--set word=EGGS`: "expected finite number"; `fit:` ran off the face | `--set` takes text; the docs say that `fit:` goes by width only |
+
+**Round e65** (ski wall peg, honey dipper, corner guard, ribbon stand): 4/4, $1.48. No kernel fault. **Round e66** (tea light house, shoe horn, hose splitter key, book page holder): 4/4, $1.19. One kernel fault, so the count of clean rounds starts again.
+
+| where | what happened | what was done |
+|---|---|---|
+| hose key (66) | the bevel over the handle was built at 150 mm and refused at 149, 148, 150.1 ...: "the crease turns back on itself" | kernel: where a round ends tangent to a curved side the two keep within the tolerance for some um, and the outline got a stray point there; they now part at their common end. 37 lengths, 20 refused before and none now; also cures a round at the foot of a neck on a round body (sizes 5.5 and 6) |
+| corner guard (65) | told to take `edges(base, base)` | two faces of one feature go by their own names |
+| all | advice of eight kinds read over 280 drafts: general lists said on every one | overlaps, overhangs, corner radii and notches: only what is so of this design, else nothing; what to pick in place of a notch is a whole line, tried first. 18 % shorter; no message lost what is wrong |
+| shoe horn (66), open | `fillet outside` leaves edges where a slanting cut meets a curved side; `soft` above the cut works | a known limit |
+| ski peg (65), open | both loads written toward -x, with nothing downward | a wish: a word where nothing in a case acts down |
+| thimble (68) | dimples refused at some finger widths (13, 14): "zero thickness", "edges cross without a shared vertex" | kernel: the dimple's rim crosses the sphere's own edge twice within one search step and only one crossing was found; the sides the curve is on at the step's ends now tell of the other. 670 dimples, 92 refused before and none now |
+| shoe stand (67) | `= fix:` of a notch applied, and then `min_wall` failed | that line went out marked as tried without the whole design being built with it; it is now tried like all others, and says which check it fails |
+| hose key again (66) | told to let a cut reach further where no cut is | said only where a cut made that face; the earlier round that is in the way is named |
+| cupboard latch (68) | "the screws cross a 9.3 mm gap" inside the part's own stem | the part's material is measured close round the hole too |
+| seed dibber (67) | `side(if ... then cone else shaft)`: unknown name | a side's name may be chosen by `if` |
+| sand stand (68) | `side(seat)` named by the point it ends at | the message names the side that ends there; docs say so with the example |
+| grip (67), owl (67) | "comes loose" advice about pegs for a stretched sleeve; "none of its faces left" of a bridge that is there | said as it is |
+| 16 drafts, before and after the trim of the advice | all pass both ways; builds 64 and 64, cost -3 %, output +8 % | no harm, no saving to speak of |
+| frog doorstop (69), open | the brow's round refused: it would roll from the head over the neck's round, which is in two patches there | a known limit: a round crosses one smooth seam, not two one after the other. Looser recognition of the next face was tried: it helped nothing and broke one case, so it is out |
+| frog doorstop (69) | an empty `= idea:`; "narrow the opening to 6 mm" and the agent made it lower | no line where there is nothing to say; the way it is too wide is named |
+| rosette (70) | the chamfer for the first layer "does not build": put into the `for` the part ends with | lines to add go after the loop |
+| rosette (70) | `tongue.top.edges` also took the corner at the wall and filled it | the feature's line says how many edges are inside corners and get material |
+| shoe stand (68 again) | "no nut trap on their axis" though a box is cut there | says how far the trap's middle is to the side, and names `nut_trap(..., side_load:)` |
+| napkin weight (70) | `mates:` a part written further down | the thread example says the order in the file |
+| curtain rod end (71) | the twist refused the bolt hole's cone tip: "does not stay on its surface" | a tip has no direction round it: it is taken from beside it |
+| curtain rod end (71) | a twisted part with a cone tip weighed 0.2 to 0.5 % too little (found by the test for the fix above) | the whole turn at a tip is a gap in the face's outline, not the same place one turn on |
+| frog doorstop (69 again) | the groove along the tongue refused at some slopes; the brow's round refused at some tongue lengths | two edges a hair from each other are told apart halfway along, or are one where both lie on all their faces; strips of overlap under 0.01 mm count as overlap; the fit allows for the joint it shares |
+| frog doorstop (69 again) | `path(spline([...]))`: "expected a point" | the message shows `smooth: true` |
+| frog doorstop (69 again), rosette (70 again) | "with 15% infill" though the design says 20; the wall the part is `mounted on` "does not stay" | what the design says counts |
+| chair raisers (72) | "draft is too steep: a round shrinks away" and only a smaller draft offered | says how much the round loses, so a larger one can be chosen |
+| clothes rail dividers (74) | six clips overlap the rail, one was told; an `accept` for each gave five W0591 | the one told says how many more; any of them may be accepted |
+| garden spike (74) | `load … on socket.bore height 250 mm`: a teardrop bore "faces" its point a little, so the push went 250 mm off that way | refused as over a round hole |
+| garden spike (74) | "cut away" of a top a cone had grown over; the point of a teardrop hole cut its sleeve open | says what covers it; the docs say how far the point reaches |
+| washing machine cups (73) | the idea for a push on a round pocket turned it round (`toward -x`) | a cut's wall is pushed the way it faces from |
+| frog doorstop (71 again) | `for t in -66..66 step 6` | says a `for` counts by ones, and what to write |
+| nutcracker (75) | `E0520 could not rebuild face stem.flank(-)`: a thread whose ridge winds 24, 48, 72… whole turns. The test for a straight curve looked at 24 evenly spaced points, all on one side of the screw | the points are unevenly spaced; 324 threads of 3 to 100 turns build, bolts and nuts |
+| nutcracker (75) | a `fix:` of a smaller fillet that is then refused as E0904 | a rounding still refused is no fix; "use a smaller fillet" goes where no smaller one builds |
+| nutcracker (75) | a thread cut as deep as its bush left its last turn in the way of the screw | the docs: at least a pitch deeper than the part is thick |
+| glass charms (77) | `grow: -1.6` refused for a heart (its notch comes apart) and a moon (a 0.2 mm side at its tip) | the notch is joined by a round, the short side dropped, and the result checked to keep its distance; other refusals say where, and how far it goes |
+| shelf fence (77) | `sweep`: "no part changes with `play`", which moves a slot inside the part's box | corners are compared too |
+| shelf fence (77) | `printer { bed: … infill: 25 }` without commas; a label after a `check` | a whole `printer` line in the quick reference; "put the reason in a comment" |
+| string reel (76) | "use M6x71 (tried: it builds)", which nobody sells; a screw into a captive nut "goes into nothing" | the next length sold; names the nut |
+| elephant (76) | `let ear(h) = spline(…)` "has no `grow`", idea: "it takes: h"; W0541 on a glued joint | says which form takes `grow:`; says to write `fixed` on the glued face |
+| elephant, tap key, wall plate (75 to 77) | "a flat end of the outline, not the underside of the part, which is a `side(…)` of it" read as a warning | "the flat end facing -y, not the underside of the part" |

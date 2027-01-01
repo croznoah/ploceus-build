@@ -109,8 +109,24 @@ pub fn with<R>(run: Run, f: impl FnOnce() -> R) -> R {
     f()
 }
 
+/// Set to `off`, nothing is simulated: for practice runs of an agent, where only the shape is
+/// looked at. No answer is made up for a check; it stays without one, and is told so.
+pub const SWITCH: &str = "PLOCEUS_SIMULATION";
+
+/// Whether that is so.
+pub fn off() -> bool {
+    static OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *OFF.get_or_init(|| std::env::var(SWITCH).is_ok_and(|v| v == "off"))
+}
+
+/// What is said where something would have been simulated.
+pub const OFF: &str = "simulation is switched off in this session, so strength, heat and motion cannot be known here. Nothing is wrong with the design or the command, and asking again, for one check or of a stand-in, changes nothing. Leave these checks in the design, size by hand (and by the quick figures of `ploceus build`, where it has any for the shape), and say in your reply that they were not solved";
+
 /// How builds on this thread go about them.
 pub(crate) fn now() -> Run {
+    if off() {
+        return Run::known();
+    }
     NOW.with_borrow(Run::clone)
 }
 

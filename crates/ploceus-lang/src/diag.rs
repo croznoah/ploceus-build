@@ -107,7 +107,7 @@ impl Diag {
         }
         out.push('\n');
         if let Some(f) = &self.fix {
-            out += &format!("   = fix: {f}\n");
+            out += &format!("   = {}: {f}\n", fix_label(f));
         }
         if let Some(k) = &self.kernel {
             out += &format!("   = kernel: {k}\n");
@@ -118,6 +118,31 @@ impl Diag {
         out
     }
 }
+
+/// What a fix line starts with: `fix` where a change in it was tried on the design, clears the
+/// problem and spoils nothing else, `tried` where all that was offered was tried and none clears
+/// it, else `idea`, a thing to weigh: nobody has tried it, or it costs what it says.
+pub fn fix_label(fix: &str) -> &'static str {
+    if fix.starts_with(NOTHING_WORKS) {
+        "tried"
+    } else if clears(fix) {
+        "fix"
+    } else {
+        "idea"
+    }
+}
+
+/// Whether something in `fix` was tried, clears the problem and spoils nothing else.
+pub fn clears(fix: &str) -> bool {
+    let costly = fix.matches(BUT_THEN).count();
+    fix.matches("(tried: ").count() > costly || costly == 0 && fix.contains("(built and checked")
+}
+
+/// After a change that clears the problem and spoils something else, which it goes on to name.
+pub const BUT_THEN: &str = " (tried: it clears this, but then ";
+
+/// How a fix line starts where nothing it offered works.
+pub const NOTHING_WORKS: &str = "nothing found that works here: ";
 
 /// (1-based line, 0-based column in bytes, line text without its line ending) of a byte offset.
 pub fn locate(src: &str, offset: usize) -> (usize, usize, &str) {
