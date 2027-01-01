@@ -1503,8 +1503,23 @@ fn solve_all(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[H
         let known = before.as_ref().and_then(|b| b.0.buckles.clone()).filter(|b| b.as_ref().is_ok_and(|b| b.at_least || b.will_do || b.factor.is_infinite() || b.change.is_some_and(|c| c <= SETTLED)))
             .filter(|b| before.as_ref().is_none_or(|(_, reads)| b.as_ref().is_ok_and(|b| b.still(reads))));
         let enough = opts.enough.filter(|_| known.is_none());
-        let mut one = || once(denser.0.as_deref().unwrap_or(bodies), joints, bolts, heads, opts, &judges, sizes.take(), before.as_ref().map(|b| &b.0).filter(|b| b.loose.is_empty()), enough, steps, start);
-        let done = if made > fea::ALONE_TETS / 2 { crate::pool::alone(one) } else { one() };
+        let grids = sizes.take();
+        let held = before.as_ref().map(|b| &b.0).filter(|b| b.loose.is_empty());
+        let one = |from: Option<&AssemblyResult>| {
+            let solve = || once(denser.0.as_deref().unwrap_or(bodies), joints, bolts, heads, opts, &judges, grids.clone(), from, enough, steps, start);
+            if made > fea::ALONE_TETS / 2 { crate::pool::alone(solve) } else { solve() }
+        };
+        let mut done = one(held);
+        // (What held on the mesh before and comes off on this one may only have begun badly: of 209,000 places a pin could touch its hole
+        // at, 59 were near enough to where it had pressed before, and it flew. So the same mesh again with nothing taken from the one before.)
+        if held.is_some() && done.as_ref().is_ok_and(|d| !d.0.loose.is_empty()) {
+            if std::env::var_os("PLOCEUS_SIM_DEBUG").is_some() {
+                eprintln!("  assembly: a part that was held comes off: this mesh again from the start");
+            }
+            if let Ok(anew) = one(None) && anew.0.loose.is_empty() {
+                done = Ok(anew);
+            }
+        }
         let (mut now, mut reads, used) = match done {
             Ok(r) => r,
             // (Past what there is room for: the mesh before answers, and says how far it still moved.)

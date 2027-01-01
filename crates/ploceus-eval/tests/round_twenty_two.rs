@@ -183,6 +183,16 @@ fn a_pressed_edge_hides_nothing_but_its_own_spike() {
     assert!((0.3..0.55).contains(&step), "{step}");
 }
 
+/// A pin that leans in its hole is held by it however the hole's rim is broken. (With a round of 0.5 it was held on the first mesh, flew on the
+/// second, which began from the few places that matched, and was said to come off.)
+#[test]
+#[ignore = "nightly: a pin leaning in a rounded hole"]
+fn a_pin_leaning_in_a_rounded_hole_stays_in_it() {
+    let m = evaluate("part pin material steel { p = cylinder(d: 10, h: 40) }\npart block material al6082 made: machined {\n  b = box(30, 30, h: 20)\n  eye = cut cylinder(d: 10.05, h: 22) at {x: 0, y: 0, z: -1}\n  lead = fillet edges(eye.side, b) 0.5\n}\nfixed block.b.side(-x)\nload 600 N on pin.p.top toward +x\ncheck assembly_safety(block) >= 2\n");
+    let c = check(&m, "assembly_safety(block");
+    assert_eq!(c.pass, Some(true), "{c:?}");
+}
+
 /// Where what presses is a strip, it is as wide as that that counts, however narrow: a land of 0.4 mm pressed with 350 MPa had 30 MPa under it
 /// in the block it stands on, as 7.5 mm of that were left out for its 30 mm of height, and that passed with 7.8.
 #[test]

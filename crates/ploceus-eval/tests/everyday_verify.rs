@@ -104,7 +104,7 @@ fn round_faces_are_refused_in_words_about_the_clause_used() {
 fn spin_outward_on_one_copy_says_so() {
     let src = "part ring material PLA {\n  t = tube(od: 40, id: 30, h: 10)\n  one = add box(4, 2, h: 3) on t.top at {x: 17.5, y: 0} spin outward\n}\n";
     let r = rendered(&evaluate(src), src);
-    assert!(r.contains("E0654") && r.contains("only one copy") && r.contains("fix"), "{r}");
+    assert!(r.contains("E0654") && r.contains("only one copy") && r.contains("idea: place copies round a centre"), "{r}");
 }
 
 #[test]

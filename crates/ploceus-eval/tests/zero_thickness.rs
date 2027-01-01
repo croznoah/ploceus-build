@@ -20,7 +20,7 @@ fn built(src: &str) -> (Model, String) {
 /// The fix line's move (`move `x` by (dx, dy, dz) mm`) applied to `at {x, y, z}` in the
 /// source: it then builds with no W0536, and an added shape joins soundly (no W0511 or W0516).
 fn fix_builds(src: &str, r: &str, feature: &str, at: [f64; 3]) {
-    let line = r.lines().find(|l| l.contains("fix:") && l.contains(&format!("move `{feature}` by ("))).unwrap_or_else(|| panic!("no move in:\n{r}"));
+    let line = r.lines().find(|l| (l.contains("fix:") || l.contains("idea:")) && l.contains(&format!("move `{feature}` by ("))).unwrap_or_else(|| panic!("no move in:\n{r}"));
     let after = line.split(&format!("move `{feature}` by (")).nth(1).unwrap();
     let d: Vec<f64> = after.split(')').next().unwrap().split(", ").map(|x| x.parse().unwrap()).collect();
     let fmt = |a: [f64; 3]| format!("at {{x: {}, y: {}, z: {}}}", a[0], a[1], a[2]);
