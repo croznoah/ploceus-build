@@ -206,6 +206,8 @@ pub struct JointRim {
     pub really: Option<[P3; 2]>,
     /// How wide what presses is from there on, where it is pressed and not glued.
     pub across: f64,
+    /// The same right there: next to nothing at the tip of a sharp corner, where [`JointRim::across`] goes by how wide it gets further along.
+    pub here: f64,
 }
 
 /// Which way out of the part is at `p` on its triangle `t` (whose own is `n`), and how far off its round
@@ -2165,7 +2167,7 @@ mod tests {
         let rim = |ring: bool| -> Vec<JointRim> {
             (0..n).map(|k| {
                 let (a, b) = (plate.vertices[k as usize], plate.vertices[((k + 1) % n) as usize]);
-                JointRim { a, b, glued: false, joined: [0.0, 0.0, -1.0], free: unit([-a[0] - b[0], -a[1] - b[1], 0.0]), ring, sag: 0.0, round: None, across: f64::INFINITY, really: None }
+                JointRim { a, b, glued: false, joined: [0.0, 0.0, -1.0], free: unit([-a[0] - b[0], -a[1] - b[1], 0.0]), ring, sag: 0.0, round: None, across: f64::INFINITY, here: f64::INFINITY, really: None }
             }).collect()
         };
         let walls = |ring: bool| -> Vec<f64> { let j = Judge::new(&plate, &rim(ring)); (0..j.lines.len()).filter(|&i| j.lines[i].kind == Kind::Joint).map(|i| j.wall(i)).collect() };
@@ -2190,7 +2192,7 @@ mod tests {
             triangles.extend((0..n).flat_map(|k| { let m = (k + 1) % n; [[k, n + k, n + m], [k, n + m, m]] }));
             let block = FeaProblem { vertices, triangles, material: fea::Elastic::isotropic(70_000.0, 0.3, 2700.0), supports: vec![], loads: vec![], options: Default::default() };
             let free = if chamfer.is_some() { unit([z, 0.0, x]) } else { [1.0, 0.0, 0.0] };
-            let rim = JointRim { a: [40.0 - x, 0.0, 20.0], b: [40.0 - x, 30.0, 20.0], glued: false, joined: [0.0, 0.0, 1.0], free, ring, sag: 0.0, round: None, across: f64::INFINITY, really: None };
+            let rim = JointRim { a: [40.0 - x, 0.0, 20.0], b: [40.0 - x, 30.0, 20.0], glued: false, joined: [0.0, 0.0, 1.0], free, ring, sag: 0.0, round: None, across: f64::INFINITY, here: f64::INFINITY, really: None };
             let judge = Judge::new(&block, &[rim]);
             let i = judge.lines.iter().position(|l| l.kind == Kind::Joint).expect("the rim");
             assert!(judge.lines[i].past.is_none());

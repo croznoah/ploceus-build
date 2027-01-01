@@ -239,6 +239,16 @@ fn what_is_narrow_hides_no_more_than_its_width() {
     }
 }
 
+/// Nor is a foot judged by the tip of its sharp corner, where the stress has no end: one with three corners and 219 MPa under it, on the edge of a block
+/// that takes 235, read 600 there.
+#[test]
+#[ignore = "nightly: a foot with three corners"]
+fn a_foot_with_sharp_corners_is_not_judged_at_their_tips() {
+    let m = evaluate("part block material steel made: machined { b = box(60, 60, h: 60) at {x: 0, y: 0, z: 0} }\npart pad material alloysteel made: machined { r = polygon([30, -4], [30, 4], [22, 0], h: 4) at {x: 0, y: 0, z: 60} }\nfixed block.b.bottom\nload 7000 N on pad.r.top toward -z\ncheck assembly_safety(block) >= 1\n");
+    let c = check(&m, "assembly_safety");
+    assert_eq!(c.pass, Some(true), "{c:?}");
+}
+
 /// A hub pressed on its shaft with the rims of its bore rounded holds as well as one with them chamfered, 235 / 203: the mesh beside the
 /// rounds was so fine that its worst stress was another every time, and nothing was proven.
 #[test]
