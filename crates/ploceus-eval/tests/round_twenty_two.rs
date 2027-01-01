@@ -249,6 +249,22 @@ fn a_press_fit_with_rounded_rims_settles() {
     assert_eq!(c.pass, Some(true), "{c:?}");
 }
 
+/// An M8 tightened as is usual, to 15 kN, into steel for building holds both what its head presses and what its thread is cut in: both were said to take
+/// half of it, 442 MPa at the edge of the hole and 343 at the thread's first turn. What is wrong beside them still counts: a hole 1 mm under the head,
+/// and a wall of 1 mm round the thread.
+#[test]
+#[ignore = "nightly: four screwed straps"]
+fn a_screw_tightened_as_usual_does_not_break_what_it_holds() {
+    let of = |wide: f64, more: &str, part: &str| {
+        let src = format!("part block material steel made: machined {{ b = box(60, {wide}, h: 30) at {{x: 0, y: 0, z: 0}}\n  tap = cut hole(M8 tap) on b.top at {{x: 0, y: 0}} through }}\npart strap material steel made: machined {{ s = box(60, 30, h: 8) at {{x: 0, y: 0, z: 30}}\n  eye = cut hole(M8 clearance) on s.top at {{x: 0, y: 0}} through{more} }}\nhardware M8x25 hex bolt x1 at strap.eye\nfixed block.b.bottom\nload 100 N on strap.s.side(+x) toward +x\ncheck assembly_safety({part}, tight: 15000 N) >= 1\n");
+        check(&evaluate(&src), "assembly_safety").pass
+    };
+    assert_eq!(of(40.0, "", "strap"), Some(true));
+    assert_eq!(of(40.0, "", "block"), Some(true));
+    assert_eq!(of(10.5, "", "block"), Some(false));
+    assert_eq!(of(40.0, "\n  bore = cut cylinder(d: 4, h: 32) at {x: 7, y: -16, z: 35} along +y", "strap"), Some(false));
+}
+
 /// But what is gripped from two sides bends as it does by hand, 267 MPa: it presses further in as its edges give.
 #[test]
 #[ignore = "nightly: a bar in a slot"]

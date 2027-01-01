@@ -1915,7 +1915,7 @@ fn holds_in_wood(d: f64, deep: f64, head_in: f64, thread_in: f64) -> (f64, f64) 
 }
 
 /// What is said of a metal part whose highest stress is only the skin under a pin.
-pub(crate) const UNDER_A_PIN: &str = "; where a pin lies on it, what pulls on it counts and the pressure over 2.5, as in EN 1993-1-8: the skin there may give a little";
+pub(crate) const UNDER_A_PIN: &str = "; where a pin lies on it or a screw's head presses, what pulls on it counts and the pressure over 2.5 (pin, EN 1993-1-8) or 1.1 (head, VDI 2230): the skin there may give a little";
 
 /// How strong a solved part is where it is weakest, as the build's own strength checks have it.
 /// `left_out`: places that are not judged by their stress.

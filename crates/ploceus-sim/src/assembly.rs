@@ -72,7 +72,7 @@ impl Seam {
             let [s, e] = b.ends.map(|p| -> P3 { std::array::from_fn(|k| p[k] - b.reach * b.out[k]) });
             // (Out of what is held is in from the bead.)
             let (a, b) = if dot(cross(sub(e, s), n), b.out) < 0.0 { (s, e) } else { (e, s) };
-            JointRim { a, b, glued: true, joined: n, free: n, ring: false, sag: 0.0, round: None, across: f64::INFINITY }
+            JointRim { a, b, glued: true, joined: n, free: n, ring: false, sag: 0.0, round: None, across: f64::INFINITY, really: None }
         })
     }
 }
@@ -1304,8 +1304,10 @@ fn rims(a: &FeaProblem, b: &FeaProblem, on: f64, play: f64, glued: bool) -> (Vec
             met.entry((p.min(q), p.max(q))).or_default().push(i);
         }
     }
+    let onto = |of: &FeaProblem, t: u32, p: P3, by: f64| of.options.surface.as_ref().and_then(|s| s.0.project(s.0.face_of(t), p)).filter(|q| norm(sub(*q, p)) < by);
     for ((p, q), two) in &met {
         let [t, o] = two[..] else { continue };
+        let truly = |p: P3| (0..4).fold(p, |p, _| [t, o].iter().fold(p, |p, &f| onto(a, f as u32, p, SAG).unwrap_or(p)));
         let (n1, n2) = (nrm(&a.vertices, &a.triangles[t]), nrm(&a.vertices, &a.triangles[o]));
         // (So flat an edge may be between two facets of a round face. Where it is between two faces, a lead is one from `LEAD` on: a cone of
         // 20 degrees at the end of a seat had what is endless at its edge for its stress, 28 to 185 MPa on finer and finer meshes.)
@@ -1327,10 +1329,9 @@ fn rims(a: &FeaProblem, b: &FeaProblem, on: f64, play: f64, glued: bool) -> (Vec
             // (Of the faces that meet at an edge there, the one that faces it.)
             let faces = |t: u32| { let n = index.normals[t as usize]; dot(n, n1) < -0.9 || dot(n, n2) < -0.9 };
             if index.distance(mid) > on {
-                let onto = |of: &FeaProblem, t: u32, p: P3, by: f64| of.options.surface.as_ref().and_then(|s| s.0.project(s.0.face_of(t), p)).filter(|q| norm(sub(*q, p)) < by);
                 // (Where both its faces are: one of them alone may be the flat end of a round seat, whose
                 // facets' edge is as far from the seat there as before.)
-                let own = (0..4).fold(mid, |p, _| [t, o].iter().fold(p, |p, &f| onto(a, f as u32, p, SAG).unwrap_or(p)));
+                let own = truly(mid);
                 let near = index.nearest_by(own, |t| if faces(t) { 0.0 } else { 1e3 }).0;
                 // (Round: which way is out of it changes from one place to the next, on its own face: from
                 // across the gap, what is near enough to it hung on how wide the gap is.)
@@ -1356,10 +1357,18 @@ fn rims(a: &FeaProblem, b: &FeaProblem, on: f64, play: f64, glued: bool) -> (Vec
             let face = index.normals[index.nearest_by(mid, |t| if faces(t) { 0.0 } else { 10.0 * ON }).0 as usize];
             let Some((mine, free)) = [((n1, t), (n2, o)), ((n2, o), (n1, t))].into_iter().filter(|m| dot(m.0.0, face) < -0.9).reduce(|x, y| if dot(y.0.0, face) < dot(x.0.0, face) - 1e-9 && flat { y } else { x }) else { continue };
             let past = free.1;
+            let real = [truly(s), truly(e)];
+            let really = (norm(sub(real[0], s)).max(norm(sub(real[1], e))) > 1e-3).then_some(real);
             // (A face that runs smoothly into a small round that falls away: what presses ends there as at a sharp edge, and the
             // stress is the same but for as far in as the round is large. It was read as it is: a seat with its rim rounded by 0.5
             // had 27, 31, 38 MPa on finer and finer meshes, where a square rim has 17 and a chamfered one 17.5.)
             // (By the faces themselves: from one facet to the next a round of 0.5 turned by more than 25 degrees, and had an edge halfway along it.)
+            // (On what it presses it runs so that the way on past it, along that face, is out from under what presses. By how the mesh had it, the one
+            // half of a ring had 4.2 left out beside it and the other 0.26.)
+            let beside = |out: P3| {
+                let (a, b, really) = if dot(cross(sub(e, s), face), out) < 0.0 { (e, s, really.map(|r| [r[1], r[0]])) } else { (s, e, really) };
+                JointRim { a, b, glued, joined: face, free: face, ring: false, sag: 0.0, round: None, across: f64::INFINITY, really }
+            };
             let square = |t: usize, n: P3, p: P3| a.options.surface.as_ref().and_then(|s| s.0.square(s.0.face_of(t as u32), p)).map(|m| if dot(m, n) < 0.0 { m.map(|x| -x) } else { m });
             let ways = if glued { None } else { square(mine.1, mine.0, mid).zip(square(past, free.0, mid)) };
             if let Some((n, _)) = ways.filter(|w| dot(w.0, w.1) > LEAD.to_radians().dcos()) {
@@ -1368,9 +1377,9 @@ fn rims(a: &FeaProblem, b: &FeaProblem, on: f64, play: f64, glued: bool) -> (Vec
                 if turns < LEAD.to_radians() || curves < 3.0 * falls_round(a, mine.1, (s, e), n, &square).0.abs() {
                     continue;
                 }
-                let rim = |joined: P3, free: P3| JointRim { a: s, b: e, glued, joined, free, ring: false, sag: outward(a, mine.1 as u32, mine.0, mid).1, round: Some(1.0 / curves), across: f64::INFINITY };
+                let rim = |joined: P3, free: P3| JointRim { a: s, b: e, glued, joined, free, ring: false, sag: outward(a, mine.1 as u32, mine.0, mid).1, round: Some(1.0 / curves), across: f64::INFINITY, really };
                 on_a.push(rim(n, unit(std::array::from_fn(|k| n[k] + out[k]))));
-                on_b.push(rim(face, face));
+                on_b.push(JointRim { sag: rim(n, n).sag, round: Some(1.0 / curves), ..beside(out) });
                 continue;
             }
             let ((mine, s1), (free, s2)) = (outward(a, mine.1 as u32, mine.0, mid), outward(a, free.1 as u32, free.0, mid));
@@ -1383,8 +1392,8 @@ fn rims(a: &FeaProblem, b: &FeaProblem, on: f64, play: f64, glued: bool) -> (Vec
                     continue;
                 }
             }
-            on_a.push(JointRim { a: s, b: e, glued, joined: mine, free, ring: s1 < 1e-6 && s2 >= 1e-6, sag: s1.max(s2), round: None, across: f64::INFINITY });
-            on_b.push(JointRim { a: s, b: e, glued, joined: face, free: face, ring: false, sag: 0.0, round: None, across: f64::INFINITY });
+            on_a.push(JointRim { a: s, b: e, glued, joined: mine, free, ring: s1 < 1e-6 && s2 >= 1e-6, sag: s1.max(s2), round: None, across: f64::INFINITY, really });
+            on_b.push(beside(free));
         }
     }
     (on_a, on_b)
@@ -1931,8 +1940,8 @@ fn strips(points: &[Point], joints: &[Joint], got: &[JointResult], ways: &[f64],
             let way = unit(on.iter().fold([0.0; 3], |t, p| std::array::from_fn(|k| t[k] + press(p) * p.n[k] * p.area)));
             let beside = |p: &Point| on.iter().any(|q| norm(sub(q.at, p.at)) <= 0.5 * radius);
             for p in of.iter().filter(|p| press(p) > 0.0 || radius * dot(p.n, way).clamp(-1.0, 1.0).dacos() <= cell && beside(p)) {
-                out[parts[0]].spots.push((p.at, reach));
-                out[parts[1]].spots.push((p.across(), reach));
+                out[parts[0]].gives.spots.push((p.at, reach));
+                out[parts[1]].gives.spots.push((p.across(), reach));
             }
             continue;
         }
@@ -1976,12 +1985,67 @@ fn strips(points: &[Point], joints: &[Joint], got: &[JointResult], ways: &[f64],
         });
         for (p, reach) in pressed.into_iter().zip(reaches) {
             if reach > 0.0 {
-                out[parts[0]].spots.push((p.at, reach));
-                out[parts[1]].spots.push((p.across(), reach));
+                out[parts[0]].gives.spots.push((p.at, reach));
+                out[parts[1]].gives.spots.push((p.across(), reach));
             }
         }
     }
     out
+}
+
+/// How hard the metal under a screw's head may be pressed, of its yield, as its mean over a quarter of the way round. (VDI 2230:2015, table A9, as
+/// Bossard's design guide of 2025 gives it: from as much as the metal breaks at, for EN AW-7075, to half as much again, S235 490 MPa and S355 760. Every
+/// metal there takes this, and steel for building where it may not even be dented, at 0.7 of those.)
+const SEATED: f64 = 1.1;
+
+/// How deep that goes, of how wide the ring is that the head presses on. What is further in is judged as it is.
+const SEAT_DEEP: f64 = 0.5;
+
+/// Where the heads and nuts of tightened screws press on metal, in the same way as [`strips`]: the edge of its hole and the edge of the head have a
+/// peak of their own there, which gives a little as the screw is tightened for the first time. (An M8 of class 8.8 tightened to 15 kN, as is usual,
+/// on a strap of S235 had 442 MPa there for a pressure of 217, and was said to hold half of it.)
+#[allow(clippy::too_many_arguments)]
+fn seated(points: &[Point], joints: &[Joint], heads: &[Head], bolts: &[Bolt], ways: &[f64], u: &[f64], bodies: &[FeaProblem], out: &mut [fea::Strips]) {
+    /// Of a plastic it would creep.
+    const METAL: f64 = 3e4;
+    const ROUND: usize = 32;
+    let metal = |part: usize| bodies[part].material.stiffness()[2][2] > METAL;
+    for b in bolts.iter().filter(|b| !b.nut && b.bore == 0.0 && b.thread > 0.0 && metal(b.parts.1)) {
+        let at = |t: f64| -> P3 { std::array::from_fn(|k| b.head[k] + t * b.way[k]) };
+        // (From its mouth on, which a facet may have a hair off.)
+        out[b.parts.1].gives.teeth.push((at(b.free - 0.01 * b.d), at(b.free + b.thread), 0.5 * b.d));
+    }
+    for h in heads.iter().filter(|h| metal(h.on)) {
+        let Some(j) = joints.iter().position(|j| j.parts == (h.on, h.part)) else { continue };
+        let b = &bolts[h.bolt];
+        let (e, f) = beside(b.way);
+        let first = ways[j] >= 0.0;
+        // (Of each place on what it presses: where, how far from the screw's axis, which way round, and how hard.)
+        let spots: Vec<(P3, f64, usize, f64, f64)> = points.iter().filter(|p| p.joint == j).map(|p| {
+            let at = if first { p.at } else { p.across() };
+            let d = sub(at, b.head);
+            let (x, y) = (dot(d, e), dot(d, f));
+            let turn = (y.datan2(x) / std::f64::consts::TAU + 1.0) * ROUND as f64;
+            let press = if p.on { (-p.k * (p.gap + dot(p.apart(u), p.n))).max(0.0) } else { 0.0 };
+            (at, (x * x + y * y).sqrt(), turn as usize % ROUND, p.area, press * p.area)
+        }).collect();
+        let (near, far) = spots.iter().fold((f64::INFINITY, 0.0f64), |(a, b), s| (a.min(s.1), b.max(s.1)));
+        let mut by = [(0.0, 0.0); ROUND];
+        spots.iter().for_each(|s| { by[s.2].0 += s.3; by[s.2].1 += s.4 });
+        let quarter = |k: usize| { let (a, f) = (0..ROUND / 4).fold((0.0, 0.0), |t, i| { let b = by[(k + i) % ROUND]; (t.0 + b.0, t.1 + b.1) }); if a > 0.0 { f / a } else { 0.0 } };
+        let (most, k) = (0..ROUND).map(|k| (quarter(k), k)).fold((0.0, 0), |t, x| if x.0 > t.0 { x } else { t });
+        if most <= 0.0 {
+            continue;
+        }
+        let turn = (k + ROUND / 8) as f64 / ROUND as f64 * std::f64::consts::TAU;
+        let along = spots.iter().map(|s| dot(sub(s.0, b.head), b.way)).sum::<f64>() / spots.len() as f64;
+        let at: P3 = std::array::from_fn(|i| b.head[i] + along * b.way[i] + 0.5 * (near + far) * (turn.dcos() * e[i] + turn.dsin() * f[i]));
+        let o = &mut out[h.on];
+        if o.counts.is_none_or(|c| most / SEATED > c.value) {
+            (o.counts, o.hard) = (Some(fea::Peak { value: most / SEATED, at }), Vec::new());
+        }
+        o.gives.spots.extend(spots.iter().map(|s| (s.0, SEAT_DEEP * (far - near))));
+    }
 }
 
 /// The same of a strip narrower than the mesh shows, as Hertz has it for a round face in a round one: how hard it is pressed as
@@ -3381,7 +3445,8 @@ fn once<'a>(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[He
         })
         .collect();
     // What came of it.
-    let strips = strips(&points, joints_given, &joints, &ways, &u, bodies);
+    let mut strips = strips(&points, joints_given, &joints, &ways, &u, bodies);
+    seated(&points, joints_given, heads, bolts, &ways, &u, bodies, &mut strips);
     let narrow: Vec<Option<Judge>> = (0..models.len()).map(|i| edges.narrowed(i, bodies, bolts, &joints)).collect();
     let judges: Vec<&Judge> = edges.judges.iter().zip(&narrow).map(|(a, n)| n.as_ref().unwrap_or(a)).collect();
     let (mut results, reads): (Vec<FeaResult>, Vec<Read>) = crate::pool::map(models.len(), |i| {
@@ -3542,7 +3607,7 @@ mod tests {
         let up = [0.0, 0.0, 1.0];
         let edge = |a: P3, b: P3, free: P3| (0..10).map(move |i| {
             let at = |t: f64| -> P3 { std::array::from_fn(|k| a[k] + t * (b[k] - a[k])) };
-            JointRim { a: at(i as f64 / 10.0), b: at((i + 1) as f64 / 10.0), glued: false, joined: up, free, ring: false, sag: 0.0, round: None, across: f64::INFINITY }
+            JointRim { a: at(i as f64 / 10.0), b: at((i + 1) as f64 / 10.0), glued: false, joined: up, free, ring: false, sag: 0.0, round: None, across: f64::INFINITY, really: None }
         });
         let mut rims: Vec<JointRim> = edge([2.0, 0.0, 0.0], [2.0, 10.0, 0.0], [1.0, 0.0, 0.0])
             .chain(edge([0.0, 10.0, 0.0], [0.0, 0.0, 0.0], up))
@@ -3559,7 +3624,7 @@ mod tests {
         assert!(rims[..20].iter().all(|r| r.across.is_infinite()), "{rims:?}");
         // Half a round seat goes straight down from its edges: nothing lies across from them.
         let at = |k: usize| { let (s, c) = (std::f64::consts::PI * k as f64 / 24.0).dsin_cos(); [10.0 * c, 0.0, -10.0 * s] };
-        let mut seat: Vec<JointRim> = [(at(0), [-1.0, 0.0, 0.0]), (at(24), [1.0, 0.0, 0.0])].map(|(p, n)| JointRim { a: p, b: [p[0], 5.0, p[2]], glued: false, joined: n, free: up, ring: false, sag: 0.0, round: None, across: f64::INFINITY }).to_vec();
+        let mut seat: Vec<JointRim> = [(at(0), [-1.0, 0.0, 0.0]), (at(24), [1.0, 0.0, 0.0])].map(|(p, n)| JointRim { a: p, b: [p[0], 5.0, p[2]], glued: false, joined: n, free: up, ring: false, sag: 0.0, round: None, across: f64::INFINITY, really: None }).to_vec();
         measure_across(&mut seat, 0.5, &|_| 0.0, &|_, _| f64::INFINITY);
         assert!(seat.iter().all(|r| r.across.is_infinite()), "{seat:?}");
     }

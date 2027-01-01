@@ -1,4 +1,4 @@
-# Where the rules for welds, shaking and flat patterns come from
+# Where the rules for welds, screws, shaking and flat patterns come from
 
 The numbers in `crates/ploceus-sim/src/welds.rs` (sections A and B), `damping` and `riding` in
 `crates/ploceus-eval/src/studies.rs` (C) and `crates/ploceus-eval/src/making` (D), with the pages they were read
@@ -354,6 +354,13 @@ Protocase least bend/radius, in (folder, p.3) [R], https://www.protocase.com/res
 Sources [W]: https://sendcutsend.com/faq/why-arent-my-bend-lines-showing-up ; https://sendcutsend.com/guidelines/bending/ ; https://sendcutsend.com/blog/prepare-l-bracket-rhino3d/ ; https://sendcutsend.com/blog/how-to-map-bend-lines-into-layers-and-linetypes-in-solidworks/ ; https://sendcutsend.com/blog/preflighting-bent-sheet-metal-parts-in-qcad/ ; https://www.xometry.com/resources/sheet/preparing-dxf-files ; Ponoko and Protolabs as above.
 
 A file that fits all of SendCutSend's pages (my inference): cut lines continuous on layer "Cut"; bend centre lines dashed on layer "Bend"; both visible, distinct colours, 1:1, no notes.
+
+## E. Under pins, screw heads and threads
+| Rule | Value | Where |
+|---|---|---|
+| Pin in its hole | pressure <= 2.5 fy, push over d t <= 0.6 fy | EN 1993-1-8, 3.13.2 and table 3.10 |
+| Metal under a head or nut | mean pressure over a quarter of the ring <= 1.1 fy; the limits there are S235 490 MPa, S355 760, EN AW-7075 540, EN AW-6082 360, and 70% of those where nothing may be dented | VDI 2230:2015 table A9, as read in Bossard's design guide, 01-2025, p. 53 (secondary source) |
+| Thread in metal | the teeth by what pulls them out; half a pitch behind them only what pulls counts, as the first turn gives until the others take their share | VDI 2230 has all turns at it at once; the half pitch is own |
 
 ## Not found
 AISC 360 and DIN 6935 at first hand; b_haz for TIG over 6 mm; 3003 HAZ values; two-sided plate butt category without NDT; aluminium fillet-root and longitudinal classes; damping of ABS, nylon, PC, PLA; IEC 60068-2-6 and MIL-STD-810 sine levels; MIL-STD-810 PSD tables as printed; preheat for H13, A2, D2; Machinery's Handbook tables; Protocase K and DXF rules.

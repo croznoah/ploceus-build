@@ -2919,11 +2919,11 @@ pub(crate) struct Figures {
 
 impl Figures {
     pub(crate) fn read(judge: &Judge, problem: &FeaProblem, mesh: &QuadMesh, stress: &[[f64; 6]], own: &[[[f64; 6]; 4]]) -> Figures {
-        Figures::read_under(judge, problem, mesh, stress, own, &[]).0
+        Figures::read_under(judge, problem, mesh, stress, own, &Default::default()).0
     }
 
-    /// The same with the feet of the part, where the spots `under` and as near them as each says count with [`pull_and_its_shear`].
-    fn read_under(judge: &Judge, problem: &FeaProblem, mesh: &QuadMesh, stress: &[[f64; 6]], own: &[[[f64; 6]; 4]], under: &[(P3, f64)]) -> (Figures, Feet) {
+    /// The same with the feet of the part, where what `gives` counts for less.
+    fn read_under(judge: &Judge, problem: &FeaProblem, mesh: &QuadMesh, stress: &[[f64; 6]], own: &[[[f64; 6]; 4]], gives: &crate::judge::Gives) -> (Figures, Feet) {
         let axis = problem.material.axis();
         let pull = |s: &[f64; 6]| axis.map_or(0.0, |a| across_axis(s, a));
         let (p1, p3) = (|s: &[f64; 6]| principal(s)[0], |s: &[f64; 6]| -principal(s)[2]);
@@ -2952,7 +2952,7 @@ impl Figures {
         if lasts.is_some() {
             of.push(Of::new(&tires, lasts));
         }
-        let (got, feet) = judge.most(mesh, stress, own, &of, under);
+        let (got, feet) = judge.most(mesh, stress, own, &of, gives);
         let mut got = got.into_iter();
         let mut next = || got.next().expect("one for each");
         let (vm, p1, p3) = (next(), next().peak, next().peak);
@@ -3241,11 +3241,11 @@ fn coarse_at(judge: &Judge, curved: &CurvedFacets, size: &SizeGrid, read: &Read,
     })
 }
 
-/// Where other parts press on one along strips of its round faces: spots of them, each with how near it that is what
-/// counts, and what the hardest pressed counts as, MPa of what the metal takes.
+/// Where other parts press on one along strips of its round faces, or screws do with their heads or hold in it, and what the hardest
+/// pressed counts as, MPa of what the metal takes.
 #[derive(Default)]
 pub(crate) struct Strips {
-    pub spots: Vec<(P3, f64)>,
+    pub gives: crate::judge::Gives,
     pub counts: Option<Peak>,
     /// Where it is pressed nearly as hard as there ([`HOT`]). None where the push on the whole face counts for more.
     pub hard: Vec<P3>,
@@ -3258,6 +3258,13 @@ pub(crate) fn pull_and_its_shear(s: &[f64; 6]) -> [f64; 6] {
     let pull = w[2].max(0.0);
     let w: [f64; 3] = std::array::from_fn(|k| w[k].max(-pull));
     let m = |i: usize, j: usize| (0..3).map(|k| w[k] * v[k][i] * v[k][j]).sum::<f64>();
+    [m(0, 0), m(1, 1), m(2, 2), m(1, 2), m(0, 2), m(0, 1)]
+}
+
+/// The hardest pull of a stress, alone.
+pub(crate) fn pull_alone(s: &[f64; 6]) -> [f64; 6] {
+    let (w, v) = sym_eigen(3, &[s[0], s[5], s[4], s[5], s[1], s[3], s[4], s[3], s[2]]);
+    let m = |i: usize, j: usize| w[2].max(0.0) * v[2][i] * v[2][j];
     [m(0, 0), m(1, 1), m(2, 2), m(1, 2), m(0, 2), m(0, 1)]
 }
 
@@ -4690,24 +4697,24 @@ pub(crate) fn result_under(model: &Model, problem: &FeaProblem, judge: &Judge, s
     if mesh.through.is_empty() {
         calm(problem, size, mesh, &es, &mut rec.stress);
     }
-    let (mut figures, feet) = Figures::read_under(judge, problem, mesh, &rec.stress, &es, &[]);
+    let (mut figures, feet) = Figures::read_under(judge, problem, mesh, &rec.stress, &es, &Default::default());
     // A metal that gives is not used up where the skin under a pin is at yield: it is shut in there and lies the
     // better for it. Under the strip what pulls counts, and how hard the strip is pressed; or the stress as it is,
     // where that is less. (So that more load never counts for less.)
     let (mut judged, mut by_strips, mut hard) = (None, false, Vec::new());
-    if let Some(counts) = strips.counts.filter(|_| problem.options.carries.is_none() && !strips.spots.is_empty()) {
-        let under = crate::judge::under(&strips.spots);
-        let cut: Vec<[f64; 6]> = crate::pool::runs(mesh.nodes.len(), 256, |i| if under(mesh.nodes[i]) { pull_and_its_shear(&rec.stress[i]) } else { rec.stress[i] });
-        let mut vm = Figures::read_under(judge, problem, mesh, &rec.stress, &es, &strips.spots).0.vm;
-        let by_press = counts.value > vm.peak.value;
-        if by_press {
+    if problem.options.carries.is_none() && !strips.gives.is_empty() {
+        let counted = strips.gives.counted();
+        let cut: Vec<[f64; 6]> = crate::pool::runs(mesh.nodes.len(), 256, |i| counted(mesh.nodes[i], &rec.stress[i]));
+        let mut vm = Figures::read_under(judge, problem, mesh, &rec.stress, &es, &strips.gives).0.vm;
+        let pressed = strips.counts.filter(|c| c.value > vm.peak.value);
+        if let Some(counts) = pressed {
             (vm.peak, vm.at, vm.wall) = (counts, None, None);
         }
         // (Where both come to the same, what is under the strip decides nothing either: a pin at 761 MPa where it
         // stands on its block, over 640, was "not proven", for want of elements where the skin of its side is pressed.)
         if vm.peak.value <= figures.vm.peak.value {
-            by_strips = vm.peak.value < figures.vm.peak.value;
-            hard = if by_press { strips.hard.clone() } else { Vec::new() };
+            by_strips = !strips.gives.spots.is_empty() && vm.peak.value < figures.vm.peak.value;
+            hard = if pressed.is_some() { strips.hard.clone() } else { Vec::new() };
             figures.vm = vm;
             judged = Some(cut);
         }
@@ -4869,7 +4876,7 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
             notes.push(format!("note: the solver did not converge on refinement {iteration} (residual {:.1e}); reporting the previous mesh", s.cg.rel_residual));
             break;
         }
-        let (figures, feet) = Figures::read_under(&judge, problem, mesh, &rec.stress, &es, &[]);
+        let (figures, feet) = Figures::read_under(&judge, problem, mesh, &rec.stress, &es, &Default::default());
         let read = Read { hot: figures.hot(&judge, &feet, problem, mesh, &rec.stress), pressed: Vec::new(), nearly: Vec::new(), hard: Vec::new(), figures, errs: rec.elem_err.clone(), total: rec.total_err };
         let spiked = (problem.material.axis().is_none() && problem.options.layer.is_none()).then(|| read.figures.beside_spikes(&judge, mesh, &rec.stress));
         let mut now = result(&s.model, problem, &std::sync::Arc::new(size.clone()), &judge, &read.figures, up, es, rec, &s.cg, &s.u);

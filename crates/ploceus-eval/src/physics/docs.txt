@@ -95,6 +95,8 @@ friction and come apart; screws through one part into another are found and tigh
   A press fit holds nothing here: give the pin a shoulder, or a `glue` line with its grip.
   Where a pin lies in a hole of metal, the skin under it may give a little: there what pulls counts, and
   the pressure over 2.5 (EN 1993-1-8). Snug or loose, what is beside the hole counts in full.
+  The same under a screw's head or nut, with the pressure over 1.1 (VDI 2230); a thread's own teeth are
+  judged by what pulls them out.
   check joint_gap(lid, box) <= 0.1 mm          how far the joint opens under the loads
   Glue is a line of the design, with its strength off the data sheet: `glue lid to box 15 MPa`
   (its lap shear strength: epoxy on metal 10 to 20, wood glue 5 to 10). `assembly_safety` judges it,
