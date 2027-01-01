@@ -1265,6 +1265,12 @@ const ONE: [[f64; 3]; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
 /// four of them came to ten million blocks, and a joint's rounds took twice as long as without all this.)
 const WIDE: usize = 48;
 
+/// How much of what stands for the links on each corner alone is left in the coarse levels with the links themselves. (A shaft pressed into a ring
+/// it does not rub on is free to turn in it: with none of it that turning was held by next to nothing there, what is rounded in single precision
+/// turned it, and the conjugate gradients took a thousand steps and did not settle. They take 45 with this, and as many with a hundred times
+/// as much or a tenth.)
+const HOLD: f64 = 1e-5;
+
 /// See [`System::ties_of_corners`].
 struct CornerTies {
     /// To be taken off, by rows.
@@ -2189,6 +2195,7 @@ impl System {
             let i = place[i] as usize;
             let mut add = |j: usize, b: &[[f64; 3]; 3]| plus_product(put.at(ring[j] as usize), b, &ONE, &[1.0; 3]);
             springs[springs.partition_point(|l| (l.0 as usize) < i)..].iter().take_while(|l| l.0 as usize == i).for_each(|l| add(l.1 as usize, &l.2));
+            ties.less_of(i).for_each(|l| add(l.1 as usize, &l.2.map(|r| r.map(|x| -HOLD * x))));
             ties.add(i, add);
         });
         let beyond = Bsr::<3, 3>::build(team, nc, nc, |i, put| {
