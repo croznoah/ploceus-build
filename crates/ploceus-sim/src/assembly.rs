@@ -348,7 +348,7 @@ struct Point {
     stepped: Option<u32>,
     /// The facets of both parts it is on.
     of: [u32; 2],
-    /// [`Spot::tight`] of this mesh, and [`Spot::end`] of the one before.
+    /// [`Spot::tight`] of this mesh (until it is tight, of the one before), and [`Spot::end`] of the one before.
     tight: (bool, f64),
     ends: Option<(bool, f64)>,
 }
@@ -2604,6 +2604,7 @@ fn once<'a>(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[He
             let was = was.as_ref().and_then(|(near, spots)| near.at(p.at).map(|i| &spots[i]));
             (p.on, p.grip) = if joint.glued { (true, 1.0) } else { was.map_or((p.gap <= TOUCH && joint.seam.is_none(), joint.friction), |s| if tightened { s.tight } else { s.end }) };
             p.ends = was.map(|s| s.end);
+            p.tight = was.map_or((false, 0.0), |s| s.tight);
             p.held = joint.glued || p.gap <= TOUCH;
             // (In as many steps as now: what pressed at the end of the one of those that has as much on, or more.)
             p.stepped = was.zip(before.and_then(|b| b.stepped)).map(|(s, had)| if had == steps { s.steps } else { (0..steps).filter(|&k| s.steps >> (k * (had - 1)).div_ceil(steps - 1) & 1 == 1).map(|k| 1 << k).sum() });
@@ -2848,11 +2849,20 @@ fn once<'a>(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[He
             }
             // (Where the loads pull a joint open its edge goes back by a ring of elements a round: it goes on
             // from where that ended on the mesh before.)
+            // (But only where it ended otherwise there than it was tight: what was so all along is known better from this mesh. A place
+            // beside an edge that lay nearest to one that was off there was off again as the loads came on, and so at each step of them: of
+            // an arm on a screw seven tenths of the push, five times over.)
             for p in &mut points {
-                p.tight = (p.on, p.grip);
-                if let Some(ends) = p.ends {
-                    (p.on, p.grip, p.slides, p.most) = (ends.0, ends.1, [0.0; 3], 0.0);
-                    fits = false;
+                let (was, now) = (p.tight, (p.on, p.grip));
+                p.tight = now;
+                let Some(ends) = p.ends else { continue };
+                if let Some(bits) = p.stepped {
+                    if (bits & 1 == 1) != was.0 {
+                        (p.on, fits) = (bits & 1 == 1, false);
+                    }
+                } else {
+                    (p.on, p.grip) = if ends.0 == was.0 && now.0 != ends.0 { now } else { ends };
+                    (p.slides, p.most, fits) = ([0.0; 3], 0.0, false);
                 }
             }
         }
@@ -2869,11 +2879,13 @@ fn once<'a>(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[He
             // was renewed with care: see [`by_the_last`].)
             points.iter_mut().filter(|p| !p.on).for_each(|p| p.most = 0.0);
             // (On a finer mesh: what pressed at this step on the one before, most of it does again.)
-            if let Some(s) = step.filter(|_| !gripped) {
+            // (Or what came and went there from the step before to this one.)
+            if let Some(s) = step.filter(|s| !gripped && (*s > 0 || !tightened)) {
                 for p in points.iter_mut().filter(|p| !joints[p.joint].glued && !off[joints[p.joint].parts.0] && !off[joints[p.joint].parts.1]) {
-                    if let Some(bits) = p.stepped {
-                        p.on = bits >> s & 1 == 1;
-                        fits = false;
+                    if let Some(bits) = p.stepped
+                        && (s == 0 || bits >> s & 1 != bits >> (s - 1) & 1)
+                    {
+                        (p.on, fits) = (bits >> s & 1 == 1, false);
                     }
                 }
             }

@@ -700,5 +700,13 @@ machine), and its conjugate gradients 106 s for 120.
   digit shown.
 - How long a weld lasts asked for less than how strong its parts are, so both were solved, for each load case. Where a design
   asks for both, one solve answers both: two small welded brackets took 2.9 s for 5.5 and 6.3 s for 11.2.
+- Where loads go on in steps, each step on a finer mesh began as that step had ended on the mesh before, and with it the same
+  places beside an edge were off that had just been found to press: of a PETG arm on a screw in a captive nut up to seven tenths of
+  the push, five times over. Now only what came or went between two steps there is taken over. A finer mesh begins each step
+  with under 1% on the wrong side and takes 46 rounds for 69, the whole 306 s for 670. Of 219 figures of other designs four moved, by at most
+  half a percent.
+- Results of parts solved together were kept in 400 MB, and all of them thrown away when one more did not fit: of four load cases
+  with 800,000 elements each, the checks of each part solved them all again. There is 1 GB for them now, and only those asked for
+  longest ago go.
 - The `iter` build leaves small functions of other pieces of a crate as calls. Two of the places that looked slowest in it
   were not in the release build: time only release builds.

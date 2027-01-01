@@ -428,6 +428,7 @@ When speed is taken up again: profile the bolted joints first (some tests take 1
 - [x] The finest mesh of a tightened joint begins where the one before ended also far from the screw (2027-01-01). Places that found nothing near them on the mesh before began as pressed and gripping: 15 rounds for 2, and 158 s for 93 on a 6 mm strip under a countersunk M6.
 - [x] A welded part whose base only rests begins a finer mesh with what still lay on the floor (2027-01-01). All of it was held down again each time, and came up a row of elements a round: 6 rounds for more than 20 on a motor bracket, and up to four times as fast to its finest mesh.
 - [x] Asked how strong joined parts are, the rounds of what touches what no longer factor all of the equations each time, and a weld's life and its parts' strength come from one solve (2027-01-01): one load case of a motor bracket 274 s for 767.
+- [x] Each step of the loads begins on a finer mesh where the last one ended, and several large load cases are kept side by side for the checks of every part (2027-01-01): an arm on a screw in a captive nut 306 s for 670.
 - [ ] Welded designs of a few parts with several load cases still take long in all: each case is a solve of its own.
 
 ## Sources

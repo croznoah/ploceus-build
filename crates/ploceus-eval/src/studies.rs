@@ -1546,7 +1546,8 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
     let over = if let Asked::Loose(less) = asked { Some(less) } else { None };
     let rubs = if let Some(Less::Friction(by)) = over { 1.0 / by } else { 1.0 };
     let forces = asked == Asked::Forces || over.is_some();
-    static KEPT: Kept<Result<Arc<AssemblyResult>, No>> = Kept::large(12, |r| r.as_ref().map_or(0, |r| r.bodies.iter().map(|b| b.bytes()).sum()));
+    // (Four load cases of 800,000 elements, and what is asked of each besides: with less room each part's checks solved them all again.)
+    static KEPT: Kept<Result<Arc<AssemblyResult>, No>> = Kept::large(48, |r: &Result<Arc<AssemblyResult>, No>| r.as_ref().map_or(0, |r| r.bodies.iter().map(|b| b.bytes()).sum())).with_room(1 << 30);
     const NEAR: f64 = 0.5;
     // (A welded frame of tubes is a dozen or two.)
     const MOST: usize = 32;

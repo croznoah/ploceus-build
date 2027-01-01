@@ -59,11 +59,13 @@ impl Key {
     }
 }
 
-/// A table of results, emptied when it grows past `max` entries, or past [`ROOM`] where they say how large
-/// they are.
+/// A table of results. Past `max` entries, or past its room where they say how large they are, those asked for longest ago go.
 pub(crate) struct Kept<V> {
-    table: LazyLock<Mutex<HashMap<(u64, u64), Arc<V>>>>,
+    /// And when each was last asked for, counted in `asked`.
+    table: LazyLock<Mutex<HashMap<(u64, u64), (u64, Arc<V>)>>>,
+    asked: std::sync::atomic::AtomicU64,
     max: usize,
+    room: usize,
     bytes: Option<fn(&V) -> usize>,
     doing: ploceus_kernel::par::Doing,
     /// What came out short lately, and when: see [`Kept::get_or_failed`].
@@ -80,8 +82,29 @@ impl<V> Kept<V> {
         k.bytes = Some(bytes);
         k
     }
+    /// With so many bytes of room in place of [`ROOM`].
+    pub(crate) const fn with_room(mut self, room: usize) -> Kept<V> {
+        self.room = room;
+        self
+    }
+    fn find(&self, k: &(u64, u64)) -> Option<Arc<V>> {
+        let mut t = self.table.lock().unwrap();
+        let v = t.get_mut(k)?;
+        v.0 = self.asked.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Some(v.1.clone())
+    }
+    fn keep(&self, k: (u64, u64), v: Arc<V>) {
+        let size = |v: &V| self.bytes.map_or(0, |b| b(v));
+        let mut t = self.table.lock().unwrap();
+        let mut full = t.values().map(|v| size(&v.1)).sum::<usize>() + size(&v);
+        while !t.is_empty() && (t.len() >= self.max || full > self.room) {
+            let last = *t.iter().min_by_key(|v| v.1.0).expect("not empty").0;
+            full -= size(&t.remove(&last).expect("just found").1);
+        }
+        t.insert(k, (self.asked.fetch_add(1, std::sync::atomic::Ordering::Relaxed), v));
+    }
     pub(crate) const fn new(max: usize) -> Kept<V> {
-        Kept { table: LazyLock::new(|| Mutex::new(HashMap::new())), max, bytes: None, doing: ploceus_kernel::par::Doing::new(), short: LazyLock::new(|| Mutex::new(HashMap::new())) }
+        Kept { table: LazyLock::new(|| Mutex::new(HashMap::new())), asked: std::sync::atomic::AtomicU64::new(0), max, room: ROOM, bytes: None, doing: ploceus_kernel::par::Doing::new(), short: LazyLock::new(|| Mutex::new(HashMap::new())) }
     }
 
     /// As [`Kept::get`], but one that is not to be kept is not made again for half a minute either:
@@ -118,7 +141,7 @@ impl<V> Kept<V> {
 
     /// The result kept for `key`, if there is one.
     pub(crate) fn has(&self, key: &Key) -> Option<Arc<V>> {
-        if ploceus_kernel::pair_cache::is_cold() { None } else { self.table.lock().unwrap().get(&(key.0, key.1)).cloned() }
+        if ploceus_kernel::pair_cache::is_cold() { None } else { self.find(&(key.0, key.1)) }
     }
 
     /// The result kept for `key`, or `make()`: then kept if `whole` says it is one to keep (not
@@ -128,14 +151,10 @@ impl<V> Kept<V> {
             return Arc::new(make());
         }
         let key = (key.0, key.1);
-        self.doing.once(key, || self.table.lock().unwrap().get(&key).cloned(), || {
+        self.doing.once(key, || self.find(&key), || {
             let v = Arc::new(make());
             if whole(&v) && !ploceus_kernel::budget::spent() {
-                let mut t = self.table.lock().unwrap();
-                if t.len() >= self.max || self.bytes.is_some_and(|b| t.values().map(|v| b(v)).sum::<usize>() + b(&v) > ROOM) {
-                    t.clear();
-                }
-                t.insert(key, v.clone());
+                self.keep(key, v.clone());
             }
             v
         })
@@ -245,6 +264,21 @@ pub(crate) fn program() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_was_asked_for_longest_ago_goes_first() {
+        static KEPT: Kept<usize> = Kept::large(10, |v: &usize| *v).with_room(100);
+        let key = |k: u64| { let mut key = Key::new(2); key.word(k); key };
+        let ask = |k: u64, size: usize| KEPT.get(key(k), || size, |_| true);
+        let has = |of: &[u64]| of.iter().filter(|k| KEPT.table.lock().unwrap().contains_key(&(key(**k).0, key(**k).1))).copied().collect::<Vec<_>>();
+        (1..=3).for_each(|k| _ = ask(k, 30));
+        ask(1, 30);
+        ask(4, 30);
+        assert_eq!(has(&[1, 2, 3, 4]), [1, 3, 4]);
+        // One that is larger than all there is room for is kept by itself.
+        ask(5, 500);
+        assert_eq!(has(&[1, 2, 3, 4, 5]), [5]);
+    }
 
     #[test]
     fn who_waited_for_what_ran_out_does_not_make_it_again() {
