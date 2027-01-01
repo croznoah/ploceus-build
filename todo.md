@@ -423,6 +423,9 @@ Porting a solver, rewriting the test framework, new language features, new simul
 
 When speed is taken up again: profile the bolted joints first (some tests take 10 to 45 minutes), then try the finest level without a stored matrix. The solver already has multigrid, a direct solver of its own, mixed precision and all cores; most of a check's time is in how many solves it needs, not in one of them. A background grid built straight from the shape is worth a trial for the first, rough answers, not for stresses at a surface.
 
+- [x] Large joints: less time beside the solve itself, with the same answers to the last digit (2027-01-01). A countersunk screw with 400,000 places that touch takes 587 s for 747 on the same eight processors, a smaller one 179 for 212, and storing the links in one piece takes another 7% off that one. The coarse levels are put together on all threads, what ties the corners is made once and not twice, and large tables are in large pages on Linux.
+- [ ] Still beside the solve: how the parts move as a whole is found with 30 products of the whole matrix for each mesh, and the last look at the stress takes some seconds.
+
 A lead for it (2026-12-31): a welded motor bracket on a base that only rests takes 43 s on its first mesh and 208 s on the second, with hardly more elements. The first starts on soft springs; the second starts firm from what touched on the first, puts far too much on in its first round (46 thousand spots for 10 thousand) and then lets go a ring a round, 23 rounds of 110 to 240 iterations. To try: soft again on a finer mesh where the first round goes as wrong as that. Welded designs of a few parts with several load cases take over an hour in all.
 
 ## Sources

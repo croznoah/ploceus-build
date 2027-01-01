@@ -23,6 +23,7 @@ const ALL: usize = 96;
 /// So many nodes are done at a time.
 const PIECE: usize = 4096;
 
+#[inline]
 fn cross(a: P3, b: P3) -> P3 {
     [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }
@@ -76,23 +77,27 @@ impl Spine {
         s
     }
 
+    #[inline]
     fn size(&self) -> usize {
         WAYS * self.middle.len()
     }
 
     /// `x` as far as node `v` is free to go that way.
+    #[inline]
     fn free(&self, v: usize, x: P3) -> P3 {
         let m = &self.proj[v];
         std::array::from_fn(|r| m[3 * r] * x[0] + m[3 * r + 1] * x[1] + m[3 * r + 2] * x[2])
     }
 
     /// How a node at `p` goes along with slice `s` going each of its ways.
+    #[inline]
     fn ways(&self, p: P3, s: usize, much: f64) -> [P3; WAYS] {
         let d: P3 = std::array::from_fn(|k| (p[k] - self.middle[s][k]) / self.arm[s] * much);
         [[much, 0.0, 0.0], [0.0, much, 0.0], [0.0, 0.0, much], [0.0, -d[2], d[1]], [d[2], 0.0, -d[0]], [-d[1], d[0], 0.0]]
     }
 
     /// The same for both of its slices, only where it is free to go.
+    #[inline]
     fn node(&self, nodes: &[P3], v: usize) -> [(usize, [P3; WAYS]); 2] {
         let (first, much) = self.of[v];
         [0, 1].map(|k| (first as usize + k, self.ways(nodes[v], first as usize + k, much[k]).map(|x| self.free(v, x))))
@@ -102,22 +107,24 @@ impl Spine {
     /// these shares.
     fn add(&self, to: &mut [f64], nodes: &[P3], held: &[(u32, f64)], s: &[f64; 9]) {
         let n = self.size();
-        let mut row: Vec<(usize, P3)> = Vec::new();
+        // (Slice by slice, each with all its ways.)
+        let mut row: Vec<(usize, [P3; WAYS])> = Vec::with_capacity(8);
         for &(v, share) in held {
             for (slice, ways) in self.node(nodes, v as usize) {
-                for (w, x) in ways.iter().enumerate() {
-                    let i = WAYS * slice + w;
-                    match row.iter_mut().find(|r| r.0 == i) {
-                        Some(r) => (0..3).for_each(|k| r.1[k] += share * x[k]),
-                        None => row.push((i, x.map(|x| share * x))),
-                    }
+                let ways = ways.map(|x| x.map(|x| share * x));
+                match row.iter_mut().find(|r| r.0 == slice) {
+                    Some(r) => (0..WAYS).for_each(|w| (0..3).for_each(|k| r.1[w][k] += ways[w][k])),
+                    None => row.push((slice, ways)),
                 }
             }
         }
         for (i, a) in &row {
-            let f: P3 = std::array::from_fn(|r| s[r] * a[0] + s[3 + r] * a[1] + s[6 + r] * a[2]);
+            let f: [P3; WAYS] = a.map(|a| std::array::from_fn(|r| s[r] * a[0] + s[3 + r] * a[1] + s[6 + r] * a[2]));
             for (j, b) in &row {
-                to[i * n + j] += f[0] * b[0] + f[1] * b[1] + f[2] * b[2];
+                for (w, f) in f.iter().enumerate() {
+                    let to = &mut to[(WAYS * i + w) * n + WAYS * j..][..WAYS];
+                    (0..WAYS).for_each(|k| to[k] += f[0] * b[k][0] + f[1] * b[k][1] + f[2] * b[k][2]);
+                }
             }
         }
     }

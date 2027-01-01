@@ -313,6 +313,10 @@ impl<T> Copy for Shared<T> {}
 unsafe impl<T: Send> Send for Shared<T> {}
 unsafe impl<T: Send> Sync for Shared<T> {}
 impl<T> Shared<T> {
+    /// Where it begins, as all of it goes to each thread.
+    fn start(self) -> *mut T {
+        self.0
+    }
     pub fn of(v: &mut [T]) -> Shared<T> {
         Shared(v.as_mut_ptr(), v.len())
     }
@@ -640,6 +644,7 @@ impl Swept {
     }
 }
 
+#[inline]
 fn turned(b: &M3) -> M3 {
     [b[0], b[3], b[6], b[1], b[4], b[7], b[2], b[5], b[8]]
 }
@@ -711,24 +716,47 @@ impl<const R: usize, const C: usize> Bsr<R, C> {
     /// Rows made by `row(i, to)`, which adds blocks up by column ([`Row::at`]).
     fn build(team: &Team, rows: usize, width: usize, row: impl Fn(usize, &mut Row<R, C>) + Sync) -> Bsr<R, C> {
         let run = (rows / 64).clamp(4, 48);
+        // (Where each column is: as wide as the whole matrix, and handed on from piece to piece. A new one for each was gigabytes to clear.)
+        let spare: Mutex<Vec<Vec<u32>>> = Mutex::new(Vec::new());
         let some = team.map(rows.div_ceil(run), |k| {
-            let mut to = Row { start: 0, at: vec![u32::MAX; width], cols: Vec::new(), vals: Vec::new() };
+            let at = spare.lock().unwrap().pop().unwrap_or_else(|| vec![u32::MAX; width]);
+            let mut to = Row { start: 0, at, cols: Vec::new(), vals: Vec::new() };
             let mut ptr = Vec::with_capacity(run);
             for i in k * run..rows.min((k + 1) * run) {
                 to.start = to.cols.len();
                 row(i, &mut to);
                 ptr.push(to.cols.len() as u32);
             }
+            to.cols.iter().for_each(|&c| to.at[c as usize] = u32::MAX);
+            spare.lock().unwrap().push(to.at);
             Bsr { width, ptr, cols: to.cols, vals: to.vals }
         });
-        let mut out = Bsr { width, ptr: vec![0], cols: Vec::new(), vals: Vec::new() };
-        for s in some {
-            let from = out.cols.len() as u32;
-            out.ptr.extend(s.ptr.iter().map(|p| from + p));
-            out.cols.extend(s.cols);
-            out.vals.extend(s.vals);
+        // (Each piece to its own place at once: one after the other that took longer than making them.)
+        let mut ptr = Vec::with_capacity(rows + 1);
+        ptr.push(0u32);
+        let mut from = Vec::with_capacity(some.len());
+        for s in &some {
+            let at = *ptr.last().expect("one at the least");
+            from.push(at as usize);
+            ptr.extend(s.ptr.iter().map(|p| at + p));
         }
-        out
+        let all = ptr[rows] as usize;
+        let (mut cols, mut vals): (Vec<u32>, Vec<[[f64; C]; R]>) = (Vec::with_capacity(all), Vec::with_capacity(all));
+        let (to, put) = (Shared(cols.as_mut_ptr(), all), Shared(vals.as_mut_ptr(), all));
+        team.run(some.len(), |k| {
+            let s = &some[k];
+            // Safety: the pieces lie one after the other, each in its own place, and are as many as there is room for.
+            unsafe {
+                std::ptr::copy_nonoverlapping(s.cols.as_ptr(), to.start().add(from[k]), s.cols.len());
+                std::ptr::copy_nonoverlapping(s.vals.as_ptr(), put.start().add(from[k]), s.vals.len());
+            }
+        });
+        // Safety: every piece is there.
+        unsafe {
+            cols.set_len(all);
+            vals.set_len(all);
+        }
+        Bsr { width, ptr, cols, vals }
     }
     fn times<const D: usize>(&self, team: &Team, b: &Bsr<C, D>) -> Bsr<R, D> {
         Bsr::build(team, self.rows(), b.width, |i, put| {
@@ -772,18 +800,24 @@ struct Rows<const R: usize, const C: usize, const H: usize> {
 impl<const R: usize, const C: usize, const H: usize> Rows<R, C, H> {
     /// The blocks of each row that are `kept`.
     fn of(team: &Team, a: &Bsr<R, C>, kept: impl Fn(usize, usize) -> bool + Sync) -> Rows<R, C, H> {
-        let mut ptr = Vec::with_capacity(a.rows() + 1);
+        let kept = &kept;
+        let few = |i: usize| a.cols[a.ptr[i] as usize..a.ptr[i + 1] as usize].iter().filter(|&&j| kept(i, j as usize)).count();
+        Rows::made(team, a.rows(), few, |i| a.row(i).filter(move |b| kept(i, b.0)).map(|(j, b)| (j, *b)))
+    }
+    /// `n` rows of `few(i)` blocks each.
+    fn made<I: Iterator<Item = (usize, [[f64; C]; R])>>(team: &Team, n: usize, few: impl Fn(usize) -> usize, row: impl Fn(usize) -> I + Sync) -> Rows<R, C, H> {
+        let mut ptr = Vec::with_capacity(n + 1);
         ptr.push(0u32);
-        for i in 0..a.rows() {
-            let few = a.cols[a.ptr[i] as usize..a.ptr[i + 1] as usize].iter().filter(|&&j| kept(i, j as usize)).count();
-            ptr.push(ptr[i] + few as u32);
+        for i in 0..n {
+            ptr.push(ptr[i] + few(i) as u32);
         }
-        let all = ptr[a.rows()] as usize;
+        let all = ptr[n] as usize;
         let (mut cols, mut vals) = (vec![0u32; all], vec![[[[0.0f32; 4]; H]; C]; all]);
         let (to, put) = (Shared::of(&mut cols), Shared::of(&mut vals));
-        team.run(a.rows().div_ceil(64), |k| {
-            for i in 64 * k..a.rows().min(64 * k + 64) {
-                for (q, (j, v)) in (ptr[i] as usize..).zip(a.row(i).filter(|b| kept(i, b.0))) {
+        let some = n.div_ceil(4096).max(64);
+        team.run(n.div_ceil(some), |k| {
+            for i in some * k..n.min(some * k + some) {
+                for (q, (j, v)) in (ptr[i] as usize..ptr[i + 1] as usize).zip(row(i)) {
                     // Safety: each row writes to its own.
                     unsafe {
                         *to.at(q) = j as u32;
@@ -1154,10 +1188,16 @@ impl Ways {
 type Grouped = ([[f64; 3]; 3], std::collections::BTreeMap<usize, [[f64; 6]; 3]>);
 
 impl Below {
-    /// `tied`: what links and springs add between the corners, in the order `exact` was made in.
-    fn new(team: &Team, ways: std::sync::Arc<Ways>, exact: &Exact, tied: Option<(Bsr<3, 3>, Vec<Grouped>)>, slack: Slack) -> Below {
+    /// `tied`: what links and springs add between the corners, in the order `exact` was made in (the upper half of each block).
+    fn new(team: &Team, ways: std::sync::Arc<Ways>, exact: &Exact, tied: Option<(Bsr<6, 3>, Vec<Grouped>)>, slack: Slack) -> Below {
         let mut tied = tied.map(|(t, wide)| {
-            let t = exact.first_t.times(team, &t.times(team, &exact.first));
+            let t = exact.first_t.times(team, &Bsr::<3, 6>::build(team, t.rows(), exact.first.width, |i, put| {
+                for (j, x) in t.row(i) {
+                    for (c, y) in exact.first.row(j) {
+                        plus_product(put.at(c), &[x[0], x[1], x[2]], y, &[1.0; 3]);
+                    }
+                }
+            }));
             if wide.is_empty() {
                 return t;
             }
@@ -1259,8 +1299,6 @@ pub(crate) const EDGES: [(usize, usize); 6] = [(0, 1), (1, 2), (0, 2), (0, 3), (
 /// How many nodes one piece takes where each has next to nothing to do.
 const SOME: usize = 2048;
 
-const ONE: [[f64; 3]; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
-
 /// A link between more corners than this is not written out between each two of them. (A screw's head is held to thousands at once:
 /// four of them came to ten million blocks, and a joint's rounds took twice as long as without all this.)
 const WIDE: usize = 48;
@@ -1273,8 +1311,9 @@ const HOLD: f64 = 1e-5;
 
 /// See [`System::ties_of_corners`].
 struct CornerTies {
-    /// To be taken off, by rows.
-    less: Vec<(u32, u32, [[f64; 3]; 3])>,
+    /// To be taken off: where each corner's row begins, and there the column, which of [`System::lumps`] and how much of that.
+    less_ptr: Vec<u32>,
+    less: Vec<(u32, u32, f64)>,
     pulls: Vec<Vec<(u32, M3, M3)>>,
     /// Of each corner, its links and which of theirs it is.
     ptr: Vec<u32>,
@@ -1283,9 +1322,11 @@ struct CornerTies {
 
 impl CornerTies {
     /// What is to be taken off in corner `i`'s row.
-    fn less_of(&self, i: usize) -> impl Iterator<Item = &(u32, u32, [[f64; 3]; 3])> {
-        let from = self.less.partition_point(|l| (l.0 as usize) < i);
-        self.less[from..].iter().take_while(move |l| l.0 as usize == i)
+    fn less_of<'a>(&'a self, lumps: &'a [(u32, M3)], i: usize) -> impl Iterator<Item = (usize, [[f64; 3]; 3])> + 'a {
+        self.less[self.less_ptr[i] as usize..self.less_ptr[i + 1] as usize].iter().map(|&(j, of, f)| {
+            let m = &lumps[of as usize].1;
+            (j as usize, std::array::from_fn(|r| std::array::from_fn(|c| -f * m[3 * r + c])))
+        })
     }
 
     /// What the links are in corner `i`'s row, with the column of each: those that are not [`WIDE`].
@@ -1332,17 +1373,17 @@ impl Sums {
 /// From how many links on they are added up node by node, on all threads.
 const MANY_LINKS: usize = 2000;
 
-/// The links of each node that has any: each such node with where its own begin, and there the link and which of its nodes it is.
-fn by_node(links: &[Link], nodes: usize) -> (Vec<(u32, u32)>, Vec<(u32, u32)>) {
+/// The links of each node that has any: each such node with where its own begin, and there the link and how much the node counts in it.
+fn by_node(links: &Links, nodes: usize) -> (Vec<(u32, u32)>, Vec<(u32, f64)>) {
     let mut ptr = vec![0u32; nodes + 1];
-    links.iter().flat_map(|l| &l.nodes).for_each(|n| ptr[n.0 as usize + 1] += 1);
+    links.nodes.iter().for_each(|n| ptr[n.node as usize + 1] += 1);
     (0..nodes).for_each(|i| ptr[i + 1] += ptr[i]);
     let of = (0..nodes).filter(|&i| ptr[i + 1] > ptr[i]).map(|i| (i as u32, ptr[i])).collect();
-    let mut tied = vec![(0, 0); ptr[nodes] as usize];
-    for (q, l) in links.iter().enumerate() {
-        for (k, n) in l.nodes.iter().enumerate() {
-            let to = &mut ptr[n.0 as usize];
-            tied[*to as usize] = (q as u32, k as u32);
+    let mut tied = vec![(0, 0.0); ptr[nodes] as usize];
+    for q in 0..links.len() {
+        for n in links.nodes(q) {
+            let to = &mut ptr[n.node as usize];
+            tied[*to as usize] = (q as u32, n.share);
             *to += 1;
         }
     }
@@ -1396,11 +1437,72 @@ pub struct Link {
     pub spring: [f64; 9],
 }
 
-impl Link {
-    fn block(&self, a: usize, b: usize, free: &[M3]) -> M3 {
-        let ((i, x), (j, y)) = (self.nodes[a], self.nodes[b]);
-        mat3_mul(&mat3_mul(&free[i as usize], &self.spring), &free[j as usize]).map(|v| x * y * v)
+/// Many of them in one piece, by the system's own numbers. (Each by itself, the solver waited longer for them than it was at work on them.)
+#[derive(Default)]
+struct Links {
+    /// Where each one's nodes begin, and where the last one's end.
+    ptr: Vec<u32>,
+    nodes: Vec<Tied>,
+    springs: Vec<M3>,
+}
+
+/// A node of a link, how much it counts, and whether it is free to go any way.
+#[derive(Clone, Copy, Default)]
+struct Tied {
+    node: u32,
+    loose: bool,
+    share: f64,
+}
+
+impl Links {
+    fn of(links: &[Link], new: &[u32], free: &[M3]) -> Links {
+        let mut ptr = Vec::with_capacity(links.len() + 1);
+        ptr.push(0u32);
+        links.iter().for_each(|l| ptr.push(ptr[ptr.len() - 1] + l.nodes.len() as u32));
+        let mut nodes = vec![Tied::default(); ptr[links.len()] as usize];
+        let to = Shared::of(&mut nodes);
+        pool::map(links.len().div_ceil(SOME), |k| {
+            for q in k * SOME..links.len().min((k + 1) * SOME) {
+                // Safety: each link's own.
+                let to = unsafe { to.part(ptr[q] as usize..ptr[q + 1] as usize) };
+                for (to, &(v, share)) in to.iter_mut().zip(&links[q].nodes) {
+                    let node = new[v as usize];
+                    *to = Tied { node, loose: crate::sparse::is_identity(&free[node as usize]), share };
+                }
+            }
+        });
+        Links { ptr, nodes, springs: links.iter().map(|l| l.spring).collect() }
     }
+    fn len(&self) -> usize {
+        self.springs.len()
+    }
+    fn is_empty(&self) -> bool {
+        self.springs.is_empty()
+    }
+    #[inline]
+    fn nodes(&self, q: usize) -> &[Tied] {
+        &self.nodes[self.ptr[q] as usize..self.ptr[q + 1] as usize]
+    }
+    /// What link `q` pulls with where the nodes are `at`.
+    #[inline]
+    fn pull(&self, q: usize, free: &[M3], at: impl Fn(u32) -> [f64; 3]) -> [f64; 3] {
+        let mut apart = [0.0; 3];
+        for t in self.nodes(q) {
+            let v = if t.loose { at(t.node) } else { times3(&free[t.node as usize], at(t.node)) };
+            (0..3).for_each(|d| apart[d] += t.share * v[d]);
+        }
+        times3(&self.springs[q], apart)
+    }
+    /// What it puts between two of its nodes.
+    fn block(&self, q: usize, a: usize, b: usize, free: &[M3]) -> M3 {
+        let (i, j) = (self.nodes(q)[a], self.nodes(q)[b]);
+        mat3_mul(&mat3_mul(&free[i.node as usize], &self.springs[q]), &free[j.node as usize]).map(|v| i.share * j.share * v)
+    }
+}
+
+#[inline]
+fn times3(m: &M3, v: [f64; 3]) -> [f64; 3] {
+    std::array::from_fn(|r| m[3 * r] * v[0] + m[3 * r + 1] * v[1] + m[3 * r + 2] * v[2])
 }
 
 /// How many multiplications a node a factor may take to make, by how often and how exactly the
@@ -1757,10 +1859,10 @@ pub struct System {
     open: usize,
     /// What ties nodes to each other beside the elements: in the system's own order, and how each
     /// node moves only as it is free to; less what of it is in the matrix.
-    links: Vec<Link>,
-    /// Of many links, each node that any has with where in `tied` its own begin; there the link and which of its nodes, in order.
+    links: Links,
+    /// Of many links, each node that any has with where in `tied` its own begin; there the link and how much the node counts in it, in order.
     ties: Vec<(u32, u32)>,
-    tied: Vec<(u32, u32)>,
+    tied: Vec<(u32, f64)>,
     lumps: Vec<(u32, M3)>,
     /// What holds nodes to where they are, as [`System::relink`] was told.
     springs: Vec<(u32, M3)>,
@@ -2041,7 +2143,7 @@ impl System {
             eprintln!("    system: {} nodes, {} blocks of {} colours, {threads} threads; elements {:?}", e.nodes, a.parts.len(), order.colours.len(), t.elapsed() - t2);
         }
         let free: Vec<M3> = if !e.changes { Vec::new() } else { order.old.iter().map(|&i| e.free[i as usize]).collect() };
-        System { order, a, corner, ends, held, rigid, threads, ready: Default::default(), plan, factor: Default::default(), before: Default::default(), room: std::sync::Mutex::new(room), open: e.last.len(), links: Vec::new(), ties: Vec::new(), tied: Vec::new(), lumps: Vec::new(), springs: Vec::new(), ways: Default::default(), bare: Vec::new(), free, often: [worth::OFTEN, worth::SEARCH].contains(&e.worth) || !e.last.is_empty(), queue: Default::default(), shape: (!direct).then(|| (e.tets.to_vec(), e.at.to_vec())), late: Default::default(), late_factor: Default::default() }
+        System { order, a, corner, ends, held, rigid, threads, ready: Default::default(), plan, factor: Default::default(), before: Default::default(), room: std::sync::Mutex::new(room), open: e.last.len(), links: Links::default(), ties: Vec::new(), tied: Vec::new(), lumps: Vec::new(), springs: Vec::new(), ways: Default::default(), bare: Vec::new(), free, often: [worth::OFTEN, worth::SEARCH].contains(&e.worth) || !e.last.is_empty(), queue: Default::default(), shape: (!direct).then(|| (e.tets.to_vec(), e.at.to_vec())), late: Default::default(), late_factor: Default::default() }
     }
 
     fn block(&mut self, p: Place) -> &mut M3 {
@@ -2117,8 +2219,9 @@ impl System {
                 touched.push(p);
             }
         }
-        self.links = links.iter().map(|l| Link { nodes: l.nodes.iter().map(|n| (self.order.new[n.0 as usize], n.1)).collect(), spring: l.spring }).collect();
-        self.lumps = lumps.sorted().map(|(v, m)| (v, within(&self.free[v as usize], m))).collect();
+        self.links = Links::of(links, &self.order.new, &self.free);
+        let all: Vec<(u32, &M3)> = lumps.sorted().collect();
+        self.lumps = pool::runs(all.len(), SOME, |i| (all[i].0, within(&self.free[all[i].0 as usize], all[i].1)));
         self.springs = springs.iter().map(|(v, m)| { let v = self.order.new[*v as usize]; (v, within(&self.free[v as usize], m)) }).collect();
         (self.ties, self.tied) = if self.lumps.is_empty() { Default::default() } else { by_node(&self.links, self.free.len()) };
         assert!(self.ties.iter().map(|t| t.0).eq(self.lumps.iter().map(|l| l.0)), "a node's links and what stands for them do not match");
@@ -2191,17 +2294,25 @@ impl System {
         }).collect();
         springs.sort_by_key(|l| (l.0, l.1));
         let nc = self.corner.nodes();
-        let tied = Bsr::<3, 3>::build(team, nc, nc, |i, put| {
+        // (Both at once, one over the other: in the coarse levels' order what stands between the corners there, and how that is
+        // less than what stands on each of them.)
+        let both = Bsr::<6, 3>::build(team, nc, nc, |i, put| {
             let i = place[i] as usize;
-            let mut add = |j: usize, b: &[[f64; 3]; 3]| plus_product(put.at(ring[j] as usize), b, &ONE, &[1.0; 3]);
-            springs[springs.partition_point(|l| (l.0 as usize) < i)..].iter().take_while(|l| l.0 as usize == i).for_each(|l| add(l.1 as usize, &l.2));
-            ties.less_of(i).for_each(|l| add(l.1 as usize, &l.2.map(|r| r.map(|x| -HOLD * x))));
-            ties.add(i, add);
-        });
-        let beyond = Bsr::<3, 3>::build(team, nc, nc, |i, put| {
-            let mut less = |j: usize, b: &[[f64; 3]; 3]| plus_product(put.at(j), b, &ONE, &[-1.0; 3]);
-            ties.less_of(i).for_each(|l| less(l.1 as usize, &l.2));
-            ties.add(i, less);
+            springs[springs.partition_point(|l| (l.0 as usize) < i)..].iter().take_while(|l| l.0 as usize == i).for_each(|(_, j, b)| {
+                let to = put.at(ring[*j as usize] as usize);
+                (0..3).for_each(|r| (0..3).for_each(|c| to[r][c] += b[r][c]));
+            });
+            let mut add = |j: usize, b: &[[f64; 3]; 3], f: f64| {
+                let to = put.at(ring[j] as usize);
+                for r in 0..3 {
+                    for c in 0..3 {
+                        to[r][c] += f * b[r][c];
+                        to[3 + r][c] -= b[r][c];
+                    }
+                }
+            };
+            ties.less_of(&self.lumps, i).for_each(|(j, b)| add(j, &b, -HOLD));
+            ties.add(i, |j, b| add(j, b, 1.0));
         });
         // (A wide one at once by what it takes of each group: see [`WIDE`].)
         let many: Vec<usize> = (0..ties.pulls.len()).filter(|&k| ties.pulls[k].len() > WIDE).collect();
@@ -2212,11 +2323,13 @@ impl System {
                     plus_product(of.entry(to).or_insert([[0.0; 6]; 3]), &std::array::from_fn(|r| std::array::from_fn(|c| g[3 * c + r])), p, &[1.0; 3]);
                 }
             }
-            (rows(&self.links[k].spring), of)
+            (rows(&self.links.springs[k]), of)
         }).collect();
         let wide = many.iter().map(|&k| ties.pulls[k].iter().map(|(i, g, gs)| (*i, g.map(|x| x as f32), gs.map(|x| x as f32))).collect()).collect();
-        let at = (0..nc as u32).filter(|&i| beyond.ptr[i as usize] < beyond.ptr[i as usize + 1]).collect();
-        Below::new(team, ways.clone(), exact, Some((tied, groups)), Slack { at, rows: Rows::of(team, &beyond, |_, _| true), wide })
+        let many = |i: usize| { let i = ring[i] as usize; (both.ptr[i + 1] - both.ptr[i]) as usize };
+        let at = (0..nc as u32).filter(|&i| many(i as usize) > 0).collect();
+        let beyond = Rows::made(team, nc, many, |i| both.row(ring[i] as usize).map(|(j, b)| (place[j] as usize, [b[3], b[4], b[5]])));
+        Below::new(team, ways.clone(), exact, Some((both, groups)), Slack { at, rows: beyond, wide })
     }
 
     /// The ways between the levels, by the mesh as it is without links and springs.
@@ -2256,16 +2369,34 @@ impl System {
     /// them, and that took the conjugate gradients a hundred steps and more to find: a pipe's clamp takes 7 to 22 now for 16 to 132.)
     fn ties_of_corners(&self, team: &Team) -> CornerTies {
         let free = |c: u32| &self.free[self.order.new[self.order.corner_old[c as usize] as usize] as usize];
-        let less: Vec<Vec<(u32, u32, [[f64; 3]; 3])>> = self.lumps.iter().map(|(v, m)| {
+        let nc = self.corner.nodes();
+        let mut less_ptr = vec![0u32; nc + 1];
+        for (v, _) in &self.lumps {
             let [p, q] = self.ends[*v as usize];
-            let by = |f: f64| -> [[f64; 3]; 3] { std::array::from_fn(|r| std::array::from_fn(|c| -f * m[3 * r + c])) };
-            if p == q { vec![(p, p, by(1.0))] } else { vec![(p, p, by(0.25)), (q, q, by(0.25)), (p, q, by(0.25)), (q, p, by(0.25))] }
-        }).collect();
+            if p == q { less_ptr[p as usize + 1] += 1 } else { [p, q].iter().for_each(|&i| less_ptr[i as usize + 1] += 2) }
+        }
+        (0..nc).for_each(|i| less_ptr[i + 1] += less_ptr[i]);
+        let mut fill = less_ptr.clone();
+        let mut less = vec![(0u32, 0u32, 0.0f64); less_ptr[nc] as usize];
+        for (k, (v, _)) in self.lumps.iter().enumerate() {
+            let [p, q] = self.ends[*v as usize];
+            let mut put = |i: u32, j: u32, f: f64| {
+                less[fill[i as usize] as usize] = (j, k as u32, f);
+                fill[i as usize] += 1;
+            };
+            if p == q { put(p, p, 1.0) } else { [(p, p), (q, q), (p, q), (q, p)].iter().for_each(|&(i, j)| put(i, j, 0.25)) }
+        }
+        let to = Shared::of(&mut less);
+        team.run(nc.div_ceil(SOME), |k| {
+            for i in k * SOME..nc.min((k + 1) * SOME) {
+                // Safety: each corner's own.
+                unsafe { to.part(less_ptr[i] as usize..less_ptr[i + 1] as usize) }.sort_unstable_by_key(|l| (l.0, l.1));
+            }
+        });
         // Of each link, what each corner takes of it, and that times its spring.
         let pulls: Vec<Vec<(u32, M3, M3)>> = team.each(self.links.len(), |k| {
-            let l = &self.links[k];
             let mut of: Vec<(u32, M3, M3)> = Vec::with_capacity(8);
-            for &(v, c) in &l.nodes {
+            for &Tied { node: v, share: c, .. } in self.links.nodes(k) {
                 let [p, q] = self.ends[v as usize];
                 let f = &self.free[v as usize];
                 for (e, w) in if p == q { [(p, c), (p, 0.0)] } else { [(p, 0.5 * c), (q, 0.5 * c)] } {
@@ -2278,11 +2409,10 @@ impl System {
             }
             for (e, g, gs) in &mut of {
                 *g = mat3_mul(free(*e), g);
-                *gs = mat3_mul(g, &l.spring);
+                *gs = mat3_mul(g, &self.links.springs[k]);
             }
             of
         });
-        let nc = self.corner.nodes();
         let mut ptr = vec![0u32; nc + 1];
         pulls.iter().flatten().for_each(|o| ptr[o.0 as usize + 1] += 1);
         (0..nc).for_each(|i| ptr[i + 1] += ptr[i]);
@@ -2294,9 +2424,7 @@ impl System {
                 fill[o.0 as usize] += 1;
             }
         }
-        let mut less: Vec<(u32, u32, [[f64; 3]; 3])> = less.into_iter().flatten().collect();
-        less.sort_by_key(|l| (l.0, l.1));
-        CornerTies { less, pulls, ptr, of }
+        CornerTies { less_ptr, less, pulls, ptr, of }
     }
 
     fn there(&self, v: &[f64]) -> Vec<f64> {
@@ -2322,26 +2450,17 @@ impl System {
     /// `y = a x`, in the system's own order.
     fn times(&self, team: &Team, x: &[f64], y: &mut [f64], desk: &mut Desk) {
         self.a.mul(team, x, y, desk);
-        let times = |m: &M3, v: [f64; 3]| -> [f64; 3] { std::array::from_fn(|r| m[3 * r] * v[0] + m[3 * r + 1] * v[1] + m[3 * r + 2] * v[2]) };
         let at = |x: &[f64], i: u32| -> [f64; 3] { std::array::from_fn(|d| x[3 * i as usize + d]) };
-        let pull = |l: &Link| -> [f64; 3] {
-            let mut apart = [0.0; 3];
-            for &(i, c) in &l.nodes {
-                let v = times(&self.free[i as usize], at(x, i));
-                (0..3).for_each(|d| apart[d] += c * v[d]);
-            }
-            times(&l.spring, apart)
-        };
         if self.links.len() < MANY_LINKS || self.ties.is_empty() {
-            for l in &self.links {
-                let f = pull(l);
-                for &(i, c) in &l.nodes {
-                    let v = times(&self.free[i as usize], f);
-                    (0..3).for_each(|d| y[3 * i as usize + d] += c * v[d]);
+            for q in 0..self.links.len() {
+                let f = self.links.pull(q, &self.free, |i| at(x, i));
+                for t in self.links.nodes(q) {
+                    let v = times3(&self.free[t.node as usize], f);
+                    (0..3).for_each(|d| y[3 * t.node as usize + d] += t.share * v[d]);
                 }
             }
             for (i, m) in &self.lumps {
-                let v = times(m, at(x, *i));
+                let v = times3(m, at(x, *i));
                 (0..3).for_each(|d| y[3 * *i as usize + d] -= v[d]);
             }
         } else {
@@ -2353,7 +2472,7 @@ impl System {
             // Safety: each piece writes its own links, and then its own nodes.
             team.run(self.links.len().div_ceil(size), |k| {
                 for q in k * size..((k + 1) * size).min(self.links.len()) {
-                    unsafe { *to.at(q) = pull(&self.links[q]) };
+                    unsafe { *to.at(q) = self.links.pull(q, &self.free, |i| at(x, i)) };
                 }
             });
             let size = self.ties.len().div_ceil(1024).max(16);
@@ -2362,12 +2481,14 @@ impl System {
                 for q in k * size..((k + 1) * size).min(self.ties.len()) {
                     let (i, from) = self.ties[q];
                     let until = self.ties.get(q + 1).map_or(self.tied.len(), |t| t.1 as usize);
+                    let free = &self.free[i as usize];
+                    let loose = crate::sparse::is_identity(free);
                     for &(l, c) in &self.tied[from as usize..until] {
-                        let (c, v) = (self.links[l as usize].nodes[c as usize].1, times(&self.free[i as usize], pulls[l as usize]));
+                        let v = if loose { pulls[l as usize] } else { times3(free, pulls[l as usize]) };
                         (0..3).for_each(|d| unsafe { *to.at(3 * i as usize + d) += c * v[d] });
                     }
                     // (Nor of what stands for them in the nodes' own blocks: those are in the same order.)
-                    let v = times(&self.lumps[q].1, at(x, i));
+                    let v = times3(&self.lumps[q].1, at(x, i));
                     (0..3).for_each(|d| unsafe { *to.at(3 * i as usize + d) -= v[d] });
                 }
             });
@@ -2420,11 +2541,12 @@ impl System {
             }
         };
         let mut tied: Vec<(u32, u32, u32, M3)> = Vec::new();
-        for l in &self.links {
-            for a in 0..l.nodes.len() {
-                for b in a..l.nodes.len() {
-                    let (i, j) = (old[l.nodes[a].0 as usize], old[l.nodes[b].0 as usize]);
-                    let m = l.block(a, b, &self.free);
+        for q in 0..self.links.len() {
+            let nodes = self.links.nodes(q);
+            for a in 0..nodes.len() {
+                for b in a..nodes.len() {
+                    let (i, j) = (old[nodes[a].node as usize], old[nodes[b].node as usize]);
+                    let m = self.links.block(q, a, b, &self.free);
                     // (The same node on both sides of a link: both ways round.)
                     if a != b && i == j {
                         tied.push((of[i as usize], i, i, turned(&m)));
@@ -2713,30 +2835,25 @@ impl System {
         if self.lumps.is_empty() {
             return;
         }
-        let times = |m: &M3, v: [f64; 3]| -> [f64; 3] { std::array::from_fn(|r| m[3 * r] * v[0] + m[3 * r + 1] * v[1] + m[3 * r + 2] * v[2]) };
         // Safety, all through: each piece writes to its own nodes only, and nobody to `x`.
         let at = |i: u32| -> [f64; 3] { std::array::from_fn(|d| unsafe { *x.at(3 * i as usize + d) as f64 }) };
         let mut pulls = vec![[0.0; 3]; self.links.len()];
         let to = Shared::of(&mut pulls);
         team.run(self.links.len().div_ceil(256), |k| {
             for q in 256 * k..self.links.len().min(256 * k + 256) {
-                let l = &self.links[q];
-                let mut apart = [0.0; 3];
-                for &(i, c) in &l.nodes {
-                    let v = times(&self.free[i as usize], at(i));
-                    (0..3).for_each(|d| apart[d] += c * v[d]);
-                }
-                unsafe { *to.at(q) = times(&l.spring, apart) };
+                unsafe { *to.at(q) = self.links.pull(q, &self.free, at) };
             }
         });
         // (The lumps are those of the nodes that have links, in the same order.)
         team.run(self.lumps.len().div_ceil(64), |k| {
             for q in 64 * k..self.lumps.len().min(64 * k + 64) {
                 let (i, m) = &self.lumps[q];
-                let mut f = times(m, at(*i));
+                let mut f = times3(m, at(*i));
+                let free = &self.free[*i as usize];
+                let loose = crate::sparse::is_identity(free);
                 let until = self.ties.get(q + 1).map_or(self.tied.len(), |t| t.1 as usize);
                 for &(l, c) in &self.tied[self.ties[q].1 as usize..until] {
-                    let (c, v) = (self.links[l as usize].nodes[c as usize].1, times(&self.free[*i as usize], pulls[l as usize]));
+                    let v = if loose { pulls[l as usize] } else { times3(free, pulls[l as usize]) };
                     (0..3).for_each(|d| f[d] -= c * v[d]);
                 }
                 (0..3).for_each(|d| unsafe { *y.at(3 * *i as usize + d) += f[d] as f32 });

@@ -6,6 +6,8 @@
 //! Each module is owned by one workstream; keep cross-module edits small.
 
 pub mod budget;     // time/step budgets shared by every solver
+#[cfg(target_os = "linux")]
+mod pages;          // large tables in large pages
 pub mod pool;       // threads lent to the solvers
 pub mod material;   // what parts are made of: the material type, the printed plastics, strength by direction
 pub mod stock;      // metals, stock and moulded plastics, wood, composites, rubber

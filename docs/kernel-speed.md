@@ -656,3 +656,28 @@ whose mesh came out between 120,000 and 200,000 elements, with no detail to leav
 - Parts that rest on something boiled down to the points they rest on, as single sheets are: a solid has 300 to 5,000 such points, and
   their square costs more than the rounds (58 designs of 290 have such parts; the factor would be 5 to 900 billion multiplications).
 - A mesh between the short run's and the full one's: no nearer the full answer than the short one.
+
+## Large joints, 1 January 2027
+
+Bolted joints with very many places that touch, from d5e852fe, release builds, eight threads, each pair run one after the
+other on the same cluster machine. Every round, its steps and the answers are the same to the last digit in both.
+
+| Joint | Places that touch | Before | After |
+|---|---:|---:|---:|
+| Strip 4 mm thick on a countersunk M6 | 402,000 | 747 s | 587 s |
+| Strip 6 mm thick on the same | 184,000 | 212 s | 179 s |
+| Cover on an M6 | 364,000 | 488 s | 459 s |
+| Strap on an M8 in a tapped hole | 146,000 | 60 s | 55 s |
+
+With the links stored in one piece after that, the second took 204 s where the first of these changes took 220 (a slower
+machine), and its conjugate gradients 106 s for 120.
+
+- Samples of the running program showed about half of each round beside the conjugate gradients, most of it in making the
+  coarse levels again. Their rows were made on all threads but put together on one, and each piece of 48 rows cleared a
+  table as wide as the whole matrix.
+- What the links put between the corners, and what stands for them on each corner alone, came from the same products made
+  twice.
+- Large pages (glibc asking for them, as the allocator does now) took 9, 7 and 2% off three joints, for 5, 12 and 16% more memory. Keeping freed memory instead of
+  handing it back did nearly nothing.
+- The `iter` build leaves small functions of other pieces of a crate as calls. Two of the places that looked slowest in it
+  were not in the release build: time only release builds.

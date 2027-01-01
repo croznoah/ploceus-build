@@ -299,9 +299,11 @@ const SHEARED: f64 = 0.354;
 /// times the width it does.)
 const FIRM: f64 = 20.0;
 
+#[inline]
 fn dot(a: P3, b: P3) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
+#[inline]
 fn sub(a: P3, b: P3) -> P3 {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
@@ -356,6 +358,7 @@ impl Point {
     }
 
     /// How far the first has moved from the second.
+    #[inline]
     fn apart(&self, u: &[f64]) -> P3 {
         let mut s = [0.0; 3];
         for &(v, c) in &self.c {
@@ -365,6 +368,7 @@ impl Point {
     }
     /// Its spring, both ways and sideways: where it slides, none along the way it does. (Sideways alone where it
     /// does not press and what friction gave there is kept: see [`by_the_last`].)
+    #[inline]
     fn spring(&self) -> [f64; 9] {
         let (n, e) = (self.n, self.slides);
         let presses = if self.on { 1.0 } else { 0.0 };
@@ -375,15 +379,20 @@ impl Point {
     }
     /// Whether it is in the solve: it presses, or what friction gave where it did is kept (`kept`: only where it
     /// is renewed with care).
+    #[inline]
     fn rubs(&self, kept: bool) -> bool {
         self.on || kept && self.most > 0.0
     }
     /// How far it has slid along the face from where friction took hold of it, where the first is `s` from the second.
+    #[inline]
     fn slid(&self, s: P3) -> P3 {
         let into = dot(s, self.n);
         std::array::from_fn(|k| s[k] - into * self.n[k] - self.met[k])
     }
 }
+
+/// How many points one thread takes at a time.
+const FEW: usize = 4096;
 
 /// After how many rounds it goes no farther than is of use each round, whatever slides.
 const WANDERS: usize = 8;
@@ -487,8 +496,8 @@ fn lowest_along(was: &[f64], to: &[f64], b: &[f64], points: &[Point], rods: &[Ro
     // Those friction holds: how stiff sideways and by how much at the most, how far it had slid, and how much
     // farther all the way.
     let mut rubbed: Vec<(f64, f64, P3, P3)> = Vec::new();
-    for p in points.iter().filter(|p| touching(p)) {
-        let (at, on) = (p.apart(was), p.apart(&d));
+    let apart = crate::pool::runs(points.len(), FEW, |i| (points[i].apart(was), points[i].apart(&d)));
+    for (p, (at, on)) in points.iter().zip(apart).filter(|p| touching(p.0)) {
         let (k, gap, more) = (by * p.k * p.area, p.gap + dot(at, p.n), dot(on, p.n));
         if p.on {
             bends -= k * more * more;
@@ -528,11 +537,13 @@ fn lowest_along(was: &[f64], to: &[f64], b: &[f64], points: &[Point], rods: &[Ro
     }
     let up = |x: f64| {
         let pressed: f64 = each.iter().map(|&(k, gap, more)| k * (gap + x * more).min(0.0) * more).sum();
-        let rubs: f64 = rubbed.iter().map(|&(k, most, slid, farther)| {
+        // (Found on all threads, and added up one after the other, so that what comes out is the same on any number of them.)
+        let rubs: f64 = crate::pool::runs(rubbed.len(), FEW, |i| {
+            let (k, most, slid, farther) = rubbed[i];
             let s: P3 = std::array::from_fn(|a| slid[a] + x * farther[a]);
             let far = norm(s);
             if far > 0.0 { (k * far).min(most) * dot(s, farther) / far } else { 0.0 }
-        }).sum();
+        }).iter().sum();
         let met: f64 = stops.iter().map(|&(k, play, at, on, e)| {
             let s: P3 = std::array::from_fn(|a| at[a] + x * on[a]);
             match e {
@@ -799,6 +810,7 @@ fn carried(nodes: &[(u32, f64)], at: impl Fn(u32) -> P3, p: P3) -> Option<Vec<(u
     Some(nodes.iter().map(|&(v, w)| (v, w * (1.0 + dot(by, sub(at(v), mid))))).collect())
 }
 
+#[inline]
 fn times(m: &[f64; 9], x: P3) -> P3 {
     std::array::from_fn(|r| m[3 * r] * x[0] + m[3 * r + 1] * x[1] + m[3 * r + 2] * x[2])
 }
@@ -2854,13 +2866,12 @@ fn once<'a>(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[He
             // there after sixty.)
             for round in 0..ROUNDS {
                 rounds += 1;
+                let began = Instant::now();
                 let by = firm[0];
-                let springs: Vec<([f64; 9], P3)> = points.iter().filter(|p| p.rubs(careful)).map(|p| (p.spring().map(|x| by * x), p.n)).collect();
-                let links: Vec<Link> = points
-                    .iter()
-                    .filter(|p| p.rubs(careful))
-                    .zip(&springs)
-                    .map(|(p, s)| Link { nodes: p.c.to_vec(), spring: s.0 })
+                let on: Vec<&Point> = points.iter().filter(|p| p.rubs(careful)).collect();
+                let springs: Vec<[f64; 9]> = crate::pool::runs(on.len(), FEW, |i| on[i].spring().map(|x| by * x));
+                let links: Vec<Link> = crate::pool::runs(on.len(), FEW, |i| Link { nodes: on[i].c.to_vec(), spring: springs[i] })
+                    .into_iter()
                     .chain(rods.iter().flat_map(|r| r.links(loaded)))
                     .collect();
                 let caught: Vec<bool> = kept(&points).iter().map(|k| !k).collect();
@@ -2879,9 +2890,9 @@ fn once<'a>(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[He
                     }
                     linked = (links, resting.clone(), caught.clone());
                 }
-                let on: Vec<&Point> = points.iter().filter(|p| p.rubs(careful)).collect();
+                let relinked = began.elapsed();
                 let mut b: Vec<f64> = if loaded { load.iter().map(|f| part * f).collect() } else { vec![0.0; dim] };
-                for (p, (s, _)) in on.iter().zip(&springs) {
+                for (p, s) in on.iter().zip(&springs) {
                     if p.gap != 0.0 || p.met != [0.0; 3] || p.slides != [0.0; 3] {
                         // (Where it slides, friction pulls it back with all it gives.)
                         let held = times(s, std::array::from_fn(|k| p.met[k] - p.gap * p.n[k]));
@@ -2930,7 +2941,9 @@ fn once<'a>(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[He
                 // lets it: never farther than is downhill.)
                 let some_slide = points.iter().any(|p| p.rubs(careful) && p.slides != [0.0; 3]) || rods.iter().any(|r| r.twist.as_ref().is_some_and(|w| w.slips != 0.0));
                 let was = (fits && !neared && (some_slide || loaded && (guessed > 1 || round >= WANDERS) && last > if round >= WANDERS_ON { 0.001 } else { 0.05 })).then(|| u.clone());
+                let ready = began.elapsed();
                 cg = system.solve_with(&b, &mut u, &CgOptions { tol, max_iter: 3000, deadline: Some(deadline), threads: 0 }, false, spine.is_some().then_some(&aid));
+                let solved = began.elapsed();
                 iterations += cg.iterations;
                 if cg.timed_out || Instant::now() > deadline {
                     return Err(out_of_time("solving for how the parts press on each other"));
@@ -3195,6 +3208,7 @@ fn once<'a>(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[He
                 found |= last <= 0.05;
                 if dbg {
                     eprintln!("  assembly: round {round}{}, firm {by}: {:.3}% of the push on the wrong side, {} iterations, {} of {} points on, {:?}", if !loaded { " (tightening)".to_string() } else if let Some(s) = step { format!(" (step {} of {steps})", s + 1) } else { String::new() }, 100.0 * last, cg.iterations, points.iter().filter(|p| p.on).count(), points.len(), start.elapsed());
+                    eprintln!("    it took {relinked:?} to link, {:?} to push, {:?} to solve, {:?} to look", ready - relinked, solved - ready, began.elapsed() - solved);
                 }
                 // One that comes off goes many times farther each round, as ever fewer points touch it:
                 // which of them are the last changes nothing.
