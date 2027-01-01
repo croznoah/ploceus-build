@@ -1191,6 +1191,7 @@ type Grouped = ([[f64; 3]; 3], std::collections::BTreeMap<usize, [[f64; 6]; 3]>)
 impl Below {
     /// `tied`: what links and springs add between the corners, in the order `exact` was made in (the upper half of each block).
     fn new(team: &Team, ways: std::sync::Arc<Ways>, exact: &Exact, tied: Option<(Bsr<6, 3>, Vec<Grouped>)>, slack: Slack) -> Below {
+        let joined = tied.is_some();
         let mut tied = tied.map(|(t, wide)| {
             let t = exact.first_t.times(team, &Bsr::<3, 6>::build(team, t.rows(), exact.first.width, |i, put| {
                 for (j, x) in t.row(i) {
@@ -1238,6 +1239,9 @@ impl Below {
                     }
                 }
             }
+        }
+        if joined {
+            (0..n).for_each(|i| dense[i * n + i] *= 1.0 + PROP);
         }
         let most = (0..n).map(|i| dense[i * n + i].abs()).fold(0.0, f64::max);
         crate::sparse::cholesky(&mut dense, n, most);
@@ -1309,6 +1313,11 @@ const WIDE: usize = 48;
 /// turned it, and the conjugate gradients took a thousand steps and did not settle. They take 45 with this, and as many with a hundred times
 /// as much or a tenth.)
 const HOLD: f64 = 1e-5;
+/// And how much more than it is the coarsest level is held where parts are joined, of its own stiffness. (A part that only just touches others
+/// is held by next to nothing as a whole, which [`HOLD`] takes its share of. An oak shelf resting on two rods was pushed so far by what is
+/// rounded in single precision that nothing else came through: the conjugate gradients stood still from the fortieth step to the thousandth, at
+/// 5e-5 of the load. They take 16 with this, and with a tenth of it 26. What the parts do as a whole comes from [`crate::spine`].)
+const PROP: f64 = 1e-5;
 
 /// See [`System::ties_of_corners`].
 struct CornerTies {
@@ -3009,6 +3018,39 @@ mod tests {
             let (ways, _) = Ways::new(team, &a, &rigid, &place);
             assert!(ways.sizes.last().is_some_and(|&l| l <= 6 * LAST), "levels {:?}", ways.sizes);
         });
+    }
+    /// A block that another only just holds: how far it goes as a whole drowned all the rest in single precision, and the steps stood still. See [`PROP`].
+    #[test]
+    fn a_part_held_by_next_to_nothing_takes_few_steps() {
+        use crate::fea::{tensor_of, stiffness, Elastic, QuadMesh};
+        use crate::tetmesh::{self, SizeGrid, TetMeshOptions};
+        let block = |lo: [f64; 3], hi: [f64; 3]| {
+            let (v, t) = tetmesh::box_surface(lo, hi);
+            QuadMesh::from_linear(&tetmesh::tetrahedralize(&v, &t, &SizeGrid::uniform(lo, hi, 2.5, 12), &TetMeshOptions::default()).unwrap())
+        };
+        let meshes = [block([0.0; 3], [20.0, 20.0, 10.0]), block([0.0, 0.0, 10.0], [20.0, 20.0, 40.0])];
+        let c = tensor_of(&Elastic::isotropic(2100.0, 0.35, 1.0).stiffness());
+        let under = meshes[0].nodes.len();
+        let at: Vec<[f64; 3]> = meshes.iter().flat_map(|m| m.nodes.iter().copied()).collect();
+        let tets: Vec<[u32; 10]> = meshes[0].tets.iter().copied().chain(meshes[1].tets.iter().map(|t| t.map(|i| i + under as u32))).collect();
+        let few = meshes[0].tets.len();
+        let blocks = |e: usize| if e < few { stiffness(&meshes[0], e, &c) } else { stiffness(&meshes[1], e - few, &c) };
+        let free: Vec<M3> = at.iter().map(|p| if p[2] < 1e-9 { [0.0; 9] } else { [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0] }).collect();
+        let mut system = System::new(&Elements { nodes: at.len(), tets: &tets, blocks: &blocks, free: &free, at: &at, worth: 0.0, kin: None, last: &[], changes: true }, 4);
+        let mut spine = crate::spine::Spine::new(&meshes.iter().map(|m| (&m.nodes[..], &m.tets[..])).collect::<Vec<_>>(), &free, &at, &system);
+        let top: Vec<u32> = (0..under as u32).filter(|&i| at[i as usize][2] > 10.0 - 1e-9).collect();
+        let links: Vec<Link> = (under..at.len()).filter(|&i| at[i][2] < 10.0 + 1e-9).map(|i| {
+            let far = |j: u32| { let (p, q) = (at[i], at[j as usize]); (p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2) };
+            let near = top.iter().copied().min_by(|&a, &b| far(a).total_cmp(&far(b)).then(a.cmp(&b))).unwrap();
+            Link { nodes: vec![(i as u32, 1.0), (near, -1.0)], spring: [1e-6, 0.0, 0.0, 0.0, 1e-6, 0.0, 0.0, 0.0, 1e-6] }
+        }).collect();
+        system.relink(&links, &[]);
+        spine.joined(&at, links.iter().map(|l| (&l.nodes[..], l.spring)));
+        let load: Vec<f64> = at.iter().flat_map(|p| if p[2] > 40.0 - 1e-9 { [1.0, 0.0, -2.0] } else { [0.0; 3] }).collect();
+        let aid = |each: Each, r: &[f64], z: &mut [f64]| spine.go(each, &at, r, z);
+        let mut u = vec![0.0; load.len()];
+        let done = system.solve_with(&load, &mut u, &CgOptions { tol: 1e-5, threads: 4, ..Default::default() }, false, Some(&aid));
+        assert!(done.converged && done.iterations < 60, "{done:?}");
     }
     /// A block that stands on another by nothing but the links between them, pushed aside and down: the two lean as one.
     /// (Where the levels knew of the links only what each does to its own node, this took 154 steps, and now 34.)

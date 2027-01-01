@@ -230,19 +230,19 @@ pub(crate) fn outward(problem: &FeaProblem, t: u32, n: P3, p: P3) -> (P3, f64) {
 }
 
 /// How far a part's surface goes on from a place on it, the way `into` along it and round its edges, before it is no more of what `on` says
-/// (of a place, and how far along the way that is). None that is not at once is nought.
-pub(crate) fn goes_on_for(own: &TriIndex, on: &dyn Fn(P3, f64) -> bool, from: P3, into: P3) -> f64 {
+/// (of a place, and how far along the way that is). None that is not at once is nought, and farther than `enough` is as good as no end.
+pub(crate) fn goes_on_for(own: &TriIndex, on: &dyn Fn(P3, f64) -> bool, from: P3, into: P3, enough: f64) -> f64 {
     let near = |p: P3| {
         let t = own.nearest_by(p, |_| 0.0).0;
         let [a, b, c] = own.t[t as usize].map(|i| own.v[i as usize]);
         (closest_on_tri(p, a, b, c), own.normals[t as usize])
     };
-    let most = own.v.iter().fold(0.0f64, |m, p| m.max(dist(*p, from))) * 4.0;
+    let most = (own.v.iter().fold(0.0f64, |m, p| m.max(dist(*p, from))) * 4.0).min(enough);
     // (Just in from the edge it starts at, whose two faces are as near.)
     let (mut at, mut n) = near(add(from, scale(into, 1e-3)));
     let (mut way, mut far, mut was) = (into, 0.0, n);
     let mut step: f64 = 0.02;
-    while far < most {
+    while far <= most {
         // (Not off to the side either: past an edge that runs aslant what is nearest lies on along it.)
         let beside = unit(cross(n, way));
         let go = |way: P3, s: f64| {
@@ -676,7 +676,7 @@ impl<'a> Judge<'a> {
             let (Some(own), Some(holds)) = (&own, &holds) else { continue };
             let wide = crate::pool::runs(inward.len(), 16, |i| {
                 let l = &lines[from + i];
-                goes_on_for(own, &|p, _| holds.distance(p) < 1e-3, scale(add(l.a, l.b), 0.5), inward[i])
+                goes_on_for(own, &|p, _| holds.distance(p) < 1e-3, scale(add(l.a, l.b), 0.5), inward[i], f64::INFINITY)
             });
             lines[from..].iter_mut().zip(wide).for_each(|(l, w)| l.across = w);
         }
@@ -2179,7 +2179,7 @@ mod tests {
             let t = vec![[0, 1, 2], [3, 5, 4], [0, 3, 4], [0, 4, 1], [1, 4, 5], [1, 5, 2], [2, 5, 3], [2, 3, 0]];
             let (own, held) = (TriIndex::new(&v, &t), TriIndex::new(&v, &[[0, 1, 2]]));
             for x in [3.0, 7.0, 12.0].into_iter().filter(|x| *x < 38.0 * c) {
-                let (wide, is) = (goes_on_for(&own, &|p, _| held.distance(p) < 1e-3, [x, 0.0, 0.0], [0.0, 1.0, 0.0]), x * s / c);
+                let (wide, is) = (goes_on_for(&own, &|p, _| held.distance(p) < 1e-3, [x, 0.0, 0.0], [0.0, 1.0, 0.0], f64::INFINITY), x * s / c);
                 assert!((wide - is).abs() < 0.1 * is + 0.05, "{lean} degrees, {x} along: {wide} for {is}");
             }
         }
@@ -2215,7 +2215,7 @@ mod tests {
                 for (out, sign) in [(0u32, 1.0), (1, -1.0)] {
                     let (a, b) = (v[id(k, out, 0) as usize], v[id(k + 1, out, 0) as usize]);
                     let mid = scale(add(a, b), 0.5);
-                    let wide = goes_on_for(&own, &|p, _| held.distance(p) < 1e-3, mid, scale(unit([0.0, mid[1], mid[2]]), sign));
+                    let wide = goes_on_for(&own, &|p, _| held.distance(p) < 1e-3, mid, scale(unit([0.0, mid[1], mid[2]]), sign), f64::INFINITY);
                     assert!((1.4..2.6).contains(&wide), "edge {k} of {}, {long} long: {wide}", ["the bore", "the outside"][out as usize]);
                 }
             }

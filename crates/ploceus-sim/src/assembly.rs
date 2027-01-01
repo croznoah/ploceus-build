@@ -1267,8 +1267,8 @@ const SLENDER: f64 = 3.0;
 /// How wide what presses is from each edge of it on, to the next edge that runs as it does: of one joint, on one part. Edges no
 /// further apart than `same` are the same one, of the one part and of the other. `off`: how far what presses is off a place. (Halfway across it is
 /// as near as at the edge: a pin's end half a mm past where its bore's chamfer begins was the other side of a strip so wide, and the pin had
-/// 969 MPa for 128.) `goes`: how far it goes on from a place the one way, for where no such edge is: a three-cornered foot has none.
-fn measure_across(rims: &mut [JointRim], same: f64, off: &(dyn Fn(P3) -> f64 + Sync), goes: &(dyn Fn(P3, P3) -> f64 + Sync)) {
+/// 969 MPa for 128.) `goes`: how far it goes on from a place the one way, endless past so much: for where no such edge is, as a three-cornered foot has none.
+fn measure_across(rims: &mut [JointRim], same: f64, off: &(dyn Fn(P3) -> f64 + Sync), goes: &(dyn Fn(P3, P3, f64) -> f64 + Sync)) {
     let of = |r: &JointRim| -> (P3, P3) { (std::array::from_fn(|k| 0.5 * (r.a[k] + r.b[k])), unit(sub(r.b, r.a))) };
     let all: Vec<(P3, P3)> = rims.iter().map(of).collect();
     let wide = crate::pool::runs(rims.len(), 16, |i| {
@@ -1285,20 +1285,21 @@ fn measure_across(rims: &mut [JointRim], same: f64, off: &(dyn Fn(P3) -> f64 + S
         let on = |t: f64, to: P3| off(std::array::from_fn(|k| mid[k] + t * to[k]));
         over.into_iter().find(|o| on(0.5, o.1) <= here.min(on(1.0, o.1)) + (0.1 * o.0).min(0.05)).map_or_else(|| {
             // (In the middle of a face by whichever side is pressed.)
-            let back = if goes_on { goes(mid, into.map(|x| -x)) } else { 0.0 };
-            goes(mid, into).max(back)
+            let back = if goes_on { goes(mid, into.map(|x| -x), f64::INFINITY) } else { 0.0 };
+            goes(mid, into, f64::INFINITY).max(back)
         }, |o| {
-            let side = |t: f64| { let p: P3 = std::array::from_fn(|k| mid[k] + t * o.1[k]); goes(p, along) + goes(p, along.map(|x| -x)) };
+            // (No farther than it takes to tell: round a shelf's bores it went on for metres, and that took 100 s before the first solve.)
+            let side = |t: f64, enough: f64| { let p: P3 = std::array::from_fn(|k| mid[k] + t * o.1[k]); goes(p, along, enough) + goes(p, along.map(|x| -x), enough) };
             let (from, to) = runs_on(&on_line(rims, &all, i), 0.5 * norm(sub(r.b, r.a)));
             // (At the end of a strip it is as wide as that is long, and no longer than to where it opens out: a tongue of 3 by 20 on a foot of 60 had all of it left out,
             // for the 60 it ends in.)
-            let begins = side(1.0 / 16.0);
+            let begins = side(1.0 / 16.0, 1.5 * (to - from));
             if begins > 0.05 && begins < 1.5 * (to - from) && to - from < 2.0 * begins {
-                return (2..16).map(|k| k as f64 / 16.0).find(|t| side(*t) > 2.0 * begins).map_or(o.0, |t| t * o.0);
+                return (2..16).map(|k| k as f64 / 16.0).find(|t| side(*t, 2.0 * begins) > 2.0 * begins).map_or(o.0, |t| t * o.0);
             }
             // (Where the edge runs on past a strip that goes in from it, no more than some times as wide as that is: behind the corner of an angle
             // lies the other leg, as long as that is, and 3 wide.)
-            let least = side(0.25).min(side(0.5));
+            let least = side(0.25, 0.5 * (to - from)).min(side(0.5, 0.5 * (to - from)));
             if least > 0.05 && to - from > 2.0 * least { o.0.min(SLENDER * least) } else { o.0 }
         })
     });
@@ -1644,7 +1645,7 @@ fn solve_all(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[H
                     let up = dot(to, n);
                     up.abs() <= play && norm(std::array::from_fn(|k| to[k] - up * n[k])) <= 0.02 + 0.25 * up.abs()
                 };
-                measure_across(&mut ends[k][n..], ON.max(0.05), &off, &|from, into| crate::judge::goes_on_for(&own, &meets, from, into));
+                measure_across(&mut ends[k][n..], ON.max(0.05), &off, &|from, into, enough| crate::judge::goes_on_for(&own, &meets, from, into, enough));
             }
         }
     }
@@ -3821,18 +3822,18 @@ mod tests {
             .chain(edge([0.0, 0.0, 0.0], [2.0, 0.0, 0.0], [0.0, -1.0, 0.0]))
             .chain(edge([2.0, 10.0, 0.0], [0.0, 10.0, 0.0], [0.0, 1.0, 0.0]))
             .collect();
-        measure_across(&mut rims, 0.5, &|_| 0.0, &|_, _| f64::INFINITY);
+        measure_across(&mut rims, 0.5, &|_| 0.0, &|_, _, _| f64::INFINITY);
         for (i, r) in rims.iter().enumerate() {
             let wide = if i < 20 { 2.0 } else { 10.0 };
             assert!((r.across - wide).abs() < 1e-9, "{i}: {r:?}");
         }
         // Where the two do not touch between two edges, they are not of one strip.
-        measure_across(&mut rims, 0.5, &|p| if (p[0] - 1.0).abs() < 0.9 { 0.2 } else { 0.0 }, &|_, _| f64::INFINITY);
+        measure_across(&mut rims, 0.5, &|p| if (p[0] - 1.0).abs() < 0.9 { 0.2 } else { 0.0 }, &|_, _, _| f64::INFINITY);
         assert!(rims[..20].iter().all(|r| r.across.is_infinite()), "{rims:?}");
         // Half a round seat goes straight down from its edges: nothing lies across from them.
         let at = |k: usize| { let (s, c) = (std::f64::consts::PI * k as f64 / 24.0).dsin_cos(); [10.0 * c, 0.0, -10.0 * s] };
         let mut seat: Vec<JointRim> = [(at(0), [-1.0, 0.0, 0.0]), (at(24), [1.0, 0.0, 0.0])].map(|(p, n)| JointRim { a: p, b: [p[0], 5.0, p[2]], glued: false, joined: n, free: up, ring: false, sag: 0.0, round: None, across: f64::INFINITY, here: f64::INFINITY, tip: false, really: None }).to_vec();
-        measure_across(&mut seat, 0.5, &|_| 0.0, &|_, _| f64::INFINITY);
+        measure_across(&mut seat, 0.5, &|_| 0.0, &|_, _, _| f64::INFINITY);
         assert!(seat.iter().all(|r| r.across.is_infinite()), "{seat:?}");
     }
 
