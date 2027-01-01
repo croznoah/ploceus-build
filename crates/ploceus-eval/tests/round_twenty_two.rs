@@ -123,10 +123,11 @@ fn a_bought_hinge_turns() {
     assert!(m.notes.iter().any(|n| n.code == "N0300" && n.text.contains("moves freely")), "{:#?}", m.notes);
 }
 
-/// What a rod presses into a seat it sticks out of does not hang on how the seat's rim is broken: square, by a chamfer of 0.5, or by
-/// a lead of 20 degrees that leaves 23.5 of its 40 mm. (By the last two it was told by what is endless at the edge: 140 and 185 MPa.)
+/// What a rod presses into a seat it sticks out of does not hang on how the seat's rim is broken: square, by a chamfer of 0.5, by a
+/// round of 0.5, or by a lead of 20 degrees that leaves 23.5 of its 40 mm. (But for the first it was told by what is endless at the edge: 140,
+/// 38 and 185 MPa on the meshes they got to. CalculiX has 25.9 for the last.)
 #[test]
-#[ignore = "nightly: three seats solved with their rods"]
+#[ignore = "nightly: four seats solved with their rods"]
 fn a_seats_rim_does_not_decide_what_it_holds() {
     let peak = |rim: &str| {
         let m = evaluate(&format!("part rod material steel {{ r = cylinder(d: 25, h: 80) at {{x: 0, y: -40, z: 30}} along +y }}\npart block material al6082 made: machined {{\n  b = box(62, 40, h: 30)\n  seat = cut cylinder(d: 25, h: 42) at {{x: 0, y: -21, z: 30}} along +y\n{rim}}}\nfixed block.b.bottom\nload 12000 N on rod.r.side toward -z\ncheck assembly_safety(block) >= 5\n"));
@@ -136,9 +137,50 @@ fn a_seats_rim_does_not_decide_what_it_holds() {
     };
     let square = peak("");
     let chamfer = peak("  lead = chamfer edges(seat.side, b) 0.5\n");
+    let round = peak("  lead = fillet edges(seat.side, b) 0.5\n");
     let cone = peak("  one = cut cone(d1: 31, d2: 25, h: 8.24) at {x: 0, y: -20, z: 30} along +y\n  two = cut cone(d1: 31, d2: 25, h: 8.24) at {x: 0, y: 20, z: 30} along -y\n");
     assert!((chamfer / square - 1.0).abs() < 0.1, "{chamfer} for {square}");
+    assert!((round / square - 1.0).abs() < 0.1, "{round} for {square}");
     assert!((cone / (square * 40.0 / 23.5) - 1.0).abs() < 0.15, "{cone} for {square}");
+}
+
+/// What a part breaks at beside what presses on it counts, however thick the part is there: past a slit, at the root of a ledge, at a
+/// step right behind the pressed strip, and at a small hole under it. (What lay within a quarter of the whole body of a pressed edge was left
+/// out as that edge's own: these four passed with 4.3, 1.05, 2.1 and 1.7. Plain loads on the same steps and holes, and a plane solver of our
+/// own with finer and finer meshes, have 0.3, 0.25, 0.35 to 0.45 and 0.85 at the most.)
+#[test]
+#[ignore = "nightly: four pressed parts"]
+fn a_pressed_edge_hides_nothing_but_its_own_spike() {
+    let holds = |body: &str, ram: &str, rest: &str| {
+        let m = evaluate(&format!("part body material steel made: machined {{\n{body}}}\npart ram material alloysteel made: machined {{ {ram} }}\n{rest}\ncheck assembly_safety(body) >= 1\n"));
+        let c = check(&m, "assembly_safety(body");
+        assert_eq!(c.pass, Some(false), "{body}: {c:?}");
+        c.detail.split("is ").nth(1).and_then(|t| t.split(' ').next()?.parse::<f64>().ok()).unwrap_or_else(|| panic!("{c:?}"))
+    };
+    let arm = holds(
+        "  b = box(60, 10, h: 40)\n  arm = add box(2, 10, h: 10) at {x: 29, y: 0, z: 40}\n  slit = cut box(1, 12, h: 6) at {x: 27.5, y: 0, z: 35.5}\n  foot = cut cylinder(d: 1, h: 12) at {x: 27.5, y: -6, z: 35.5} along +y\n  lead = chamfer edges(slit.side(-x), b.top) 0.5\n",
+        "r = box(56.8, 10, h: 10) at {x: -1.6, y: 0, z: 40}",
+        "fixed body.b.bottom\nload 20000 N on ram.r.top toward -z\nload 220 N on body.arm.top toward +x",
+    );
+    assert!((0.26..0.34).contains(&arm), "{arm}");
+    let ledge = holds(
+        "  b = box(200, 10, h: 60)\n  lip = add box(8, 10, h: 4) at {x: 104, y: 0, z: 56}\n  root = fillet edges(b.side(+x), lip.bottom) 1\n  lead = chamfer edges(lip.side(+x), lip.top) 0.5\n",
+        "r = box(1.5, 10, h: 2) at {x: 106.75, y: 0, z: 60}",
+        "fixed body.b.bottom\nload 2200 N on ram.r.top toward -z",
+    );
+    assert!((0.22..0.3).contains(&ledge), "{ledge}");
+    let hole = holds(
+        "  b = box(200, 10, h: 60)\n  lead = chamfer edges(b.side(+x), b.top) 0.5\n  eye = cut cylinder(d: 2, h: 12) at {x: 94, y: -6, z: 54} along +y\n",
+        "r = box(210, 10, h: 20) at {x: 0, y: 0, z: 60}",
+        "fixed body.b.bottom\nload 199500 N on ram.r.top toward -z",
+    );
+    assert!((0.5..0.9).contains(&hole), "{hole}");
+    let step = holds(
+        "  h = box(42, 10, h: 60) at {x: 0, y: 0, z: 40}\n  s = add box(34, 10, h: 40)\n  root = fillet edges([s.side(+x), s.side(-x)], h.bottom) 1\n  lead = chamfer edges([h.side(+x), h.side(-x)], h.bottom) 0.5\n",
+        "b = box(20, 10, h: 30) at {x: 28, y: 0, z: 10} }\npart left material alloysteel made: machined { b = box(20, 10, h: 30) at {x: -28, y: 0, z: 10}",
+        "fixed ram.b.bottom, left.b.bottom\nload 20000 N on body.s.bottom toward -z",
+    );
+    assert!((0.3..0.55).contains(&step), "{step}");
 }
 
 /// The gap from a chamfer round a bore to the pin in it was measured square to the chamfer, past its

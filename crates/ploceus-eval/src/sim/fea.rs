@@ -1416,12 +1416,14 @@ impl ploceus_sim::fea::SurfaceSnap for Faces {
         let q = s.eval(uv.x, uv.y);
         Some([q.x, q.y, q.z])
     }
+    fn square(&self, face: u32, p: [f64; 3]) -> Option<[f64; 3]> {
+        let s = self.surfaces.get(face as usize)?;
+        let uv = s.project(v3(p[0], p[1], p[2]));
+        let n = s.normal(uv.x, uv.y);
+        Some([n.x, n.y, n.z])
+    }
     fn smooth(&self, a: u32, b: u32, p: [f64; 3]) -> bool {
-        let way = |f: u32| {
-            let s = self.surfaces.get(f as usize)?;
-            let uv = s.project(v3(p[0], p[1], p[2]));
-            Some(s.normal(uv.x, uv.y))
-        };
+        let way = |f: u32| self.square(f, p).map(|n| v3(n[0], n[1], n[2]));
         // (Which way round a face's own normal goes is not said.)
         way(a).zip(way(b)).is_some_and(|(a, b)| a.dot(b).abs() > 0.97)
     }

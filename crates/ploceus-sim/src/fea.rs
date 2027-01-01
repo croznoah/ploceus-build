@@ -512,6 +512,10 @@ pub trait SurfaceSnap: Send + Sync {
     fn face_of(&self, tri: u32) -> u32;
     /// The point of face `face`'s surface nearest `p`, if found.
     fn project(&self, face: u32, p: P3) -> Option<P3>;
+    /// Square to face `face` at the point of it nearest `p`, out of it or into it: which is not said.
+    fn square(&self, _face: u32, _p: P3) -> Option<P3> {
+        None
+    }
     /// Whether two faces run into each other smoothly at `p`, as a round does into its walls.
     fn smooth(&self, _a: u32, _b: u32, _p: P3) -> bool {
         false
