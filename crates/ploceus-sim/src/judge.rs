@@ -234,27 +234,29 @@ pub(crate) fn goes_on_for(own: &TriIndex, on: &dyn Fn(P3, f64) -> bool, from: P3
     let most = own.v.iter().fold(0.0f64, |m, p| m.max(dist(*p, from))) * 4.0;
     // (Just in from the edge it starts at, whose two faces are as near.)
     let (mut at, mut n) = near(add(from, scale(into, 1e-3)));
-    let (mut way, mut far) = (into, 0.0);
+    let (mut way, mut far, mut was) = (into, 0.0, n);
     let mut step: f64 = 0.02;
     while far < most {
         let go = |way: P3, s: f64| {
             let (q, m) = near(add(at, scale(way, s)));
-            (dist(q, at) > 0.5 * s).then_some((q, m, s))
+            (dist(q, at) > 0.5 * s).then_some((q, m, s, way))
         };
-        // Along the face, or where it ends down or up the next one.
-        let on_it = |&(q, _, s): &(P3, P3, f64)| on(q, far + s);
-        let Some((q, m, s)) = [way, scale(n, -1.0), n].into_iter().find_map(|w| go(w, step)).filter(on_it) else {
+        // Along the face, or where it ends down or up the next one. (Right on an edge the next face may be the nearer one already, whose way
+        // in is the way back: it went to and fro over a tube's wall of 2 mm, and that had no end.)
+        let on_it = |&(q, _, s, _): &(P3, P3, f64, P3)| on(q, far + s);
+        let Some((q, m, s, went)) = [way, scale(n, -1.0), n, scale(was, -1.0), was].into_iter().filter(|w| dot3(*w, way) > -0.5).find_map(|w| go(w, step)).filter(on_it) else {
             if step <= 0.02 {
                 return far;
             }
             step = (0.5 * step).max(0.02);
             continue;
         };
-        let to = unit(sub(q, at));
-        let flat = sub(to, scale(m, dot3(to, m)));
-        // (Round an edge it goes on down the next face.)
-        way = if dot3(flat, flat) > 0.25 { unit(flat) } else if dot3(to, n) < 0.0 { scale(n, -1.0) } else { way };
-        (at, n, far) = (q, m, far + s);
+        // (As it went, along the face it has come to. By where it came from the last hundredth of a millimetre, slipping along the rim it
+        // could not go past, turned it round the rim for good.)
+        let flat = sub(went, scale(m, dot3(went, m)));
+        // (Round an edge it goes on down the next face, or up one that stands there.)
+        way = if dot3(flat, flat) > 0.25 { unit(flat) } else { scale(n, if dot3(went, m) > 0.0 { -1.0 } else { 1.0 }) };
+        (at, was, n, far) = (q, n, m, far + s);
         step = (0.15 * far).max(0.02);
     }
     f64::INFINITY
@@ -2119,6 +2121,43 @@ fn on_seg(p: P3, a: P3, b: P3) -> P3 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The end of a tube is as wide as its wall from every edge of it, also where the way across ends right on a corner. (There the face
+    /// beside was the nearer one, whose way in is the way back: to and fro without end, and the wall had no width.)
+    #[test]
+    fn a_tubes_end_is_as_wide_as_its_wall() {
+        for (turned, long) in [(0.0, 30.0), (0.5, 30.0), (0.0, 900.0), (0.5, 900.0)] {
+            // The outer corners lie across from the middles of the inner edges, or from their ends.
+            let (n, r) = (12u32, [11.0, 13.0]);
+            let at = |k: u32, out: usize, x: f64| { let a = std::f64::consts::TAU * (k as f64 + if out == 1 { turned } else { 0.0 }) / n as f64; [x, r[out] * a.dcos(), r[out] * a.dsin()] };
+            let mut v = Vec::new();
+            for x in [0.0, long] {
+                for out in 0..2 {
+                    v.extend((0..n).map(|k| at(k, out, x)));
+                }
+            }
+            let (id, mut t) = (|k: u32, out: u32, far: u32| (2 * far + out) * n + k % n, Vec::new());
+            let mut end = Vec::new();
+            for k in 0..n {
+                let mut four = |a: u32, b: u32, c: u32, d: u32| t.extend([[a, b, c], [a, c, d]]);
+                four(id(k, 1, 0), id(k + 1, 1, 0), id(k + 1, 1, 1), id(k, 1, 1));
+                four(id(k + 1, 0, 0), id(k, 0, 0), id(k, 0, 1), id(k + 1, 0, 1));
+                four(id(k, 0, 1), id(k, 1, 1), id(k + 1, 1, 1), id(k + 1, 0, 1));
+                let ring = [[id(k, 1, 0), id(k, 0, 0), id(k + 1, 0, 0)], [id(k, 1, 0), id(k + 1, 0, 0), id(k + 1, 1, 0)]];
+                t.extend(ring);
+                end.extend(ring);
+            }
+            let (own, held) = (TriIndex::new(&v, &t), TriIndex::new(&v, &end));
+            for k in 0..n {
+                for (out, sign) in [(0u32, 1.0), (1, -1.0)] {
+                    let (a, b) = (v[id(k, out, 0) as usize], v[id(k + 1, out, 0) as usize]);
+                    let mid = scale(add(a, b), 0.5);
+                    let wide = goes_on_for(&own, &|p, _| held.distance(p) < 1e-3, mid, scale(unit([0.0, mid[1], mid[2]]), sign));
+                    assert!((1.4..2.6).contains(&wide), "edge {k} of {}, {long} long: {wide}", ["the bore", "the outside"][out as usize]);
+                }
+            }
+        }
+    }
 
     /// At the rim of a bore, a pull a little aslant: the way down beside the bore stays in the part.
     /// (It came out into the bore two thirds of a millimetre down, and a depth of plastic read 16% too

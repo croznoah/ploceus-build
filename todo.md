@@ -429,7 +429,8 @@ When speed is taken up again: profile the bolted joints first (some tests take 1
 - [x] A welded part whose base only rests begins a finer mesh with what still lay on the floor (2027-01-01). All of it was held down again each time, and came up a row of elements a round: 6 rounds for more than 20 on a motor bracket, and up to four times as fast to its finest mesh.
 - [x] Asked how strong joined parts are, the rounds of what touches what no longer factor all of the equations each time, and a weld's life and its parts' strength come from one solve (2027-01-01): one load case of a motor bracket 274 s for 767.
 - [x] Each step of the loads begins on a finer mesh where the last one ended, and several large load cases are kept side by side for the checks of every part (2027-01-01): an arm on a screw in a captive nut 306 s for 670.
-- [ ] Welded designs of a few parts with several load cases still take long in all: each case is a solve of its own.
+- [x] How wide a held or pressed strip is was measured by a walk that could lose its way at an edge (2027-01-01). It found no end, so too much was left out: a block hung from strips of 3 mm passed at 1.05 where they hold 0.78 by hand; now 0.77. A welded ladder of 13 tubes takes 18 s for 178.
+- [ ] Welded designs of a few parts with several load cases still take long in all: each case is a solve of its own. A motor bracket with all its cases and checks takes 41 minutes.
 
 ## Sources
 

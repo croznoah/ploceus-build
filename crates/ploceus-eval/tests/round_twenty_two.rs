@@ -239,6 +239,19 @@ fn what_is_narrow_hides_no_more_than_its_width() {
     }
 }
 
+/// A block that hangs from a strip of its top along either side, 300 MPa by hand over what holds it where its steel takes 235: 0.78. How wide
+/// the strip is was measured by a walk across it that lost its way at the block's edge and found no end: 1.05 from strips of 3 mm, 0.95 from 12.
+#[test]
+#[ignore = "nightly: a block hung from two strips"]
+fn a_block_hung_from_strips_holds_what_they_do() {
+    for (wide, load) in [(3, 72000), (12, 288000)] {
+        let m = evaluate(&format!("part block material steel made: machined {{ b = box(60, 40, h: 60) at {{x: 0, y: 0, z: 0}} }}\nfixed block.b.top within x {}..30\nfixed block.b.top within x -30..-{}\nload {load} N on block.b.bottom toward -z\ncheck safety_factor(block) >= 1\n", 30 - wide, 30 - wide));
+        let c = check(&m, "safety_factor");
+        let got: f64 = c.detail.split(" is ").nth(1).and_then(|t| t.split(' ').next()).and_then(|t| t.parse().ok()).unwrap_or_else(|| panic!("{c:?}"));
+        assert!(c.pass == Some(false) && (0.7..0.86).contains(&got), "{wide} mm: {c:?}");
+    }
+}
+
 /// Nor is a foot judged by the tip of its sharp corner, where the stress has no end: one with three corners and 219 MPa under it, on the edge of a block
 /// that takes 235, read 600 there.
 #[test]

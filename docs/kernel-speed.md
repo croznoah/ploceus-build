@@ -708,5 +708,12 @@ machine), and its conjugate gradients 106 s for 120.
 - Results of parts solved together were kept in 400 MB, and all of them thrown away when one more did not fit: of four load cases
   with 800,000 elements each, the checks of each part solved them all again. There is 1 GB for them now, and only those asked for
   longest ago go.
+- A welded ladder of 13 rounded tubes spent 160 of its 178 s before there was a mesh, on one edge. How wide a held strip or a pressed one
+  is, is found by a walk across it. At a corner of the tube the walk took the way in of the face beside, which is the way
+  back, and never ended; and each place far off the part was looked up through all the empty cells on the way to it. The walk keeps its way
+  now, and the lookup begins where there are cells: 18 s, the same answer.
+  (The width it found was wrong too, and not only there: a block that hangs from strips of 3 to 12 mm passed at up to 1.05 where
+  they hold 0.78 by hand. It has 0.77 to 0.81 now. Of 219 figures of other designs 13 moved, all of them blocks and bars held on a strip or in a hole.)
+- The motor bracket with all its load cases and all its checks takes 41 minutes. Before these changes it was not done after 2 hours and a quarter.
 - The `iter` build leaves small functions of other pieces of a crate as calls. Two of the places that looked slowest in it
   were not in the release build: time only release builds.

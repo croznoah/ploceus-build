@@ -874,8 +874,11 @@ impl TriIndex {
         let c = [0, 1, 2].map(|k| ((p[k] - self.lo[k]) / self.cell).floor() as i64);
         let mut best = (u32::MAX, f64::INFINITY, f64::INFINITY);
         let maxr = self.dims.iter().copied().max().unwrap() as i64 + 1;
-        // distance from p to the grid box, to start rings at the right place
-        for r in 0..=maxr {
+        // (From far off the grid the first rings have no cell of it, and of the others most lies outside: 40 s for one walk of 150 steps
+        // round the end of a tube of 900 mm.)
+        let top = self.dims.map(|n| n as i64 - 1);
+        let first = (0..3).map(|k| (-c[k]).max(c[k] - top[k])).max().unwrap().max(0);
+        for r in first..=maxr {
             // the closest any cell in ring r can be
             if r > 0 {
                 let ring_d = (r - 1) as f64 * self.cell;
@@ -884,14 +887,17 @@ impl TriIndex {
                 }
             }
             let mut any = false;
-            for dk in -r..=r {
-                for dj in -r..=r {
-                    for di in -r..=r {
-                        if di.abs().max(dj.abs()).max(dk.abs()) != r {
-                            continue;
-                        }
-                        let (i, j, k) = (c[0] + di, c[1] + dj, c[2] + dk);
-                        if i < 0 || j < 0 || k < 0 || i >= self.dims[0] as i64 || j >= self.dims[1] as i64 || k >= self.dims[2] as i64 {
+            for k in (c[2] - r).max(0)..=(c[2] + r).min(top[2]) {
+                for j in (c[1] - r).max(0)..=(c[1] + r).min(top[1]) {
+                    // (Only the two ends of a row that is not itself at the ring's edge.)
+                    let shell = (k - c[2]).abs() == r || (j - c[1]).abs() == r;
+                    let mut i = (c[0] - r).max(if shell { 0 } else { i64::MIN });
+                    while i <= (c[0] + r).min(top[0]) {
+                        if i < 0 || !shell && (i - c[0]).abs() < r {
+                            i = c[0] + r;
+                            if i < 0 {
+                                break;
+                            }
                             continue;
                         }
                         any = true;
@@ -906,6 +912,7 @@ impl TriIndex {
                                 best = (ti, d, s);
                             }
                         }
+                        i += 1;
                     }
                 }
             }
@@ -3493,6 +3500,35 @@ pub fn ring_sector_surface(a: f64, b: f64, th0: f64, th1: f64, z0: f64, z1: f64,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The nearest triangle is the nearest of all, from on the surface, from beside it and from far off. (From far off all the empty
+    /// cells on the way were looked at, and a walk round a tube's end took 40 s.)
+    #[test]
+    fn the_nearest_is_found_from_far_off_too() {
+        // A long strip that waves, one cell of the grid high or so.
+        let mut v = Vec::new();
+        let mut t = Vec::new();
+        for i in 0..600u32 {
+            let x = i as f64 * 1.5;
+            v.extend([[x, 0.0, (x * 0.1).dsin()], [x, 9.0, (x * 0.13).dcos()]]);
+            if i > 0 {
+                let a = 2 * i;
+                t.extend([[a - 2, a, a + 1], [a - 2, a + 1, a - 1]]);
+            }
+        }
+        let index = TriIndex::new(&v, &t);
+        let began = std::time::Instant::now();
+        for (k, off) in [0.01, 1.0, 20.0, 300.0, 800.0, 5000.0].into_iter().enumerate() {
+            for way in [[1.0, 0.0, 0.0], [-1.0, 0.1, 0.0], [0.0, 1.0, 0.2], [0.3, -1.0, 0.0], [0.0, 0.1, 1.0], [0.5, 0.5, -1.0]] {
+                let p = add([137.0 * k as f64 + 20.0, 4.0, 0.3], scale(unit(way), off));
+                let of = |i: u32| { let (a, b, c) = index.tri(i); dist(p, closest_on_tri(p, a, b, c)) };
+                let best = (0..t.len() as u32).map(of).fold(f64::INFINITY, f64::min);
+                let (i, d, _) = index.nearest_by(p, |_| 0.0);
+                assert!((d - best).abs() <= 1e-9 * (1.0 + best) && of(i) == d, "{p:?}: {d} for {best}");
+            }
+        }
+        assert!(began.elapsed() < std::time::Duration::from_secs(5), "{:?}", began.elapsed());
+    }
 
     /// The two-double stage of the exact signs must agree with the expansions wherever it
     /// answers, and leave true ties to them.
