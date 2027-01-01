@@ -798,7 +798,7 @@ impl Asked<'_, '_> {
                     let k = t.parts.iter().position(|&p| p == o).ok_or_else(|| format!("`{}` does not touch `{}`, straight or through others", self.cx.ev.parts[o].name, self.part))?;
                     let j = r.joints.iter().filter(|j| (j.parts == (me, k) || j.parts == (k, me)) && j.area.0 > 0.0).max_by(|x, y| x.opened.total_cmp(&y.opened)).ok_or_else(|| format!("{} and {} do not lie against each other", name(me), name(k)))?;
                     // (A screw that breaks or strips holds nothing shut.)
-                    let gives = [me, k].iter().map(|&k| &t.strength[k]).find(|s| s.0 < 1.0 && s.3.contains(": drawn up with ")).map(|s| s.3.clone());
+                    let gives = [me, k].iter().filter_map(|&k| t.broken[k].as_ref()).min_by(|a, b| a.0.total_cmp(&b.0)).map(|s| s.1.clone());
                     let value = if off || r.loose.contains(&k) || gives.is_some() { f64::INFINITY } else { j.opened };
                     let gives = gives.map_or(String::new(), |g| format!("; {g}: it gives"));
                     // (By how much the gap itself is off, and not by the stress in one of the parts, which it hangs little on.)

@@ -1377,6 +1377,9 @@ pub struct Together {
     pub leaning: Vec<Option<f64>>,
     /// Of each that a screw in it gives before: the same.
     pub screwed: Vec<Option<f64>>,
+    /// The steel screw in each that gives under these loads, or its thread, if one does: how much of them it holds, and why. (Whatever else
+    /// gives there first: four screws pulled with 15 kN each that break at 11 kept a gap shut, as the metal under their heads was weaker still.)
+    pub broken: Vec<Option<(f64, String)>>,
     /// Why it is not known whether they buckle first, of each.
     pub open: Vec<Option<String>>,
     /// Screws: from, into, size, tightened to, N.
@@ -1814,6 +1817,7 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
         }
     }
     let mut screwed = vec![None; members.len()];
+    let mut broken: Vec<Option<(f64, String)>> = vec![None; members.len()];
     let mut strength: Vec<(f64, f64, Vec3, String)> = result.bodies.iter().zip(&mats).enumerate().map(|(k, (r, m))| {
         // (Wood gives a little under a screw's head and along its thread: there it is judged by
         // what the screw holds, below.)
@@ -1845,10 +1849,15 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
             let left = |takes: f64| if takes > b.preload { more / (takes - b.preload) } else { pull.tension / takes };
             let screw = (left(tears).powi(2) + (pull.shear / shears).powi(2)).sqrt();
             let (used, what) = if left(strips) > screw { (left(strips), format!("its thread pulls out at {} N", g(strips))) } else { (screw, format!("{} takes {} N and {} N", s.of.said, g(tears), g(shears))) };
+            let holds = 1.0 / used.max(1e-9);
+            let why = || format!("the {} screw `{}`: drawn up with {} N, pulled with {} N and pushed sideways with {} N, where {what}", s.size, b.name, g(b.preload), g(pull.tension), g(pull.shear));
             for k in [b.parts.0, b.parts.1] {
-                if 1.0 / used.max(1e-9) < strength[k].0 {
+                if holds < 1.0 && broken[k].as_ref().is_none_or(|x| holds < x.0) {
+                    broken[k] = Some((holds, why()));
+                }
+                if holds < strength[k].0 {
                     screwed[k].get_or_insert(strength[k].0);
-                    strength[k] = (1.0 / used, strength[k].1, vec(b.head), format!("the {} screw `{}`: drawn up with {} N, pulled with {} N and pushed sideways with {} N, where {what}", s.size, b.name, g(b.preload), g(pull.tension), g(pull.shear)));
+                    strength[k] = (1.0 / used, strength[k].1, vec(b.head), why());
                 }
             }
             continue;
@@ -1884,7 +1893,7 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
     }
     let warmed = mats.iter().map(|m| m.warmed.clone()).collect();
     let grades = screws.iter().map(|s| s.of.said.clone()).collect();
-    Ok(Together { grades, warmed, rubs, parts: members, result, strength, leaning, screwed, open, screws: screws.into_iter().map(|s| (s.from, s.into, s.size, s.bolt.preload)).collect(), without, notes })
+    Ok(Together { grades, warmed, rubs, parts: members, result, strength, leaning, screwed, broken, open, screws: screws.into_iter().map(|s| (s.from, s.into, s.size, s.bolt.preload)).collect(), without, notes })
 }
 
 /// The length of a wood screw by its size (`4x30 wood`), as the hardware line gives it.

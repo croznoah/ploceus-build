@@ -1228,7 +1228,7 @@ fn measure_across(rims: &mut [JointRim], same: f64, off: &(dyn Fn(P3) -> f64 + S
         over.sort_by(|a, b| a.0.total_cmp(&b.0));
         let here = off(mid);
         let on = |t: f64, to: P3| off(std::array::from_fn(|k| mid[k] + t * to[k]));
-        over.into_iter().find(|o| on(0.5, o.1) <= here.min(on(1.0, o.1)) + 0.05).map_or(f64::INFINITY, |o| o.0)
+        over.into_iter().find(|o| on(0.5, o.1) <= here.min(on(1.0, o.1)) + (0.1 * o.0).min(0.05)).map_or(f64::INFINITY, |o| o.0)
     });
     for (r, w) in rims.iter_mut().zip(wide) {
         r.across = w;
@@ -1475,7 +1475,7 @@ fn solve_all(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[H
             for ((k, o), n) in [j.parts, (j.parts.1, j.parts.0)].into_iter().zip(before) {
                 let [own, on] = [k, o].map(|k| TriIndex::new(&bodies[k].vertices, &bodies[k].triangles));
                 // (Halfway across a strip of a round face the straight way is off both of them.)
-                measure_across(&mut ends[k][n..], opts.reach, &|p| on.distance(p) - own.distance(p));
+                measure_across(&mut ends[k][n..], ON.max(0.05), &|p| on.distance(p) - own.distance(p));
             }
         }
     }

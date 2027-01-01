@@ -33,14 +33,14 @@ fn a_cover_that_snaps_on_is_a_snap_not_locked() {
     let m = evaluate(SNAP_COVER);
     assert!(!codes(&m).contains(&"W0577"), "{:?}\n{}", codes(&m), notes(&m));
     assert!(notes(&m).contains("snaps: `cover` comes off `case` up past a catch"), "{}", notes(&m));
-    // Its 1.4 mm skirt (1.8 at the bead) bends 0.3 mm over 4 mm: about 5%, fine.
-    assert!(notes(&m).contains("`cover`, is 1.8 mm thick there and runs 4 mm along the push") && notes(&m).contains("strains it about 5%"), "{}", notes(&m));
+    // Its skirt of 1.4 mm (1.8 at the bead alone) bends 0.3 mm over 4 mm: 1.5 x 1.4 x 0.3 / 16, about 4%.
+    assert!(notes(&m).contains("`cover`, is about 1.4 mm thick from there on and runs 4 mm along the push") && notes(&m).contains("strains it about 4%"), "{}", notes(&m));
     assert!(!codes(&m).contains(&"W0585"), "{:?}", codes(&m));
     // The same catch on a skirt 4.4 mm thick: too stiff to bend past it.
     let stiff = SNAP_COVER.replace("top   = box(44, 34, h: 2)", "top   = box(50, 40, h: 2)").replace("skirt = add box(44, 34, h: 5)", "skirt = add box(50, 40, h: 5)");
     let m = evaluate(&stiff);
     let w = m.diags.iter().find(|d| d.code == "W0585").expect("too stiff");
-    assert!(w.message.contains("`cover` is too stiff") && w.message.contains("4.8 mm thick"), "{}", w.message);
+    assert!(w.message.contains("`cover` is too stiff") && w.message.contains("4.4 mm thick"), "{}", w.message);
 }
 
 #[test]
@@ -216,8 +216,8 @@ fn a_part_with_another_moves_with_it() {
 fn a_dropped_part_is_placed_where_it_rests() {
     let src = "part stand material PLA {\n  body = rounded_box(90, 70, h: 30, r: 6)\n  slot = cut box(84, 12, h: 30) at {x: 0, y: 5, z: 14} tilt 20 toward +y\n}\npart phone reference dropped {\n  ph = box(78, 9, h: 160) at {x: 0, y: 9, z: 25} tilt 20 toward +y\n}\ncheck tip_angle(stand, with: phone) >= 10 deg\n";
     let m = evaluate(src);
-    // The one warning: a held phone with no socket modelled (W0549); nothing about the drop.
-    assert_eq!(m.diags.iter().map(|d| d.code).collect::<Vec<_>>(), ["W0549"], "{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
+    // A held phone with no socket modelled (W0549), and its weight a guess (W0732); nothing about the drop.
+    assert_eq!(m.diags.iter().map(|d| d.code).collect::<Vec<_>>(), ["W0549", "W0732"], "{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
     assert!(m.notes.iter().any(|n| n.starts_with("dropped: `phone` falls") && n.contains("rests on `stand.slot`")), "{:?}", m.notes);
     // It fell into the slot: its foot is below the stand's top.
     let lo = m.parts[1].body.as_ref().unwrap().bounds().unwrap().0;

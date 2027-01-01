@@ -558,9 +558,8 @@ impl<'a> Judge<'a> {
                 }
             }
         }
-        let mut rounded = Vec::new();
         for j in joints {
-            rounded.extend(j.round.map(|r| (lines.len(), r)));
+            // (Where a round begins, however large it is: it presses less hard there than a sharp edge in the same place would.)
             // What is pressed at the end of a face goes straight in from it, into the same wall whether the edge there is square or has a chamfer:
             // the chamfer carries nothing. (Only a face that is the same on both sides of the line goes on past what presses on it. A chamfer of 0.5
             // was taken for one, and the rim of a seat had a spike of 0.05 mm with 25 mm of metal behind it: 76 to 150 MPa on finer and finer
@@ -574,14 +573,9 @@ impl<'a> Judge<'a> {
                 let out = unit(cross(sub(j.b, j.a), j.joined));
                 walls = vec![(out, scale(j.free, -1.0))];
             }
-            lines.push(Line { a: j.a, b: j.b, kind: Kind::Joint, walls, faces: None, over: None, sag: j.sag.max(ROUND_SAG * j.round.unwrap_or(0.0)), past: goes_on.then(|| unit(cross(sub(j.b, j.a), j.joined))), wall: OnceLock::new(), even: OnceLock::new(), even_at_joint: OnceLock::new(), core: OnceLock::new(), low: OnceLock::new(), near: OnceLock::new(), between: None, glued: j.glued && !goes_on, presses: !j.glued, across: j.across, round: j.round.unwrap_or(0.0), under: (!j.glued && j.ring && !goes_on).then(|| (along(scale(j.free, -1.0), j.joined), down)) });
+            lines.push(Line { a: j.a, b: j.b, kind: Kind::Joint, walls, faces: None, over: None, sag: j.sag.max((ROUND_SAG * j.round.unwrap_or(0.0)).min(0.05)), past: goes_on.then(|| unit(cross(sub(j.b, j.a), j.joined))), wall: OnceLock::new(), even: OnceLock::new(), even_at_joint: OnceLock::new(), core: OnceLock::new(), low: OnceLock::new(), near: OnceLock::new(), between: None, glued: j.glued && !goes_on, presses: !j.glued, across: j.across, round: j.round.unwrap_or(0.0), under: (!j.glued && j.ring && !goes_on).then(|| (along(scale(j.free, -1.0), j.joined), down)) });
         }
         let mut judge = Judge { problem, surface: fea::Boxed::new(problem), lines, hollow: sharp.hollow, grid: HashMap::default(), rounds: HashMap::default(), cell: 1.0 };
-        // (A round changes the stress about as far in as it is large. Within half of what is left out at a sharp edge that is all left out, and
-        // it is one; a larger one has a stress of its own, and is read.)
-        let large: std::collections::HashSet<usize> = rounded.into_iter().filter(|&(i, r)| r > 0.5 * judge.stretch(i, REACH)).map(|r| r.0).collect();
-        let mut at = 0..;
-        judge.lines.retain(|_| at.next().is_none_or(|i| !large.contains(&i)));
         let reach = crate::pool::runs(judge.lines.len(), 16, |i| judge.stretch(i, REACH));
         // (Cells about as large as the middling reach: a grid no line fills many cells of.)
         let mut some: Vec<f64> = reach.iter().copied().filter(|r| *r > 0.0).collect();

@@ -183,6 +183,25 @@ fn a_pressed_edge_hides_nothing_but_its_own_spike() {
     assert!((0.3..0.55).contains(&step), "{step}");
 }
 
+/// Where what presses is a strip, it is as wide as that that counts, however narrow: a land of 0.4 mm pressed with 350 MPa had 30 MPa under it
+/// in the block it stands on, as 7.5 mm of that were left out for its 30 mm of height, and that passed with 7.8.
+#[test]
+#[ignore = "nightly: a narrow land pressed into a block"]
+fn a_narrow_land_presses_on_what_is_right_under_it() {
+    let m = evaluate("part base material steel { b = box(60, 30, h: 30) at {x: 0, y: 0, z: -30} }\npart knife material steel { k = box(20, 20, h: 30)\n  lead = chamfer edges([k.side(+x), k.side(-x)], k.bottom) 9.8 }\nfixed base.b.bottom\nload 2800 N on knife.k.top toward -z\ncheck assembly_safety(base) >= 2\n");
+    let c = check(&m, "assembly_safety(base");
+    assert_eq!(c.pass, Some(false), "{c:?}");
+}
+
+/// Screws that break hold nothing shut, also where the metal under their heads gives before them: four of M5 pulled with 15 kN each, that take 11.
+#[test]
+#[ignore = "nightly: two plates and four screws"]
+fn a_gap_is_not_kept_shut_by_screws_that_break() {
+    let m = evaluate("part base material s355 { b = box(60, 60, h: 20)\n  h = cut hole(M5 tap, depth: 15) on b.top at corners(40, 40) }\npart lid material s355 { p = box(60, 60, h: 8) at {x: 0, y: 0, z: 20}\n  h = cut hole(M5 clearance) on p.top at corners(40, 40) through }\nhardware M5x20 socket x4 at lid.h\nfixed base.b.bottom\nload 60000 N on lid.p.top toward +z\ncheck joint_gap(lid, base, tight: 2000 N) <= 0.3 mm\n");
+    let c = check(&m, "joint_gap(lid");
+    assert!(c.pass == Some(false) && c.detail.contains("it gives"), "{c:?}");
+}
+
 /// The gap from a chamfer round a bore to the pin in it was measured square to the chamfer, past its
 /// edge: 0.11 mm into the pin, pressed there at 1100 MPa. (It is 2.0 at the thread, so 2 cannot be proven.)
 #[test]
