@@ -1471,7 +1471,9 @@ fn solve_all(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[H
             ends[a].extend(on_a.into_iter().filter(mine));
             ends[b].extend(on_b.into_iter().filter(mine));
         }
-        if !j.glued {
+        // (Glued too: a bar on the outermost 3 mm of a block 60 deep had all within 24 mm left out, and 300 MPa under it passed. Of a weld
+        // the seam says where it ends.)
+        if j.seam.is_none() || !j.glued {
             for ((k, o), n) in [j.parts, (j.parts.1, j.parts.0)].into_iter().zip(before) {
                 let [own, on] = [k, o].map(|k| TriIndex::new(&bodies[k].vertices, &bodies[k].triangles));
                 // (Halfway across a strip of a round face the straight way is off both of them.)

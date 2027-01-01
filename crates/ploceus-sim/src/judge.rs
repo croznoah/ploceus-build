@@ -565,8 +565,8 @@ impl<'a> Judge<'a> {
             // was taken for one, and the rim of a seat had a spike of 0.05 mm with 25 mm of metal behind it: 76 to 150 MPa on finer and finer
             // meshes, where the square edge has 17. And down a steep one, as along its slope, a plate of 20 mm was a wall of 0.9.)
             let meet = dot3(j.joined, j.free);
-            let goes_on = meet > if j.glued { 0.5 } else { 1.0 - 1e-9 };
-            let down = if !j.glued && meet > 1e-6 { scale(j.joined, -1.0) } else { along(scale(j.joined, -1.0), j.free) };
+            let goes_on = meet > 1.0 - 1e-9;
+            let down = if meet > if j.glued { 0.5 } else { 1e-6 } { scale(j.joined, -1.0) } else { along(scale(j.joined, -1.0), j.free) };
             let mut walls = vec![(down, along(scale(j.free, -1.0), j.joined))];
             // (A face that goes on past the joint: beside it, not under it.)
             if goes_on {
@@ -603,7 +603,7 @@ impl<'a> Judge<'a> {
         let l = &self.lines[i];
         let to = on_seg(p, l.a, l.b);
         let far = dist(p, to);
-        if far < 1e-6 || l.glued {
+        if far < 1e-6 {
             return true;
         }
         let near = l.near.get_or_init(|| {

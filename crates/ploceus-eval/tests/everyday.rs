@@ -95,7 +95,7 @@ fn direction_mistakes_are_refused_with_a_fix() {
     assert!(r.contains("E0654") && r.contains("all zeros"), "{r}");
     let src = "part p material PLA {\n  body = box(40, 30, h: 10)\n  peg = add cylinder(d: 4, h: 6) at {x: 0, y: 0, z: 5} along outward\n}\n";
     let r = rendered(&evaluate(src), src);
-    assert!(r.contains("E0654") && r.contains("only one copy") && r.contains("fix"), "{r}");
+    assert!(r.contains("E0654") && r.contains("only one copy") && r.contains("idea: place copies round a centre"), "{r}");
 }
 
 // ---- 4.2 named points ----
@@ -267,7 +267,7 @@ fn rib_mistakes_are_refused_with_a_fix() {
     for (line, code, word) in cases {
         let src = format!("{L}{line}}}\n");
         let r = rendered(&evaluate(&src), &src);
-        assert!(r.contains(code) && r.contains(word) && r.contains("fix"), "{line}: {r}");
+        assert!(r.contains(code) && r.contains(word) && (r.contains("= fix: ") || r.contains("= idea: ")), "{line}: {r}");
     }
 }
 

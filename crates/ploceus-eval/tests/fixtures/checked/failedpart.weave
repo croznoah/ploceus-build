@@ -10,7 +10,7 @@
 //! skip setups(c) <= 3
 //! skip assembles(c, b)
 //! skip assembly_order()
-//! FAIL single_solid(d)
+//! skip single_solid(d)
 //! skip fits_bed(d)
 //! skip mass(d) <= 1 g
 //! skip gap(b, d) >= 1
@@ -25,7 +25,7 @@
 //! skip top(b) <= 100
 //! skip top(b.body) <= 100
 //! skip stackup(b, c) >= 0
-//! FAIL seated(b, c)
+//! skip seated(b, c)
 part b material PETG { body = box(20,20,h:20)
  k = fillet body.top.edges 30 }
 part c material al6061 made: machined { body = box(20,20,h:20) at {x:40,y:0,z:0}

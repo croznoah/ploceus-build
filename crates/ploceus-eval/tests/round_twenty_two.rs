@@ -183,6 +183,20 @@ fn a_pressed_edge_hides_nothing_but_its_own_spike() {
     assert!((0.3..0.55).contains(&step), "{step}");
 }
 
+/// What is glued on hides no more than its own edge's spike, as what presses does. (A bar on the outermost 3 mm of a block 60 deep, 300 MPa
+/// under it in steel that yields at 235, passed with 1.35: all within 24 mm of its edge was left out. And beside a chamfer that edge's spike
+/// counted in full: 0.085 for a hole that holds 0.62.)
+#[test]
+#[ignore = "nightly: two glued blocks"]
+fn a_glued_edge_hides_nothing_but_its_own_spike() {
+    let m = evaluate("part block material steel made: machined { b = box(60, 10, h: 60) }\npart bar material alloysteel made: machined { r = box(3, 10, h: 3) at {x: 28.5, y: 0, z: 60} }\nglue bar to block 600 MPa\nfixed block.b.bottom\nload 9000 N on bar.r.top toward -z\ncheck assembly_safety(block) >= 1\n");
+    let c = check(&m, "assembly_safety(block");
+    assert_eq!(c.pass, Some(false), "{c:?}");
+    let m = evaluate("part block material steel made: machined {\n  b = box(200, 10, h: 60)\n  lead = chamfer edges(b.side(+x), b.top) 0.5\n  eye = cut cylinder(d: 2, h: 12) at {x: 94, y: -6, z: 54} along +y\n}\npart ram material alloysteel made: machined { r = box(210, 10, h: 20) at {x: 0, y: 0, z: 60} }\nglue ram to block 600 MPa\nfixed block.b.bottom\nload 95000 N on ram.r.top toward -z\ncheck assembly_safety(block) >= 1\n");
+    let c = check(&m, "assembly_safety(block");
+    assert_eq!(c.pass, Some(true), "{c:?}");
+}
+
 /// A pin that leans in its hole is held by it however the hole's rim is broken. (With a round of 0.5 it was held on the first mesh, flew on the
 /// second, which began from the few places that matched, and was said to come off.)
 #[test]
