@@ -1501,6 +1501,9 @@ pub(crate) enum Less {
     Loads(f64),
 }
 
+/// For how tight its screws are: without those between what is welded together, and the others as ever.
+pub(crate) const WITHOUT: f64 = f64::NEG_INFINITY;
+
 pub(crate) fn hold(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f64>, asked: Asked) -> Res<Together> {
     match hold_with(shop, part, case, glued, tight, asked, false) {
         // (Tubes and sheet metal take hundreds of thousands of elements as fine as their walls.)
@@ -1561,7 +1564,12 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
     // (`tears`: what tears its thread out of a print with infill, wall and all, N.)
     struct Screw { from: usize, into: usize, size: String, bolt: Bolt, of: Grade, tears: f64 }
     let mut screws: Vec<Screw> = Vec::new();
+    let bare = tight == Some(WITHOUT);
+    let tight = tight.filter(|_| !bare);
     for x in shop.axes(&counts) {
+        if bare && shop.welds.iter().any(|w| w.parts == (x.from, x.into) || w.parts == (x.into, x.from)) {
+            continue;
+        }
         let (i, j, d, size, feat, reach, free, deep, bore, of) = (x.from, x.into, &x.d, &x.size, &x.feat, &x.reach, x.free, x.deep, x.bore, &x.of);
         let (p, fr, way, sunk) = (&shop.parts[i], &x.frame, -x.frame.z, x.sunk);
         if x.nut {

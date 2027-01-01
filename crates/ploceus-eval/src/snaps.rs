@@ -80,6 +80,19 @@ pub(crate) fn true_frame(body: Option<&ploceus_kernel::Body>, f: &Frame, h: &Hoo
     if probe(&flipped) { flipped } else { *f }
 }
 
+/// Of these copies of a hook the one that is nearest what it takes along its arm, as it was built, and where it is. (What is grown
+/// against one changes how it bends, and round a hub some stand along the layers and some across.)
+pub(crate) fn worst(body: Option<&ploceus_kernel::Body>, copies: &[crate::Inst], h: &Hook, takes: impl Fn(Vec3) -> f64) -> Option<(Hook, Frame)> {
+    copies
+        .iter()
+        .map(|i| {
+            let built = as_built(body, &i.frame, h);
+            (built.strain() / takes(i.frame.z).max(1e-9), built, i.frame)
+        })
+        .reduce(|a, b| if b.0 > a.0 * (1.0 + 1e-9) { b } else { a })
+        .map(|x| (x.1, x.2))
+}
+
 /// A hook as its arm bends in the body it ended up in: one of the same width, as thick and as long as an even arm that is
 /// strained as much and takes as much to bend. What is grown against it, a rib down its back, a lip it runs through or a
 /// slot cut in it are read off the body: by its section every so far along, bent by a push at its tip.
@@ -97,19 +110,27 @@ pub(crate) fn as_built(body: Option<&ploceus_kernel::Body>, f: &Frame, h: &Hook)
         so.1 = so.1.max(arm * c / i);
     };
     let mut so = (0.0, 0.0f64);
+    let (mut held, mut plain) = ([false; 2], true);
     for k in 0..UP {
         let z = (k as f64 + 0.5) * dz;
         let arm = h.l - z;
         of(h.w * h.t.powi(3) / 12.0, 0.5 * h.t, arm, &mut even);
-        let strips: Vec<(f64, f64)> = (0..WIDE)
-            .filter_map(|j| {
-                let from = f.to_world(v3(-FAR, (j as f64 + 0.5) * dy - 0.5 * h.w, z));
+        let there = |y: f64| {
+                let from = f.to_world(v3(-FAR, y, z));
                 let mut at: Vec<f64> = ploceus_kernel::ray_hits(b, from, f.x).into_iter().map(|x| x.0 - FAR).collect();
                 at.sort_by(f64::total_cmp);
                 at.dedup_by(|a, b| (*a - *b).abs() < 1e-7);
                 at.chunks(2).filter(|c| c.len() == 2).map(|c| (c[0], c[1])).find(|s| s.0 < -0.2 * h.t && s.1 > -0.8 * h.t)
-            })
-            .collect();
+        };
+        let mut strips: Vec<(f64, f64)> = (0..WIDE).filter_map(|j| there((j as f64 + 0.5) * dy - 0.5 * h.w)).collect();
+        plain &= strips.len() == WIDE && strips.iter().all(|s| (s.1 - s.0 - h.t).abs() < 0.03 * h.t);
+        // What its edges are grown to bends with it, or holds it: as far to either side as it is wide.
+        for (n, way) in [-1.0, 1.0].into_iter().enumerate() {
+            if there(way * (0.5 * h.w + 0.02)).is_some() {
+                held[n] = true;
+                strips.extend((0..WIDE).map_while(|j| there(way * (0.5 * h.w + (j as f64 + 0.5) * dy))));
+            }
+        }
         let area: f64 = strips.iter().map(|s| s.1 - s.0).sum();
         if area <= 1e-9 {
             return h.clone();
@@ -122,7 +143,14 @@ pub(crate) fn as_built(body: Option<&ploceus_kernel::Body>, f: &Frame, h: &Hook)
         of(i, c, arm, &mut so);
     }
     let (goes, strained) = so;
-    let (strain, force) = ((strained / goes) / (even.1 / even.0), even.0 / goes);
+    let (mut strain, mut force) = ((strained / goes) / (even.1 / even.0), even.0 / goes);
+    // An arm held along an edge need not take what it is grown to along with it: bent across its width from there as well, it is
+    // strained 1.5 t y / w² more, and between two such edges 12 t y / w², as a strip held at both ends.
+    if plain && held != [false; 2] {
+        let across = if held == [true; 2] { 8.0 } else { 1.0 };
+        strain = strain.min(1.0 + across * (h.l / h.w).powi(2));
+        force = force.min(1.0 + across * across * (h.l / h.w).powi(4));
+    }
     if (strain - 1.0).abs() < 0.03 && (force - 1.0).abs() < 0.05 {
         return h.clone();
     }
@@ -256,8 +284,8 @@ pub(crate) fn facts(ev: &mut Ev, file: &File, model: &Model) -> Vec<crate::Note>
             let (mname, layered) = (material.name, material.grain == ploceus_sim::material::Grain::Layers);
             let side = crate::printing::side_for(pm, &model.loads, None).0;
             let up = print_up(&side);
-            let fr = true_frame(pm.body.as_ref(), &first.frame, &h);
-            let built = fi.instances.iter().take(24).map(|i| as_built(pm.body.as_ref(), &i.frame, &h)).max_by(|a, b| a.strain().total_cmp(&b.strain())).unwrap_or_else(|| h.clone());
+            let (built, at) = worst(pm.body.as_ref(), &fi.instances, &h, |z| repeated(material, up, z)).unwrap_or_else(|| (h.clone(), first.frame));
+            let fr = true_frame(pm.body.as_ref(), &at, &h);
             let r = sim(&built, &fr, material, up);
             let rep = repeated(material, up, fr.z);
             let across = layered && fr.z.dot(up).abs() > 0.7;

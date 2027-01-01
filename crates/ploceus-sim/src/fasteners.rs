@@ -99,7 +99,7 @@ pub fn snap_fit(arm: &SnapArm, frame: &PrintFrame, arm_dir: Vec3) -> Result<Snap
     let release = mating_force(p, mu, arm.release_angle);
     let passes = strain <= allowed && insert.is_finite();
     let mut notes = Vec::new();
-    let across = arm_dir.try_normalized().map(|d| d.dot(frame.up).abs()).unwrap_or(0.0) > 0.7;
+    let across = frame.material.grain == crate::material::Grain::Layers && arm_dir.try_normalized().map(|d| d.dot(frame.up).abs()).unwrap_or(0.0) > 0.7;
     if across {
         notes.push(format!(
             "the arm runs across the layers (print up), so it bends the layer bond and allows only {}% strain: lay it flat so it runs along the layers",

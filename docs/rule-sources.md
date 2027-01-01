@@ -43,6 +43,8 @@ https://www.phd.eng.br/wp-content/uploads/2015/12/en.1993.1.8.2005-1.pdf (printe
 | Flange or free wall bent in its own plane | over a stretch that reaches its free end, `m + n^2 = 1` of what it takes all plastic; elastic where it tires | plastic bending of a rectangle |
 | Wall of a tube pushed sideways by itself | what bends it at its foot counts, past 0.54 of its pull, which is how a tube held at its foot bends as it narrows (shell theory, Poisson's ratio 0.3); a fillet on its one side is bent open by it, 6 m / a2 | 4.12 |
 | Round tube on a round tube, fillet | all of the length counts, all of the force as shear (no gain for being pulled across); 12 welds broken and 256 models: Tousignant and Packer, https://dalspace.library.dal.ca/handle/10222/80528 (abstract read) | - |
+| Butt weld of a wall that leans | bent by the wall's own thickness, `6 m / t^2`, not by the slanted cut it fills, which is 1/cos larger each way (45 degrees: 0.61 for 0.59 by hand) | bending of a plate |
+| Weld beside bolts | holds all that goes through the two: solved with the bolts and without, the worse counts, as nothing says they are preloaded so as not to slip | 2.4 (3), 3.9.3 (from memory, not looked up) |
 | Load at the end of a long bar | the stretch there holds `1 + 6 e/l` times its mean, at most 4; plastic hinge by hand 47 mm, here 40 (bar 40 high, load on its last 30) | own [C] |
 | T-butt with fillets on top | counts as full penetration if total throat >= t and unwelded gap <= min(t/5, 3 mm) | 4.7.3 p.45 |
 

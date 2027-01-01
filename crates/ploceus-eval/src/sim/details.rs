@@ -54,12 +54,11 @@ fn snap(ev: &Ev, sim: &mut Sim, args: &[Arg]) -> Result<Measured, String> {
     let s = fr.summary.strip_prefix("snap_hook ").ok_or_else(|| format!("`{}.{f}` is not a `snap_hook` (it is {})", pm.name, fr.summary))?;
     let hook = crate::snaps::Hook::parse(&fr.summary).ok_or_else(|| format!("cannot read the snap's sizes (`{s}`)"))?;
     let (width, t, l, undercut, release) = (hook.w, hook.t, hook.l, hook.overlap, hook.release);
-    let at = pm.feats.iter().find(|x| x.name == f).map(|x| x.instances.iter().take(24).map(|i| i.frame).collect::<Vec<_>>()).unwrap_or_default();
-    let dir = at.first().map_or(Vec3::Z, |f| f.z);
-    // (What is grown against an arm, or cut out of it, changes how it bends: of its copies the one that is strained most.)
-    let built = at.iter().map(|f| crate::snaps::as_built(pm.body.as_ref(), f, &hook)).max_by(|a, b| a.strain().total_cmp(&b.strain())).unwrap_or_else(|| hook.clone());
     let once = named(args, "once").is_some_and(|e| matches!(ev.eval(e, None, false), Ok(Value::Bool(true))));
     let m = sim.mat(ev, i)?;
+    let copies = pm.feats.iter().find(|x| x.name == f).map_or(&[][..], |x| &x.instances);
+    let (built, at) = crate::snaps::worst(pm.body.as_ref(), copies, &hook, |z| m.frame().strain_repeated_along(z)).ok_or_else(|| format!("`{}.{f}` did not build", pm.name))?;
+    let dir = at.z;
     let arm = ploceus_sim::fasteners::SnapArm { length: built.l, root_thickness: built.t, tip_thickness: built.t, width, undercut, insert_angle: hook.lead, release_angle: release, friction: None, repeated: !once };
     let r = ploceus_sim::fasteners::snap_fit(&arm, &m.frame(), dir)?;
     let mut detail = format!(
@@ -156,6 +155,9 @@ fn hinge(ev: &Ev, sim: &mut Sim, args: &[Arg]) -> Result<Measured, String> {
     let mut thin: Vec<&crate::walls::Wall> = walls.iter().filter(|w| inside(w.at)).collect();
     thin.sort_by(|a, b| a.thick.total_cmp(&b.thick));
     let least = thin.first().ok_or_else(|| format!("no thin web (under 3 mm) where `{}.{f}` is: a living hinge is the thin strip a groove leaves", pm.name))?.thick;
+    let m = sim.mat(ev, i)?;
+    // (By what it takes that way: a feature may fold along the layers in one place and across them in another.)
+    let near = |f: &Fold| f.thick / f.long / m.frame().strain_repeated_along(f.along).max(1e-9);
     let fold = thin
         .iter()
         .take_while(|w| w.thick < 3.0 * least)
@@ -164,15 +166,17 @@ fn hinge(ev: &Ev, sim: &mut Sim, args: &[Arg]) -> Result<Measured, String> {
             let flat = |f| match b.surface_of(f) { Surface::Plane { frame } => Some(frame.z), _ => None };
             Fold::of(b, w.at, flat(w.faces.0).or_else(|| flat(w.faces.1))?)
         })
-        .max_by(|a, b| (a.thick / a.long).total_cmp(&(b.thick / b.long)))
+        .max_by(|a, b| near(a).total_cmp(&near(b)))
         .ok_or_else(|| format!("cannot tell which way `{}.{f}` folds: no thin web there runs from one thicker piece to another", pm.name))?;
-    let Fold { along, thick, long: len, wide: width, webs } = fold;
-    let m = sim.mat(ev, i)?;
-    let r = ploceus_sim::fasteners::living_hinge(&m.frame(), along, thick, len, width, angle, cycles)?;
+    if fold.bridged {
+        return Err(format!("`{}.{f}` leaves strips side by side that join the same two pieces, as slits right through a plate do: they twist and hold each other, and do not fold as a thin web does. Cut a groove that leaves one thin web right across, or see how far it bends by `flex_strain`", pm.name));
+    }
+    let Fold { along, thick, long: len, wide: width, webs, web, .. } = fold;
+    let mut r = ploceus_sim::fasteners::living_hinge(&m.frame(), along, thick, len, width, angle, cycles)?;
     let mut detail = format!(
-        " ({}% folding a {} mm web over {} mm{} by {} deg; {} allows {}% over and over {}; {} N·mm to hold it folded{}; {} {})",
+        " ({}% folding {} over {} mm{} by {} deg; {} allows {}% over and over {}; {} N·mm to hold it folded{}; {} {})",
         g(r.strain * 100.0),
-        g(thick),
+        match web { Some(w) => format!("what crosses the groove beside its {} mm web, {} mm thick,", g(w), g(thick)), None => format!("a {} mm web", g(thick)) },
         g(len),
         if webs > 1 { format!(", all {webs} of its webs that share the fold together,") } else { String::new() },
         g(angle),
@@ -184,6 +188,9 @@ fn hinge(ev: &Ev, sim: &mut Sim, args: &[Arg]) -> Result<Measured, String> {
         m.name,
         m.lies
     );
+    if web.is_some() && r.fix.is_some() {
+        r.fix = Some("cut the groove right across, so that nothing thicker crosses the fold".into());
+    }
     if !["PETG", "TPU", "Polypropylene"].contains(&m.m.name) && !m.m.name.contains("Nylon") && m.m.class != ploceus_sim::material::Class::Rubber {
         detail += &format!("; {} is a poor hinge material: PP, nylon or PETG fold for longer", m.m.name);
     }
@@ -209,6 +216,10 @@ struct Fold {
     long: f64,
     wide: f64,
     webs: usize,
+    /// The web itself, where something thicker that crosses the groove beside it is what is strained most.
+    web: Option<f64>,
+    /// Another piece beside it joins the same two ends, so that it is no hinge.
+    bridged: bool,
 }
 
 impl Fold {
@@ -268,7 +279,7 @@ impl Fold {
         // All along the fold: over what is thick between two webs too, where that is no wider than three times its thickness.
         let step = (thick / 40.0).max(0.005);
         let mut least = thick;
-        let mut cut: Vec<f64> = Vec::new();
+        let mut cut: Vec<(f64, (f64, f64))> = Vec::new();
         let mut webs = 1;
         for d in [along, -along] {
             let (mut h, mut land, mut kept) = (first, 0.0, 0);
@@ -276,7 +287,7 @@ impl Fold {
             for k in 0..60_000 {
                 let Some(x) = there(at + d * ((k as f64 + 0.5) * step), h) else { break };
                 let t = x.1 - x.0;
-                on.push(t);
+                on.push((if d == along { 1.0 } else { -1.0 } * (k as f64 + 0.5) * step, x));
                 h = x;
                 // (Up to three times as thick it still folds a little: a round groove gets there by and by.)
                 if t < 2.9 * thick {
@@ -298,10 +309,58 @@ impl Fold {
             on.truncate(kept);
             cut.extend(on);
         }
-        let long = step * cut.iter().map(|t| (least / t).powi(3)).sum::<f64>();
+        cut.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let (from, to) = (cut.first()?, cut.last()?);
         let side = n.cross(along);
-        let wide = far(at, side) + far(at, -side);
-        (long > 0.0).then_some(Fold { along, thick: least, long, wide, webs })
+        // All of it across the fold, not only along one line: as much bending goes through every line across, so that is bent as
+        // sharply as what crosses it there, all together, is slack; and what is thickest on it is strained most. (By the web alone a
+        // groove that stops 5 mm short of both edges of a 3 mm plate took 1.8%, for 13.5% in what is left there, and two webs
+        // in a row, one 40 wide and one 10, shared the fold evenly.)
+        let ds = ((far(at, side) + far(at, -side)) / 60.0).max(0.25);
+        let place = |x: f64, j: i64| at + along * x + side * ((j as f64 + 0.5) * ds);
+        // (Lines that are alike are taken together.)
+        let mut lines: Vec<(f64, f64, (f64, f64))> = Vec::new();
+        let (mut k, most) = (0, (cut.len() / 24).max(1));
+        while k < cut.len() {
+            let t = |k: usize| cut[k].1.1 - cut[k].1.0;
+            let n = (k..cut.len()).take(most).take_while(|&q| (t(q) / t(k) - 1.0).abs() < 0.01).count();
+            let (x, h) = cut[k + n / 2];
+            lines.push((x, n as f64 * step, h));
+            k += n;
+        }
+        // How far it goes to either side without a gap, on any line through the web.
+        let reach = |x: f64, h: (f64, f64), up: bool| (0..2000i64).take_while(|&j| there(place(x, if up { j } else { -1 - j }), h).is_some()).count() as i64;
+        let (mut lo, mut hi) = (0, 0);
+        for (x, _, h) in lines.iter().filter(|l| l.2.1 - l.2.0 <= THICKER * thick) {
+            lo = lo.max(reach(*x, *h, false));
+            hi = hi.max(reach(*x, *h, true));
+        }
+        let each: Vec<(f64, f64, f64)> = lines
+            .iter()
+            .map(|(x, long, h)| {
+                let (mut stiff, mut most) = (0.0, 0.0f64);
+                for (a, z) in (-lo..hi).filter_map(|j| there(place(*x, j), *h)) {
+                    stiff += (z - a).powi(3) * ds;
+                    most = most.max(z - a);
+                }
+                (*long, stiff, most)
+            })
+            .filter(|l| l.1 > 0.0)
+            .collect();
+        let slack: f64 = each.iter().map(|l| l.0 / l.1).sum();
+        let worst = each.iter().max_by(|a, b| (a.2 / a.1).total_cmp(&(b.2 / b.1)))?;
+        let (thick, long) = (worst.2, slack * worst.1);
+        // Whether something beside it goes from the one thick end to the other as well.
+        let all = |x: f64| spans(b, at + along * x - n * FAR, n).into_iter().map(|(a, z)| (a - FAR, z - FAR)).collect::<Vec<_>>();
+        let meet = |a: &(f64, f64), b: &(f64, f64)| a.0 < b.1 && b.0 < a.1;
+        let end = |x: f64, h: &(f64, f64)| all(x).into_iter().filter(|e| meet(e, h)).collect::<Vec<_>>();
+        let past = 0.5 * least;
+        let mut beside = end(from.0 - past, &from.1);
+        for (x, _, h) in &lines {
+            beside = all(*x).into_iter().filter(|e| !meet(e, h) && beside.iter().any(|b| meet(b, e))).collect();
+        }
+        let bridged = end(to.0 + past, &to.1).iter().any(|e| beside.iter().any(|b| meet(b, e)));
+        (long > 0.0).then_some(Fold { along, thick, long, wide: long / (thick.powi(3) * slack), webs, web: (thick > THICKER * least).then_some(least), bridged })
     }
 }
 

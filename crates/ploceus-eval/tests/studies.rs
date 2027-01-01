@@ -1372,6 +1372,72 @@ fn a_snap_arm_that_cracks_the_first_time_never_passes() {
     assert!(long.pass == Some(true), "{long:?}");
 }
 
+/// All of what crosses a hinge's groove folds, and is strained by how thick it is (`t a / 2 L`); two webs in a row share the fold
+/// by how stiff each is, all across; and strips between slits right through are no hinge.
+#[test]
+fn a_hinge_is_judged_by_all_that_folds() {
+    let of = |cuts: &str, angle: f64| { let m = built(&format!("printer {{ nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG }}\npart a {{ body = box(90, 40, h: 3)\n{cuts} }}\ncheck hinge_strain(a.g, angle: {angle} deg) <= 0.03\n")); let c = check(&m, "hinge_strain").clone(); (c.pass, c.pass.map_or(0.0, |_| value(&c)), c.detail) };
+    let turn = std::f64::consts::FRAC_PI_2;
+    let whole = of("  g = cut box(20, 50, h: 2.6) at {x: 0, y: 0, z: 0.4}", 90.0);
+    assert!(whole.0 == Some(true) && (whole.1 - 0.4 * turn / 40.0).abs() < 2e-4, "{whole:?}");
+    for cuts in ["  g = cut box(20, 30, h: 2.6) at {x: 0, y: 0, z: 0.4}", "  g = cut box(20, 50, h: 2.6) at {x: 0, y: 0, z: 0.4}\n  rib = add box(60, 2, h: 3) at {x: 0, y: 9, z: 0}"] {
+        let held = of(cuts, 90.0);
+        assert!(held.0 == Some(false) && (held.1 - 3.0 * turn / 40.0).abs() < 0.002 && held.2.contains("crosses the groove"), "{cuts}: {held:?}");
+    }
+    let two = of("  g = cut box(2, 50, h: 2.6) at [{x: -2, y: 0, z: 0.4}, {x: 2, y: 0, z: 0.4}]\n  n = cut box(2, 15, h: 3) at [{x: 2, y: -12.5, z: 0}, {x: 2, y: 12.5, z: 0}]", 30.0);
+    assert!(two.0 == Some(false) && (two.1 - 0.8 * 0.4 * turn / 3.0 / 4.0).abs() < 0.001, "{two:?}");
+    let slits = of("  g = cut box(1, 30, h: 5) at row(7, 3) + {x: 0, y: 0, z: -1}", 45.0);
+    assert!(slits.0.is_none() && slits.2.contains("side by side"), "{slits:?}");
+}
+
+/// Of the copies of a hook the one nearest what it takes counts, however many there are: round a hub two of four stand across the
+/// layers. And one whose edge is grown to a wall is held by it.
+#[test]
+fn every_copy_of_a_hook_is_judged_as_it_stands() {
+    let of = |part: &str| { let m = built(&format!("printer {{ nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG }}\npart a {part}\ncheck snap_strain(a.hooks, once: true) <= 0.03\n")); check(&m, "snap_strain").clone() };
+    let round = of("{ hub = cylinder(d: 40, h: 20) at {x: 0, y: 0, z: 30} along +x\n  hooks = add snap_hook(w: 8, overlap: 0.8) on hub.side at around(4, x: 10) toward +x }");
+    assert!(round.pass == Some(false) && round.detail.contains("across the layers"), "{round:?}");
+    let row = |rib: &str| of(&format!("print: -x {{ body = box(20, 160, h: 10)\n  hooks = add snap_hook(w: 3, overlap: 0.8) on body.top at grid(1, 30, 5) toward +x{rib} }}"));
+    let (plain, last) = (row(""), row("\n  rib = add box(4, 1, h: 10) at {x: -2.5, y: 72.5, z: 10}"));
+    assert!(plain.pass == Some(true) && last.pass == Some(false), "{plain:?} {last:?}");
+    let wall = |x: f64| of(&format!("print: -x {{ body = box(40, 40, h: 10)\n  hooks = add snap_hook(w: 8, overlap: 0.8) on body.top at {{x: 0, y: 0}} toward +y\n  wall = add box(2, 12, h: 14) at {{x: {x}, y: 0, z: 10}} }}"));
+    let (free, grown) = (wall(5.5), wall(5.0));
+    // 1.5 t y / l² and as much again by 1 / w²
+    assert!(free.pass == Some(true) && grown.pass == Some(false) && (value(&grown) - 1.2 * 1.6 * (0.01 + 1.0 / 64.0)).abs() < 0.001, "{free:?} {grown:?}");
+}
+
+/// A plate that leans is bent by its own thickness, not by the longer slanted cut its weld fills; and one with a fillet down both its
+/// sides is not open at its root. (By hand `6 m / t²`, 600 MPa; and 0.79 to 0.98 by the directional method.)
+#[test]
+fn a_leaning_plate_bends_by_its_own_thickness() {
+    let of = |(c, s): (f64, f64), weld: &str| told(&format!("part base material S355 {{ p = box(400, 300, h: 40) at {{x: 60, y: 0, z: -40}} }}\npart leaf material S355 {{ b = box(200, 10, h: 130) at {{x: {}, y: 0, z: {}}} along [{c}, 0, {s}]\n  s = cut box(600, 400, h: 100) at {{x: 0, y: 0, z: -100}} }}\nweld leaf to base {weld}\nfixed base.p.bottom\nload 20000 N on leaf.b.top toward [{s}, 0, {}]\ncheck weld_safety(leaf) >= 1\n", -30.0 * c, -30.0 * s, -c), "weld_safety").0.unwrap();
+    for lean in [(0.70711, 0.70711), (0.5, 0.86603)] {
+        near(of(lean, "butt"), 355.0 / 600.0, 0.08, "butt");
+    }
+    let fillet = of((0.5, 0.86603), "fillet 5 mm");
+    assert!((0.79..0.98).contains(&fillet), "{fillet}");
+}
+
+const BESIDE_BOLTS: &str = r#"part base material S355 { p = box(300, 100, h: 20) at {x: 0, y: 0, z: -20}
+  h = cut hole(d: 13) on p.top at [{x: 20, y: 20}, {x: 20, y: -20}] through }
+part strap material S355 { s = box(200, 70, h: 10) at {x: 70, y: 0, z: 0}
+  h = cut hole(d: 13) on s.top at [{x: 20, y: 20}, {x: 20, y: -20}] through }
+hardware M12x45 hex bolt x2 at strap.h nut: lock
+weld strap to base fillet 4 mm on strap.s.side(-x)
+fixed base.p.side(-x)
+load 60000 N on strap.s.side(+x) toward +x
+check weld_safety(strap) >= 1
+"#;
+
+/// A bead beside bolts holds all of what goes through the two, as nothing says the bolts are preloaded so as not to slip
+/// (EN 1993-1-8, 2.4 and 3.9.3): by the directional method 0.90, with the bolts and without.
+#[test]
+#[ignore = "nightly: bolts in clearance holes, solved twice"]
+fn a_bead_beside_bolts_holds_all_of_it() {
+    let s = told(BESIDE_BOLTS, "weld_safety").0.unwrap();
+    near(s, 0.90, 0.05, "beside two M12");
+}
+
 /// A butt weld round a rod in a hole says how deep it is counted, and where that is deeper than a groove gets to.
 #[test]
 fn a_butt_weld_round_a_rod_says_how_deep_it_counts() {

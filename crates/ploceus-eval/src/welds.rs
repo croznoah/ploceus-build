@@ -171,6 +171,8 @@ struct Bit {
     /// How thick the wall is there, and how high it stands, or how deep it goes back.
     thick: f64,
     high: f64,
+    /// How far it leans toward the bead, of how high it goes.
+    leans: f64,
     /// Across the end of a wall, from its one side to its other: it adds nothing to how long that is.
     end: bool,
     /// The bits it goes on to, how far those are along the wall, and the one across the wall from it.
@@ -187,7 +189,7 @@ fn foot(here: &[Bead], bodies: [&Body; 2]) -> Vec<Bit> {
         let n = (b.length() / step - 1e-6).ceil().max(1.0) as usize;
         for k in 0..n {
             let bead = Bead { ends: [b.at(k as f64 / n as f64), b.at((k + 1) as f64 / n as f64)], ..*b };
-            bits.push(Bit { of, bead, mid: vec(bead.at(0.5)), thick: f64::INFINITY, high: f64::INFINITY, end: false, next: Vec::new(), over: None });
+            bits.push(Bit { of, bead, mid: vec(bead.at(0.5)), thick: f64::INFINITY, high: f64::INFINITY, leans: 0.0, end: false, next: Vec::new(), over: None });
         }
     }
     let n = bits.len();
@@ -231,9 +233,12 @@ fn foot(here: &[Bead], bodies: [&Body; 2]) -> Vec<Bit> {
         let over = (0..n).filter(|&j| faces(j)).min_by(|&p, &q| (bits[p].mid - mid).length().total_cmp(&(bits[q].mid - mid).length()));
         let over = over.map(|j| (j, far(j))).filter(|x| solid(bodies, mid - out * 0.3, &b, (x.1 - 0.6).max(0.0)));
         bits[i].over = over.map(|x| x.0);
-        let Some(body) = stands(bodies, &b) else { continue };
-        let thick = over.map(|x| x.1).or_else(|| deep(body, mid + up * legs, -out)).unwrap_or(f64::INFINITY);
-        let mut high = deep(body, mid + up * legs - out * 0.5, up).unwrap_or(f64::INFINITY) + legs;
+        let Some((body, at)) = standing(bodies, &b) else { continue };
+        let lean = leans(body, &b);
+        bits[i].leans = lean;
+        let thick = over.map(|x| x.1).or_else(|| thick_at(body, &b, at)).unwrap_or(f64::INFINITY);
+        // (Up along the wall: straight up from its foot one that leans soon ends.)
+        let mut high = if lean.abs() < 0.05 { deep(body, mid + up * legs - out * 0.5, up).unwrap_or(f64::INFINITY) + legs } else { deep(body, mid + up * 0.2 - out * 0.5, (up + out * lean).normalized()).unwrap_or(f64::INFINITY) };
         // (Of two plates end to end, the one that goes back less: what is on that spreads no further, whichever is named first.)
         let past = |p: Vec3| bodies.iter().any(|b| crate::inside_body(b, p - up * 0.3) || crate::inside_body(b, p + up * 0.3));
         if over.is_some() && !past(mid + out * 0.4) && !past(mid - out * (thick + 0.4)) {
@@ -370,12 +375,14 @@ fn stretches(here: &[Bead], bodies: [&Body; 2], spots: &[(Vec3, Vec3, f64)], bas
         // comes of how it narrows as it is pulled (0.54 of that, a tube held at its foot): the rest its other walls take over.
         let turned = on.iter().map(|&(i, w)| bends[i] * far[i].2 * w).sum::<f64>().abs();
         let aside = f.dot(side).abs();
+        // (What pushes the wall in or out is square to the wall: one that leans has some of its own pull along the face.)
+        let square = (side - up * bits[c].leans) * slim(bits[c].leans);
         let bent = if butt && plain {
             turned
         } else if butt && !hollow {
             // (Of an angle or a channel each wall bends by itself, by a shelf on it as well, and gives all through first.)
             (turned - 0.09 * f.dot(up).abs() * thick).max(0.0) * if tiring { 1.0 } else { 4.0 / 6.0 }
-        } else if (butt || hollow) && (pushed(&bits[c].bead, thick, 0.5 * covers) || aside > 0.4 * total.dot(side).abs() && total.dot(side).abs() > 0.2 * total.length()) {
+        } else if (butt || hollow) && (pushed(&bits[c].bead, thick, 0.5 * covers) || f.dot(square).abs() > 0.4 * total.dot(square).abs() && total.dot(square).abs() > 0.2 * total.length()) {
             (turned - 0.09 * f.dot(up).abs() * thick).max(0.0)
         } else {
             0.0
@@ -402,12 +409,12 @@ fn stretches(here: &[Bead], bodies: [&Body; 2], spots: &[(Vec3, Vec3, f64)], bas
             let Some(last) = wall.iter().copied().filter(|&i| on_line(i)).max_by(|&i, &j| (way * (bits[i].mid - bits[c].mid).dot(d)).total_cmp(&(way * (bits[j].mid - bits[c].mid).dot(d)))) else { return false };
             way * (bits[last].mid - bits[c].mid).dot(d) + half(last) <= r + 1e-6 && bits[last].next.iter().all(|k| bits[k.0].end || vec(bits[k.0].bead.along()).dot(d).abs() > 0.99)
         };
-        let leans = -m.dot(up.cross(d)) * f.dot(up).signum();
+        let tipped = -m.dot(up.cross(d)) * f.dot(up).signum();
         let swings = match (free(-1.0), free(1.0)) {
-            (true, true) => leans.abs(),
+            (true, true) => tipped.abs(),
             _ if plain => 0.0,
-            (true, false) => (-leans).max(0.0),
-            (false, true) => leans.max(0.0),
+            (true, false) => (-tipped).max(0.0),
+            (false, true) => tipped.max(0.0),
             _ => 0.0,
         };
         let tilts = |let_off: f64| {
@@ -419,7 +426,7 @@ fn stretches(here: &[Bead], bodies: [&Body; 2], spots: &[(Vec3, Vec3, f64)], bas
         let let_off = if (tiring || butt) && (round || (room[0] - r).min(room[1] - r) > if tiring { 0.1 } else { 0.5 } * long) { 1.0 } else { ENDS };
         let pulls = (more * f.dot(up).abs()).max(tilts(let_off) * all_of);
         let t = if butt {
-            rules::Throat { pull: pulls / area + 6.0 * bent / (area * thick), across: aside / area, along: 0.0 }
+            rules::Throat { pull: pulls / area + 6.0 * bent / (area * thick * slim(bits[c].leans).powi(2)), across: aside / area, along: 0.0 }
         } else {
             // (Two flanges: what bends one of them that has a bead down both its sides, past what narrowing does. With one each they keep
             // each other from tipping, and broke at 1.8 times what is told so.)
@@ -485,7 +492,35 @@ fn leg_of(b: &Bead) -> f64 {
 
 /// The one of two parts that stands where this bead is.
 fn stands<'a>(bodies: [&'a Body; 2], b: &Bead) -> Option<&'a Body> {
-    bodies.into_iter().find(|body| crate::inside_body(body, vec(b.at(0.5)) + vec(b.up) * (0.5 * leg_of(b)) - vec(b.out) * 0.3))
+    standing(bodies, b).map(|x| x.0)
+}
+
+/// And how far up from the bead it is met: half a leg, or close to the foot of one that leans away from there. (Looked for half a
+/// leg up only, a plate at 60 degrees with a fillet down both its sides was taken for open at its root: 0.32 for 0.8 at least.)
+fn standing<'a>(bodies: [&'a Body; 2], b: &Bead) -> Option<(&'a Body, f64)> {
+    [0.5 * leg_of(b), 0.2].into_iter().find_map(|h| Some((bodies.into_iter().find(|body| crate::inside_body(body, vec(b.at(0.5)) + vec(b.up) * h - vec(b.out) * 0.3))?, h)))
+}
+
+/// How thick what stands at a bead is, straight in from there.
+fn thick_at(body: &Body, b: &Bead, high: f64) -> Option<f64> {
+    deep(body, vec(b.at(0.5)) + vec(b.up) * high - vec(b.out) * 0.3, -vec(b.out)).map(|t| t + 0.3)
+}
+
+/// How far the wall at a bead leans toward it, of how high it goes. (By the middle of it: a wedge that narrows from both sides
+/// stands straight.)
+fn leans(body: &Body, b: &Bead) -> f64 {
+    let out = vec(b.out);
+    let middle = |h: f64| {
+        let p = vec(b.at(0.5)) + vec(b.up) * h - out * 0.3;
+        crate::inside_body(body, p).then_some(())?;
+        Some(0.5 * (deep(body, p, out).or_else(|| deep(body, p - out * 0.1, out).map(|t| t - 0.1))? - deep(body, p, -out)?))
+    };
+    middle(0.05).zip(middle(0.2)).map_or(0.0, |(a, b)| (b - a) / 0.15).clamp(-3.0, 3.0)
+}
+
+/// How thick a wall that leans so much is square to itself, of what it is along the face it stands on.
+fn slim(leans: f64) -> f64 {
+    1.0 / (1.0 + leans * leans).sqrt()
 }
 
 /// Whether a place two parts (`bodies`: of the design) touch is too wide for its beads to hold them together all through.
@@ -516,7 +551,7 @@ fn paired(place: &Place, beads: &[Bead], group: &[Bead], bodies: [&Body; 2]) -> 
     // (The wall of a tube, with air inside it and a bead all round, or the flanges of a beam with one along the outside of each:
     // what would bend one open is taken by the other, however thick they are. EN 1993-1-8, 4.12 (3), and flanges of 2.4 legs held
     // 2.2 times what comes out so and seven times what comes out as open: Dawe and Kulak, 1972.)
-    let thick = |b: &Bead| stands(bodies, b).and_then(|s| deep(s, vec(b.at(0.5)) + vec(b.up) * (0.5 * leg_of(b)), -vec(b.out)));
+    let thick = |b: &Bead| standing(bodies, b).and_then(|(s, h)| thick_at(s, b, h));
     let usual = middle_by(beads.iter().filter_map(|b| Some((thick(b)?, b.length()))).collect()).unwrap_or(f64::INFINITY);
     // (By the corner of a square tube what goes in from one side runs down the next one's wall: that is no thickness.)
     let corner = |b: &Bead| beads.iter().any(|c| vec(c.out).dot(vec(b.out)).abs() < 0.5 && c.ends.iter().any(|e| (vec(*e) - vec(b.at(0.5))).length() < usual + 0.5));
@@ -530,7 +565,7 @@ fn paired(place: &Place, beads: &[Bead], group: &[Bead], bodies: [&Body; 2]) -> 
 
 /// Whether what stands on `p` goes on from there to the bead `t` across from this one.
 fn solid(bodies: [&Body; 2], p: Vec3, b: &Bead, t: f64) -> bool {
-    stands(bodies, b).is_some_and(|body| (0..8).all(|k| crate::inside_body(body, p + vec(b.up) * (0.5 * leg_of(b)) - vec(b.out) * (t * k as f64 / 8.0))))
+    standing(bodies, b).is_some_and(|(body, h)| (0..8).all(|k| crate::inside_body(body, p + vec(b.up) * h - vec(b.out) * (t * k as f64 / 8.0))))
 }
 
 /// A bead on a thin flange that something stands behind only here and there (the web of a beam, the sides of a box): each point
@@ -550,7 +585,7 @@ fn over_webs(beads: &[&Bead], bodies: [&Body; 2], behind: &[&Body], leg: f64) ->
         let (up, out) = (vec(b.up), vec(b.out));
         let on = stands(bodies, b)?;
         let base = if std::ptr::eq(on, bodies[0]) { bodies[1] } else { bodies[0] };
-        plate = plate.min(deep(on, vec(b.at(0.5)) + up * (0.5 * leg), -out).unwrap_or(f64::INFINITY));
+        plate = plate.min(standing(bodies, b).and_then(|(on, h)| thick_at(on, b, h)).unwrap_or(f64::INFINITY));
         let n = (b.length() / step).ceil().max(1.0) as usize;
         for k in 0..n {
             let p = vec(b.at((k as f64 + 0.5) / n as f64));
@@ -611,14 +646,14 @@ fn over_webs(beads: &[&Bead], bodies: [&Body; 2], behind: &[&Body], leg: f64) ->
 
 /// How much of a plate across the face of a square tube, between its side walls, holds: `10 / (b / t)` of it, less where the plate is
 /// the thicker, by what pulls square to that face (EN 1993-1-8, table 7.13: the face gives, and the plate's two ends have it all).
-fn over_a_face(beads: &[&Bead], bodies: [&Body; 2], leg: f64) -> Option<f64> {
+fn over_a_face(beads: &[&Bead], bodies: [&Body; 2]) -> Option<f64> {
     let share = |b: &Bead| -> Option<f64> {
         let (up, out, mid) = (vec(b.up), vec(b.out), vec(b.at(0.5)));
         let on = stands(bodies, b)?;
         let base = if std::ptr::eq(on, bodies[0]) { bodies[1] } else { bodies[0] };
         // (Not from the end of a fin that goes along the tube: its length is no thickness.)
         let long: f64 = beads.iter().filter(|o| vec(o.out).dot(out) > 0.99).map(|o| o.length()).sum();
-        let (plate, face) = (deep(on, mid + up * (0.5 * leg), -out)?, deep(base, mid - out * 0.3, -up)?);
+        let (plate, face) = (standing(bodies, b).and_then(|(on, h)| thick_at(on, b, h))?, deep(base, mid - out * 0.3, -up)?);
         // How far the wall at its one side is.
         let wall = |way: f64| (1..=60).map(|k| k as f64 * 0.5 * face).find_map(|x| {
             let p = mid - out * 0.3 + vec(b.along()) * (way * x);
@@ -1502,7 +1537,16 @@ pub(crate) fn work(shop: &Shop, part: &str, case: &str, cycles: Option<f64>, all
     // something comes loose so, or there is no screw, it is as it is.)
     let slack = cycles.and_then(|_| studies::hold(shop, part, case, &Glued::None, Some(1.0), asked).ok()).filter(|t| t.result.loose.is_empty());
     let t = slack.map_or_else(|| studies::hold(shop, part, case, &Glued::None, None, asked), Ok)?;
-    judged(shop, part, case, t, cycles, all)
+    // A weld beside screws holds all of what goes through the two: what the screws rub away counts only where they are preloaded so
+    // as not to slip, which nothing here says they are (EN 1993-1-8, 2.4 and 3.9.3). So without them as well, and
+    // the worse of the two. (A bead of 40 mm beside four M12 passed at 1.33 for 0.78, by a tension that was guessed.)
+    let shares = |s: &(usize, usize, String, f64)| shop.welds.iter().any(|w| (w.names.0 == part || w.names.1 == part) && (w.parts == (s.0, s.1) || w.parts == (s.1, s.0)));
+    let bare = if cycles.is_none() && t.screws.iter().any(shares) { studies::hold(shop, part, case, &Glued::None, Some(studies::WITHOUT), asked).ok().filter(|t| t.result.loose.is_empty()) } else { None };
+    let drawn = judged(shop, part, case, t, cycles, all)?;
+    let Some(bare) = bare else { return Ok(drawn) };
+    let bare = judged(shop, part, case, bare, cycles, all)?;
+    let least = |r: &Welded| r.welds.iter().map(|u| u.least().0).fold(f64::INFINITY, f64::min);
+    Ok(if least(&bare) < least(&drawn) { bare } else { drawn })
 }
 
 /// The same of parts solved together already.
@@ -1648,7 +1692,7 @@ pub(crate) fn judged(shop: &Shop, part: &str, case: &str, t: Together, cycles: O
                 Kind::Butt { .. } => (2.0, Some(face.iter().map(|x| x.1).sum::<f64>() / of.iter().map(|b| b.length()).sum::<f64>().max(1e-9))),
             };
             let webs = over_webs(&of, [a, b], &behind, leg);
-            let face = if webs.is_none() { over_a_face(&of, [a, b], leg) } else { None };
+            let face = if webs.is_none() { over_a_face(&of, [a, b]) } else { None };
             if webs.is_none() && face.is_none() {
                 continue;
             }
@@ -1712,6 +1756,13 @@ pub(crate) fn judged(shop: &Shop, part: &str, case: &str, t: Together, cycles: O
             let locals = by_stretch(false);
             let tired = if cycles.is_some() { by_stretch(true) } else { vec![None; here.len()] };
             let c = if butt { rules::carry_face(face, p3(*f), p3(*m), [0.0; 3]) } else { rules::carry(&here, p3(*f), p3(*m), [0.0; 3]) };
+            // What bends a wall that leans does so by its own thickness, not the slanted cut the weld fills: the same moment on that
+            // is 1 / cos² less. (A plate at 45 degrees held twice what it does.)
+            let tipped = butt.then(|| {
+                let (sum, mid) = face.iter().fold((1e-9, Vec3::ZERO), |(s, c), x| (s + x.1, c + vec(x.0) * x.1));
+                let mid = mid / sum;
+                rules::carry_face(face, [0.0; 3], p3(*m - mid.cross(*f)), [0.0; 3])
+            });
             // (Where the two only lie on each other beside the bead, what bends it open counts, below, and not what presses them
             // together: a lap that is pulled leans on the other behind its bead.)
             let c = if !butt && w.places[*patch].open { c.no_bending() } else { c };
@@ -1727,6 +1778,10 @@ pub(crate) fn judged(shop: &Shop, part: &str, case: &str, t: Together, cycles: O
                         Some((c, on)) => if on[place] { c.throat(bead, k) } else { rules::Throat::default() },
                         None => c.throat(bead, k),
                     });
+                    if let (Some(tipped), [Some(one), Some(two)], None) = (&tipped, bodies, w.places[*patch].round) {
+                        let lean = stands([one, two], bead).map_or(1.0, |s| slim(leans(s, bead)));
+                        t.pull += tipped.butt(bead.at(k), bead.up).pull * (1.0 / (lean * lean) - 1.0);
+                    }
                     let mut worst_at = at;
                     if let Some((l, mid)) = locals[place] {
                         let here = rules::Throat { along: t.along, ..l };
