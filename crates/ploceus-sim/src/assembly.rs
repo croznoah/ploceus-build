@@ -467,6 +467,9 @@ fn on_by(step: usize, steps: usize) -> f64 {
 /// at once: as much as may be on the wrong side when a solve is taken as settled.
 const FRESH: f64 = 1e-3;
 
+/// How hard a place has to be pressed, of the hardest of its joint, to be taken to press already as the loads begin to go on.
+const HARDEST: f64 = 0.5;
+
 /// How much of the way from `was` to `to` leaves the least energy, all of it at the most, whether it is
 /// downhill still at the end of that (nothing in the way to all of it, then), and how much lower the energy is
 /// there: `to` is where the
@@ -3484,6 +3487,15 @@ fn once<'a>(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[He
                 // (All at once only where next to nothing came to press from across a gap: a plate on a
                 // plate, a cone in its seat, a pin that fits its hole.) Else the same again in steps, from
                 // where it began.
+                // (From where the screws left it, and what was pressed hardest of what came to press since: under so little of the
+                // loads most of that does not touch yet. What is missing comes to press all in one round, what is too much lets go by
+                // a strip a round: a folding step of nine plywood parts took fifty for the first of them, and takes nineteen.)
+                let deep: Vec<f64> = points.iter().map(|p| if p.on { -(p.gap + dot(p.apart(&u), p.n)) * p.k } else { 0.0 }).collect();
+                let mut hardest = vec![0.0f64; joints.len()];
+                points.iter().zip(&deep).for_each(|(p, d)| hardest[p.joint] = hardest[p.joint].max(*d));
+                for ((p, b), d) in points.iter_mut().zip(&began).zip(&deep).filter(|((p, _), _)| { let j = &joints[p.joint]; !j.glued && !off[j.parts.0] && !off[j.parts.1] }) {
+                    p.on = b.0 || p.on && *d > HARDEST * hardest[p.joint];
+                }
                 for (p, b) in points.iter_mut().zip(&began) {
                     (p.held, p.slides, p.most) = (b.0, [0.0; 3], 0.0);
                     if p.held && !joints[p.joint].glued {
