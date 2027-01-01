@@ -576,7 +576,7 @@ impl System {
     }
 
     /// For each number of each node, its place in the system's own order and in the caller's.
-    fn from_back(&self, team: &Team, each: &(dyn Fn(usize, usize) + Sync)) {
+    pub(super) fn from_back(&self, team: &Team, each: &(dyn Fn(usize, usize) + Sync)) {
         let old = &self.order.old;
         team.run(old.len().div_ceil(SOME), |k| {
             for q in k * SOME..old.len().min((k + 1) * SOME) {
@@ -591,6 +591,11 @@ impl System {
     /// only grows: so they come to a way that gives, or never to the end. (Not for a factor, which
     /// has steps to spare.)
     pub fn stands(&self, b: &[f64], more: Aid, aid: Option<Aid>, opts: &CgOptions) -> Option<bool> {
+        self.under(b, more, aid, opts, None)
+    }
+
+    /// [`Self::stands`], and where `b` moves it with that added.
+    pub fn under(&self, b: &[f64], more: Aid, aid: Option<Aid>, opts: &CgOptions, mut to: Option<&mut [f64]>) -> Option<bool> {
         if self.plan.is_some() {
             return None;
         }
@@ -605,6 +610,7 @@ impl System {
             let n = b.len();
             let (mut r, mut p, mut q, mut was, mut z) = (b.clone(), vec![0.0; n], vec![0.0; n], vec![0.0; n], vec![0.0; n]);
             let (mut there, mut back) = (vec![0.0; n], vec![0.0; n]);
+            let mut y = if to.is_some() { vec![0.0; n] } else { Vec::new() };
             let sum = |x: &[f64], y: &[f64]| team.sum(ns, |k| dot(&x[of(k)], &y[of(k)]));
             let each = |n: usize, f: &(dyn Fn(usize) + Sync)| team.run(n, f);
             let size = sum(&b, &b).sqrt();
@@ -612,6 +618,9 @@ impl System {
             let mut rz = 0.0;
             for it in 0..opts.max_iter {
                 if unit <= opts.tol * size {
+                    if let Some(to) = &mut to {
+                        self.back_by(team, &y, to);
+                    }
                     return Some(true);
                 }
                 if opts.deadline.is_some_and(|d| Instant::now() > d) {
@@ -647,6 +656,10 @@ impl System {
                     *had.at(i) = *to.at(i);
                     *to.at(i) -= alpha * q[i];
                 }));
+                if !y.is_empty() {
+                    let to = Shared::of(&mut y);
+                    team.run(ns, |k| of(k).for_each(|i| unsafe { *to.at(i) += alpha * p[i] }));
+                }
                 unit = sum(&r, &r).sqrt();
             }
             None

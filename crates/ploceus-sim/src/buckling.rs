@@ -333,7 +333,9 @@ fn once(problem: &FeaProblem, opts: &BucklingOptions) -> Result<BucklingResult, 
     };
     let solve = |b: &[f64], x: &mut [f64]| k.solve(b, x, &sparse::CgOptions { tol: 1e-7, max_iter: 2000, deadline: Some(deadline), threads }, false);
     let stands = |s: f64, b: &[f64]| k.stands(b, &|each, x, y| pressed(&kg, s, each, x, y), None, &sparse::CgOptions { tol: SHOWN, max_iter: 1500, deadline: Some(deadline), threads });
-    let found = lowest(&Pressed { presses: &presses, solve: &solve, holds: &|x, y| k.mul(x, y), free: &model.proj, stands: &stands }, &u, opts, deadline).map_err(|e| e.with(budget))?;
+    let gives = |u: &[f64], b: &[&[f64]]| k.gives(u, b, &|each, x, y| pressed(&kg, -1.0, each, x, y), None, &sparse::CgOptions { tol: OFF, max_iter: GIVES, deadline: Some(deadline), threads });
+    let under = |s: f64, b: &[f64], x: &mut [f64]| k.under(b, &|each, x, y| pressed(&kg, s, each, x, y), None, &sparse::CgOptions { tol: LEANS, max_iter: 2000, deadline: Some(deadline), threads }, Some(x)) == Some(true);
+    let found = lowest(&Pressed { presses: &presses, solve: &solve, holds: &|x, y| k.mul(x, y), free: &model.proj, stands: &stands, quick: Some(Quick { gives: &gives, under: &under }) }, &u, opts, deadline).map_err(|e| e.with(budget))?;
     if let Some(&f) = found.factors.first() {
         crate::calculix::write(crate::calculix::begin("buckling").as_ref(), &model, crate::calculix::Asked::Buckling(f, found.at_least));
     }
@@ -377,6 +379,16 @@ pub(crate) struct Pressed<'a> {
     /// Whether it still stands under so many times its loads, by one solve of a push every way
     /// ([`crate::multigrid::System::stands`]); `None`: to be found out by the steps.
     pub stands: &'a dyn Fn(f64, &[f64]) -> Option<bool>,
+    /// Without a solve to the end for each step, where there is that.
+    pub quick: Option<Quick<'a>>,
+}
+
+/// The way it gives first, and where it goes, without steps that each want a solve to the end.
+pub(crate) struct Quick<'a> {
+    /// From where it is moved, and from some pushes ([`crate::multigrid::System::gives`]).
+    pub gives: &'a dyn Fn(&[f64], &[&[f64]]) -> Option<crate::multigrid::Gives>,
+    /// `(K + s K_G) x = b`.
+    pub under: &'a dyn Fn(f64, &[f64], &mut [f64]) -> bool,
 }
 
 /// `y = s K_G x`, in as many pieces as there are threads for.
@@ -394,6 +406,12 @@ pub(crate) fn pressed(kg: &BlockCsr, s: f64, each: crate::multigrid::Each, x: &[
 
 /// How far down [`Pressed::stands`] solves: a way that gives is some thousandth of a push every way.
 pub(crate) const SHOWN: f64 = 1e-6;
+/// How far down it is solved how much further it goes.
+pub(crate) const LEANS: f64 = 1e-6;
+/// How far off the way that gives first may be, by how much holds that. (What it takes is then far closer: it goes with the square.)
+pub(crate) const OFF: f64 = 1e-3;
+/// So many steps at the most until what gives first has settled, and else steps that each solve to the end.
+pub(crate) const GIVES: usize = 400;
 /// More times over than is asked, by this much, it is looked whether it stands: the same answer then
 /// does for somewhat larger loads.
 const SPARE: f64 = 3.0;
@@ -538,6 +556,26 @@ pub(crate) fn lowest(it: &Pressed, u: &[f64], opts: &BucklingOptions, deadline: 
     // (Mostly it is nowhere near: shown by one solve where the steps are a dozen.)
     if let Some(e) = opts.aim().filter(|_| dim > BIG).and_then(|e| [SPARE * e, e].into_iter().find(|&e| (it.stands)(e, &every) == Some(true))) {
         return Ok(Lowest { factors: vec![e], mode: None, leans: None, at_least: true, pulled: false, converged: true, steps: 1 });
+    }
+    if let Some(quick) = it.quick.as_ref().filter(|_| dim > BIG && opts.modes <= 1) {
+        // (Three at once, from starts that have nothing to do with each other: two that give at nearly the same load are told apart.)
+        let any: Vec<f64> = (0..dim).map(|i| ((i * 1103515245 + 12345) % 2003) as f64 / 2003.0 - 0.5).collect();
+        let mut by = vec![0.0; dim];
+        (it.presses)(&any, &mut by);
+        project(it.free, &mut by);
+        if let Some(found) = (quick.gives)(u, &[&every, &by]) {
+            // At the share s of the load that buckles it, `(K + s K_G) x = K u`: less u, what is added.
+            let leans = if opts.aim().is_none_or(|e| found.share * e > 1.0) {
+                let s = 0.5 / found.share;
+                let (mut b, mut added) = (vec![0.0; dim], vec![0.0; dim]);
+                (it.presses)(u, &mut b);
+                b.iter_mut().for_each(|x| *x *= s);
+                if (quick.under)(s, &b, &mut added) { Some(added) } else { None }
+            } else {
+                None
+            };
+            return Ok(Lowest { factors: vec![1.0 / found.share], mode: Some(found.way), leans, at_least: false, pulled: false, converged: true, steps: found.steps });
+        }
     }
     let mut v = vec![0.0; dim];
     let rep = (it.solve)(&every, &mut v);
@@ -692,7 +730,7 @@ mod tests {
             sparse::CgReport { iterations: 1, rel_residual: 0.0, converged: true, timed_out: false }
         };
         let free = vec![[1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]; n / 3];
-        let it = Pressed { presses: &presses, solve: &same, holds: &|x, y| y.copy_from_slice(x), free: &free, stands: &|_, _| None };
+        let it = Pressed { presses: &presses, solve: &same, holds: &|x, y| y.copy_from_slice(x), free: &free, stands: &|_, _| None, quick: None };
         let u: Vec<f64> = (0..n).map(|i| if i == poor { 0.0 } else { 1.0 }).collect();
         for opts in [BucklingOptions::default(), BucklingOptions { enough: Some(2.0), clear: Some(2.0), ..Default::default() }] {
             let Ok(got) = lowest(&it, &u, &opts, Instant::now() + Duration::from_secs(60)) else { panic!("no answer") };

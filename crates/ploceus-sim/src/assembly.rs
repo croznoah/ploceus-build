@@ -2518,10 +2518,24 @@ fn buckles(models: &[&Model], bodies: &[FeaProblem], heads: &[Head], judges: &[&
         let more = |each: Each, x: &[f64], y: &mut [f64]| pressed.iter().enumerate().for_each(|(i, k)| crate::buckling::pressed(k, s, each, &x[of(i)], &mut y[of(i)]));
         system.stands(b, &more, spine.is_some().then_some(&aid), &CgOptions { tol: crate::buckling::SHOWN, max_iter: 1500, deadline: Some(deadline), threads: 0 })
     };
+    // (Where a factor does it, its steps cost next to nothing.)
+    let quick = |u: &[f64], b: &[&[f64]]| {
+        if factor.get_or_init(by_factor).is_some() {
+            return None;
+        }
+        let aid = |each: Each, r: &[f64], z: &mut [f64]| { spine.iter().for_each(|s| s.go(each, nodes, r, z)) };
+        let more = |each: Each, x: &[f64], y: &mut [f64]| pressed.iter().enumerate().for_each(|(i, k)| crate::buckling::pressed(k, -1.0, each, &x[of(i)], &mut y[of(i)]));
+        system.gives(u, b, &more, spine.is_some().then_some(&aid), &CgOptions { tol: crate::buckling::OFF, max_iter: crate::buckling::GIVES, deadline: Some(deadline), threads: 0 })
+    };
+    let under = |s: f64, b: &[f64], x: &mut [f64]| {
+        let aid = |each: Each, r: &[f64], z: &mut [f64]| { spine.iter().for_each(|s| s.go(each, nodes, r, z)) };
+        let more = |each: Each, x: &[f64], y: &mut [f64]| pressed.iter().enumerate().for_each(|(i, k)| crate::buckling::pressed(k, s, each, &x[of(i)], &mut y[of(i)]));
+        system.under(b, &more, spine.is_some().then_some(&aid), &CgOptions { tol: crate::buckling::LEANS, max_iter: 2000, deadline: Some(deadline), threads: 0 }, Some(x)) == Some(true)
+    };
     // (Clear of where the strongest of them breaks; none is asked which of a hundred times it is.)
     let alone: Vec<Option<f64>> = (0..models.len()).map(|i| fea::used(judges[i], &bodies[i], &models[i].mesh, &stresses(i, u)).map(|x| 1.0 / x.max(1e-300))).collect();
     let strongest = alone.iter().flatten().map(|x| x.min(MANY)).fold(1.0, f64::max);
-    let found = lowest(&Pressed { presses: &presses, solve: &solve, holds: &|x, y| system.mul(x, y), free: proj, stands: &stands }, u, &BucklingOptions { enough: Some(enough), clear: Some(enough * strongest), tolerance: 3e-3, ..Default::default() }, deadline).map_err(|e| e.with(budget))?;
+    let found = lowest(&Pressed { presses: &presses, solve: &solve, holds: &|x, y| system.mul(x, y), free: proj, stands: &stands, quick: Some(crate::buckling::Quick { gives: &quick, under: &under }) }, u, &BucklingOptions { enough: Some(enough), clear: Some(enough * strongest), tolerance: 3e-3, ..Default::default() }, deadline).map_err(|e| e.with(budget))?;
     if !found.converged || rough.get() > 1e-4 {
         return Err(FeaError::Unbalanced { residual: rough.get() });
     }

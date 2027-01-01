@@ -164,7 +164,9 @@ mod four {
 }
 use four::F4;
 
+mod gives;
 mod together;
+pub(crate) use gives::Gives;
 pub(crate) use together::LANES;
 
 // ---------------------------------------------------------------------------------------

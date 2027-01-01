@@ -887,7 +887,7 @@ pub fn bend(problem: &FeaProblem, opts: &LargeOptions) -> Result<LargeResult, Fe
                 crate::modal::sparse_project(&model.proj, y);
             };
             let solve = |b: &[f64], x: &mut [f64]| sys.solve(b, x, &sparse::CgOptions { tol: 1e-7, max_iter: 2000, deadline: Some(deadline), threads: model.threads }, false);
-            let it = crate::buckling::Pressed { presses: &presses, solve: &solve, holds: &|x, y| sys.mul(x, y), free: &model.proj, stands: &|_, _| None };
+            let it = crate::buckling::Pressed { presses: &presses, solve: &solve, holds: &|x, y| sys.mul(x, y), free: &model.proj, stands: &|_, _| None, quick: None };
             let found = crate::buckling::lowest(&it, &u, &crate::buckling::BucklingOptions { modes: 1, tolerance: 1e-2, max_steps: 400, ..Default::default() }, deadline).map_err(|e| e.with(budget))?;
             if !found.converged {
                 return Err(FeaError::OutOfTime { stage: "looking for how it goes aside (the steps did not settle)".into(), budget, used: None });
