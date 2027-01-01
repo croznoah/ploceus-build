@@ -1712,9 +1712,9 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
                 // have to take was never judged.)
                 let glues = glued.is(x, y) || crate::glues::joined(shop.glues, x, y).is_some() && !crate::welds::joined(shop.welds, x, y);
                 let seam = if glues { None } else { crate::welds::seam(shop.welds, x, y).map(Arc::new) };
-                joints.push(Joint { parts: (a, b), glued: glue, friction, seam: seam.clone() });
+                joints.push(Joint { parts: (a, b), glued: glue, welded: glue && !glues, friction, seam: seam.clone() });
                 if seam.is_some() {
-                    joints.push(Joint { parts: (a, b), glued: false, friction, seam });
+                    joints.push(Joint { parts: (a, b), glued: false, welded: false, friction, seam });
                 }
             }
         }

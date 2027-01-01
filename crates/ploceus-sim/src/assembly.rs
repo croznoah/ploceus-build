@@ -32,6 +32,8 @@ use std::time::{Duration, Instant};
 pub struct Joint {
     pub parts: (usize, usize),
     pub glued: bool,
+    /// Whether that is by a weld, and not by glue: what counts beside one has its own rule.
+    pub welded: bool,
     /// What it slides at, of what presses it.
     pub friction: f64,
     /// Welded in the corner, and too wide to be one piece all through: `glued`, only along these beads are they
@@ -1216,7 +1218,7 @@ fn way_in(r: &JointRim, along: P3) -> (P3, bool) {
 
 /// How wide it really presses from an edge on, by where it did in a solve: twice as far as the middle of what presses there is off it, as
 /// an off-centre footing on soil is counted (Meyerhof). None where it presses over about all of its width, or goes round a bend.
-/// `spots`: where the parts touch there, and how hard each place presses, N. (A ram 60 wide with its push 1 mm from its end had all within
+/// `spots`: where the parts touch there, and how hard each place presses, N (under 0: glue that pulls). (A ram 60 wide with its push 1 mm from its end had all within
 /// 15 mm of that left out, and passed at 1.9 with more on that end than it can carry at all.)
 fn pressed_across(r: &JointRim, spots: &[(P3, f64)]) -> Option<f64> {
     /// As few places as say where the middle is.
@@ -1231,8 +1233,11 @@ fn pressed_across(r: &JointRim, spots: &[(P3, f64)]) -> Option<f64> {
     }
     [1.0, -1.0].into_iter().take(if either { 2 } else { 1 }).filter_map(|side| {
         let (mut all, mut by, mut bent) = (0.0, 0.0, 0.0);
-        for (_, t, off, f) in near.iter().filter(|n| n.0 <= beside && side * n.1 > -0.05 && side * n.1 < 1.05 * r.across) {
-            if *off > 0.2 * t.abs() + 0.3 {
+        let on = |far: f64| near.iter().filter(move |n| n.0 <= beside && side * n.1 > -0.05 && side * n.1 < far * r.across);
+        // (Glue pulls at the one end and presses at the other: what it does at this one.)
+        let does = if on(0.25).map(|n| n.3).sum::<f64>() < 0.0 { -1.0 } else { 1.0 };
+        for (_, t, off, f) in on(1.05).map(|n| (n.0, n.1, n.2, does * n.3)).filter(|n| n.3 > 0.0) {
+            if off > 0.2 * t.abs() + 0.3 {
                 bent += f;
             } else {
                 (all, by) = (all + f, by + f * (side * t).max(0.0));
@@ -1399,7 +1404,7 @@ pub fn solve(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Ass
         let rubs = joints.iter().filter(|j| !j.glued && (j.parts.0 == h.on || j.parts.1 == h.on)).map(|j| j.friction).reduce(f64::min).unwrap_or(0.3);
         opts.aside.push(h.part);
         all.push(shape.clone());
-        meet.push(Joint { parts: (h.on, h.part), glued: false, friction: rubs, seam: None });
+        meet.push(Joint { parts: (h.on, h.part), glued: false, welded: false, friction: rubs, seam: None });
     }
     let heads: Vec<Head> = heads.into_iter().map(|h| h.0).collect();
     let n = bodies.len();
@@ -1548,7 +1553,7 @@ fn solve_all(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[H
         }
     }
     let all: Vec<Judge> = bodies.iter().zip(&ends).map(|(b, e)| Judge::new(b, e)).collect();
-    let edges = Edges { judges: &all, ends: &ends, of: &of };
+    let edges = Edges { judges: &all, ends: &ends, of: &of, joints };
     // Those where it turned out to press over less than all of its width.
     let mut narrow: Vec<Option<Judge>> = bodies.iter().map(|_| None).collect();
     let curved: Vec<CurvedFacets> = bodies.iter().map(|b| CurvedFacets::of(b)).collect();
@@ -2347,21 +2352,34 @@ struct Edges<'b, 'a> {
     judges: &'b [Judge<'a>],
     ends: &'b [Vec<JointRim>],
     of: &'b [Vec<usize>],
+    joints: &'b [Joint],
 }
 
 impl<'a> Edges<'_, 'a> {
     /// What part `i` is judged by where some of what presses on it does so over less than all of its width: see [`pressed_across`].
-    /// (Only where nothing but the loads says where that is: one of the two stands on the other, all one way, and nothing else holds it. What is
-    /// gripped from two sides presses further in as its edges give: a tongue in a slot, 267 MPa where it bends, had 1121.)
+    /// (Only where nothing but the loads says where that is: one of the two stands on the other, all one way, and nothing else holds it
+    /// or what it carries: a ram in two halves, one on the other, passed at 1.88 for 0.41. What is gripped from two sides presses further in as its edges give: a tongue in a slot, 267 MPa where it bends, had 1121.)
     fn narrowed(&self, i: usize, bodies: &[FeaProblem], bolts: &[Bolt], joints: &[JointResult]) -> Option<Judge<'a>> {
         let ends = &self.ends[i];
         let stands = |j: usize| {
             let all = joints[j].spots.iter().fold(([0.0; 3], 0.0), |(t, by): (P3, f64), s| (std::array::from_fn(|k| t[k] + s.push[k]), by + norm(s.push)));
-            let alone = |p: usize| bodies[p].supports.is_empty() && !bolts.iter().any(|b| b.parts.0 == p || b.parts.1 == p) && !joints.iter().enumerate().any(|(o, r)| o != j && (r.parts.0 == p || r.parts.1 == p));
-            norm(all.0) > 0.9 * all.1 && (alone(joints[j].parts.0) || alone(joints[j].parts.1))
+            // (All that hangs together with `p` but for this joint.)
+            let free = |p: usize| {
+                let mut with = vec![p];
+                let mut k = 0;
+                while k < with.len() {
+                    let q = with[k];
+                    let next = joints.iter().enumerate().filter(|(o, _)| *o != j).map(|(_, r)| r.parts).chain(bolts.iter().map(|b| b.parts));
+                    next.filter_map(|(a, b)| if a == q { Some(b) } else if b == q { Some(a) } else { None }).for_each(|o| if !with.contains(&o) { with.push(o) });
+                    k += 1;
+                }
+                let other = if p == joints[j].parts.0 { joints[j].parts.1 } else { joints[j].parts.0 };
+                !with.contains(&other) && with.iter().all(|q| bodies[*q].supports.is_empty())
+            };
+            (joints[j].glued || norm(all.0) > 0.9 * all.1) && (free(joints[j].parts.0) || free(joints[j].parts.1))
         };
-        let spots: Vec<Vec<(P3, f64)>> = joints.iter().enumerate().map(|(j, r)| if r.glued || !self.of[i].contains(&j) || !stands(j) { Vec::new() } else { r.spots.iter().filter(|s| s.press > 0.0).map(|s| (s.at, s.press * s.area)).collect() }).collect();
-        let less = crate::pool::runs(ends.len(), 4, |k| if ends[k].glued { None } else { pressed_across(&ends[k], &spots[self.of[i][k]]) });
+        let spots: Vec<Vec<(P3, f64)>> = joints.iter().enumerate().map(|(j, r)| if self.joints[j].welded || !self.of[i].contains(&j) || !stands(j) { Vec::new() } else { r.spots.iter().filter(|s| r.glued || s.press > 0.0).map(|s| (s.at, s.press * s.area)).collect() }).collect();
+        let less = crate::pool::runs(ends.len(), 4, |k| pressed_across(&ends[k], &spots[self.of[i][k]]));
         less.iter().any(|w| w.is_some()).then(|| self.judges[i].with(&ends.iter().zip(less).map(|(r, w)| JointRim { across: w.unwrap_or(r.across), ..*r }).collect::<Vec<_>>()))
     }
 }

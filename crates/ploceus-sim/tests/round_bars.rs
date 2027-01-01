@@ -80,7 +80,7 @@ fn two_halves_joined_bend_and_buckle_as_a_round_one() {
     let l = 160.0;
     let a = problem(0.0, 0.5 * l, vec![Support::fixed("foot", low())], vec![]);
     let b = problem(0.5 * l, l, vec![], vec![Load::force("top", high(), [1.0, 0.0, -100.0])]);
-    let r = assembly::solve(&[a, b], &[Joint { parts: (0, 1), glued: true, friction: 0.0, seam: None }], &[], &AssemblyOptions { enough: Some(1e6), ..Default::default() }).unwrap();
+    let r = assembly::solve(&[a, b], &[Joint { parts: (0, 1), glued: true, welded: false, friction: 0.0, seam: None }], &[], &AssemblyOptions { enough: Some(1e6), ..Default::default() }).unwrap();
     near(r.bodies[1].max_displacement.value, l.powi(3) / (3.0 * E * inertia()), 0.03, "mm");
     let b = r.buckles.expect("asked for").expect("found");
     near(b.factor, PI * PI * E * inertia() / (4.0 * l * l) / 100.0, 0.03, "times the load");

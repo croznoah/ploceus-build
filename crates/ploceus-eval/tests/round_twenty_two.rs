@@ -217,11 +217,11 @@ fn a_narrow_land_presses_on_what_is_right_under_it() {
     assert_eq!(c.pass, Some(false), "{c:?}");
 }
 
-/// No more is left out beside an edge than what presses or holds there is wide. Each of these passed, at 1.6 to 10, and gives way by hand: a foot
+/// No more is left out beside an edge than what presses or holds there is wide. Each of these passed, at 1.2 to 10, and gives way by hand: a foot
 /// that lies in the middle of an edge, one with three corners, a block held by its lowest 6 mm and pushed at its top, and a wide ram that is
 /// pressed 1 mm from its end.
 #[test]
-#[ignore = "nightly: four small feet and holds"]
+#[ignore = "nightly: six small feet and holds"]
 fn what_is_narrow_hides_no_more_than_its_width() {
     let block = "part block material steel made: machined { b = box(60, 60, h: 60) at {x: 0, y: 0, z: 0} }\nfixed block.b.bottom\ncheck assembly_safety(block) >= 1\n";
     for (of, src) in [
@@ -229,6 +229,9 @@ fn what_is_narrow_hides_no_more_than_its_width() {
         ("assembly_safety", format!("{block}part pad material alloysteel made: machined {{ r = polygon([27, 30], [30, 27], [30, 30], h: 3) at {{x: 0, y: 0, z: 60}} }}\nload 1575 N on pad.r.top toward -z\n")),
         ("safety_factor", "part block material steel made: machined { b = box(60, 40, h: 60) at {x: 0, y: 0, z: 0} }\nfixed block.b.side(-x) within z 0..6\nfixed block.b.side(+x) within z 0..6\nload 48000 N on block.b.top toward +x\ncheck safety_factor(block) >= 1\n".into()),
         ("assembly_safety", "part block material steel made: machined { b = box(60, 10, h: 60) at {x: 0, y: 0, z: 0} }\npart ram material alloysteel made: machined { r = box(60, 10, h: 30) at {x: 0, y: 0, z: 60} }\nfixed block.b.bottom\nload 9000 N on ram.r.top toward -z within x 28..30\ncheck assembly_safety(block) >= 1\n".into()),
+        // (The same with the ram in two halves, one on the other, which passed at 1.88, and a low bar glued on and pressed at its end, at 1.23.)
+        ("assembly_safety", "part block material steel made: machined { b = box(60, 10, h: 60) at {x: 0, y: 0, z: 0} }\npart low material alloysteel made: machined { r = box(60, 10, h: 15) at {x: 0, y: 0, z: 60} }\npart ram material alloysteel made: machined { r = box(60, 10, h: 15) at {x: 0, y: 0, z: 75} }\nfixed block.b.bottom\nload 9000 N on ram.r.top toward -z within x 28..30\ncheck assembly_safety(block) >= 1\n".into()),
+        ("assembly_safety", "part block material steel made: machined { b = box(60, 60, h: 40) at {x: 0, y: 0, z: 0}\n  lead = chamfer edges(b.side(+x), b.top) 0.5 }\npart bar material alloysteel made: machined { r = box(2.5, 60, h: 3) at {x: 28.25, y: 0, z: 40} }\nglue bar to block 600 MPa\nfixed block.b.bottom\nload 9500 N on bar.r.top toward -z within y 22..30\ncheck assembly_safety(block) >= 1\n".into()),
     ] {
         let m = evaluate(&src);
         let c = check(&m, of);
