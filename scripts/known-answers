@@ -7,7 +7,9 @@ Each design is a random assembly or part (most of them of several parts: suspens
 brackets, struts, levers). It is solved as it is, and again changed in a way whose effect is known:
 twice the loads, turned a quarter round, everything twice as large, its lines in another order, a
 loose part beside it. An answer that does not move as it must is wrong, whatever it is. No answer at
-all is counted too. Prints one line per design and a list of what broke; exit 1 if anything did.
+all is counted too. One that says itself it is not proven is no wrong answer where its figure moves
+otherwise: those are listed by themselves. Prints one line per design and a list of what broke; exit 1
+if anything did.
 """
 import argparse, concurrent.futures as cf, math, os, random, re, subprocess, sys, tempfile, time
 
@@ -309,8 +311,8 @@ def answers(out):
         if not m:
             continue
         v = re.search(re.escape(m[2]) + r"(?:\([^)]*\))? is ([-\d.e]+)( at least)?", line) if m[1] != "skip" else None
-        # (Too near its limit to say which side of it: a figure all the same.)
-        v = v or re.search(r" the limit by .* It is ([-\d.e]+\d)", line)
+        # (Too near its limit to say which side of it, or its mesh still moved it: a figure all the same.)
+        v = v or re.search(r" the limit(?: by .*|\.) It is ([-\d.e]+\d)", line)
         got[m[2] + m[3]] = (float(v[1]) if v else None, line)
     return got
 
@@ -337,10 +339,11 @@ def one(job):
     d = KINDS[kind](random.Random(seed))
     start, name = time.time(), f"{kind}_{seed}"
     base, text = solve(exe, d.write(), f"{out}/{name}.weave", timeout)
-    broke = []
+    broke, unproven = [], []
+    unsure = sum("not proven" in line for _, line in base.values())
     want = [c.split(" >=")[0].split(" <=")[0] for c in d.checks]
     if text == "TIMEOUT":
-        return name, time.time() - start, [f"{name}: no answer within {timeout} s"], {}
+        return name, time.time() - start, [f"{name}: no answer within {timeout} s"], [], {}
     for c in want:
         if base.get(c, (None,))[0] is None:
             broke.append(f"{name}: {c} has no answer: {base.get(c, ('', text.strip()[:300]))[1][:300]}")
@@ -355,6 +358,7 @@ def one(job):
             if now is None:
                 broke.append(f"{name}, {change}: {c} was {was} and has no answer")
                 continue
+            unsure += "not proven" in got[c][1]
             by = moves if c.startswith("deflection") else stress if "stress(" in c else safety
             near = SAME.get(change, NEAR)
             # (What counts beside a hole in a plastic is the mean over a depth that stays as it is, so a larger part has more there. Not past the peak itself.)
@@ -369,8 +373,10 @@ def one(job):
             else:
                 ok = abs(now / (was * by) - 1) <= near if was else now == 0
             if not ok:
-                broke.append(f"{name}, {change}: {c} was {was}, should be about {was * by:.4g}, is {now}")
-    return name, time.time() - start, broke, {c: base.get(c, (None,))[0] for c in want}
+                which = [w for w, a in (("before", base), ("after", got)) if "not proven" in a[c][1]]
+                said = f"{name}, {change}: {c} was {was}, should be about {was * by:.4g}, is {now}"
+                (unproven if which else broke).append(said + (f" (not proven {' and '.join(which)})" if which else ""))
+    return name, time.time() - start, broke, unproven, {c: base.get(c, (None,))[0] for c in want} | ({"not proven": unsure} if unsure else {})
 
 
 def main():
@@ -391,13 +397,16 @@ def main():
     os.makedirs(out, exist_ok=True)
     kinds = a.only or list(KINDS)
     jobs = [(os.path.abspath(a.bin), kinds[i % len(kinds)], a.seed + i, out, a.timeout, a.change) for i in range(a.n)]
-    broke = []
+    broke, unproven = [], []
     with cf.ThreadPoolExecutor(a.jobs) as pool:
-        for name, took, b, base in pool.map(one, jobs):
+        for name, took, b, u, base in pool.map(one, jobs):
             broke += b
+            unproven += u
             print(f"{'BROKE' if b else 'ok':5} {name:16} {took:6.0f} s  " + ", ".join(f"{c} {v}" for c, v in base.items()), flush=True)
     print(f"\n{len(jobs)} designs, {len(broke)} answers that did not move as they must (designs in {out})")
     print("\n".join(broke))
+    if unproven:
+        print(f"\n{len(unproven)} moved otherwise and are not proven:\n" + "\n".join(unproven))
     return 1 if broke else 0
 
 

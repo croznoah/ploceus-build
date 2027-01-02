@@ -1299,7 +1299,13 @@ fn measure_across(rims: &mut [JointRim], same: f64, off: &(dyn Fn(P3) -> f64 + S
             // (At the end of a strip it is as wide as that is long, and no longer than to where it opens out: a tongue of 3 by 20 on a foot of 60 had all of it left out,
             // for the 60 it ends in.)
             let begins = side(1.0 / 16.0, 1.5 * (to - from));
-            if begins > 0.05 && begins < 1.5 * (to - from) && to - from < 2.0 * begins {
+            // (Not along a curve, whose edges go on from one to the next: right in from one of those it is as narrow and opens out as well. The end of a tube
+            // glued on, 2.4 all round, was 0.9 wide from its outside, and read 279 MPa beside that edge for 207.)
+            let round = || [from, to].iter().any(|&t| {
+                let end: P3 = std::array::from_fn(|k| mid[k] + t * along[k]);
+                rims.iter().zip(&all).any(|(o, way)| { let by = dot(way.1, along).abs(); by > 30.5f64.to_radians().dcos() && by < 0.9999 && norm(sub(o.a, end)).min(norm(sub(o.b, end))) < 2e-3 })
+            });
+            if begins > 0.05 && begins < 1.5 * (to - from) && to - from < 2.0 * begins && !round() {
                 return (2..16).map(|k| k as f64 / 16.0).find(|t| side(*t, 2.0 * begins) > 2.0 * begins).map_or(o.0, |t| t * o.0);
             }
             // (Where the edge runs on past a strip that goes in from it, no more than some times as wide as that is: behind the corner of an angle
@@ -3867,6 +3873,21 @@ mod tests {
         // Where the two do not touch between two edges, they are not of one strip.
         measure_across(&mut rims, 0.5, &|p| if (p[0] - 1.0).abs() < 0.9 { 0.2 } else { 0.0 }, &|_, _, _| f64::INFINITY);
         assert!(rims[..20].iter().all(|r| r.across.is_infinite()), "{rims:?}");
+        // A ring 2.4 wide with facets of 1.3 round it is that wide from each of them.
+        let ring = |radius: f64, n: usize, out: f64| (0..n).map(move |i| {
+            let at = |k: usize| { let (s, c) = (2.0 * std::f64::consts::PI * (k % n) as f64 / n as f64).dsin_cos(); [radius * c, radius * s, 0.0] };
+            let (p, q) = (at(i), at(i + 1));
+            let free = unit([out * (p[0] + q[0]), out * (p[1] + q[1]), 0.0]);
+            JointRim { a: p, b: q, glued: true, joined: up, free, ring: false, sag: 0.0, round: None, across: f64::INFINITY, here: f64::INFINITY, tip: false, really: None }
+        });
+        let mut tube: Vec<JointRim> = ring(8.0, 38, 1.0).chain(ring(5.6, 34, -1.0)).collect();
+        let inside = |p: P3| { let r = (p[0] * p[0] + p[1] * p[1]).sqrt(); r < 8.0 && r > 5.5 };
+        measure_across(&mut tube, 0.5, &|_| 0.0, &|p, way, enough| {
+            let mut t = 0.0;
+            while t < enough.min(50.0) && inside(std::array::from_fn(|k| p[k] + t * way[k])) { t += 0.01; }
+            t
+        });
+        assert!(tube.iter().all(|r| (r.across - 2.4).abs() < 0.1), "{:?}", tube.iter().map(|r| r.across).collect::<Vec<_>>());
         // Half a round seat goes straight down from its edges: nothing lies across from them.
         let at = |k: usize| { let (s, c) = (std::f64::consts::PI * k as f64 / 24.0).dsin_cos(); [10.0 * c, 0.0, -10.0 * s] };
         let mut seat: Vec<JointRim> = [(at(0), [-1.0, 0.0, 0.0]), (at(24), [1.0, 0.0, 0.0])].map(|(p, n)| JointRim { a: p, b: [p[0], 5.0, p[2]], glued: false, joined: n, free: up, ring: false, sag: 0.0, round: None, across: f64::INFINITY, here: f64::INFINITY, tip: false, really: None }).to_vec();
