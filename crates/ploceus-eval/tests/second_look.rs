@@ -150,3 +150,11 @@ fn a_link_that_comes_to_lie_on_its_pin_stays_on_it() {
     let safe = number(&got[0], "assembly_safety is");
     assert!((safe / 2.19 - 1.0).abs() < 0.03 && got[0].pass == Some(true), "{}", got[0].detail);
 }
+
+/// Two loads that cancel move a bar by nothing, and that is far inside any limit, whatever share of it each mesh changes.
+#[test]
+#[ignore = "nightly: a minute or two"]
+fn what_moves_by_nothing_keeps_its_limit() {
+    let got = checks("part bar material al6061 made: machined { b = box(200, 20, h: 5) at {x: 100, y: 0, z: 0} }\nfixed bar.b.side(-x)\nload 10 N on bar.b.side(+x) toward -z\nload 10 N on bar.b.side(+x) toward +z\ncheck deflection(bar) <= 1.9 mm\n");
+    assert_eq!(got[0].pass, Some(true), "{}", got[0].detail);
+}

@@ -1259,6 +1259,9 @@ pub(crate) fn proven(v: f64, limit: f64, less: bool, off: Option<f64>) -> Result
         None => Err("its mesh could not be made any finer to see whether the figure holds".into()),
         // (Two meshes that agree by luck to the last digit prove no more than what a mesh is good for.)
         Some(o) if room >= if o > 0.0 { o.max(0.03) } else { o } => Ok(()),
+        // (However much of itself it still moves by, beside a sharp corner that comes to some times as much. Two loads that cancel moved a bar by a
+        // millionth of a mm, which each mesh changed by half, and 1.9 mm was not proven.)
+        Some(_) if keeps && room >= FAR_CLEAR => Ok(()),
         // (Three times off is what is said of one that did not settle.)
         Some(o) if !(o <= 3.0) => Err(format!("a finer mesh still changes the figure, so it is not known yet; so far it {} the limit", if keeps { "keeps" } else { "misses" })),
         Some(o) => {
@@ -1267,10 +1270,15 @@ pub(crate) fn proven(v: f64, limit: f64, less: bool, off: Option<f64>) -> Result
                 true => "give it a little more room",
                 false => "make it a little stronger, or give it more room",
             };
-            Err(format!("it {} by {}%, and the last finer mesh shows it may be off by {}%: {so}", if keeps { "keeps the limit" } else { "misses the limit" }, g(100.0 * room), g(100.0 * o.max(0.03))))
+            // (Of one that has not settled that is ten times what it still moved by: 17% read as a mesh that had moved it by 169%.)
+            let shows = if o >= 0.5 { "the last finer mesh still moved it, so that it may be off by as much as" } else { "the last finer mesh shows it may be off by" };
+            Err(format!("it {} by {}%, and {shows} {}%: {so}", if keeps { "keeps the limit" } else { "misses the limit" }, g(100.0 * room), g(100.0 * o.max(0.03))))
         }
     }
 }
+
+/// So many times inside its limit a figure keeps it, settled or not.
+const FAR_CLEAR: f64 = 100.0;
 
 /// How far off a figure may be that a finer mesh still moved: there is no telling.
 pub(crate) const UNSETTLED: f64 = f64::INFINITY;
