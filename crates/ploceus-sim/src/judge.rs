@@ -885,7 +885,9 @@ impl<'a> Judge<'a> {
                 o.kind == Kind::Joint && !o.tip && o.across < (0.5 * wide).min(0.5 * (to - from)) && seg_dist(l.a, o.a, o.b).min(seg_dist(l.b, o.a, o.b)) < 2.0 * reach && self.stretch(k as usize, REACH) < 0.5 * reach
             }).collect()
         });
-        narrower.iter().filter(|&&k| self.far(k, p) < own).map(|&k| self.stretch(k as usize, REACH)).fold(far, f64::min)
+        // (Right beside the wide one's own edge it is still that one's stress. A lug of 1.5 mm that nothing pressed, beside a pad of 50, had the pad's own
+        // edge read, and what held 1.31 without it failed at 0.82.)
+        narrower.iter().filter(|&&k| self.far(k, p) < own && own > 0.5 * self.lines[k as usize].across).map(|&k| self.stretch(k as usize, REACH)).fold(far, f64::min)
     }
 
     /// How sharp an inside edge is: how fast the stress falls away from it, of how fast it does at a square one. (A round with a kink

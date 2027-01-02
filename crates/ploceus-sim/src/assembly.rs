@@ -2126,26 +2126,25 @@ const SEATED: f64 = 1.1;
 /// How deep that goes, of how wide the ring is that the head presses on. What is further in is judged as it is.
 const SEAT_DEEP: f64 = 0.5;
 
-/// What goes sideways through the flat spots each part is pressed or glued to others at, at the most. (A weld's beads are judged by what they carry.)
+/// What goes through the flat spots each part is pressed or glued to others at, as a whole. (A weld's beads are judged by what they carry.)
 /// Over all of the face the two lie on each other with: of a pipe in its seat what presses is a place here and there, each of them as good as flat, and
 /// one of less than a mm2 had 2617 MPa.
-fn sheared_at_joints(points: &[Point], joints: &[Joint], u: &[f64], parts: usize) -> Vec<Option<crate::patches::Sheared>> {
-    let mut out: Vec<Option<crate::patches::Sheared>> = vec![None; parts];
+fn sheared_at_joints(points: &[Point], joints: &[Joint], u: &[f64], parts: usize) -> Vec<Vec<crate::patches::Sheared>> {
+    let mut out: Vec<Vec<crate::patches::Sheared>> = vec![Vec::new(); parts];
     for (j, joint) in joints.iter().enumerate().filter(|(_, j)| !j.welded && j.seam.is_none()) {
         let all: Vec<&Point> = points.iter().filter(|p| p.joint == j).collect();
         let nodes: Vec<Vec<u32>> = all.iter().map(|p| p.c.iter().filter(|c| c.1 > 0.0).map(|c| c.0).collect()).collect();
         let of = crate::patches::together(all.len(), |i| &nodes[i]);
+        // (As it is pulled: with what the first pulls the second.)
         let spots: Vec<crate::patches::Spot> = all.iter().zip(of).map(|(p, of)| {
             let s = p.apart(u);
             let along = dot(s, p.n);
-            let push = std::array::from_fn(|k| if p.on { -p.k * p.grip * p.area * (s[k] - along * p.n[k] - p.met[k]) } else { 0.0 });
+            let push = std::array::from_fn(|k| if p.on { p.k * p.area * (p.grip * (s[k] - along * p.n[k] - p.met[k]) + (along + p.gap) * p.n[k]) } else { 0.0 });
             crate::patches::Spot { of, at: p.at, n: p.n, area: if p.on || p.gap <= ON { p.area } else { 0.0 }, push }
         }).collect();
-        let Some(most) = crate::patches::sheared(&spots) else { continue };
+        let through = crate::patches::sheared(&spots, &[]);
         for i in [joint.parts.0, joint.parts.1] {
-            if out[i].is_none_or(|o| o.value < most.value) {
-                out[i] = Some(most);
-            }
+            out[i].extend(&through);
         }
     }
     out
@@ -3665,7 +3664,7 @@ fn once<'a>(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[He
     let sideways = sheared_at_joints(&points, joints_given, &u, models.len());
     let (mut results, reads): (Vec<FeaResult>, Vec<Read>) = crate::pool::map(models.len(), |i| {
         let (m, size, p) = &made[i];
-        fea::result_under(m, p, judges[i], size, &u[3 * from[i] as usize..3 * from[i + 1] as usize], &cg, &strips[i], sideways[i])
+        fea::result_under(m, p, judges[i], size, &u[3 * from[i] as usize..3 * from[i + 1] as usize], &cg, &strips[i], &sideways[i])
     })
     .into_iter()
     .unzip();

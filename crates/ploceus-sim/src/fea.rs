@@ -2963,23 +2963,40 @@ impl Figures {
         (figures, feet)
     }
 
-    /// Counts what goes sideways through a spot the part is held or joined at where that is more than it is judged by, and says whether it is. (Of
-    /// what gives alike every way: wood and what is laid in plies have their own shear.)
-    fn no_less_than(&mut self, problem: &FeaProblem, sheared: impl IntoIterator<Item = Option<crate::patches::Sheared>>) -> bool {
-        let most = sheared.into_iter().flatten().max_by(|a, b| a.value.total_cmp(&b.value)).filter(|_| problem.options.parts.is_none());
-        let Some(s) = most else { return false };
-        let over = |f: &mut Found, value: f64| {
-            let more = value > f.peak.value;
-            if more {
-                let peak = Peak { value, at: s.at };
-                *f = Found { peak, of: s.stress, at: None, wall: None, goes_on: None, raw: if f.raw.value > value { f.raw } else { peak }, spike: f.spike };
+    /// Counts what goes through each spot the part is held or joined at, as a whole, where that is more than it is judged by, and says whether it is.
+    fn no_less_than(&mut self, problem: &FeaProblem, through: &[crate::patches::Sheared]) -> bool {
+        let o = &problem.options;
+        let mut counts = false;
+        for s in through {
+            let mut over = |f: &mut Found, value: f64, of: [f64; 6]| {
+                if value > f.peak.value {
+                    let peak = Peak { value, at: s.at };
+                    *f = Found { peak, of, at: None, wall: None, goes_on: None, raw: if f.raw.value > value { f.raw } else { peak }, spike: f.spike };
+                    counts = true;
+                }
+            };
+            // (What breaks, breaks by what pulls it as well: see the module.)
+            let (of, most) = if o.carries.is_some() { (s.torn, von_mises(&s.torn).max(principal(&s.torn)[0])) } else { (s.stress, s.value) };
+            if let (Some(f), Some(a)) = (&mut self.lt, problem.material.axis()) {
+                over(f, across_axis(&s.torn, a), s.torn);
             }
-            more
-        };
-        // (Of one that is weaker some ways that is what it is judged by.)
-        let weak = self.weak.as_mut().zip(problem.options.weak.as_ref()).map(|(f, w)| over(f, s.value / w.0(&s.stress).max(1e-6)));
-        let most = over(&mut self.vm, s.value);
-        weak.unwrap_or(most)
+            if let (Some(f), Some(p)) = (&mut self.ways, &o.parts) {
+                f.iter_mut().zip(p.0(&s.torn)).for_each(|(f, x)| over(f, x, s.torn));
+                // (What of it counts all ways alike is no more than that.)
+                continue;
+            }
+            if let (Some(f), Some(w)) = (&mut self.weak, &o.weak) {
+                // (Of one that is weaker some ways that is what it is judged by.)
+                over(f, most / w.0(&of).max(1e-6), of);
+                if most > self.vm.peak.value {
+                    self.vm.peak = Peak { value: most, at: s.at };
+                    self.vm.of = of;
+                }
+                continue;
+            }
+            over(&mut self.vm, most, of);
+        }
+        counts
     }
 
     /// What of `takes` each of [`Figures::judged`] goes by.
@@ -3533,9 +3550,9 @@ fn reactions(model: &Model, problem: &FeaProblem, pushed: &[P3]) -> Vec<Reaction
     out
 }
 
-/// What goes sideways through the flat spots a part is held at, at the most, as [`crate::patches::sheared`] counts it. `pushed`: what the elements
+/// What goes through each spot a part is held at, as a whole, as [`crate::patches::sheared`] counts it. `pushed`: what the elements
 /// at each held node push it with.
-fn sheared_at_holds(model: &Model, problem: &FeaProblem, pushed: &[P3]) -> Option<crate::patches::Sheared> {
+fn sheared_at_holds(model: &Model, problem: &FeaProblem, pushed: &[P3]) -> Vec<crate::patches::Sheared> {
     let mut held = vec![false; problem.triangles.len()];
     for s in problem.supports.iter().filter(|s| matches!(s.kind, SupportKind::Fixed | SupportKind::Directions(_))) {
         s.triangles.iter().for_each(|&t| held[t as usize] = true);
@@ -3548,19 +3565,51 @@ fn sheared_at_holds(model: &Model, problem: &FeaProblem, pushed: &[P3]) -> Optio
         let (a, n, _) = face_area_normal(f, &mesh.nodes);
         spots.extend(f.v[3..].iter().map(|&v| crate::patches::Spot { of: k, at: mesh.nodes[v as usize], n, area: a / 3.0, push: [0.0; 3] }));
     }
+    // Where they end: the edges that one of them has to itself.
+    let mut edges: std::collections::BTreeMap<[u32; 2], (usize, usize)> = Default::default();
+    for (f, &k) in faces.iter().zip(&of) {
+        (0..3).map(|i| [f.v[i], f.v[(i + 1) % 3]]).for_each(|[a, b]| edges.entry([a.min(b), a.max(b)]).or_insert((0, k)).0 += 1);
+    }
+    let rims: Vec<(usize, [P3; 2])> = edges.iter().filter(|e| e.1.0 == 1).map(|(e, k)| (k.1, e.map(|v| mesh.nodes[v as usize]))).collect();
     let mut on: std::collections::BTreeMap<u32, (usize, P3)> = Default::default();
     for (f, &k) in faces.iter().zip(&of) {
         let n = face_area_normal(f, &mesh.nodes).1;
         f.v.iter().for_each(|&v| { on.entry(v).or_insert((k, n)); });
     }
-    for (v, (k, n)) in on {
+    for (&v, &(k, n)) in &on {
         let i = v as usize;
         let (p, f) = (&model.proj[i], &model.f_full);
         let r: P3 = std::array::from_fn(|a| pushed[i][a] - f[3 * i + a]);
         let free: P3 = std::array::from_fn(|a| (0..3).map(|b| p[3 * a + b] * r[b]).sum());
         spots.push(crate::patches::Spot { of: k, at: mesh.nodes[i], n, area: 0.0, push: sub(r, free) });
     }
-    crate::patches::sheared(&spots)
+    // What loads push with between such a spot and the cut through it from rim to rim goes straight to what holds it.
+    for k in of.iter().copied().collect::<std::collections::BTreeSet<_>>() {
+        let (own, rim): (Vec<&crate::patches::Spot>, Vec<[P3; 2]>) = (spots.iter().filter(|s| s.of == k).collect(), rims.iter().filter(|r| r.0 == k).map(|r| r.1).collect());
+        let Some((n, _, low)) = crate::patches::cut(&own, &rim) else { continue };
+        let high = own.iter().map(|s| dot3(s.at, n)).fold(f64::NEG_INFINITY, f64::max);
+        let hair = 1e-3 * (high - low);
+        if high - low <= 1e-6 * norm(sub(own[0].at, rim.first().map_or(own[0].at, |r| r[0]))).max(1e-3) {
+            continue;
+        }
+        let x = crate::fea::unit(cross(n, if n[0].abs() < 0.6 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] }));
+        let y = cross(n, x);
+        let inside = |p: P3| {
+            let (px, py) = (dot3(p, x), dot3(p, y));
+            rim.iter().filter(|[a, b]| {
+                let (a, b) = ([dot3(*a, x), dot3(*a, y)], [dot3(*b, x), dot3(*b, y)]);
+                (a[1] > py) != (b[1] > py) && px < a[0] + (py - a[1]) / (b[1] - a[1]) * (b[0] - a[0])
+            }).count() % 2 == 1
+        };
+        let more: Vec<crate::patches::Spot> = (0..mesh.nodes.len())
+            .filter(|&i| (0..3).any(|a| model.f_full[3 * i + a] != 0.0))
+            .filter(|&i| { let h = dot3(mesh.nodes[i], n); h > low + hair && h < high + hair })
+            .filter(|&i| on.get(&(i as u32)).map_or_else(|| inside(mesh.nodes[i]), |o| o.0 == k))
+            .map(|i| crate::patches::Spot { of: k, at: mesh.nodes[i], n, area: 0.0, push: std::array::from_fn(|a| model.f_full[3 * i + a]) })
+            .collect();
+        spots.extend(more);
+    }
+    crate::patches::sheared(&spots, &rims)
 }
 
 /// What holds a node of `model` pushes it with `r`: put to the supports it is of. (Another part or a
@@ -4740,9 +4789,9 @@ fn furthest(mesh: &QuadMesh, u: &[f64]) -> Peak {
 }
 
 /// A result from one mesh's displacements, judged as [`solve`] judges its own, of a part that others press on.
-/// `sheared`: what goes sideways through the spots it is joined to others at.
+/// `sheared`: what goes through the spots it is joined to others at, as a whole.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn result_under(model: &Model, problem: &FeaProblem, judge: &Judge, size: &SizeGrid, u: &[f64], cg: &sparse::CgReport, strips: &Strips, sheared: Option<crate::patches::Sheared>) -> (FeaResult, Read) {
+pub(crate) fn result_under(model: &Model, problem: &FeaProblem, judge: &Judge, size: &SizeGrid, u: &[f64], cg: &sparse::CgReport, strips: &Strips, sheared: &[crate::patches::Sheared]) -> (FeaResult, Read) {
     let mesh = &model.mesh;
     let displacement: Vec<P3> = u.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
     let es = element_stresses(mesh, &model.d, &displacement, model.threads);
@@ -4773,7 +4822,7 @@ pub(crate) fn result_under(model: &Model, problem: &FeaProblem, judge: &Judge, s
         }
     }
     let pushed = pushed(model, u);
-    let by_patch = figures.no_less_than(problem, [sheared, sheared_at_holds(model, problem, &pushed)]);
+    let by_patch = figures.no_less_than(problem, &[sheared, &sheared_at_holds(model, problem, &pushed)[..]].concat());
     if by_patch {
         (by_strips, hard) = (false, Vec::new());
     }
@@ -4937,7 +4986,7 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
         }
         let (mut figures, feet) = Figures::read_under(&judge, problem, mesh, &rec.stress, &es, &Default::default());
         let pushed = pushed(&s.model, &s.u);
-        let by_patch = figures.no_less_than(problem, [sheared_at_holds(&s.model, problem, &pushed)]);
+        let by_patch = figures.no_less_than(problem, &sheared_at_holds(&s.model, problem, &pushed));
         let read = Read { hot: figures.hot(&judge, &feet, problem, mesh, &rec.stress), pressed: Vec::new(), nearly: Vec::new(), hard: Vec::new(), figures, errs: rec.elem_err.clone(), total: rec.total_err };
         let spiked = (problem.material.axis().is_none() && problem.options.layer.is_none()).then(|| read.figures.beside_spikes(&judge, mesh, &rec.stress));
         let mut now = result(&s.model, problem, &std::sync::Arc::new(size.clone()), &judge, &read.figures, up, es, rec, &s.cg, &s.u, &pushed);

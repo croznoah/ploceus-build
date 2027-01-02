@@ -1924,7 +1924,7 @@ fn holds_in_wood(d: f64, deep: f64, head_in: f64, thread_in: f64) -> (f64, f64) 
 pub(crate) const UNDER_A_PIN: &str = "; where a pin lies on it or a screw's head presses, what pulls on it counts and the pressure over 2.5 (pin, EN 1993-1-8) or 1.1 (head, VDI 2230): the skin there may give a little";
 
 /// What is said of a part that is judged by what goes sideways through all of a spot it is held or joined at.
-pub(crate) const AS_A_WHOLE: &str = "; that is the shear and twist over all of the spot it is held or joined at there";
+pub(crate) const AS_A_WHOLE: &str = "; that is what goes through all of the spot it is held or joined at there, as a mean";
 
 /// How strong a solved part is where it is weakest, as the build's own strength checks have it.
 /// `left_out`: places that are not judged by their stress.
