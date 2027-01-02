@@ -4,7 +4,8 @@
 //! Worked out backwards, by taking the assembly apart: at each step a screw whose driver has a
 //! clear straight way in comes out first; then a part that no screw left holds and that the
 //! planner (`plan`) gets out past the rest. A screw holds the part its hole is in and the part
-//! it bites into (the first part along the hole's axis beyond its own). Parts fixed in the
+//! it bites into (the first part along the hole's axis beyond its own, or the one its nut lies against, and the
+//! nut must get there). Parts fixed in the
 //! world (`fixed` reference parts: a desk, a wall) stay to the end. The order to assemble is
 //! the reverse; at a step where nothing can come out, what is stuck and why is the answer.
 //!
@@ -80,6 +81,41 @@ fn bites(parts: &[PartModel], solids: &[Option<Solid>], own: usize, fr: &Frame, 
         }
     }
     best.map(|b| b.1)
+}
+
+/// The part whose nut a screw of `own` at `fr` goes into.
+fn nut_on(nuts: &[(usize, Frame, f64)], own: usize, fr: &Frame, d: f64) -> Option<usize> {
+    nuts.iter().filter(|(j, _, size)| *j != own && (size - d).abs() < 0.01).find_map(|(j, f, _)| {
+        let off = f.origin - fr.origin;
+        let along = off.dot(-fr.z);
+        (f.z.dot(fr.z).abs() > 0.99 && along > 0.5 && along < 150.0 && (off + fr.z * along).length() < 0.5).then_some(*j)
+    })
+}
+
+/// Whether a nut for a screw of `d`, standing on `f`, gets away from there past the part it lies against: straight
+/// any way, or off its face (or out sideways) first and then straight.
+fn gets_out(p: &PartModel, f: &Frame, d: f64) -> bool {
+    let (Some(b), Some((flats, high))) = (&p.body, crate::catalog::nut_for(d)) else { return true };
+    let tau = std::f64::consts::TAU;
+    let about: Vec<Vec3> = std::iter::once((0.0, 0.0)).chain((0..8).map(|k| (0.45 * flats, tau * k as f64 / 8.0))).flat_map(|(r, a)| [-0.4, 0.4].map(|h| f.x * (r * a.dcos()) + f.y * (r * a.dsin()) + f.z * (h * high))).collect();
+    // How far it goes along `way` from `at` before it runs into the part.
+    let free = |at: Vec3, way: Vec3| about.iter().flat_map(|o| ploceus_kernel::ray_hits(b, at + *o, way)).map(|h| h.0).filter(|t| *t > 1e-6).fold(f64::INFINITY, f64::min);
+    let round: Vec<Vec3> = (0..16).map(|k| tau * k as f64 / 16.0).map(|a| f.x * a.dcos() + f.y * a.dsin()).collect();
+    let slant = (0..240).map(|k| {
+        let (z, a) = (1.0 - (2 * k + 1) as f64 / 240.0, k as f64 * 2.399_963_229_728_653);
+        let r = (1.0 - z * z).sqrt();
+        f.x * (r * a.dcos()) + f.y * (r * a.dsin()) + f.z * z
+    });
+    let ways: Vec<Vec3> = [f.z, -f.z].into_iter().chain(round.iter().copied()).chain(slant).collect();
+    let out = |at: Vec3| ways.iter().any(|w| free(at, *w).is_infinite());
+    // (A nut on a line of its own may be written from either side of its hole.)
+    [f.z, -f.z].into_iter().any(|side| {
+        let mid = f.origin + side * (0.5 * high);
+        out(mid) || std::iter::once(side).chain(round.iter().copied()).any(|w| {
+            let far = free(mid, w);
+            (1..=8).map(|k| far * k as f64 / 8.5).filter(|t| *t > 0.2 * high).any(|t| out(mid + w * t))
+        })
+    })
 }
 
 pub(crate) enum Step {
@@ -482,7 +518,7 @@ pub(crate) struct Order {
 
 /// Take the design apart, down to `first` (none: its largest made part, or what is fixed). A part
 /// with no solid given is left out.
-pub(crate) fn order(all: &[PartModel], solids: &[Option<Solid>], first: Option<usize>, budget: f64, near: Option<&dyn Fn(usize, usize) -> u8>) -> Order {
+pub(crate) fn order(all: &[PartModel], solids: &[Option<Solid>], first: Option<usize>, budget: f64, near: Option<&dyn Fn(usize, usize) -> u8>, nuts: &[(usize, Frame, f64)]) -> Order {
     let parts: Vec<usize> = (0..all.len()).filter(|&i| solids[i].is_some()).collect();
     // The screws, grouped by the hole feature they go through.
     let mut screws: Vec<Screws> = Vec::new();
@@ -490,7 +526,7 @@ pub(crate) fn order(all: &[PartModel], solids: &[Option<Solid>], first: Option<u
         for (feat, size, d, frames) in &all[i].screws {
             let mut into: Vec<usize> = Vec::new();
             for fr in frames {
-                if let Some(j) = bites(all, solids, i, fr, *d)
+                if let Some(j) = bites(all, solids, i, fr, *d).or_else(|| nut_on(nuts, i, fr, *d).filter(|j| solids[*j].is_some()))
                     && !into.contains(&j)
                 {
                     into.push(j);
@@ -552,7 +588,10 @@ pub(crate) fn check_order(ev: &Ev, args: &[Arg]) -> Result<(Option<bool>, String
         return Ok((Some(true), "one part: nothing to put together".into()));
     }
     let solids: Vec<Option<Solid>> = ev.parts.iter().map(Solid::new).collect();
-    let Order { screws, own, done } = order(&ev.parts, &solids, first, budget, None);
+    if let Some((i, size)) = ev.nuts.iter().find(|n| !crate::material::is_printed(&ev.parts[n.0]) && !gets_out(&ev.parts[n.0], &n.1, n.2)).map(|n| (n.0, n.2)) {
+        return Ok((Some(false), format!("the M{} nut in `{}` cannot be got to where it goes: nothing that wide is open to it in that part, straight or off its face first. Tap the hole, or open a way in for the nut", trim(size), ev.parts[i].name)));
+    }
+    let Order { screws, own, done } = order(&ev.parts, &solids, first, budget, None, &ev.nuts);
     let name = |i: usize| ev.parts[i].name.clone();
     let (out, left) = match done {
         Ok(d) => d,

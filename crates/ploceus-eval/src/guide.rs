@@ -266,7 +266,7 @@ pub fn guide(model: &Model, budget_ms: f64) -> Guide {
     let on = if on.is_empty() { built.clone() } else { on };
     let first = |of: &[usize]| of.iter().copied().filter(|&i| !parts[i].given).max_by(|&a, &b| solids[a].as_ref().map_or(0.0, size).total_cmp(&solids[b].as_ref().map_or(0.0, size)));
     let base = if built.iter().any(|&i| parts[i].fixed) { None } else { middle(&w, &on).or_else(|| first(&built)) };
-    let found = order(parts, &solids, base, budget_ms, Some(&near));
+    let found = order(parts, &solids, base, budget_ms, Some(&near), &[]);
     let (steps, mut start, stuck) = match found.done {
         Ok((steps, left)) => (steps, left, None),
         Err(s) => (s.steps, s.left, Some(s.why)),

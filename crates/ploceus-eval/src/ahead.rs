@@ -119,6 +119,7 @@ impl Ev {
             screwed: self.screwed.clone(),
             one_thing: self.one_thing.clone(),
             bought: self.bought.clone(),
+            nuts: self.nuts.clone(),
             precise: self.precise.clone(),
             reads,
         }

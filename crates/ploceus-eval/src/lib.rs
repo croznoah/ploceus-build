@@ -569,6 +569,9 @@ pub(crate) struct Ev {
     pub one_thing: Vec<Vec<String>>,
     /// What the bought things weigh, by the part each is in ([`hardware::weighed`]).
     pub(crate) bought: Vec<(String, material::Weight)>,
+    /// The nuts the design's hardware lines put somewhere: the part each lies against, where (it stands along
+    /// +z from there), and for what screw.
+    pub(crate) nuts: Vec<(usize, Frame, f64)>,
     /// How exact the parts are made (`tolerance …`), once every part is built.
     pub precise: std::sync::Arc<Vec<precision::Precise>>,
 }
@@ -676,6 +679,7 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
         screwed: Vec::new(),
         one_thing: Vec::new(),
         bought: Vec::new(),
+        nuts: Vec::new(),
         precise: Default::default(),
         sim_variant: variant.is_some(),
         run: asked::now(),
@@ -1074,19 +1078,20 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
         model.notes.push(n);
     }
     hardware::said_once(ev, model);
-    // What stands or turns weighs with what is bolted to it.
+    // What stands or turns weighs with what is bolted to it, and a bolt is only in the order things go together in
+    // once its nut is known.
+    ev.nuts = hardware::nuts(ev, model);
     if hardware::weight_asked(file) {
         ev.bought = hardware::weighed(model);
-        if !ev.bought.is_empty() {
-            for it in &file.items {
-                if let Item::Check { expr, .. } | Item::Require { expr, .. } = it
-                    && expr::check_text(expr).contains("tip_angle(")
-                {
-                    let r = ev.check(expr);
-                    if let Some(slot) = model.checks.iter_mut().find(|c| c.text == r.text) {
-                        *slot = r;
-                    }
-                }
+    }
+    let again: Vec<&str> = [(!ev.bought.is_empty(), "tip_angle("), (!ev.nuts.is_empty(), "assembly_order(")].iter().filter(|a| a.0).map(|a| a.1).collect();
+    for it in &file.items {
+        if let Item::Check { expr, .. } | Item::Require { expr, .. } = it
+            && again.iter().any(|a| expr::check_text(expr).contains(a))
+        {
+            let r = ev.check(expr);
+            if let Some(slot) = model.checks.iter_mut().find(|c| c.text == r.text) {
+                *slot = r;
             }
         }
     }

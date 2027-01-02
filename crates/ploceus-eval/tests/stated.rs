@@ -281,3 +281,18 @@ fn a_screw_in_a_smooth_hole_holds_nothing() {
     let r = one("part base material s355 { b = box(40, 40, h: 20) at {x: 0, y: 0, z: -20}\n  t = cut hole(d: 8) on b.top through }\npart arm material s355 { b = box(40, 40, h: 10)\n  h = cut hole(M8 clearance) on b.top through }\nhardware M8x25 socket_head x1 at arm.h\nfixed base.b.bottom\nload 4 kN on arm.b.top toward +z\ncheck joint_gap(arm, base) <= 0.05 mm\n");
     assert!(r.pass == Some(false) && r.detail.contains("comes loose"), "{}", r.detail);
 }
+
+/// A bolt with a nut is in the order things go together in, and its nut has to get to where it goes.
+#[test]
+fn a_bolt_with_a_nut_is_in_the_order() {
+    let lid = "part lid material al6061 { b = box(60, 40, h: 10) at {x: 0, y: 0, z: 60}\n  h = cut hole(M8 clearance) on b.top at {x: 0, y: 0} through }\nhardware M8x35 hex bolt x1 at lid.h nut: lock\ncheck assembly_order()\n";
+    let shell = |more: &str| format!("part shell material s355 {{ b = box(80, 60, h: 60) at {{x: 0, y: 0, z: 0}}\n  c = cut box(60, 40, h: 40) at {{x: 0, y: 0, z: 10}}\n  w = cut hole(M8 clearance) on b.top at {{x: 0, y: 0}} through wall\n{more}}}\n{lid}");
+    // In a closed hollow; the same with one side open.
+    let r = one(&shell(""));
+    assert!(r.pass == Some(false) && r.detail.contains("nut in `shell`"), "{}", r.detail);
+    let r = one(&shell("  side = cut box(20, 40, h: 40) at {x: 35, y: 0, z: 10}\n"));
+    assert!(r.pass == Some(true) && r.detail.contains("x M8 through `lid.h` into `shell`"), "{}", r.detail);
+    // Under a roof of its own part the bolt cannot go in.
+    let r = one("part base material s355 { b = box(80, 60, h: 20) at {x: 0, y: 0, z: -20}\n  t = cut hole(M8 clearance) on b.top at {x: 0, y: 0} through }\npart arm material s355 { b = box(80, 60, h: 10)\n  h = cut hole(M8 clearance) on b.top at {x: 0, y: 0} through\n  wall = add box(10, 60, h: 35) at {x: -35, y: 0, z: 10}\n  roof = add box(80, 60, h: 10) at {x: 0, y: 0, z: 35} }\nhardware M8x45 hex bolt x1 at arm.h nut: lock\ncheck assembly_order()\n");
+    assert!(r.pass == Some(false) && r.detail.contains("blocks the driver"), "{}", r.detail);
+}

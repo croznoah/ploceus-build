@@ -1799,6 +1799,13 @@ pub fn drawn(model: &Model) -> Vec<(String, Body)> {
 }
 
 /// Whether a check of the design asks how something balances or what it takes to move it.
+pub(crate) fn nuts(ev: &Ev, model: &Model) -> Vec<(usize, Frame, f64)> {
+    let size = |l: &Line| l.dims.iter().find(|d| d.0 == "diameter").map(|d| d.1);
+    let own = model.hardware.iter().filter(|l| l.kind.ends_with("nut") && !matches!(l.kind.as_str(), "lead_nut" | "t_nut")).flat_map(|l| l.placed.iter().map(move |p| (p, size(l))));
+    let with = model.hardware.iter().filter_map(|l| Some((l.nuts.as_ref()?, size(l)))).flat_map(|(n, d)| n.1.iter().map(move |p| (p, d)));
+    own.chain(with).filter_map(|((part, f), d)| Some((ev.parts.iter().position(|p| p.name == *part)?, *f, d?))).collect()
+}
+
 pub(crate) fn weight_asked(file: &File) -> bool {
     const BY_WEIGHT: [&str; 7] = ["tip_angle(", "stays_upright(", "stays_put(", "survives_drop(", "drive_torque(", "holds_at(", "drive_time("];
     file.items.iter().any(|i| matches!(i, Item::Check { expr, .. } | Item::Require { expr, .. } if { let t = crate::expr::check_text(expr); BY_WEIGHT.iter().any(|w| t.contains(w)) }))
