@@ -61,7 +61,7 @@ pub(crate) fn check(cx: &Cx, text: &str, name: &str, args: &[Arg], limit: Option
     if crate::sim::reduced_only() {
         return Err("not worked out while sizes are being tried out (`ploceus optimize`): build the design to have it".into());
     }
-    let first = positional(args).into_iter().next().ok_or_else(|| format!("`{name}` needs a part: `{name}(bracket)`"))?;
+    let first = (if name == "joint_gap" { positional(args).into_iter().next() } else { super::sole(name, args)? }).ok_or_else(|| format!("`{name}` needs a part: `{name}(bracket)`"))?;
     let i = cx.part_arg(first)?;
     // `ignore: [groove]`: asked of the part built without those.
     if let Some((e, file)) = named(args, "ignore").zip(cx.file) {
@@ -275,6 +275,12 @@ impl Asked<'_, '_> {
             let first = v.result.modes.first().ok_or("no way it rings was found")?;
             let all: Vec<String> = v.result.modes.iter().take(6).map(|m| g(m.hz)).collect();
             self.known(at.is_none().then_some(first.hz), &v.unknown)?;
+            // (Held there too it rings faster: what is fast enough without is sure.)
+            if let Some(n) = v.held.first()
+                && !(at.is_none() && self.limit.is_some_and(|l| first.hz >= l))
+            {
+                return Err(format!("`{n}` is held and fastened to `{}` where that is not held itself, so it holds it there as well, which is not in this: alone it rings at {} Hz, and held there too faster. Where `{n}` holds it, say so: `fixed {}.<face> within x a..b`", self.part, g(first.hz), self.part));
+            }
             let with = if v.carried.is_empty() {
                 format!(", {} g and nothing on it (a weight on it, `load 200 g on {}.<feature>.<face>`, lowers this)", g(1000.0 * v.result.mass), self.part)
             } else {
@@ -810,8 +816,9 @@ impl Asked<'_, '_> {
                     if let Some(o) = &t.open[me] {
                         return Err(format!("not proven: whether the parts buckle first is not known ({o}). Leaving that out, {} holds {} times these loads", name(me), g(*safety)));
                     }
-                    // (Asked of one part: which of the others gives first.)
-                    let weaker = t.strength.iter().enumerate().filter(|(k, x)| *k != me && !r.loose.contains(k) && x.0 < 0.95 * safety).min_by(|a, b| a.1.0.total_cmp(&b.1.0)).map_or(String::new(), |(k, x)| {
+                    // (Asked of one part: which of the others gives first. Where its weld, its glue or the friction that holds it is what gives, too: a post at 0.87
+                    // stood on a base that passed by its weld, and it was not said.)
+                    let weaker = |than: f64| t.strength.iter().enumerate().filter(|(k, x)| *k != me && !r.loose.contains(k) && x.0 < 0.95 * than).min_by(|a, b| a.1.0.total_cmp(&b.1.0)).map_or(String::new(), |(k, x)| {
                         // (Of a bought part the solve does not wait for it to settle.)
                         let sure = t.off_of(k).is_some_and(|o| o <= 0.1);
                         let how = if x.3.starts_with("the parts together buckle") { format!(", {}", studies::TIPS) } else { String::new() };
@@ -849,7 +856,7 @@ impl Asked<'_, '_> {
                             let w = &self.shop.welds[u.weld];
                             let what = if beside { "the metal beside it, soft from the heat, gives first".to_string() } else { format!("{} MPa across its throat, where the code allows {}", g(u.stress.0), g(u.stress.1)) };
                             let fix = self.fix(s, |_| format!("a longer or larger bead, or one on the other side too: `check weld_safety({}) >= 1` says how much", self.part));
-                            return Ok(Found { off: Some(t.off()), ..more(s, Dim::NONE, format!(" at {}: the weld {}, {}, gives first: it passes on {} N, {what} (the part itself {}×){loose}{fix}{tier}", pt(at), w.title(), w.said(), g(u.force), g(*safety))) });
+                            return Ok(Found { off: Some(t.off()), ..more(s, Dim::NONE, format!(" at {}: the weld {}, {}, gives first: it passes on {} N, {what} (the part itself {}×){}{loose}{fix}{tier}", pt(at), w.title(), w.said(), g(u.force), g(*safety), weaker(s))) });
                         }
                     }
                     // And what glues it, and what it is held by further on: the one that gives first, where that is before
@@ -862,7 +869,7 @@ impl Asked<'_, '_> {
                     if let Some((j, a, b, takes)) = glues.iter().filter_map(|x| x.3.map(|t| (x.0, x.1, x.2, t))).min_by(|x, y| (x.3 / x.0.glue).total_cmp(&(y.3 / y.0.glue))).filter(|x| x.3 / x.0.glue < *safety) {
                         let v = takes / j.glue;
                         let fix = self.fix(v, |_| "glue it over a larger face, best one that is pushed along or pressed and not peeled open; a stronger glue; or a screw as well".into());
-                        return Ok(Found { off: Some(t.off()), ..more(v, Dim::NONE, format!(" at {}: the glue between `{a}` and `{b}` gives first: a patch of it is pulled and sheared with {} MPa, and it takes {} (the part itself {}×; {}){loose}{fix}{tier}", pt(Vec3 { x: j.glue_at[0], y: j.glue_at[1], z: j.glue_at[2] }), g(j.glue), g(takes), g(*safety), crate::glues::LEAVES)) });
+                        return Ok(Found { off: Some(t.off()), ..more(v, Dim::NONE, format!(" at {}: the glue between `{a}` and `{b}` gives first: a patch of it is pulled and sheared with {} MPa, and it takes {} (the part itself {}×; {}){}{loose}{fix}{tier}", pt(Vec3 { x: j.glue_at[0], y: j.glue_at[1], z: j.glue_at[2] }), g(j.glue), g(takes), g(*safety), crate::glues::LEAVES, weaker(v))) });
                     }
                     if let Some((j, a, b, _)) = glues.iter().find(|x| x.3.is_none()).filter(|_| self.limit.is_some_and(|l| *safety >= l)) {
                         return Err(format!("not proven: what the glue between `{a}` and `{b}` takes is not said, and it is pulled and sheared with up to {} MPa: `glue {a} to {b} 15 MPa`, with the strength off its data sheet. Leaving the glue out, {} holds {} times {}{tier}", g(j.glue), name(me), g(*safety), if c.name == "main" { "these loads".to_string() } else { format!("the loads of case {}", c.name) }));
@@ -875,10 +882,10 @@ impl Asked<'_, '_> {
                         let fix = self.fix(holds, |_| LETS_GO.into());
                         // (And how sure that is has nothing to do with the stress at an edge that no mesh settles.)
                         let sure = |f| Found { off: Some(Some(0.0)), ..f };
-                        sure(more(holds, Dim::NONE, format!(": it holds together under {}what pushes on it and comes apart under {} times that, as friction gives no more (its strength alone would do for {}){fix}{tier}", if holds > 1.0 { format!("{} times ", g(holds)) } else { String::new() }, g(goes / holds), g(*safety))))
+                        sure(more(holds, Dim::NONE, format!(": it holds together under {}what pushes on it and comes apart under {} times that, as friction gives no more (its strength alone would do for {}){}{fix}{tier}", if holds > 1.0 { format!("{} times ", g(holds)) } else { String::new() }, g(goes / holds), g(*safety), weaker(holds))))
                     } else {
                         let v = *safety;
-                        more(v, Dim::NONE, format!(" at {}{} ({why}; peak {} MPa){weaker}{loose}{}{tier}", pt(*at), crate::sim::whereabouts(&self.cx.ev.parts[t.parts[me]], c, *at), g(*stress), self.fix(v, |_| how())))
+                        more(v, Dim::NONE, format!(" at {}{} ({why}; peak {} MPa){}{loose}{}{tier}", pt(*at), crate::sim::whereabouts(&self.cx.ev.parts[t.parts[me]], c, *at), g(*stress), weaker(v), self.fix(v, |_| how())))
                     }
                 }
             })

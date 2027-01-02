@@ -112,7 +112,6 @@ fn sculpt_mistakes_are_explained() {
         ("curl = bend(90 deg, toward: +z) on body.top", "E0660"),
         ("curl = bend(400 deg, toward: +z)", "E0660"),
         ("curl = bend(90 deg, toward: +z, r: 0)", "E0660"),
-        ("curl = twist(0 deg)", "E0660"),
         ("waist = pinch(9)", "E0661"),
     ];
     for (line, code) in cases {

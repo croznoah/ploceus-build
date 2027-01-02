@@ -7,6 +7,7 @@
 
 use crate::checks::Bvh;
 use crate::reads::{Fp, body_key};
+use ploceus_geom::math::Math;
 use ploceus_geom::{Surface, Vec3, v3};
 use ploceus_kernel::{Body, FaceId, MeshParams};
 use std::collections::{HashMap, HashSet};
@@ -106,6 +107,8 @@ struct Look<'a> {
     beside: HashSet<(FaceId, FaceId)>,
     /// `across_strips`.
     strips: HashSet<(FaceId, FaceId)>,
+    /// The points of pits.
+    tips: Vec<Tip>,
     /// The normal at each facet's middle, once asked for.
     facing: Vec<std::sync::OnceLock<Option<Vec3>>>,
 }
@@ -269,6 +272,36 @@ impl Look<'_> {
             }
         }
     }
+    /// From the point of a pit, on into the material.
+    fn from_tip(&self, t: &Tip, out: &mut Vec<Spot>) {
+        let side = t.on.any_perpendicular().normalized();
+        let other = t.on.cross(side);
+        // (Straight on, and round that as far as the pit's own sides look.)
+        let ways = std::iter::once(t.on).chain((1..4).flat_map(|k| (0..12).map(move |i| (k as f64 * 0.35, std::f64::consts::TAU * i as f64 / 12.0))).map(|(off, a)| {
+            let ((s, c), (sa, ca)) = (off.dsin_cos(), a.dsin_cos());
+            t.on * c + (side * ca + other * sa) * s
+        }));
+        let best = ways.filter_map(|d| {
+            let from = t.at + d * 1e-3;
+            let (s, j) = self.bvh.first_hit_segment(from, from + d * self.under, d, self.under, 1e-4, |_| true)?;
+            let f = self.bvh.m.tri_face[j];
+            let squarely = self.normal(j, from + d * s).is_none_or(|n| n.dot(d) > 0.5);
+            (f != t.face && squarely && !self.skipped[f.ix()]).then_some((s + 1e-3, d, f))
+        }).min_by(|a, b| a.0.total_cmp(&b.0));
+        let Some((mut thick, d, f)) = best else { return };
+        let mut there = t.at + d * thick;
+        let sf = self.b.surface_of(f);
+        if !matches!(sf, Surface::Spline(_)) {
+            let uv = sf.project(there);
+            let on = sf.eval(uv.x, uv.y);
+            if (on.distance(t.at) - thick).abs() < 0.1 {
+                (there, thick) = (on, on.distance(t.at));
+            }
+        }
+        if thick < self.under {
+            out.push(Spot { thick, at: (t.at + there) / 2.0, faces: pair(t.face, f), area: MIN_AREA, cell: None, corner: true });
+        }
+    }
     /// The thinnest spot of a group, closed in on from its thinnest pieces.
     fn close_in(&self, g: &mut Group) {
         let mut left = std::mem::take(&mut g.cells);
@@ -290,6 +323,33 @@ impl Look<'_> {
             }
         }
     }
+}
+
+/// The point of a pit that narrows to one, as a drill leaves it: where, which way that looks into the material, and whose.
+struct Tip {
+    at: Vec3,
+    on: Vec3,
+    face: FaceId,
+}
+
+/// Those of the faces `takes`. (Their sides look away from nothing square to them, and a hole drilled to 0.3 mm of the other side had walls of 2.6.)
+fn tips(b: &Body, m: &ploceus_kernel::Mesh, takes: &dyn Fn(FaceId) -> bool) -> Vec<Tip> {
+    let mut out: Vec<Tip> = Vec::new();
+    for (k, face) in b.faces.iter().enumerate() {
+        let f = FaceId(k as u32);
+        let Surface::Cone { frame, radius, half_angle } = b.surface_of(f) else { continue };
+        // (Its normal looks away from its axis: a pit's is turned over.)
+        if face.sense || half_angle.abs() < 0.05 || !takes(f) {
+            continue;
+        }
+        let t = half_angle.dtan();
+        let at = frame.origin + frame.z * (-radius / t);
+        let reaches = m.triangles.iter().zip(&m.tri_face).any(|(t, g)| *g == f && t.iter().any(|i| m.positions[*i as usize].distance(at) < 0.02));
+        if reaches && !out.iter().any(|o| o.at.distance(at) < 0.02) {
+            out.push(Tip { at, on: frame.z * -t.signum(), face: f });
+        }
+    }
+    out
 }
 
 /// A piece of an edge where the two faces make an inside corner, with their normals.
@@ -412,7 +472,8 @@ fn measured(b: &Body, skip: &[String], threads: &[String], under: f64, from: &dy
         .collect();
     let strips = across_strips(b).into_iter().collect();
     let inside = inside_corners(b, m, &|f, g| (is_from[f.ix()] && !skipped[g.ix()] || is_from[g.ix()] && !skipped[f.ix()]) && !thread[f.ix()] && !thread[g.ix()]);
-    let mut look = Look { least: !under.is_finite(), b, bvh: &bvh, under, skipped, thread, beside, strips, facing: vec![Default::default(); m.triangles.len()] };
+    let tips = tips(b, m, &|f| is_from[f.ix()] && !skipped[f.ix()] && !thread[f.ix()]);
+    let mut look = Look { least: !under.is_finite(), b, bvh: &bvh, under, skipped, thread, beside, strips, tips, facing: vec![Default::default(); m.triangles.len()] };
     let todo: Vec<usize> = (0..m.triangles.len()).filter(|&i| is_from[m.tri_face[i].ix()]).collect();
     let area: f64 = todo.iter().map(|&i| Cell { tri: i, c: look.corners(i) }.area()).sum();
     let apart = (2.0 * area / MANY).sqrt().max(APART);
@@ -446,6 +507,12 @@ fn all(&self, todo: &[usize], inside: &[Inside], apart: f64) -> Vec<Wall> {
         c.iter().for_each(|e| look.from_corner(e, apart, &mut out));
         out
     }));
+    // (Not for a rough look.)
+    if apart.is_finite() {
+        let mut out = Vec::new();
+        self.tips.iter().for_each(|t| look.from_tip(t, &mut out));
+        found.push(out);
+    }
     let mut index: HashMap<(FaceId, FaceId), usize> = HashMap::new();
     let mut groups: Vec<Group> = Vec::new();
     for one in found.into_iter().flatten() {
@@ -544,12 +611,14 @@ fn all(&self, todo: &[usize], inside: &[Inside], apart: f64) -> Vec<Wall> {
     // Beside the rim of a wall its round falls away from the other side: that is the rim, and the
     // wall is as thick as it is between the faces the round runs into.
     let by = |f: FaceId, g: FaceId| f == g || self.beside.contains(&pair(f, g));
+    let leans = |w: &Wall| [w.faces.0, w.faces.1].iter().any(|f| b.faces[f.ix()].tag.role == "face") && self.squarely(w.faces, w.at) > -0.9999;
     let rim = |w: &Wall| {
         let (f, g) = w.faces;
-        let round = [f, g].iter().any(|f| b.faces[f.ix()].tag.role == "face");
-        round && self.squarely(w.faces, w.at) > -0.9999 && walls.iter().any(|x| {
+        // (Between those faces, not at the next side's rim: of a box with walls alike all round and its bottom edge rounded, each side's
+        // dropped the next one's, and 1.3 mm left there was said to be 3.)
+        leans(w) && walls.iter().any(|x| {
             let (p, q) = x.faces;
-            x.faces != w.faces && x.thick >= w.thick && x.thick < 1.15 * w.thick + 0.1 && (by(f, p) && by(g, q) || by(f, q) && by(g, p))
+            x.faces != w.faces && !leans(x) && x.thick >= w.thick && x.thick < 1.15 * w.thick + 0.1 && (by(f, p) && by(g, q) || by(f, q) && by(g, p))
         })
     };
     let rims: Vec<bool> = walls.iter().map(rim).collect();

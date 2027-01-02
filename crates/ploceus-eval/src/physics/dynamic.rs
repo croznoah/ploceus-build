@@ -126,7 +126,11 @@ struct Group {
 }
 
 fn group(cx: &Cx, args: &[Arg]) -> Res<Group> {
-    let first = positional(args).into_iter().next().ok_or("give the part: `stays_upright(lamp, push: 5 N)`")?;
+    let first = match positional(args)[..] {
+        [] => return Err("give the part: `stays_upright(lamp, push: 5 N)`".into()),
+        [one] => one,
+        [a, b, ..] => return Err(format!("this answers for one thing that stands: a line for each, or `{}, with: {}` where the two move as one", crate::expr::render(a), crate::expr::render(b))),
+    };
     let mut parts = vec![cx.part_arg(first)?];
     if let Some(w) = named(args, "with") {
         for it in cx.ev.with_each(w) {

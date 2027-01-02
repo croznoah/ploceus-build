@@ -12,7 +12,7 @@
 //! one network, an air node per space. `airflow(box, cfd: true)` adds a coarse potential-flow
 //! field of the air inside (ploceus-sim `airflow_cfd`): flow per opening and dead air.
 
-use super::{Answer, Climate, Cx, Res, named, positional, pt, r1};
+use super::{Answer, Climate, Cx, Res, named, pt, r1};
 use ploceus_geom::{Vec3, v3};
 use ploceus_lang::units::{Dim, trim};
 use ploceus_sim::airflow::{self, BranchKind, Network};
@@ -613,31 +613,45 @@ fn source_at(cx: &Cx, s: &super::Source) -> Vec3 {
     }
 }
 
-/// Whether a source's heat goes into the air of the enclosure `lo`..`hi` of part `of`. A part
-/// heated whole is in it where most of its surface is: a sun shield or a shroud round the box has
-/// its middle in there too, and gives its heat to the room.
-fn warms(cx: &Cx, s: &super::Source, of: usize, lo: Vec3, hi: Vec3) -> bool {
-    if !inside(source_at(cx, s), lo, hi) {
-        return false;
+/// How much of a source's heat goes into the air of the enclosure `lo`..`hi` of part `of`. Of a part
+/// heated whole it is as much as of its surface is in there: a sun shield or a shroud round the box has
+/// its middle in there too, and gives its heat to the room, and a board that fills its case gives half
+/// of it to what is above it and half to what is below. (Its middle is in neither, and it warmed nothing.)
+fn warms(cx: &Cx, s: &super::Source, of: usize, lo: Vec3, hi: Vec3) -> f64 {
+    let whole = matches!(s.region, ploceus_sim::thermal::Region::Whole);
+    if s.part == of || !whole {
+        return if inside(source_at(cx, s), lo, hi) { 1.0 } else { 0.0 };
     }
-    if s.part == of || !matches!(s.region, ploceus_sim::thermal::Region::Whole) {
-        return true;
+    let Some(b) = cx.ev.parts[s.part].body.as_ref() else { return 0.0 };
+    let Some((l, h)) = b.bounds() else { return 0.0 };
+    if inside(l, lo, hi) && inside(h, lo, hi) {
+        return 1.0;
     }
-    let Some(b) = cx.ev.parts[s.part].body.as_ref() else { return true };
-    if b.bounds().is_some_and(|(l, h)| inside(l, lo, hi) && inside(h, lo, hi)) {
-        return true;
+    if (0..3).any(|k| l[k] > hi[k] || h[k] < lo[k]) {
+        return 0.0;
     }
+    // (Every 3 mm of it: of a flat plate its mesh has four places.)
     let mesh = ploceus_kernel::tessellate(b, &ploceus_kernel::MeshParams { chord_tol: 0.5, max_angle: 0.5 });
     let (mut within, mut all) = (0.0, 0.0);
     for t in &mesh.triangles {
         let [a, b, c] = t.map(|i| mesh.positions[i as usize]);
-        let area = (b - a).cross(c - a).length();
-        all += area;
-        if inside((a + b + c) / 3.0, lo, hi) {
-            within += area;
+        let area = 0.5 * (b - a).cross(c - a).length();
+        let out = (b - a).cross(c - a).normalized() * 0.2;
+        let n = (((b - a).length().max((c - a).length()).max((c - b).length()) / 3.0).ceil() as usize).clamp(1, 60);
+        let each = area / (n * n) as f64;
+        for i in 0..n {
+            for j in 0..n {
+                // (Both ways round a cell, the other half turned over.)
+                let (u, v) = ((i as f64 + 0.5) / n as f64, (j as f64 + 0.5) / n as f64);
+                let (u, v) = if u + v > 1.0 { (1.0 - u, 1.0 - v) } else { (u, v) };
+                all += each;
+                if inside(a + (b - a) * u + (c - a) * v + out, lo, hi) {
+                    within += each;
+                }
+            }
         }
     }
-    within >= 0.5 * all
+    if all > 0.0 { within / all } else { 0.0 }
 }
 
 /// Whether a source is all of the enclosure's own walls: half of what they give goes to the room from their outside.
@@ -845,7 +859,7 @@ fn solve(cx: &Cx, c: &Climate) -> Res<AirRun> {
                 placed[k] = true;
             }
         }
-        let heat_w: f64 = c.sources.iter().filter(|s| warms(cx, s, *part, *lo, *hi)).map(|s| s.watts * if walls_heat(s, *part) { 0.5 } else { 1.0 }).sum();
+        let heat_w: f64 = c.sources.iter().map(|s| s.watts * warms(cx, s, *part, *lo, *hi) * if walls_heat(s, *part) { 0.5 } else { 1.0 }).sum();
         let nfans = vents.iter().filter(|v| v.fan.is_some()).count();
         let joined: Vec<usize> = geo.inner.iter().filter_map(|(a, b, _)| if *a == si { Some(*b) } else if *b == si { Some(*a) } else { None }).collect();
         let mut e = Enclosure { part: *part, lo: *lo, hi: *hi, volume: *volume, vents, fans: nfans, heat_w, air_c: None, flow_m3h: 0.0, wall_w: 0.0, wall_ua: 0.0, lines: Vec::new(), cells: geo.cells[si].clone(), joined };
@@ -1171,7 +1185,7 @@ fn enclosure_of<'a>(a: &'a AirRun, cx: &Cx, i: usize) -> Res<&'a Enclosure> {
 
 /// `air_rise(box)` (inside air above the room) and `airflow(box)` (air through it).
 pub(crate) fn check(cx: &Cx, name: &str, args: &[ploceus_lang::ast::Arg]) -> Res<Answer> {
-    let first = positional(args).into_iter().next().ok_or_else(|| format!("`{name}` needs a part: `{name}(box)`"))?;
+    let first = super::sole(name, args)?.ok_or_else(|| format!("`{name}` needs a part: `{name}(box)`"))?;
     let i = cx.part_arg(first)?;
     let (case, c) = cx.climate(args)?;
     let run = run(cx, &case, &c);

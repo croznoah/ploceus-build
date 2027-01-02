@@ -5,7 +5,7 @@
 //! Broghamer measured it (1942), as AGMA 908 and Shigley's textbook use it. Helical teeth are taken
 //! as those of the straight gear they are like (z / cos³β), a bevel's at the middle of its face.
 
-use super::{Answer, Cx, Res, named, positional, pt, r1};
+use super::{Answer, Cx, Res, named, pt, r1};
 use crate::mech::{GearKind, GearSpec};
 use ploceus_geom::math::Math;
 use ploceus_geom::Vec3;
@@ -78,7 +78,7 @@ fn like(g: &GearSpec) -> Res<(ToothForm, f64, f64)> {
 
 pub(crate) fn check(cx: &Cx, args: &[Arg]) -> Res<Answer> {
     const HOW: &str = "`gear_safety(pinion.g, torque: 0.5 N*m)`";
-    let first = positional(args).into_iter().next().map(crate::expr::render).ok_or_else(|| format!("`gear_safety` needs the gear: {HOW}"))?;
+    let first = super::sole("gear_safety", args)?.map(crate::expr::render).ok_or_else(|| format!("`gear_safety` needs the gear: {HOW}"))?;
     let (part, feat) = first.split_once('.').map_or((first.as_str(), None), |(p, f)| (p, Some(f)));
     let i = *cx.ev.part_index.get(part).ok_or_else(|| format!("there is no part `{part}`"))?;
     let gears = crate::mech::gears_of(cx.ev, i);

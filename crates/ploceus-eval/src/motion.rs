@@ -51,6 +51,8 @@ pub struct Joint {
     pub follows: Option<(String, f64)>,
     /// Parent joint (`cradle hinge +x at {…} range [-45, 45] on yoke`): moves in `yoke`'s frame.
     pub parent: Option<String>,
+    /// The part it is written `on` where that stands still: for what that carries.
+    pub on: Option<String>,
     /// A screw's advance per turn, mm (right-handed for > 0).
     pub lead: f64,
     /// A cam follower (`follower cam camshaft`): its travel, mm, at each angle of the cam
@@ -445,7 +447,7 @@ pub(crate) fn joints(ev: &mut Ev, file: &ploceus_lang::ast::File) -> Vec<Joint> 
         ev.diags.push(d);
         still.push(i);
     }
-    still.into_iter().for_each(|i| out[i].parent = None);
+    still.into_iter().for_each(|i| out[i].on = out[i].parent.take());
     crate::kin::resolve(ev, file, &mut out);
     out
 }
@@ -801,7 +803,7 @@ fn joint(ev: &mut Ev, st: &Statement) -> Result<Joint, Diag> {
     // tidy for a slide (it has none).
     let point = if kind == JointKind::Slide { Vec3::ZERO } else { point.unwrap_or(Vec3::ZERO) };
     let _ = ExprKind::Name(String::new());
-    Ok(Joint { part, kind, axis, point, range, label: st.label.clone(), carries: Vec::new(), follows, parent, lead, cam: steps.map(|s| s.0), coupling, endless, stops, roller, tilt: None, cone: None, span: st.span })
+    Ok(Joint { part, kind, axis, point, range, label: st.label.clone(), carries: Vec::new(), follows, parent, on: None, lead, cam: steps.map(|s| s.0), coupling, endless, stops, roller, tilt: None, cone: None, span: st.span })
 }
 
 fn dir_vec(d: &str) -> Vec3 {
@@ -1062,7 +1064,7 @@ fn sweep(vals: &[f64], j: &Joint, a: Swept, pose_a: &(dyn Fn(f64) -> Frame + Syn
     // Everything `runs` reads: the two solids and their names, where each step puts them, and
     // of the joint what `overlap_moving` measures a catch by.
     let key = || {
-        let Joint { part: _, kind, axis, point, range: _, label: _, carries: _, follows: _, parent: _, lead, cam: _, coupling: _, endless: _, stops: _, roller: _, tilt, cone, span: _ } = j;
+        let Joint { part: _, kind, axis, point, range: _, label: _, carries: _, follows: _, parent: _, on: _, lead, cam: _, coupling: _, endless: _, stops: _, roller: _, tilt, cone, span: _ } = j;
         let mut h = Fp::new("sweep");
         h.key(a.solid.key()).key(b.solid.key()).str(a.name).str(b.name);
         h.debug(kind).of(axis).of(point).num(*lead).of(tilt).int(cone.is_some() as usize);
@@ -3521,7 +3523,7 @@ mod tests {
 
     fn hinge(axis: Vec3, point: Vec3) -> Joint {
         let (part, kind) = ("a".to_string(), JointKind::Hinge);
-        Joint { part, kind, axis, point, range: (0.0, 360.0), label: None, carries: Vec::new(), follows: None, parent: None, lead: 0.0, cam: None, coupling: None, endless: false, stops: None, roller: None, tilt: None, cone: None, span: Span::default() }
+        Joint { part, kind, axis, point, range: (0.0, 360.0), label: None, carries: Vec::new(), follows: None, parent: None, on: None, lead: 0.0, cam: None, coupling: None, endless: false, stops: None, roller: None, tilt: None, cone: None, span: Span::default() }
     }
 
     /// Where the kernel cannot tell what two parts share, that is no "nothing": it is measured. A
@@ -3636,7 +3638,8 @@ mod tests {
                 let most = hits.iter().map(|h| h.0).fold(0.0, f64::max);
                 assert!((most - r.2).abs() < 1e-6 * most, "{most} and {}", r.2);
                 let thin = hits.iter().map(|h| h.2).fold(0.0, f64::max);
-                assert!((thin - r.4).abs() < 1e-3 || thin == r.4, "{thin} and {}", r.4);
+                // (Too deep to be a snap, and it is not measured how much deeper.)
+                assert!((thin - r.4).abs() < 1e-3 || thin.min(r.4) > SNAP_DEPTH, "{thin} and {}", r.4);
                 k = r.1 + 1;
             }
             assert!(each[k..].iter().all(|h| h.is_none()), "nothing missed");

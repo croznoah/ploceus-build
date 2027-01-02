@@ -813,7 +813,7 @@ fn bearing(ev: &Ev, sim: &mut Sim, args: &[Arg]) -> Result<Measured, String> {
     Ok(Measured { value, dim: Dim::NONE, detail, fix, fails: false })
 }
 
-fn direction(ev: &Ev, e: &Expr) -> Result<Vec3, String> {
+pub(crate) fn direction(ev: &Ev, e: &Expr) -> Result<Vec3, String> {
     match ev.eval(e, None, true) {
         Ok(Value::Dir(s)) => {
             let mut acc = Vec3::ZERO;

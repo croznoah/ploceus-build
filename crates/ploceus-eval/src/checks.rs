@@ -2032,6 +2032,23 @@ pub(crate) fn gap_of(pm: &PartModel, feat: Option<&str>, pb: &PartModel, feat_b:
         if let Some(p) = buried(&ma, b).or_else(|| buried(&mb, a)) {
             return Ok((0.0, p, format!(": they overlap, near {}", pt(p))));
         }
+        // (Nor is any place of a rod that goes right through a plate inside that, where its mesh has none there.)
+        let (ta, tb) = (cached_bvh(a, crate::reads::body_key(a), &params), cached_bvh(b, crate::reads::body_key(b), &params));
+        let same = Xf::between(&Frame::WORLD, &Frame::WORLD);
+        if crosses(&ta, &tb, &same) || crosses(&tb, &ta, &same) {
+            let p = match ploceus_kernel::boolean(a, b, ploceus_kernel::BoolOp::Intersect) {
+                Ok(both) => Some(ploceus_kernel::mass_props(&both)).filter(|m| m.volume > 0.01).and_then(|_| both.bounds()),
+                Err(e) if e.is(ploceus_kernel::FaultKind::Empty) => None,
+                Err(_) => match (a.bounds(), b.bounds()) {
+                    (Some(p), Some(q)) => crate::mech::sampled_overlap(&ta, &tb, p.0.max(q.0), p.1.min(q.1)).map(|m| (m.1, m.2)),
+                    _ => None,
+                },
+            };
+            if let Some((lo, hi)) = p {
+                let p = (lo + hi) * 0.5;
+                return Ok((0.0, p, format!(": they overlap, near {}", pt(p))));
+            }
+        }
     }
     let mut touch = Vec::new();
     let (d1, m1) = crate::nearest(&ma, &mb, reach, &mut touch);
@@ -2910,7 +2927,15 @@ impl Ev {
         let via = if along.is_empty() { String::new() } else { format!(", after touching {}", along.join(", ")) };
         let centre = pt(o.center);
         let name = &s.moving.name;
+        // (In it, not across its rim, where it has one: lower in the middle than round it.)
+        let rim = tp.body.as_ref().and_then(|b| b.bounds().map(|x| (b, x))).and_then(|(b, (lo, hi))| {
+            let above = Vec3 { x: 0.5 * (lo.x + hi.x), y: 0.5 * (lo.y + hi.y), z: hi.z + 1.0 };
+            let down = ploceus_kernel::ray_hits(b, above, -Vec3::Z).into_iter().map(|h| h.0).filter(|t| *t > 0.0).fold(f64::INFINITY, f64::min);
+            (down > 1.5).then_some(hi.z)
+        });
+        let within = target.name.as_ref().is_none_or(|n| n.name != "in") || tf.is_some() || rim.is_none_or(|z| o.rests.iter().any(|p| p.lo.z < z - 0.05));
         Ok(match o.end {
+            End::Held | End::Wedged if resting.iter().any(|&w| want(w)) && !within => (false, format!("`{name}` comes to rest on the rim of {tname}, not in it, with its centre at {centre}{via} (meant to lie on top of it: `lands({name}, on: {})`)", tp.name)),
             End::Held | End::Wedged if resting.iter().any(|&w| want(w)) => (true, format!("`{name}` comes to rest on {tname} with its centre at {centre}{via}")),
             End::Held | End::Wedged => (false, format!("`{name}` stops on {} with its centre at {centre} and never reaches {tname}{via}", patch_list(&o, &o.rests))),
             End::FellOut => (false, format!("`{name}` falls clear of everything near x {}, y {}, missing {tname}{via}", trim(o.center.x.round()), trim(o.center.y.round()))),

@@ -69,7 +69,7 @@ by their heat-deflection temperatures; held faces do not grow):
 Shaking (needs `fixed`; a weight `load 300 g on arm.top` rides along and slows it, more so when it
 stands off the face: `load 1.2 kg on arm.top height 35 mm`, its middle 35 mm above):
   check natural_frequency(arm) >= 80 Hz        the slowest way it rings
-                                               (what is screwed, glued or welded to it weighs on
+                                               (what is screwed, glued, welded or hinged to it weighs on
                                                it by itself; a bought part wants `weighs 340 g`)
   check resonance_gap(arm, at: 3000 rpm) >= 0.2    nearest way it rings is 20% off a motor's or
                                                fan's speed (or `at: 50 Hz`)
@@ -198,7 +198,10 @@ Mechanisms (from the `assembly` joints):
                                                dry pins, slides, threads, gears and worms rubbing
                                                (a ball bearing on its `hardware` line hardly does).
                                                A slide pushed off its middle rubs far more: guide
-                                               it over a long way
+                                               it over a long way. Gears and belts push on their
+                                               pins too (a belt as with 1.5 times what it pulls).
+                                               Weight is toward -z, or as the case's `gravity`
+                                               line or `gravity: -y` here says
   check gear_safety(pinion.g, torque: 0.5 N*m, cycles: 1000000) >= 1.5    the foot of a gear's
                                                tooth; no other strength check judges teeth
   check holds_at(lid, 60, friction: 30 N*mm)   `spring: 2 N*mm/deg`, `rest: 0`

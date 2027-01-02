@@ -389,6 +389,9 @@ fn targets<'e>(ev: &'e Ev, what: &str, args: &[Arg]) -> Result<((&'e PartModel, 
     if let Some(a) = args.iter().find(|a| a.name.as_ref().is_some_and(|n| !matches!(n.name.as_str(), "on" | "in" | "to"))) {
         return Err(format!("`{what}` takes two parts or features (`{what}(lid, box)`), not `{}:`", a.name.as_ref().unwrap().name));
     }
+    if pos.len() + usize::from(on.is_some()) > 2 {
+        return Err(format!("`{what}` is between two parts or features, `{what}(lid, box)`; it got {}: write one check per pair", pos.len() + usize::from(on.is_some())));
+    }
     let second = match (pos.get(1), on) {
         (Some(e), None) => *e,
         (None, Some(a)) => &a.value,

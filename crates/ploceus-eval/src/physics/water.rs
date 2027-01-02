@@ -3,7 +3,7 @@
 //! and where rain runs off. `drain_time(part)` and `water_left(part)` make them checks.
 
 use ploceus_lang::ast::Item;
-use super::{Answer, Cx, Res, face_near, positional, pt, r1};
+use super::{Answer, Cx, Res, face_near, pt, r1};
 use crate::kept::{Kept, Key};
 use ploceus_lang::units::{Dim, trim};
 use ploceus_sim::water::{self, SpillTo, WaterOptions, WaterResult};
@@ -105,7 +105,7 @@ pub(crate) fn describe_posed(cx: &Cx, i: usize, r: &WaterResult, pose: &ploceus_
 
 /// `drain_time(part)`: the slowest basin's time to drain; `water_left(part)`: what stays.
 pub(crate) fn check(cx: &Cx, name: &str, args: &[ploceus_lang::ast::Arg]) -> Res<Answer> {
-    let first = positional(args).into_iter().next().ok_or_else(|| format!("`{name}` needs a part: `{name}(dish)`"))?;
+    let first = super::sole(name, args)?.ok_or_else(|| format!("`{name}` needs a part: `{name}(dish)`"))?;
     let i = cx.part_arg(first)?;
     let r = analyse(cx, i)?;
     let tier = format!("tier: water columns on a {} mm grid, Torricelli drains (Cd 0.61), surface tension over small holes", trim((r.cell * 100.0).round() / 100.0));

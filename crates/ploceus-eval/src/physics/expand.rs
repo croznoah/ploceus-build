@@ -319,6 +319,26 @@ pub(crate) fn check(cx: &Cx, args: &[ploceus_lang::ast::Arg]) -> Res<Answer> {
         pass &= rep.verdict == FitVerdict::Pass;
         lines.push(rep.lines.iter().map(|l| l.trim().to_string()).collect::<Vec<_>>().join("; "));
     }
+    // Two that fit side by side grow apart by more than either has room: each can give half of its play.
+    let loose: Vec<&(Round, Round, usize, usize, f64, Vec3)> = found.iter().filter(|f| f.1.r >= f.0.r).collect();
+    let apart = loose.iter().enumerate().flat_map(|(i, x)| loose[i + 1..].iter().map(move |y| (x, y))).filter(|(x, y)| (x.2, x.3) == (y.2, y.3) && x.1.z.dot(y.1.z).abs() > 0.9999).filter_map(|(x, y)| {
+        let d = y.1.o - x.1.o;
+        let d = (d - x.1.z * d.dot(x.1.z)).length();
+        // (Along each other on the one axis they only slide.)
+        if d < 0.5 { return None; }
+        let (msh, mho) = if x.2 == a { (&ma, &mb) } else { (&mb, &ma) };
+        [t_low, t_high].iter().map(|t| {
+            let (gs, gh) = (msh.cte * (t - 20.0), mho.cte * (t - 20.0));
+            let play: f64 = [x, y].iter().map(|f| (f.1.r * (1.0 + gh) - f.0.r * (1.0 + gs)).max(0.0)).sum();
+            ((gs - gh).abs() * d, play, d, *t)
+        }).max_by(|p, q| (p.0 - p.1).total_cmp(&(q.0 - q.1)))
+    }).max_by(|p, q| (p.0 - p.1).total_cmp(&(q.0 - q.1)));
+    if let Some((grows, play, d, t)) = apart {
+        let r = |x: f64| trim((x * 1000.0).round() / 1000.0);
+        let ok = grows <= play;
+        pass &= ok;
+        lines.push(format!("the two furthest apart, {} mm, move {} mm against each other by {} °C and have {} mm of play for it: {}", trim((d * 10.0).round() / 10.0), r(grows), trim(t), r(play), if ok { "PASS" } else { "BINDS" }));
+    }
     if let Some(w) = &soft {
         lines.push(format!("FAIL: {w}"));
     }

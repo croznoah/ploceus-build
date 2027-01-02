@@ -35,7 +35,7 @@ pub(crate) fn posed_mesh(cx: &Cx, i: usize, values: &[(String, f64)]) -> Option<
 
 /// `tip_angle(part, with: […], pose: "…", case: …)`.
 pub(crate) fn tip_angle(cx: &Cx, args: &[ploceus_lang::ast::Arg]) -> Res<Answer> {
-    let first = positional(args).into_iter().next().ok_or("`tip_angle` needs a part")?;
+    let first = super::sole("tip_angle", args)?.ok_or("`tip_angle` needs a part")?;
     let i = cx.part_arg(first)?;
     let mut group = vec![i];
     if let Some(w) = named(args, "with") {
@@ -175,7 +175,7 @@ pub(crate) fn tip_angle(cx: &Cx, args: &[ploceus_lang::ast::Arg]) -> Res<Answer>
 
 /// `water_held(part, pose: "…")`: water left standing on the part as posed.
 pub(crate) fn water_held(cx: &Cx, args: &[ploceus_lang::ast::Arg]) -> Res<Answer> {
-    let first = positional(args).into_iter().next().ok_or("`water_held` needs a part")?;
+    let first = super::sole("water_held", args)?.ok_or("`water_held` needs a part")?;
     let i = cx.part_arg(first)?;
     if named(args, "case").is_some() {
         return Err("`water_held` takes a `pose:`, not a load case: loads do not move standing water".into());

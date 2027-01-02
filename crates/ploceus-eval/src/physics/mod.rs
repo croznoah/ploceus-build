@@ -133,6 +133,16 @@ fn positional(args: &[Arg]) -> Vec<&Expr> {
     args.iter().filter(|a| a.name.is_none()).map(|a| &a.value).collect()
 }
 
+/// The one thing a check of a single part asks about. None where nothing is given. (Asked of two, it answered for the first and did not say so.)
+fn sole<'a>(name: &str, args: &'a [Arg]) -> Res<Option<&'a Expr>> {
+    let pos = positional(args);
+    if let [a, b, ..] = pos.as_slice() {
+        let (a, b) = (crate::expr::render(a), crate::expr::render(b));
+        return Err(format!("`{name}` answers for one part: write a line for each, `{name}({a}, …)` and `{name}({b}, …)`"));
+    }
+    Ok(pos.first().copied())
+}
+
 /// A `check` this module answers: a simulated measure, or `tip_angle`/`water_held` in a pose
 /// or under a load case.
 pub(crate) fn defer(text: &str, e: &Expr) -> Option<CheckReport> {

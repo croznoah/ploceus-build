@@ -1036,6 +1036,19 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
             return Err(ThermalError::SourceMissesPart { source: s.name.clone(), part: setup.parts[s.part].name.clone() });
         }
         for (u, dir, area) in hit {
+            // (A cell that is mostly outside the part has little to pass it on through, and on a slanted face up to four sides to take it in at:
+            // the end of a tube leaning at 45 degrees was 100 °C in three places of it, for 75. It goes to the fullest one beside that.)
+            let c = cells_of[u];
+            let fuller = (fill[c] < 0.5).then(|| {
+                let beside = [-1, 1, -(nx as isize), nx as isize, -((nx * ny) as isize), (nx * ny) as isize].map(|by| c.wrapping_add_signed(by));
+                beside.into_iter().filter(|&b| owner.get(b) == Some(&owner[c])).max_by(|&a, &b| fill[a].total_cmp(&fill[b]).then(b.cmp(&a))).filter(|&b| fill[b] > fill[c])
+            }).flatten();
+            if let Some(b) = fuller {
+                let v = unknown[b] as usize;
+                q[v] += s.watts * area / all;
+                fed.push((v, dir, s.watts / all * f64::from(faces_way[c][dir / 2][dir % 2]) * half(v, dir)));
+                continue;
+            }
             q[u] += s.watts * area / all;
             // (Straight in from a round or slanted surface to the middle of the cell, not from the step it is here.)
             let (c, axis) = (cells_of[u], dir / 2);

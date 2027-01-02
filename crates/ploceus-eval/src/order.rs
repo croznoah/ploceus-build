@@ -42,17 +42,13 @@ pub(crate) struct Screws {
 const REACH: f64 = 80.0;
 
 fn driver_blocked(fr: &Frame, d: f64, present: &[&Solid]) -> Option<(String, f64)> {
-    // The same probes as the screws note: the axis, and four points at the head's radius
-    // along the hole's own x and y (a socket or pan head's radius, 0.85 d).
-    let r = 0.85 * d;
+    // The axis, and round it at the head's radius and half of that (a socket or pan head's, 0.85 d). (With four places round it a rib over
+    // nearly half of an M8 head stood between two of them.)
+    const ROUND: [usize; 3] = [1, 6, 16];
     let mut best: Option<(String, f64)> = None;
-    for k in 0..5 {
-        let off = if k == 0 {
-            Vec3::ZERO
-        } else {
-            let a = std::f64::consts::FRAC_PI_2 * k as f64;
-            fr.x * (r * a.dcos()) + fr.y * (r * a.dsin())
-        };
+    for (ring, k) in ROUND.iter().enumerate().flat_map(|(i, n)| (0..*n).map(move |k| (i, k))) {
+        let (r, a) = (0.5 * ring as f64 * 0.85 * d, std::f64::consts::TAU * k as f64 / ROUND[ring] as f64);
+        let off = fr.x * (r * a.dcos()) + fr.y * (r * a.dsin());
         let o = fr.origin + off + fr.z * 0.1;
         for s in present {
             if let Some((t, _)) = s.bvh.first_hit_before(o, fr.z, 1e-6, REACH)

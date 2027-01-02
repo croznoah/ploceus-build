@@ -103,7 +103,20 @@ fn mechanism_without(cx: &Cx, drive: Option<usize>, out: &[&str]) -> Res<(Mechan
             (false, true) => ratio * deg,
             _ => *ratio,
         };
-        mech.add_joint(JointSpec::coupled(&format!("{} follows {leader}", j.part), index[l], index[k], r, 0.0));
+        let spec = JointSpec::coupled(&format!("{} follows {leader}", j.part), index[l], index[k], r, 0.0);
+        use ploceus_sim::kinematics::Through;
+        mech.add_joint(match j.coupling.as_ref().map(|c| c.0.as_str()) {
+            Some("gear") => spec.with_through(Through::Teeth),
+            Some("belt") => {
+                // Round what: a round face of each about its own axis, as large to each other as they turn.
+                let (own, its) = (round(cx, &group(cx, &joints[l].part), joints[l].point, joints[l].axis), round(cx, &group(cx, &j.part), j.point, j.axis));
+                let outside = |of: &[(f64, bool)]| of.iter().filter(|c| c.1).map(|c| c.0).collect::<Vec<f64>>();
+                let (own, its) = (outside(&own), outside(&its));
+                let wide = its.iter().copied().filter(|q| own.iter().any(|p| (p - ratio.abs() * q).abs() < 0.03 * p)).fold(0.0, f64::max);
+                spec.with_through(Through::Belt { r: wide })
+            }
+            _ => spec,
+        });
     }
     // A part's second joint line closes a loop: its parts move together, none is held.
     for c in &cx.model.loop_joints {
@@ -141,6 +154,28 @@ fn mechanism_without(cx: &Cx, drive: Option<usize>, out: &[&str]) -> Res<(Mechan
     Ok((mech, index, held))
 }
 
+/// A part of a joint and what it carries.
+fn group(cx: &Cx, part: &str) -> Vec<usize> {
+    let of = cx.model.joints.iter().find(|j| j.part == part);
+    std::iter::once(part).chain(of.into_iter().flat_map(|j| j.carries.iter().map(String::as_str))).filter_map(|n| cx.ev.part_index.get(n).copied()).collect()
+}
+
+/// The round faces of these parts about a line: how far off it, and whether they look away from it (a pin).
+fn round(cx: &Cx, of: &[usize], at: ploceus_geom::Vec3, way: ploceus_geom::Vec3) -> Vec<(f64, bool)> {
+    let mut out = Vec::new();
+    for b in of.iter().filter_map(|&i| cx.ev.parts[i].body.as_ref()) {
+        for (k, f) in b.faces.iter().enumerate() {
+            let ploceus_geom::Surface::Cylinder { frame, radius } = &b.surfaces[f.surface.ix()] else { continue };
+            if frame.z.dot(way).abs() < 0.999 || (at - frame.origin).cross(frame.z).length() > 0.2 + 0.05 * radius {
+                continue;
+            }
+            let n = b.face_normal(ploceus_kernel::FaceId(k as u32), 0.0, 0.0);
+            out.push((*radius, n.dot(frame.x) > 0.0));
+        }
+    }
+    out
+}
+
 /// The rubbing in a mechanism's joints, as it is dry: a pin in its hole, a slide, a thread. What was
 /// taken for each, and the joints with nothing drawn that they turn on.
 fn rubbing(cx: &Cx, mech: &mut Mechanism) -> (Vec<String>, Vec<String>) {
@@ -150,26 +185,9 @@ fn rubbing(cx: &Cx, mech: &mut Mechanism) -> (Vec<String>, Vec<String>) {
     /// A thread's flanks lean 30 degrees: they press that much harder.
     const FLANKS: f64 = 1.155;
     let joints = &cx.model.joints;
-    let group = |part: &str| -> Vec<usize> {
-        let of = joints.iter().find(|j| j.part == part);
-        std::iter::once(part).chain(of.into_iter().flat_map(|j| j.carries.iter().map(String::as_str))).filter_map(|n| cx.ev.part_index.get(n).copied()).collect()
-    };
+    let group = |part: &str| group(cx, part);
     let grips = |of: &[usize]| of.iter().filter_map(|&i| crate::material::of(&cx.ev.parts[i])).map(|o| o.row.friction).reduce(f64::max);
-    // The round faces about a line: how far off it, and whether they look away from it (a pin).
-    let round = |of: &[usize], at: ploceus_geom::Vec3, way: ploceus_geom::Vec3| -> Vec<(f64, bool)> {
-        let mut out = Vec::new();
-        for b in of.iter().filter_map(|&i| cx.ev.parts[i].body.as_ref()) {
-            for (k, f) in b.faces.iter().enumerate() {
-                let ploceus_geom::Surface::Cylinder { frame, radius } = &b.surfaces[f.surface.ix()] else { continue };
-                if frame.z.dot(way).abs() < 0.999 || (at - frame.origin).cross(frame.z).length() > 0.2 + 0.05 * radius {
-                    continue;
-                }
-                let n = b.face_normal(ploceus_kernel::FaceId(k as u32), 0.0, 0.0);
-                out.push((*radius, n.dot(frame.x) > 0.0));
-            }
-        }
-        out
-    };
+    let round = |of: &[usize], at: ploceus_geom::Vec3, way: ploceus_geom::Vec3| round(cx, of, at, way);
     let (mut said, mut none) = (Vec::new(), Vec::new());
     let n = mech.joints.len();
     let mut takes: Vec<Option<(f64, f64)>> = vec![None; n];
@@ -185,6 +203,9 @@ fn rubbing(cx: &Cx, mech: &mut Mechanism) -> (Vec<String>, Vec<String>) {
                         none.push(format!("how `{}` rubs on its cam", f.part));
                     } else if f.coupling.as_ref().is_some_and(|c| c.0 == "belt") {
                         none.push(format!("what the belt from `{}` to `{}` loses", l.part, f.part));
+                        if matches!(js.through, Some(ploceus_sim::kinematics::Through::Belt { r: 0.0 })) {
+                            none.push("how hard it pulls on what the two turn on (no round faces as large to each other as they turn)".to_string());
+                        }
                     } else if l.turns() && f.turns() && f.coupling.as_ref().is_some_and(|c| c.0 == "gear") {
                         let geared = |part: &str| cx.ev.part_index.get(part).and_then(|&i| crate::mech::gears_of(cx.ev, i).into_iter().next()).map(|g| g.1);
                         let (Some(a), Some(b)) = (geared(&l.part), geared(&f.part)) else { none.push(format!("how the teeth of `{}` and `{}` rub", l.part, f.part)); continue };
@@ -307,6 +328,11 @@ pub(super) fn driven<'a>(cx: &'a Cx, args: &[Arg], what: &str) -> Res<(usize, &'
         ExprKind::Name(n) => n.clone(),
         _ => return Err(format!("`{what}` takes a part with a joint")),
     };
+    // (After it only where it is to be.)
+    if let Some(b) = positional(args).into_iter().skip(1).find(|e| cx.part_arg(e).is_ok()) {
+        let b = crate::expr::render(b);
+        return Err(format!("`{what}` drives one part: write a line for each, `{what}({name}, …)` and `{what}({b}, …)`"));
+    }
     let k = cx.model.joints.iter().position(|j| j.part == name).ok_or_else(|| {
         let names: Vec<String> = cx.model.joints.iter().map(|j| format!("`{}`", j.part)).collect();
         format!("`{name}` has no joint in an `assembly` block{}", if names.is_empty() { String::new() } else { format!(" (jointed parts: {})", names.join(", ")) })
@@ -340,12 +366,26 @@ pub(super) fn steps_for(steps: usize, turns: f64) -> usize {
 
 /// A load case's forces on the moving links, and the links' weight.
 pub(super) fn loads_for(cx: &Cx, args: &[Arg], mech: &Mechanism) -> Res<(Vec<Load>, String)> {
-    let mut loads = vec![Load::Weight { g: v3(0.0, 0.0, -ploceus_lang::units::G_MM) }];
-    let mut text = "the parts' weight".to_string();
-    if named(args, "gravity").is_some_and(|e| matches!(e.kind, ExprKind::Bool(false))) {
-        loads.clear();
-        text = "no weight (`gravity: false`)".into();
-    }
+    let weight = |g: ploceus_geom::Vec3| {
+        let way = crate::loads::dir_text(g.normalized());
+        (Load::Weight { g }, if way == "-z" { "the parts' weight".to_string() } else { format!("the parts' weight toward {way}") })
+    };
+    let (down, mut text) = weight(v3(0.0, 0.0, -ploceus_lang::units::G_MM));
+    let mut loads = vec![down];
+    // Which way down is: as the check says, else as its load case does.
+    let said = match named(args, "gravity") {
+        None => false,
+        Some(e) if matches!(e.kind, ExprKind::Bool(false)) => {
+            loads.clear();
+            text = "no weight (`gravity: false`)".into();
+            true
+        }
+        Some(e) => {
+            let way = crate::sim::details::direction(cx.ev, e).map_err(|_| "`gravity:` is which way down is, like -y, or `false` for no weight".to_string())?;
+            (loads[0], text) = weight(way * ploceus_lang::units::G_MM);
+            true
+        }
+    };
     if let Some(c) = named(args, "case") {
         let name = match &c.kind {
             ExprKind::Name(n) | ExprKind::Str(n) => n.clone(),
@@ -354,6 +394,11 @@ pub(super) fn loads_for(cx: &Cx, args: &[Arg], mech: &Mechanism) -> Res<(Vec<Loa
         let lc = cx.model.loads.iter().find(|x| x.name == name).ok_or_else(|| format!("no load case `{name}` (write `loadcase {name} {{ load 10 N at arm.tip toward -z }}`)"))?;
         if let Some(why) = &lc.refused {
             return Err(why.clone());
+        }
+        if let (Some(g), false) = (&lc.gravity, said)
+            && g.accel.length() > 0.0
+        {
+            (loads[0], text) = weight(g.accel);
         }
         let mut used = Vec::new();
         for l in &lc.loads {
@@ -373,10 +418,12 @@ pub(super) fn loads_for(cx: &Cx, args: &[Arg], mech: &Mechanism) -> Res<(Vec<Loa
             }
             used.push(format!("`{}`", l.text));
         }
-        if used.is_empty() {
+        if used.is_empty() && lc.gravity.is_none() {
             return Err(format!("load case `{name}` puts nothing on a moving part"));
         }
-        text = format!("{} and {text}", used.join(", "));
+        if !used.is_empty() {
+            text = format!("{} and {text}", used.join(", "));
+        }
     }
     Ok((loads, text))
 }

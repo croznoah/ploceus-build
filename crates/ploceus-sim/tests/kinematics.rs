@@ -210,6 +210,32 @@ fn gear_pair_belt_and_rack_ratios_and_torques() {
     let mesh = st.reactions.iter().find(|r| r.joint == 2).unwrap();
     assert!((mesh.moment - 10.0).abs() < 1e-6, "mesh passes {} N·mm", mesh.moment);
 
+    // What the teeth push them with lands on both pins: 10 N mm at the gear's pitch radius, and as much more as they lean.
+    let of = |through: ploceus_sim::kinematics::Through, ratio: f64, at: f64, torque: f64| {
+        let mut m = Mechanism::new();
+        let (a, b) = (m.add_link(Link::new("a")), m.add_link(Link::new("b")));
+        m.add_joint(JointSpec::revolute("a1", None, a, Vec3::ZERO, Vec3::Z));
+        m.add_joint(JointSpec::revolute("a2", None, b, v3(at, 0.0, 0.0), Vec3::Z));
+        m.add_joint(JointSpec::coupled("mesh", 0, 1, ratio, 0.0).with_through(through));
+        let sw = m.sweep(0, 0.0, deg(90.0), &SweepSettings { steps: 9, ..Default::default() });
+        let st = m.statics(&sw.samples[3], 0, &[Load::Torque { link: b, torque: v3(0.0, 0.0, torque) }]);
+        [0, 1].map(|j| st.reactions.iter().find(|r| r.joint == j).unwrap().force)
+    };
+    use ploceus_sim::kinematics::Through;
+    // A wheel of 40 at 60 from its pinion of 20, pushed round by 3 N m: 75 N sideways, and off its pinion. Its pin holds it against both.
+    let [pin, wheel] = of(Through::Teeth, -0.5, 60.0, 3000.0);
+    assert!((wheel - v3(-0.364 * 75.0, -75.0, 0.0)).length() < 1e-6 || (wheel - v3(-0.364 * 75.0, 75.0, 0.0)).length() < 1e-6, "{wheel:?}");
+    assert!((pin + wheel).length() < 1e-6);
+    // Its teeth stop it from turning on with that: what they push at 40 mm this side of its middle turns it back.
+    assert!((v3(-40.0, 0.0, 0.0).cross(wheel * -1.0).z + 3000.0).abs() < 1e-6, "{wheel:?}");
+    // A ring of 60 round a pinion of 20, 40 from it: 50 N, and the ring is pushed away past the pinion.
+    let [_, ring] = of(Through::Teeth, 1.0 / 3.0, 40.0, 3000.0);
+    assert!((ring.length() - 50.0 * 1.0f64.hypot(0.364)).abs() < 1e-6 && ring.x > 0.0, "{ring:?}");
+    assert!((v3(-60.0, 0.0, 0.0).cross(ring * -1.0).z + 3000.0).abs() < 1e-6, "{ring:?}");
+    // And a belt pulls the two together.
+    let [_, large] = of(Through::Belt { r: 40.0 }, 0.5, 120.0, 3000.0);
+    assert!((large - v3(112.5, 0.0, 0.0)).length() < 1e-6, "{large:?}");
+
     // Belt 1:3 (same direction).
     let mut m = Mechanism::new();
     let p1 = m.add_link(Link::new("small"));

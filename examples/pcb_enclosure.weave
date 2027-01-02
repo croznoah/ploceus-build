@@ -54,7 +54,7 @@ let vent_dz = (vent_lo + vent_hi)/2 - box_h/2
 part pcb bought {
   board  = plate(pcb_l, pcb_w, t: 1.6) at {x: 0, y: 0, z: lift}
   mount  = cut hole(M3 clearance) on board.top at corners(pcb_l - 8, pcb_w - 8) through
-  parts  = add block(pcb_l - 10, pcb_w - 10, h: comp_h - 1.6) on board.top
+  parts  = add block(pcb_l - 14, pcb_w - 14, h: comp_h - 1.6) on board.top
   usb_c  = add block(7.5, 9, h: 3.2) on board.top at {x: -pcb_l/2 + 3.5}
 }
 

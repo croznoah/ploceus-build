@@ -457,6 +457,10 @@ impl Ev {
     /// `check plugs_in(phone.usb)`: a plug and its cable can reach that `port`.
     fn check_plugs_in(&self, args: &[Arg]) -> Result<(bool, String), String> {
         let first = args.iter().find(|a| a.name.is_none()).ok_or("`plugs_in` needs a port: `plugs_in(phone.usb)`")?;
+        let n = args.iter().filter(|a| a.name.is_none()).count();
+        if n > 1 {
+            return Err(format!("`plugs_in` is of one port, `plugs_in(phone.usb)`; it got {n}: write one check per port"));
+        }
         let (pm, feat) = self.measure_target(&first.value)?;
         let Some(feat) = feat else {
             return Err(format!("give the socket a plug goes into, a `port` on `{p}`: `usb = cut port(9, 3.2) on <its face>` in `{p}`, then `plugs_in({p}.usb)`", p = pm.name));

@@ -2,7 +2,7 @@
 //! geometry and lines it reads, inside its budget), `temperature(part)` and
 //! `keeps_shape(part, in: car)` against the material's glass transition and heat deflection.
 
-use super::{Answer, Climate, Cx, FanLine, Held, Res, Source, named, positional, pt, r1};
+use super::{Answer, Climate, Cx, FanLine, Held, Res, Source, named, pt, r1};
 use crate::value::Value;
 use ploceus_geom::Vec3;
 use ploceus_lang::ast::{ExprKind, LoadLine};
@@ -608,7 +608,7 @@ fn solve(cx: &Cx, case: &str, c: &Climate) -> Res<HeatRun> {
 /// `temperature(part)`: its hottest point in the case's heat solve; `least`: its coldest, for a
 /// check that all of it stays above something.
 pub(crate) fn temperature(cx: &Cx, args: &[ploceus_lang::ast::Arg], least: bool) -> Res<Answer> {
-    let first = positional(args).into_iter().next().ok_or("`temperature` needs a part: `temperature(box)`")?;
+    let first = super::sole(if least { "coldest" } else { "temperature" }, args)?.ok_or("`temperature` needs a part: `temperature(box)`")?;
     let i = cx.part_arg(first)?;
     let (case, c) = cx.climate(args)?;
     if c.sources.is_empty() && c.held.is_empty() {
@@ -676,7 +676,7 @@ fn over(w: &thermal::Warming, h: &HeatRun) -> String {
 pub(crate) fn how_long(cx: &Cx, name: &str, args: &[ploceus_lang::ast::Arg]) -> Res<Answer> {
     super::studies::only(name, args, &["to", "case"])?;
     let cools = name == "cooling_time";
-    let first = positional(args).into_iter().next().ok_or_else(|| format!("`{name}` needs a part: `{name}(board, to: 60 degC)`"))?;
+    let first = super::sole(name, args)?.ok_or_else(|| format!("`{name}` needs a part: `{name}(board, to: 60 degC)`"))?;
     let i = cx.part_arg(first)?;
     let part = &cx.ev.parts[i].name;
     let to = match named(args, "to") {
@@ -735,7 +735,7 @@ pub(crate) fn keeps_shape(cx: &Cx, args: &[ploceus_lang::ast::Arg]) -> Res<Answe
 
 /// `keeps_shape` in one case, and how hot the part gets there.
 fn shape_in(cx: &Cx, args: &[ploceus_lang::ast::Arg], case: &str, c: &Climate) -> Res<(Answer, f64)> {
-    let first = positional(args).into_iter().next().ok_or("`keeps_shape` needs a part: `keeps_shape(holder, in: car)`")?;
+    let first = super::sole("keeps_shape", args)?.ok_or("`keeps_shape` needs a part: `keeps_shape(holder, in: car)`")?;
     let i = cx.part_arg(first)?;
     let name = cx.ev.parts[i].name.clone();
     let (m, guessed) = super::thermal_material(cx, i)?;

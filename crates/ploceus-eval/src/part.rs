@@ -282,7 +282,8 @@ impl Ev {
                 }
                 Err((summary, Fail::D(d))) => {
                     let unsupported = d.code.starts_with("E09");
-                    if !unsupported {
+                    // (An edge left sharp leaves the part what it is. One whose pocket was not cut is another part: it passed as the solid block.)
+                    if !unsupported || matches!(f.op, FeatureOp::Shape { .. }) {
                         pm.failed.push(f.name.name.clone());
                     }
                     self.report(Fail::D(d), Some(&path));

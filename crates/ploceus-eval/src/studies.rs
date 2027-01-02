@@ -132,6 +132,7 @@ pub(crate) struct Shop<'a> {
     pub hardware: &'a [crate::hardware::Line],
     pub welds: &'a [crate::welds::Weld],
     pub glues: &'a [crate::glues::Glue],
+    pub joints: &'a [crate::motion::Joint],
     only_gaps: &'a [(String, String)],
     asks_together: bool,
     /// What rides on its one part, where that is known already (of parts welded to it as one).
@@ -161,7 +162,7 @@ struct Axis {
 
 impl<'a> Shop<'a> {
     pub fn of(model: &'a Model) -> Shop<'a> {
-        Shop { parts: &model.parts, loads: &model.loads, hardware: &model.hardware, welds: &model.welds, glues: &model.glues, only_gaps: &model.only_gaps, asks_together: model.asks_together, rides: None, mat: Box::new(move |pm| fea::material(model, pm)) }
+        Shop { parts: &model.parts, loads: &model.loads, hardware: &model.hardware, welds: &model.welds, glues: &model.glues, joints: &model.joints, only_gaps: &model.only_gaps, asks_together: model.asks_together, rides: None, mat: Box::new(move |pm| fea::material(model, pm)) }
     }
     /// While the design is still being built.
     pub fn building(ev: &'a crate::Ev, model: &'a Model) -> Shop<'a> {
@@ -171,6 +172,7 @@ impl<'a> Shop<'a> {
             hardware: &model.hardware,
             welds: &model.welds,
             glues: &model.glues,
+            joints: &model.joints,
             only_gaps: &model.only_gaps,
             asks_together: model.asks_together,
             rides: None,
@@ -284,8 +286,32 @@ impl<'a> Shop<'a> {
             let screwed = axes.iter().filter(|x| x.from == i || x.into == i).map(|x| (if x.from == i { x.into } else { x.from }, Some(x.frame.origin - x.frame.z * x.free)));
             screwed.chain(glued.iter().filter(|g| g.0 == i || g.1 == i).map(|g| (if g.0 == i { g.1 } else { g.0 }, None))).collect()
         };
+        // And what turns or slides on it, with what that carries. (A wheel of 97 g on a pin at the tip of an arm was "nothing on it": 98 Hz for 37.)
+        let index = |n: &str| self.parts.iter().position(|p| p.name == n);
+        let jointed = |i: usize| -> Vec<(usize, Option<Vec3>)> {
+            let name = &self.parts[i].name;
+            let on = self.joints.iter().filter(|j| j.parent.as_ref().or(j.on.as_ref()) == Some(name)).filter_map(|j| Some((index(&j.part)?, Some(j.point))));
+            on.chain(self.joints.iter().filter(|j| j.part == *name).flat_map(|j| &j.carries).filter_map(|n| Some((index(n)?, None)))).collect()
+        };
+        let fastened = ways;
+        let ways = |i: usize| -> Vec<(usize, Option<Vec3>)> { fastened(i).into_iter().chain(jointed(i)).collect() };
         let own: Vec<usize> = (0..self.parts.len()).filter(|&i| of.contains(&self.parts[i].name.as_str())).collect();
         let whole = |i: usize| -> Vec<usize> { self.piece(&self.parts[i].name).iter().filter_map(|n| self.parts.iter().position(|p| p.name == **n)).collect() };
+        // (Said of both, where it is fastened to a held part, it is one hold.)
+        for &i in &own {
+            let Some(size) = bounds(i).map(|b| (b.1 - b.0).length()) else { continue };
+            for (n, at) in fastened(i).into_iter().filter(|w| !own.contains(&w.0) && whole(w.0).iter().any(|&k| held(&self.parts[k]))) {
+                let place = match at { Some(p) => Some((p, p)), None => bounds(i).zip(bounds(n)).map(|(a, b)| (a.0.max(b.0), a.1.min(b.1))) };
+                let Some((lo, hi)) = place else { continue };
+                let near = case.supports.iter().filter(|s| own.iter().any(|&o| self.parts[o].name == s.part)).filter(|s| !s.faces.triangles.is_empty()).any(|s| {
+                    let (l, h) = s.faces.triangles.iter().flatten().fold((s.faces.triangles[0][0], s.faces.triangles[0][0]), |(l, h), p| (l.min(*p), h.max(*p)));
+                    (0..3).map(|k| (l[k] - hi[k]).max(lo[k] - h[k]).max(0.0).powi(2)).sum::<f64>().sqrt() < 0.1 * size
+                });
+                if !near && !out.held.contains(&self.parts[n].name) {
+                    out.held.push(self.parts[n].name.clone());
+                }
+            }
+        }
         let mut seen: Vec<usize> = own.clone();
         for &i in &own {
             for (first, _) in ways(i) {
@@ -322,7 +348,7 @@ impl<'a> Shop<'a> {
                     CarriedOn::Within(lo, hi) => (vec(*lo) + vec(*hi)) * 0.5,
                     _ => at.iter().fold(Vec3::ZERO, |s, p| s + *p) / at.len() as f64,
                 };
-                let how = |m: usize| format!("of `{}`, {} it{}", self.parts[m].name, if m != first { "fastened to what is on" } else if at.is_empty() { "glued to" } else { "screwed to" }, if by.is_empty() { String::new() } else { format!(" (its share: {} held parts carry it)", by.len() + 1) });
+                let how = |m: usize| format!("of `{}`, {} it{}", self.parts[m].name, if m != first { "fastened to what is on" } else if jointed(i).iter().any(|w| w.0 == m) { "moving on" } else if at.is_empty() { "glued to" } else { "screwed to" }, if by.is_empty() { String::new() } else { format!(" (its share: {} held parts carry it)", by.len() + 1) });
                 for &m in &all {
                     let p = &self.parts[m];
                     let stands = |l: &crate::loads::Load| rides(l) && own.iter().any(|&o| self.parts[o].name == l.part) && bounds(m).is_some_and(|(a, b)| (0..3).all(|k| l.point[k] >= a[k] - 1.0 && l.point[k] <= b[k] + 1.0));
@@ -574,7 +600,7 @@ impl Piece {
         Ok(Some(Piece { part, case, mat, rides }))
     }
     fn shop(&self) -> Shop<'_> {
-        Shop { parts: std::slice::from_ref(&self.part), loads: std::slice::from_ref(&self.case), hardware: &[], welds: &[], glues: &[], only_gaps: &[], asks_together: false, rides: Some(self.rides.clone()), mat: Box::new(|_| Ok(self.mat.clone())) }
+        Shop { parts: std::slice::from_ref(&self.part), loads: std::slice::from_ref(&self.case), hardware: &[], welds: &[], glues: &[], joints: &[], only_gaps: &[], asks_together: false, rides: Some(self.rides.clone()), mat: Box::new(|_| Ok(self.mat.clone())) }
     }
 }
 
@@ -638,6 +664,8 @@ pub struct Vibration {
     pub carried: Vec<(String, f64, f64)>,
     /// Parts fastened to it whose weight is not known.
     pub unknown: Vec<String>,
+    /// Held parts that hold it too, somewhere it is not held itself: it rings no slower than this.
+    pub held: Vec<String>,
     /// What its material swallows ([`damping`]).
     pub damping: f64,
 }
@@ -654,7 +682,7 @@ pub(crate) fn ring(shop: &Shop, part: &str, case: &str, at: Option<f64>, level: 
         return ring(&p.shop(), part, case, at, level);
     }
     let r = rung(shop, part, case, at.unwrap_or(0.0), level, For::Itself)?;
-    Ok(Vibration { result: r.modes, carried: r.carried, unknown: r.unknown, damping: damping(&r.mat.m) })
+    Ok(Vibration { result: r.modes, carried: r.carried, unknown: r.unknown, held: r.held, damping: damping(&r.mat.m) })
 }
 
 /// How a part rings, kept for all that asks: on a plain mesh, that being a matter of all of it.
@@ -662,6 +690,7 @@ struct Rung {
     mat: SimMat,
     carried: Vec<(String, f64, f64)>,
     unknown: Vec<String>,
+    held: Vec<String>,
     plain: Setting,
     rung: Arc<shaking::Rung>,
     modes: Arc<ModalResult>,
@@ -692,7 +721,7 @@ fn rung(shop: &Shop, part: &str, case: &str, top: f64, level: Level, what: For) 
     let time = crate::sim::within();
     let (mat, s) = shop.alone(part, case, finer(14_000, level), true)?;
     let mut k = key(20, &s);
-    let (on, carried, unknown) = riding(shop, case, part, &s, &mut k);
+    let (on, carried, unknown, held) = riding(shop, case, part, &s, &mut k);
     if what == For::Itself {
         crate::kept::told(&k)?;
     }
@@ -720,14 +749,14 @@ fn rung(shop: &Shop, part: &str, case: &str, top: f64, level: Level, what: For) 
             return Err(said("How it rings", part, e));
         }
     }
-    Ok(Rung { mat, carried, unknown, plain: s, rung: r.0, modes: r.1 })
+    Ok(Rung { mat, carried, unknown, held, plain: s, rung: r.0, modes: r.1 })
 }
 
 /// The weights that sit on a part and go with it: as the solver has them, and as said (where, kg,
 /// and how far off it its middle is, mm).
-fn riding(shop: &Shop, case: &LoadCase, part: &str, s: &Setting, k: &mut Key) -> (Vec<Carried>, Vec<(String, f64, f64)>, Vec<String>) {
+fn riding(shop: &Shop, case: &LoadCase, part: &str, s: &Setting, k: &mut Key) -> (Vec<Carried>, Vec<(String, f64, f64)>, Vec<String>, Vec<String>) {
     let riders = shop.rides.clone().unwrap_or_else(|| shop.riders(&[part], case));
-    let mut out = (Vec::new(), Vec::new(), riders.unknown);
+    let mut out = (Vec::new(), Vec::new(), riders.unknown, riders.held);
     for r in riders.known {
         k.num(r.0.kg);
         k.text(&format!("{:?} {:?} {:?}", r.0.on, r.0.high, r.0.wide));
@@ -759,6 +788,8 @@ pub(crate) fn on_it(carried: &[(String, f64, f64)]) -> String {
 struct Riders {
     known: Vec<(Carried, (String, f64, f64))>,
     unknown: Vec<String>,
+    /// Held parts it is fastened to at a place where it is not held itself: they hold it there, too.
+    held: Vec<String>,
 }
 
 fn rides(l: &crate::loads::Load) -> bool {
@@ -899,7 +930,7 @@ pub(crate) fn shake(shop: &Shop, part: &str, case: &str, by: &Shaking, level: Le
     let mut k = key(26, &s);
     k.text("finer where judged");
     k.text(&format!("{:?} {:?} {swallows} {:?}", by.by, by.along, by.lasts));
-    let (on, carried, unknown) = riding(shop, case, part, &s, &mut k);
+    let (on, carried, unknown, _) = riding(shop, case, part, &s, &mut k);
     // What pushes and pulls, and what only lies on it.
     let pushes = matches!(by.by, ShakenBy::Loads(_));
     let each = || case.loads.iter().filter(|l| l.part == part && (l.kind == LoadKind::Force || l.kind == LoadKind::Pressure && l.faces.is_some()));

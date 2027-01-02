@@ -1005,7 +1005,7 @@ fn direction(v: &Value) -> Option<Vec3> {
 }
 
 /// A direction as the digest prints it.
-fn dir_text(d: Vec3) -> String {
+pub(crate) fn dir_text(d: Vec3) -> String {
     crate::part::lean_name(d)
 }
 

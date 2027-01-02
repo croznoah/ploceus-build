@@ -2178,28 +2178,40 @@ impl Ev {
         let mut out = Vec::new();
         for inst in &fi.instances {
             let f = &inst.frame;
-            'out: for k in 0..10 {
-                let t = 0.5 + (reach - 0.5) * k as f64 / 9.0;
-                for i in 0..5 {
-                    let u = (w / 2.0 + PLUG_ROUND) * (i as f64 / 2.0 - 1.0);
-                    for j in 0..3 {
-                        let v = (h / 2.0 + PLUG_ROUND) * (j as f64 - 1.0);
-                        let q = f.origin + f.x * u + f.y * v + f.z * t;
-                        // No made part: nothing stands on a table.
-                        if table.is_finite() && q.z < table - 0.01 {
-                            out.push((inst.number, t, "the table".to_string()));
-                            break 'out;
+            // (All the way along lines, not at a few places on them: a wall 2 mm thick without an opening stood between two of those.)
+            let from = 0.5;
+            let mut first: Option<(f64, String)> = None;
+            let mut meets = |t: f64, what: &str| {
+                if first.as_ref().is_none_or(|f| t < f.0) {
+                    first = Some((t, what.to_string()));
+                }
+            };
+            for i in 0..7 {
+                let u = (w / 2.0 + PLUG_ROUND) * (i as f64 / 3.0 - 1.0);
+                for j in 0..5 {
+                    let v = (h / 2.0 + PLUG_ROUND) * (j as f64 / 2.0 - 1.0);
+                    let q = f.origin + f.x * u + f.y * v + f.z * from;
+                    // No made part: nothing stands on a table.
+                    if table.is_finite() {
+                        let low = table - 0.01;
+                        if q.z < low {
+                            meets(from, "the table");
+                        } else if f.z.z < -1e-9 && (q.z - low) / -f.z.z < reach - from {
+                            meets(from + (q.z - low) / -f.z.z, "the table");
                         }
-                        for o in self.parts.iter().filter(|o| !o.given && o.name != pm.name) {
-                            if let Some(b) = o.body.as_ref()
-                                && inside_body(b, q)
-                            {
-                                out.push((inst.number, t, o.name.clone()));
-                                break 'out;
-                            }
+                    }
+                    for (k, o) in self.parts.iter().enumerate().filter(|(_, o)| !o.given && o.name != pm.name) {
+                        let Some(b) = o.body.as_ref() else { continue };
+                        if inside_body(b, q) {
+                            meets(from, &o.name);
+                        } else if let Some(t) = self.rays(k, q, f.z).into_iter().map(|h| h.0).find(|t| *t > 1e-6 && *t < reach - from) {
+                            meets(from + t, &o.name);
                         }
                     }
                 }
+            }
+            if let Some((t, what)) = first {
+                out.push((inst.number, t, what));
             }
         }
         Some((fi.instances.len(), out, reach))

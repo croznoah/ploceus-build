@@ -180,6 +180,20 @@ pub enum JointKind {
     Cam { cam: usize, follower: usize, profile: CamProfile },
 }
 
+/// What a coupling goes through, for what that pushes its two joints with.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Through {
+    /// Teeth: across the line between the two, and apart.
+    Teeth,
+    /// A belt: together. How far off its own joint it runs on what is driven, mm.
+    Belt { r: f64 },
+}
+
+/// Teeth press on each other this far off square to the line between them, as they nearly all do: 20 degrees, its tangent.
+const LEAN: f64 = 0.364;
+/// The two runs of a belt pull this much as hard as what it drives needs: the slack one has to be kept tight.
+const BOTH_RUNS: f64 = 1.5;
+
 /// A joint between link `a` (or the ground, `None`) and link `b`, through `point` (mm, at
 /// assembly). Couplings (gear, belt, coupled, cam) join joints, not links: `a`, `b` unused.
 #[derive(Clone, Debug)]
@@ -193,11 +207,13 @@ pub struct JointSpec {
     /// the joint's motion. Of a slide the length it is guided on (0: not known), of gears how much of what
     /// goes through them is lost, and 0.
     pub friction: Option<(f64, f64)>,
+    /// Of a coupling.
+    pub through: Option<Through>,
 }
 
 impl JointSpec {
     fn link_joint(name: &str, a: Option<usize>, b: usize, point: Vec3, kind: JointKind) -> JointSpec {
-        JointSpec { name: name.into(), a, b, point, kind, friction: None }
+        JointSpec { name: name.into(), a, b, point, kind, friction: None, through: None }
     }
     pub fn revolute(name: &str, a: Option<usize>, b: usize, point: Vec3, axis: Vec3) -> JointSpec {
         Self::link_joint(name, a, b, point, JointKind::Revolute { axis: axis.normalized() })
@@ -215,7 +231,7 @@ impl JointSpec {
         Self::link_joint(name, a, b, point, JointKind::Ball)
     }
     fn coupling(name: &str, kind: JointKind) -> JointSpec {
-        JointSpec { name: name.into(), a: None, b: usize::MAX, point: Vec3::ZERO, kind, friction: None }
+        JointSpec { name: name.into(), a: None, b: usize::MAX, point: Vec3::ZERO, kind, friction: None, through: None }
     }
     pub fn gear(name: &str, driver: usize, driven: usize, ratio: f64) -> JointSpec {
         Self::coupling(name, JointKind::Gear { driver, driven, ratio })
@@ -231,6 +247,11 @@ impl JointSpec {
     }
     pub fn with_friction(mut self, mu: f64, radius: f64) -> JointSpec {
         self.friction = Some((mu, radius));
+        self
+    }
+    /// A coupling by teeth or a belt, whose two joints take what those push them with.
+    pub fn with_through(mut self, through: Through) -> JointSpec {
+        self.through = Some(through);
         self
     }
     pub fn is_coupling(&self) -> bool {
@@ -1859,6 +1880,45 @@ impl Mechanism {
                 thrust[*driver] = thrust[*driver] + Solver::pose(poses, self.joints[*driver].a).dir_to_world(ax) * (m * s.unit(*driven));
             }
         }
+        // And what teeth and belts push the two they join with, across what those turn on. (Of a wheel with 3 N m on it, at 40 mm, 80 N on
+        // its pin and the pinion's: with none of it they rubbed on nothing and never wore.)
+        let mut across = vec![Vec3::ZERO; self.joints.len()];
+        for (j, rows) in per_joint.iter().enumerate() {
+            let (Some(through), JointKind::Gear { driver, driven, ratio } | JointKind::Belt { driver, driven, ratio } | JointKind::Coupled { driver, driven, ratio, .. }) = (self.joints[j].through, &self.joints[j].kind) else { continue };
+            let m: f64 = rows.iter().map(|&r| lam[r]).sum::<f64>() * s.unit(*driven);
+            let (one, two) = (&self.joints[*driver], &self.joints[*driven]);
+            let (Some(a), Some(b)) = (one.axis(), two.axis()) else { continue };
+            let (a, b) = (Solver::pose(poses, one.a).dir_to_world(a), Solver::pose(poses, two.a).dir_to_world(b));
+            let (p, q) = (poses[one.b].to_world(one.point), poses[two.b].to_world(two.point));
+            let on_driven = match (one.value_kind(), two.value_kind()) {
+                (Some(true), Some(true)) if a.dot(b).abs() > 0.999 => {
+                    let apart = (q - p) - b * (q - p).dot(b);
+                    let Some(away) = apart.try_normalized() else { continue };
+                    match through {
+                        Through::Teeth => {
+                            // (The two axes may be written either way round.)
+                            let k = ratio * a.dot(b).signum();
+                            // Of a ring and what runs in it the larger has the other on its own side of the teeth.
+                            let (r, touch, push) = if k < 0.0 { (apart.length() / (1.0 - k), away * -1.0, 1.0) } else if k < 1.0 { (apart.length() / (1.0 - k), away * -1.0, -1.0) } else if k > 1.0 { (apart.length() / (k - 1.0), away, 1.0) } else { continue };
+                            let f = m / r;
+                            b.cross(touch) * f - touch * (push * LEAN * f.abs())
+                        }
+                        Through::Belt { r } if r > 0.0 => away * (-BOTH_RUNS * (m / r).abs()),
+                        Through::Belt { .. } => continue,
+                    }
+                }
+                // (A rack: along its way, and off its pinion.)
+                (Some(true), Some(false)) if a.dot(b).abs() < 0.1 => match through {
+                    Through::Teeth => b * m + a.cross(b) * (LEAN * m.abs()),
+                    Through::Belt { .. } => b * (BOTH_RUNS * m),
+                },
+                _ => continue,
+            };
+            // (What holds them pushes back. Along its own way nothing holds a slide.)
+            let held = if two.value_kind() == Some(false) { on_driven - b * on_driven.dot(b) } else { on_driven };
+            across[*driven] = across[*driven] - if matches!(through, Through::Belt { .. }) && two.value_kind() == Some(false) { Vec3::ZERO } else { held };
+            across[*driver] = across[*driver] + on_driven;
+        }
         for (j, rows) in per_joint.iter().enumerate() {
             let js = &self.joints[j];
             if js.is_coupling() {
@@ -1889,7 +1949,7 @@ impl Mechanism {
                     *gk += jm.at(r, 6 * b + k) * lam[r];
                 }
             }
-            let f = Vec3 { x: g[0], y: g[1], z: g[2] } + thrust[j];
+            let f = Vec3 { x: g[0], y: g[1], z: g[2] } + thrust[j] + across[j];
             let m_ref = Vec3 { x: g[3], y: g[4], z: g[5] } * s.scale;
             let p = poses[b].to_world(js.point);
             let m_p = m_ref - (p - s.center(poses, b)).cross(f);
