@@ -469,7 +469,7 @@ impl Ev {
             format!("`{p}.{feat}` is not a `port`: write the socket as one where it really is, `{feat} = cut port(9, 3.2) on <its face>` in `{p}`, so the build knows a plug goes in there", p = pm.name)
         })?;
         if hits.is_empty() {
-            return Ok((true, format!("a plug and its cable have room in front of it ({PLUG_ROUND} mm round, {out} mm straight out){}", if n > 1 { format!(", all {n}") } else { String::new() })));
+            return Ok((true, format!("a plug and its cable have room in front of it ({PLUG_ROUND} mm round, {out} mm straight out){}{}", if n > 1 { format!(", all {n}") } else { String::new() }, self.plug_or_block(pm, &feat).map_or(String::new(), |(t, o)| format!("; `{o}`, which is not made here, is {} mm in front of it: right if that is the plug, and in its way if it is not", trim((t * 10.0).round() / 10.0))))));
         }
         let (num, t, o) = &hits[0];
         let which = if n > 1 { format!(" ({} of {n}; [{num}] first)", hits.len()) } else { String::new() };

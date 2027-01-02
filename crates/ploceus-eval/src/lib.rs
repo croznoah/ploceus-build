@@ -2191,6 +2191,13 @@ impl Ev {
                 for j in 0..5 {
                     let v = (h / 2.0 + PLUG_ROUND) * (j as f64 / 2.0 - 1.0);
                     let q = f.origin + f.x * u + f.y * v + f.z * from;
+                    // (Its own part only right in front of the opening: a maker's socket may well sit in a recess no wider than its plug.)
+                    let q_in = f.origin + f.x * (0.4 * w * (i as f64 / 3.0 - 1.0)) + f.y * (0.4 * h * (j as f64 / 2.0 - 1.0)) + f.z * from;
+                    if let Some(own) = self.parts.iter().position(|o| o.name == pm.name)
+                        && let Some(t) = self.rays(own, q_in, f.z).into_iter().map(|h| h.0).find(|t| *t > 1e-6 && *t < reach - from)
+                    {
+                        meets(from + t, &pm.name);
+                    }
                     // No made part: nothing stands on a table.
                     if table.is_finite() {
                         let low = table - 0.01;
@@ -2215,6 +2222,25 @@ impl Ev {
             }
         }
         Some((fi.instances.len(), out, reach))
+    }
+
+    /// A part that is not made and stands right in front of a `port`, and how far out: its plug, or something in
+    /// that plug's way.
+    pub(crate) fn plug_or_block(&self, pm: &PartModel, feat: &str) -> Option<(f64, String)> {
+        let (w, h, reach) = pm.port_size(feat)?;
+        let fi = pm.feats.iter().find(|f| f.name == feat)?;
+        let mut first: Option<(f64, String)> = None;
+        for (f, (u, v)) in fi.instances.iter().map(|i| &i.frame).flat_map(|f| [(0.0, 0.0), (-0.4, -0.4), (0.4, -0.4), (0.4, 0.4), (-0.4, 0.4)].map(|c| (f, c))) {
+            let q = f.origin + f.x * (u * w) + f.y * (v * h) + f.z * 0.5;
+            for (k, o) in self.parts.iter().enumerate().filter(|(_, o)| o.given && o.name != pm.name) {
+                let Some(b) = o.body.as_ref() else { continue };
+                let t = if inside_body(b, q) { Some(0.0) } else { self.rays(k, q, f.z).into_iter().map(|h| h.0).find(|t| *t > 1e-6 && *t < reach - 0.5) };
+                if let Some(t) = t.filter(|t| first.as_ref().is_none_or(|f| t + 0.5 < f.0)) {
+                    first = Some((t + 0.5, o.name.clone()));
+                }
+            }
+        }
+        first
     }
 }
 
@@ -2241,7 +2267,7 @@ impl Ev {
             .filter(|(_, _, _, out)| out.abs() < 0.5)
             .map(|(n, o, d, _)| format!("{n} {}..{}", r(o - d), r(o + d)))
             .collect();
-        let line = if blocker == "the table" { String::new() } else { format!("; `plug_room = cut fit({}.{feat})` in `{blocker}` makes that room", pm.name) };
+        let line = if blocker == "the table" || blocker == pm.name { String::new() } else { format!("; `plug_room = cut fit({}.{feat})` in `{blocker}` makes that room", pm.name) };
         format!("; it needs {} clear{line}", span.join(", "))
     }
 

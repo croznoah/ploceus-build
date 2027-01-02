@@ -151,6 +151,18 @@ fn a_link_that_comes_to_lie_on_its_pin_stays_on_it() {
     assert!((safe / 2.19 - 1.0).abs() < 0.03 && got[0].pass == Some(true), "{}", got[0].detail);
 }
 
+/// What stands in front of a socket is in the way of its plug when it is of the socket's own part too; a bought part may be the plug.
+#[test]
+fn a_sockets_own_part_is_in_the_way_of_its_plug_too() {
+    let socket = |more: &str| checks(&format!("part phone reference {{ body = box(75, 30, h: 150)\n  usb = cut port(9, 3.2) on body.bottom\n{more}\ncheck plugs_in(phone.usb)\n"));
+    let own = socket("  low = add box(75, 30, h: 5) at {x: 0, y: 0, z: -15}\n  arm = add box(5, 30, h: 15) at {x: 35, y: 0, z: -15}\n}");
+    assert_eq!(own[0].pass, Some(false), "{}", own[0].detail);
+    let bought = socket("}\npart cell bought { b = box(40, 20, h: 8) at {x: 0, y: 0, z: -20} }");
+    assert!(bought[0].pass == Some(true) && bought[0].detail.contains("`cell`, which is not made here, is 12 mm in front"), "{}", bought[0].detail);
+    let free = socket("}");
+    assert!(free[0].pass == Some(true) && !free[0].detail.contains("in front of it:"), "{}", free[0].detail);
+}
+
 /// Two loads that cancel move a bar by nothing, and that is far inside any limit, whatever share of it each mesh changes.
 #[test]
 #[ignore = "nightly: a minute or two"]

@@ -7,8 +7,8 @@ Each design is a random assembly or part (most of them of several parts: suspens
 brackets, struts, levers). It is solved as it is, and again changed in a way whose effect is known:
 twice the loads, turned a quarter round, everything twice as large, its lines in another order, a
 loose part beside it. An answer that does not move as it must is wrong, whatever it is. No answer at
-all is counted too. One that says itself it is not proven is no wrong answer where its figure moves
-otherwise: those are listed by themselves. Prints one line per design and a list of what broke; exit 1
+all is counted too. One that says itself it is not proven, or a rough figure, is no wrong answer where
+it moves otherwise: those are listed by themselves. Prints one line per design and a list of what broke; exit 1
 if anything did.
 """
 import argparse, concurrent.futures as cf, math, os, random, re, subprocess, sys, tempfile, time
@@ -373,9 +373,10 @@ def one(job):
             else:
                 ok = abs(now / (was * by) - 1) <= near if was else now == 0
             if not ok:
-                which = [w for w, a in (("before", base), ("after", got)) if "not proven" in a[c][1]]
+                # (Or that its figure is a rough one: what it is held against is far off, and that is all it has shown.)
+                which = [w for w, a in (("before", base), ("after", got)) if "not proven" in a[c][1] or "a rough figure" in a[c][1]]
                 said = f"{name}, {change}: {c} was {was}, should be about {was * by:.4g}, is {now}"
-                (unproven if which else broke).append(said + (f" (not proven {' and '.join(which)})" if which else ""))
+                (unproven if which else broke).append(said + (f" (not settled {' and '.join(which)})" if which else ""))
     return name, time.time() - start, broke, unproven, {c: base.get(c, (None,))[0] for c in want} | ({"not proven": unsure} if unsure else {})
 
 
@@ -406,7 +407,7 @@ def main():
     print(f"\n{len(jobs)} designs, {len(broke)} answers that did not move as they must (designs in {out})")
     print("\n".join(broke))
     if unproven:
-        print(f"\n{len(unproven)} moved otherwise and are not proven:\n" + "\n".join(unproven))
+        print(f"\n{len(unproven)} moved otherwise and had not settled:\n" + "\n".join(unproven))
     return 1 if broke else 0
 
 

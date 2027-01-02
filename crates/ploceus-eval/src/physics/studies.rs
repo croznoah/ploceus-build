@@ -161,6 +161,8 @@ impl Asked<'_, '_> {
             && let Err(w) = crate::sim::proven(x.value, l, self.less, off)
         {
             x.detail = format!("{UNPROVEN}not proven: {w}. It is {}{}", g(x.value), x.detail);
+        } else if let Some(said) = Some(crate::sim::rough(x.value, off)).filter(|s| !s.is_empty()) {
+            x.detail += &format!(" [{said}]");
         }
         Ok(x)
     }

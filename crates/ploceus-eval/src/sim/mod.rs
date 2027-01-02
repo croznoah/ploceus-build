@@ -1277,6 +1277,11 @@ pub(crate) fn proven(v: f64, limit: f64, less: bool, off: Option<f64>) -> Result
     }
 }
 
+/// What is said of a figure that proves its limit kept or missed though a finer mesh still moved it.
+pub(crate) fn rough(v: f64, off: Option<f64>) -> &'static str {
+    if v.is_finite() && v != 0.0 && off.is_none_or(|o| o >= 0.5) { "a rough figure: the last finer mesh still moved it" } else { "" }
+}
+
 /// So many times inside its limit a figure keeps it, settled or not.
 const FAR_CLEAR: f64 = 100.0;
 
@@ -1583,7 +1588,8 @@ fn structural(ev: &Ev, sim: &mut Sim, cases: &[LoadCase], n: &str, args: &[Arg],
             open.get_or_insert((c.name.clone(), format!("not proven: {w}. It is {}{extra} in case {} [{}]", g(v), c.name, a.tier)));
             continue;
         }
-        let body = format!("{extra} in case {} [{}{}{why}]", c.name, a.tier, if why.is_empty() { "" } else { "; " });
+        let said: Vec<&str> = [a.tier.as_str(), why.as_str(), rough(v, off)].into_iter().filter(|s| !s.is_empty()).collect();
+        let body = format!("{extra} in case {} [{}]", c.name, said.join("; "));
         if worse {
             worst = Some((v, body, a, c.name.clone(), fix));
             warmest = m.warm_note();
