@@ -226,7 +226,7 @@ fn nested_joints_and_vector_slide() {
 part yoke material PLA {\n  d = cylinder(d: 30, h: 4) at {x: 0, y: 0, z: 8}\n  arm = add box(4, 10, h: 25) at [{x: -13, y: 0, z: 12}, {x: 13, y: 0, z: 12}]\n}\n\
 part cradle material PLA { c = box(20, 14, h: 14) at {x: 0, y: 0, z: 24} }\n\
 part slider material PLA { s = box(8, 8, h: 8) at {x: 0, y: 25, z: 10} }\n\
-assembly {\n  yoke hinge +z at {x: 0, y: 0, z: 8} range [0, 360]\n  cradle hinge +x at {x: 0, y: 0, z: 30} range [-45, 45] on yoke\n  slider slide [0, -0.2, 1] range [0, 20]\n}\n";
+motion {\n  yoke hinge +z at {x: 0, y: 0, z: 8} range [0, 360]\n  cradle hinge +x at {x: 0, y: 0, z: 30} range [-45, 45] on yoke\n  slider slide [0, -0.2, 1] range [0, 20]\n}\n";
     let m = evaluate(src);
     assert_eq!(m.errors(), 0, "{}", rendered(&m, src));
     assert!(!m.diags.iter().any(|d| d.code.starts_with('W')), "{}", rendered(&m, src));
@@ -906,7 +906,7 @@ fn mirrored_bodies_are_valid() {
 /// Joints: a lid that swings clear, the same hinge turned the wrong way, and a pose.
 #[test]
 fn joints_check_the_range_of_motion() {
-    let src = "part box material PLA {\n  body = box(60, 40, h: 30)\n  hollow = shell body.top 2\n}\npart lid material PLA {\n  plate = box(60, 40, h: 3) on box.body.top\n}\nassembly {\n  lid hinge -x at {y: 20, z: 33} range [0, 110]\n}\n";
+    let src = "part box material PLA {\n  body = box(60, 40, h: 30)\n  hollow = shell body.top 2\n}\npart lid material PLA {\n  plate = box(60, 40, h: 3) on box.body.top\n}\nmotion {\n  lid hinge -x at {y: 20, z: 33} range [0, 110]\n}\n";
     let m = evaluate(src);
     let r = ploceus_eval::digest(&m, src, "t.weave");
     assert!(r.contains("moves freely") && !r.contains("W0570"), "{r}");

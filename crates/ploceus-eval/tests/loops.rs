@@ -33,7 +33,7 @@ fn num_after(s: &str, key: &str) -> f64 {
 /// Pivots (0, 0) and (40, 0); crank 15 up to (0, 15), coupler to (40, 35), rocker 35.
 fn four_bar(extra: &str, base: &str) -> String {
     format!(
-        "part base material PLA {{\n  plate = box(70, 20, h: 3) at {{x: 20, y: -14, z: -3}}\n{base}}}\npart crank material PLA {{\n  arm = box(6, 21, h: 4) at {{x: 0, y: 7.5, z: 0}}\n}}\npart rocker material PLA {{\n  arm = box(6, 41, h: 4) at {{x: 40, y: 17.5, z: 0}}\n}}\npart coupler material PLA {{\n  bar = polygon([-3, 13], [3, 12], [43, 32], [37, 38], h: 4) at {{z: 4}}\n}}\nassembly {{\n  crank hinge +z at {{x: 0, y: 0}} range [0, 360]\n  coupler hinge +z at {{x: 0, y: 15}} on crank\n  rocker hinge +z at {{x: 40, y: 0}}\n  coupler hinge +z at {{x: 40, y: 35}} on rocker\n}}\n{extra}"
+        "part base material PLA {{\n  plate = box(70, 20, h: 3) at {{x: 20, y: -14, z: -3}}\n{base}}}\npart crank material PLA {{\n  arm = box(6, 21, h: 4) at {{x: 0, y: 7.5, z: 0}}\n}}\npart rocker material PLA {{\n  arm = box(6, 41, h: 4) at {{x: 40, y: 17.5, z: 0}}\n}}\npart coupler material PLA {{\n  bar = polygon([-3, 13], [3, 12], [43, 32], [37, 38], h: 4) at {{z: 4}}\n}}\nmotion {{\n  crank hinge +z at {{x: 0, y: 0}} range [0, 360]\n  coupler hinge +z at {{x: 0, y: 15}} on crank\n  rocker hinge +z at {{x: 40, y: 0}}\n  coupler hinge +z at {{x: 40, y: 35}} on rocker\n}}\n{extra}"
     )
 }
 
@@ -119,7 +119,7 @@ fn the_cycle_check_drives_the_loop_as_a_whole() {
 fn slider_crank(range: &str) -> String {
     let y = (40f64 * 40.0 - 100.0).sqrt();
     format!(
-        "part crank material PLA {{\n  arm = box(16, 6, h: 4) at {{x: 5, y: 0, z: 0}}\n}}\npart rod material PLA {{\n  bar = polygon([7, -3], [13, 1], [3, {a}], [-3, {b}], h: 4) at {{z: 4}}\n}}\npart slider material PLA {{\n  block = box(10, 10, h: 4) at {{x: 0, y: {y}, z: 8}}\n}}\nassembly {{\n  crank hinge +z at {{x: 0, y: 0}} range [0, 360]\n  rod hinge +z at {{x: 10, y: 0}} on crank\n  slider slide +y {range}\n  rod hinge +z at {{x: 0, y: {y}}} on slider\n}}\n",
+        "part crank material PLA {{\n  arm = box(16, 6, h: 4) at {{x: 5, y: 0, z: 0}}\n}}\npart rod material PLA {{\n  bar = polygon([7, -3], [13, 1], [3, {a}], [-3, {b}], h: 4) at {{z: 4}}\n}}\npart slider material PLA {{\n  block = box(10, 10, h: 4) at {{x: 0, y: {y}, z: 8}}\n}}\nmotion {{\n  crank hinge +z at {{x: 0, y: 0}} range [0, 360]\n  rod hinge +z at {{x: 10, y: 0}} on crank\n  slider slide +y {range}\n  rod hinge +z at {{x: 0, y: {y}}} on slider\n}}\n",
         a = y + 3.0,
         b = y - 1.0,
     )
@@ -165,7 +165,7 @@ fn a_slider_that_runs_into_what_it_slides_on_is_a_collision() {
 fn an_arm_close_over_the_ground_does_not_slip_through_a_post() {
     for over in [0.0, 0.2, 3.0] {
         let src = format!(
-            "part base material PLA fixed {{\n  plate = box(420.0, 420.0, h: 3) at {{x: 0, y: 0, z: -3}}\n  post = add cylinder(d: 3.0, h: 14.0) at {{x: 71.69310, y: 132.04227, z: -1.5}}\n}}\npart crank material PLA {{\n  b = polygon([170.00000, 2.00000], [172.00000, 2.00000], [172.00000, -2.00000], [0.00000, -2.00000], [-2.00000, -2.00000], [-2.00000, 2.00000], h: 8.0) at {{z: {over}}}\n}}\npart coupler material PLA {{\n  b = polygon([44.62553, 37.71715], [45.79220, 39.34161], [49.04113, 37.00828], [21.62447, -1.16667], [20.45780, -2.79113], [17.20887, -0.45780], h: 4) at {{z: {}}}\n}}\npart rocker material PLA {{\n  b = polygon([44.42248, 37.36298], [45.23498, 39.19050], [48.89002, 37.56550], [31.82752, -0.81250], [31.01502, -2.64002], [27.35998, -1.01502], h: 4) at {{z: {}}}\n}}\nassembly {{\n  crank hinge +z at {{x: 0, y: 0}} range [0, 360]\n  coupler hinge +z at {{x: 20.000000, y: 0.000000}} on crank\n  rocker hinge +z at {{x: 30.000000, y: 0}}\n  coupler hinge +z at {{x: 46.250000, y: 36.550479}} on rocker\n}}\ncheck cycle(crank)\n",
+            "part base material PLA fixed {{\n  plate = box(420.0, 420.0, h: 3) at {{x: 0, y: 0, z: -3}}\n  post = add cylinder(d: 3.0, h: 14.0) at {{x: 71.69310, y: 132.04227, z: -1.5}}\n}}\npart crank material PLA {{\n  b = polygon([170.00000, 2.00000], [172.00000, 2.00000], [172.00000, -2.00000], [0.00000, -2.00000], [-2.00000, -2.00000], [-2.00000, 2.00000], h: 8.0) at {{z: {over}}}\n}}\npart coupler material PLA {{\n  b = polygon([44.62553, 37.71715], [45.79220, 39.34161], [49.04113, 37.00828], [21.62447, -1.16667], [20.45780, -2.79113], [17.20887, -0.45780], h: 4) at {{z: {}}}\n}}\npart rocker material PLA {{\n  b = polygon([44.42248, 37.36298], [45.23498, 39.19050], [48.89002, 37.56550], [31.82752, -0.81250], [31.01502, -2.64002], [27.35998, -1.01502], h: 4) at {{z: {}}}\n}}\nmotion {{\n  crank hinge +z at {{x: 0, y: 0}} range [0, 360]\n  coupler hinge +z at {{x: 20.000000, y: 0.000000}} on crank\n  rocker hinge +z at {{x: 30.000000, y: 0}}\n  coupler hinge +z at {{x: 46.250000, y: 36.550479}} on rocker\n}}\ncheck cycle(crank)\n",
             over + 9.0,
             over + 14.0
         );
@@ -180,7 +180,7 @@ fn an_arm_close_over_the_ground_does_not_slip_through_a_post() {
 fn a_stop_beside_a_hinge_of_a_loop_is_in_the_way() {
     let cycle = |off: f64| {
         let src = format!(
-            "part base material PLA fixed {{\n  plate = box(200, 200, h: 3) at {{x: 0, y: 0, z: -5}}\n}}\npart crank material PLA {{\n  b = polygon([20.00000, 7.00000], [27.00000, 7.00000], [27.00000, -7.00000], [0.00000, -7.00000], [-7.00000, -7.00000], [-7.00000, 7.00000], h: 4) at {{z: 0}}\n  peg = add cylinder(d: 2.0, h: 5.5) at {{x: {}, y: {}, z: 3}}\n}}\npart coupler material PLA {{\n  b = polygon([44.21942, 38.00881], [45.67775, 40.03939], [49.73892, 37.12273], [22.03058, -1.45833], [20.57225, -3.48892], [16.51108, -0.57225], h: 4) at {{z: 4.5}}\n}}\npart rocker material PLA {{\n  b = polygon([43.96560, 37.56610], [44.98122, 39.85051], [49.55003, 37.81926], [32.28440, -1.01562], [31.26878, -3.30003], [26.69997, -1.26878], h: 4) at {{z: 9}}\n}}\nassembly {{\n  crank hinge +z at {{x: 0, y: 0}} range [0, 360]\n  coupler hinge +z at {{x: 20.000000, y: 0.000000}} on crank\n  rocker hinge +z at {{x: 30.000000, y: 0}}\n  coupler hinge +z at {{x: 46.250000, y: 36.550479}} on rocker\n}}\ncheck cycle(crank)\n",
+            "part base material PLA fixed {{\n  plate = box(200, 200, h: 3) at {{x: 0, y: 0, z: -5}}\n}}\npart crank material PLA {{\n  b = polygon([20.00000, 7.00000], [27.00000, 7.00000], [27.00000, -7.00000], [0.00000, -7.00000], [-7.00000, -7.00000], [-7.00000, 7.00000], h: 4) at {{z: 0}}\n  peg = add cylinder(d: 2.0, h: 5.5) at {{x: {}, y: {}, z: 3}}\n}}\npart coupler material PLA {{\n  b = polygon([44.21942, 38.00881], [45.67775, 40.03939], [49.73892, 37.12273], [22.03058, -1.45833], [20.57225, -3.48892], [16.51108, -0.57225], h: 4) at {{z: 4.5}}\n}}\npart rocker material PLA {{\n  b = polygon([43.96560, 37.56610], [44.98122, 39.85051], [49.55003, 37.81926], [32.28440, -1.01562], [31.26878, -3.30003], [26.69997, -1.26878], h: 4) at {{z: 9}}\n}}\nmotion {{\n  crank hinge +z at {{x: 0, y: 0}} range [0, 360]\n  coupler hinge +z at {{x: 20.000000, y: 0.000000}} on crank\n  rocker hinge +z at {{x: 30.000000, y: 0}}\n  coupler hinge +z at {{x: 46.250000, y: 36.550479}} on rocker\n}}\ncheck cycle(crank)\n",
             20.0 - 0.5832 * off,
             -0.8123 * off
         );
@@ -223,7 +223,7 @@ fn bar(p: (f64, f64), q: (f64, f64), z: f64) -> String {
 fn a_double_rocker_driven_all_the_way_round_locks_with_a_fix() {
     // Frame 40, crank 30, coupler 15, rocker 35: the coupler is shortest, so the crank only swings.
     let src = format!(
-        "part crank material PLA {{\n  arm = {}\n}}\npart coupler material PLA {{\n  b = {}\n}}\npart rocker material PLA {{\n  arm = {}\n}}\nassembly {{\n  crank hinge +z at {{x: 0, y: 0}} range [0, 360]\n  coupler hinge +z at {{x: 18, y: 24}} on crank\n  rocker hinge +z at {{x: 40, y: 0}}\n  coupler hinge +z at {{x: 29.659, y: 33.438}} on rocker\n}}\n",
+        "part crank material PLA {{\n  arm = {}\n}}\npart coupler material PLA {{\n  b = {}\n}}\npart rocker material PLA {{\n  arm = {}\n}}\nmotion {{\n  crank hinge +z at {{x: 0, y: 0}} range [0, 360]\n  coupler hinge +z at {{x: 18, y: 24}} on crank\n  rocker hinge +z at {{x: 40, y: 0}}\n  coupler hinge +z at {{x: 29.659, y: 33.438}} on rocker\n}}\n",
         bar((0.0, 0.0), (18.0, 24.0), 0.0),
         bar((18.0, 24.0), (29.659, 33.438), 4.0),
         bar((40.0, 0.0), (29.659, 33.438), 0.0)
@@ -308,7 +308,7 @@ fn a_range_that_begins_out_of_reach_fails_its_cycle_check() {
     // Frame 40, crank 30, coupler 15, rocker 35: the crank swings from 29.0° to 90°, and is drawn at 53.1°.
     let cycle = |range: &str| {
         let m = evaluate(&format!(
-            "part crank material PLA {{\n  arm = {}\n}}\npart coupler material PLA {{\n  b = {}\n}}\npart rocker material PLA {{\n  arm = {}\n}}\nassembly {{\n  crank hinge +z at {{x: 0, y: 0}} range {range}\n  coupler hinge +z at {{x: 18, y: 24}} on crank\n  rocker hinge +z at {{x: 40, y: 0}}\n  coupler hinge +z at {{x: 29.659, y: 33.438}} on rocker\n}}\ncheck cycle(crank)\n",
+            "part crank material PLA {{\n  arm = {}\n}}\npart coupler material PLA {{\n  b = {}\n}}\npart rocker material PLA {{\n  arm = {}\n}}\nmotion {{\n  crank hinge +z at {{x: 0, y: 0}} range {range}\n  coupler hinge +z at {{x: 18, y: 24}} on crank\n  rocker hinge +z at {{x: 40, y: 0}}\n  coupler hinge +z at {{x: 29.659, y: 33.438}} on rocker\n}}\ncheck cycle(crank)\n",
             bar((0.0, 0.0), (18.0, 24.0), 0.0),
             bar((18.0, 24.0), (29.659, 33.438), 4.5),
             bar((40.0, 0.0), (29.659, 33.438), 0.0)

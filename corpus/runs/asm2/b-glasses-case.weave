@@ -25,7 +25,7 @@ part lid material PETG {
 part pin material PETG {
   body = cylinder(d: 3, h: w - 8) at {x: -w/2 + 4, y: ay, z: az} along +x
 }
-assembly {
+motion {
   lid hinge -x at {y: ay, z: az} range [0, 100]
 }
 check single_solid(base, lid, pin)

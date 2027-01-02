@@ -116,7 +116,7 @@ part door material PETG {
   grips      = add box(2.0, 18, h: 1.0) on plate.top at [{x: 50}, {x: 55}, {x: 60}]
 }
 
-assembly {
+motion {
   door slide +x range [0, 55] "slides +x to expose the entire -x battery bay while keeping electronics covered"
 }
 

@@ -9,7 +9,7 @@ include "parts/pcb.weave"
 include "parts/box.weave"
 include "parts/lid.weave"
 
-assembly {
+motion {
   guard slide +z range [0, 40]  "Guard removal (the fan and lid then lift off in turn)"
 }
 

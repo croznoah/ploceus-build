@@ -19,6 +19,7 @@ pub(crate) mod numbers;
 pub(crate) mod paint;
 mod rows;
 pub(crate) mod scrub;
+pub(crate) mod sizes;
 mod slide;
 pub(crate) mod step;
 pub(crate) mod trace;
@@ -285,6 +286,8 @@ pub(crate) struct Hand {
     paint: Option<paint::Paint>,
     /// The numbers on the part's card that are dragged.
     card: scrub::Card,
+    /// A number of the design that is on its way, by a slider in the chat.
+    turn_of: Option<sizes::Turn>,
     /// The click that is on its way only puts away what was being typed or picked.
     closes: bool,
     /// To do to a feature, from its row in the parts menu.
@@ -348,7 +351,7 @@ impl Hand {
 
     /// Something is being changed right now.
     pub fn busy(&self) -> bool {
-        self.pull.is_some() || self.shift.is_some() || self.land.is_some() || self.adjust.out() || self.typing.is_some() || self.asking.is_some() || self.paint.is_some() || self.fills_now()
+        self.pull.is_some() || self.shift.is_some() || self.land.is_some() || self.adjust.out() || self.typing.is_some() || self.asking.is_some() || self.paint.is_some() || self.fills_now() || self.turn_of.is_some()
     }
 
     /// The numbers of a feature are open on their bar.
@@ -456,6 +459,7 @@ impl Hand {
             doc.drop_held(now);
         }
         (self.typing, self.pull, self.shift, self.asking) = (None, None, None, None);
+        self.turn_of = None;
         self.adjust.drop_it();
     }
 
@@ -475,6 +479,7 @@ impl Hand {
     pub fn settle(&mut self, ctx: &egui::Context, doc: &mut Doc, now: f64) {
         self.now = now;
         self.still &= ctx.input(|i| i.pointer.delta() == egui::Vec2::ZERO);
+        self.let_go_of(ctx, doc, now);
         if let Some(forth) = self.step_back.take()
             && self.land.is_none()
             && self.pull.is_none()

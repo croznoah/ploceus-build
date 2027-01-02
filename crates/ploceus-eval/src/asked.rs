@@ -180,9 +180,9 @@ impl Around {
     pub fn new(ev: &Ev, file: &File, model: &Model) -> Around {
         let mut h = Fp::new("asked");
         h.int(crate::kept::program() as usize);
-        // Every line that is no part and no check: loads, heat, hardware, the assembly, settings.
+        // Every line that is no part and no check: loads, heat, hardware, what moves, settings.
         for it in &file.items {
-            if !matches!(it, Item::Part(_) | Item::Check { .. } | Item::Require { .. } | Item::Accept { .. } | Item::Param(_) | Item::Let { .. } | Item::Design { .. } | Item::Component(_)) {
+            if !matches!(it, Item::Part(_) | Item::Check { .. } | Item::Require { .. } | Item::Accept { .. } | Item::Group { .. } | Item::Assembly { .. } | Item::Param(_) | Item::Let { .. } | Item::Design { .. } | Item::Component(_)) {
                 h.str(&placeless(it));
             }
         }

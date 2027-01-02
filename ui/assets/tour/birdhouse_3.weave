@@ -15,6 +15,6 @@ part roof material PETG color "#3f5d4e" {
   right  = add box(15, 22, h: 3) at [for r in 0..6, c in 0..6: {x: 72 - r * 11 + 1, y: -66 + c * 22 + (r % 2) * 4, z: 122.6 + r * 11}] along [1, 0, 1]
   lip    = add polygon([-51, 139], [51, 139], [0, 190], h: 110) at {x: 0, y: 55, z: 0} along -y
 }
-assembly {
+motion {
   roof slide +z range [0, 90] "Lift the roof off to clean it"
 }

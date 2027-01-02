@@ -65,7 +65,7 @@ part door material PETG {
   screw = cut hole(M2 clearance) on plate.top at {x: xe - 3, y: 0} through
 }
 
-assembly {
+motion {
   door slide +x range [0, 75]  "slides out to open the battery bay"
 }
 

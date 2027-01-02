@@ -32,7 +32,7 @@ part lid material PLA {
   grip   = cut box(36, 1.6, h: 1) on crown.top at [{y: -34}, {y: -31}, {y: -28}, {y: -25}, {y: -22}]
 }
 
-assembly {
+motion {
   lid slide -y range [0, 80]  "slides out the front for cleaning"
 }
 

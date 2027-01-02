@@ -27,7 +27,7 @@ part lid material PETG {
   bore = cut cylinder(d: 3.6, h: 28) at {x: -14, y: ay, z: az} along +x
 }
 
-assembly {
+motion {
   lid hinge -x at {y: ay, z: az} range [0, 110]
 }
 

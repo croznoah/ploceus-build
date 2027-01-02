@@ -53,6 +53,8 @@ pub struct EditorState {
     /// When this editor was entered (a design opened or its tab switched to):
     /// the old app remounted the editor then, replaying mount animations.
     pub mounted_at: f64,
+    /// When the user last did something on the stage: the agent does not take them elsewhere then.
+    pub touched: f64,
     /// The stage card's rect last frame (the `design-hero`).
     pub stage_rect: Option<Rect>,
     /// The floating chat while it is moved or sized (kept once let go of).
@@ -172,6 +174,7 @@ impl Default for EditorState {
             scene: None,
             mounted_at: f64::NEG_INFINITY,
             stage_rect: None,
+            touched: f64::NEG_INFINITY,
             dragging: false,
             alone: Default::default(),
             float_moved: None,
@@ -194,7 +197,8 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     let full = ui.max_rect();
     ui.painter().rect_filled(full, cr(widgets::page_radius(ui.ctx())), t.page());
 
-    if ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::B)) {
+    let alone = app.active.is_some_and(|id| chat_alone(app, id));
+    if !alone && ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::B)) {
         app.editor.side_open = !app.editor.side_open;
     }
 
@@ -221,6 +225,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     // going from one to another moves nothing.)
     let alone = chat_alone(app, active);
     let wide = widgets::tween(ui.ctx(), ui.scope_id().with(("chat-alone", active)), if alone { 1.0 } else { 0.0 }, 0.6, settle);
+    app.editor.chat.wide = wide;
     // Floating, the chat is over the stage and takes none of its width.
     let position = crate::prefs::get().chat;
     let floating = position == ChatPosition::Floating;
@@ -297,6 +302,12 @@ fn chat_alone(app: &mut App, id: u32) -> bool {
     } else {
         e.alone.remove(&id);
     }
+    is_alone(app, id)
+}
+
+/// The same, as it was last seen to be. (There is nothing beside the chat then, so it is not put away.)
+fn is_alone(app: &App, id: u32) -> bool {
+    let e = &app.editor;
     e.alone.contains(&id) && e.tab == "model" && e.side_open && !e.tour
 }
 
@@ -332,7 +343,7 @@ fn floating_chat(app: &mut App, ctx: &egui::Context, body: Rect, open: f32, wide
         ui.allocate_rect(rect, Sense::click());
         let p = ui.painter().clone();
         let shadow = t.shadow_lg();
-        widgets::card(&p, rect, 22.0, t.bg, Some(t.line2), if wide < 1.0 { &shadow } else { &[] });
+        widgets::card(&p, rect, 22.0, t.chat_ground(wide), Some(t.line2), if wide < 1.0 { &shadow } else { &[] });
         if wide > 0.0 {
             side_panel(app, ui, rect, rect, true);
             return;
@@ -426,6 +437,14 @@ pub fn act(app: &mut App, ctx: &egui::Context, name: &str, arg: &str) {
                 e.explorer.act(app.docs.get(&id).map_or("", |d| &d.text), arg);
             }
         }
+        // `chat:shows=fit+size`: a chat that shows those checks, a section and its joints.
+        "chat" if arg.starts_with("shows") => {
+            let checks: Vec<&str> = arg.split_once('=').map_or(vec![], |a| a.1.split('+').collect());
+            if let Some(p) = app.current() {
+                let (id, joints) = (p.id, crate::assembly::most_of_the_way(p.model));
+                app.editor.chat.shows_scene(id, &checks, &joints, ctx.input(|i| i.time));
+            }
+        }
         // `chat:strength`: a chat about what the design holds.
         "chat" => {
             if let Some(id) = app.active {
@@ -449,7 +468,7 @@ pub fn act(app: &mut App, ctx: &egui::Context, name: &str, arg: &str) {
                 app.close_design(ctx, id);
             }
         }
-        "part-details" | "locate" => hardware::act(app, name, arg),
+        "part-details" | "locate" => hardware::act(app, name, arg, ctx.input(|i| i.time)),
         _ => model_view::act(app, ctx, name, arg),
     }
 }
@@ -479,7 +498,11 @@ fn top_bar(app: &mut App, ui: &mut Ui, rect: Rect) -> Rect {
         x = x.max(rect.left() + chrome::lights(ui.ctx()));
     }
     let icon = if crate::prefs::get().chat == ChatPosition::Right { icons::PANEL_RIGHT } else { icons::PANEL_LEFT };
-    let toggle = IconBtn::new(icon).size(36.0).icon_size(18.0).show(ui, pos2(x + 18.0, cy), "side").on_hover_text(format!("{} the chat ({})", if app.editor.side_open { "Hide" } else { "Show" }, chrome::keys("B")));
+    let alone = app.active.is_some_and(|id| is_alone(app, id));
+    let mut toggle = IconBtn::new(icon).size(36.0).icon_size(18.0).enabled(!alone).show(ui, pos2(x + 18.0, cy), "side");
+    if !alone {
+        toggle = toggle.on_hover_text(format!("{} the chat ({})", if app.editor.side_open { "Hide" } else { "Show" }, chrome::keys("B")));
+    }
     if toggle.clicked() {
         app.editor.side_open = !app.editor.side_open;
     }
@@ -533,7 +556,7 @@ fn round_button(ui: &mut Ui, icon: &'static str, r: Rect, salt: &str, open: bool
     let resp = ui.interact(r, ui.scope_id().with(("round", salt)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
     let h = anim(ui, resp.id.with("hover"), resp.hovered() || open, 0.16);
     let p = ui.painter();
-    p.rect(r, cr(r.height() / 2.0), lerp_color(t.surface, t.bg3, h), Stroke::new(1.0, t.line), StrokeKind::Inside);
+    p.rect(r, cr(r.height() / 2.0), lerp_color(t.bg, t.bg2, h), Stroke::new(1.0, t.line), StrokeKind::Inside);
     icons::paint(p, icon, r.center(), if r.height() < 30.0 { 14.0 } else { 16.0 }, lerp_color(t.text2, t.text, h));
     widgets::ring(p, &resp, r, r.height() / 2.0, t.accent);
     resp
@@ -550,12 +573,11 @@ fn add_button(ui: &mut Ui, r: Rect, open: bool) -> egui::Response {
     resp
 }
 
-/// What the active tab is drawn on, `h` of the way to being under the pointer.
+/// What the active tab is drawn on, `h` of the way to being under the pointer: the cards' own color.
 fn tab_card(p: &egui::Painter, r: Rect, t: &crate::theme::Theme, round: f32, h: f32) {
-    let (fill, lit) = if t.dark { (t.bg3, t.line2) } else { (t.bg, t.bg2) };
     widgets::shadows(p, r, cr(round), &t.shadow_sm());
-    p.rect(r, cr(round), fill, Stroke::NONE, StrokeKind::Inside);
-    p.rect(r, cr(round), alpha(lit, h), Stroke::new(1.0, t.line), StrokeKind::Inside);
+    p.rect(r, cr(round), t.bg, Stroke::NONE, StrokeKind::Inside);
+    p.rect(r, cr(round), alpha(t.bg2, h), Stroke::new(1.0, t.line), StrokeKind::Inside);
 }
 
 /// The + menu: what the start page offers, and the designs opened lately.
@@ -638,7 +660,7 @@ enum ViewAct {
 }
 
 fn view_items(app: &App) -> (Vec<MenuItem>, Vec<ViewAct>) {
-    let mut items = vec![MenuItem::new(icons::PANEL_LEFT, "Chat").shortcut(chrome::keys("B")).checked(app.editor.side_open), MenuItem::Sep];
+    let mut items = vec![MenuItem::new(icons::PANEL_LEFT, "Chat").shortcut(chrome::keys("B")).checked(app.editor.side_open).disabled(app.active.is_some_and(|id| is_alone(app, id))), MenuItem::Sep];
     let mut acts = vec![ViewAct::Chat, ViewAct::None];
     for tab in stage_tabs() {
         // The Model tab is always there: the rest come and go.
@@ -690,7 +712,12 @@ fn menu_picks(app: &mut App, ctx: &egui::Context) {
         app.editor.export = None;
         match r {
             Ok(done) => {
+                let usb = app.editor.exports_of(design).is_some_and(|e| e.to_usb);
                 crate::exports::made(app, design, &done);
+                // (Copy to USB comes up with them.)
+                if usb && app.active == Some(design) && matches!(app.editor.tab, "assembly" | "files") {
+                    return;
+                }
                 // (Not to what is open there and then.)
                 let there = |to: &String| app.editor.tab == "files" && app.active == Some(design) && app.editor.explorer.shown().is_some_and(|p| p.ends_with(std::path::Path::new("exports").join(to)));
                 match crate::exports::place(&done.files).filter(|to| !there(to)) {
@@ -698,7 +725,12 @@ fn menu_picks(app: &mut App, ctx: &egui::Context) {
                     None => app.notify(done.said),
                 }
             }
-            Err(s) => app.notify(s),
+            Err(s) => {
+                if let Some(e) = app.editor.exports_of(design) {
+                    e.to_usb = false;
+                }
+                app.notify(s);
+            }
         }
     }
 }
@@ -851,7 +883,8 @@ fn design_tabs(app: &mut App, ui: &mut Ui, strip: Rect) {
         if active {
             tab_card(&p, *r, &t, 12.0, 0.0);
         } else if h > 0.0 {
-            p.rect_filled(*r, cr(12.0), alpha(t.bg2, h));
+            // (In the dark no lighter than the active one.)
+            p.rect_filled(*r, cr(12.0), alpha(if t.dark { t.bg } else { t.bg2 }, h));
         }
         // Dividers between two inactive, unhovered tabs.
         if i > 0 {
@@ -874,7 +907,7 @@ fn design_tabs(app: &mut App, ui: &mut Ui, strip: Rect) {
         let cresp = cui.interact(cr_, cui.scope_id().with(("dclose", id)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand).on_hover_text(if app.unsaved(*id) { "Close tab (asks about the changes that are not saved)" } else { "Close tab" });
         let ch = if cresp.hovered() { 1.0 } else { 0.0 };
         if ch > 0.0 {
-            p.rect_filled(cr_, cr(7.0), alpha(if active != t.dark { t.bg2 } else if active { t.line2 } else { t.bg3 }, ch));
+            p.rect_filled(cr_, cr(7.0), alpha(if active || t.dark { t.bg2 } else { t.bg3 }, ch));
         }
         let dot = widgets::tween(cui.ctx(), cui.scope_id().with(("unsaved", id)), if app.unsaved(*id) { 1.0 } else { 0.0 }, 0.2, widgets::ease);
         let over = resp.hovered() || cresp.hovered() || cresp.has_focus();
@@ -957,8 +990,13 @@ pub(crate) fn side_panel(app: &mut App, ui: &mut Ui, side: Rect, inner: Rect, fl
     sui.set_clip_rect(side.intersect(ui.clip_rect()));
 
     let card = inner;
+    let wide = app.editor.chat.wide;
     if !floating {
-        sui.painter().rect(card, cr(22.0), t.bg, Stroke::new(1.0, t.line), StrokeKind::Inside);
+        sui.painter().rect(card, cr(22.0), t.chat_ground(wide), Stroke::new(1.0, t.line), StrokeKind::Inside);
+    }
+    // (Alone it has no header, so nothing to leave the list of chats by.)
+    if wide >= 1.0 {
+        app.editor.chat.list = false;
     }
 
     // The composer sits in the card's foot, while the chat shows.
@@ -979,7 +1017,7 @@ pub(crate) fn side_panel(app: &mut App, ui: &mut Ui, side: Rect, inner: Rect, fl
         let fresh = app.active.is_some_and(|id| app.editor.chat.nothing_said(id));
         let mid = apart * widgets::tween(&ctx, egui::Id::NULL.with(("chat-mid", app.active)), if fresh { 1.0 } else { 0.0 }, 0.5, settle);
         let low = PAD + 17.0 * apart;
-        let up = ((inner.height() - HEAD - h - chat::ASKED) * 0.54).max(low);
+        let up = ((inner.height() - HEAD * (1.0 - wide) - h - chat::ASKED) * 0.54).max(low);
         let under = egui::lerp(low..=up, mid);
         foot = h + under;
         // (What is said ends over it.)
@@ -1065,6 +1103,16 @@ fn stage_card(app: &mut App, ui: &mut Ui, stage: Rect, corners: bool) {
     let ui = &mut ui;
     let p = ui.painter().clone();
     p.rect(stage, cr(22.0), t.bg, Stroke::NONE, StrokeKind::Inside);
+
+    // (What floats over it is not it; and what is typed is typed there, or in the chat.)
+    let used = ctx.input(|i| {
+        let pressed = i.pointer.any_pressed() || i.smooth_scroll_delta != egui::Vec2::ZERO || i.zoom_delta() != 1.0;
+        i.pointer.latest_pos().filter(|at| pressed && stage.contains(*at))
+    });
+    let typed = app.editor.tab != "model" && !app.editor.chat.typing() && ctx.memory(|m| m.focused().is_some()) && ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Text(_) | egui::Event::Key { pressed: true, .. })));
+    if typed || used.is_some_and(|at| ctx.layer_id_at(at).is_none_or(|l| l == ui.layer_id())) {
+        app.editor.touched = widgets::now(ui);
+    }
 
     let real = app.current().is_some_and(|p| p.file.is_some());
     // The Browser tab stays off until the agent first opens a page (or View turns it on).

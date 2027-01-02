@@ -1,4 +1,4 @@
-//! Mechanisms from the `assembly` joints, on request: `cycle(crank)` drives one joint through
+//! Mechanisms from the `motion` joints, on request: `cycle(crank)` drives one joint through
 //! its range and traces the rest (coupled joints, ranges, dead points, collisions and where
 //! parts rub, how far); `drive_torque(crank, case: lift)` the effort at the input to hold a
 //! load case's forces and the parts' weight over the range; `holds_at(lid, 60, friction: 30
@@ -29,7 +29,7 @@ pub(super) fn mechanism(cx: &Cx, drive: Option<usize>) -> Res<(Mechanism, Vec<us
 fn mechanism_without(cx: &Cx, drive: Option<usize>, out: &[&str]) -> Res<(Mechanism, Vec<usize>, Vec<String>)> {
     let joints = &cx.model.joints;
     if joints.is_empty() {
-        return Err("the design has no joints: write them in an `assembly` block (`crank hinge +y at {…}`)".into());
+        return Err("the design has no joints: write them in a `motion` block (`crank hinge +y at {…}`)".into());
     }
     let mut mech = Mechanism::new();
     let mut moving: Vec<usize> = Vec::new();
@@ -309,7 +309,7 @@ pub(super) fn driven<'a>(cx: &'a Cx, args: &[Arg], what: &str) -> Res<(usize, &'
     };
     let k = cx.model.joints.iter().position(|j| j.part == name).ok_or_else(|| {
         let names: Vec<String> = cx.model.joints.iter().map(|j| format!("`{}`", j.part)).collect();
-        format!("`{name}` has no joint in an `assembly` block{}", if names.is_empty() { String::new() } else { format!(" (jointed parts: {})", names.join(", ")) })
+        format!("`{name}` has no joint in a `motion` block{}", if names.is_empty() { String::new() } else { format!(" (jointed parts: {})", names.join(", ")) })
     })?;
     let j = &cx.model.joints[k];
     if let Some((leader, _)) = &j.follows {
@@ -549,7 +549,7 @@ pub(crate) fn holds_at(cx: &Cx, args: &[Arg]) -> Res<Answer> {
         ExprKind::Name(n) => n.clone(),
         _ => return Err("`holds_at` takes a part with a joint".into()),
     };
-    let k = cx.model.joints.iter().position(|j| j.part == name).ok_or_else(|| format!("`{name}` has no joint in an `assembly` block"))?;
+    let k = cx.model.joints.iter().position(|j| j.part == name).ok_or_else(|| format!("`{name}` has no joint in a `motion` block"))?;
     let j = &cx.model.joints[k];
     if matches!(j.kind, JointKind::Screw | JointKind::Ball) {
         return Err(format!("`{name}` moves on a {} joint: `holds_at` is simulated for hinges and slides only for now", if j.kind == JointKind::Screw { "screw" } else { "ball" }));

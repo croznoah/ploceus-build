@@ -89,7 +89,7 @@ fn a_channel_through_a_disc_is_bridged() {
 /// Bought wheels are reference parts, and it stands on them all the same.
 #[test]
 fn bought_wheels_reach_the_floor() {
-    let m = evaluate("design t\npart frame material PETG {\n  b = box(x: 100, y: 60, z: 10) at {x: 0, y: 0, z: 60}\n  lugs = add box(x: 12, y: 8, z: 30) at [{x: 0, y: -26, z: 35}, {x: 0, y: 26, z: 35}]\n  axle = add cylinder(d: 8, h: 100) at {x: 0, y: -50, z: 42} along +y\n}\nfor i in 1..2 { part wheel[i] reference { b = tube(od: 84, id: 8.4, h: 10) at {x: 0, y: if i == 1 then -45 else 35, z: 42} along +y } }\nassembly { for i in 1..2 { wheel[i] hinge +y at {x: 0, z: 42} continuous } }\n");
+    let m = evaluate("design t\npart frame material PETG {\n  b = box(x: 100, y: 60, z: 10) at {x: 0, y: 0, z: 60}\n  lugs = add box(x: 12, y: 8, z: 30) at [{x: 0, y: -26, z: 35}, {x: 0, y: 26, z: 35}]\n  axle = add cylinder(d: 8, h: 100) at {x: 0, y: -50, z: 42} along +y\n}\nfor i in 1..2 { part wheel[i] reference { b = tube(od: 84, id: 8.4, h: 10) at {x: 0, y: if i == 1 then -45 else 35, z: 42} along +y } }\nmotion { for i in 1..2 { wheel[i] hinge +y at {x: 0, z: 42} continuous } }\n");
     let t = note(&m, "N0306");
     assert!(t.iter().any(|t| t.contains("z = 0")) && !t.iter().any(|t| t.contains("slides")), "{t:?} {:?}", m.diags);
 }

@@ -7,23 +7,25 @@ use crate::lexer::{SAME_LINE, Tok, Token, lex};
 
 /// Words that start a clause after a feature's shape.
 pub const CLAUSE_WORDS: &[&str] = &["on", "in", "at", "through", "up_to", "tilt", "spin", "toward", "along", "repeat", "mirror", "draft", "align", "to", "joint", "nut", "hinge", "slide", "range", "with", "follows", "ratio", "continuity", "wrap", "between"];
-const ITEM_WORDS: &[&str] = &["design", "use", "include", "param", "let", "part", "component", "catalog", "sketch", "assembly", "check", "require", "hardware", "weld", "glue", "datum", "tolerance", "finish", "accept", "printer", "variant", "load", "pressure", "torque", "fixed", "rests", "gravity", "loadcase", "heat", "ambient", "fan", "mounted", "drawing", "material"];
+const ITEM_WORDS: &[&str] = &["design", "use", "include", "param", "let", "part", "component", "catalog", "sketch", "assembly", "motion", "check", "require", "hardware", "weld", "glue", "datum", "tolerance", "finish", "accept", "printer", "variant", "load", "pressure", "torque", "fixed", "rests", "gravity", "loadcase", "heat", "ambient", "fan", "mounted", "drawing", "material", "group"];
 /// The fields of a `catalog` besides its table.
 pub const CATALOG_FIELDS: &[&str] = &["kind", "words", "group", "hole", "depth", "fit", "hex", "cutout", "corner", "sits", "look", "usual", "example", "note"];
 /// Words after a load line's value: where it acts and which way.
 /// What a corner's radius is called: `[34, 20, r: 14]`.
 const CORNER: &[&str] = &["r", "radius", "fillet"];
+/// How an `assembly` block is written.
+const GOING: &str = "one line is one step: `assembly { body; make wings \"Wings\" { slide, wing_left, wing_right }; shaft, gear; wings \"From the right.\"; check \"Turn the crank: the wings flap.\" }`";
 /// What `(h + 4) mm` calls: no name a design can write.
 pub const IN_UNIT: &str = "in unit";
 const LOAD_KINDS: &[&str] = &["load", "pressure", "torque", "fixed", "rests", "gravity", "heat", "ambient", "fan", "contact"];
 const LOAD_WORDS: &[&str] = &["at", "on", "toward", "around", "cycles", "for", "in", "within", "height", "between"];
 /// Words the parser reads that do nothing yet: not offered in fix lines.
 const UNBUILT: &[&str] = &["joint"];
-/// Words that start a clause only in an `assembly` line: the joints beyond hinge and slide
+/// Words that start a clause only in a `motion` line: the joints beyond hinge and slide
 /// (`ball`, `screw … lead 1.5`, `gear pinion`, `belt pulley`, `cam camshaft`, `roller: 4`,
 /// `continuous`) and
 /// the mates (`mate lid.rim to base.rim`, `align pcb.mount to box.pilots`).
-pub const ASSEMBLY_WORDS: &[&str] = &["ball", "screw", "lead", "gear", "belt", "cam", "roller", "steps", "mate", "continuous"];
+pub const MOTION_WORDS: &[&str] = &["ball", "screw", "lead", "gear", "belt", "cam", "roller", "steps", "mate", "continuous"];
 
 pub use crate::repeat::Elsewhere;
 
@@ -54,7 +56,7 @@ pub fn parse_knowing(src: &str, base: u32, there: &Elsewhere) -> (File, Vec<Diag
             return (File { items: vec![] }, vec![d]);
         }
     };
-    let mut p = Parser { src: src.to_string(), base, t: tokens, pos: 0, depth: 0, stmt_indent: 0, lets: vec![], diags: vec![], in_assembly: false, in_hardware: false, part_name: String::new(), accepts: vec![], said_inside: vec![], closed: None };
+    let mut p = Parser { src: src.to_string(), base, t: tokens, pos: 0, depth: 0, stmt_indent: 0, lets: vec![], diags: vec![], in_motion: false, in_hardware: false, part_name: String::new(), accepts: vec![], said_inside: vec![], closed: None };
     let mut items = p.file();
     items.append(&mut p.accepts);
     (File { items: values_first(items) }, p.diags)
@@ -209,8 +211,8 @@ struct Parser {
     diags: Vec<Diag>,
     /// The part whose block ended last.
     closed: Option<String>,
-    /// Inside an `assembly` block: its own clause words count too (`ASSEMBLY_WORDS`).
-    in_assembly: bool,
+    /// Inside a `motion` block: its own clause words count too (`MOTION_WORDS`).
+    in_motion: bool,
     /// In a `hardware` line, where `washer:` is a clause.
     in_hardware: bool,
     /// The part whose features are being read (for fix lines that name it).
@@ -504,7 +506,7 @@ impl Parser {
             Tok::Ident(w) => w,
             t => {
                 let extra = matches!(t, Tok::Sym("}"));
-                let d = self.unexpected("an item (design, param, let, part, assembly, check, require, hardware)");
+                let d = self.unexpected("an item (design, param, let, part, motion, assembly, check, require, hardware)");
                 return Err(if extra { d.fix("nothing is open here: remove this `}`, or the earlier one that closed the block too soon") } else { d });
             }
         };
@@ -546,6 +548,7 @@ impl Parser {
                 Item::Use { path, span: start.to(self.prev_span()) }
             }
             "include" => self.include()?,
+            "motion" => self.motion()?,
             "assembly" => self.assembly()?,
             "check" | "require" => {
                 self.bump();
@@ -559,6 +562,7 @@ impl Parser {
             "glue" => self.glue()?,
             "datum" | "tolerance" | "finish" => self.precise()?,
             "accept" => self.accept()?,
+            "group" => Item::Group(self.group()?),
             "printer" | "variant" => self.settings()?,
             // `material walnut { … }`, `material my_alloy from al6061 { yield: 310 MPa }`.
             "material" if matches!(self.peek2(), Tok::Ident(_) | Tok::Str(_)) => self.settings()?,
@@ -1490,11 +1494,11 @@ impl Parser {
                 let unit = matches!(w.as_str(), "deg" | "mm" | "cm" | "inch" | "g" | "kg" | "N" | "ml");
                 d = if unit && self.pos > 0 && matches!(&self.t[self.pos - 1].tok, Tok::Ident(_) | Tok::Sym(")")) {
                     d.fix(format!("a unit goes with a number only (`20 {w}`): a param or a sum has its own already, so leave `{w}` out"))
-                } else if self.in_assembly && matches!(w.as_str(), "fixed" | "still" | "static" | "ground") {
-                    d.fix("a part that stays where it is drawn needs no line here: leave this one out. What holds it against a load is a line of its own outside `assembly`, `fixed plate.screws`")
-                } else if w == "if" && !self.in_hardware && !self.in_assembly {
+                } else if self.in_motion && matches!(w.as_str(), "fixed" | "still" | "static" | "ground") {
+                    d.fix("a part that stays where it is drawn needs no line here: leave this one out. What holds it against a load is a line of its own outside `motion`, `fixed plate.screws`")
+                } else if w == "if" && !self.in_hardware && !self.in_motion {
                     d.fix(NO_IF)
-                } else if let (false, Some(f)) = (self.in_hardware || self.in_assembly, named_line(&w)) {
+                } else if let (false, Some(f)) = (self.in_hardware || self.in_motion, named_line(&w)) {
                     d.fix(f)
                 } else if self.in_hardware && (w.contains("nut") || matches!(w.as_str(), "lock" | "nylock" | "nyloc")) {
                     d.fix("a nut on the bolt's end is `nut: lock` (or `plain`, `thin`, `flange`, `wing`, `cap`), its size the bolt's; a nut in a pocket is named by the pocket, `nut: base.traps`")
@@ -1517,7 +1521,7 @@ impl Parser {
                 return Err(d);
             }
             let kw = self.ident("a clause")?;
-            if !self.in_assembly && matches!(kw.name.as_str(), "at" | "on" | "spin" | "tilt") && out.iter().any(|c: &Clause| c.kw.name == kw.name) {
+            if !self.in_motion && matches!(kw.name.as_str(), "at" | "on" | "spin" | "tilt") && out.iter().any(|c: &Clause| c.kw.name == kw.name) {
                 let fix = if kw.name == "at" { "keep one: several places are a list, `at [{x: 0, y: 5}, {x: 20, y: 5}]`, and a pattern is moved with its `center:`" } else { "keep one of them" };
                 return Err(Diag::error("E0106", format!("`{}` is on this line twice", kw.name), kw.span).fix(fix));
             }
@@ -1563,7 +1567,7 @@ impl Parser {
     }
 
     fn is_clause_word(&self, w: &str) -> bool {
-        CLAUSE_WORDS.contains(&w) || (self.in_assembly && ASSEMBLY_WORDS.contains(&w)) || (self.in_hardware && matches!(w, "washer" | "washers" | "depth" | "as"))
+        CLAUSE_WORDS.contains(&w) || (self.in_motion && MOTION_WORDS.contains(&w)) || (self.in_hardware && matches!(w, "washer" | "washers" | "depth" | "as"))
     }
 
     fn at_clause_word(&mut self) -> bool {
@@ -1592,14 +1596,14 @@ impl Parser {
             return true;
         }
         // These name a part, so a part of the file by that name is what is meant.
-        self.in_assembly
+        self.in_motion
             && matches!(kw, "with" | "follows" | "on" | "gear" | "belt" | "cam")
             && self.t.windows(2).any(|p| matches!((&p[0].tok, &p[1].tok), (Tok::Ident(a), Tok::Ident(b)) if a == "part" && *b == w))
     }
 
-    fn assembly(&mut self) -> PResult<Item> {
+    fn motion(&mut self) -> PResult<Item> {
         let start = self.bump().span;
-        self.expect_sym("{", "to start the assembly")?;
+        self.expect_sym("{", "to start the motion block")?;
         let outer = self.stmt_indent;
         let mut lines = Vec::new();
         loop {
@@ -1609,14 +1613,14 @@ impl Parser {
                     self.pos += 1;
                     break;
                 }
-                Tok::Eof => return Err(Diag::error("E0105", "assembly is not closed", self.t[self.pos].span).fix("add `}`")),
+                Tok::Eof => return Err(Diag::error("E0105", "motion is not closed", self.t[self.pos].span).fix("add `}`")),
                 _ => {}
             }
-            self.in_assembly = true;
+            self.in_motion = true;
             let r = (|| {
                 if (self.is_word("let") || self.is_word("param")) && matches!(self.peek2(), Tok::Ident(_)) {
                     let w = self.ident("a word")?.name;
-                    return Err(Diag::error("E0102", format!("a `{w}` does not go inside `assembly`"), self.span()).fix(format!("write the `{w}` line above `assembly {{`: its name can be used in here")));
+                    return Err(Diag::error("E0102", format!("a `{w}` does not go inside `motion`"), self.span()).fix(format!("write the `{w}` line above `motion {{`: its name can be used in here")));
                 }
                 let subject = self.ident("a part name")?;
                 // `mate lid.rim to base.rim`, `align pcb.mount to box.pilots`: the line's word is
@@ -1635,10 +1639,10 @@ impl Parser {
                 clauses.extend(self.clauses()?);
                 let label = self.opt_str();
                 let span = subject.span.to(self.prev_span());
-                self.end_statement("this assembly line")?;
+                self.end_statement("this motion line")?;
                 Ok(Statement { subject, clauses, label, span })
             })();
-            self.in_assembly = false;
+            self.in_motion = false;
             match r {
                 Ok(s) => lines.push(s),
                 Err(d) => {
@@ -1648,7 +1652,97 @@ impl Parser {
             }
         }
         self.stmt_indent = outer;
+        Ok(Item::Motion { lines, span: start.to(self.prev_span()) })
+    }
+
+    fn assembly(&mut self) -> PResult<Item> {
+        let start = self.bump().span;
+        self.expect_sym("{", "to start the assembly").map_err(|d| d.fix(GOING))?;
+        let lines = self.goings("assembly")?;
         Ok(Item::Assembly { lines, span: start.to(self.prev_span()) })
+    }
+
+    /// The lines of an `assembly` block, or of a `make` in it, to its `}`.
+    fn goings(&mut self, of: &str) -> PResult<Vec<Going>> {
+        let outer = self.stmt_indent;
+        let mut lines = vec![];
+        loop {
+            self.skip_newlines();
+            match &self.t[self.pos].tok {
+                Tok::Sym("}") => {
+                    self.pos += 1;
+                    break;
+                }
+                Tok::Eof => return Err(Diag::error("E0105", format!("{of} is not closed"), self.t[self.pos].span).fix("add `}`")),
+                _ => {}
+            }
+            match self.going() {
+                Ok(l) => lines.push(l),
+                Err(d) => {
+                    self.diags.push(d);
+                    self.recover();
+                }
+            }
+        }
+        self.stmt_indent = outer;
+        Ok(lines)
+    }
+
+    fn going(&mut self) -> PResult<Going> {
+        let start = self.span();
+        if self.is_word("check") && matches!(self.peek2(), Tok::Str(_)) {
+            self.bump();
+            let text = self.opt_str().unwrap_or_default();
+            self.end_statement("what to try")?;
+            return Ok(Going::Check { text, span: start.to(self.prev_span()) });
+        }
+        // (A part may be called `make`.)
+        if self.is_word("make") && matches!(self.peek2(), Tok::Ident(_)) {
+            self.bump();
+            let name = self.ident("what to call what is made").map_err(|d| d.fix(GOING))?;
+            let title = self.opt_str().filter(|t| !t.trim().is_empty());
+            self.expect_sym("{", "after its name").map_err(|d| d.fix(GOING))?;
+            let lines = self.goings("make")?;
+            return Ok(Going::Make { name, title, lines, span: start.to(self.prev_span()) });
+        }
+        let (mut goes, mut notes) = (vec![], vec![]);
+        loop {
+            let mut n = self.ident("a part's name").map_err(|d| d.fix(GOING))?;
+            // (`peg[2]`, of a part that no `for` made.)
+            while self.is_sym("[") && matches!((self.peek2(), self.t.get(self.pos + 2).map(|t| &t.tok)), (Tok::Num(_, None), Some(Tok::Sym("]")))) {
+                self.bump();
+                let i = self.bump().span;
+                self.bump();
+                let (a, b) = ((i.start - self.base) as usize, (i.end - self.base) as usize);
+                n.name = format!("{}[{}]", n.name, self.src.get(a..b).unwrap_or("0"));
+                n.span = n.span.to(self.prev_span());
+            }
+            goes.push(n);
+            notes.extend(self.opt_str().filter(|t| !t.trim().is_empty()));
+            if !self.eat_sym(",") {
+                break;
+            }
+            // (A list goes on after its comma.)
+            self.skip_newlines();
+            if self.is_sym("}") {
+                break;
+            }
+        }
+        if let Tok::Ident(w) = self.peek().clone() {
+            let d = Diag::error("E0106", format!("`{w}` does not belong in an `assembly` line, which says what goes in in a step"), self.span());
+            let (joint, last) = (self.in_motion_word(&w), &goes[goes.len() - 1].name);
+            return Err(d.fix(if joint { format!("how parts move, and mates, go in a block of their own: `motion {{ {last} {w} … }}`") } else { format!("put a comma between parts that go in in one step, `{last}, {w}`, or `{w}` on the next line") }));
+        }
+        self.end_statement("this step")?;
+        Ok(Going::Step { goes, notes, span: start.to(self.prev_span()) })
+    }
+
+    /// Whether `w` starts a clause of a `motion` line.
+    fn in_motion_word(&mut self, w: &str) -> bool {
+        let was = std::mem::replace(&mut self.in_motion, true);
+        let is = self.is_clause_word(w);
+        self.in_motion = was;
+        is
     }
 
     /// `include "file.weave" [(param: value, …)] [as name] [on …] [at …] [spin …] [tilt …]`
@@ -1971,6 +2065,31 @@ impl Parser {
     /// `accept W0752 platform.track "why"`: the code, an optional part or `part.feature`, the reason.
     /// The code may be written as the digest shows it (`warning[W0752]`), and the feature with the
     /// face a warning names (`platform.track.side(-z)`).
+    fn group(&mut self) -> PResult<Group> {
+        const FORM: &str = "`group drivetrain { mid_gear, axle_gear }`, or `group drivetrain \"Drive train\" { … }`: the names of parts, and groups inside it";
+        let start = self.bump().span;
+        let name = self.ident("what to call the group").map_err(|d| d.fix(FORM))?;
+        let title = self.opt_str().filter(|t| !t.trim().is_empty());
+        self.expect_sym("{", "after the group's name").map_err(|d| d.fix(FORM))?;
+        let (mut parts, mut groups) = (Vec::new(), Vec::new());
+        loop {
+            self.skip_newlines();
+            if self.eat_sym("}") {
+                break;
+            }
+            if self.eat_sym(",") {
+                continue;
+            }
+            // (A part may be called `group`.)
+            if matches!(self.peek(), Tok::Ident(w) if w == "group") && matches!(self.peek2(), Tok::Ident(_)) {
+                groups.push(self.group()?);
+                continue;
+            }
+            parts.push(self.ident("a part's name, or `}`").map_err(|d| d.fix(FORM))?);
+        }
+        Ok(Group { name, title, parts, groups, span: start.to(self.prev_span()) })
+    }
+
     fn accept(&mut self) -> PResult<Item> {
         let start = self.bump().span;
         self.accept_rest(start)
@@ -2081,7 +2200,7 @@ impl Parser {
     }
 
     fn glue(&mut self) -> PResult<Item> {
-        const HOW: &str = "`glue shelf to wall 15 MPa` (what the glue takes, off its data sheet)";
+        const HOW: &str = "`glue shelf to wall with superglue`, or `… with \"Titebond III\" 15 MPa` (what it takes, off its data sheet)";
         let start = self.bump().span;
         if self.at_line_end() {
             return Err(self.unexpected("the two parts to glue").fix(HOW));
@@ -2092,11 +2211,31 @@ impl Parser {
         }
         self.bump();
         let b = self.additive()?;
+        let with = if self.is_word("with") { Some(self.adhesive()?) } else { None };
         let takes = if self.at_line_end() { None } else { Some(self.additive()?) };
         if !self.at_line_end() {
             return Err(self.unexpected("the end of the line").fix(HOW));
         }
-        Ok(Item::Glue { a, b, takes, span: start.to(self.prev_span()) })
+        Ok(Item::Glue { a, b, with, takes, span: start.to(self.prev_span()) })
+    }
+
+    /// `with superglue`, `with thermal tape`, `with "Titebond III" @"https://…"`.
+    fn adhesive(&mut self) -> PResult<Adhesive> {
+        self.bump();
+        let start = self.span();
+        let quoted = self.opt_str();
+        let is_quoted = quoted.is_some();
+        let mut words: Vec<String> = quoted.into_iter().collect();
+        // (`double-sided tape` has a hyphen; the strength after it starts with a figure.)
+        while !is_quoted && matches!(self.peek(), Tok::Ident(_)) && let Some(w) = self.spec_word() {
+            words.push(w.replace('_', " "));
+        }
+        if words.is_empty() {
+            return Err(self.unexpected("what holds them").fix("`with superglue`, `with epoxy`, `with wood glue`, `with thermal tape`, or a product by its name in quotes"));
+        }
+        let span = start.to(self.prev_span());
+        let source = self.opt_source()?;
+        Ok(Adhesive { name: words.join(" ").trim().to_string(), quoted: is_quoted, source, span })
     }
 
     fn hardware(&mut self) -> PResult<Item> {

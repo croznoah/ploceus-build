@@ -77,7 +77,7 @@ part lid material PLA {
   arm   = add box(30, 1.2, h: 6) at {x: 0, y: -31.6, z: 25}
   hook  = add box(30, 0.6, h: 1) at {x: 0, y: -30.7, z: 25}
 }
-assembly {
+motion {
   lid hinge -x at {y: 30, z: 31} range [0, 100]
 }
 "#;
@@ -177,7 +177,7 @@ fn snap_hooks_are_sized_and_pointed() {
 #[test]
 fn wheels_that_do_not_reach_below_the_body_drag() {
     let car = |axle_z: f64| format!(
-        "part body material PLA {{\n  b = box(60, 30, h: 20)\n}}\npart w1 material PLA {{\n  w = cylinder(d: 20, h: 4) at {{x: -18, y: 19, z: {axle_z}}} along +y\n}}\npart w2 material PLA {{\n  w = cylinder(d: 20, h: 4) at {{x: 18, y: 19, z: {axle_z}}} along +y\n}}\nassembly {{\n  w1 hinge +y at {{x: -18, z: {axle_z}}} range [0, 360]\n  w2 hinge +y at {{x: 18, z: {axle_z}}} range [0, 360]\n}}\n"
+        "part body material PLA {{\n  b = box(60, 30, h: 20)\n}}\npart w1 material PLA {{\n  w = cylinder(d: 20, h: 4) at {{x: -18, y: 19, z: {axle_z}}} along +y\n}}\npart w2 material PLA {{\n  w = cylinder(d: 20, h: 4) at {{x: 18, y: 19, z: {axle_z}}} along +y\n}}\nmotion {{\n  w1 hinge +y at {{x: -18, z: {axle_z}}} range [0, 360]\n  w2 hinge +y at {{x: 18, z: {axle_z}}} range [0, 360]\n}}\n"
     );
     let m = evaluate(&car(10.0));
     assert!(m.notes.iter().any(|n| n.starts_with("wheels:") && n.contains("but `body` reaches it too")), "{:?}", m.notes);
@@ -202,7 +202,7 @@ fn print_says_which_side_lies_on_the_bed() {
 
 #[test]
 fn a_part_with_another_moves_with_it() {
-    let src = "part a material PLA {\n  b = box(10, 10, h: 10)\n}\npart c material PLA {\n  b = box(4, 4, h: 4) at {x: 0, y: 0, z: 10}\n}\nassembly {\n  a slide +z range [0, 5]\n}\n";
+    let src = "part a material PLA {\n  b = box(10, 10, h: 10)\n}\npart c material PLA {\n  b = box(4, 4, h: 4) at {x: 0, y: 0, z: 10}\n}\nmotion {\n  a slide +z range [0, 5]\n}\n";
     let m = evaluate(src);
     assert!(m.diags.iter().any(|d| d.code == "W0570" && d.message.contains("runs into `c`")), "{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
     let m = evaluate(&src.replace("range [0, 5]\n", "range [0, 5]\n  c with a\n"));
@@ -359,7 +359,7 @@ part block material PLA {
 part flap material PLA {
   plate = box(40, 40, h: 2) at {x: 0, y: 0, z: 10}
 }
-assembly {
+motion {
   flap hinge -x at {y: 20, z: 10} range [0, 90]
 }
 "#;

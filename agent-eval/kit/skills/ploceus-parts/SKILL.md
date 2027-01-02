@@ -161,7 +161,7 @@ part mount material al6061 made: machined {
 }
 part shock_body bought material al6061 { body = cylinder(d: 40, h: 90) on mount.base.top }
 part shaft bought material steel { rod = cylinder(d: 10, h: 100) at {z: 60} }
-assembly { shaft slide +z range [0, 20] }
+motion { shaft slide +z range [0, 20] }
 hardware "Air shock, 190x45 mm" x1 as [shock_body, shaft] @"https://example.com/shock"
 ```
 

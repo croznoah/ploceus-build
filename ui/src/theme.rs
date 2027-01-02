@@ -149,6 +149,12 @@ impl Theme {
         hex(if self.dark { 0x1b1a1d } else { 0xf1f3f4 })
     }
 
+    /// What the chat is on, `wide` of the way from its card at the side to being alone in the window:
+    /// there it is the page's color in the dark, in its outline (a light page is the gray one, so there it stays white).
+    pub fn chat_ground(&self, wide: f32) -> Color32 {
+        if self.dark { crate::widgets::lerp_color(self.bg, self.page(), wide) } else { self.bg }
+    }
+
     /// A segmented control's track.
     pub fn track(&self) -> Color32 {
         if self.dark { self.page() } else { self.bg2 }

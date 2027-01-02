@@ -2,7 +2,7 @@
 //! through gears, belts, cams and closed loops, to every joint that moves with it.
 //!
 //! ```text
-//! assembly {
+//! motion {
 //!   axle  hinge +y at {…} continuous            // an input: nothing else turns it
 //!   hip   gear axle                             // moved by the axle
 //!   leg   hinge +y at {…} on hip                // a closed loop, moved by the hip

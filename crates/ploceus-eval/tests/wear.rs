@@ -13,7 +13,7 @@ fn num_after(s: &str, key: &str) -> f64 {
 }
 
 /// An arm on a 4 mm pin hole 8 long, swung 0..90 degrees about z, pushed sideways with 10 N.
-const ARM: &str = "part base material PLA {\n  b = box(30, 30, h: 4) at {x: 0, y: 0, z: -4}\n}\npart arm material PLA {\n  hub = cylinder(d: 10, h: 8)\n  bar = add box(40, 6, h: 8) at {x: 23, y: 0, z: 0}\n  bore = cut hole(d: 4) on hub.top through\n}\nassembly {\n  arm hinge +z at {x: 0, y: 0} range [0, 90]\n}\nloadcase push {\n  load 10 N at {x: 40, y: 0, z: 8} toward +y\n}\n";
+const ARM: &str = "part base material PLA {\n  b = box(30, 30, h: 4) at {x: 0, y: 0, z: -4}\n}\npart arm material PLA {\n  hub = cylinder(d: 10, h: 8)\n  bar = add box(40, 6, h: 8) at {x: 23, y: 0, z: 0}\n  bore = cut hole(d: 4) on hub.top through\n}\nmotion {\n  arm hinge +z at {x: 0, y: 0} range [0, 90]\n}\nloadcase push {\n  load 10 N at {x: 40, y: 0, z: 8} toward +y\n}\n";
 
 #[test]
 fn a_pin_wears_by_archards_law() {
@@ -53,7 +53,7 @@ fn a_puck_sliding_down_a_slope_says_what_it_rubs_and_wears() {
 /// the closed form.
 #[test]
 fn a_lever_on_a_peg_of_the_base_wears_on_the_peg() {
-    let src = "part plate material PETG {\n  p = box(40, 40, h: 4) at {z: -4}\n  pin = add cylinder(d: 5, h: 10) on p.top at {x: 0, y: 0}\n}\npart lever material PETG {\n  hub = cylinder(d: 12, h: 6) at {z: 1}\n  bar = add box(50, 8, h: 6) at {x: 25, y: 0, z: 1}\n  bore = cut hole(d: 5.4) on hub.top through\n}\nassembly {\n  lever hinge +z at {x: 0, y: 0} range [0, 45]\n}\nloadcase press {\n  load 15 N at {x: 48, y: 4, z: 4} toward -y\n}\ncheck wear(lever, case: press, cycles: 50000) <= 0.05 mm\n";
+    let src = "part plate material PETG {\n  p = box(40, 40, h: 4) at {z: -4}\n  pin = add cylinder(d: 5, h: 10) on p.top at {x: 0, y: 0}\n}\npart lever material PETG {\n  hub = cylinder(d: 12, h: 6) at {z: 1}\n  bar = add box(50, 8, h: 6) at {x: 25, y: 0, z: 1}\n  bore = cut hole(d: 5.4) on hub.top through\n}\nmotion {\n  lever hinge +z at {x: 0, y: 0} range [0, 45]\n}\nloadcase press {\n  load 15 N at {x: 48, y: 4, z: 4} toward -y\n}\ncheck wear(lever, case: press, cycles: 50000) <= 0.05 mm\n";
     let m = evaluate(src);
     let c = check(&m, "wear(lever");
     assert!(c.pass.is_none() && c.detail.contains("only an estimate, so no pass: it keeps the limit"), "{}", c.detail);

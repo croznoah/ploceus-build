@@ -14,7 +14,7 @@ part coupler material PLA {
   bar = polygon([-3, 13], [3, 12], [43, 32], [37, 38], h: 4) at {z: 4}
 }
 
-assembly {
+motion {
   crank hinge +z at {x: 0, y: 0} range [0, 360]
   coupler hinge +z at {x: 0, y: 15} on crank
   rocker hinge +z at {x: 40, y: 0}

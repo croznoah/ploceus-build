@@ -14,7 +14,7 @@ part pin material PLA {
   rod = cylinder(d: 3, h: 62) at {x: -31, y: hy, z: hz} along +x
 }
 
-assembly {
+motion {
   lid hinge -x at {y: hy, z: hz} range [0, 110]  "Lid opens backwards on the hinge"
 }
 

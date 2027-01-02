@@ -27,7 +27,7 @@ part pin bought material steel {
   p = cylinder(d: 3, h: 15) at {x: 30, y: 29, z: 34} along +x
 }
 
-assembly {
+motion {
   lid hinge -x at {x: 0, y: 29, z: 34} range [0, 110]
 }
 

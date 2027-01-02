@@ -34,7 +34,7 @@ part lid material PLA {
   corners = fillet plate.edges(along: z) 1.5
 }
 
-assembly {
+motion {
   lid slide +x range [0, 80]  "slides right out for cleaning"
 }
 

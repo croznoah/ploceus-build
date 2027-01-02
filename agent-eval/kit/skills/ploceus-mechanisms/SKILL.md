@@ -52,7 +52,7 @@ part carrier material PETG flipped {
   pins = add cylinder(d: 8, h: 11) on disc.bottom at circle(3, r: rc)
   bore = cut hole(d: 14) on disc.top through
 }
-assembly {
+motion {
   sun     hinge +z at {x: 0, y: 0} continuous
   carrier hinge +z at {x: 0, y: 0} follows sun ratio sun_n / (sun_n + ring_n)
   for i in 1..3 {
@@ -79,7 +79,7 @@ part screw material steel {
 part wheel material POM {
   g = gear(teeth: teeth, module: m * cos(lead), h: 12, helix: lead, backlash: 0.2) spin 3.06
 }
-assembly {
+motion {
   screw hinge +x at {x: 0, y: -apart, z: 6} continuous
   wheel gear screw
 }
@@ -117,7 +117,7 @@ part pawl material PETG print: -y {
   arm = add polygon([0.3, 25.4], [0.3, 30.4], [30, 43], [36, 33], h: 8) at {x: 0, y: 0, z: 0} along -y
   bore = cut hole(d: 5) through at {x: 34, y: 0, z: 38} along -y
 }
-assembly {
+motion {
   wheel hinge -y at {x: 0, z: 0} continuous "wind"
   pawl hinge -y at {x: 34, z: 38} follows wheel steps [for k in 0..11, j in 1..11: [(k + [0, 0.075, 0.083, 0.183, 0.233, 0.308, 0.45, 0.583, 0.683, 0.783, 0.892][j]) * 30, [-7.78, -7.86, 1.62, 1.14, -0.02, -1.52, -3.82, -5.43, -6.33, -6.99, -7.49][j]]]   // written by the check
 }

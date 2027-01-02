@@ -16,6 +16,6 @@ part drawer material PETG {
   knob = add cylinder(d: 12, h: 12) on panel.side(-y)
 }
 
-assembly {
+motion {
   drawer slide -y range [0, 80]
 }

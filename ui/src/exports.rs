@@ -48,6 +48,8 @@ pub struct ExportsState {
     look: Option<look::Look>,
     thumbs: look::Thumbs,
     usb: Usb,
+    /// What is exported just now is to go to a drive.
+    pub to_usb: bool,
     /// Asked for before there was anything to show (screenshot scenes).
     asked: Vec<(String, String)>,
 }
@@ -113,6 +115,18 @@ impl ExportsState {
     /// Whether there is a drive to copy to.
     pub fn plugged(&self) -> bool {
         !self.usb.drives.is_empty()
+    }
+
+    /// Keep asking what is plugged in, for a tab that offers to copy to it.
+    pub fn watch_drives(&mut self, ctx: &egui::Context) {
+        self.usb.poll(ctx);
+    }
+
+    /// Copy to USB comes up, with those picked.
+    fn offer(&mut self, files: BTreeSet<String>, first: Option<Kind>) {
+        self.usb.new = None;
+        let to = self.usb.drives.first().map(|d| (d.name.clone(), d.device.clone()));
+        self.usb.card = Some(Card { picks: files, to, copy: None, first });
     }
 
     fn of_kind(&self, k: Kind) -> impl Iterator<Item = &Entry> {
@@ -269,6 +283,9 @@ pub fn made(app: &mut App, design: u32, done: &crate::export::Done) {
     // (One look that began before is not to be the last.)
     st.scan = None;
     st.written = !st.making.is_empty();
+    if std::mem::take(&mut st.to_usb) {
+        st.offer(done.files.iter().map(|f| f.file.clone()).collect(), done.files.first().map(|f| f.kind));
+    }
     st.fresh |= !open;
     if !open {
         return;
@@ -398,7 +415,13 @@ pub fn over(app: &mut App, ui: &mut Ui, t: &Theme, st: &mut ExportsState, rect: 
         return;
     }
     notice(ui, t, st, main, asks);
-    if st.usb.card.is_some()
+    copying(app, ui, t, st, rect);
+}
+
+/// Copy to USB over a tab, while it is up.
+pub fn copying(app: &mut App, ui: &mut Ui, t: &Theme, st: &mut ExportsState, rect: Rect) {
+    // (Files that were only just written are still to be found in the folder.)
+    if st.usb.card.as_ref().is_some_and(|c| c.picks.is_empty() || st.entries.iter().any(|e| c.picks.contains(&e.rec.file)))
         && let (Some(rs), Some(renderer)) = (app.rs.clone(), app.renderer.as_mut())
     {
         st.thumbs.poll(ui.ctx(), &rs, renderer, &st.entries, t.dark);
@@ -420,10 +443,8 @@ pub fn settle(app: &mut App, ctx: &egui::Context, st: &mut ExportsState, asks: V
             Do::Folder(p) => crate::history::open_external(&p.parent().unwrap_or(&p).display().to_string()),
             Do::Open(p) => crate::history::open_external(&p.display().to_string()),
             Do::Usb(files) => {
-                st.usb.new = None;
-                let to = st.usb.drives.first().map(|d| (d.name.clone(), d.device.clone()));
                 let first = st.entries.iter().find(|e| files.contains(&e.rec.file)).map(|e| e.rec.kind);
-                st.usb.card = Some(Card { picks: files.into_iter().collect(), to, copy: None, first });
+                st.offer(files.into_iter().collect(), first);
             }
             Do::Trash(p) => match trash(&p) {
                 Ok(()) => {

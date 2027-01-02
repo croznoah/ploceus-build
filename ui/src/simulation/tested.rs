@@ -46,7 +46,7 @@ impl Bar {
         Bar { has, need: Some(need), less, scale: if ratio { need * 4. } else { has.max(need) * 1.18 }, ratio }
     }
     /// How many times over it holds.
-    fn spare(&self) -> f64 {
+    pub fn spare(&self) -> f64 {
         self.need.map_or(f64::INFINITY, |n| if self.less { n / self.has.max(1e-12) } else { self.has / n.max(1e-12) })
     }
 }
@@ -130,6 +130,11 @@ impl Tested {
         self.blocks.iter().flat_map(|b| &b.rows)
     }
 
+    /// How many of what was asked of it did how.
+    pub fn counts(&self) -> Vec<(How, usize)> {
+        count(&self.rows().map(|r| r.how).collect::<Vec<_>>())
+    }
+
     /// What its one measure comes to, where its row does not say so.
     pub fn says(&self) -> &str {
         match self.rows().collect::<Vec<_>>()[..] {
@@ -137,6 +142,12 @@ impl Tested {
             _ => "",
         }
     }
+}
+
+/// How many there are of each, in the order of a check's bar.
+pub(super) fn count(all: &[How]) -> Vec<(How, usize)> {
+    let of = [How::Fails, How::ToFix, How::Unproven, How::Unsolved, How::Close, How::Passes, How::Untested];
+    of.into_iter().map(|h| (h, all.iter().filter(|x| **x == h).count())).filter(|x| x.1 > 0).collect()
 }
 
 /// What a part is called on its page.
@@ -174,12 +185,10 @@ impl Found {
 
     /// How many of its parts did how (of one part: how many of what was asked of it).
     pub fn counts(&self) -> Vec<(How, usize)> {
-        let all: Vec<How> = match self.parts.as_slice() {
-            [one] => one.rows().map(|r| r.how).collect(),
-            many => many.iter().map(|p| p.how).collect(),
-        };
-        let of = [How::Fails, How::ToFix, How::Unproven, How::Unsolved, How::Close, How::Passes, How::Untested];
-        of.into_iter().map(|h| (h, all.iter().filter(|x| **x == h).count())).filter(|x| x.1 > 0).collect()
+        match self.parts.as_slice() {
+            [one] => one.counts(),
+            many => count(&many.iter().map(|p| p.how).collect::<Vec<_>>()),
+        }
     }
 }
 
@@ -664,11 +673,6 @@ pub fn against(has: f64, need: f64, pass: bool) -> How {
     } else {
         How::Passes
     }
-}
-
-/// How one check came out.
-pub fn how(b: &Build, c: &Check, r: &Read) -> How {
-    row(b, c, r, 0).how
 }
 
 /// One check of the design as a row.

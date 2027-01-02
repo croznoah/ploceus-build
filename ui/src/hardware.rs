@@ -1,6 +1,7 @@
 //! What the design buys (its `hardware` lines, and its reference parts from the catalogue), as the
-//! parts menu and the Assembly tab show it: a picture and a name each. A click opens it in the same
-//! window as a part that is made (`assemble/dialog.rs`), which `detail` tells what there is to say.
+//! parts menu and the Assembly tab show it: a picture and a name each. A click opens it as it does a
+//! part that is made, on a page of the menu or in Assembly's window (`assemble/dialog.rs`); `detail`
+//! tells them what there is to say.
 //! The pictures are the catalogue's own designs, built and drawn off the UI thread (`shelf`).
 
 use std::collections::HashMap;
@@ -11,7 +12,6 @@ use glam::{Mat3, Vec3, vec3};
 
 use crate::american::american;
 use crate::app::App;
-use crate::assemble::dialog::{Dialog, What};
 use crate::data::ModelKind;
 use crate::icons;
 use crate::theme::Theme;
@@ -98,11 +98,11 @@ impl HardwareState {
     }
 }
 
-/// `PLOCEUS_ACT`: `part-details:1` opens that line's window, `locate:2` shows a line on the model.
-pub fn act(app: &mut App, name: &str, arg: &str) {
+/// `PLOCEUS_ACT`: `part-details:1` opens that line's page, `locate:2` shows a line on the model.
+pub fn act(app: &mut App, name: &str, arg: &str, now: f64) {
     match name {
         "part-details" => {
-            open(app, arg.parse().unwrap_or(0));
+            open(app, arg.parse().unwrap_or(0), now);
         }
         _ => locate(app, arg.parse().unwrap_or(0)),
     }
@@ -118,6 +118,8 @@ pub struct Bought {
     lines: Vec<Option<Vec<(&'static str, FieldSurface)>>>,
     /// The lines that are lit, and each of them so.
     lit: (Vec<usize>, Vec<(usize, Vec<(&'static str, FieldSurface)>)>),
+    /// What each line's is a copy of, to be pointed at.
+    models: Vec<Option<Arc<Model>>>,
 }
 
 /// Whether anything bought has a place to be drawn at.
@@ -130,14 +132,17 @@ impl Bought {
     /// Those still being built join when they are ready.
     pub fn surfaces(&mut self, device: &egui_wgpu::wgpu::Device, ctx: &egui::Context, kind: ModelKind, b: &crate::real::Build, lit: (&[usize], Color32), hidden: impl Fn(usize) -> bool) -> Vec<(&'static str, FieldSurface)> {
         if self.kind != Some(kind) {
-            *self = Bought { kind: Some(kind), lines: b.hardware.iter().map(|h| h.line.placed.is_empty().then(Vec::new)).collect(), lit: Default::default() };
+            *self = Bought { kind: Some(kind), lines: b.hardware.iter().map(|h| h.line.placed.is_empty().then(Vec::new)).collect(), lit: Default::default(), models: vec![None; b.hardware.len()] };
         }
         let model = |i: usize| b.hardware[i].line.design.as_deref().map_or(Load::Nothing, |d| shelf::model(ctx, d, &b.hardware[i].line.look));
         // (All there: the usual frame does no more than this.)
         for i in 0..self.lines.len() {
             if self.lines[i].is_none() {
                 match model(i) {
-                    Load::Ready(m) => self.lines[i] = Some(placed(device, &b.hardware[i].line, &m, None)),
+                    Load::Ready(m) => {
+                        self.lines[i] = Some(placed(device, &b.hardware[i].line, &m, None));
+                        self.models[i] = Some(m);
+                    }
                     Load::Building => {}
                     Load::Nothing => self.lines[i] = Some(vec![]),
                 }
@@ -161,6 +166,48 @@ impl Bought {
             })
             .cloned()
             .collect()
+    }
+}
+
+impl Bought {
+    /// The line whose thing a ray meets first, and how far off. `at`: how a part is turned and moved
+    /// where what is in it is there to be met. What is past `clip` is cut away.
+    pub fn hit(&self, b: &crate::real::Build, at: impl Fn(&str) -> Option<(glam::Quat, Vec3)>, hidden: impl Fn(usize) -> bool, clip: Option<(Vec3, f32)>, (o, d): (Vec3, Vec3)) -> Option<(usize, f32)> {
+        let v = |p: ploceus_geom::Vec3| vec3(p.x as f32, p.y as f32, p.z as f32);
+        let mut best: Option<(usize, f32)> = None;
+        for (i, m) in self.models.iter().enumerate().filter(|(i, _)| !hidden(*i)) {
+            let (Some(m), Some(h)) = (m, b.hardware.get(i)) else { continue };
+            let (mid, reach) = ((m.lo + m.hi) / 2.0, (m.hi - m.lo).length() / 2.0);
+            for (part, f) in &h.line.placed {
+                let Some((rot, off)) = at(part) else { continue };
+                // (The ray as the thing itself has it. Most are nowhere near it.)
+                let (turn, from) = (Mat3::from_quat(rot) * Mat3::from_cols(v(f.x), v(f.y), v(f.z)), rot * v(f.origin) + off);
+                let (o, d) = (turn.transpose() * (o - from), turn.transpose() * d);
+                if (mid - o).cross(d).length() > reach * d.length() {
+                    continue;
+                }
+                for t in &m.tris {
+                    let (e1, e2) = (t.p[1] - t.p[0], t.p[2] - t.p[0]);
+                    let p = d.cross(e2);
+                    let det = e1.dot(p);
+                    if det.abs() < 1e-9 {
+                        continue;
+                    }
+                    let s = o - t.p[0];
+                    let u = s.dot(p) / det;
+                    let q = s.cross(e1);
+                    let w = d.dot(q) / det;
+                    let dist = e2.dot(q) / det;
+                    if u < 0.0 || w < 0.0 || u + w > 1.0 || dist <= 0.0 || best.is_some_and(|b| b.1 <= dist) {
+                        continue;
+                    }
+                    if clip.is_none_or(|(n, k)| (turn * (o + d * dist) + from).dot(n) <= k) {
+                        best = Some((i, dist));
+                    }
+                }
+            }
+        }
+        best
     }
 }
 
@@ -192,17 +239,13 @@ fn reach(l: &ploceus_eval::hardware::Line) -> Option<(Vec3, Vec3)> {
     l.placed.iter().map(|(_, f)| vec3(f.origin.x as f32, f.origin.y as f32, f.origin.z as f32)).map(|p| (p - reach, p + reach)).reduce(|(a, b), (c, d)| (a.min(c), b.max(d)))
 }
 
-/// Open what a `hardware` line buys.
-pub fn open(app: &mut App, line: usize) {
+/// Open what a `hardware` line buys, in the parts menu.
+pub fn open(app: &mut App, line: usize, now: f64) {
     let rows = app.current().map(|p| p.model).and_then(crate::real::get).map(|b| bought(&b)).unwrap_or_default();
     if let Some(r) = rows.iter().find(|r| !r.nut && r.lines.contains(&line)) {
-        open_row(app, r.key);
+        app.editor.tab = "model";
+        app.editor.model.open_bought(r, now);
     }
-}
-
-/// The same by its [`Row::key`].
-pub fn open_row(app: &mut App, key: &'static str) {
-    app.assemble = Some(Dialog::new(What::Bought(key)));
 }
 
 /// Show a line's things in the 3D view, the parts round them faint.
@@ -243,19 +286,33 @@ pub struct Row {
     dims: Vec<(String, f64)>,
     /// The reference part that stands for it, and the holes it goes in.
     pub part: Option<&'static str>,
-    at: Vec<(String, String)>,
-    note: Option<String>,
+    pub at: Vec<(String, String)>,
+    pub note: Option<String>,
     /// Its words did not say which kind.
     assumed: bool,
     /// What the build says of it, once each.
     found: Vec<String>,
     source: Option<String>,
+    /// Its page on the web, where the design gives one.
+    pub page: Option<String>,
     /// What else the design says of it: voltage, 12 V.
-    specs: Vec<(String, String)>,
+    pub specs: Vec<(String, String)>,
     /// Problems on its line: error, message and fix.
     problems: Vec<(bool, String, Option<String>)>,
     /// It can be shown where it goes.
     pub placed: bool,
+}
+
+impl Row {
+    /// How many of it these parts have: those that stand for it, or that it goes in.
+    pub fn among(&self, b: Option<&crate::real::Build>, parts: &[&str]) -> usize {
+        let drawn = self.parts.iter().filter(|p| parts.contains(*p)).count();
+        if drawn > 0 || self.nut {
+            return drawn.div_ceil(self.one.len().max(1));
+        }
+        let placed = |i: &usize| b.and_then(|b| b.hardware.get(*i)).map_or(0, |h| h.line.placed.iter().filter(|(p, _)| parts.contains(&p.as_str())).count());
+        self.lines.iter().map(placed).sum()
+    }
 }
 
 pub fn rows(b: &crate::real::Build) -> Vec<Row> {
@@ -295,6 +352,7 @@ pub fn rows(b: &crate::real::Build) -> Vec<Row> {
                 assumed: l.title.is_some() && l.assumed,
                 found: l.found.iter().map(|f| american(f).into_owned()).collect(),
                 source: l.source.clone(),
+                page: l.page.clone(),
                 specs: l.specs.iter().map(|(k, v)| (american(k).into_owned(), v.clone())).collect(),
                 problems: h.diags.iter().filter_map(|&k| b.diags.get(k)).map(|d| (d.error, d.message.clone(), d.fix.clone())).collect(),
                 placed: l.design.is_some() && !l.placed.is_empty(),
@@ -321,6 +379,7 @@ pub fn bought(b: &crate::real::Build) -> Vec<Row> {
                 }
             }
             o.source = o.source.take().or(r.source);
+            o.page = o.page.take().or(r.page);
             for s in r.specs {
                 if !o.specs.iter().any(|t| t.0.eq_ignore_ascii_case(&s.0)) {
                     o.specs.push(s);
@@ -353,6 +412,7 @@ pub fn bought(b: &crate::real::Build) -> Vec<Row> {
                 assumed: false,
                 found: vec![],
                 source: None,
+                page: None,
                 specs: vec![],
                 problems: vec![],
                 placed: false,
@@ -433,6 +493,36 @@ pub(crate) fn paint_picture(ui: &Ui, pic: Picture, r: Rect, t: &Theme) {
 mod tests {
     use super::*;
     use ploceus_eval::catalog::{self, Item};
+
+    #[test]
+    fn a_screw_is_pointed_at_where_its_line_puts_it_and_has_its_own_page() {
+        use crate::model_view::menu::Place;
+        let b = crate::real::build("printer { material: PETG }\npart plate { body = box(40, 20, h: 5)\n holes = cut hole(M3 clearance) on body.top at [{x: -10}, {x: 10}] through }\nhardware M3x12 pan x2 at plate.holes\n", std::path::Path::new("h.weave"));
+        let placed: Vec<Vec3> = b.hardware[0].line.placed.iter().map(|(_, f)| vec3(f.origin.x as f32, f.origin.y as f32, f.origin.z as f32)).collect();
+        assert_eq!(placed.len(), 2, "{}", b.digest);
+        // (A flat square of 4 mm stands for its head.)
+        let p = [vec3(-2.0, -2.0, 0.0), vec3(2.0, -2.0, 0.0), vec3(2.0, 2.0, 0.0), vec3(-2.0, 2.0, 0.0)];
+        let tri = |a: usize, b: usize, c: usize| shelf::Tri { p: [p[a], p[b], p[c]], n: [Vec3::Z; 3], m: 0 };
+        let model = Model { tris: vec![tri(0, 1, 2), tri(0, 2, 3)], mats: vec![], lo: p[0], hi: p[2] };
+        let all = Bought { models: vec![Some(Arc::new(model))], ..Default::default() };
+        let down = |x: f32| (vec3(x, placed[0].y + 0.3, 100.0), vec3(0.0, 0.0, -1.0));
+        let there = |_: &str| Some((glam::Quat::IDENTITY, Vec3::ZERO));
+        for at in &placed {
+            let (line, far) = all.hit(&b, there, |_| false, None, down(at.x + 0.5)).unwrap();
+            assert!(line == 0 && (far - (100.0 - at.z)).abs() < 0.01, "{far}");
+        }
+        assert!(all.hit(&b, there, |_| false, None, down(0.0)).is_none());
+        // Moved with its part, gone with it, hidden, and cut away.
+        assert!(all.hit(&b, |_| Some((glam::Quat::IDENTITY, Vec3::X * 50.0)), |_| false, None, down(placed[0].x + 50.0)).is_some());
+        assert!(all.hit(&b, |_| None, |_| false, None, down(placed[0].x)).is_none());
+        assert!(all.hit(&b, there, |_| true, None, down(placed[0].x)).is_none());
+        assert!(all.hit(&b, there, |_| false, Some((Vec3::Z, placed[0].z - 1.0)), down(placed[0].x)).is_none());
+        let rows = bought(&b);
+        let at = Place::bought(&rows[0]);
+        assert_eq!((at.item, at.part), (Some(rows[0].key), None));
+        assert_eq!(at.back(), Place::default());
+        assert_eq!((rows[0].among(Some(&b), &["plate"]), rows[0].among(Some(&b), &["lid"])), (2, 0));
+    }
 
     #[test]
     fn a_title_is_a_name_and_a_size() {

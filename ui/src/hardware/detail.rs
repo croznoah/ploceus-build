@@ -79,17 +79,23 @@ pub fn title(row: &Row) -> String {
 
 /// How many, where they go, and what the build says of them.
 pub fn facts(row: &Row) -> Vec<Cell> {
-    let mut out = vec![Cell::new(format!("{} {}", row.qty, if row.qty == 1 { "piece" } else { "pieces" })).icon(icons::BOXES).sub("Quantity")];
+    let many = Cell::new(format!("{} {}", row.qty, if row.qty == 1 { "piece" } else { "pieces" })).icon(icons::BOXES).sub("Quantity");
+    std::iter::once(many).chain(where_to(row, false)).collect()
+}
+
+/// Where they go, and what the build says of them. `itself`: on the page of the part it is drawn as.
+pub fn where_to(row: &Row, itself: bool) -> Vec<Cell> {
+    let mut out = vec![];
     let mut places: Vec<String> = vec![];
     for p in row.at.iter().map(|(part, f)| if f.is_empty() { pretty(part) } else { format!("{} › {}", pretty(part), pretty(f)) }).chain(row.parts.iter().filter(|p| !row.drawn.contains(p)).map(|p| pretty(p))) {
         if !places.contains(&p) {
             places.push(p);
         }
     }
-    if !row.drawn.is_empty() {
+    if !row.drawn.is_empty() && !itself {
         out.push(Cell::new(row.drawn.iter().map(|p| pretty(p)).collect::<Vec<_>>().join(", ")).icon(icons::BOXES).sub("Drawn as"));
     }
-    if row.drawn.is_empty() || !places.is_empty() {
+    if row.drawn.is_empty() && !itself && row.kind != "adhesive" || !places.is_empty() {
         out.push(Cell::new(if places.is_empty() { "Not placed on a part".into() } else { places.join(", ") }).icon(icons::LOCATE_FIXED).sub("Goes in"));
     }
     // (Of one not placed it says only that.)
@@ -162,6 +168,11 @@ pub fn product(row: &Row) -> Option<(Cell, Option<String>)> {
 /// "https://www.bourns.com/docs/a.pdf" → "bourns.com".
 fn site(url: &str) -> &str {
     url.split("//").nth(1).unwrap_or(url).split('/').next().unwrap_or(url).trim_start_matches("www.")
+}
+
+/// The web address of what is known of it: its own page, or the data sheet of a thing made by one maker.
+pub fn link(row: &Row) -> Option<String> {
+    row.source.as_ref().and_then(|s| source(s).0).map(String::from)
 }
 
 /// Where those are from, and its page on the web.

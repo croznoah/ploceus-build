@@ -43,7 +43,7 @@ fn a_pattern_stands_at_a_height() {
 fn a_file_is_turned_over_with_its_joints() {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("round_twelve_turned");
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("grip.weave"), "part body material PLA { b = box(40, 20, 10) }\npart knob material PLA { b = cylinder(d: 6, h: 4) at {x: -10, y: 0, z: 11} }\nassembly { knob hinge +z at {x: -10, y: 0} range [0, 90] on body }\n").unwrap();
+    std::fs::write(dir.join("grip.weave"), "part body material PLA { b = box(40, 20, 10) }\npart knob material PLA { b = cylinder(d: 6, h: 4) at {x: -10, y: 0, z: 11} }\nmotion { knob hinge +z at {x: -10, y: 0} range [0, 90] on body }\n").unwrap();
     std::fs::write(dir.join("two.weave"), "include \"grip.weave\" as up at {z: 50}\ninclude \"grip.weave\" as low at {z: -50} along -z\n").unwrap();
     // (And both once more, by a file that includes them.)
     for (src, y) in [(std::fs::read_to_string(dir.join("two.weave")).unwrap(), 0.0), ("include \"two.weave\" at {y: 200}\n".to_string(), 200.0)] {
@@ -68,7 +68,7 @@ fn a_bore_that_a_grub_screw_enters_takes_a_fit() {
 
 #[test]
 fn a_ratio_takes_a_name_that_is_also_a_clause() {
-    let m = built("let lead = 8\npart a material PLA { b = cylinder(d: 6, h: 4) }\npart c material PLA { b = box(5, 5, 5) at {x: 30} }\nassembly {\n  a hinge +z range [0, 720]\n  c slide +x range [0, 16] follows a ratio lead / 360\n}\n");
+    let m = built("let lead = 8\npart a material PLA { b = cylinder(d: 6, h: 4) }\npart c material PLA { b = box(5, 5, 5) at {x: 30} }\nmotion {\n  a hinge +z range [0, 720]\n  c slide +x range [0, 16] follows a ratio lead / 360\n}\n");
     let r = m.joints.iter().find(|j| j.part == "c").unwrap().follows.clone().unwrap().1;
     assert!((r - 8.0 / 360.0).abs() < 1e-12, "{r}");
 }
@@ -99,7 +99,7 @@ fn screws_go_through_what_is_clamped_there_and_into_the_nuts_listed() {
 
 #[test]
 fn a_spring_beside_a_wall_does_not_hide_the_wall() {
-    let src = "part jaw material PLA { b = box(10, 10, 10) }\npart spring material TPU soft { b = box(3, 4, 4) at {x: 7, y: 0, z: 3} }\npart wall material PLA { b = box(4, 30, 10) at {x: 12, y: 0} }\nassembly { jaw slide +x range [0, 8] }\n";
+    let src = "part jaw material PLA { b = box(10, 10, 10) }\npart spring material TPU soft { b = box(3, 4, 4) at {x: 7, y: 0, z: 3} }\npart wall material PLA { b = box(4, 30, 10) at {x: 12, y: 0} }\nmotion { jaw slide +x range [0, 8] }\n";
     let m = evaluate(src);
     let d: Vec<&str> = m.diags.iter().filter(|d| d.code == "W0570").map(|d| d.message.as_str()).collect();
     assert!(d.len() == 1 && d[0].starts_with("`jaw` runs into `wall`") && !d[0].contains("spring"), "{d:?}");
@@ -116,7 +116,7 @@ fn a_chamfer_that_meets_the_holes_says_how_to_take_the_outline_alone() {
 #[test]
 fn a_chain_printed_in_place_is_told_once() {
     let link = "part link[i] material PLA print: -z {\n    body = cylinder(d: 14, h: 8) at {x: i * 13, y: 0, z: 0}\n    front = cut cylinder(d: 15, h: 8) at {x: i * 13 + 13, y: 0, z: 0}\n    neck = add box(9, 3, 8) at {x: i * 13 + 6, y: 0, z: 0}\n    knob = add revolve(polygon([0, 0], [2.4, 0], [2.4, 2], [3.2, 4], [2.4, 6], [2.4, 8], [0, 8])) at {x: i * 13 + 13, y: 0, z: 0}\n    room = cut revolve(polygon([0, 0], [2.85, 0], [2.85, 2], [3.65, 4], [2.85, 6], [2.85, 8], [0, 8])) at {x: i * 13, y: 0, z: 0}\n    way = cut box(6, 5, 8) at {x: i * 13 - 5, y: 0, z: 0}\n  }";
-    let src = format!("for i in 1..7 {{\n  {link}\n}}\nassembly {{\n  for i in 2..7 {{ link[i] hinge +z at {{x: i * 13, y: 0}} on link[i - 1] range [-80, 80] }}\n}}\n");
+    let src = format!("for i in 1..7 {{\n  {link}\n}}\nmotion {{\n  for i in 2..7 {{ link[i] hinge +z at {{x: i * 13, y: 0}} on link[i - 1] range [-80, 80] }}\n}}\n");
     let m = evaluate(&src);
     let told: Vec<&str> = m.notes.iter().filter(|n| n.code == "N0302").map(|n| n.text.as_str()).collect();
     assert!(told.len() == 1 && told[0].contains("The same, each at its own place: `link3`"), "{told:?} {:?}", m.diags);

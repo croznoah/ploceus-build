@@ -10,7 +10,7 @@
 //!   rim) is let go with the reference parts resting on it as loads (their weight at their
 //!   centre). Coming loose is a warning (W0541); holding is a fact on its part line.
 //!
-//! Parts screwed together, or moved by an `assembly` joint, stay where they are. The work is
+//! Parts screwed together, or moved by a `motion` joint, stay where they are. The work is
 //! capped: a few drops and a few held parts per build, each a few hundred steps at most.
 
 use ploceus_geom::math::Math;

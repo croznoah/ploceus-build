@@ -89,7 +89,7 @@ fn a_unit_behind_a_bracket() {
 
 fn latch(steps: &str) -> Model {
     built(&format!(
-        "part post material PETG fixed {{\n  b = box(20, 20, h: 40) at {{x: 40, y: 0, z: 0}}\n}}\nparam turn = 128.0892\nfor i in 1..2 {{\n  part arm[i] material PETG {{ b = box(6, 6, h: 30) at {{x: 0, y: 40 * (i - 1), z: 0}} }}\n}}\nassembly {{\n  arm[1] slide +x range [0, 60]\n  arm[2] hinge +z at {{x: 0, y: 40, z: 0}} range [0, turn]\n}}\ncheck sequence({steps})\n"
+        "part post material PETG fixed {{\n  b = box(20, 20, h: 40) at {{x: 40, y: 0, z: 0}}\n}}\nparam turn = 128.0892\nfor i in 1..2 {{\n  part arm[i] material PETG {{ b = box(6, 6, h: 30) at {{x: 0, y: 40 * (i - 1), z: 0}} }}\n}}\nmotion {{\n  arm[1] slide +x range [0, 60]\n  arm[2] hinge +z at {{x: 0, y: 40, z: 0}} range [0, turn]\n}}\ncheck sequence({steps})\n"
     ))
 }
 
@@ -118,7 +118,7 @@ fn an_order_not_found_in_time() {
 /// A bought hinge in two leaves, each on its own board, and the board turned about the drawn pin.
 #[test]
 fn a_bought_hinge_turns() {
-    let m = built("let r = 5\npart shelf material \"Birch plywood\" made: cut fixed { board = box(200, 200, h: 15) at {x: -100.5, y: 0, z: 0} }\npart flap material \"Birch plywood\" made: cut { board = box(200, 200, h: 15) at {x: 100.5, y: 0, z: 0} }\npart pin_leaf bought { h = std.hinge_pin_leaf(\"50x50\") on shelf.board.bottom at {x: 0, y: 0} spin 180 }\npart leaf bought { h = std.hinge_leaf(\"50x50\") on flap.board.bottom at {x: 0, y: 0} }\nhardware 5x12 wood screw x4 at pin_leaf.h.holes, leaf.h.holes\nassembly {\n  flap hinge pin_leaf.h.pin range [0, 170]\n  leaf with flap\n}\n");
+    let m = built("let r = 5\npart shelf material \"Birch plywood\" made: cut fixed { board = box(200, 200, h: 15) at {x: -100.5, y: 0, z: 0} }\npart flap material \"Birch plywood\" made: cut { board = box(200, 200, h: 15) at {x: 100.5, y: 0, z: 0} }\npart pin_leaf bought { h = std.hinge_pin_leaf(\"50x50\") on shelf.board.bottom at {x: 0, y: 0} spin 180 }\npart leaf bought { h = std.hinge_leaf(\"50x50\") on flap.board.bottom at {x: 0, y: 0} }\nhardware 5x12 wood screw x4 at pin_leaf.h.holes, leaf.h.holes\nmotion {\n  flap hinge pin_leaf.h.pin range [0, 170]\n  leaf with flap\n}\n");
     assert_eq!((warned(&m, "W0570"), warned(&m, "W0520")), (0, 0), "{:#?}", m.diags);
     assert!(m.notes.iter().any(|n| n.code == "N0300" && n.text.contains("moves freely")), "{:#?}", m.notes);
 }

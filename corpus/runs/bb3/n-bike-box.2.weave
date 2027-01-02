@@ -71,7 +71,7 @@ part door material PETG {
   knob = add cylinder(d: 6, h: 3) on panel.side(-y) at {z: floor_z + 3.5}
 }
 
-assembly {
+motion {
   door slide +x range [0, 46] "slides sideways out of its rails to free the battery"
 }
 

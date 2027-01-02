@@ -168,7 +168,7 @@ fn a_cycle_says_what_it_snaps_past() {
     let c = only(
         "part base material PETG fixed { plate = box(200, 100, h: 8) at {x: 0, y: 0, z: -10}\n  pin = add cylinder(d: 0.4, h: 13) at {x: 8.31, y: 0, z: -2.5} }\n\
          part bolt material PETG { b = box(0.3, 20, h: 10) at {x: 0, y: 0, z: 0} }\n\
-         assembly { bolt slide +x range [0, 60] }\ncheck cycle(bolt)\n",
+         motion { bolt slide +x range [0, 60] }\ncheck cycle(bolt)\n",
     );
     assert!(c.detail.contains("snaps past `base`") && !c.detail.contains("closest approach"), "{c:?}");
 }

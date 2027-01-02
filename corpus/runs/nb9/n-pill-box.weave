@@ -79,7 +79,7 @@ part lid7 material PETG {
   bore = cut cylinder(d: 3 + 2 * c, h: 24) at {x: 60, y: ay, z: az} along +x
 }
 
-assembly {
+motion {
   lid1 hinge +x at {y: ay, z: az} range [0, 180]
   lid2 hinge +x at {y: ay, z: az} range [0, 180]
   lid3 hinge +x at {y: ay, z: az} range [0, 180]

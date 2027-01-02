@@ -17,7 +17,7 @@ part lid material PETG {
   rib1 = add box(30, 2, h: 2) on tongue.top at {y: 30}
   rib2 = add box(30, 2, h: 2) on tongue.top at {y: 26}
 }
-assembly {
+motion {
   lid slide +y range [0, 70]
 }
 check single_solid(box)

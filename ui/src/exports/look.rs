@@ -360,7 +360,7 @@ fn laid(mut b: Build, bed: Option<[f64; 2]>) -> Build {
 fn place(b: &Build, bed: Option<[f64; 2]>) -> (Camera, Vec<Vec3>) {
     if let Some(size) = bed {
         let tall = b.parts.iter().fold(0f32, |a, p| a.max(p.hi.z));
-        return (beds::camera(false), beds::corners(size, tall, 1.0));
+        return (beds::camera(), beds::corners(size, tall, 1.0));
     }
     let cam = match &b.parts[..] {
         [one] => Camera::from_dir(side(one)),

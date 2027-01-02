@@ -34,6 +34,6 @@ check width(base) <= 105
 check depth(base) <= 105
 check height(base) <= 105
 
-assembly {
+motion {
   lid slide +x range [0, 90]   // slides all the way out the open +x end
 }

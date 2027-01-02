@@ -101,7 +101,7 @@ part door material PETG {
   thumb = add rounded_box(12, 10, h: 3, r: 2) on plate.top at {x: 12.15, y: 0}
 }
 
-assembly {
+motion {
   door slide +x range [0, 60] "slides off the battery bay and remains captured by the rails"
 }
 

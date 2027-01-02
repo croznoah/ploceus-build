@@ -13,6 +13,7 @@ pub(crate) mod fit;
 pub(crate) mod measure;
 pub(crate) mod menu;
 pub(crate) mod hand;
+pub(crate) mod lent;
 mod peek;
 mod reveal;
 mod ruler;
@@ -39,7 +40,7 @@ use measure::{MeasureKey, Measurement, draw_measure, measure, measure_feature};
 use menu::{Ask, Menu, Place};
 pub(crate) use menu::pretty;
 use reveal::{Look, Target};
-pub(crate) use tools::{Aid, Apart};
+pub(crate) use tools::{Aid, Apart, Opened, Pulled};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Section {
@@ -128,6 +129,8 @@ pub struct ModelState {
     sized_from: Option<(Measurement, f64)>,
     /// The part and face under the pointer.
     hovered: Option<(&'static str, u32)>,
+    /// The hardware line whose thing is, where that is nearer.
+    hovered_line: Option<usize>,
     /// The parts shown alone (none: all of them), and the camera's target and distance to go
     /// back to.
     alone: Vec<&'static str>,
@@ -164,6 +167,8 @@ pub struct ModelState {
     bought: crate::hardware::Bought,
     /// The parts that are the same, for the list: worked out once for a build.
     lots: Option<(ModelKind, Vec<(String, Vec<&'static str>)>)>,
+    /// The design's groups of parts.
+    groups: Option<(ModelKind, std::rc::Rc<Vec<GroupRow>>)>,
     /// A `hardware` line shown by itself, the parts round it faint (and still to be framed).
     spot: Option<(usize, bool)>,
 }
@@ -270,6 +275,79 @@ impl ModelState {
         self.menu.go(Place::part(part), now);
     }
 
+    /// The page of something bought, as a click on its row.
+    pub fn open_bought(&mut self, row: &crate::hardware::Row, now: f64) {
+        self.to_page();
+        self.deck.mode = Mode::Parts;
+        self.deck.unfold();
+        self.menu.go(Place::bought(row), now);
+    }
+
+    /// Go to what the agent shows of the parts: one of them, a feature of it measured, all of them cut
+    /// open or apart.
+    pub(crate) fn open_show(&mut self, kind: ModelKind, show: &crate::shows::Show, design: u32, now: f64) {
+        use crate::shows::{View, same};
+        if show.view == View::Section {
+            let c = self.lend_cut(design, kind, true);
+            return self.cut_at(c.asked(show.axis, show.at), design, now);
+        }
+        self.to_page();
+        (self.deck.mode, self.layout, self.section, self.spot) = (Mode::Parts, 0, None, None);
+        match show.view {
+            View::Exploded => self.pull_apart(Pulled::asked(show.axis), now),
+            _ => {
+                let b = crate::real::get(kind);
+                let part = show.part.as_deref().and_then(|p| b.as_ref()?.parts.iter().find(|x| same(x.name, p)));
+                let feature = show.feature.as_deref().and_then(|f| part?.features.iter().find(|x| same(&x.name, f))).map(|f| f.name.clone());
+                self.deck.unfold();
+                self.menu.go(Place { part: part.map(|p| p.name), feature, ..Default::default() }, now);
+            }
+        }
+    }
+
+    /// The section, for the chat's card of it. `seen`: the model is what the stage shows.
+    pub(crate) fn lend_cut(&self, design: u32, kind: ModelKind, seen: bool) -> Opened {
+        let on = seen && self.kit.out == Some(Aid::Section) && self.deck.mode == Mode::Parts;
+        // (It is cut as it is put together, however its joints are now.)
+        let span = crate::real::get(kind).and_then(|b| b.parts.iter().map(|p| (p.lo, p.hi)).reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))).unwrap_or_default();
+        Opened { open: self.section.filter(|_| on), span, unit: self.unit, from: self.looks_from(design).dir(), moved: false }
+    }
+
+    /// The exploded view, the same.
+    pub(crate) fn lend_apart(&self, seen: bool) -> Pulled {
+        let on = seen && self.kit.out == Some(Aid::Explode) && self.deck.mode == Mode::Parts;
+        Pulled { open: on.then_some(self.apart), moved: false }
+    }
+
+    /// The parts go apart like that, with the tool for it out.
+    pub(crate) fn pull_apart(&mut self, a: Apart, now: f64) {
+        if self.kit.out != Some(Aid::Explode) || self.deck.mode != Mode::Parts {
+            self.to_page();
+            (self.deck.mode, self.section, self.spot) = (Mode::Parts, None, None);
+            self.tool(Aid::Explode, now);
+        }
+        self.apart = a;
+    }
+
+    /// The view of `design`, or where it is going.
+    fn looks_from(&self, design: u32) -> Camera {
+        self.glide.get(&design).map(|g| g.1).or_else(|| self.views.get(&design).map(|v| v.cam)).unwrap_or(Camera::iso())
+    }
+
+    /// Cut the model open there, with the tool for it out. What is seen edge on is turned to.
+    pub(crate) fn cut_at(&mut self, s: Section, design: u32, now: f64) {
+        if self.kit.out != Some(Aid::Section) || self.deck.mode != Mode::Parts {
+            self.to_page();
+            (self.deck.mode, self.layout, self.spot) = (Mode::Parts, 0, None);
+            self.tool(Aid::Section, now);
+            let (to, iso) = (self.looks_from(design), Camera::iso());
+            if to.dir()[s.axis].abs() < 0.2 && let Some(v) = self.views.get(&design) {
+                self.glide.insert(design, (v.cam, Camera { yaw: iso.yaw, pitch: iso.pitch, ..to }, now));
+            }
+        }
+        self.section = Some(s);
+    }
+
     /// A file was rebuilt: the menu stays where it is as far as the new build has the same
     /// part, feature and faces.
     pub fn rebuilt(&mut self, old: ModelKind, new: ModelKind) {
@@ -315,7 +393,8 @@ impl ModelState {
         at.face = at.part.zip(at.face).and_then(|(part, face)| map(part, face));
         match at.part.and_then(|p| b.part(p)) {
             Some(p) => at.feature = at.feature.take().filter(|f| p.feature(f).is_some()),
-            None => *at = Place::default(),
+            // (A group stays open, if there still is one.)
+            None => *at = Place { groups: std::mem::take(&mut at.groups), item: at.item, ..Default::default() },
         }
         self.hovered = self.hovered.and_then(|(part, face)| Some((part, map(part, face)?)));
     }
@@ -372,6 +451,8 @@ pub fn act(app: &mut App, ctx: &egui::Context, name: &str, arg: &str) {
             let (part, feature) = arg.split_once('.').map_or((arg, None), |(p, f)| (p, Some(f.to_string())));
             st.menu.go(Place { feature, ..Place::part(crate::real::intern(part)) }, now);
         }
+        // `group:drivetrain`: that group's page.
+        "group" => st.menu.go(Place::group(&[crate::real::intern(arg)]), now),
         "face" => {
             let face = arg.rsplit_once('.').and_then(|(p, f)| Some((crate::real::intern(p), f.parse().ok()?)));
             let kind = app.projects.iter().find(|p| p.id == id).map(|p| p.model);
@@ -406,6 +487,7 @@ pub fn act(app: &mut App, ctx: &egui::Context, name: &str, arg: &str) {
         "figure" => st.ruler.wants = Some(arg.to_string()),
         "back" => st.menu.escape(now),
         "made" => st.menu.open_made(),
+        "part-more" => st.menu.open_details(),
         "sides" => st.ruler.sides = !st.ruler.sides,
         "search" => st.menu.search = Some(arg.to_string()),
         "section" => st.kit.press = Some(Aid::Section),
@@ -469,6 +551,42 @@ struct PartRow {
     /// stands for it).
     lot: String,
     same: Vec<&'static str>,
+    /// The group of the design it is in.
+    group: Option<&'static str>,
+}
+
+/// A group of the design (`group drivetrain "Drive train" { … }`) as the parts menu has it.
+struct GroupRow {
+    name: &'static str,
+    label: String,
+    /// What its row and its picture go by, which no part is called.
+    key: &'static str,
+    /// The groups it is in, from the outermost, and then it.
+    path: Vec<&'static str>,
+    /// Its parts, and those of the groups inside it.
+    parts: Vec<&'static str>,
+}
+
+impl GroupRow {
+    /// The group it is inside.
+    fn inside(&self) -> Option<&'static str> {
+        self.path.iter().rev().nth(1).copied()
+    }
+}
+
+/// The design's groups, those with a part that is there, each after the one it is inside.
+fn groups(b: &crate::real::Build) -> Vec<GroupRow> {
+    let mut out: Vec<GroupRow> = vec![];
+    for g in b.model.iter().flat_map(|m| &m.groups) {
+        let name = crate::real::intern(&g.name);
+        let parts: Vec<&'static str> = g.parts.iter().filter_map(|p| Some(b.part(p)?.name)).collect();
+        let mut path = g.inside.as_deref().and_then(|i| out.iter().find(|o| o.name == i)).map_or(vec![], |o| o.path.clone());
+        out.iter_mut().filter(|o| path.contains(&o.name)).for_each(|o| o.parts.extend(&parts));
+        path.push(name);
+        out.push(GroupRow { name, label: g.title.clone().unwrap_or_else(|| pretty(&g.name)), key: crate::real::intern(&format!("group {}", g.name)), path, parts });
+    }
+    out.retain(|g| !g.parts.is_empty());
+    out
 }
 
 /// `fmt` in ModelView: one decimal below 100.
@@ -565,32 +683,46 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let fresh = st.checks_k <= 0.0;
     let checks_k = widgets::tween(&ctx, ui.scope_id().with("checks-k"), if checks_on { 1.0 } else { 0.0 }, 0.3, widgets::ease);
     st.checks_k = checks_k;
+    let infos = renderer.parts_info(&rs.device, kind, project.theme);
     let bought_rows: Vec<(crate::hardware::Row, crate::hardware::Picture)> = real
         .as_ref()
         .map(|b| crate::hardware::bought(b))
         .unwrap_or_default()
         .into_iter()
-        .map(|r| {
+        .map(|mut r| {
+            // (A part that did not build has no page: what is bought has its own then.)
+            r.parts.retain(|p| infos.is_empty() || infos.iter().any(|i| i.0 == *p));
             let pic = app.editor.hardware.picture(&ctx, &r, THUMB, 0.2, Color32::TRANSPARENT);
             (r, pic)
         })
         .collect();
 
-    let infos = renderer.parts_info(&rs.device, kind, project.theme);
     let listed = data::parts(kind);
     if st.lots.as_ref().is_none_or(|l| l.0 != kind) {
         st.lots = real.as_ref().and_then(|b| Some((kind, crate::assemble::plan::lots(b.model.as_ref()?))));
     }
     let lots = st.lots.as_ref().map(|l| l.1.as_slice()).unwrap_or_default();
+    if st.groups.as_ref().is_none_or(|g| g.0 != kind) {
+        st.groups = real.as_ref().map(|b| {
+            let mut all = groups(b);
+            all.iter_mut().for_each(|g| g.label = crate::import::readable(ui.ctx(), &g.label, g.name));
+            (kind, std::rc::Rc::new(all))
+        });
+    }
+    let groups = st.groups.as_ref().map(|g| g.1.clone()).unwrap_or_default();
+    // (Of one inside another, the part is in that.)
+    let in_group: HashMap<&'static str, &'static str> = groups.iter().flat_map(|g| g.parts.iter().map(|p| (*p, g.name))).collect();
     let rows: Vec<PartRow> = infos
         .iter()
         .map(|(name, reference, lo, hi)| {
             let d = listed.iter().find(|p| p.name == *name);
             let features = real.as_ref().and_then(|b| b.part(name)).map(|p| p.features.iter().map(|f| f.name.clone()).collect()).unwrap_or_default();
+            // (Those of one group: the same in another is there by itself.)
+            let group = in_group.get(name).copied();
+            let lot = lots.iter().find(|l| l.1.contains(name)).map(|l| (&l.0, l.1.iter().filter(|p| in_group.get(*p).copied() == group).copied().collect::<Vec<_>>()));
             // (One whose first is not on screen speaks for itself.)
-            let lot = lots.iter().find(|l| l.1.contains(name) && infos.iter().any(|i| i.0 == l.1[0]));
-            let (lot, same) = match lot {
-                Some((what, all)) if all[0] == *name => (what.clone(), all.clone()),
+            let (lot, same) = match lot.filter(|l| infos.iter().any(|i| i.0 == l.1[0])) {
+                Some((what, all)) if all[0] == *name => (if all.len() > 1 { what.clone() } else { pretty(name) }, all),
                 Some(_) => (String::new(), vec![]),
                 None => (pretty(name), vec![*name]),
             };
@@ -598,6 +730,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
                 name,
                 lot,
                 same,
+                group,
                 label: pretty(name),
                 reference: *reference,
                 bought: real.as_ref().and_then(|b| b.part(name)).is_some_and(|p| p.bought),
@@ -611,7 +744,20 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let has_parts = !rows.is_empty();
     let printed = rows.iter().filter(|r| !r.reference).count();
     if has_parts && st.menu.at.part.is_some_and(|p| !rows.iter().any(|r| r.name == p)) {
-        st.menu.at = Place::default();
+        st.menu.at = Place::group(&st.menu.at.groups);
+    }
+    // (A group may have gone, or be inside another now.)
+    while has_parts && let Some(g) = st.menu.at.here() {
+        if let Some(row) = groups.iter().find(|x| x.name == g) {
+            if st.menu.at.groups != row.path {
+                st.menu.at.groups.clone_from(&row.path);
+            }
+            break;
+        }
+        st.menu.at.groups.pop();
+    }
+    if has_parts && st.menu.at.item.is_some_and(|k| !bought_rows.iter().any(|r| r.0.key == k)) {
+        st.menu.at.item = None;
     }
     // Parts to pull apart in the exploded view.
     let can_explode = printed > 1;
@@ -701,13 +847,23 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     // Measurements are of the design as assembled (posed, not pulled apart).
     let pose_offsets = add_poses(vec![]);
     let rotations: Vec<(&'static str, glam::Quat)> = poses.iter().map(|(n, q, _)| (*n, *q)).collect();
-    // The part the menu is on is shown alone: the rest fade
-    // out.
-    let alone: Vec<&'static str> = if !parts_on || rows.len() < 2 { vec![] } else { st.menu.at.part.into_iter().collect() };
-    let alone = if alone.iter().any(|p| hidden.contains(p)) { vec![] } else { alone };
+    // The part the menu is on is shown alone: the rest fade out. So are
+    // those of a group, on its page.
+    let item = st.menu.at.item.and_then(|k| bought_rows.iter().map(|r| &r.0).find(|r| r.key == k));
+    let alone: Vec<&'static str> = match &st.menu.at {
+        _ if !parts_on => vec![],
+        // (What is bought is shown by itself too, where the design has it in place.)
+        Place { item: Some(_), .. } => item.map(menu::things).unwrap_or_default(),
+        _ if rows.len() < 2 => vec![],
+        Place { part: Some(part), .. } => vec![part],
+        at => at.here().and_then(|name| groups.iter().find(|g| g.name == name)).map(|g| g.parts.clone()).unwrap_or_default(),
+    };
+    // (Hidden, there is nothing to show of it.)
+    let alone = if alone.iter().all(|p| hidden.contains(p)) { vec![] } else { alone };
+    let item = item.filter(|_| !alone.is_empty());
     let shown = |r: &PartRow| !hidden.contains(r.name) && (alone.is_empty() || alone.contains(&r.name));
     let (clo, chi) = content_box(&rows, &target_offsets, |_| true);
-    let framer = Framer { build: real.as_deref(), rows: &rows, rotations: &rotations, offsets: &target_offsets, size: ws.size(), room: room_to, moving: motion.then(|| (st.assembly.values.clone(), kind)), grows: st.grows };
+    let framer = Framer { build: real.as_deref(), rows: &rows, rotations: &rotations, offsets: &target_offsets, size: ws.size(), room: room_to, moving: motion.then(|| (st.assembly.values.clone(), kind)), grows: st.grows, bought: item.filter(|r| r.placed).zip(real.as_deref()).and_then(|(r, b)| crate::hardware::bounds(b, &r.lines)) };
 
     let fits = st.fits.entry(project.id).or_default();
     let view = st.views.entry(project.id).or_default();
@@ -968,8 +1124,12 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         (t, k)
     }));
     // (Stronger from the menu, where the eye still has to find it.)
-    // (A row of the list is of every part that is the same.)
+    // (A row of the list is of every part that is the same, or of a group.)
+    let over_group = st.menu.over.filter(|_| st.held.is_none()).and_then(|g| groups.iter().find(|x| x.name == g));
     let alike = pointed.as_ref().filter(|t| depth == 0 && t.feature.is_none()).map_or(&[][..], |t| {
+        if let Some(g) = over_group.filter(|g| g.parts.contains(&t.part)) {
+            return &g.parts;
+        }
         rows.iter().map(|r| &r.same).chain(bought_rows.iter().map(|b| &b.0.parts)).find(|s| s.contains(&t.part)).map_or(&[][..], |s| s.as_slice())
     });
     light.extend(alike.iter().filter(|p| Some(**p) != pointed.as_ref().map(|t| t.part)).map(|p| (Target::part(p), 1.0)));
@@ -1040,12 +1200,16 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let has_bought = real.as_deref().is_some_and(crate::hardware::has_placed);
     // Every line that buys the same as this one.
     let buys = |line: usize| bought_rows.iter().find(|(r, _)| !r.nut && r.lines.contains(&line)).map_or(&[][..], |(r, _)| r.lines.as_slice());
+    // (One that is a part of the design goes with it. And with one shown alone the others go.)
+    let gone = |i: usize| match (&real, item) {
+        (_, Some(r)) => !r.lines.contains(&i),
+        (Some(b), _) => b.hardware[i].line.part.as_deref().is_some_and(|p| hidden.contains(p)) || bought_rows.iter().any(|(r, _)| !r.nut && hidden.contains(r.key) && r.lines.contains(&i)),
+        _ => false,
+    };
     let bought = match &real {
         Some(b) if has_bought => {
-            let lit = st.spot.map(|s| s.0).or(st.menu.line.filter(|_| depth == 0 && parts_on));
-            // (One that is a part of the design goes with it.)
-            let gone = |i: usize| b.hardware[i].line.part.as_deref().is_some_and(|p| hidden.contains(p));
-            st.bought.surfaces(&rs.device, &ctx, kind, b, (lit.map_or(&[], |l| buys(l)), ORANGE), gone)
+            let lit = st.spot.map(|s| s.0).or(st.menu.line.or(st.hovered_line).filter(|_| depth == 0 && parts_on && item.is_none()));
+            st.bought.surfaces(&rs.device, &ctx, kind, b, (lit.map_or(&[], |l| buys(l)), ORANGE), &gone)
         }
         _ => vec![],
     };
@@ -1060,6 +1224,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let clear: Vec<&'static str> = opacity.iter().filter(|o| o.1 < 0.6).map(|o| o.0).chain(hidden.iter().copied()).collect();
     let o = RenderOpts {
         bought,
+        bought_alone: item.is_some(),
         background: Some(t.viewer),
         dark: t.dark,
         edges,
@@ -1105,7 +1270,16 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     for r in &rows {
         let key = (kind, u32::from_be_bytes(project.theme.to_array()), r.name);
         if !st.previews.contains_key(&key) {
-            let (target, size) = renderer.thumbnail_of(&rs, kind, project.theme, 96.0, ui.ctx().pixels_per_point().max(1.0), Some(r.name));
+            let (target, size) = renderer.thumbnail_of(&rs, kind, project.theme, 96.0, ui.ctx().pixels_per_point().max(1.0), &[r.name]);
+            st.previews.insert(key, (target.tex.unwrap(), size));
+            st.preview_targets.push((key, target));
+        }
+    }
+
+    for g in groups.iter() {
+        let key = (kind, u32::from_be_bytes(project.theme.to_array()), g.key);
+        if !st.previews.contains_key(&key) {
+            let (target, size) = renderer.thumbnail_of(&rs, kind, project.theme, 96.0, ui.ctx().pixels_per_point().max(1.0), &g.parts);
             st.previews.insert(key, (target.tex.unwrap(), size));
             st.preview_targets.push((key, target));
         }
@@ -1117,15 +1291,25 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let there = |n: &str| rows.iter().any(|r| r.name == n && shown(r));
     let beneath = |pos: egui::Pos2| {
         let (o, d) = cam.ray(pos - ws.min.to_vec2(), ws.size());
-        pick(picks, &offsets, &rotations, there, |_| false, clip, o, d).map(|(part, face, _)| (part, face))
+        pick(picks, &offsets, &rotations, there, |_| false, clip, o, d)
     };
-    let hit = resp.hover_pos().filter(|_| !resp.dragged() && parts_on && (!ruling || siding) && st.hand.points()).and_then(beneath);
+    // (A screw is a thing of its own among the parts, and not on the page of one.)
+    let screw = |pos: egui::Pos2, past: Option<f32>| {
+        let b = real.as_deref().filter(|_| depth == 0 && item.is_none() && !aiding && !siding && parts_on)?;
+        let turned = |n: &str| rotations.iter().find(|x| x.0 == n).map_or(glam::Quat::IDENTITY, |x| x.1);
+        let moved = |n: &str| offsets.iter().find(|x| x.0 == n).map_or(Vec3::ZERO, |x| x.1);
+        st.bought.hit(b, |n| there(n).then(|| (turned(n), moved(n))), gone, clip, cam.ray(pos - ws.min.to_vec2(), ws.size())).filter(|h| past.is_none_or(|p| h.1 <= p)).map(|h| h.0)
+    };
+    let hit = resp.hover_pos().filter(|_| !resp.dragged() && parts_on && (!ruling || siding) && st.hand.points());
+    let (at, hit) = (hit, hit.and_then(beneath));
+    let line = at.and_then(|at| screw(at, hit.map(|h| h.2)));
+    let hit = hit.filter(|_| line.is_none()).map(|(part, face, _)| (part, face));
     // (On an edge it is the side that would move with it.)
     let aim = st.hand.aims().filter(|_| parts_on);
     let hit = aim.flatten().or(hit);
     let lit = aim.unwrap_or(hit);
-    if st.hovered != lit {
-        st.hovered = lit;
+    if st.hovered != lit || st.hovered_line != line {
+        (st.hovered, st.hovered_line) = (lit, line);
         ctx.request_repaint();
     }
     // A click opens the part, then measures its sides; on nothing, it goes back.
@@ -1137,8 +1321,16 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     // handle. And just beside the model it is still on that.)
     let clicked = resp.interact_pointer_pos().filter(|_| resp.clicked() && parts_on).and_then(|at| {
         let near = [0.0, 4.0, 8.0].into_iter().flat_map(|far| (0..8).map(move |i| at + far * egui::Vec2::angled(i as f32 * std::f32::consts::FRAC_PI_4)));
-        near.into_iter().find_map(beneath)
+        near.into_iter().find_map(|at| {
+            let part = beneath(at);
+            match screw(at, part.map(|h| h.2)) {
+                Some(line) => Some(Err(line)),
+                None => part.map(|(part, face, _)| Ok((part, face))),
+            }
+        })
     });
+    let screwed = clicked.and_then(Result::err).and_then(|l| bought_rows.iter().map(|r| &r.0).find(|r| !r.nut && r.lines.contains(&l)));
+    let clicked = clicked.and_then(Result::ok);
     if resp.clicked() && siding {
         st.ruler.pick(real.as_deref().zip(clicked).map(|(b, (part, face))| Place::face(b, part, face)));
     } else if resp.clicked()
@@ -1146,10 +1338,11 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         && !ruling
         && !st.hand.takes()
         // (On nothing, to be done with what was typed: that is all it is for.)
-        && !(clicked.is_none() && st.hand.closes())
+        && !(clicked.is_none() && screwed.is_none() && st.hand.closes())
         && let Some(b) = real.as_deref()
     {
         let to = match clicked {
+            _ if let Some(r) = screwed => Place { groups: st.menu.at.groups.clone(), ..Place::bought(r) },
             Some((part, face)) if one => Place::face(b, part, face),
             _ => st.menu.at.clicked(b, clicked),
         };
@@ -1324,7 +1517,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         // (The tool has said which.)
     } else if resp.hovered() && ruling && !siding && st.ruler.aims() {
         ctx.set_cursor_icon(CursorIcon::Crosshair);
-    } else if resp.hovered() && hit.is_some() {
+    } else if resp.hovered() && (hit.is_some() || line.is_some()) {
         ctx.set_cursor_icon(CursorIcon::PointingHand);
     } else if resp.hovered() {
         ctx.set_cursor_icon(CursorIcon::Grab);
@@ -1349,6 +1542,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         project: &project,
         real: real.as_deref(),
         rows: &rows,
+        groups: &groups,
         bought: &bought_rows,
         status: doc_status.as_ref(),
         built,
@@ -1360,6 +1554,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         free,
         framer: &framer,
         lit: over.as_ref(),
+        lit_line: st.hovered_line,
         hands,
     };
     let leaving = st.deck.leaving().filter(|_| has_parts);
@@ -1455,7 +1650,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
                 if come <= 0.0 {
                     continue;
                 }
-                let v = tools::Shown { t: &t, unit: st.unit, live: st.kit.out == Some(a), come, r, clip, most: slot.most() };
+                let v = tools::Shown { t: &t, unit: st.unit, live: st.kit.out == Some(a), come, r, clip, most: slot.most(), home: None };
                 let did = match a {
                     Aid::Explode => st.apart.card(ui, &v),
                     Aid::Section => {
@@ -1583,6 +1778,7 @@ struct Over<'a> {
     project: &'a crate::data::Project,
     real: Option<&'a crate::real::Build>,
     rows: &'a [PartRow],
+    groups: &'a [GroupRow],
     bought: &'a [(crate::hardware::Row, crate::hardware::Picture)],
     status: Option<&'a DocStatus>,
     built: bool,
@@ -1596,6 +1792,7 @@ struct Over<'a> {
     free: Rect,
     framer: &'a Framer<'a>,
     lit: Option<&'a Target>,
+    lit_line: Option<usize>,
     /// What can be done to the design by hand.
     hands: Option<Hands>,
 }
@@ -1709,9 +1906,7 @@ fn card(app: &mut App, ui: &mut Ui, o: &Over, mode: Mode) {
     }
     let (mut cui, tf) = o.layer(ui, "deck-card", 0.24);
     let tf = o.aside(ui, &mut cui, tf);
-    let mut open = false;
-    let mut on = None;
-    let (mut asks, mut custom, mut details, mut made) = (vec![], None, None, None);
+    let (mut on, mut asks) = (None, vec![]);
     match mode {
         Mode::Parts => {
             let none = HashSet::new();
@@ -1732,11 +1927,13 @@ fn card(app: &mut App, ui: &mut Ui, o: &Over, mode: Mode) {
                 t: o.t,
                 project: o.project,
                 rows: o.rows,
+                groups: o.groups,
                 hardware: o.bought,
                 build: o.real,
                 previews: &st.previews,
                 hidden: st.hidden.get(&o.project.id).unwrap_or(&none),
                 lit: o.lit,
+                lit_line: o.lit_line,
                 edits: o.hands.as_ref().is_some_and(|h| h.offers.any),
                 paint: st.menu.at.part.and_then(|p| st.hand.painting(p)),
                 sizes: st.menu.at.part.zip(o.real).map_or([None; 3], |(p, b)| st.hand.card_sizes(b, p)),
@@ -1765,80 +1962,90 @@ fn card(app: &mut App, ui: &mut Ui, o: &Over, mode: Mode) {
         st.listed = on;
         ui.ctx().request_repaint();
     }
+    let (design, real) = (o.project.id, o.real);
     for a in asks {
         ui.ctx().request_repaint();
-        match a {
-            Ask::Go(to) => {
-                // (Opening a hidden part from the list shows it.)
-                if st.menu.at.depth() == 0
-                    && let Some(p) = to.part
-                {
-                    st.hidden.entry(o.project.id).or_default().remove(p);
-                }
-                st.menu.go(to, o.now);
-            }
-            Ask::Eye(parts) => {
-                let hidden = st.hidden.entry(o.project.id).or_default();
-                if parts.iter().all(|p| hidden.contains(p)) {
-                    parts.iter().for_each(|p| _ = hidden.remove(p));
-                } else {
-                    hidden.extend(parts);
-                }
-            }
-            Ask::Details(key) => details = Some(key),
-            Ask::Row(feature, pos) => {
-                st.menu.of = Some((feature, pos));
-                custom = Some(pos);
-            }
-            Ask::Made(of, pos) => {
-                if let (Some(b), Some(d)) = (o.real, app.docs.get(&o.project.id))
-                    && let Some(p) = st.menu.at.part.and_then(|p| b.part(p))
-                {
-                    let c = hand::made::choices(of, b, p, &d.text);
-                    made = Some((c.items.clone(), pos));
-                    st.menu.made = Some(c);
-                }
-            }
-            Ask::Paint(at) => {
-                if let (Some(b), Some(d)) = (o.real, app.docs.get_mut(&o.project.id))
-                    && let Some(p) = st.menu.at.part.and_then(|p| b.part(p))
-                {
-                    st.hand.paints(d, p, at, o.now);
-                }
-            }
-            Ask::Size(axis, how) => {
-                if let Some(p) = st.menu.at.part {
-                    st.hand.sized_on_card(p, axis, how);
-                }
-            }
-            Ask::Full(x) => {
-                if let (Some(b), Some(d)) = (o.real, app.docs.get_mut(&o.project.id)) {
-                    st.hand.fills(d, b, x, o.now);
-                }
-            }
-            Ask::Rename(feature, to) => st.hand.todo = Some(hand::Todo::Rename(feature, to)),
-            Ask::Attach(part) => app.editor.chat.toggle_part(o.project.id, part, o.now),
-            Ask::Open => open = true,
+        if matches!(a, Ask::Open) {
+            app.editor.model.deck.set_open(o.ws, true);
+            continue;
         }
+        asked(app, ui.ctx(), (design, real), a, o.now);
     }
-    if open {
-        st.deck.set_open(o.ws, true);
-        ui.ctx().request_repaint();
-    }
-    if let Some(key) = details {
-        crate::hardware::open_row(app, key);
-    }
-    if let Some((items, pos)) = made {
-        app.open_custom_menu(ui.ctx(), "part-made", items, pos, false);
-    }
-    if let Some(pos) = custom {
-        let mut items = vec![MenuItem::new(icons::RULER, "Change numbers"), MenuItem::new(icons::PENCIL, "Rename"), MenuItem::new(icons::COPY, "Copy")];
-        let menu = &app.editor.model.menu;
-        if let Some(cuts) = menu.of.as_ref().and_then(|(f, _)| flips(app.docs.get(&o.project.id), menu.at.part, f)) {
-            items.push(if cuts { MenuItem::new(icons::BOX, "Make it solid") } else { MenuItem::new(icons::SCISSORS, "Cut it out") });
+}
+
+/// Do what the parts menu has to do, or the chat's card of a part, on the page that is open.
+fn asked(app: &mut App, ctx: &egui::Context, (design, real): (u32, Option<&crate::real::Build>), a: Ask, now: f64) {
+    ctx.request_repaint();
+    let st = &mut app.editor.model;
+    let part = st.menu.at.part;
+    match a {
+        Ask::Go(to) => {
+            // (Opening a hidden part from the list shows it, and so does a group that is all hidden.)
+            let hidden = st.hidden.entry(design).or_default();
+            if st.menu.at.depth() == 0
+                && let Some(p) = to.part
+            {
+                hidden.remove(p);
+            } else if let (Some(key), Some(b)) = (to.item, real) {
+                crate::hardware::bought(b).iter().filter(|r| r.key == key).flat_map(menu::things).for_each(|p| _ = hidden.remove(p));
+            } else if to.part.is_none()
+                && st.menu.at.part.is_none()
+                && to.groups.len() > st.menu.at.groups.len()
+                && let Some(g) = st.groups.as_ref().and_then(|g| g.1.iter().find(|x| Some(x.name) == to.here()))
+                && g.parts.iter().all(|p| hidden.contains(p))
+            {
+                g.parts.iter().for_each(|p| _ = hidden.remove(p));
+            }
+            st.menu.go(to, now);
         }
-        items.extend([MenuItem::Sep, MenuItem::new(icons::TRASH2, "Delete").danger()]);
-        app.open_custom_menu(ui.ctx(), "made-from", items, pos, false);
+        Ask::Eye(parts) => {
+            let hidden = st.hidden.entry(design).or_default();
+            if parts.iter().all(|p| hidden.contains(p)) {
+                parts.iter().for_each(|p| _ = hidden.remove(p));
+            } else {
+                hidden.extend(parts);
+            }
+        }
+        Ask::Row(feature, pos) => {
+            let mut items = vec![MenuItem::new(icons::RULER, "Change numbers"), MenuItem::new(icons::PENCIL, "Rename"), MenuItem::new(icons::COPY, "Copy")];
+            if let Some(cuts) = flips(app.docs.get(&design), part, &feature) {
+                items.push(if cuts { MenuItem::new(icons::BOX, "Make it solid") } else { MenuItem::new(icons::SCISSORS, "Cut it out") });
+            }
+            items.extend([MenuItem::Sep, MenuItem::new(icons::TRASH2, "Delete").danger()]);
+            st.menu.of = Some((feature, pos));
+            app.open_custom_menu(ctx, "made-from", items, pos, false);
+        }
+        Ask::Made(of, pos) => {
+            if let (Some(b), Some(d)) = (real, app.docs.get(&design))
+                && let Some(p) = part.and_then(|p| b.part(p))
+            {
+                let c = hand::made::choices(of, b, p, &d.text);
+                let items = c.items.clone();
+                st.menu.made = Some(c);
+                app.open_custom_menu(ctx, "part-made", items, pos, false);
+            }
+        }
+        Ask::Paint(at) => {
+            if let (Some(b), Some(d)) = (real, app.docs.get_mut(&design))
+                && let Some(p) = part.and_then(|p| b.part(p))
+            {
+                st.hand.paints(d, p, at, now);
+            }
+        }
+        Ask::Size(axis, how) => {
+            if let Some(p) = part {
+                st.hand.sized_on_card(p, axis, how);
+            }
+        }
+        Ask::Full(x) => {
+            if let (Some(b), Some(d)) = (real, app.docs.get_mut(&design)) {
+                st.hand.fills(d, b, x, now);
+            }
+        }
+        Ask::Rename(feature, to) => st.hand.todo = Some(hand::Todo::Rename(feature, to)),
+        Ask::Attach(part) => app.editor.chat.toggle_part(design, part, now),
+        // (The card's own to do.)
+        Ask::Open => {}
     }
 }
 

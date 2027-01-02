@@ -36,6 +36,9 @@ Status: **done** = built, tried and working · **planned** = not written yet
 | Designs in several files, all the way (round 8) | Functions, lists and loop names reach the files that use them; loads and checks in the main file may name parts of an included one | Splitting a big design up broke its functions and left its strength unchecked | done |
 
 | What a part is made of, and how (materials) | `part arm material al6061 made: machined { … }`, `grain: x` for wood, `include "arm.step" material al6061` | Weight, strength and heat need to know it, and `made:` checks that a shop can make it | done |
+| Groups of parts (2027-01-01) | `group drivetrain "Drive train" { axle, group gears { mid_gear, axle_gear } }`: one row of the parts menu, which opens their own page and shows them alone; one inside another is a row of that page. `peg` there is every `peg[i]`, and a group's name puts that one inside. `include "leg.weave" as left` is a group `left` by itself, with the file's own inside it. Changes nothing about the parts; a name that is no part, or a part in two groups, is a warning (W0690), and the parts in none are a note (N0690). Imports write one for each assembly of the CAD file, and those inside it where it has more than eight parts | A design of 40 or 200 parts was one long list; then a group of 54 was | done |
+| The steps to put it together (2027-01-01) | `assembly { body; make wings "Wings" { slide, wing_front, wing_back }; wings "Until the slide drops over the rod."; check "Turn the crank." }`: a line is a step, `make` is built by itself first and then used like a part, text in quotes is for what the shapes do not show, `check` is to try. Screws, nuts and glue go in by themselves. Each step is tried against the real shapes: W0692 says what is in the way and an order that works, W0691 a name that is wrong, N0691 what is left out, or asks for the block when the order worked out without one leaves parts hanging | The order worked out from the shapes put loose parts in the air, where a person builds the wings on the table first | done |
+| What glue it is (2027-01-01) | `glue horn to body with superglue`, `with "Titebond III" @"https://…" 15 MPa`: on the list to buy, and in the step where the two meet, with how long to hold it and where it dries; the strength may be left out | Glue was only a strength for the simulation: nothing said what to buy or when it goes on | done |
 | A material of your own (materials) | `material my_alloy from al6061 { yield: 310 MPa }` | Only the built-in table could be named | done |
 | Files from other CAD programs (import) | `import("arm.igs")`, also BREP, FCStd, STL, OBJ, 3MF, PLY and AMF, `scale: 25.4` where the file does not say its unit, and `import("plate.dxf", h: 3)` for an outline. A solid that cannot be read is left out and said (W0615), not the whole file refused; `ploceus import a.step b.stl -o folder` makes a design of them | People come from other programs with whatever those export | done |
 | A face by its number (import) | `fixed arm.body.face(7)`, `load 20 N on arm.body.face(7) toward -z`: the number that messages and `ploceus import` give | An imported hole has no name and faces no way, so nothing could be held or loaded there | done |
@@ -136,6 +139,10 @@ Status: **done** = built, tried and working · **planned** = not written yet
 | A hardware line's note before its nut (round 30) | `hardware M4x16 socket x1 at a.h "lid" nut: hex` is read as with the note last | An error with a wrong fix | done |
 
 ## Existing lines that now mean something else
+
+Since the assembly steps (January 2027):
+
+- **Joints and mates are in `motion { … }`.** `assembly { … }`, which held them, is the steps to put the thing together.
 
 Since the accuracy work (December 2026):
 
@@ -342,5 +349,4 @@ Before that:
 | Does it float | A check for boats, soap dishes and bath toys |
 | How many to print | A part printed several times, said once |
 | Named resting positions | `position winter { … }`: parts taken out, turned and put back, each position checked like the first |
-| An assembly order given by the designer | Steps to check, where now one is searched for |
 | Turned parts | `made: turned`, checked against what a lathe can cut |

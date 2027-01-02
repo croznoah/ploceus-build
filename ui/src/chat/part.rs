@@ -182,7 +182,7 @@ pub(super) fn bring(app: &mut App, ctx: &egui::Context) {
     let src = app.docs.get(&design).map(|d| d.text.clone()).unwrap_or_default();
     let file = file.and_then(|f| f.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or_else(|| "design.weave".into());
     for part in due {
-        let picture = app.renderer.as_mut().zip(app.rs.as_ref()).filter(|_| b.part(&part).is_some()).and_then(|(g, rs)| g.thumbnail_of(rs, kind, color, 256., 2., Some(&part)).0.snapshot(rs));
+        let picture = app.renderer.as_mut().zip(app.rs.as_ref()).filter(|_| b.part(&part).is_some()).and_then(|(g, rs)| g.thumbnail_of(rs, kind, color, 256., 2., &[&part]).0.snapshot(rs));
         let Some(draft) = app.editor.chat.drafts.get_mut(&key) else { return };
         draft.made(&part, kind);
         // (Gone from the design since: it stays as it was attached.)

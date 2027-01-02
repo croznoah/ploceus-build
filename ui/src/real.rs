@@ -224,7 +224,7 @@ pub struct Build {
     pub errors: usize,
     /// The other files the design reads (`use`, `include`): as shown, and where they are.
     pub files: Vec<(String, PathBuf)>,
-    /// Joints from `assembly` blocks, and what the motion check found them running into.
+    /// Joints from `motion` blocks, and what the motion check found them running into.
     pub joints: Vec<ploceus_eval::motion::Joint>,
     pub collisions: Vec<ploceus_eval::motion::Collision>,
     /// The design's `hardware` lines, in its own file and the files it reads.

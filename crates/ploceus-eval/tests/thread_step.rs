@@ -53,14 +53,14 @@ fn mates_says_what_is_wrong() {
 fn jammed_threads_are_swept_once_not_step_by_step() {
     // The exact solid jammed threads share is slow to work out: once is enough.
     let at = if has(&evaluate(&pair(-6.0, "", "")), "W0520") { -6.0 } else { -6.75 };
-    let m = evaluate(&pair(at, "", "assembly {\n  bolt screw +z at {x: 0, y: 0, z: 0} lead 1.5 range [0, 720]\n}\n"));
+    let m = evaluate(&pair(at, "", "motion {\n  bolt screw +z at {x: 0, y: 0, z: 0} lead 1.5 range [0, 720]\n}\n"));
     let d = m.diags.iter().find(|d| d.code == "W0570").unwrap_or_else(|| panic!("{:?}", m.diags));
     assert!(d.message.contains("`bolt` runs into `nut`") && d.message.contains("bolt.thread"), "{}", d.message);
 }
 
 #[test]
 fn a_joint_can_name_a_part_called_screw() {
-    let src = "part base material PLA {\n  b = box(20, 20, h: 2)\n}\npart screw material PLA {\n  b = box(4, 4, h: 4) at {x: 0, y: 0, z: 5}\n}\npart belt material PLA {\n  b = box(4, 4, h: 4) at {x: 0, y: 0, z: 10}\n}\npart cap material PLA {\n  b = box(4, 4, h: 4) at {x: 0, y: 0, z: 15}\n}\nassembly {\n  screw slide +y range [0, 5]\n  belt with screw\n  cap slide +y follows screw ratio 0.00486\n}\n";
+    let src = "part base material PLA {\n  b = box(20, 20, h: 2)\n}\npart screw material PLA {\n  b = box(4, 4, h: 4) at {x: 0, y: 0, z: 5}\n}\npart belt material PLA {\n  b = box(4, 4, h: 4) at {x: 0, y: 0, z: 10}\n}\npart cap material PLA {\n  b = box(4, 4, h: 4) at {x: 0, y: 0, z: 15}\n}\nmotion {\n  screw slide +y range [0, 5]\n  belt with screw\n  cap slide +y follows screw ratio 0.00486\n}\n";
     let m = evaluate(src);
     assert_eq!(m.errors(), 0, "{:?}", m.diags);
     assert_eq!(m.joints[0].carries, ["belt"]);

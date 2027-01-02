@@ -39,7 +39,7 @@ part wheel_d material PETG {
   bore = cut cylinder(d: 6 + 2 * c, h: 8) at {x: -ax, y: -26 - c, z: az} along +y
 }
 
-assembly {
+motion {
   wheel_a hinge y at {x: ax, z: az}
   wheel_b hinge y at {x: -ax, z: az}
   wheel_c hinge y at {x: ax, z: az}

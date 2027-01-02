@@ -68,6 +68,8 @@ A face keeps its name when later features trim it or merge it with a flush neigh
 | W0643 | a loaded column buckles in a case, long before the material gives | thicker across its thinnest way, shorter, or held at its loaded end too |
 | W0642 | a `rests` face with nothing at it, and the loads go away from it: it holds nothing | rest the face the message names, the one a part lies against |
 | W0647 | a load on the faces that are `fixed`: it goes straight into what holds the part | hold it where it is screwed or clamped, load the face that is pushed on |
+| W0691, W0692 | a line of the `assembly`: a name it cannot use, or a step that cannot be done | the message names an order that works: reorder, or `make` the parts that only go in together (ploceus-assembly) |
+| W0693 | `glue … with` a glue it does not know | one of those it names, or the product in quotes |
 | W0648 | two loads of one case on the same face pull against each other: together they do nothing | put each on its own side, or in a `loadcase` of its own |
 | W0649 | a clip, a hinge or a bent part is stretched past what its material takes, though the check may hold | a longer or thinner arm, less travel, or a material that stretches further |
 | E0505 | `pocket` without `on` | pockets are cut into a face |

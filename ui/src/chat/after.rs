@@ -68,7 +68,7 @@ pub(super) fn error_card(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, id: u64, te
     let (x, tw) = (pos.x + 38.0, w - 38.0 - 14.0);
     let th = md_measure(ui, tw, text, PROSE, PROSE_LH);
     let h = 12.0 + th + if last { 10.0 + 30.0 } else { 0.0 } + 12.0;
-    p.rect(Rect::from_min_size(pos, vec2(w, h)), cr(14.0), t.bg, Stroke::new(1.0, t.line2), StrokeKind::Inside);
+    p.rect(Rect::from_min_size(pos, vec2(w, h)), cr(around::ROUND), t.bg, Stroke::new(1.0, t.line2), StrokeKind::Inside);
     paint(&p, icons::CIRCLE_ALERT, pos2(pos.x + 21.0, pos.y + 12.0 + (PROSE * PROSE_LH).round() / 2.0), 16.0, t.bad);
     md(ui, &p, pos2(x, pos.y + 12.0), tw, text, PROSE, PROSE_LH, t.text);
     if last {

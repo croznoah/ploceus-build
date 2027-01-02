@@ -7,7 +7,7 @@ include "parts/drawer2.weave"
 include "parts/drawer3.weave"
 include "parts/phone.weave"
 
-assembly {
+motion {
   drawer1 slide -y range [0, 130]
   drawer2 slide -y range [0, 130]
   drawer3 slide -y range [0, 130]

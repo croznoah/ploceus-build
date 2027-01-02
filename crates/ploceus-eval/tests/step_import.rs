@@ -252,7 +252,7 @@ fn include_brings_in_a_part_for_each_solid() {
     // Fits inside the file are the file's: said, not warned of.
     assert!(m.notes.iter().any(|n| n.text.contains("imported together")), "{:?}", m.notes.iter().map(|n| &n.text).collect::<Vec<_>>());
     // Named, placed and moved by the design that includes it.
-    let m = built(&dir, "include \"asm.step\" as jig material al6061 at {x: 100}\nassembly {\n  jig_pin_1 slide +z at {x: 90, y: 0, z: 0} range [0, 8]\n}\n");
+    let m = built(&dir, "include \"asm.step\" as jig material al6061 at {x: 100}\nmotion {\n  jig_pin_1 slide +z at {x: 90, y: 0, z: 0} range [0, 8]\n}\n");
     assert!(errors(&m).is_empty(), "{:?}", errors(&m));
     assert_eq!(names(&m), ["jig_base_plate", "jig_pin_1", "jig_pin_2", "jig_part_608_2rs_block"]);
     assert!((v(&m, 1).centroid.x - 90.0).abs() < 1e-6);

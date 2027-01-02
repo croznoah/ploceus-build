@@ -216,7 +216,7 @@ impl Plan {
         out
     }
 
-    fn order_into(&self, u: usize, out: &mut Vec<(String, usize)>) {
+    pub(crate) fn order_into(&self, u: usize, out: &mut Vec<(String, usize)>) {
         if self.units[u].broken {
             return;
         }
@@ -254,7 +254,7 @@ impl Plan {
                         self.merge_into(*c, items, from);
                     }
                 }
-                Item::Part(_) | Item::Assembly { .. } | Item::Hardware { .. } | Item::Weld { .. } | Item::Glue { .. } | Item::Precise { .. } | Item::Check { .. } | Item::Require { .. } => {
+                Item::Part(_) | Item::Motion { .. } | Item::Hardware { .. } | Item::Weld { .. } | Item::Glue { .. } | Item::Precise { .. } | Item::Check { .. } | Item::Require { .. } => {
                     items.push(it.clone());
                     from.push(u);
                 }
@@ -513,7 +513,7 @@ impl Loader {
         }
         if self.resolved.insert(i) {
             // Parts of a used file are not built here, so only its values are checked.
-            let values = File { items: f.items.iter().filter(|i| !matches!(i, Item::Part(_) | Item::Include { .. } | Item::Assembly { .. } | Item::Check { .. } | Item::Require { .. } | Item::Accept { .. } | Item::Loads { .. } | Item::Hardware { .. } | Item::Weld { .. } | Item::Glue { .. } | Item::Precise { .. })).cloned().collect() };
+            let values = File { items: f.items.iter().filter(|i| !matches!(i, Item::Part(_) | Item::Include { .. } | Item::Motion { .. } | Item::Check { .. } | Item::Require { .. } | Item::Accept { .. } | Item::Group { .. } | Item::Assembly { .. } | Item::Loads { .. } | Item::Hardware { .. } | Item::Weld { .. } | Item::Glue { .. } | Item::Precise { .. })).cloned().collect() };
             let d = ploceus_lang::resolve::resolve_with(&values, &outside);
             self.plan.diags.extend(d);
         }
@@ -669,7 +669,7 @@ fn rename_file(f: &mut File, map: &HashMap<String, String>) {
             }
             Item::Let { value, .. } => rename_expr(value, map),
             Item::Check { expr, .. } | Item::Require { expr, .. } => rename_expr(expr, map),
-            Item::Assembly { lines, .. } => {
+            Item::Motion { lines, .. } => {
                 for l in lines {
                     to(&mut l.subject.name);
                     rename_clauses(&mut l.clauses, map);
@@ -700,6 +700,8 @@ fn rename_file(f: &mut File, map: &HashMap<String, String>) {
                     }
                 }
             }
+            Item::Group(g) => g.names_mut(&mut |n| to(n)),
+            Item::Assembly { lines, .. } => lines.iter_mut().for_each(|l| l.names_mut(&mut |n| to(n))),
             Item::Sketch { lines, .. } => {
                 for (_, e) in lines {
                     rename_expr(e, map);

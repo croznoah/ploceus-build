@@ -4,13 +4,22 @@
 //! The order is `check assembly_order()`'s (`order`): the assembly taken apart, backwards. What is
 //! alike or touches comes out together, so that a step is one place of the design. Bought things
 //! listed on `hardware` lines go in as soon as all they pass through is there.
+//!
+//! Where the design has an `assembly` block, the steps are that one's (`follow`).
 
 use crate::order::{Screws, Step, order};
 use crate::plan::Solid;
 use crate::{Model, PartModel};
 use ploceus_geom::math::Math;
 use ploceus_geom::{Frame, Vec3, v3};
-use std::collections::HashMap;
+use ploceus_lang::Span;
+use std::collections::{HashMap, HashSet};
+
+mod follow;
+mod glued;
+
+pub use follow::{Said, Sub};
+pub use glued::Glued;
 
 /// One thing that goes in: a part, or one of a hardware line's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -32,7 +41,7 @@ pub struct Piece {
     pub turn: usize,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Stage {
     /// "Legs".
     pub label: String,
@@ -44,11 +53,26 @@ pub struct Stage {
     pub views: Vec<Vec3>,
     /// No way in was found for something in this step: what is in the way.
     pub stuck: Option<String>,
+    /// What is glued, taped or pasted in it.
+    pub glued: Vec<Glued>,
+    /// What to try, now that it is done.
+    pub tries: Vec<String>,
+    /// It is a step of something put together by itself: index into `Guide::subs`.
+    pub within: Option<usize>,
+    /// Those put together before that go in in it, one for each.
+    pub brings: Vec<usize>,
+    /// All that is in those.
+    pub brought: Vec<Item>,
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct Guide {
     pub stages: Vec<Stage>,
+    pub subs: Vec<Sub>,
+    /// What is wrong with the design's own steps.
+    pub said: Vec<Said>,
+    /// Something hangs in the air in a step, with no recipe that says how it goes.
+    pub loose: Vec<usize>,
 }
 
 /// Words in a part's name that say which of several like it is, not what it is.
@@ -266,6 +290,14 @@ pub fn guide(model: &Model, budget_ms: f64) -> Guide {
     let on = if on.is_empty() { built.clone() } else { on };
     let first = |of: &[usize]| of.iter().copied().filter(|&i| !parts[i].given).max_by(|&a, &b| solids[a].as_ref().map_or(0.0, size).total_cmp(&solids[b].as_ref().map_or(0.0, size)));
     let base = if built.iter().any(|&i| parts[i].fixed) { None } else { middle(&w, &on).or_else(|| first(&built)) };
+    if let Some(recipe) = &model.recipe {
+        let (screws, own) = crate::order::screws(parts, &solids);
+        let mut bought = bought(model, &solids, &screws, &own);
+        let stand = stand_ins(model, &solids, &mut bought);
+        let mut g = follow::follow(&mut w, recipe, bought, stand, base);
+        glued::put(&w, &mut g);
+        return g;
+    }
     let found = order(parts, &solids, base, budget_ms, Some(&near));
     let (steps, mut start, stuck) = match found.done {
         Ok((steps, left)) => (steps, left, None),
@@ -300,7 +332,72 @@ pub fn guide(model: &Model, budget_ms: f64) -> Guide {
     let mut puts = loose;
     let steps = sensible(&mut w, &start, &puts, forward(steps));
     cut.follow(&mut w, &steps, &mut puts, &mut start.clone(), &[]);
-    cut.finish(&w)
+    let mut g = cut.finish(&w);
+    g.loose = loose_in(&w, &g);
+    glued::put(&w, &mut g);
+    g
+}
+
+/// The fewest parts that an order of their own is asked for.
+const MANY: usize = 10;
+/// How long the order may be looked for only to see whether one is to be asked for, ms.
+const GLANCE: f64 = 300.0;
+
+/// What a build says of how the design goes together: what is wrong with its `assembly`, or, in one
+/// of many parts without one, what hangs loose in the order worked out for it.
+pub(crate) fn told(m: &mut Model) {
+    if m.diags.iter().any(|d| d.severity == ploceus_lang::Severity::Error) {
+        return;
+    }
+    if m.recipe.is_some() {
+        for s in guide(m, 0.0).said {
+            match s.span {
+                Some(at) => {
+                    let d = ploceus_lang::Diag::warning(s.code, s.text, at);
+                    m.diags.push(if s.fix.is_empty() { d } else { d.fix(s.fix) });
+                }
+                None => m.notes.push(crate::Note::new("N0691", format!("assembly: {}: {}", s.text, s.fix))),
+            }
+        }
+        m.diags.sort_by_key(|d| d.span.start);
+        return;
+    }
+    if m.parts.iter().filter(|p| p.body.is_some() && !p.outside()).count() < MANY {
+        return;
+    }
+    let g = guide(m, GLANCE);
+    let name = |i: &usize| format!("`{}`", m.parts[*i].name);
+    let (Some(first), false) = (g.stages.first(), g.loose.is_empty()) else { return };
+    // Those that hang on the first loose one and not on what the rest is built on: one to make first.
+    let base: Vec<usize> = first.pieces.iter().filter_map(|p| if let Item::Part(i) = p.item { Some(i) } else { None }).collect();
+    let near = |a: usize, b: usize| match (Solid::new(&m.parts[a]), Solid::new(&m.parts[b])) {
+        (Some(x), Some(y)) => x.touches(&y, 1.2) || y.touches(&x, 1.2),
+        _ => false,
+    };
+    let of = g.loose[0];
+    let set: Vec<usize> = std::iter::once(of).chain((0..m.parts.len()).filter(|&i| i != of && !base.contains(&i) && !m.parts[i].outside() && near(of, i)).take(4)).collect();
+    let most = g.loose.len().min(5);
+    let more = if g.loose.len() > most { format!(" and {} more", g.loose.len() - most) } else { String::new() };
+    let make = if set.len() > 1 { format!("; make {}_set {{ {} }}; {}_set", stem(&m.parts[of].name).replace(' ', "_"), set.iter().map(|i| m.parts[*i].name.clone()).collect::<Vec<_>>().join(", "), stem(&m.parts[of].name).replace(' ', "_")) } else { String::new() };
+    let text = format!(
+        "assembly: nothing says how this goes together, and in the order worked out for it {}{more} {} loose when {} in. Write the steps a person would take, with what is easier to put together first in a `make`: `assembly {{ {}{make}; … }}`",
+        list(&g.loose[..most].iter().map(name).collect::<Vec<_>>()),
+        if g.loose.len() == 1 { "is" } else { "are" },
+        if g.loose.len() == 1 { "it goes" } else { "they go" },
+        base.first().map_or("body".into(), |i| m.parts[*i].name.clone()),
+    );
+    m.notes.push(crate::Note::new("N0691", text));
+}
+
+/// The parts that touch nothing that is there when they go in, and nothing that goes in with them.
+fn loose_in(w: &Work, g: &Guide) -> Vec<usize> {
+    let part = |i: &Item| if let Item::Part(i) = i { Some(*i) } else { None };
+    let mut out = vec![];
+    for s in g.stages.iter().filter(|s| !s.before.is_empty()) {
+        let there: Vec<usize> = s.before.iter().filter_map(part).chain(s.pieces.iter().filter_map(|p| part(&p.item))).collect();
+        out.extend(s.pieces.iter().filter_map(|p| part(&p.item)).filter(|&i| !w.model.parts[i].outside() && !there.iter().any(|&j| j != i && w.touch.get(&(i.min(j), i.max(j))) == Some(&true))));
+    }
+    out
 }
 
 /// A step of putting together: a part and where it comes from, or parts made one first.
@@ -721,6 +818,7 @@ fn stand_ins(model: &Model, solids: &[Option<Solid>], bought: &mut Vec<Buy>) -> 
 }
 
 /// A step being filled.
+#[derive(Default)]
 struct Fill {
     puts: Vec<Put>,
     before: Vec<Item>,
@@ -729,6 +827,13 @@ struct Fill {
     start: bool,
     /// Built by itself: the part it starts from.
     sub: Vec<usize>,
+    /// As the design's own steps have it: what it is a step of, what was made that goes in in it
+    /// and the parts of that, what its line says, and what to try after it.
+    within: Option<usize>,
+    brings: Vec<(usize, Vec<usize>)>,
+    brought: Vec<Item>,
+    notes: Vec<String>,
+    tries: Vec<String>,
 }
 
 struct Cut {
@@ -751,7 +856,7 @@ impl Cut {
     fn begin(&mut self, w: &Work, parts: &[usize], _aside: &[Item]) {
         let puts: Vec<Put> = parts.iter().map(|&i| Put { piece: Piece { item: Item::Part(i), from: Vec3::Z, turn: 0 }, on: vec![], stuck: None, rides: None }).collect();
         self.done.extend(parts.iter().map(|&i| Item::Part(i)));
-        self.stages.push(Fill { puts, before: vec![], whole: None, start: true, sub: vec![] });
+        self.stages.push(Fill { puts, start: true, ..Default::default() });
         self.buy(w, parts);
     }
 
@@ -815,7 +920,7 @@ impl Cut {
                     puts.extend(made.iter().filter(|m| !matches!(m, Item::Part(_))).map(|&item| Put { piece: Piece { item, from: *out, turn: 0 }, on: vec![], stuck: None, rides: None }));
                     let before = self.done.iter().copied().filter(|d| !made.contains(d) && !aside.contains(d)).collect();
                     there.extend(set.iter().copied());
-                    self.stages.push(Fill { puts, before, whole: Some(start.clone()), start: false, sub: vec![] });
+                    self.stages.push(Fill { puts, before, whole: Some(start.clone()), ..Default::default() });
                     let t = there.clone();
                     self.buy(w, &t);
                 }
@@ -846,7 +951,7 @@ impl Cut {
         });
         if !on {
             let before = self.done.iter().copied().filter(|d| !aside.contains(d)).collect();
-            self.stages.push(Fill { puts: vec![], before, whole: None, start: false, sub: vec![] });
+            self.stages.push(Fill { before, ..Default::default() });
         }
         self.done.push(p.piece.item);
         if let Some(s) = self.stages.last_mut() {
@@ -875,30 +980,34 @@ impl Cut {
             }
             k += 1;
         }
-        // What is bought, for what is drawn in its place.
-        let real = |i: &Item| match i {
-            Item::Part(p) => self.stand.get(p),
-            _ => None,
-        };
-        for s in &mut self.stages {
-            s.puts = std::mem::take(&mut s.puts)
-                .into_iter()
-                .flat_map(|p| match real(&p.piece.item) {
-                    Some(items) => items.iter().map(|(item, into)| Put { piece: Piece { item: *item, ..p.piece.clone() }, on: into.iter().map(|&i| (i, Rel::Into)).collect(), stuck: p.stuck.clone(), rides: None }).collect(),
-                    None => vec![p],
-                })
-                .collect();
-            s.before = s.before.iter().flat_map(|i| real(i).map_or_else(|| vec![*i], |of| of.iter().map(|x| x.0).collect())).collect();
-        }
+        real(&mut self.stages, &self.stand);
         let mut stages: Vec<Stage> = vec![];
         let mut last_view = None;
         for s in self.stages {
-            let mut s = words(w, s);
+            let mut s = words(w, &[], s);
             moves(w, &mut s, last_view);
             last_view = s.views.last().copied();
             stages.push(s);
         }
-        Guide { stages }
+        Guide { stages, ..Default::default() }
+    }
+}
+
+/// What is bought goes in, for what is drawn in its place.
+fn real(stages: &mut [Fill], stand: &HashMap<usize, Vec<(Item, Vec<usize>)>>) {
+    let real = |i: &Item| match i {
+        Item::Part(p) => stand.get(p),
+        _ => None,
+    };
+    for s in stages {
+        s.puts = std::mem::take(&mut s.puts)
+            .into_iter()
+            .flat_map(|p| match real(&p.piece.item) {
+                Some(items) => items.iter().map(|(item, into)| Put { piece: Piece { item: *item, ..p.piece.clone() }, on: into.iter().map(|&i| (i, Rel::Into)).collect(), stuck: p.stuck.clone(), rides: None }).collect(),
+                None => vec![p],
+            })
+            .collect();
+        s.before = s.before.iter().flat_map(|i| real(i).map_or_else(|| vec![*i], |of| of.iter().map(|x| x.0).collect())).collect();
     }
 }
 
@@ -1028,7 +1137,7 @@ pub fn plural(s: &str) -> String {
     }
 }
 
-fn list(of: &[String]) -> String {
+pub(crate) fn list(of: &[String]) -> String {
     match of {
         [] => String::new(),
         [a] => a.clone(),
@@ -1069,7 +1178,7 @@ pub fn first_line(model: &Model, l: usize) -> usize {
 }
 
 /// A step's label and words. (How it is seen comes after, in `moves`.)
-fn words(w: &Work, s: Fill) -> Stage {
+fn words(w: &Work, subs: &[Sub], s: Fill) -> Stage {
     let parts = &w.model.parts;
     // What is alike goes in one sentence, in the order it goes in.
     #[derive(PartialEq, Clone, Copy)]
@@ -1077,8 +1186,16 @@ fn words(w: &Work, s: Fill) -> Stage {
         Part(usize),
         Line(usize),
         Nut(usize),
+        /// One put together before.
+        Sub(usize),
     }
+    // (All of it goes in as that, its screws too.)
+    let brought = |i: &Item| match i {
+        Item::Part(p) => s.brings.iter().find(|b| b.1.contains(p)).map(|b| b.0),
+        i => s.brings.iter().map(|b| b.0).find(|&k| subs[k].items.contains(i)),
+    };
     let kind = |i: &Item| match i {
+        i if brought(i).is_some() => Kind::Sub(brought(i).unwrap_or(0)),
         Item::Part(p) => Kind::Part(w.kind[*p]),
         Item::Bought(l, _) => Kind::Line((0..*l).find(|&k| called(&w.model.hardware[k]) == called(&w.model.hardware[*l])).unwrap_or(*l)),
         Item::Nut(l, _) => Kind::Nut((0..*l).find(|&k| w.model.hardware[k].nuts.is_some() && nut_called(&w.model.hardware[k]) == nut_called(&w.model.hardware[*l])).unwrap_or(*l)),
@@ -1093,25 +1210,39 @@ fn words(w: &Work, s: Fill) -> Stage {
             _ => sets.push((k, vec![p])),
         }
     }
+    // (By its whole name where others that are not like it have the same.)
+    let whole = |p: usize| (0..parts.len()).any(|q| w.kind[q] != w.kind[p] && stem(&parts[q].name).eq_ignore_ascii_case(&stem(&parts[p].name)));
+    // (One is said by its own name, not by that of the first like it.)
+    let own = |k: Kind, v: &[Put]| match (k, v) {
+        (Kind::Part(_), [Put { piece: Piece { item: Item::Part(i), .. }, .. }]) => Kind::Part(*i),
+        _ => k,
+    };
     let name = |k: Kind, n: usize| {
         let one = match k {
-            // (By its whole name where others that are not like it have the same.)
-            Kind::Part(p) if n == 1 && (0..parts.len()).any(|q| w.kind[q] != p && stem(&parts[q].name).eq_ignore_ascii_case(&stem(&parts[p].name))) => parts[p].name.replace(['_', '.'], " ").to_lowercase(),
+            Kind::Part(p) if n == 1 && whole(p) => parts[p].name.replace(['_', '.'], " ").to_lowercase(),
             Kind::Part(p) => stem(&parts[p].name).to_lowercase(),
             Kind::Line(l) => called(&w.model.hardware[l]),
             Kind::Nut(l) => nut_called(&w.model.hardware[l]),
+            Kind::Sub(k) => subs[k].name.clone(),
         };
         if n > 1 { plural(&one) } else { one }
     };
-    let total = |p: usize| w.kind.iter().filter(|&&k| k == w.kind[p]).count();
+    // (Of the ones made by themselves, those in each are all there are.)
+    let total = |p: usize| match s.within {
+        Some(k) => subs[k].items.iter().filter(|i| matches!(i, Item::Part(j) if w.kind[*j] == w.kind[p])).count(),
+        None => w.kind.iter().filter(|&&k| k == w.kind[p]).count(),
+    };
     let placed = |p: usize| s.before.iter().filter(|i| matches!(i, Item::Part(j) if w.kind[*j] == w.kind[p])).count();
     // `had`: how many like them this step has put in already.
     let the = |k: Kind, n: usize, had: usize| {
         let (all, had) = match k {
             Kind::Part(p) => (total(p), had + placed(p)),
+            // (Its first is there, so this is another.)
+            Kind::Sub(k) => (subs[k].count, had + if s.before.contains(&subs[k].items[0]) { 1 } else { 0 }),
             _ => (n, 0),
         };
         match (n, all > n, had) {
+            (1, ..) if matches!(k, Kind::Part(p) if whole(p)) => format!("the {}", name(k, 1)),
             (1, false, _) => format!("the {}", name(k, 1)),
             (_, false, _) => format!("the {} {}", number(n), name(k, n)),
             (1, _, 0) => format!("one {}", name(k, 1)),
@@ -1124,6 +1255,7 @@ fn words(w: &Work, s: Fill) -> Stage {
     };
     let made = |x: &(Kind, Vec<Put>)| match x.0 {
         Kind::Part(p) => w.solids[p].as_ref().map_or(0.0, size),
+        Kind::Sub(_) => x.1.iter().filter_map(|p| if let Item::Part(i) = p.piece.item { w.solids[i].as_ref().map(size) } else { None }).sum(),
         _ => 0.0,
     };
     let mut stuck: Vec<String> = vec![];
@@ -1143,8 +1275,15 @@ fn words(w: &Work, s: Fill) -> Stage {
         before: s.before.clone(),
         views: vec![],
         stuck: (!stuck.is_empty()).then(|| stuck.join(". ")),
+        ..Default::default()
     };
+    // (Where its line says which way, that is not said again, or otherwise.)
+    let sides = ["left", "right", "above", "below", "front", "back", "behind", "rear", "top", "side", "underneath", "under"];
+    let told = s.notes.iter().any(|n| n.to_lowercase().split(|c: char| !c.is_alphabetic()).any(|w| sides.contains(&w)));
     let from = |v: &[Put]| {
+        if told {
+            return String::new();
+        }
         let mut d: Vec<&str> = vec![];
         for p in v {
             let x = side(p.piece.from);
@@ -1161,20 +1300,25 @@ fn words(w: &Work, s: Fill) -> Stage {
     };
     // One sentence: how these go in.
     let say = |k: Kind, v: &[Put], first: bool, sets_all: &[(Kind, Vec<Put>)]| -> String {
-        let n = v.len();
+        let n = if let Kind::Sub(k) = k { s.brings.iter().filter(|b| b.0 == k).count() } else { v.len() };
         let hosts = |r: Rel| {
             let mut h: Vec<(usize, usize)> = vec![];
             for (j, x) in v.iter().flat_map(|p| p.on.iter()) {
-                if *x == r && !h.iter().any(|a| a.0 == w.kind[*j]) {
+                // (By the one it is in or on, where that is said, not by all it is near.)
+                if *x == r && !h.iter().any(|a| w.kind[a.0] == w.kind[*j]) && !v.iter().any(|p| p.piece.item == Item::Part(*j)) {
                     let many = v.iter().flat_map(|p| p.on.iter()).filter(|(q, y)| *y == r && w.kind[*q] == w.kind[*j]).map(|(q, _)| *q).collect::<std::collections::BTreeSet<_>>().len();
-                    h.push((w.kind[*j], many));
+                    h.push((*j, many));
                 }
+            }
+            if matches!(k, Kind::Sub(_)) {
+                h.sort_by(|a, b| w.solids[b.0].as_ref().map_or(0.0, size).total_cmp(&w.solids[a.0].as_ref().map_or(0.0, size)));
+                h.truncate(if r == Rel::Against { 1 } else { 2 });
             }
             h
         };
         let say_hosts = |h: &[(usize, usize)]| list(&h.iter().take(3).map(|&(p, n)| format!("the {}", name(Kind::Part(p), n))).collect::<Vec<_>>());
         let had = sets_all.iter().take_while(|x| !std::ptr::eq(x.1.as_slice(), v)).filter(|x| x.0 == k).map(|x| x.1.len()).sum::<usize>();
-        let what = the(k, n, had);
+        let what = the(own(k, v), n, had);
         let (into, onto, by) = (hosts(Rel::Into), hosts(Rel::Onto), hosts(Rel::Against));
         let way = from(v);
         match k {
@@ -1208,13 +1352,15 @@ fn words(w: &Work, s: Fill) -> Stage {
                 }
             }
             Kind::Nut(_) => format!("Put {what} in {}{way}.", say_hosts(&into)),
-            Kind::Part(_) => {
+            Kind::Part(_) | Kind::Sub(_) => {
                 let mesh = v.iter().any(|p| matches!(p.piece.item, Item::Part(i) if w.geared(i) && (0..parts.len()).any(|j| j != i && w.geared(j) && (s.before.contains(&Item::Part(j)) || p.on.iter().any(|o| o.0 == j)) && w.touch.get(&(i.min(j), i.max(j))) == Some(&true))));
                 // Something later in the step goes through it.
                 let held_by_next = sets_all.iter().skip_while(|x| !std::ptr::eq(x.1.as_slice(), v)).skip(1).flat_map(|x| x.1.iter()).any(|q| q.on.iter().any(|(j, r)| *r == Rel::Into && v.iter().any(|p| p.piece.item == Item::Part(*j))));
                 let more = if first { "" } else { "Then " };
                 let verb = |s: &str| if more.is_empty() { capital(s) } else { format!("{more}{s}") };
-                let t = if into.len() > 1 {
+                // (Two alike, each in a part of its own, go through nothing.)
+                let through = into.len() > 1 && (matches!(k, Kind::Sub(_)) || v.iter().any(|p| p.on.iter().filter(|o| o.1 == Rel::Into).count() > 1));
+                let t = if through {
                     format!("{} {what} through {}{way}.", verb("slide"), say_hosts(&into))
                 } else if !into.is_empty() && (!onto.is_empty()) {
                     format!("{} {what} into {}{way}, over {}.", verb("slide"), say_hosts(&into), say_hosts(&onto))
@@ -1232,6 +1378,18 @@ fn words(w: &Work, s: Fill) -> Stage {
         }
     };
     let text_of = |sets: &[(Kind, Vec<Put>)]| sets.iter().enumerate().map(|(i, (k, v))| say(*k, v, i % 2 == 0, sets)).collect::<Vec<_>>().join(" ");
+    // The design's own steps: all that is named after the first goes on that.
+    if s.start && (s.within.is_some() || w.model.recipe.is_some()) {
+        let Some((k, v)) = sets.first() else { return done(String::new(), String::new(), sets) };
+        let n = if matches!(k, Kind::Sub(_)) { 1 } else { v.len() };
+        let base = if s.within.is_some() || !s.notes.is_empty() { format!("Start with {}.", the(own(*k, v), n, 0)) } else { format!("Stand {} the way it is shown.", the(own(*k, v), n, 0)) };
+        let text = std::iter::once(base).chain(sets.iter().enumerate().skip(1).map(|(i, (k, v))| say(*k, v, i % 2 == 1, &sets))).collect::<Vec<_>>().join(" ");
+        let label = match s.within {
+            Some(k) if sets.len() > 1 => subs[k].title.clone(),
+            _ => capital(&name(own(*k, v), n)),
+        };
+        return done(label, text, sets);
+    }
     if s.start {
         let names: Vec<String> = sets.iter().filter(|x| matches!(x.0, Kind::Part(_))).map(|x| the(x.0, x.1.len(), 0)).collect();
         let label = sets.first().map_or(String::new(), |x| capital(&name(x.0, x.1.len())));
@@ -1257,7 +1415,7 @@ fn words(w: &Work, s: Fill) -> Stage {
         return st;
     }
     // Named for the largest part that goes in, or for two kinds of about as much.
-    let mut by_size: Vec<usize> = (usize::from(!s.sub.is_empty())..sets.len()).filter(|&i| matches!(sets[i].0, Kind::Part(p) if !sets[..i].iter().any(|x| x.0 == Kind::Part(p)))).collect();
+    let mut by_size: Vec<usize> = (usize::from(!s.sub.is_empty())..sets.len()).filter(|&i| matches!(sets[i].0, Kind::Part(_) | Kind::Sub(_)) && !sets[..i].iter().any(|x| x.0 == sets[i].0)).collect();
     by_size.sort_by(|&a, &b| made(&sets[b]).total_cmp(&made(&sets[a])));
     let mut top: Vec<usize> = by_size.iter().copied().take(2).collect();
     if by_size.len() != 2 || made(&sets[top[1]]) * 12.0 < made(&sets[top[0]]) {
@@ -1266,11 +1424,11 @@ fn words(w: &Work, s: Fill) -> Stage {
     top.sort_unstable();
     let label = if top.is_empty() {
         let x = &sets[usize::from(!s.sub.is_empty()).min(sets.len() - 1)];
-        capital(&name(x.0, x.1.len()))
+        capital(&name(own(x.0, &x.1), x.1.len()))
     } else {
         let all = |i: usize| {
-            let n = sets.iter().filter(|x| x.0 == sets[i].0).map(|x| x.1.len()).sum::<usize>();
-            name(sets[i].0, n)
+            let n = if let Kind::Sub(k) = sets[i].0 { s.brings.iter().filter(|b| b.0 == k).count() } else { sets.iter().filter(|x| x.0 == sets[i].0).map(|x| x.1.len()).sum::<usize>() };
+            name(if n == 1 { own(sets[i].0, &sets[i].1) } else { sets[i].0 }, n)
         };
         let mut names: Vec<String> = top.iter().map(|&i| all(i)).collect();
         names.dedup();

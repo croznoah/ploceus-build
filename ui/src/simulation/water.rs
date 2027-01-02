@@ -1088,7 +1088,7 @@ mod tests {
         passes(&tray(number(&f[0]), 0., 0., 0., ask));
         // Tipped too far.
         let cup = |wall: f64| {
-            build(&format!("part stand {{ b = box(120, 80, h: 6) at {{x: 0, y: 0, z: 0}} }}\npart cup {{ b = box(50, 40, h: {}) at {{x: -18, y: 0, z: 50}}\n room = cut pocket(inset: 3, depth: {}) on b.top }}\nassembly {{\n cup hinge +y at {{x: -44, y: 0, z: 55}} range [0, 60]\n}}\ncheck water_held(cup, pose: \"cup=30\") >= 30 ml\n", 34. + wall, 30. + wall))
+            build(&format!("part stand {{ b = box(120, 80, h: 6) at {{x: 0, y: 0, z: 0}} }}\npart cup {{ b = box(50, 40, h: {}) at {{x: -18, y: 0, z: 50}}\n room = cut pocket(inset: 3, depth: {}) on b.top }}\nmotion {{\n cup hinge +y at {{x: -44, y: 0, z: 55}} range [0, 60]\n}}\ncheck water_held(cup, pose: \"cup=30\") >= 30 ml\n", 34. + wall, 30. + wall))
         };
         let f = fixes(&cup(0.));
         assert!(f.len() == 1 && f[0].starts_with("Make its walls"), "{f:?}");

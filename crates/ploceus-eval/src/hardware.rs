@@ -61,6 +61,8 @@ pub struct Line {
     pub dims: Vec<(String, f64)>,
     /// Where those come from.
     pub source: Option<String>,
+    /// Its page on the web, where the design gives one.
+    pub page: Option<String>,
     /// What else the design says of it, as written: ("voltage", "12 V").
     pub specs: Vec<(String, String)>,
     /// A design that builds it, to draw it, and what its features are made of.
@@ -723,6 +725,7 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
         close(model, open.replace(model.notes.len()));
         let th = thing(words, *custom, &own);
         let mut l = line(&th, *span, *count, &what, note);
+        l.page = source.clone();
         l.source = source.clone().or(l.source);
         l.specs = said_specs(ev, specs);
         l.drawn = stands_for(ev, clauses);
@@ -1455,6 +1458,7 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
         if let Some(it) = it {
             let th = Thing { item: Ok(it), screw: None, nut: None, insert: None };
             let mut l = line(&th, p.name.span, 1, &words, &None);
+            l.page = page.clone();
             (l.source, l.specs) = (page.or(l.source), specs);
             l.part = Some(p.name.name.clone());
             // (Named by the design: that is what to order, not the catalogue's part it is drawn as.)
@@ -1477,7 +1481,7 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
             } else {
                 let none = Thing { item: Err(Miss::Kind(Vec::new())), screw: None, nut: None, insert: None };
                 let mut l = line(&none, p.name.span, 1, &words, &None);
-                (l.source, l.specs, l.drawn) = (page, specs, s.clone());
+                (l.page, l.source, l.specs, l.drawn) = (page.clone(), page, specs, s.clone());
                 let all = s.iter().filter_map(|n| ev.parts.bounds(*ev.part_index.get(n)?));
                 l.dims = own_size(all.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1))));
                 bought_line(&mut bom, &words);
@@ -1494,7 +1498,7 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
         }
         let none = Thing { item: Err(Miss::Kind(Vec::new())), screw: None, nut: None, insert: None };
         let mut l = line(&none, p.name.span, pieces(ev, i, &words), &words, &None);
-        (l.source, l.specs, l.drawn, l.each) = (page, specs, vec![p.name.name.clone()], true);
+        (l.page, l.source, l.specs, l.drawn, l.each) = (page.clone(), page, specs, vec![p.name.name.clone()], true);
         // (Its own size, longest first: an axle is bought by its length.)
         l.dims = own_size(room);
         own_things.push((like[i], l));
@@ -1547,6 +1551,7 @@ fn said_specs(ev: &mut Ev, specs: &[ploceus_lang::ast::Spec]) -> Vec<(String, St
 
 /// What another part of the same product says of it that is not known yet.
 fn add_told(l: &mut Line, page: Option<String>, specs: Vec<(String, String)>) {
+    l.page = l.page.take().or(page.clone());
     l.source = l.source.take().or(page);
     for s in specs {
         if !l.specs.iter().any(|t| t.0.eq_ignore_ascii_case(&s.0)) {
@@ -1704,6 +1709,7 @@ pub(crate) fn line(th: &Thing, span: Span, count: u32, what: &str, note: &Option
         kind: it.map(|i| i.entry.kind.clone()).unwrap_or_default(),
         dims: it.map(Bought::dims).unwrap_or_default(),
         source: it.and_then(|i| i.source().map(str::to_string)),
+        page: None,
         specs: Vec::new(),
         design: it.map(Bought::design),
         look: it.map(|i| i.entry.look()).unwrap_or_default(),

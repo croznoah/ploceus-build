@@ -154,14 +154,30 @@ pub struct Turn<'a> {
     pub mark: Color32,
 }
 
+impl Turn<'_> {
+    /// From where to where it turns, how wide that is drawn, and the angle it starts at.
+    fn laid(&self) -> (f32, f32, f32, f32) {
+        let (lo, hi) = if self.endless { (0.0, 360.0) } else { self.range };
+        // As it really turns, where that fits; the middle of it up.
+        let wide = if self.endless { TAU } else { (hi - lo).max(1e-3).to_radians().min(1.6 * PI) };
+        (lo, hi, wide, if self.endless { FRAC_PI_2 } else { FRAC_PI_2 + wide / 2.0 })
+    }
+
+    /// Across its ring at `v` degrees, from without to within.
+    pub fn across(&self, c: Pos2, r: f32, v: f32) -> (Pos2, Pos2) {
+        let (lo, hi, wide, from) = self.laid();
+        let v = if self.endless { v.rem_euclid(360.0) } else { v.clamp(lo, hi) };
+        let a = from - wide * (v - lo) / (hi - lo).max(1e-3);
+        let (out, within) = if r < 40.0 { (1.5, 6.5) } else { (3.0, 12.0) };
+        (on_arc(c, r + out, a), on_arc(c, r - within, a))
+    }
+}
+
 /// The dial, round `c`: the ring is dragged, a click on the ticks goes there, the arrows go a step
 /// (and with shift ten). `at` is in degrees.
 pub fn turn(ui: &mut Ui, t: &Theme, c: Pos2, r: f32, id: Id, at: &mut f32, of: &Turn<'_>) -> Response {
-    let (lo, hi) = if of.endless { (0.0, 360.0) } else { of.range };
+    let (lo, hi, wide, from) = of.laid();
     let span = (hi - lo).max(1e-3);
-    // As it really turns, where that fits; the middle of it up.
-    let wide = if of.endless { TAU } else { span.to_radians().min(1.6 * PI) };
-    let from = if of.endless { FRAC_PI_2 } else { FRAC_PI_2 + wide / 2.0 };
     let angle = |v: f32| from - wide * (v - lo) / span;
     let small = r < 40.0;
     // (No more than what is drawn of it, and room for a finger round that.)

@@ -40,8 +40,6 @@ struct Setup {
     repaint: Mutex<Option<egui::Context>>,
     /// The chats whose agents asked for it, and what the user said there.
     asked: Mutex<HashMap<String, Answer>>,
-    /// What the agent of each wanted to look up.
-    wanted: Mutex<HashMap<String, String>>,
     /// There is no window to ask in: install without.
     unasked: AtomicBool,
     /// Held while the files are put in place or removed.
@@ -80,7 +78,6 @@ fn setup() -> &'static Setup {
         unpacking: AtomicBool::new(false),
         repaint: Mutex::new(None),
         asked: Mutex::new(HashMap::new()),
-        wanted: Mutex::new(HashMap::new()),
         unasked: AtomicBool::new(false),
         disk: Mutex::new(()),
         size: Mutex::new(None),
@@ -335,11 +332,10 @@ fn check() -> bool {
     ready
 }
 
-/// For an agent's call that needs the browser, for `what` (a search, or an address). If it is not there, the user is asked in `chat`
-/// and the agent is told to end its turn: their answer starts the next one (`due`). Without a
+/// For an agent's call that needs the browser. If it is not there, the user is asked in `chat` and the agent is told to end its turn: their answer starts the next one (`due`). Without a
 /// window it installs, and the call waits up to `max`. Err is what to tell the agent, and
 /// whether something failed.
-pub fn ensure(chat: &str, what: &str, max: Duration) -> Result<(), (String, bool)> {
+pub fn ensure(chat: &str, max: Duration) -> Result<(), (String, bool)> {
     if status() == Status::Ready {
         return Ok(());
     }
@@ -349,7 +345,6 @@ pub fn ensure(chat: &str, what: &str, max: Duration) -> Result<(), (String, bool
     if setup().unasked.load(Ordering::Relaxed) {
         return install_and_wait(max);
     }
-    setup().wanted.lock().unwrap().insert(chat.to_string(), what.trim().to_string());
     ask(chat).map_err(|why| (why.into(), false))
 }
 
@@ -444,12 +439,6 @@ pub fn card(chat: &str) -> Option<Card> {
         (_, Status::Failed(e)) => Some(Card::Failed(e)),
         (_, Status::Missing) => None,
     }
-}
-
-/// What the agent of `chat` wanted the browser for.
-pub fn wanted(chat: &str) -> String {
-    let wanted = setup().wanted.lock().unwrap();
-    wanted.get(chat).or_else(|| wanted.get("*")).cloned().unwrap_or_default()
 }
 
 /// Whether it was installed by the app, so that it can be removed (a development build has its
@@ -723,13 +712,11 @@ fn refresh_lists() {
 }
 
 /// Test hook (`PLOCEUS_BROWSER_SETUP_FAKE=1`, `ask` or `failed`): show every chat the install
-/// mid-download, before it, or after it failed. `ask:words` has the agent look those up.
+/// mid-download, before it, or after it failed.
 fn fake(how: &str) {
-    let (how, wanted) = how.split_once(':').unwrap_or((how, "608 bearing dimensions"));
     let s = setup();
     let answer = if how == "ask" { Answer::Asked } else { Answer::Yes { owed: true } };
     s.asked.lock().unwrap().insert("*".into(), answer);
-    s.wanted.lock().unwrap().insert("*".into(), wanted.into());
     if how == "ask" {
         return;
     }

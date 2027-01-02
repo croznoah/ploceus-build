@@ -1,7 +1,7 @@
-//! The Assembly stage tab: what the design takes to make, and how it goes together. Setup has the
-//! parts by how each is made and what is bought (`setup`), the printed ones laid out on their beds
-//! (`beds`), and their files (`files`); Build guide goes through the assembly step by step in 3D
-//! (`guide`). What it shows is worked out off the UI thread for each build (`plan`).
+//! The Assembly stage tab: what the design takes to make, and how it goes together, a page for
+//! each. Make has the printed parts laid out on their beds (`beds`) and the rest by how it is made,
+//! with their files (`files`); Buy is a shopping list (`buy`); Build goes through the assembly step
+//! by step in 3D (`guide`). What it shows is worked out off the UI thread for each build (`plan`).
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, mpsc};
@@ -15,17 +15,19 @@ use crate::hardware::HardwareState;
 use crate::icons;
 use crate::theme::{Theme, alpha, sans};
 use crate::viewer::{Camera, RenderOpts, Renderer, Target, thumb_rect};
-use crate::model_view::deck;
-use crate::widgets::{self, Pill, SegOpt, cr, galley, galley_elide, lerp_color, put, theme};
+use crate::widgets::{self, SegOpt, cr, lerp_color, theme};
 
 pub(crate) mod beds;
+mod buy;
 pub mod dialog;
 pub mod files;
 mod guide;
 pub mod kept;
+mod make;
+mod marks;
 pub mod plan;
-mod setup;
 pub(crate) mod sheet;
+mod sites;
 
 use kept::Kept;
 use plan::{Kit, Lot, Plan, Way};
@@ -43,6 +45,15 @@ pub struct Shown {
     title: String,
 }
 
+/// The pages of the tab.
+#[derive(Default, Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Page {
+    #[default]
+    Make,
+    Buy,
+    Build,
+}
+
 type Ready = (ModelKind, Arc<crate::real::Build>, Option<Plan>);
 
 #[derive(Default)]
@@ -56,45 +67,14 @@ pub struct AssembleState {
     /// The pictures are of the dark theme.
     dark: bool,
     kept: Kept,
-    /// Build guide rather than Setup.
-    guiding: bool,
-    /// The group whose page is open.
-    group: Option<Way>,
-    /// The card at the side is folded.
-    folded: Folded,
+    page: Page,
     beds: beds::Beds,
+    buy: buy::Buy,
     guide: guide::GuideState,
+    /// A drive to copy to is plugged in, and whether files for it are made just now.
+    usb: Option<bool>,
     /// Asked for before there was anything to show (screenshot scenes).
     asked: Vec<(String, String)>,
-}
-
-/// Whether the card at the side is folded. In a narrow window, where it is over what it is beside
-/// in a wide one, it is until it is opened.
-#[derive(Default, Clone, Copy)]
-pub(crate) struct Folded {
-    pub wide: bool,
-    pub narrow_open: bool,
-    /// How far the Build guide has it: there only its top line is left.
-    pub guide: f32,
-    /// The card as it was last drawn, how far open, and whether its top line was clicked.
-    pub card: Option<Rect>,
-    pub open: f32,
-    pub tapped: bool,
-}
-
-impl Folded {
-    pub fn on(&self, slim: bool) -> bool {
-        if slim { self.narrow_open } else { !self.wide }
-    }
-
-    pub fn flip(&mut self, slim: bool) {
-        if slim { self.narrow_open = !self.narrow_open } else { self.wide = !self.wide }
-    }
-}
-
-/// Whether the stage has no room for the card beside its page.
-pub(crate) fn narrow(ws: Rect) -> bool {
-    ws.width() - CARD - 3.0 * EDGE < 232.0
 }
 
 /// A picture of a lot: what it is of, how big, and the one colour it is in.
@@ -202,12 +182,16 @@ pub(crate) fn side(p: &crate::real::Part) -> Vec3 {
 
 /// What a page asks of the app.
 enum Ask {
-    Group(Option<Way>),
-    Guide,
     Dialog(dialog::What),
+    /// A page on the web, beside the list.
+    Open(String),
+    /// The page is that of a thing to buy, by its lot.
+    Link(&'static str, String),
     /// Something of the open window's, by name (screenshot scenes).
     Act(String, f32),
     Export(files::Want),
+    /// Export it, and copy it to a drive.
+    Usb(files::Want),
 }
 
 pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
@@ -222,42 +206,69 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let up = app.menu.is_some() || app.assemble.is_some() || app.settings.is_some() || app.rename.is_some();
     let edges = app.editor.edges;
     let mut asks = vec![];
+    let mut beside = None;
+    if st.page == Page::Make {
+        let ex = &mut app.editor.exports;
+        ex.watch_drives(ui.ctx());
+        st.usb = (ex.plugged() || ex.to_usb).then_some(ex.to_usb);
+    }
     if let (Some(rs), Some(renderer)) = (app.rs.clone(), app.renderer.as_mut()) {
         st.keep_up(ui.ctx(), &rs, renderer, project.model, project.theme, &project.title, t.dark);
         if let Some(s) = st.shown.take() {
             st.take_asked(ui.ctx(), &s, &mut asks);
-            // (One part by itself is not put together.)
-            let guided = s.plan.guided();
-            st.guiding &= guided;
-            st.folded.guide = widgets::tween(ui.ctx(), ui.scope_id().with("guide-k"), if st.guiding { 1.0 } else { 0.0 }, 0.26, widgets::ease);
+            let pages = pages(&s.plan);
+            if !pages.iter().any(|p| p.0 == st.page) {
+                st.page = pages[0].0;
+            }
             let one = st.one();
             let mut pictures = std::mem::take(&mut st.pictures);
             let mut cx = Cx { t: t.clone(), rs, renderer, hardware: &mut app.editor.hardware, pictures: &mut pictures, s: &s, one };
-            if st.guiding {
-                guide::show(ui, &mut cx, &mut st, rect, edges, !up);
-            } else {
-                setup::show(ui, &mut cx, &mut st, rect, &mut asks);
+            match st.page {
+                Page::Make => make::show(ui, &mut cx, &mut st, rect, &mut asks),
+                Page::Buy => beside = buy::show(ui, &mut cx, &mut st, rect, &mut asks),
+                Page::Build => guide::show(ui, &mut cx, &mut st, rect, edges, !up, &mut asks),
             }
             st.pictures = pictures;
+            let mut sel = pages.iter().position(|p| p.0 == st.page).unwrap_or(0);
+            widgets::switch(ui, rect.min + vec2(EDGE, EDGE), Align2::LEFT_TOP, "assembly-page", &options(&pages), &mut sel);
+            if pages[sel].0 != st.page {
+                st.page = pages[sel].0;
+                ui.ctx().request_repaint();
+            } else if st.page == Page::Make && widgets::segment_clicked(ui, "assembly-page", sel) {
+                // (Make again: all of the beds.)
+                st.beds.open = None;
+            }
             st.shown = Some(s);
-            top(ui, &t, &mut st, rect, guided);
         } else if st.job.is_some() || app.docs.get(&project.id).is_some_and(|d| d.building().is_some()) {
             widgets::spinner(ui, rect.center(), 22.0, t.muted);
         } else {
             widgets::text(ui, ui.painter(), rect.center(), Align2::CENTER_CENTER, "There is nothing to make yet.", sans(13.5, 500), t.muted);
         }
     }
+    if let Some((r, side)) = beside {
+        asks.extend(st.buy.browse(app, ui, r, side));
+    }
     if let Some(p) = &path {
         st.kept.save(p);
     }
     for a in asks {
         match a {
-            Ask::Group(g) => {
-                st.group = g;
-                st.beds.open = None;
-            }
-            Ask::Guide => st.guiding = true,
             Ask::Dialog(what) => app.assemble = Some(dialog::Dialog::new(what)),
+            Ask::Open(url) => {
+                if let Err(e) = crate::browser_engine::engine().open(&url) {
+                    eprintln!("[assembly] {url}: {e}");
+                }
+            }
+            Ask::Link(lot, url) => {
+                let said = st.shown.as_ref().map_or(Err(String::new()), |s| link(app, project.id, s, lot, &url, widgets::now(ui)));
+                match said {
+                    Ok(()) => {
+                        st.buy.linked(&url);
+                        app.notify("Link saved in the design".into());
+                    }
+                    Err(e) => app.notify(e),
+                }
+            }
             Ask::Act(what, n) => {
                 if let Some(d) = &mut app.assemble {
                     d.act(&what, n);
@@ -267,82 +278,75 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
                 let job = st.shown.as_ref().map(|s| files::Order::new(want, s, &st.kept));
                 run(app, ui.ctx(), job);
             }
+            Ask::Usb(want) => {
+                let job = st.shown.as_ref().map(|s| files::Order::new(want, s, &st.kept));
+                app.editor.exports.to_usb |= run(app, ui.ctx(), job);
+            }
         }
         ui.ctx().request_repaint();
+    }
+    if st.page == Page::Make {
+        let mut ex = std::mem::take(&mut app.editor.exports);
+        crate::exports::copying(app, ui, &t, &mut ex, rect);
+        app.editor.exports = ex;
     }
     app.editor.assemble = st;
 }
 
-/// Start an export, unless one runs or the design has no file to put it beside.
-fn run(app: &mut App, ctx: &egui::Context, order: Option<files::Order>) {
+/// Start an export, unless one runs or the design has no file to put it beside. True when it began.
+fn run(app: &mut App, ctx: &egui::Context, order: Option<files::Order>) -> bool {
     let path = app.active.and_then(|id| Some((id, app.docs.get(&id)?.path.clone())));
     match (order, path) {
         _ if app.editor.export.is_some() => app.notify("An export is still running".into()),
         (Some(order), Some((id, path))) => {
             app.notify(format!("Exporting {}…", order.says()));
             app.editor.export = Some(crate::export::Job::start(ctx, id, move || order.write(&path)));
+            return true;
         }
         _ => app.notify("Nothing to export yet: this design has no file.".into()),
     }
+    false
 }
 
-const MODES: [SegOpt; 2] = [SegOpt::label("Setup"), SegOpt::label("Build guide")];
-
-/// How wide the card is folded: its switch, or its name for one part that is not put together.
-fn pill(ui: &Ui, guided: bool) -> f32 {
-    deck::FOLD + if guided { widgets::segmented_width(ui, &MODES, true) } else { widgets::text_width(ui, PLAN, sans(14.0, 650)) + 28.0 }
+/// Put the page of a thing to buy in the design, where the thing is.
+fn link(app: &mut App, id: u32, s: &Shown, lot: &str, url: &str, now: f64) -> Result<(), String> {
+    use ploceus_eval::page;
+    let row = s.plan.group(Way::Hardware).and_then(|g| g.lots.iter().find(|l| l.id() == lot)).and_then(|l| l.row.as_ref());
+    let (Some(row), Some(doc)) = (row, app.docs.get_mut(&id)) else { return Err("That is not in the design any more".into()) };
+    let (Some(line), Some(model)) = (s.build.hardware.get(row.line).map(|h| &h.line), s.build.model.as_ref()) else { return Err("That is not in the design any more".into()) };
+    let edit = |src: &str, span| if row.nut { page::put_nuts(src, span, &row.words, row.qty, url) } else { page::put(src, span, &row.short, url) };
+    const CHANGED: &str = "The design has changed since. Try again once it is built";
+    if let Some(f) = model.sources.file_of(line.span) {
+        // (In a file of its own, beside the design's.)
+        let text = std::fs::read_to_string(&f.full).ok().filter(|t| *t == f.text).ok_or(CHANGED)?;
+        let at = ploceus_lang::diag::Span { start: line.span.start - f.base, end: line.span.end - f.base };
+        let (r, new) = edit(&text, at).ok_or(CHANGED)?;
+        let mut text = text;
+        text.replace_range(r, &new);
+        return std::fs::write(&f.full, text).map_err(|e| format!("Could not save the link: {e}"));
+    }
+    if doc.text != s.build.text {
+        return Err(CHANGED.into());
+    }
+    let (r, new) = edit(&doc.text, line.span).ok_or(CHANGED)?;
+    doc.apply_edit(r, &new, now).map_err(|e| format!("Could not save the link: {e}"))
 }
 
-const PLAN: &str = "Assembly plan";
+/// The pages there is something on, each with how much.
+fn pages(plan: &Plan) -> Vec<(Page, String)> {
+    let (made, bought) = plan.counts();
+    let steps = plan.guide.stages.len();
+    let all = [(Page::Make, made > 0, made.to_string()), (Page::Buy, bought > 0, bought.to_string()), (Page::Build, plan.guided(), format!("{steps} step{}", if steps == 1 { "" } else { "s" }))];
+    all.into_iter().filter(|p| p.1).map(|(p, _, n)| (p, n)).collect()
+}
 
-/// The top line of the card at the side: Setup or Build guide, and the chevron that folds it. The
-/// guide says what to do at the foot of the view: there the card folds into this line.
-fn top(ui: &mut Ui, t: &Theme, st: &mut AssembleState, rect: Rect, guided: bool) {
-    let f = &mut st.folded;
-    let own = Rect::from_min_size(rect.min + vec2(EDGE, EDGE), vec2(widgets::segmented_width(ui, &MODES, true), widgets::SWITCH));
-    let (card, open) = if st.guiding {
-        let r = f.card.unwrap_or(own).lerp_towards(&own, f.guide);
-        let open = f.open * (1.0 - f.guide);
-        deck::ground(ui, t, open, r);
-        (r, open)
-    } else {
-        let Some(r) = f.card else { return };
-        (r, f.open)
-    };
-    let head = card.with_max_y(card.top() + deck::head_height(open));
-    let at = deck::top_at(head, open);
-    let after = if guided {
-        let mut sel = st.guiding as usize;
-        let was = sel;
-        let r = widgets::segmented_with(ui, at, Align2::LEFT_TOP, "assembly-mode", &MODES, &mut sel, true, true);
-        // (Setup again: all of the plan, or the card back open.)
-        if widgets::segment_clicked(ui, "assembly-mode", was) && !st.guiding {
-            let slim = narrow(rect);
-            if f.on(slim) {
-                (st.group, st.beds.open) = (None, None);
-            } else {
-                f.flip(slim);
-            }
-            ui.ctx().request_repaint();
-        }
-        if sel != was {
-            st.guiding = sel == 1;
-            ui.ctx().request_repaint();
-        }
-        r.right()
-    } else {
-        let g = galley(ui, PLAN, sans(14.0, 650), t.text);
-        put(ui.painter(), pos2(at.x + 14.0, head.center().y), Align2::LEFT_CENTER, g).right() + 14.0
-    };
-    if st.guiding {
-        return;
-    }
-    let slim = narrow(rect);
-    let f = &mut st.folded;
-    if deck::fold(ui, t, head, after, open, f.on(slim)) || std::mem::take(&mut f.tapped) {
-        f.flip(slim);
-        ui.ctx().request_repaint();
-    }
+fn options(pages: &[(Page, String)]) -> Vec<SegOpt<'_>> {
+    pages.iter().map(|(p, n)| SegOpt { note: n, ..SegOpt::label(match p { Page::Make => "Make", Page::Buy => "Buy", Page::Build => "Build" }) }).collect()
+}
+
+/// How wide the switch of a design's pages is.
+fn switch_width(ui: &Ui, plan: &Plan) -> f32 {
+    widgets::segmented_width(ui, &options(&pages(plan)), true)
 }
 
 /// The room between the stage's edge and what is over it.
@@ -353,8 +357,8 @@ pub(crate) fn cover(ui: &Ui, r: Rect, salt: &str) {
     let _ = ui.interact(r, ui.scope_id().with(("cover", salt)), Sense::click_and_drag());
 }
 
-/// `PLOCEUS_ACT`: `assembly:guide`, `assembly:setup`, `assembly:machined` (a group),
-/// `assembly:step=6`, `assembly:bed=1`, `assembly:export`, ….
+/// `PLOCEUS_ACT`: `assembly:make`, `assembly:buy`, `assembly:build`, `assembly:step=6`,
+/// `assembly:bed=1`, `assembly:open=2` (the page of the second thing to buy), `assembly:export`, ….
 pub fn act(app: &mut App, ctx: &egui::Context, arg: &str) {
     app.editor.tab = "assembly";
     let (a, b) = arg.split_once('=').unwrap_or((arg, ""));
@@ -363,15 +367,15 @@ pub fn act(app: &mut App, ctx: &egui::Context, arg: &str) {
 }
 
 impl AssembleState {
-    /// The build guide from its first step (the tour).
+    /// The steps from the first one (the tour).
     pub(crate) fn start_guide(&mut self) {
-        self.guiding = true;
+        self.page = Page::Build;
         self.guide.restart();
     }
 
     /// It goes on to the next step by itself, until all of it is together.
     pub(crate) fn run_guide(&mut self, now: f64) {
-        if let Some(s) = self.shown.as_ref().filter(|_| self.guiding) {
+        if let Some(s) = self.shown.as_ref().filter(|_| self.page == Page::Build) {
             self.guide.run(&s.plan.guide.stages, now);
         }
     }
@@ -384,34 +388,39 @@ impl AssembleState {
         for (a, b) in std::mem::take(&mut self.asked) {
             let n: usize = b.parse().unwrap_or(1);
             match a.as_str() {
-                "setup" => (self.guiding, self.group) = (false, None),
-                "guide" => self.guiding = true,
-                "fold" => self.folded = Folded { wide: !self.folded.wide, narrow_open: !self.folded.narrow_open, ..self.folded },
+                "make" => (self.page, self.beds.open) = (Page::Make, None),
+                "buy" => self.page = Page::Buy,
+                "build" => self.page = Page::Build,
                 "color" => self.kept.color = b.parse().ok(),
                 "stl" => self.kept.stl = true,
                 "size" => self.kept.bed = plan::BEDS.get(n).copied(),
-                "bed" => (self.group, self.beds.open) = (Some(Way::Printed), Some(n.max(1) - 1)),
-                "top" => self.beds.top = !self.beds.top,
+                "bed" => (self.page, self.beds.open) = (Page::Make, Some(n.max(1) - 1)),
                 "glide" => self.beds.hold(b.parse().unwrap_or(1.0)),
                 "ready" => {
                     let lots = s.plan.group(Way::Hardware).map_or(&[][..], |g| &g.lots[..]);
-                    self.kept.ready.extend(lots.iter().take(n).map(setup::tick));
+                    self.kept.ready.extend(lots.iter().take(n).map(buy::tick));
                 }
-                "export" => asks.push(Ask::Export(self.group.map_or(files::Want::All, files::Want::Group))),
+                "open" | "find" => {
+                    self.page = Page::Buy;
+                    if let Some(l) = s.plan.group(Way::Hardware).and_then(|g| g.lots.get(n.max(1) - 1)) {
+                        asks.push(self.buy.go(l));
+                    }
+                }
+                // (As "Use this page" is pressed on that page.)
+                "use" => asks.extend(self.buy.on().map(|l| Ask::Link(l, b))),
+                "usb" => asks.push(Ask::Usb(self.beds.open.map_or(files::Want::All, files::Want::Bed))),
+                "export" | "write" => asks.push(Ask::Export(if self.page == Page::Buy { files::Want::Group(Way::Hardware) } else { files::Want::All })),
                 "part" => {
-                    if let Some(l) = self.group.and_then(|g| s.plan.group(g)).and_then(|g| g.lots.get(n.max(1) - 1)) {
-                        asks.push(Ask::Dialog(setup::look(self.group.unwrap(), l)));
+                    let w = if self.page == Page::Buy { Way::Hardware } else { s.plan.groups[0].way };
+                    if let Some(l) = s.plan.group(w).and_then(|g| g.lots.get(n.max(1) - 1)) {
+                        asks.push(Ask::Dialog(look(w, l)));
                     }
                 }
                 "sheet" | "page" | "drawing" | "turn" | "formats" => asks.push(Ask::Act(a, b.parse().unwrap_or(1.0))),
-                "write" => asks.push(Ask::Export(self.group.map_or(files::Want::All, files::Want::Group))),
-                _ => match Way::named(&a) {
-                    Some(w) => (self.guiding, self.group) = (false, Some(w)),
-                    None => {
-                        self.guiding = true;
-                        self.guide.act(&a, &b, now);
-                    }
-                },
+                _ => {
+                    self.page = Page::Build;
+                    self.guide.act(&a, &b, now);
+                }
             }
         }
     }
@@ -503,137 +512,17 @@ impl AssembleState {
 
 }
 
-// ---------------------------------------------------------------- the card at the side
-
 /// "41 parts".
 pub fn parts_word(n: u32) -> String {
     format!("{n} part{}", if n == 1 { "" } else { "s" })
 }
 
-/// The line under the card's top one, on a page within Setup: the way back, and what it is.
-pub(crate) struct CardHead<'a> {
-    pub back: &'static str,
-    pub title: &'a str,
-    pub count: String,
-    /// Which it is of several, from 0, to step through them in place of the count.
-    pub of: Option<(usize, usize)>,
-}
-
-/// What was pressed on a card.
-#[derive(PartialEq, Clone, Copy, Debug)]
-pub(crate) enum Press {
-    Back,
-    /// To another one of several.
-    To(usize),
-    Left,
-    Right,
-}
-
 pub(crate) const GAP: f32 = 12.0;
-const CARD_FOOT: f32 = 66.0;
-/// How high the pill is that steps through several of a thing.
-const PAGER: f32 = 28.0;
 
-/// The card at the top left, under its top line (`top`): the way back, what `body` draws (scrolled
-/// when there is more than fits), and one or two buttons under it.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn side_card(ui: &mut Ui, t: &Theme, ws: Rect, key: &str, fold_state: &mut Folded, pill: f32, head: Option<CardHead>, buttons: &[(&str, Option<&'static str>, Option<&'static str>)], body: impl FnOnce(&mut Ui)) -> Option<Press> {
-    let mut pressed = None;
-    let id = ui.scope_id().with(("side-card", key));
-    let ctx = ui.ctx().clone();
-    // As wide as the page, and over it, when there is no room beside that.
-    let slim = narrow(ws);
-    let w = if slim { ws.width() - 2.0 * EDGE } else { CARD };
-    let over = if head.is_some() { deck::BACK } else { 0.0 };
-    let foot = if buttons.is_empty() { 0.0 } else { CARD_FOOT };
-    // The body is as tall as it was last drawn; a new one is laid out unseen first.
-    let known = ctx.data(|d| d.get_temp::<f32>(id));
-    let full = known.unwrap_or(200.0);
-    let open = widgets::tween(&ctx, id.with(("open", slim)), if fold_state.on(slim) { 1.0 } else { 0.0 }, 0.28, widgets::ease) * (1.0 - fold_state.guide);
-    let room = (ws.height() - 2.0 * EDGE - deck::HEAD - over - foot).max(60.0);
-    let shown = full.min(room);
-    let r = Rect::from_min_size(pos2(ws.left() + EDGE, ws.top() + EDGE), vec2(pill + (w - pill) * open, deck::head_height(open) + (over + shown + foot + 2.0) * open));
-    let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(r).id_salt(("side-card", key)));
-    let ui = &mut ui;
-    if known.is_none() && open > 0.0 {
-        ui.set_opacity(0.0);
-        ctx.request_repaint();
-    }
-    if slim {
-        // Over the page, which is not to show through.
-        ui.painter().rect_filled(r, cr(17.0 + open), t.surface);
-    }
-    fold_state.tapped = deck::ground(ui, t, open, r);
-    (fold_state.card, fold_state.open) = (Some(r), open);
-    if open <= 0.0 {
-        return pressed;
-    }
-    // ---- the rest of it
-    let y = r.top() + deck::head_height(open);
-    let clip = r.shrink(1.0).with_min_y(y - 1.0);
-    let mut inner = widgets::child(ui, clip, "inner");
-    let ui = &mut inner;
-    ui.multiply_opacity(open);
-    widgets::hline(ui.painter(), r.left(), r.right(), y - 0.5, t.line);
-    if let Some(h) = head {
-        let line = Rect::from_min_size(pos2(r.left(), y), vec2(w, over));
-        if deck::back(ui, t, line, h.title, None, h.back, false, true) {
-            pressed = Some(Press::Back);
-        }
-        match h.of {
-            Some((k, n)) => {
-                let corner = pos2(line.right() - 16.0, line.center().y - PAGER / 2.0);
-                if let Some(to) = sheet::pager(ui, corner, k, n, PAGER, t.bg2, ("Previous", "Next"), t) {
-                    pressed = Some(Press::To(to));
-                }
-            }
-            None => {
-                put(ui.painter(), pos2(line.right() - 18.0, line.center().y + 1.0), Align2::RIGHT_CENTER, galley(ui, h.count, sans(12.5, 500), t.muted));
-            }
-        }
-    }
-    let area = Rect::from_min_size(pos2(r.left() + 1.0, y + over), vec2(w - 2.0, shown));
-    let mut c = widgets::child(ui, area, "body");
-    c.style_mut().spacing.item_spacing = Vec2::ZERO;
-    c.style_mut().spacing.scroll.bar_outer_margin = 2.0;
-    let out = egui::ScrollArea::vertical().id_salt(("card-scroll", key)).auto_shrink([false, false]).show(&mut c, |ui| {
-        let top = ui.cursor().top();
-        body(ui);
-        ui.min_rect().bottom() - top
-    });
-    if (out.inner - full).abs() > 0.5 || known.is_none() {
-        ctx.data_mut(|d| d.insert_temp(id, out.inner));
-        ctx.request_repaint();
-    }
-    // ---- its buttons
-    if !buttons.is_empty() {
-        let y = area.bottom();
-        widgets::hline(ui.painter(), r.left(), r.right(), y + 0.5, t.line);
-        let row = Rect::from_min_size(pos2(r.left() + 16.0, y + 15.0), vec2(w - 32.0, 36.0));
-        let bw = if buttons.len() == 1 { row.width() } else { (row.width() - 9.0) / 2.0 };
-        for (i, (label, icon, after)) in buttons.iter().enumerate() {
-            let mut b = Pill::new(label).height(36.0);
-            if let Some(i) = icon {
-                b = b.icon(*i);
-            }
-            if let Some(i) = after {
-                b = b.icon_right(*i);
-            }
-            let last = i + 1 == buttons.len();
-            if last {
-                b = b.primary();
-            }
-            let at = Rect::from_min_size(pos2(row.left() + i as f32 * (bw + 9.0), row.top()), vec2(bw, 36.0));
-            if b.show_in(ui, at).clicked() {
-                pressed = Some(if last { Press::Right } else { Press::Left });
-            }
-        }
-    }
-    pressed
+/// The window to look at a lot closely in.
+fn look(w: Way, l: &Lot) -> dialog::What {
+    if l.row.is_some() { dialog::What::Bought(l.id()) } else { dialog::What::Part(w, l.id()) }
 }
-
-/// The card's width in Setup.
-pub(crate) const CARD: f32 = 342.0;
 
 // ---------------------------------------------------------------- rows
 
@@ -643,20 +532,6 @@ pub(crate) fn row(ui: &mut Ui, h: f32) -> Rect {
     r.shrink2(vec2(15.0, 0.0))
 }
 
-pub(crate) fn rule(ui: &mut Ui, t: &Theme) {
-    let r = row(ui, 1.0);
-    widgets::hline(ui.painter(), r.left(), r.right(), r.center().y, t.line);
-}
-
-/// A name on the left, what it is on the right.
-fn said(ui: &mut Ui, t: &Theme, h: f32, name: &str, what: &str) -> Rect {
-    let r = row(ui, h);
-    let g = galley(ui, name, sans(12.5, 500), t.text2);
-    let left = put(ui.painter(), r.left_center(), Align2::LEFT_CENTER, g).right();
-    put(ui.painter(), r.right_center(), Align2::RIGHT_CENTER, galley_elide(ui, what, sans(12.5, 560), t.text, r.right() - left - 12.0));
-    r
-}
-
 /// What the pointer does over a row that can be pressed.
 pub(crate) fn pressable(ui: &mut Ui, r: Rect, salt: impl std::hash::Hash + std::fmt::Debug, t: &Theme) -> egui::Response {
     let id: Id = ui.scope_id().with(salt);
@@ -664,60 +539,6 @@ pub(crate) fn pressable(ui: &mut Ui, r: Rect, salt: impl std::hash::Hash + std::
     let h = widgets::hover_css(ui, &resp);
     ui.painter().rect_filled(r, cr(10.0), alpha(t.bg2, h));
     resp
-}
-
-fn chevron(ui: &Ui, t: &Theme, r: Rect) {
-    icons::paint(ui.painter(), icons::CHEVRON_RIGHT, pos2(r.right() - 12.0, r.center().y), 14.0, t.muted);
-}
-
-/// A lot in a card: its picture, name and how many. True when pressed.
-fn lot_row(ui: &mut Ui, cx: &mut Cx, l: &Lot, one: Option<Color32>, press: bool) -> bool {
-    let t = cx.t.clone();
-    let r = row(ui, 46.0);
-    let hit = press && pressable(ui, r.expand2(vec2(5.0, -2.0)), ("lot", l.id()), &t).clicked();
-    cx.picture(ui, l, Rect::from_center_size(pos2(r.left() + 18.0, r.center().y), vec2(32.0, 30.0)), false, one);
-    let mut right = r.right();
-    if press {
-        chevron(ui, &t, r.translate(vec2(3.0, 0.0)));
-        right -= 27.0;
-    }
-    let n = put(ui.painter(), pos2(right, r.center().y), Align2::RIGHT_CENTER, galley(ui, format!("×{}", l.qty), sans(12.5, 500), t.text2));
-    put(ui.painter(), pos2(r.left() + 46.0, r.center().y), Align2::LEFT_CENTER, galley_elide(ui, &l.name, sans(13.5, 560), t.text, n.left() - r.left() - 54.0));
-    hit
-}
-
-/// The lots of a group under the material (and thickness) each is out of.
-fn by_stock(lots: &[Lot]) -> Vec<(String, Vec<&Lot>)> {
-    let mut out: Vec<(String, Vec<&Lot>)> = vec![];
-    for l in lots {
-        let s = l.stock();
-        match out.iter_mut().find(|o| o.0 == s) {
-            Some(o) => o.1.push(l),
-            None => out.push((s, vec![l])),
-        }
-    }
-    out
-}
-
-/// Sections of a card: each material, with its lots. The lot pressed.
-fn sections<'l>(ui: &mut Ui, cx: &mut Cx, lots: &'l [Lot], one: Option<Color32>) -> Option<&'l Lot> {
-    let t = cx.t.clone();
-    let mut hit = None;
-    for (stock, of) in by_stock(lots) {
-        rule(ui, &t);
-        ui.add_space(4.0);
-        let r = row(ui, 34.0);
-        let n: u32 = of.iter().map(|l| l.qty).sum();
-        let g = put(ui.painter(), r.right_center(), Align2::RIGHT_CENTER, galley(ui, format!("×{n}"), sans(12.5, 500), t.muted));
-        put(ui.painter(), r.left_center(), Align2::LEFT_CENTER, galley_elide(ui, &stock, sans(12.5, 560), t.text2, g.left() - r.left() - 10.0));
-        for l in of {
-            if lot_row(ui, cx, l, one, true) {
-                hit = Some(l);
-            }
-        }
-        ui.add_space(8.0);
-    }
-    hit
 }
 
 /// A round button on a card or in the view.

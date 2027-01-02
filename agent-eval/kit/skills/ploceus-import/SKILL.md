@@ -20,9 +20,10 @@ In the app, Import asked the user what the files leave out before you began, one
 An import is described, not tested: write no `load`, `fixed` or `check` line and do not run `ploceus test`, unless the user asks for that. A build is enough: it says what is still missing and what the parts run into as they move.
 
 1. **Names.** A part is called what it is or does: `rename harley_part_2` to `clutch_lever`, `solid_3` to `left_bracket`. Go by its shape, where it sits, what it touches and the words after `//`; parts alike get a number or their side (`wheel_left`). A name that already says it stays, and one you cannot place keeps its own rather than a guess.
+   `group` lines at the end are the file's own assemblies, those of a large one inside it, for finding the parts by: keep them, `rename` changes the names in them, and give one a title that says what it is (`group asm_2 "Rear axle" { … }`).
 2. **Materials.** Every made part needs one (E0622), and the ones that are there may be a look rather than a material (a black plastic arm called "Perlite"): the words after `//` say which. Go by the part's name, shape and wall (thin and ribbed: a moulded or printed plastic; a plate or a turned pin: metal), and by how the user will make it if they say. Write it on the part's line: `part arm material PETG color "#…" {`. Parts alike get the same.
 3. **Bought parts** the names did not give away (a motor, a shock, a tyre, a board): `part motor bought "Brushless motor, 2212" material … {`. Say the product only when a name or a document gives it. The imported screws are on the list to buy as they are: a `hardware` line for the same screw buys it twice.
-4. **What moves.** One line per real joint in `assembly { }`, its axis from the fits: `arm hinge +z at {x: 0, y: 0, z: 10} range [-90, 90]`. A pin, its clips and the screws in it ride along: `pin with arm`. A bolt in a hole is a fit too and turns in nothing: choose by what the thing does. Parts that slide are `slide`, driven ones `gear`, `follows` or `on` (`ploceus docs assembly`). Set each range so that it ends where the parts would meet; the build sweeps it and says what they run into.
+4. **What moves.** One line per real joint in `motion { }`, its axis from the fits: `arm hinge +z at {x: 0, y: 0, z: 10} range [-90, 90]`. A pin, its clips and the screws in it ride along: `pin with arm`. A bolt in a hole is a fit too and turns in nothing: choose by what the thing does. Parts that slide are `slide`, driven ones `gear`, `follows` or `on` (`ploceus docs assembly`). Set each range so that it ends where the parts would meet; the build sweeps it and says what they run into.
 
 ```
 design crane "Crane"
@@ -33,7 +34,7 @@ part post material steel {
 part arm material al6061 {
   body = import("crane.step", solid: 2)
 }
-assembly {
+motion {
   arm hinge +z at {x: 0, y: 0, z: 13} range [-90, 90]   "the arm swings round the post"
 }
 ```

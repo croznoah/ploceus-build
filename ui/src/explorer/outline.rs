@@ -59,8 +59,8 @@ fn code(line: &str) -> (&str, isize) {
 pub fn read(text: &str) -> Vec<Item> {
     let mut out: Vec<Item> = vec![];
     let (mut depth, mut start) = (0isize, 0);
-    // The block that is open at the top: the item it is, or whether it is an assembly's.
-    let (mut open, mut assembly) = (None, false);
+    // The block that is open at the top: the item it is, or whether it is a motion block.
+    let (mut open, mut motion) = (None, false);
     for (n, line) in text.split('\n').enumerate() {
         let (code, turns) = code(line);
         let said = code.trim();
@@ -71,7 +71,7 @@ pub fn read(text: &str) -> Vec<Item> {
                 out.push(Item { kind, name, value, start: start + line.len() - line.trim_start().len(), line: n + 1, last: n + 1 });
             }
         };
-        let at = place(depth, assembly);
+        let at = place(depth, motion);
         match (at, word) {
             (0, "param") => {
                 let value = rest.split_once('=').map_or("", |r| r.1);
@@ -82,7 +82,7 @@ pub fn read(text: &str) -> Vec<Item> {
             (0, "part") => add(Kind::Part, name(rest), String::new()),
             (0, "check" | "require") => add(Kind::Check, rest.to_string(), String::new()),
             (0, "load" | "fixed" | "gravity" | "pressure" | "heat" | "loadcase") => add(Kind::Load, said.trim_end_matches('{').trim().to_string(), String::new()),
-            (0, "assembly") => assembly = true,
+            (0, "motion") => motion = true,
             // `lid hinge -x at …`
             (1, _) => {
                 let kind = name(rest);
@@ -93,14 +93,14 @@ pub fn read(text: &str) -> Vec<Item> {
             _ => {}
         }
         if depth == 0 && turns > 0 {
-            open = (!assembly && out.last().is_some_and(|i| i.line == n + 1)).then(|| out.len() - 1);
+            open = (!motion && out.last().is_some_and(|i| i.line == n + 1)).then(|| out.len() - 1);
         }
         depth = (depth + turns).max(0);
         if depth == 0 {
             if let Some(i) = open.take() {
                 out[i].last = n + 1;
             }
-            assembly = false;
+            motion = false;
         }
         start += line.len() + 1;
     }
@@ -111,11 +111,11 @@ pub fn read(text: &str) -> Vec<Item> {
     out
 }
 
-/// Where a line is: 0 at the top, 1 in an assembly, 2 in anything else.
-fn place(depth: isize, assembly: bool) -> u8 {
+/// Where a line is: 0 at the top, 1 in a motion, 2 in anything else.
+fn place(depth: isize, motion: bool) -> u8 {
     match depth {
         0 => 0,
-        1 if assembly => 1,
+        1 if motion => 1,
         _ => 2,
     }
 }
@@ -148,7 +148,7 @@ mod tests {
 
     #[test]
     fn a_file_is_listed_with_where_each_thing_is() {
-        let text = "design box \"A { box\"\nparam wall = 2 mm in 1..4 \"Thick\" // in all\nparam n = wall * 2\n\npart lid material PLA {\n  top = box(1, 2, h: 3) // }\n  part_of = add box(1)\n}\nassembly {\n  lid hinge -x at {x: 0} range [0, 110]\n}\nload 2 kg at lid.top\ncheck mass(lid) <= 60 g // light\npart foot { a = box(1) }";
+        let text = "design box \"A { box\"\nparam wall = 2 mm in 1..4 \"Thick\" // in all\nparam n = wall * 2\n\npart lid material PLA {\n  top = box(1, 2, h: 3) // }\n  part_of = add box(1)\n}\nmotion {\n  lid hinge -x at {x: 0} range [0, 110]\n}\nload 2 kg at lid.top\ncheck mass(lid) <= 60 g // light\npart foot { a = box(1) }";
         let of = |k| read(text).into_iter().filter(|i| i.kind == k).map(|i| (i.name, i.value, i.line, i.last)).collect::<Vec<_>>();
         let row = |n: &str, v: &str, a, b| (n.to_string(), v.to_string(), a, b);
         assert_eq!(of(Kind::Param), [row("wall", "2 mm", 2, 2), row("n", "wall * 2", 3, 3)]);

@@ -1,33 +1,29 @@
-//! The printed parts on their beds: all beds beside each other, or one to turn and look at, and
-//! how they print: in their own colours or in one, on which bed, as which files.
+//! The printed parts on their beds: all beds beside each other, or one to turn and look at.
 
-use egui::{Align2, Color32, CursorIcon, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+use egui::{Align2, Color32, CursorIcon, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
 use glam::{Vec3, vec3};
 
 use super::kept::Kept;
-use super::plan::{self, Bed, SPOOLS, Way, color_name, num};
-use super::{Ask, AssembleState, CardHead, Cx, EDGE, Press, Shown, files, lot_row, parts_word, pressable, round_button, row, sections, setup, side_card};
+use super::plan::{self, Bed, Lot, Way, plain_color};
+use super::{Ask, Cx, EDGE, GAP, Shown, files, look, make, pressable, round_button, sheet};
 use crate::data::ModelKind;
 use crate::icons;
 use crate::model_view::{GLIDE, glide_at};
-use crate::theme::{Theme, hex, sans};
+use crate::theme::{Theme, sans};
 use crate::viewer::{Camera, PLATE, RenderOpts, Renderer, View};
-use crate::widgets::{self, SegOpt, cr, galley, galley_elide, lerp_color, put};
+use crate::widgets::{self, galley, galley_elide, put};
 
 /// The beds as they are shown.
 #[derive(Default)]
 pub struct Beds {
     /// The one that is open.
     pub open: Option<usize>,
-    /// Seen from above.
-    pub top: bool,
     /// What `shown` was laid out for.
     of: Option<(ModelKind, [f64; 2], bool)>,
     shown: Vec<OnBed>,
-    /// The open one's view: which bed, and from above.
+    /// The open one's view, and of which bed.
     large: View,
-    large_of: Option<(usize, bool, egui::Vec2)>,
-    turn: Option<(f64, Camera, Camera)>,
+    large_of: Option<(usize, egui::Vec2)>,
     /// How far down the stage it reaches as it was framed.
     foot: f32,
     flight: Flight,
@@ -80,11 +76,6 @@ pub fn bed_of(b: &crate::real::Build, kept: &Kept) -> [f64; 2] {
     kept.bed.unwrap_or([b.machine.bed[0], b.machine.bed[1]])
 }
 
-/// "180 × 180 mm".
-fn size_word(b: [f64; 2]) -> String {
-    format!("{} × {} mm", num(b[0]), num(b[1]))
-}
-
 impl Beds {
     /// Stop on the way to a bed (screenshot scenes).
     pub fn hold(&mut self, p: f32) {
@@ -126,11 +117,14 @@ impl Beds {
     }
 }
 
-pub(crate) fn camera(top: bool) -> Camera {
-    // (From straight above, the front of the bed below.)
-    // From far off: near by, what is tall seems to hang over the bed's edge.
-    let far = Camera { fov: 7.0, ..Camera::iso() };
-    if top { Camera { yaw: -std::f32::consts::FRAC_PI_2, pitch: 1.55, ..far } } else { Camera { yaw: -1.2, pitch: 0.82, ..far } }
+pub(crate) fn camera() -> Camera {
+    // (From far off: near by, what is tall seems to hang over the bed's edge.)
+    Camera { fov: 7.0, yaw: -1.2, pitch: 0.82, ..Camera::iso() }
+}
+
+/// Straight down on it, its front at the bottom.
+fn above() -> Camera {
+    Camera { yaw: -std::f32::consts::FRAC_PI_2, pitch: 1.55, ..camera() }
 }
 
 /// Part of the way from one view of a bed to another.
@@ -164,59 +158,81 @@ fn opts(cx: &Cx, b: &OnBed, size: [f64; 2]) -> RenderOpts {
     }
 }
 
-pub(super) fn show(ui: &mut Ui, cx: &mut Cx, st: &mut AssembleState, ws: Rect, area: Rect, asks: &mut Vec<Ask>) {
-    let size = size_of(cx.s, &st.kept);
-    st.beds.lay(cx, size);
-    let p = st.beds.flight.step(st.beds.open, ui.ctx().cumulative_pass_nr(), ui.input(|i| i.stable_dt).min(0.05));
+pub(super) fn show(ui: &mut Ui, cx: &mut Cx, st: &mut Beds, size: [f64; 2], ws: Rect, area: Rect, asks: &mut Vec<Ask>) {
+    st.lay(cx, size);
+    let p = st.flight.step(st.open, ui.ctx().cumulative_pass_nr(), ui.input(|i| i.stable_dt).min(0.05));
     if p > 0.0 && p < 1.0 {
         ui.ctx().request_repaint();
     }
-    // Turning to see them from above glides, all of them together, and back from wherever it is.
-    let turned = widgets::tween(ui.ctx(), ui.scope_id().with("beds-turn"), if st.beds.top { 1.0 } else { 0.0 }, GLIDE, widgets::linear);
-    let from = if p < 1.0 { all(ui, cx, &mut st.beds, size, ws, area, turned, asks) } else { None };
+    let from = if p < 1.0 { all(ui, cx, st, size, ws, area, asks) } else { None };
     if p > 0.0 {
-        large(ui, cx, &mut st.beds, from, size, ws, area, asks);
-    }
-    let ends = ends();
-    let mut sel = st.beds.top as usize;
-    widgets::switch(ui, pos2(area.right(), ws.top() + EDGE), Align2::RIGHT_TOP, "bed-ends", &ends, &mut sel);
-    st.beds.top = sel == 1;
-    match st.beds.open {
-        Some(k) => bed_card(ui, cx, st, k, size, ws, asks),
-        None => print_card(ui, cx, st, size, ws, asks),
+        large(ui, cx, st, from, size, ws, area, asks);
     }
 }
 
-/// Seen at an angle or from the top.
-fn ends() -> [SegOpt<'static>; 2] {
-    [icons::BED_ANGLED, icons::BED_TOP].map(|i| SegOpt { icon: Some(i.into()), ..SegOpt::label("") })
+const PAGER: f32 = 30.0;
+
+/// How wide the open bed's buttons are.
+pub(super) fn tools_width(ui: &Ui, st: &Beds) -> f32 {
+    let n = st.shown.len();
+    make::bed_pills().iter().map(|p| p.width(ui) + 10.0).sum::<f32>() + if n > 1 { widgets::text_width(ui, &format!("{n} / {n}"), sans(12.5, 560)).ceil() + 2.0 * PAGER } else { -10.0 }
+}
+
+/// The open bed's buttons, from `right` to the left.
+pub(super) fn tools(ui: &mut Ui, st: &mut Beds, usb: Option<make::Usb>, right: Pos2, asks: &mut Vec<Ask>) {
+    let Some(k) = st.open else { return };
+    let t = widgets::theme(ui.ctx());
+    let [back, save] = make::bed_pills();
+    let save = save.show_at(ui, right, Align2::RIGHT_CENTER);
+    if save.clicked() {
+        asks.push(Ask::Export(files::Want::Bed(k)));
+    }
+    let left = make::usb(ui, usb, save.rect, files::Want::Bed(k), asks);
+    let back = back.show_at(ui, pos2(left - 10.0, right.y), Align2::RIGHT_CENTER);
+    if back.clicked() {
+        st.open = None;
+    }
+    if let Some(to) = sheet::pager(ui, pos2(back.rect.left() - 10.0, right.y - PAGER / 2.0), k, st.shown.len(), PAGER, t.bg2, ("Previous bed", "Next bed"), &t) {
+        st.open = Some(to);
+    }
 }
 
 /// A bed's colour, as a dot.
-fn dot(ui: &Ui, t: &Theme, c: egui::Pos2, r: f32, color: Color32) {
+pub(super) fn dot(ui: &Ui, t: &Theme, c: egui::Pos2, r: f32, color: Color32) {
     ui.painter().circle(c, r, color, Stroke::new(1.0, t.line2));
 }
 
 fn color_of(cx: &Cx, b: &Bed) -> Color32 {
-    cx.one.or(b.color).unwrap_or(cx.s.theme)
+    cx.one.or(b.color).unwrap_or(crate::models::DEFAULT_COLOR)
 }
 
-/// "Bed 1 PLA", and a button to save it, under a bed.
-fn label(ui: &mut Ui, cx: &Cx, b: &Bed, k: usize, c: egui::Pos2) -> bool {
+/// What a bed is printed in, or what is wrong with it.
+fn of_what(ui: &Ui, cx: &Cx, b: &Bed, w: f32) -> std::sync::Arc<egui::Galley> {
+    let more = match cx.one.or(b.color) {
+        _ if b.over && b.parts.len() == 1 => "The part is larger than this bed".to_string(),
+        _ if b.over => "One part is larger than this bed".to_string(),
+        Some(c) => format!("{} {}", plain_color(c), b.material),
+        None => b.material.clone(),
+    };
+    galley_elide(ui, &more, sans(12.5, if b.over { 500 } else { 480 }), if b.over { cx.t.bad } else { cx.t.muted }, w)
+}
+
+/// "Bed 1 Pink PLA", under the open bed.
+fn label(ui: &Ui, cx: &Cx, b: &Bed, k: usize, c: egui::Pos2) {
     let t = &cx.t;
     let name = galley(ui, format!("Bed {}", k + 1), sans(13.0, 650), t.text);
-    let more = if b.over { "Too large for this bed".to_string() } else { b.material.clone() };
-    let mat = galley_elide(ui, &more, sans(12.5, 500), if b.over { t.bad } else { t.muted }, 170.0);
-    let w = 18.0 + name.size().x + 6.0 + mat.size().x + 14.0 + 30.0;
-    let x = c.x - w / 2.0;
+    let mat = of_what(ui, cx, b, 210.0);
+    let x = c.x - (18.0 + name.size().x + 7.0 + mat.size().x) / 2.0;
     dot(ui, t, pos2(x + 5.0, c.y), 5.5, color_of(cx, b));
     let n = put(ui.painter(), pos2(x + 18.0, c.y), Align2::LEFT_CENTER, name);
-    let m = put(ui.painter(), pos2(n.right() + 6.0, c.y), Align2::LEFT_CENTER, mat);
-    round_button(ui, t, pos2(m.right() + 14.0 + 15.0, c.y), icons::DOWNLOAD, "Export this bed", ("save-bed", k))
+    put(ui.painter(), pos2(n.right() + 7.0, c.y), Align2::LEFT_CENTER, mat);
 }
 
 /// The room a bed's name takes under it.
 const LABEL: f32 = 46.0;
+
+/// From a card's edge to the bed on it.
+const IN: f32 = 14.0;
 
 /// How far a bed is on its way to being open when the others are gone.
 const OTHERS: f32 = 0.5;
@@ -229,49 +245,60 @@ struct Place {
 
 /// All of them. The one that is on its way is left out, and its place returned.
 #[allow(clippy::too_many_arguments)]
-fn all(ui: &mut Ui, cx: &mut Cx, st: &mut Beds, size: [f64; 2], ws: Rect, area: Rect, turned: f32, asks: &mut Vec<Ask>) -> Option<Place> {
+fn all(ui: &mut Ui, cx: &mut Cx, st: &mut Beds, size: [f64; 2], ws: Rect, area: Rect, asks: &mut Vec<Ask>) -> Option<Place> {
     let n = st.shown.len();
     if n == 0 {
         return None;
     }
     let gone = (st.flight.p > 0.0).then_some(st.flight.k);
     let mut place = None;
-    let cols = ((area.width() / 230.0) as usize).clamp(1, 3).min(n);
-    let w = area.width() / cols as f32;
-    let rows = n.div_ceil(cols);
-    let h = (w * 0.92).min(420.0);
-    let tall = rows as f32 * (h + LABEL + 14.0);
+    let more = cx.s.plan.groups.iter().filter(|g| g.way != Way::Hardware).count() > 1;
     let mut c = widgets::child(ui, area, "all-beds");
     c.multiply_opacity((1.0 - st.flight.p / OTHERS).max(0.0));
     egui::ScrollArea::vertical().id_salt("all-beds").auto_shrink([false, false]).show(&mut c, |ui| {
-        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), tall.max(area.height() - 1.0)), Sense::hover());
-        let top = r.top() + ((r.height() - tall) * 0.36).max(0.0);
+        if more && make::heading(ui, cx, Way::Printed) {
+            asks.push(Ask::Export(files::Want::Group(Way::Printed)));
+        }
+        // (In line with the cards of what is made another way, where there are any under them.)
+        let full = ui.available_width() - 2.0;
+        let fit = make::columns(full);
+        let cols = if more { fit } else { fit.min(n.max(2)) };
+        let flat = (size[1] / size[0]) as f32;
+        let w = (full - GAP * (cols - 1) as f32) / cols as f32;
+        let w = if more { w } else { w.min(440.0 / flat + 2.0 * IN) };
+        let high = (w - 2.0 * IN) * flat;
+        // (A few by themselves stand in the middle.)
+        let row = n.min(cols) as f32;
+        let left = if more { 1.0 } else { ((full - row * w - (row - 1.0) * GAP) / 2.0).max(1.0) };
+        let h = IN + high + make::WORDS;
+        let tall = n.div_ceil(cols) as f32 * (h + GAP) + 4.0;
+        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), tall), Sense::hover());
         let mut open = None;
         // (All framed alike, so that they stand in line.)
         let tallest = st.shown.iter().fold(0f32, |a, b| a.max(b.tall));
         for (k, b) in st.shown.iter_mut().enumerate() {
-            // (The last row in the middle.)
-            let in_row = if k / cols == rows - 1 { n - (rows - 1) * cols } else { cols };
-            let x = area.left() + (area.width() - in_row as f32 * w) / 2.0 + (k % cols) as f32 * w;
-            let cell = Rect::from_min_size(pos2(x, top + (k / cols) as f32 * (h + LABEL + 14.0)), vec2(w, h));
-            let whole = cell.with_max_y(cell.bottom() + LABEL);
+            let at = pos2(r.left() + left + (k % cols) as f32 * (w + GAP), r.top() + 2.0 + (k / cols) as f32 * (h + GAP));
+            let whole = Rect::from_min_size(at, vec2(w, h));
+            let bed = Rect::from_min_size(at + vec2(IN, IN), vec2(w - 2.0 * IN, high));
+            // (Its shadow reaches past it.)
+            let cell = bed.expand(8.0);
             if gone != Some(k) && !ui.is_rect_visible(whole) {
                 continue;
             }
+            let id = ui.scope_id().with(("bed", k));
+            let resp = ui.interact(whole, id, Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Bed {}", k + 1)));
+            make::paper(ui.painter(), &cx.t, whole, widgets::anim(ui, id.with("hover"), resp.hovered(), 0.22));
             let around = corners(size, tallest, 1.0);
             // How it is seen in its place, in a picture of all of `r`.
             let seen = |r: Rect| {
-                let [from, to] = [false, true].map(|top| {
-                    let mut cam = camera(top);
-                    cam.frame(&around, r.size(), cell.translate(-r.min.to_vec2()).shrink(12.0));
-                    cam
-                });
-                turning(&from, &to, turned)
+                let mut cam = above();
+                cam.frame(&around, r.size(), bed.translate(-r.min.to_vec2()).shrink(3.0));
+                cam
             };
             b.view.cam = seen(cell);
-            // (Its name stays close under it.)
-            let foot = around.iter().filter_map(|p| b.view.cam.project(*p, cell.size())).fold(0.0, |a: f32, p| a.max(p.y));
-            let name = pos2(cell.center().x, cell.top() + foot + LABEL / 2.0 + 8.0);
+            let (x, y) = (whole.left() + 16.0, whole.bottom());
+            let name = pos2(whole.center().x, y - 31.0);
             if gone == Some(k) {
                 place = Some(Place { cam: seen(ws), name });
                 // (It may have been reached from another one, with its own place out of sight.)
@@ -281,20 +308,26 @@ fn all(ui: &mut Ui, cx: &mut Cx, st: &mut Beds, size: [f64; 2], ws: Rect, area: 
                 continue;
             }
             let still = ui.interact(Rect::NOTHING, ui.scope_id().with(("bed-still", k)), Sense::hover());
-            let o = opts(cx, b, size);
+            let o = RenderOpts { background: Some(cx.t.surface), ..opts(cx, b, size) };
             b.view.show(ui, cx.renderer, &cx.rs, cell, &still, b.kind, cx.s.theme, o);
-            let resp = ui.interact(cell, ui.scope_id().with(("bed", k)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
-            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Bed {}", k + 1)));
             if resp.clicked() {
                 open = Some(k);
             }
-            if label(ui, cx, &b.bed, k, name) {
+            dot(ui, &cx.t, pos2(x + 5.5, y - 41.0), 5.5, color_of(cx, &b.bed));
+            put(ui.painter(), pos2(x + 18.0, y - 41.0), Align2::LEFT_CENTER, galley(ui, format!("Bed {}", k + 1), sans(13.5, 620), cx.t.text));
+            put(ui.painter(), pos2(x, y - 21.0), Align2::LEFT_CENTER, of_what(ui, cx, &b.bed, w - 32.0 - 38.0));
+            if round_button(ui, &cx.t, pos2(whole.right() - 14.0 - 15.0, y - 31.0), icons::DOWNLOAD, "Export this bed", ("save-bed", k)) {
                 asks.push(Ask::Export(files::Want::Bed(k)));
             }
         }
         if open.is_some() {
             st.open = open;
             st.large_of = None;
+        }
+        if more {
+            make::others(ui, cx, asks);
+        } else {
+            ui.add_space(EDGE);
         }
     });
     place
@@ -305,36 +338,18 @@ fn all(ui: &mut Ui, cx: &mut Cx, st: &mut Beds, size: [f64; 2], ws: Rect, area: 
 fn large(ui: &mut Ui, cx: &mut Cx, st: &mut Beds, from: Option<Place>, size: [f64; 2], ws: Rect, area: Rect, asks: &mut Vec<Ask>) {
     let (k, p) = (st.flight.k, st.flight.p);
     let Some(b) = st.shown.get(k) else { return };
-    let free = Rect::from_min_max(area.min, pos2(area.right(), area.bottom() - LABEL - 34.0));
-    let now = widgets::now(ui);
-    let want = (k, st.top, ws.size());
+    let free = Rect::from_min_max(area.min, pos2(area.right(), area.bottom() - LABEL - ON_IT - EDGE));
+    let want = (k, ws.size());
     if st.large_of != Some(want) {
-        let mut cam = camera(st.top);
+        let mut cam = camera();
         let around = corners(size, b.tall, 1.0);
-        cam.frame(&around, ws.size(), free.translate(-ws.min.to_vec2()).shrink(26.0));
+        cam.frame(&around, ws.size(), free.translate(-ws.min.to_vec2()).shrink(20.0));
         st.foot = around.iter().filter_map(|p| cam.project(*p, ws.size())).fold(0.0, |a, p| a.max(p.y));
-        // Turning to see it from above glides; another bed or another window is there at once.
-        match st.large_of {
-            Some((bed, top, s)) if bed == k && top != st.top && s == ws.size() => st.turn = Some((now, st.large.cam, cam)),
-            _ => {
-                st.large.cam = cam;
-                st.turn = None;
-            }
-        }
+        st.large.cam = cam;
         st.large.fitted = true;
         st.large_of = Some(want);
     }
     let resp = ui.interact(ws, ui.scope_id().with("large-bed"), Sense::click_and_drag());
-    if resp.dragged() {
-        st.turn = None;
-    }
-    if let Some((at, from, to)) = st.turn {
-        let p = widgets::play(ui.ctx(), at, 0.0, GLIDE, widgets::linear);
-        st.large.cam = turning(&from, &to, p);
-        if p >= 1.0 {
-            st.turn = None;
-        }
-    }
     let mut o = opts(cx, b, size);
     let kind = b.kind;
     let mut name = pos2(free.center().x, (ws.top() + st.foot + 38.0).min(free.bottom() + LABEL / 2.0));
@@ -359,202 +374,46 @@ fn large(ui: &mut Ui, cx: &mut Cx, st: &mut Beds, from: Option<Place>, size: [f6
         }
         st.large.show(ui, cx.renderer, &cx.rs, ws, &resp, kind, cx.s.theme, o);
     }
-    if label(ui, cx, &st.shown[k].bed, k, name) {
-        asks.push(Ask::Export(files::Want::Bed(k)));
-    }
-}
-
-// ---------------------------------------------------------------- the cards
-
-/// A choice in a card: what it is of on the left, what it is now on the right, and a menu of what
-/// it can be.
-fn choice(ui: &mut Ui, t: &Theme, name: &str, shown: &str, color: Option<Color32>, add: impl FnOnce(&mut Ui)) {
-    let r = row(ui, 42.0);
-    let resp = pressable(ui, r.expand2(vec2(6.0, -3.0)), ("choice", name), t);
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, format!("{name}: {shown}")));
-    put(ui.painter(), r.left_center(), Align2::LEFT_CENTER, galley(ui, name, sans(12.5, 500), t.text2));
-    icons::paint(ui.painter(), icons::CHEVRON_DOWN, pos2(r.right() - 7.0, r.center().y), 14.0, t.muted);
-    let s = put(ui.painter(), pos2(r.right() - 22.0, r.center().y), Align2::RIGHT_CENTER, galley(ui, shown, sans(12.5, 560), t.text));
-    if let Some(c) = color {
-        dot(ui, t, pos2(s.left() - 13.0, s.center().y), 5.5, c);
-    }
-    egui::Popup::menu(&resp).align(egui::RectAlign::BOTTOM_END).width(196.0).gap(4.0).frame(widgets::popup_frame(t)).show(|ui| {
-        ui.set_width(184.0);
-        add(ui);
+    ui.scope(|ui| {
+        ui.multiply_opacity(p);
+        label(ui, cx, &st.shown[k].bed, k, name);
     });
+    if p >= 1.0 {
+        on_it(ui, cx, &st.shown[k].bed, area, asks);
+    }
 }
 
-fn print_card(ui: &mut Ui, cx: &mut Cx, st: &mut AssembleState, size: [f64; 2], ws: Rect, asks: &mut Vec<Ask>) {
+/// The room what is on an open bed takes at the foot of the stage.
+const ON_IT: f32 = 62.0;
+
+/// A picture of each part on a bed, to look at it closely.
+fn on_it(ui: &mut Ui, cx: &mut Cx, bed: &Bed, area: Rect, asks: &mut Vec<Ask>) {
     let t = cx.t.clone();
     let s = cx.s;
     let Some(g) = s.plan.group(Way::Printed) else { return };
-    let head = CardHead { back: "All groups", title: g.way.title(), count: parts_word(g.count()), of: None };
-    let kept = &mut st.kept;
-    let mut to = None;
-    let wide = super::pill(ui, s.plan.guided());
-    let pressed = side_card(ui, &t, ws, "prints", &mut st.folded, wide, Some(head), &[("Export", Some(icons::DOWNLOAD), None)], |ui| {
-        ui.add_space(10.0);
-        let r = row(ui, 26.0);
-        put(ui.painter(), r.left_center(), Align2::LEFT_CENTER, galley(ui, "Print colors", sans(12.5, 500), t.text2));
-        let r = row(ui, 40.0);
-        let w = (r.width() - 8.0) / 2.0;
-        let own: Vec<Color32> = g.lots.iter().filter_map(|l| l.color).fold(vec![], |mut v, c| {
-            if !v.contains(&c) {
-                v.push(c);
-            }
-            v
-        });
-        for (i, name) in ["By color", "Single color"].into_iter().enumerate() {
-            let b = Rect::from_min_size(pos2(r.left() + i as f32 * (w + 8.0), r.top()), vec2(w, 38.0));
-            let on = kept.color.is_some() == (i == 1);
-            let id = ui.scope_id().with(("colors", i));
-            let resp = ui.interact(b, id, Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
-            resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, name));
-            let k = widgets::anim(ui, id.with("on"), on, 0.18);
-            let h = widgets::hover_css(ui, &resp);
-            ui.painter().rect(b, cr(19.0), lerp_color(lerp_color(t.surface, t.bg2, 0.5 * h), t.bg2, k), Stroke::new(1.0 + 0.4 * k, lerp_color(t.line2, t.text2, k)), StrokeKind::Inside);
-            let word = galley(ui, name, sans(12.5, 580), if on { t.text } else { t.text2 });
-            let dots: Vec<Color32> = if i == 0 { own.iter().copied().chain([s.theme]).take(3.min(own.len().max(1))).collect() } else { vec![hex(SPOOLS[kept.color.unwrap_or(0)].1)] };
-            let dw = 11.0 + (dots.len() - 1) as f32 * 7.0;
-            let x = b.center().x - (dw + 8.0 + word.size().x) / 2.0;
-            for (j, c) in dots.iter().enumerate() {
-                dot(ui, &t, pos2(x + 5.5 + j as f32 * 7.0, b.center().y), 5.5, *c);
-            }
-            put(ui.painter(), pos2(x + dw + 8.0, b.center().y), Align2::LEFT_CENTER, word);
-            widgets::ring(ui.painter(), &resp, b, 19.0, t.accent);
-            if resp.clicked() && !on {
-                kept.color = (i == 1).then_some(0);
-                ui.ctx().request_repaint();
+    let on: Vec<(&Lot, usize)> = g.lots.iter().map(|l| (l, l.parts.iter().filter(|p| bed.parts.iter().any(|b| b.part == **p)).count())).filter(|l| l.1 > 0).collect();
+    let words: Vec<_> = on.iter().map(|(_, n)| galley(ui, format!("×{n}"), sans(12.0, 500), t.text2)).collect();
+    let wide = |i: usize| 12.0 + 40.0 + 5.0 + words[i].size().x + 12.0;
+    let all: f32 = (0..on.len()).map(wide).sum();
+    let r = Rect::from_center_size(pos2(area.center().x, area.bottom() - EDGE - ON_IT / 2.0), vec2((all + 12.0).min(area.width()), ON_IT - 6.0));
+    widgets::card(ui.painter(), r, 18.0, t.surface, Some(t.line), &t.shadow_sm());
+    super::cover(ui, r, "on-bed");
+    let mut c = widgets::child(ui, r.shrink2(vec2(6.0, 0.0)), "on-bed");
+    egui::ScrollArea::horizontal().id_salt("on-bed").scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(&mut c, |ui| {
+        let (row, _) = ui.allocate_exact_size(vec2(all, r.height()), Sense::hover());
+        let mut x = row.left();
+        for (i, (l, _)) in on.iter().enumerate() {
+            let b = Rect::from_min_size(pos2(x, row.top() + 5.0), vec2(wide(i), row.height() - 10.0));
+            x = b.right();
+            let resp = pressable(ui, b, ("on-bed", l.id()), &t).on_hover_text(&l.name);
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &l.name));
+            cx.picture(ui, l, Rect::from_center_size(pos2(b.left() + 32.0, b.center().y), vec2(40.0, 38.0)), false, cx.one);
+            put(ui.painter(), pos2(b.left() + 57.0, b.center().y), Align2::LEFT_CENTER, words[i].clone());
+            if resp.clicked() {
+                asks.push(Ask::Dialog(look(Way::Printed, l)));
             }
         }
-        ui.add_space(8.0);
-        if let Some(c) = kept.color {
-            let now = SPOOLS[c.min(SPOOLS.len() - 1)];
-            choice(ui, &t, "Color", now.0, Some(hex(now.1)), |ui| {
-                for (i, (name, color)) in SPOOLS.iter().enumerate() {
-                    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::click());
-                    let resp = resp.on_hover_cursor(CursorIcon::PointingHand);
-                    if resp.hovered() {
-                        ui.painter().rect_filled(r, 8.0, t.bg2);
-                    }
-                    dot(ui, &t, pos2(r.left() + 14.0, r.center().y), 5.5, hex(*color));
-                    put(ui.painter(), pos2(r.left() + 28.0, r.center().y), Align2::LEFT_CENTER, galley(ui, *name, sans(13.0, if i == c { 650 } else { 500 }), t.text));
-                    if i == c {
-                        icons::paint(ui.painter(), icons::CHECK, r.right_center() - vec2(13.0, 0.0), 13.0, t.text);
-                    }
-                    if resp.clicked() {
-                        kept.color = Some(i);
-                    }
-                }
-            });
-        }
-        let mine = [s.build.machine.bed[0], s.build.machine.bed[1]];
-        choice(ui, &t, "Bed size", &size_word(size), None, |ui| {
-            for b in plan::BEDS.iter().copied().chain((!plan::BEDS.contains(&mine)).then_some(mine)) {
-                if widgets::menu_item(ui, &t, &size_word(b), b == size) {
-                    kept.bed = (b != mine).then_some(b);
-                }
-            }
-        });
-        choice(ui, &t, "File type", if kept.stl { "STL" } else { "3MF" }, None, |ui| {
-            for (stl, name) in [(false, "3MF"), (true, "STL")] {
-                if widgets::menu_item(ui, &t, name, kept.stl == stl) {
-                    kept.stl = stl;
-                }
-            }
-        });
-        ui.add_space(8.0);
-        let one = cx.one_of(Way::Printed);
-        to = sections(ui, cx, &g.lots, one).map(|l| super::dialog::What::Part(Way::Printed, l.id()));
     });
-    setup::done(pressed, Way::Printed, asks);
-    asks.extend(to.map(Ask::Dialog));
-}
-
-/// Between the small cards of a bed's card.
-const BETWEEN: f32 = 8.0;
-
-/// What stands at the left of a small card.
-enum Mark {
-    Icon(&'static str),
-    Color(Color32),
-}
-
-/// Two small cards beside each other, outlined as the list under them: a mark, what it is
-/// in bold, and what that says under it.
-fn fact_pair(ui: &mut Ui, t: &Theme, facts: [(Mark, &str, &str); 2]) {
-    let r = row(ui, 52.0);
-    let w = (r.width() - BETWEEN) / 2.0;
-    for (i, (mark, what, name)) in facts.into_iter().enumerate() {
-        let c = Rect::from_min_size(pos2(r.left() + i as f32 * (w + BETWEEN), r.top()), vec2(w, r.height()));
-        let p = ui.painter();
-        p.rect(c, cr(12.0), Color32::TRANSPARENT, Stroke::new(1.0, t.line), StrokeKind::Inside);
-        let at = c.left_center() + vec2(20.0, 0.0);
-        match mark {
-            Mark::Icon(icon) => icons::paint(p, icon, at, 15.0, t.text2),
-            Mark::Color(color) => dot(ui, t, at, 7.0, color),
-        }
-        let (x, room) = (c.left() + 37.0, w - 45.0);
-        put(p, pos2(x, c.center().y - 9.0), Align2::LEFT_CENTER, galley_elide(ui, what, sans(13.0, 600), t.text, room));
-        put(p, pos2(x, c.center().y + 9.0), Align2::LEFT_CENTER, galley_elide(ui, name, sans(12.5, 400), t.text2, room));
-    }
-}
-
-fn bed_card(ui: &mut Ui, cx: &mut Cx, st: &mut AssembleState, k: usize, size: [f64; 2], ws: Rect, asks: &mut Vec<Ask>) {
-    let t = cx.t.clone();
-    let s = cx.s;
-    let Some(g) = s.plan.group(Way::Printed) else { return };
-    let n = st.beds.shown.len();
-    let Some(bed) = st.beds.shown.get(k).map(|b| b.bed.clone()) else { return };
-    let name = format!("Bed {}", k + 1);
-    let head = CardHead { back: "All beds", title: &name, count: String::new(), of: (n > 1).then_some((k, n)) };
-    let color = color_of(cx, &bed);
-    let save = format!("Export bed · {}", if st.kept.stl { "STL" } else { "3MF" });
-    let wide = super::pill(ui, s.plan.guided());
-    let pressed = side_card(ui, &t, ws, "bed", &mut st.folded, wide, Some(head), &[(&save, Some(icons::DOWNLOAD), None)], |ui| {
-        // ---- at a glance
-        ui.add_space(14.0);
-        fact_pair(ui, &t, [(Mark::Icon(icons::LAYERS), &bed.material, "Material"), (Mark::Color(color), color_name(color), "Color")]);
-        ui.add_space(BETWEEN);
-        fact_pair(ui, &t, [(Mark::Icon(icons::RULER), &size_word(size), "Bed size"), (Mark::Icon(icons::BOX), &parts_word(bed.parts.len() as u32), "On this bed")]);
-        if bed.over {
-            ui.add_space(BETWEEN);
-            let r = row(ui, 40.0);
-            ui.painter().rect_filled(r, cr(12.0), t.bad_bg);
-            icons::paint(ui.painter(), icons::TRIANGLE_ALERT, pos2(r.left() + 20.0, r.center().y), 15.0, t.bad);
-            let said = if bed.parts.len() == 1 { "The part is larger than this bed" } else { "One part is larger than this bed" };
-            put(ui.painter(), pos2(r.left() + 36.0, r.center().y), Align2::LEFT_CENTER, galley_elide(ui, said, sans(12.5, 560), t.bad, r.width() - 48.0));
-        }
-        // ---- what is on it
-        ui.add_space(BETWEEN);
-        let on: Vec<plan::Lot> = g
-            .lots
-            .iter()
-            .filter_map(|l| {
-                let qty = l.parts.iter().filter(|p| bed.parts.iter().any(|b| b.part == **p)).count() as u32;
-                (qty > 0).then(|| plan::Lot { name: l.name.clone(), qty, parts: l.parts.clone(), material: l.material.clone(), thick: None, color: l.color, size: l.size, row: None })
-            })
-            .collect();
-        let r = row(ui, on.len() as f32 * 46.0 + 8.0);
-        ui.painter().rect(r, cr(12.0), egui::Color32::TRANSPARENT, Stroke::new(1.0, t.line), StrokeKind::Inside);
-        // (A row keeps 15 clear at its sides: here that is 12 inside the frame.)
-        let mut list = widgets::child(ui, r.expand2(vec2(3.0, -4.0)), "on-bed");
-        list.spacing_mut().item_spacing = egui::Vec2::ZERO;
-        for (i, l) in on.iter().enumerate() {
-            if i > 0 {
-                let y = r.top() + 4.0 + i as f32 * 46.0;
-                widgets::hline(list.painter(), r.left() + 12.0, r.right() - 12.0, y, t.line);
-            }
-            lot_row(&mut list, cx, l, cx.one, false);
-        }
-        ui.add_space(14.0);
-    });
-    match pressed {
-        Some(Press::Back) => st.beds.open = None,
-        Some(Press::To(k)) => st.beds.open = Some(k),
-        Some(_) => asks.push(Ask::Export(files::Want::Bed(k))),
-        None => {}
-    }
 }
 
 #[cfg(test)]
@@ -588,7 +447,7 @@ mod tests {
         let ws = egui::vec2(1140.0, 850.0);
         let around = corners([180.0, 180.0], 40.0, 1.0);
         let cam = |r: Rect| {
-            let mut c = camera(false);
+            let mut c = camera();
             c.frame(&around, ws, r);
             c
         };

@@ -188,14 +188,14 @@ pub(super) fn one_way(cx: &Cx, args: &[Arg]) -> Res<Answer> {
     let pos = positional(args);
     let (Some(p), Some(w)) = (pos.first(), pos.get(1)) else { return Err("`one_way` takes the pawl, then the wheel it catches: `one_way(pawl, ratchet)`".into()) };
     let ((pi, pawl), (wi, wheel)) = (part(cx, p)?, part(cx, w)?);
-    let pj = joint_of(cx, &pawl).filter(|j| j.kind == JointKind::Hinge).ok_or_else(|| format!("`{pawl}` has no hinge: say where it pivots in the `assembly` block, `{pawl} hinge +y at {{x: …, z: …}}` (a pawl that slides or bends is not worked out)"))?;
+    let pj = joint_of(cx, &pawl).filter(|j| j.kind == JointKind::Hinge).ok_or_else(|| format!("`{pawl}` has no hinge: say where it pivots in the `motion` block, `{pawl} hinge +y at {{x: …, z: …}}` (a pawl that slides or bends is not worked out)"))?;
     // The wheel turns in the pawl's mount, or the pawl is carried round a wheel that stands still.
     let wj = joint_of(cx, &wheel).filter(|j| j.part != pj.part && j.kind == JointKind::Hinge);
     let carrier = pj.parent.as_ref().and_then(|p| joint_of(cx, p)).filter(|j| j.kind == JointKind::Hinge);
     let (turns, carried) = match (wj, carrier) {
         (Some(j), _) => (j, false),
         (None, Some(j)) => (j, true),
-        _ => return Err(format!("`{wheel}` has no hinge: say what it turns about in the `assembly` block, `{wheel} hinge +y at {{x: …, z: …}} continuous` (or what carries the pawl round it)")),
+        _ => return Err(format!("`{wheel}` has no hinge: say what it turns about in the `motion` block, `{wheel} hinge +y at {{x: …, z: …}} continuous` (or what carries the pawl round it)")),
     };
     let axis = turns.axis.normalized();
     if pj.axis.normalized().cross(axis).length() > 1e-3 {
@@ -411,7 +411,7 @@ fn band(s: &[Seg], c: Vec2) -> (f64, f64) {
     s.iter().map(|s| radii(s, c)).fold((f64::INFINITY, 0.0), |(l, h), r| (l.min(r.0), h.max(r.1)))
 }
 
-/// The pawl's line in the `assembly` block, that lifts it over each tooth: `follows drum steps […]`.
+/// The pawl's line in the `motion` block, that lifts it over each tooth: `follows drum steps […]`.
 fn follows(rest: &[Touch], by: f64, sign: f64, teeth: usize, lead: &Joint, c: Vec2) -> String {
     let n = STEPS / teeth.max(1);
     let hair = |t: &Touch| 0.15 / t.at.distance(c).max(1.0);

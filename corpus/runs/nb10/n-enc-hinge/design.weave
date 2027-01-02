@@ -9,7 +9,7 @@ include "parts/pcb.weave"
 include "parts/box.weave"
 include "parts/lid.weave"
 
-assembly {
+motion {
   lid hinge -x at {y: hay, z: haz} range [0, 110]  "Lid opens backwards on the hinge"
 }
 

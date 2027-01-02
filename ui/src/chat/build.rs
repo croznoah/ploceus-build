@@ -231,30 +231,29 @@ const BAR_PAD: f32 = 22.0;
 /// A build shows for this long, however fast it was: the bar would only flash by.
 const SHOWN: f64 = 0.7;
 
-/// Whether a build runs simulations that are on their own card now.
-pub(super) fn simulates(st: &ChatState, item: Option<&Item>, now: f64) -> bool {
-    matches!(item, Some(Item::Tool { name: "test", status: Status::Running, .. })) && st.sims.on(now)
-}
-
-/// While the simulations it runs are on their own card (`sims.rs`), it makes room for that.
+/// While it simulates, it opens to what it is at (`sims.rs`).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, item: &Item, run: u64, pos: Pos2, w: f32) -> f32 {
-    let on = simulates(st, Some(item), ctx.now);
-    let away = tb(ui, gid(("b-away", run)), on, 0.3, EASE).clamp(0.0, 1.0);
-    if away <= 0.0 {
+    let on = matches!(item, Item::Tool { status: Status::Running, .. }) && st.sims.on(ctx.now);
+    let k = tb(ui, gid(("b-sims", run)), on, 0.3, EASE).clamp(0.0, 1.0);
+    if k <= 0.0 {
         return card(st, ui, ctx, item, run, pos, w);
     }
-    let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(ui.max_rect()).id_salt(("b-away-ui", run)));
-    cui.set_opacity(cui.opacity() * (1.0 - away));
-    card(st, &mut cui, ctx, item, run, pos, w) * (1.0 - away)
+    let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(ui.max_rect()).id_salt(("b-sims-ui", run)));
+    cui.set_opacity(cui.opacity() * (1.0 - k));
+    let pill = card(st, &mut cui, ctx, item, run, pos, w);
+    // (It is a card then, with the card round it.)
+    let mut a = Around::new(ui, pos, w, k);
+    let h = sims::show(st, ui, ctx.now, a.next(1.0), pill, k);
+    a.took(ui, h, 1.0, 0.0);
+    a.close(ui, k) - pos.y
 }
 
 /// `run`: the first call of its run of tool calls. The next build of the run takes over the card.
 #[allow(clippy::too_many_arguments)]
 fn card(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, item: &Item, run: u64, pos: Pos2, w: f32) -> f32 {
     let t = &ctx.t;
-    let Item::Tool { id, name, status, args, output, built, .. } = item else { return 0.0 };
-    let output = output.as_deref().and_then(steps::printed);
+    let Item::Tool { id, name, status, built, .. } = item else { return 0.0 };
     let shown = st.shelf.there(ui.ctx(), steps::pictures(item));
     let born = appear(&mut st.seen, format!("b-{run}"), true, ctx.now).unwrap_or(ctx.now);
     let (mut rui, pos, _) = row_ui(ui, pos, w, born, 0.35, 6.0, ("build", run));
@@ -281,14 +280,8 @@ fn card(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, item: &Item, run: u64, pos: 
     // The bar's room opens as a build begins and closes once the bar has filled.
     let room = EASE.at(began.map_or(1.0, |b| (ctx.now - b) as f32 / 0.3)) * (1.0 - step(0.28, 0.3, EASE));
     let card = Rect::from_min_size(pos, vec2(w, HEIGHT + BAR * room));
-    let key = format!("act-{id}");
-    let open = st.open.contains(&key);
-    let ls = line_state(ui, card, ("b-card", id), open, !building);
-    if ls.resp.clicked() {
-        toggle(&mut st.open, &key);
-    }
     let p = ui.painter().clone();
-    p.rect(card, cr(card.height() / 2.0), lerp_color(t.bg, t.bg1, ls.hover), Stroke::new(1.0, t.line2), StrokeKind::Inside);
+    p.rect(card, cr(card.height() / 2.0), t.bg, Stroke::new(1.0, t.line2), StrokeKind::Inside);
     let cy = card.top() + HEIGHT / 2.0;
     let ic = pos2(card.left() + PAD + 8.0, cy);
     let x = card.left() + PAD + 26.0;
@@ -306,7 +299,7 @@ fn card(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, item: &Item, run: u64, pos: 
         let m = mark(ui);
         paint(&op, icons::BOX, ic, 16.0, lerp_color(t.text2, t.text, breathe));
         transform_since(ui, m, ic, (0.94 + 0.08 * breathe) * (1.0 - 0.3 * away), egui::Vec2::ZERO);
-        let word = shimmer(ui, match *name { "render" => "Rendering", "test" => "Checking", _ => "Building" }, font.clone(), t.text2, t.text, age, w);
+        let word = shimmer(ui, match *name { "render" => "Rendering", "test" => "Checking", _ => "Building" }, font.clone(), age, w);
         put(&op, pos2(x, cy + 6.0 * (1.0 - come) - 6.0 * away), Align2::LEFT_CENTER, word);
         if age >= 2.0 {
             let mut sp = op.clone();
@@ -336,7 +329,7 @@ fn card(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, item: &Item, run: u64, pos: 
         let q = step(0.1, 0.32, EASE);
         let mut np = p.clone();
         np.multiply_opacity(q.clamp(0.0, 1.0));
-        let word = put(&np, pos2(x, cy + 6.0 * (1.0 - q)), Align2::LEFT_CENTER, galley(ui, built.title(name), font, t.text));
+        put(&np, pos2(x, cy + 6.0 * (1.0 - q)), Align2::LEFT_CENTER, galley(ui, built.title(name), font, t.text));
         // Right to left: warnings, then what failed.
         let mut rx = right;
         // (What it showed the agent comes last, at the very right.)
@@ -363,28 +356,11 @@ fn card(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, item: &Item, run: u64, pos: 
                 rx -= chip(ui, &p, pos2(rx, cy), None, &format!("{open} without an answer"), t.warn, step(0.34, 0.4, SPRING)) + 12.0;
             }
             if failed > 0 {
-                rx -= chip(ui, &p, pos2(rx, cy), None, &format!("{failed} failed"), t.warn, step(0.28, 0.4, SPRING)) + 12.0;
+                chip(ui, &p, pos2(rx, cy), None, &format!("{failed} failed"), t.warn, step(0.28, 0.4, SPRING));
             }
         }
-        let show = ls.hover.max(ls.turn);
-        if show > 0.0 && word.right() + 20.0 < rx {
-            chevron(&p, word.right() + 3.0, cy, ls.turn, alpha(t.text2, 0.8 * show));
-        }
     }
-
-    // The command and its output, as other calls show theirs.
-    let k = tb(ui, gid(("act-k", id)), open && !building, 0.24, CUBIC_OUT);
-    if k <= 0.0 {
-        return card.height();
-    }
-    let top = pos2(pos.x, card.bottom() + 6.0);
-    let full = io_card(ui, ctx, args.as_deref(), output.as_deref(), top, w, true) + 6.0;
-    let (shown, clip) = body_clip(ui, card.bottom(), full, k);
-    let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(clip).id_salt(("b-io", id)));
-    cui.set_clip_rect(clip);
-    cui.set_opacity(cui.opacity() * slide_opacity(k));
-    io_card(&cui, ctx, args.as_deref(), output.as_deref(), top - vec2(0.0, 4.0 * (1.0 - k)), w, false);
-    card.height() + shown
+    card.height()
 }
 
 /// A bar with no end in sight: two runners, half a lap apart, that stretch as they set off and
@@ -467,8 +443,8 @@ fn chip(ui: &Ui, p: &Painter, right: Pos2, icon: Option<&'static str>, text: &st
 }
 
 /// The scenes `editor-chat-build-<state>`: a build that ends after a second, as events from the
-/// agent would have it (`building` does not end; `again` is one after two others; `open` shows the
-/// command and output).
+/// agent would have it (`building` does not end; `again` is one after two others;
+/// `tested` is a test of six seconds, for what is noted in `PLOCEUS_RUNNING`).
 pub(super) struct Scene {
     key: (u32, u64),
     ends: f64,
@@ -485,6 +461,7 @@ pub(super) fn scene(st: &mut ChatState, design: u32, state: &str, now: f64) {
         "failed" => Some("Shell exit 1\nbuilt in 8 ms, 1 part, 1 error, 2 warnings\nend: 1 error, 2 warnings; first error[E0520] lid.soft"),
         "slow" => Some("Shell killed after 3600 s (the per-call wall-clock limit)"),
         "memory" => Some("Shell ran out of memory (exit 134): the per-call limit is 4 GB"),
+        "tested" => Some("Shell exit 1\nend: 2 pass, 1 FAIL, 0 without an answer"),
         "unsaid" => Some("Shell exit 0\n  body  box 80x20x4"),
         "stopped" => Some(""),
         _ => Some("Shell exit 0\nbuilt in 96 ms, 2 parts, 0 errors, 0 warnings; 1 check pass\nend: 0 errors, 0 warnings; 1 check pass"),
@@ -495,7 +472,7 @@ pub(super) fn scene(st: &mut ChatState, design: u32, state: &str, now: f64) {
     r.live = true;
     let key = (design, r.thread);
     st.live.insert(key, Default::default());
-    let call = |id: &str| serde_json::json!({"type": "tool_use", "id": id, "name": "mcp__ploceus__shell", "input": {"command": if state == "rendered" { "ploceus render design.weave a.png" } else { COMMAND }}});
+    let call = |id: &str| serde_json::json!({"type": "tool_use", "id": id, "name": "mcp__ploceus__shell", "input": {"command": match state { "rendered" => "ploceus render design.weave a.png", "tested" => "ploceus test design.weave", _ => COMMAND }}});
     if state == "again" {
         for id in ["s1", "s2"] {
             st.apply(key, call(id), now);
@@ -503,13 +480,7 @@ pub(super) fn scene(st: &mut ChatState, design: u32, state: &str, now: f64) {
         }
     }
     st.apply(key, call("s"), now);
-    if state == "open"
-        && let Some(Item::Tool { id, .. }) = st.thread_mut(key).and_then(|t| t.items.iter().rfind(|i| is_build(i)))
-    {
-        let open = format!("act-{id}");
-        st.open.insert(open);
-    }
-    st.scene_build = Some(Scene { key, ends: now + 1.0, text });
+    st.scene_build = Some(Scene { key, ends: now + if state == "tested" { 6.0 } else { 1.0 }, text });
 }
 
 /// End the scene's build when it is time.

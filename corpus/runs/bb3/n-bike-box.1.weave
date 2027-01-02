@@ -47,7 +47,7 @@ part door material PETG {
   tab   = add box(5, 24, h: 2.4) at {x: 60.3, y: 0, z: gz + 0.1}
 }
 
-assembly {
+motion {
   door slide +x range [0, 110]  "slides open toward the front end"
 }
 

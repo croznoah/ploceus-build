@@ -19,7 +19,7 @@ pub fn tool() -> Json {
                     "target",
                     prop(
                         "string",
-                        "what to change: a feature `part.feature` (or its bare name when one part has it), a param, let, part, component, sketch, loadcase or variant by name, `printer`, `assembly`, `assembly.<part>`, `check:<words in the check>` or `check:<n>` (also require:, hardware:, load:), or `line:<n>`. For set: also `part.feature.arg`, `printer.nozzle`, `variant.field`",
+                        "what to change: a feature `part.feature` (or its bare name when one part has it), a param, let, part, component, sketch, loadcase or variant by name, `printer`, `assembly`, `motion`, `motion.<part>`, `check:<words in the check>` or `check:<n>` (also require:, hardware:, load:), or `line:<n>`. For set: also `part.feature.arg`, `printer.nozzle`, `variant.field`",
                     ),
                 ),
                 (

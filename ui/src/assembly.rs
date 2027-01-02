@@ -16,10 +16,11 @@ use ploceus_eval::motion::JointKind;
 
 use crate::app::App;
 use crate::data::ModelKind;
+use crate::model_view::lent::{Pages, Sliders};
 use crate::dials;
 use crate::icons;
-use crate::slider;
-use crate::theme::{Theme, alpha, mono, sans};
+use crate::slider::{self, Home};
+use crate::theme::{Theme, alpha, sans};
 use crate::model_view::deck::{Mode, Slot};
 use crate::model_view::menu::pretty;
 use crate::widgets::{self, cr, galley, galley_elide, lerp_color, put, theme};
@@ -203,8 +204,8 @@ pub struct AssemblyState {
     speed: HashMap<String, usize>,
     /// Whose moved parts are folded out.
     pub unfolded: Option<String>,
-    /// What each moved part does, of the build and the input named.
-    does: Option<(String, HashMap<String, (String, String)>)>,
+    /// What each part a joint moves does, and the build that is of.
+    does: HashMap<String, (String, HashMap<String, (String, String)>)>,
     /// The height all of it takes, as last drawn, and how far it is scrolled.
     full: f32,
     scroll: f32,
@@ -400,9 +401,92 @@ struct Draw<'a> {
     previews: &'a HashMap<(ModelKind, u32, &'static str), (egui::TextureId, egui::Vec2)>,
     /// The part the pointer is on.
     lit: Option<&'static str>,
+    /// What its controls are named under: the same joint may be here and in the chat.
+    at: Id,
+    /// Too narrow for a joint's picture beside its name and its dial.
+    bare: bool,
+    /// What moves with a joint can be folded out under it.
+    folds: bool,
+    /// Where the agent had it, in the chat.
+    home: Option<&'a Home>,
+}
+
+/// A joint's rows, as drawn.
+struct Laid {
+    /// Where they end.
+    y: f32,
+    /// What moves with it is to be folded out, or away.
+    flip: bool,
+    /// What it runs into was clicked: which of its collisions.
+    hit: Option<Option<String>>,
 }
 
 impl Draw<'_> {
+    fn id(&self, salt: impl std::hash::Hash + std::fmt::Debug) -> Id {
+        self.at.with(salt)
+    }
+
+    /// All there is of one joint, between `left` and `right` from `y` down: its row with what moves it,
+    /// what it runs into, and (`on`) the parts that move with it.
+    #[allow(clippy::too_many_arguments)]
+    fn joint(&mut self, ui: &mut Ui, st: &mut AssemblyState, joints: &[Joint], j: &Joint, (left, right): (f32, f32), mut y: f32, on: bool, now: f64) -> Laid {
+        let row = |y: f32, h: f32| Rect::from_min_max(pos2(left, y), pos2(right, y + h));
+        let v = st.value(j);
+        let clash = !j.endless && clash_at(j, v).is_some();
+        let ck = widgets::anim(ui, self.id(("assembly-clash", j.name)), clash, 0.16);
+        let on = on && !j.moves.is_empty();
+        let ok = widgets::anim(ui, self.id(("motion-unfold", j.name)), on, 0.2);
+        let tall = row_height(j);
+        let flip = self.title(ui, j, v, row(y, tall), ck, ok);
+        if dialled(j) {
+            self.dial(ui, st, joints, j, v, row(y, tall), now);
+        }
+        y += tall;
+        if j.endless {
+            self.play(ui, st, j, row(y, CONTROL));
+        } else if !dialled(j) {
+            self.slider(ui, st, joints, j, v, row(y, CONTROL), now);
+        }
+        y += if j.endless { CONTROL } else if dialled(j) { 0.0 } else { CONTROL - 6.0 };
+        let mut hit = None;
+        for (i, (text, other)) in warnings(j).into_iter().enumerate() {
+            let asked = st.wants_hit.take_if(|n| n == j.name).is_some();
+            if self.hit(ui, row(y, HIT), &text, &format!("{}-{i}", j.name)) || asked {
+                hit = Some(other);
+            }
+            y += HIT;
+        }
+        if let Some(s) = &j.stopped_by {
+            self.note(ui, row(y, NOTE), icons::LOCK, &format!("Stops where {} does", pretty(s)), &format!("{}-stop", j.name));
+            y += NOTE;
+        }
+        if let Some(s) = &j.snap {
+            self.note(ui, row(y, NOTE), icons::INFO, &pretty(s), &format!("{}-snap", j.name));
+            y += NOTE;
+        }
+        if ok > 0.0 {
+            if on
+                && let Some(b) = crate::real::get(self.kind)
+                && st.does.get(j.name).is_none_or(|d| d.0 != b.revision)
+            {
+                st.does.insert(j.name.to_string(), (b.revision.to_string(), doings(&b, j.name)));
+            }
+            let h = MOVED * j.moves.len() as f32;
+            let clip = Rect::from_min_max(pos2(left, y), pos2(right, y + h * ok));
+            let mut lui = widgets::child(ui, clip, ("motion-list", j.name));
+            lui.multiply_opacity(widgets::slide_opacity(ok));
+            let seen = lui.clip_rect();
+            for (i, name) in j.moves.iter().enumerate() {
+                let r = row(y + MOVED * i as f32, MOVED);
+                if r.bottom() > seen.top() && r.top() < seen.bottom() {
+                    self.moved(&lui, name, st.does.get(j.name).and_then(|d| d.1.get(name)), r);
+                }
+            }
+            y += h * ok;
+        }
+        Laid { y, flip, hit }
+    }
+
     fn picture(&self, p: &egui::Painter, name: &str, r: Rect) {
         let key = (self.kind, u32::from_be_bytes(self.theme.to_array()), crate::real::intern(name));
         if let Some((tex, size)) = self.previews.get(&key) {
@@ -412,28 +496,34 @@ impl Draw<'_> {
 
     /// The movement: its picture, its name over how much moves with it and, for what stops, where
     /// it is. It folds out the parts that move, as far as `open`. True when clicked.
-    fn title(&mut self, ui: &Ui, j: &Joint, v: f32, r: Rect, warn: f32, open: f32) -> bool {
+    fn title(&mut self, ui: &mut Ui, j: &Joint, v: f32, r: Rect, warn: f32, open: f32) -> bool {
         let t = theme(ui.ctx());
-        let (p, cy) = (ui.painter(), r.center().y);
+        let (p, cy) = (&ui.painter().clone(), r.center().y);
         let n = j.moves.len();
-        let resp = ui.interact(r, sid(("motion-title", j.name)), if n > 0 { Sense::click() } else { Sense::hover() });
-        let resp = if n > 0 { resp.on_hover_cursor(CursorIcon::PointingHand) } else { resp };
-        let hv = if n > 0 { widgets::hover_css(ui, &resp) } else { 0.0 };
+        let folds = n > 0 && self.folds;
+        let resp = ui.interact(r, self.id(("motion-title", j.name)), if folds { Sense::click() } else { Sense::hover() });
+        let resp = if folds { resp.on_hover_cursor(CursorIcon::PointingHand) } else { resp };
+        let hv = if folds { widgets::hover_css(ui, &resp) } else { 0.0 };
         p.rect_filled(r.shrink2(vec2(0.0, 2.0)), cr(13.0), alpha(t.accent_bg, hv));
-        self.picture(p, j.name, Rect::from_min_size(pos2(r.left() + IN, cy - 17.0), vec2(38.0, 34.0)));
+        if !self.bare {
+            self.picture(p, j.name, Rect::from_min_size(pos2(r.left() + IN, cy - 17.0), vec2(38.0, 34.0)));
+        }
         let mut end = r.right() - IN;
-        if n > 0 {
+        if folds {
             icons::paint_rotated(p, icons::CHEVRON_RIGHT, pos2(r.right() - FOLD, cy), 14.0, lerp_color(t.muted, t.text, hv), open * std::f32::consts::FRAC_PI_2);
             end = r.right() - FOLD - 7.0 - 8.0;
         }
         if !j.endless && !dialled(j) {
-            let g = galley(ui, format!("{}{}", fixed1(v).replace('-', "−"), unit(j)), mono(12.5, 500), lerp_color(t.text2, t.warn, warn));
+            let g = galley(ui, format!("{}{}", fixed1(v).replace('-', "−"), unit(j)), sans(13.0, 600), lerp_color(t.text, t.warn, warn));
             end = put(p, pos2(end, cy), Align2::RIGHT_CENTER, g).left() - 8.0;
         }
         if dialled(j) {
             end = dial_end(j, r) - Dialled::of(j).wide - 14.0;
         }
-        let x = r.left() + NAME;
+        if let Some(h) = self.home {
+            end = h.button(ui, pos2(end, cy), self.id(("motion-home", j.name))) - 8.0;
+        }
+        let x = r.left() + if self.bare { IN } else { NAME };
         let name = galley_elide(ui, &j.label, sans(14.0, 600), t.text, end - x);
         if n > 0 {
             put(p, pos2(x, cy - 9.0), Align2::LEFT_CENTER, name);
@@ -474,7 +564,7 @@ impl Draw<'_> {
         let mut to = k;
         for (c, icon, on, tip, next) in [(s.left() + s.height() / 2.0, icons::MINUS, k > 0, "Slower", k.saturating_sub(1)), (s.right() - s.height() / 2.0, icons::PLUS, k + 1 < SPEEDS.len(), "Faster", k + 1)] {
             let b = Rect::from_center_size(pos2(c, cy), vec2(26.0, 26.0));
-            let resp = ui.interact(b, sid(("motion-speed", j.name, tip)), if on { Sense::click() } else { Sense::hover() });
+            let resp = ui.interact(b, self.id(("motion-speed", j.name, tip)), if on { Sense::click() } else { Sense::hover() });
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, on, tip));
             let hv = if on { widgets::hover_css(ui, &resp) } else { 0.0 };
             p.rect_filled(b, cr(13.0), alpha(t.bg2, hv));
@@ -496,7 +586,7 @@ impl Draw<'_> {
         let marks: Vec<(f32, f32)> = j.clashes.iter().map(|c| (c.from, c.to)).collect();
         let of = dials::Turn { range: (j.range.0.min(j.range.1), j.range.0.max(j.range.1)), endless: j.endless, step: step_of(j), marks: &marks, mark: slider::AMBER };
         let mut nv = v;
-        let resp = dials::turn(ui, &t, c, d.r, sid(("assembly-dial", j.name)), &mut nv, &of);
+        let resp = dials::turn(ui, &t, c, d.r, self.id(("assembly-dial", j.name)), &mut nv, &of);
         resp.widget_info(|| egui::WidgetInfo::slider(true, v as f64, &j.label));
         if resp.double_clicked() {
             st.start_reset(joints, Some(j.name), now);
@@ -504,6 +594,11 @@ impl Draw<'_> {
             st.reset = None;
             st.playing.remove(j.name);
             st.values.insert(j.name.to_string(), nv);
+        }
+        if let Some((h, home)) = self.home.and_then(|h| Some((h, h.at?))) {
+            let (a, b) = of.across(c, d.r, home);
+            let (x, y) = of.across(c, d.r, st.value(j));
+            h.mark(ui, (a, b), (a + (b - a) / 2.0).distance(x + (y - x) / 2.0), self.id(("motion-home", j.name)));
         }
         let p = ui.painter();
         if d.round {
@@ -535,7 +630,7 @@ impl Draw<'_> {
         // (Of what runs into nothing there is nothing to tell apart.)
         let free = (!marks.is_empty()).then_some((at(j.rest).clamp(0.0, 1.0), t.ok));
         let look = slider::Look { marks: &marks, mark: slider::AMBER, free, ..Default::default() };
-        let resp = slider::show(ui, sr, sid(("assembly-joint", j.name)), &mut f, &look);
+        let resp = slider::show(ui, sr, self.id(("assembly-joint", j.name)), &mut f, &look);
         if resp.double_clicked() {
             st.start_reset(joints, Some(j.name), now);
         } else if resp.changed() {
@@ -543,6 +638,9 @@ impl Draw<'_> {
             let step = step_of(j);
             let nv = j.range.0 + (f * span(j) / step).round() * step;
             st.values.insert(j.name.to_string(), nv.clamp(j.range.0.min(j.range.1), j.range.0.max(j.range.1)));
+        }
+        if let Some((h, home)) = self.home.and_then(|h| Some((h, h.at?))) {
+            h.on_slider(ui, sr, (at(home), at(st.value(j))), self.id(("motion-home", j.name)));
         }
     }
 
@@ -556,7 +654,7 @@ impl Draw<'_> {
         icons::paint(p, icon, pos2(r.left() + 15.0, r.center().y), 13.0, ink);
         let g = galley_elide(ui, text, sans(12.0, 540), ink, r.width() - 28.0 - 10.0);
         if g.elided {
-            ui.interact(r, sid(("motion-note", salt)), Sense::hover()).on_hover_text(text);
+            ui.interact(r, self.id(("motion-note", salt)), Sense::hover()).on_hover_text(text);
         }
         put(p, pos2(r.left() + 28.0, r.center().y), Align2::LEFT_CENTER, g);
     }
@@ -566,7 +664,7 @@ impl Draw<'_> {
         let t = theme(ui.ctx());
         let p = ui.painter();
         let r = Rect::from_min_max(pos2(r.left() + IN, r.top()), pos2(r.right() - IN, r.bottom() - 4.0));
-        let resp = ui.interact(r, sid(("motion-hit", salt)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+        let resp = ui.interact(r, self.id(("motion-hit", salt)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{text}, view details")));
         let hv = widgets::hover_css(ui, &resp);
         p.rect_filled(r, cr(11.0), t.warn_bg);
@@ -591,7 +689,7 @@ impl Draw<'_> {
         let t = theme(ui.ctx());
         let p = ui.painter();
         let cy = r.center().y;
-        let resp = ui.interact(r, sid(("motion-moved", name)), Sense::hover());
+        let resp = ui.interact(r, self.id(("motion-moved", name)), Sense::hover());
         let hv = widgets::anim_with(ui, resp.id.with("bg"), resp.hovered(), 0.15, widgets::css_ease);
         p.rect_filled(r.shrink2(vec2(0.0, 1.0)), cr(10.0), alpha(t.accent_bg, hv));
         if resp.hovered() {
@@ -726,7 +824,7 @@ pub fn show(app: &mut App, ui: &mut Ui, slot: &Slot) -> Option<&'static str> {
     let now = ui.input(|i| i.time);
     let ctx = ui.ctx().clone();
     let model = &mut app.editor.model;
-    let mut draw = Draw { kind: project.model, theme: project.theme, previews: &model.previews, lit: None };
+    let mut draw = Draw { kind: project.model, theme: project.theme, previews: &model.previews, lit: None, at: Id::NULL, bare: false, folds: true, home: None };
     let (st, deck) = (&mut model.assembly, &mut model.deck);
 
     let moved = joints.iter().any(|j| st.value(j) != j.rest || st.playing.get(j.name) == Some(&true));
@@ -782,64 +880,19 @@ pub fn show(app: &mut App, ui: &mut Ui, slot: &Slot) -> Option<&'static str> {
     let (left, right) = (card.left() + 11.0, card.left() + slot.width - 11.0);
     let start = body.top() - st.scroll;
     let mut y = start + 6.0;
-    let row = |y: f32, h: f32| Rect::from_min_max(pos2(left, y), pos2(right, y + h));
     let mut open = None;
     for (n, j) in joints.iter().enumerate() {
         if n > 0 {
             widgets::hline(ui.painter(), left + IN, right - IN, y + SEP / 2.0, t.line);
             y += SEP;
         }
-        let v = st.value(j);
-        let clash = !j.endless && clash_at(j, v).is_some();
-        let ck = widgets::anim(ui, sid(("assembly-clash", j.name)), clash, 0.16);
-        let on = !j.moves.is_empty() && st.unfolded.as_deref() == Some(j.name);
-        let ok = widgets::anim(ui, sid(("motion-unfold", j.name)), on, 0.2);
-        let tall = row_height(j);
-        if draw.title(ui, j, v, row(y, tall), ck, ok) {
+        let on = st.unfolded.as_deref() == Some(j.name);
+        let laid = draw.joint(ui, st, &joints, j, (left, right), y, on, now);
+        if laid.flip {
             st.unfolded = (!on).then(|| j.name.to_string());
         }
-        if dialled(j) {
-            draw.dial(ui, st, &joints, j, v, row(y, tall), now);
-        }
-        y += tall;
-        if j.endless {
-            draw.play(ui, st, j, row(y, CONTROL));
-        } else if !dialled(j) {
-            draw.slider(ui, st, &joints, j, v, row(y, CONTROL), now);
-        }
-        y += if j.endless { CONTROL } else if dialled(j) { 0.0 } else { CONTROL - 6.0 };
-        for (i, (text, other)) in warnings(j).into_iter().enumerate() {
-            let asked = st.wants_hit.take_if(|n| n == j.name).is_some();
-            if draw.hit(ui, row(y, HIT), &text, &format!("{}-{i}", j.name)) || asked {
-                open = Some((j.name, other));
-            }
-            y += HIT;
-        }
-        if let Some(s) = &j.stopped_by {
-            draw.note(ui, row(y, NOTE), icons::LOCK, &format!("Stops where {} does", pretty(s)), &format!("{}-stop", j.name));
-            y += NOTE;
-        }
-        if let Some(s) = &j.snap {
-            draw.note(ui, row(y, NOTE), icons::INFO, &pretty(s), &format!("{}-snap", j.name));
-            y += NOTE;
-        }
-        if ok > 0.0 {
-            let key = crate::real::get(project.model).map(|b| format!("{} {}", b.revision, j.name)).unwrap_or_default();
-            if on && st.does.as_ref().is_none_or(|d| d.0 != key) {
-                st.does = crate::real::get(project.model).map(|b| (key.clone(), doings(&b, j.name)));
-            }
-            let h = MOVED * j.moves.len() as f32;
-            let clip = Rect::from_min_max(pos2(left, y), pos2(right, y + h * ok));
-            let mut lui = widgets::child(ui, clip, ("motion-list", j.name));
-            lui.multiply_opacity(widgets::slide_opacity(ok));
-            for (i, name) in j.moves.iter().enumerate() {
-                let r = row(y + MOVED * i as f32, MOVED);
-                if r.bottom() > body.top() && r.top() < body.bottom() {
-                    draw.moved(&lui, name, st.does.as_ref().filter(|d| d.0 == key).and_then(|d| d.1.get(name)), r);
-                }
-            }
-            y += h * ok;
-        }
+        open = laid.hit.map(|other| (j.name, other)).or(open);
+        y = laid.y;
     }
     y += 6.0;
     if (st.full - (y - start)).abs() > 0.1 {
@@ -848,10 +901,137 @@ pub fn show(app: &mut App, ui: &mut Ui, slot: &Slot) -> Option<&'static str> {
     }
     let lit = draw.lit.filter(|_| face.live);
     if let Some((part, other)) = open {
-        app.editor.go("simulation");
-        app.editor.model.deck.unfold();
-        app.editor.simulation.open_hit(project.id, part, other, now);
+        open_hit(app, project.id, part, other, now);
         ctx.request_repaint();
     }
     lit
+}
+
+/// What `part` runs into, in Checks.
+fn open_hit(app: &mut App, design: u32, part: &'static str, other: Option<String>, now: f64) {
+    app.editor.go("simulation");
+    app.editor.model.deck.unfold();
+    app.editor.simulation.open_hit(design, part, other, now);
+}
+
+// ---------------------------------------------------------------- in the chat
+
+/// The Motion card's state while the chat is drawn, which has cards of its joints: what is moved in
+/// the one is moved in the other.
+pub(crate) struct Lent {
+    design: u32,
+    pub kind: ModelKind,
+    theme: Color32,
+    st: AssemblyState,
+    previews: HashMap<(ModelKind, u32, &'static str), (egui::TextureId, egui::Vec2)>,
+    pub joints: Vec<Joint>,
+    /// The section, the same, the exploded view, the pages of the parts it has, and the numbers of
+    /// the design.
+    pub cut: crate::model_view::Opened,
+    pub apart: crate::model_view::Pulled,
+    pub pages: Option<Pages>,
+    pub sliders: Option<Sliders>,
+    /// A joint was moved: the model is to show it.
+    moved: bool,
+    hit: Option<(&'static str, Option<String>)>,
+}
+
+impl Lent {
+    /// `parts`: those it has a card of. `numbers`: it has some of the design's.
+    pub fn take(app: &mut App, parts: &[&str], numbers: bool, now: f64) -> Option<Lent> {
+        let p = app.current()?;
+        let (design, kind, theme) = (p.id, p.model, p.theme);
+        let seen = app.editor.tab == "model";
+        let (cut, apart) = (app.editor.model.lend_cut(design, kind, seen), app.editor.model.lend_apart(seen));
+        let pages = if parts.is_empty() { None } else { Pages::take(app, parts) };
+        let sliders = if numbers { Sliders::take(app, now) } else { None };
+        let m = &mut app.editor.model;
+        Some(Lent { design, kind, theme, cut, apart, pages, sliders, st: std::mem::take(&mut m.assembly), previews: std::mem::take(&mut m.previews), joints: joints(kind), moved: false, hit: None })
+    }
+
+    /// Back to the model, with what was done to it. Whether anything was.
+    pub fn give_back(self, app: &mut App, ctx: &egui::Context, now: f64) -> bool {
+        let m = &mut app.editor.model;
+        (m.assembly, m.previews) = (self.st, self.previews);
+        if self.moved {
+            app.editor.go("motion");
+        }
+        if self.cut.moved && let Some(s) = self.cut.open {
+            app.editor.go("model");
+            app.editor.model.cut_at(s, self.design, now);
+        }
+        if self.apart.moved && let Some(a) = self.apart.open {
+            app.editor.go("model");
+            app.editor.model.pull_apart(a, now);
+        }
+        let mut used = self.moved || self.cut.moved || self.apart.moved || self.hit.is_some();
+        used |= self.pages.is_some_and(|p| p.give_back(app, ctx, now));
+        used |= self.sliders.is_some_and(|s| s.give_back(app, now));
+        if let Some((part, other)) = self.hit {
+            open_hit(app, self.design, part, other, now);
+        }
+        used
+    }
+
+    /// The top of a part's page at `at`. How tall that is.
+    pub fn page(&mut self, ui: &mut Ui, t: &Theme, part: &'static str, at: egui::Pos2, w: f32) -> f32 {
+        self.pages.as_mut().map_or(0.0, |p| p.show(ui, t, &self.previews, part, at, w))
+    }
+
+    /// The picture of a part.
+    pub fn preview(&self, part: &'static str) -> Option<(egui::TextureId, egui::Vec2)> {
+        self.previews.get(&(self.kind, u32::from_be_bytes(self.theme.to_array()), part)).copied()
+    }
+
+    /// The `n`th joint's rows, in the chat: all but what moves with it, which the model's own card
+    /// has. `asked`: where the agent had it. Where they end, and whether the way back to that was taken.
+    pub fn joint(&mut self, ui: &mut Ui, at: Id, n: usize, (left, right): (f32, f32), y: f32, asked: Option<f32>, now: f64) -> (f32, bool) {
+        let home = asked.map(|v| {
+            let j = &self.joints[n];
+            Home::new(Some(v), (within(j, self.st.value(j)) - v).abs() > 0.25, place_text(j, v))
+        });
+        let mut draw = Draw { kind: self.kind, theme: self.theme, previews: &self.previews, lit: None, at, bare: right - left < 320.0, folds: false, home: home.as_ref() };
+        let was = (self.st.values.clone(), self.st.playing.clone(), self.st.reset.is_some());
+        let j = &self.joints[n];
+        let laid = draw.joint(ui, &mut self.st, &self.joints, j, (left, right), y, false, now);
+        self.moved |= was != (self.st.values.clone(), self.st.playing.clone(), self.st.reset.is_some());
+        self.hit = laid.hit.map(|other| (j.name, other)).or(self.hit.take());
+        (laid.y, home.is_some_and(|h| h.back.get()))
+    }
+}
+
+/// The joint called `asked`: by its part, by what the card calls it, or by a part it moves.
+pub(crate) fn joint_named<'a>(joints: &'a [Joint], asked: &str) -> Option<&'a Joint> {
+    use crate::shows::same;
+    let by = |f: &dyn Fn(&Joint) -> bool| joints.iter().find(|j| f(j));
+    by(&|j| same(j.name, asked)).or_else(|| by(&|j| same(&j.label, asked))).or_else(|| by(&|j| j.moves.iter().any(|m| same(m, asked))))
+}
+
+/// Each joint of a design, and three quarters of the way it goes (for a screenshot's chat).
+pub(crate) fn most_of_the_way(kind: ModelKind) -> Vec<(&'static str, f32)> {
+    joints(kind).iter().map(|j| (j.name, j.range.0 + 0.75 * (j.range.1 - j.range.0))).collect()
+}
+
+/// How far it is, as the card says it: "90°", "12.5 mm".
+pub(crate) fn place_text(j: &Joint, v: f32) -> String {
+    format!("{}{}", fixed1(v), unit(j))
+}
+
+/// `v` as far as the joint goes, and as its card would have it.
+pub(crate) fn within(j: &Joint, v: f32) -> f32 {
+    if j.endless { within_a_turn(v) } else { v.clamp(j.range.0.min(j.range.1), j.range.0.max(j.range.1)) }
+}
+
+/// Show a joint on the model (none: all of them as they are): at `value`, or turning by itself.
+pub(crate) fn show_joint(st: &mut AssemblyState, kind: ModelKind, asked: Option<&str>, value: Option<f32>, play: bool, now: f64) {
+    let joints = joints(kind);
+    let Some(j) = asked.and_then(|a| joint_named(&joints, a)) else { return };
+    if let Some(v) = value {
+        let from = if j.endless { within_a_turn(st.value(j)) } else { st.value(j) };
+        st.playing.remove(j.name);
+        st.reset = Some(Reset { start: now, moving: vec![(j.name, from, within(j, v))], only: Some(j.name) });
+    } else if play && j.endless {
+        st.reset = None;
+        st.playing.insert(j.name.to_string(), true);
+    }
 }

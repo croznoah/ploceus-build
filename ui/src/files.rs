@@ -243,7 +243,8 @@ fn word_end(c: &[char], mut j: usize) -> usize {
 }
 
 
-const PLOCEUS_KEYWORDS: &[&str] = &[
+/// The words of the language (the chat colours them too).
+pub(crate) const PLOCEUS_KEYWORDS: &[&str] = &[
     "design", "param", "let", "part", "material", "check", "require", "in", "on", "at", "through", "cut", "add", "fn", "if", "else", "for", "use", "include", "as", "export",
     "along", "depth", "true", "false",
 ];

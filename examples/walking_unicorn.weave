@@ -235,7 +235,7 @@ part hinge_pin_back  material PLA print: -z color "#f0b429" { pin = hinge_pin(s:
 
 // ---- how it moves -------------------------------------------------------------------------
 
-assembly {
+motion {
   // Pushed along, the wheels roll.
   rear_axle hinge +y at {x: -ax, y: 0, z: az} continuous
   axle_gear_rear with rear_axle
@@ -292,3 +292,41 @@ check cycle(rear_axle)
 
 check tip_angle(body_back, with: [body_front, wheel_rear_front, wheel_front_front, wheel_rear_back, wheel_front_back, wing_front, wing_back, horn, tail, mane, leg_gear_rear, leg_gear_front, mid_gear, axle_gear_rear, axle_gear_front]) >= 8 deg
 check looks("front: a white unicorn with its nose to the right, a ridged golden horn, a pink mane and tail, a pale blue feathered wing standing up from its back, and five gears in a row on its side between two striding legs, over two purple wheels; side: a thin body between two upright wings, a leg and a wheel on each side; top: long and narrow, the wings either side of the back", seen: "front: a white unicorn facing right with a ridged golden horn, pink mane and tail and a pale blue wing raised over its back; two blue, one yellow and two pink gears on its side, two grey legs apart, two purple wheels under it; side: a narrow white body, two thin wings straight up, a leg, a wheel and the gear train standing off its sides; top: a long narrow body with a wing along each side")
+
+// How it goes together: on its front half, lying down, with the back half off.
+assembly {
+  body_front "Lay it on its side with the open side up."
+  make flapper "Crank rod" { rod, eccentric }
+  flapper, mid_shaft
+  peg
+  mane, tail
+  make wings "Wings" {
+    slide
+    wing_front, wing_back
+    cross_pin
+  }
+  wings "Until the slide drops over the crank rod."
+  wrist_pin
+  body_back
+  hinge_pin_front, hinge_pin_back
+  horn
+  eye_front, eye_back
+  make rear_wheel_set "Wheel set" { rear_axle, axle_gear_rear, wheel_rear_front }
+  make front_wheel_set "Wheel set" { front_axle, axle_gear_front, wheel_front_front }
+  rear_wheel_set, front_wheel_set
+  wheel_rear_back, wheel_front_back
+  mid_gear
+  check "Roll a wheel: the gears turn and the wings flap."
+  make rear_leg "Leg" { rear_shaft, leg_gear_rear, leg_rear_front, pin_rear_front }
+  make front_leg "Leg" { front_shaft, leg_gear_front, leg_front_front, pin_front_front }
+  rear_leg, front_leg
+  stud_rear_front, stud_front_front
+  make rear_back_leg "Back leg" { crank_rear, leg_rear_back, pin_rear_back }
+  make front_back_leg "Back leg" { crank_front, leg_front_back, pin_front_back }
+  rear_back_leg, front_back_leg
+  stud_rear_back, stud_front_back
+  check "Push it along: all four legs walk."
+}
+glue horn to body_front with superglue
+glue eye_front to body_front with superglue
+glue eye_back to body_back with superglue

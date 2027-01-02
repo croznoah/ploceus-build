@@ -112,16 +112,16 @@ fn blend_sizes_may_be_ranges() {
 #[test]
 fn clause_words_can_be_names() {
     // In a part (a feature called `nut`) and in an assembly (a part called `screw`).
-    let src = "part screw {\n  nut = box(10, 10, h: 2)\n  b = cut hole(d: 1) on nut.top through\n}\npart lid {\n  a = box(1, 1, h: 1)\n}\nassembly {\n  lid with screw\n  mate screw.nut to lid.a\n}\n";
+    let src = "part screw {\n  nut = box(10, 10, h: 2)\n  b = cut hole(d: 1) on nut.top through\n}\npart lid {\n  a = box(1, 1, h: 1)\n}\nmotion {\n  lid with screw\n  mate screw.nut to lid.a\n}\n";
     assert!(errors(src).is_empty(), "{:?}", errors(src));
     let (file, _) = check(src);
-    let Item::Assembly { lines, .. } = &file.items[2] else { panic!() };
+    let Item::Motion { lines, .. } = &file.items[2] else { panic!() };
     let name = |i: usize| lines[i].clauses[0].value.as_ref().map(|v| v.kind.clone());
     assert_eq!(name(0), Some(ExprKind::Name("screw".into())));
     assert!(name(1).is_some());
     // The words still start clauses: `belt` here is not a part.
-    let (file, _) = check("part lid {\n  a = box(1, 1, h: 1)\n}\nassembly {\n  lid with belt lid\n}\n");
-    let Item::Assembly { lines, .. } = &file.items[1] else { panic!() };
+    let (file, _) = check("part lid {\n  a = box(1, 1, h: 1)\n}\nmotion {\n  lid with belt lid\n}\n");
+    let Item::Motion { lines, .. } = &file.items[1] else { panic!() };
     assert_eq!(lines[0].clauses.len(), 2);
 }
 
@@ -196,4 +196,33 @@ fn specs_are_of_what_is_bought_and_a_slip_in_them_is_one_error() {
     one("part m bought specs {voltage: twelve} { b = box(9, 9, h: 9) }", "words in quotes");
     one("part m bought specs {a: 1, A: 2} { b = box(9, 9, h: 9) }", "twice");
     one("part m bought specs { b = box(9, 9, h: 9) }", "braces of its own");
+}
+
+#[test]
+fn an_assembly_says_what_goes_in_when() {
+    use ploceus_lang::ast::Going;
+    let parts = "part body { a = box(1, 1, h: 1) }\nfor i in 1..3 { part peg[i] { a = box(1, 1, h: 1) } }\npart wing { a = box(1, 1, h: 1) }\npart slide { a = box(1, 1, h: 1) }\n";
+    let src = format!("{parts}assembly {{\n  body\n  peg[2], peg \"From below.\"\n  make wings \"Wings\" {{ slide; wing,\n    lug[4] }}\n  wings\n  check \"Roll a wheel.\"\n}}\nglue wing to slide with thermal tape\nglue wing to body with \"Titebond III\" @\"https://a.example\" 15 MPa\nglue slide to body 10 MPa\n");
+    let (file, d) = check(&src);
+    assert!(d.is_empty(), "{d:?}");
+    let lines = file.items.iter().find_map(|i| if let Item::Assembly { lines, .. } = i { Some(lines) } else { None }).unwrap();
+    let names = |l: &Going| if let Going::Step { goes, .. } = l { goes.iter().map(|g| g.name.clone()).collect::<Vec<_>>() } else { panic!("{l:?}") };
+    assert_eq!(lines.len(), 5);
+    assert_eq!(names(&lines[1]), ["peg2", "peg"]);
+    assert!(matches!(&lines[1], Going::Step { notes, .. } if notes == &["From below."]));
+    let Going::Make { name, title, lines: made, .. } = &lines[2] else { panic!("{:?}", lines[2]) };
+    assert_eq!((name.name.as_str(), title.as_deref(), made.len()), ("wings", Some("Wings"), 2));
+    assert_eq!(names(&made[1]), ["wing", "lug[4]"]);
+    assert!(matches!(&lines[4], Going::Check { text, .. } if text == "Roll a wheel."));
+    let with: Vec<_> = file.items.iter().filter_map(|i| if let Item::Glue { with, takes, .. } = i { Some((with.as_ref().map(|w| (w.name.as_str(), w.quoted, w.source.as_deref())), takes.is_some())) } else { None }).collect();
+    assert_eq!(with, [(Some(("thermal tape", false, None)), false), (Some(("Titebond III", true, Some("https://a.example"))), true), (None, true)]);
+    // A hyphen needs no quotes, and a strength may follow.
+    let (file, d) = check("part a { b = box(9, 9, h: 9) }\npart c { b = box(9, 9, h: 9) at {z: 9} }\nglue a to c with double-sided tape 1 MPa\n");
+    assert!(d.is_empty(), "{d:?}");
+    assert!(file.items.iter().any(|i| matches!(i, Item::Glue { with: Some(w), takes: Some(_), .. } if w.name == "double-sided tape")), "{:?}", file.items);
+    // How parts move is not what goes in when.
+    let (_, d) = check(&format!("{parts}assembly {{\n  wing hinge +x at {{y: 2}} range [0, 90]\n  body wing\n}}\n"));
+    assert_eq!(d.len(), 2, "{d:?}");
+    assert!(d[0].fix.as_ref().unwrap().contains("motion {"), "{d:?}");
+    assert!(d[1].fix.as_ref().unwrap().contains("comma"), "{d:?}");
 }

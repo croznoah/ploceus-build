@@ -444,7 +444,7 @@ fn command(mut args: Vec<String>, o: &mut String, ew: &mut String) -> ExitCode {
         args[0] = "render".into();
         args.insert(2, out);
     }
-    // `--detail <part|part.feature|code|notes|all>` (repeatable, or comma separated) and
+    // `--detail <part|part.feature|code|notes|steps|all>` (repeatable, or comma separated) and
     // `--budget <chars>`: how much of the digest to show (see `ploceus_eval::budget`).
     let mut digest_opts = ploceus_eval::DigestOpts::default();
     while let Some(i) = args.iter().position(|a| a == "--detail" || a == "--budget") {
@@ -1013,7 +1013,7 @@ CLI COMMANDS
                [--stl <dir>] [--step <out.step>] [--3mf <out.3mf>] [--dxf <dir>] [--bom <out.csv>] [--as-modelled] [--with-reference]
                exports are validated: a part with a broken mesh or solid is left out (--allow-invalid writes it anyway;
                --allow-partial: a design with errors); --strict fails on any warning, and solves every check
-               [--detail part|part.feature|code|notes|all] [--budget chars]  (a long digest is summarised; ask for detail)
+               [--detail part|part.feature|code|notes|steps|all] [--budget chars]  (a long digest is summarised; ask for detail)
   ploceus check <file.weave>   reads it and looks up every name, in a moment; builds nothing
   ploceus test <file.weave> [checks or parts ...] [--time 10m] [--set name=value] [--again]
                solves the checks that need a simulation: all without an answer yet, or only those named
@@ -1097,7 +1097,7 @@ SYNTAX
   // Freeform (`ploceus docs freeform`): polygon(..., spline(...)), revolve, sweep(..., along: path(...)),
   //   loft(a, b, h:), draft, thread, bend/twist/bulge/pinch, wrapped text, knurl/dimples/bumps, blends
   // Long tails, one topic each: `ploceus docs sims` (loads, supports, load cases, heat, water, motion),
-  //   `assembly` (joints, mates), `printing` (printer, print sides, fits), `params` (units, variants), `tolerances` (`tolerance arm.bore H7`, datums, finish),
+  //   `assembly` (joints, mates, steps, glue), `printing` (printer, print sides, fits), `params` (units, variants), `tolerances` (`tolerance arm.bore H7`, datums, finish),
   //   `freeform`, `features`, `mechanisms`, `edit` (changing lines by name), `codes`; `ploceus docs topics`
   // Rules:
   //   First feature in a part makes the body (no verb); later features MUST start with add|cut|intersect (bend/twist/bulge/pinch excepted).
@@ -1132,7 +1132,7 @@ STANDARD LIBRARY (std.*)
 ";
     const ASSEMBLY: &str = "\
 ASSEMBLY & HARDWARE
-  assembly {
+  motion {
     lid    slide +z range [0, 40] \"Lid removal\"
     door   hinge +x at {y: 32, z: 40} range [0, 110] \"Door swing\"
     fan    with lid                                          // moves rigidly with lid
@@ -1149,6 +1149,16 @@ ASSEMBLY & HARDWARE
     align  pcb.mount to box.pilots                           // placed: holes on those axes
     mate   lid.plate to box.rim                              // placed: faces touch
   }
+
+  // How a person puts it together, where the order worked out from the shapes is not that:
+  assembly {
+    frame                                                    // a line is a step; the first is what the rest is built on
+    make wings \"Wings\" { slide, wing_front, wing_back }      // built by itself first, then used like a part
+    wings \"Until the slide drops over the rod.\"
+    back
+    check \"Turn the crank: the wings flap.\"                  // to try, after the step above
+  }
+  glue horn to frame with superglue                          // also epoxy, wood glue, thermal tape, \"Titebond III\" @\"page\"; 15 MPa last
 
   hardware M3x12 countersunk x4 at lid.screws \"Lid bolts\"
   hardware M4x25 socket x1 at arm.pivot nut: arm.trap   // bolt into a nut trap: says if it reaches through the nut (W0685)
@@ -1235,7 +1245,7 @@ EVERYDAY FEATURES
             "PLOCEUS QUICK REFERENCE (`ploceus docs syntax|std|assembly|checks|sims|materials|tolerances|printing|params|freeform|features|mechanisms|edit|cli|codes|colours`; `ploceus docs topics` lists them)\n\n",
             "SYNTAX\n  design name \"desc\"\n  param p = 2.4 in 1.6..5 @user\n  let x = 2 * p\n  part p [bought|reference] [fixed] [material PETG] [color \"galaxy black\"|\"#e8823a\"] [print: flipped] [dropped] { feat = [add|cut] shape(...) [on face] [at pt|row|grid|circle|corners|around] [through [wall|<len>]] }\n  shapes: box, rounded_box, plate, rounded_plate, cylinder, tube, sphere, cone, hex, slot, pocket, hole, port, gear, polygon(..., spline(...)), revolve, loft, sweep(prof, along: path(..., r:)), fillet, chamfer, shell\n  note: `on <face> at {x, y}` uses world coordinates on that face plane.\n\n",
             "STD LIBRARY\n  `ploceus hardware [words]` searches 7,000 sizes of bought parts and prints how to write each: cut hole(608 bearing), hex(M5 nut), cutout(IEC inlet); hardware 608 bearing x1 at body.seat; m = std.nema17(length: 40), std.raspberry_pi_4b(pcb_t: 1.4), std.phone(w: 75, h: 160, t: 9)\n\n",
-            "BOUGHT OR REFERENCE\n  still there when the finished thing is carried away (a wheel, a motor, a shock): part motor bought \"Gearmotor, 37 mm\" @\"page\" specs {voltage: 12 V} { … }: solid, weighed, bought, a step in the assembly\n  not (the table it clamps to, the phone it holds): part table reference { … }: a ghost, none of these\n\nASSEMBLY & HARDWARE\n  assembly {\n    lid slide +z range [0, 40]\n    pinion hinge +z at {x: 0, y: 0, z: 11} continuous   // round and round; stops: range [0, 90]\n    cradle hinge +x at {x: 0, y: 0, z: 36} range [-45, 45] on pinion\n    wheel gear pinion   // driven (also belt, cam, follows pinion ratio -0.5)\n    rod hinge +z at {x: 52, y: 0} on wheel\n    slider slide +x range [-12, 12]\n    rod hinge +z at {x: 90, y: 0} on slider   // a second line closes a linkage; the wheel drives it\n    fan with lid\n  }\n  hardware M3x12 countersunk x4 at lid.screws   // or list: at [a.h1, b.h2]; into a nut trap: nut: base.trap\n\n",
+            "BOUGHT OR REFERENCE\n  still there when the finished thing is carried away (a wheel, a motor, a shock): part motor bought \"Gearmotor, 37 mm\" @\"page\" specs {voltage: 12 V} { … }: solid, weighed, bought, a step in the assembly\n  not (the table it clamps to, the phone it holds): part table reference { … }: a ghost, none of these\n\nASSEMBLY & HARDWARE\n  motion {\n    lid slide +z range [0, 40]\n    pinion hinge +z at {x: 0, y: 0, z: 11} continuous   // round and round; stops: range [0, 90]\n    cradle hinge +x at {x: 0, y: 0, z: 36} range [-45, 45] on pinion\n    wheel gear pinion   // driven (also belt, cam, follows pinion ratio -0.5)\n    rod hinge +z at {x: 52, y: 0} on wheel\n    slider slide +x range [-12, 12]\n    rod hinge +z at {x: 90, y: 0} on slider   // a second line closes a linkage; the wheel drives it\n    fan with lid\n  }\n  hardware M3x12 countersunk x4 at lid.screws   // or list: at [a.h1, b.h2]; into a nut trap: nut: base.trap\n\n",
             "CHECKS\n  single_solid, min_wall, fits_bed, gap(a[.feat], b[.feat]), width/depth/height/top/bottom/volume, tip_angle, visible, plugs_in, moves, lands\n\n",
             "CLI\n  build [--look] [--stl] [--step] [--3mf] [--json] | check | render [--style engineering|studio|silhouette] [--view iso|iso-back|front|back|left|right|top|bottom] [--azimuth deg] [--elevation deg] [--section x=0] [--apart] [--pose p=val] | drawing [--sheet A4|A3] [--png] | sweep | optimize | probe | docs\n"
         ),

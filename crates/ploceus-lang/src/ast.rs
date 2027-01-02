@@ -21,7 +21,11 @@ pub enum Item {
     Let { name: Ident, value: Expr, span: Span },
     Part(Part),
     Component(Component),
-    Assembly { lines: Vec<Statement>, span: Span },
+    /// `motion { lid hinge -x at {…} range [0, 110] }`: how parts move, and mates.
+    Motion { lines: Vec<Statement>, span: Span },
+    /// `assembly { body; make wings { slide, wing }; wings; check "Turn the wheel" }`: how a person
+    /// puts the design together.
+    Assembly { lines: Vec<Going>, span: Span },
     Check { expr: Expr, source: Option<String>, span: Span },
     Require { expr: Expr, source: Option<String>, span: Span },
     /// `hardware M3x14 countersunk x4 at lid.screws nut: box.nuts "note"`
@@ -34,9 +38,9 @@ pub enum Item {
     /// `weld arm to base fillet 4 mm`, `weld a to b butt checked`: how two parts that touch are
     /// joined (`size`: a fillet's leg), all round where they meet or only by the faces `on` names.
     Weld { a: Expr, b: Expr, kind: Ident, size: Option<Expr>, checked: bool, on: Option<Expr>, span: Span },
-    /// `glue shelf to wall 15 MPa`: two parts that touch, glued where they do, and what the glue takes
-    /// (off its data sheet; without it how strong the joint is stays open).
-    Glue { a: Expr, b: Expr, takes: Option<Expr>, span: Span },
+    /// `glue shelf to wall with epoxy 15 MPa`: two parts that touch, held where they do, by what, and
+    /// what that takes (off its data sheet; without it how strong the joint is stays open).
+    Glue { a: Expr, b: Expr, with: Option<Adhesive>, takes: Option<Expr>, span: Span },
     /// How exact a part is made: `datum A arm.base.bottom` (`word`: A), `tolerance arm.bore H7`,
     /// `tolerance arm.top flatness 0.05`, `tolerance arm.bore position 0.1 to A, B`, `finish arm.top Ra 1.6`.
     Precise { kind: Ident, of: Expr, word: Option<Ident>, value: Option<Expr>, to: Vec<Ident>, span: Span },
@@ -60,6 +64,32 @@ pub enum Item {
     /// `accept W0752 platform.track "pin slides here; print with supports"`: a warning the
     /// designer has weighed and keeps, with why. `path` (a part or `part.feature`) narrows it.
     Accept { code: Ident, path: Option<Ident>, reason: String, span: Span },
+    Group(Group),
+}
+
+/// `group drivetrain "Drive train" { axle, group gears { mid_gear, axle_gear } }`: parts that belong
+/// together, to find them by. It changes nothing about them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Group {
+    pub name: Ident,
+    pub title: Option<String>,
+    pub parts: Vec<Ident>,
+    /// Those written inside it.
+    pub groups: Vec<Group>,
+    pub span: Span,
+}
+
+impl Group {
+    /// It and all that are written inside it, each after the one it is in.
+    pub fn all(&self) -> Vec<&Group> {
+        std::iter::once(self).chain(self.groups.iter().flat_map(Group::all)).collect()
+    }
+
+    /// Call `f` with the name of each part it has, those of the groups inside it too.
+    pub fn names_mut(&mut self, f: &mut impl FnMut(&mut String)) {
+        self.parts.iter_mut().for_each(|p| f(&mut p.name));
+        self.groups.iter_mut().for_each(|g| g.names_mut(f));
+    }
 }
 
 /// `load 20 N at hook.tip toward -z`, `pressure 0.2 MPa on tank.inside`, `torque 2 N*m on
@@ -183,7 +213,45 @@ pub struct Clause {
     pub value: Option<Expr>,
 }
 
-/// A line of an assembly block: `pcb on box.posts.top align pcb.mount to box.pilots`.
+/// A line of an `assembly` block.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Going {
+    /// `mane, tail "From the side."`: one step, of what goes in in it, in that order.
+    Step { goes: Vec<Ident>, notes: Vec<String>, span: Span },
+    /// `make wings "Wings" { slide, wing_front }`: put together by itself, to go in later as one.
+    Make { name: Ident, title: Option<String>, lines: Vec<Going>, span: Span },
+    /// `check "Roll a wheel: the wings flap."`: what to try, now that the step before is done.
+    Check { text: String, span: Span },
+}
+
+impl Going {
+    pub fn span(&self) -> Span {
+        match self {
+            Going::Step { span, .. } | Going::Make { span, .. } | Going::Check { span, .. } => *span,
+        }
+    }
+
+    /// Call `f` with each name of what goes in.
+    pub fn names_mut(&mut self, f: &mut impl FnMut(&mut String)) {
+        match self {
+            Going::Step { goes, .. } => goes.iter_mut().for_each(|g| f(&mut g.name)),
+            Going::Make { lines, .. } => lines.iter_mut().for_each(|l| l.names_mut(f)),
+            Going::Check { .. } => {}
+        }
+    }
+}
+
+/// `with superglue`, `with "Titebond III" @"https://…"`: what holds two parts.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Adhesive {
+    pub name: String,
+    /// By its name in quotes: a product, not a kind.
+    pub quoted: bool,
+    pub source: Option<String>,
+    pub span: Span,
+}
+
+/// A line of a `motion` block: `pcb on box.posts.top align pcb.mount to box.pilots`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Statement {
     pub subject: Ident,
@@ -271,6 +339,7 @@ impl Item {
         match self {
             Item::Design { span, .. }
             | Item::Let { span, .. }
+            | Item::Motion { span, .. }
             | Item::Assembly { span, .. }
             | Item::Check { span, .. }
             | Item::Require { span, .. }
@@ -284,6 +353,7 @@ impl Item {
             | Item::Settings { span, .. }
             | Item::Loads { span, .. }
             | Item::Accept { span, .. } => *span,
+            Item::Group(g) => g.span,
             Item::Param(p) => p.span,
             Item::Part(p) => p.span,
             Item::Component(c) => c.span,

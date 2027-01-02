@@ -46,7 +46,7 @@ part drawer2 material PLA {
   pull = add cylinder(d: 10, h: 12) at {x: 0, y: -50, z: 66.5} along -y
 }
 
-assembly {
+motion {
   drawer1 slide -y range [0, 72]
   drawer2 slide -y range [0, 72]
 }

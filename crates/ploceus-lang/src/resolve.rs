@@ -122,7 +122,7 @@ pub fn resolve_with(file: &File, outside: &Outside) -> Vec<Diag> {
                 check_features(&c.features, &values, &globals, &mut diags, &params);
             }
             Item::Check { expr, .. } | Item::Require { expr, .. } => check_expr(expr, &values, &globals, &mut diags, None),
-            Item::Assembly { lines, .. } => {
+            Item::Motion { lines, .. } => {
                 for l in lines {
                     // `mate a to b` / `align a to b`: the word is the line's, not a part.
                     let mate_line = matches!(l.subject.name.as_str(), "mate" | "align") && l.clauses.first().is_some_and(|c| c.kw.name == l.subject.name);
@@ -171,7 +171,8 @@ pub fn resolve_with(file: &File, outside: &Outside) -> Vec<Diag> {
             }
             // Names inside a sketch are its own points: checked when it is solved.
             Item::Sketch { name, .. } => define(&mut values, &globals, name, &mut diags, &used),
-            Item::Design { .. } | Item::Accept { .. } => {}
+            // (A group's parts, and an assembly's, are looked up where all files' parts are known.)
+            Item::Design { .. } | Item::Accept { .. } | Item::Group { .. } | Item::Assembly { .. } => {}
             // A bare word is a value of its own (`material: PETG`); a variant's names are params,
             // checked against them when it is built.
             Item::Settings { fields, .. } => {

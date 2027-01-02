@@ -1,14 +1,14 @@
 ---
 name: ploceus-assembly
-description: Assemblies in Ploceus - parts that move (`assembly { lid hinge -x at {y: 20, z: 33} range [0, 110] }`, drawers that slide), checked for collisions over their whole motion and drawn moved with `pose`; cavities shaped like another part (`cut fit(meter, 0.3)`); bought parts read from STEP files (`import("pi4.step")`); bought hardware (`hardware M3x12 countersunk x4 at lid.screws`) checked against the holes and the material; the bill of materials; mirrored copies of a feature (`mirror x`); snap fits (catches that click shut) and parts printed in place (a hinge or spinner that comes off the bed moving), with a worked print-in-place hinged box. Load for anything with hinges, lids, snaps, clips, drawers, sliders, rotating parts, print-in-place mechanisms, screws you buy, or a part that holds another.
+description: Assemblies in Ploceus - parts that move (`motion { lid hinge -x at {y: 20, z: 33} range [0, 110] }`, drawers that slide), checked for collisions over their whole motion and drawn moved with `pose`; cavities shaped like another part (`cut fit(meter, 0.3)`); bought parts read from STEP files (`import("pi4.step")`); the steps to put it together (`assembly { make wheel { axle, gear } … }`) and glue (`glue badge to lid with superglue`); bought hardware (`hardware M3x12 countersunk x4 at lid.screws`) checked against the holes and the material; the bill of materials; mirrored copies of a feature (`mirror x`); snap fits (catches that click shut) and parts printed in place (a hinge or spinner that comes off the bed moving), with a worked print-in-place hinged box. Load for anything with hinges, lids, snaps, clips, drawers, sliders, rotating parts, print-in-place mechanisms, screws you buy, or a part that holds another.
 ---
 
 # Assemblies
 
-Every part is built where it sits in the assembly (parts share one coordinate system). An `assembly` block says how parts move from there, and the build moves each one through its range and reports what it runs into.
+Every part is built where it sits in the assembly (parts share one coordinate system). A `motion` block says how parts move from there, and the build moves each one through its range and reports what it runs into.
 
 ```
-assembly {
+motion {
   lid hinge -x at {y: 20, z: 33} range [0, 110]   "the lid opens backwards"
   drawer slide -y range [0, 120]
   dial hinge +z continuous                          // turns round and round (a knob, a wheel)
@@ -56,7 +56,7 @@ part lid material PETG {
 part pin material steel {
   body = cylinder(d: 3, h: w - 8) at {x: -w/2 + 4, y: ay, z: az} along +x
 }
-assembly {
+motion {
   lid hinge -x at {y: ay, z: az} range [0, 110]
 }
 ```
@@ -79,7 +79,7 @@ for i, s in [-1, 1] {
   part turning_leaf[i] bought { h = std.hinge_leaf("50x50") on flap.board.bottom at {x: 0, y: s * l/3} }
   hardware 5x12 wood screw x4 at pin_leaf[i].h.holes, turning_leaf[i].h.holes
 }
-assembly {
+motion {
   flap hinge pin_leaf[1].h.pin range [0, 90]
   for i in 1..2 { turning_leaf[i] with flap }
 }
@@ -90,14 +90,14 @@ What turns and slides (a gate latch, a bolt lifted out of its notch and drawn ba
 
 # Placing parts by how they meet
 
-Write each part where it sits. Only where that is hard to work out (a bought part from a STEP file, a part on a slanted face) let the build move it there, with lines in the `assembly` block: `pcb on box.posts.top` rests it on those faces, `align pcb.mount to box.pilots` puts its holes on their axes. The digest's `mate:` note says where it went and what it is still free to do.
+Write each part where it sits. Only where that is hard to work out (a bought part from a STEP file, a part on a slanted face) let the build move it there, with lines in the `motion` block: `pcb on box.posts.top` rests it on those faces, `align pcb.mount to box.pilots` puts its holes on their axes. The digest's `mate:` note says where it went and what it is still free to do.
 
 # Joints that drive others
 
 Write one joint for each thing a hand or a motor moves, and say what turns what from there. Everything downstream moves with it, through any number of gears, belts, cams and linkages; the motion check, `pose` and the app's Motion tab all move the whole train from that one input.
 
 ```
-assembly {
+motion {
   pinion hinge +z at {x: 0, y: 0, z: 0} continuous             // turns round and round: a wheel, a shaft, a crank
   wheel gear pinion            // axis and ratio from the gears' teeth (-20/40); warns if the centres or phase are off
   hand  gear wheel.small       // a compound gear: which of its gears (left out: the pair that meshes)
@@ -115,7 +115,7 @@ assembly {
 - A driven part can have stops of its own: `bar gear pinion range [-10, 40]`. They limit what drives it: a `continuous` pinion then only goes as far as the rack does, and a written range that asks for more is W0721 with the range that fits.
 - Do not give each part of a train its own hinge and range: a second free joint is a second thing to move by hand, and nothing keeps the two in step. A driven part's line may still say its axis: `wheel hinge +z at {x: 30} gear pinion`.
 - A part fixed to a turning one (a wheel on its axle, a crank on a gear) is `with` it, also through another: `crank with shaft`, `knob with crank`. Name whichever part has the teeth, `on` or `gear`: with `wheel with shaft`, `pinion gear wheel` follows the shaft.
-- A wheel, spool adapter or pulley that runs on a rod: `assembly { wheel hinge +x at {x: 0, y: 0, z: 0} continuous }`, a bore 0.2 to 0.4 mm wider than the rod, and something that keeps it from sliding along (a shoulder, a clip, a collar): say so if the user has to add it. For its strength `fixed wheel.bore` stands in for the rod (it holds the bore a little stiffer than a rod with play does).
+- A wheel, spool adapter or pulley that runs on a rod: `motion { wheel hinge +x at {x: 0, y: 0, z: 0} continuous }`, a bore 0.2 to 0.4 mm wider than the rod, and something that keeps it from sliding along (a shoulder, a clip, a collar): say so if the user has to add it. For its strength `fixed wheel.bore` stands in for the rod (it holds the bore a little stiffer than a rod with play does).
 - A `bought` motor (`std.…`) stands still, its own shaft included: hinge the part on that shaft `continuous` about the shaft's axis. The shaft inside its bore is not reported as a collision.
 - What stops and goes (a Geneva wheel, an indexing table) follows in steps: `wheel hinge +z at {x: c, y: 0} follows crank steps [[0, 0], [135, 0], [225, 90], [360, 90]]`: pairs of the crank's angle (rising, within 0..360) and where the wheel is then (degrees; mm for a slide), straight in between; it stays put before the first pair and after the last, and the next turn goes on from there. The build turns both and says where they run into each other. Where a pin moves the wheel in a slot the motion is not straight: give a pair every 5° from the geometry. For a Geneva of n slots, centres c apart, pin circle r = c * sin(180 / n), the pin at the far side (-r, 0) as built and a slot at 180 / n to either side of the line of centres (4 slots: 45°): `let at_pin(a) = -180 / n - atan2(r * sin(a), c - r * cos(a))`, then `steps [for k in -9..9: [180 + 5 * k, at_pin(5 * k)]]` (4 slots: the pin is in from 135° to 225°).
 - A ratchet: write a hinge for the wheel and one for the pawl, then `check one_way(pawl, wheel)` (Ratchets, in ploceus-mechanisms). It says which way the wheel is held, and writes the `follows wheel steps […]` that lifts the pawl over each tooth, so the motion check turns both.
@@ -127,7 +127,7 @@ The digest's `mechanism:` note says what each driven part does over the driver's
 A part joined to two others gets a second line: it closes the loop. Write each pin where it is as built.
 
 ```
-assembly {
+motion {
   motor   hinge +z at {x: -24} continuous
   crank   hinge +z at {x: 0, y: 0} gear motor         // turned by the motor: this drives the loop
   coupler hinge +z at {x: 0, y: 15} on crank
@@ -144,7 +144,37 @@ What drives a loop: the part of it that something outside turns (`gear`, `belt`,
 - The `mechanism: closed loop …` note gives every joint's range from where it is built, dead points, a four-bar's Grashof type and the worst transmission angle; W0711 a driver that locks (with the range it reaches, or the crank length that turns fully), W0720 parts that hit each other over the cycle, W0721 a joint driven past its written range, W0722 a loop that cannot be put together or flops.
 - `check cycle(crank)` and `check drive_torque(crank, case: …)` drive the whole loop. `check wear(crank, cycles: 100000, case: …) <= 0.2 mm` gives how deep each pin wears over that many cycles (joint forces over the cycle, the material's wear rate: nylon wears about ten times less than PLA) and where parts rub without a joint.
 
-# Putting it together
+# The steps to put it together
+
+The user builds the thing from the app's Build page, a step at a time. Without an `assembly` block the order is worked out from the shapes, which is enough for a few parts that stack or screw on. Write the block where a person would do it another way: something is built on the table and goes in as one piece, parts hang loose until a later step holds them, or a step needs words. N0691 asks for one when the worked-out order leaves parts hanging.
+
+```
+assembly {
+  base
+  board, spacer                                // a line (or `;`) is a step: what goes in during it, in this order
+  make left_wheel "Wheel" { axle, gear, wheel }   // built on the table first
+  make lid_unit "Lid" {
+    lid
+    fan "Logo side out."
+  }
+  left_wheel                                   // then used like a part
+  lid_unit "Feed the fan's wire through first."
+  check "Spin the wheel: it turns freely."     // to try, once the step above it is done
+}
+glue badge to lid with superglue               // outside the block
+```
+
+- The first line, in the block and in each `make`, is what the rest is built on. A `make` is written anywhere before the line that uses it, and is used once.
+- `make` what is easier to join on the table than in place, what would hang loose until later, or what is hard to reach once it is in. Not what goes straight on. Two that are exactly alike (`make left_wheel`, `make right_wheel` of the same parts) are shown once, to build twice: give them the same title.
+- Name every made or bought `part` once, as the design has it (`peg[1]`; `peg` is all of them). Leave out the screws, nuts and inserts of `hardware` lines, and glue: they go in by themselves, in the step where all they hold is there.
+- Say nothing of how a part moves in: that is worked out. Text is for what the shapes do not show (which way round, what to feed through), one sentence, for the whole step. Most steps need none.
+- `check "…"` only where something can be tried that would be hard to put right later: a gear train before its cover goes on.
+- Read them back once, as the user will: `detail: [steps]` of the `build` tool, `ploceus build … --detail steps`. Take out text that only repeats what the step says by itself.
+- W0692 says which step cannot be done, what is in the way, and an order that works. Reorder, or `make` the parts that only go in together.
+
+Glue: `glue a to b with superglue`, only where nothing else holds the part (no screw, snap, press fit or captured shape). It goes on the shopping list and into the right step, with how long to hold it. Known: superglue, epoxy, quick epoxy, wood glue, contact cement, hot glue, plastic cement, construction adhesive, silicone, thermal adhesive, thermal tape, double-sided tape. Another product is in quotes, with its page if you have it: `with "Titebond III" @"https://…"`. A strength, for `assembly_safety`, comes last: `with epoxy 15 MPa`. Thermal paste is `contact paste between chip, sink` (ploceus-sims), and goes into the steps the same way.
+
+# Whether it goes together
 
 - `check assembles(pcb, box)`: a way to get `pcb` into place past `box` (or past every other part, `assembles(lid)`), of up to four moves: slides, drops and turns, checked against the parts' real shapes. It says the way in (`in from +z (22.6 mm along -z)`), or what stops it straight out each way. `budget: 5 s` searches longer. A reference that goes on past the model (a cable bundle, a pipe, a rail) is `part cables reference endless: y`, so the way in cannot slide off its end.
 - `check assembly_order()`: the order parts and screws go in, from the largest part (or `first: base`), with a screwdriver's straight way in to every screw when it goes in. Parts that only go in together (a shaft with its gears between two walls, a knob screwed on from inside the lid) are found by themselves and told as one step: ``2. `shaft` with `gear_a`, `gear_b` on it, as one piece: in from +z; put together before that: (…)``. A lid on snap hooks goes on by bending them, and the step says which. When nothing fits it says what holds what; "not finished" means it ran out of time, not that they do not go together (`budget: 20 s` looks longer).
@@ -225,7 +255,7 @@ for i in 1..n {
     mouth  = cut polygon([0, 0], [w, -w * tan(42)], [w, w * tan(42)], h: h) at {x: cx, y: 0}
   }
 }
-assembly {
+motion {
   for i in 2..n { link[i] hinge +z at {x: pitch * (i - 1), y: 0} on link[i - 1] range [-20, 20] }
 }
 ```
@@ -259,7 +289,7 @@ part lid material PLA {
   bore    = cut cylinder(d: 3 + 2 * c, h: w) at {x: -w / 2, y: ay, z: az} along +x
 }
 
-assembly {
+motion {
   lid hinge +x at {y: ay, z: az} range [0, 180]  "closes over the box"
 }
 
@@ -301,7 +331,7 @@ An assembly (a file of several solids) comes in as parts, one for each solid, wi
 
 ```
 include "gripper.step" as grip material al6061 at {z: 40}       // grip_base, grip_jaw_1, grip_jaw_2, …
-assembly {
+motion {
   grip_jaw_1 slide +x at {x: 0, y: 0, z: 52} range [0, 12]
 }
 ```

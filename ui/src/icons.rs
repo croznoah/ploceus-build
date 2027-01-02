@@ -213,8 +213,6 @@ pub const SHEET_BENT: &str = r##"<path d="M4 3v15a2 2 0 0 0 2 2h15v-5H9V3z"/><pa
 pub const MILL: &str = r##"<path d="M8 2h8v5H8z"/><path d="M10 7v7l2 2 2-2V7"/><path d="m10 11.5 4-2"/><path d="M3 15v6h18v-6"/>"##;
 pub const MOULD: &str = r##"<path d="M10 3H4a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h6v-5a4 4 0 0 1 0-8z"/><path d="M14 3h6a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1h-6v-5a4 4 0 0 0 0-8z"/>"##;
 /// A print bed seen at an angle, and from above.
-pub const BED_ANGLED: &str = r##"<path d="m12 5 10 5-10 5-10-5z"/><path d="M2 10v4l10 5 10-5v-4"/><path d="M12 15v4"/>"##;
-pub const BED_TOP: &str = r##"<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M8 3v18"/><path d="M16 3v18"/><path d="M3 8h18"/><path d="M3 16h18"/>"##;
 /// `ScrewIcon.svelte`: a screw at 45° on Lucide's grid, for what is bought.
 pub const SCREW: &str = r##"<g transform="translate(-1.94 1.94) rotate(45 12 12)"><rect x="7" y="1" width="10" height="5" rx="1.2"/><path d="M9.5 6v12.5l2.5 4 2.5-4V6"/><path d="M9.5 11.5l5-2.2"/><path d="M9.5 16l5-2.2"/></g>"##;
 

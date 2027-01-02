@@ -89,7 +89,7 @@ fn a_nut_trap_on_the_bolt_axis_is_its_nut_without_nut_clause() {
 
 #[test]
 fn every_collision_of_a_joint_is_reported() {
-    let src = "part post fixed material PETG {\n  a = box(x: 4, y: 10, z: 40) at {x: 30, y: 0, z: 0}\n  b = add box(x: 4, y: 10, z: 40) at {x: -30, y: 0, z: 0}\n}\npart arm material PETG {\n  bar = box(x: 50, y: 6, z: 4) at {x: 25, y: 0, z: 20}\n}\nassembly {\n  arm hinge +z at {x: 0, y: 0, z: 0} range [-10, 190]\n}\n";
+    let src = "part post fixed material PETG {\n  a = box(x: 4, y: 10, z: 40) at {x: 30, y: 0, z: 0}\n  b = add box(x: 4, y: 10, z: 40) at {x: -30, y: 0, z: 0}\n}\npart arm material PETG {\n  bar = box(x: 50, y: 6, z: 4) at {x: 25, y: 0, z: 20}\n}\nmotion {\n  arm hinge +z at {x: 0, y: 0, z: 0} range [-10, 190]\n}\n";
     let m = evaluate(src);
     let ws: Vec<_> = m.diags.iter().filter(|d| d.code == "W0570").collect();
     assert_eq!(ws.len(), 1, "{:#?}", msgs(&m));
@@ -98,7 +98,7 @@ fn every_collision_of_a_joint_is_reported() {
 }
 
 /// A tongue turning on a pin through `pivot`, with a groove cut after it.
-const TONGUE: &str = "part arm material PETG {\n  bar    = box(x: 60, y: 8, z: 18) at {x: 0, y: 0, z: 0}\n  pivot  = cut hole(d: 4.4) on bar.side(+y) at {x: 20, z: 9} through\n  CUT\n}\nassembly {\n  arm hinge -y at {x: 20, z: 9} range [-30, 30]\n}\n";
+const TONGUE: &str = "part arm material PETG {\n  bar    = box(x: 60, y: 8, z: 18) at {x: 0, y: 0, z: 0}\n  pivot  = cut hole(d: 4.4) on bar.side(+y) at {x: 20, z: 9} through\n  CUT\n}\nmotion {\n  arm hinge -y at {x: 20, z: 9} range [-30, 30]\n}\n";
 
 #[test]
 fn a_later_cut_into_the_wall_of_a_pivot_hole_is_warned() {
@@ -173,11 +173,11 @@ fn a_bolt_through_plain_cylinder_bores_is_checked_from_where_it_goes_in() {
 #[test]
 fn a_cut_into_a_pivot_wall_is_warned_whichever_comes_first_but_not_a_mouth_or_a_slot() {
     // The groove written before the hole splits its wall all the same.
-    let m = evaluate("part arm material PETG {\n  bar    = box(x: 60, y: 8, z: 18) at {x: 0, y: 0, z: 0}\n  groove = cut box(x: 30, y: 4.4, z: 10) at {x: 20, y: 0, z: -1}\n  pivot  = cut hole(d: 4.4) on bar.side(+y) at {x: 20, z: 9} through\n}\nassembly {\n  arm hinge -y at {x: 20, z: 9} range [-30, 30]\n}\n");
+    let m = evaluate("part arm material PETG {\n  bar    = box(x: 60, y: 8, z: 18) at {x: 0, y: 0, z: 0}\n  groove = cut box(x: 30, y: 4.4, z: 10) at {x: 20, y: 0, z: -1}\n  pivot  = cut hole(d: 4.4) on bar.side(+y) at {x: 20, z: 9} through\n}\nmotion {\n  arm hinge -y at {x: 20, z: 9} range [-30, 30]\n}\n");
     let w = m.diags.iter().find(|d| d.code == "W0731").unwrap_or_else(|| panic!("{:#?}", msgs(&m)));
     assert!(w.message.contains("`groove` breaks into the wall of `pivot`"), "{}", w.message);
     // A snap-in cradle: a mouth narrower than the shaft, open along the bore's whole length.
-    let cradle = "part stand material PETG {\n  post  = box(x: 6, y: 24, z: 40) at {x: 0, y: 0, z: 0}\n  bore  = cut cylinder(d: 10.5, h: 8) along +x at {x: -4, y: 0, z: 30}\n  mouth = cut box(x: 8, y: 8.4, z: 14) at {x: 0, y: 0, z: 30}\n}\npart reel material PETG {\n  axle = cylinder(d: 10, h: 20) along +x at {x: -10, y: 0, z: 30}\n}\nassembly {\n  reel hinge +x at {x: 0, y: 0, z: 30}\n}\n";
+    let cradle = "part stand material PETG {\n  post  = box(x: 6, y: 24, z: 40) at {x: 0, y: 0, z: 0}\n  bore  = cut cylinder(d: 10.5, h: 8) along +x at {x: -4, y: 0, z: 30}\n  mouth = cut box(x: 8, y: 8.4, z: 14) at {x: 0, y: 0, z: 30}\n}\npart reel material PETG {\n  axle = cylinder(d: 10, h: 20) along +x at {x: -10, y: 0, z: 30}\n}\nmotion {\n  reel hinge +x at {x: 0, y: 0, z: 30}\n}\n";
     let m = evaluate(cradle);
     assert!(!has(&m, "W0731"), "{:#?}", msgs(&m));
     // A fork's slot cut after the bolt hole, ending a fraction short of the bore's far side.
@@ -186,7 +186,7 @@ fn a_cut_into_a_pivot_wall_is_warned_whichever_comes_first_but_not_a_mouth_or_a_
 }
 
 /// A shock put together from three bought parts, bought as one.
-const SHOCK: &str = "param eye = 8\npart mount material al6061 made: machined {\n  b = box(40, 30, h: 10)\n  h = cut hole(d: eye + 0.2) through on b.top\n}\npart shock_body bought material al6061 { body = cylinder(d: 40, h: 90) at {z: 10} }\npart shaft bought material steel { rod = cylinder(d: 10, h: 100) at {z: 60} }\npart spring bought material steel { coil = tube(od: 54, id: 44, h: 80) at {z: 15} }\nassembly { shaft slide +z range [0, 20] }\n";
+const SHOCK: &str = "param eye = 8\npart mount material al6061 made: machined {\n  b = box(40, 30, h: 10)\n  h = cut hole(d: eye + 0.2) through on b.top\n}\npart shock_body bought material al6061 { body = cylinder(d: 40, h: 90) at {z: 10} }\npart shaft bought material steel { rod = cylinder(d: 10, h: 100) at {z: 60} }\npart spring bought material steel { coil = tube(od: 54, id: 44, h: 80) at {z: 15} }\nmotion { shaft slide +z range [0, 20] }\n";
 
 #[test]
 fn parts_drawn_can_be_one_thing_to_buy() {

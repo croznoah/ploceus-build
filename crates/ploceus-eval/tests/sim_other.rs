@@ -461,7 +461,7 @@ fn on_a_slope_steeper_than_its_tip_angle_it_falls_over() {
 // Mechanisms.
 
 /// A 60 x 40 x 4 lid hinged along the back edge of a 20 mm high box, opening upward.
-const BOX_LID: &str = "part base material PLA {\n  b = box(60, 40, h: 20)\n}\npart lid material PLA {\n  l = box(60, 40, h: 4) at {x: 0, y: 0, z: 20}\n}\nassembly {\n  lid hinge -x at {x: 0, y: 20, z: 22} range [0, 110]\n}\n";
+const BOX_LID: &str = "part base material PLA {\n  b = box(60, 40, h: 20)\n}\npart lid material PLA {\n  l = box(60, 40, h: 4) at {x: 0, y: 0, z: 20}\n}\nmotion {\n  lid hinge -x at {x: 0, y: 20, z: 22} range [0, 110]\n}\n";
 
 #[test]
 fn a_lid_on_a_hinge_balance_holding_torque_and_drive() {
@@ -505,7 +505,7 @@ fn a_hinge_that_swings_into_its_box_collides_over_the_cycle() {
 
 #[test]
 fn a_wheel_with_its_mass_off_the_axle_is_unbalanced_by_m_times_e() {
-    let src = "part frame reference fixed {\n  f = box(10, 10, h: 10) at {x: 0, y: 30, z: 0}\n}\npart wheel material PLA {\n  w = cylinder(d: 40, h: 6) at {x: 3, y: 0, z: 40} along +y\n}\nassembly {\n  wheel hinge +y at {x: 0, y: 0, z: 40} range [0, 360]\n}\n";
+    let src = "part frame reference fixed {\n  f = box(10, 10, h: 10) at {x: 0, y: 30, z: 0}\n}\npart wheel material PLA {\n  w = cylinder(d: 40, h: 6) at {x: 3, y: 0, z: 40} along +y\n}\nmotion {\n  wheel hinge +y at {x: 0, y: 0, z: 40} range [0, 360]\n}\n";
     let m = evaluate(src);
     assert_eq!(m.errors(), 0, "{}", rendered(&m, src));
     let n = m.notes.iter().find(|n| n.starts_with("balance: `wheel`")).unwrap_or_else(|| panic!("{:?}", m.notes));
@@ -606,7 +606,7 @@ fn an_estimate_in_one_case_hides_no_miss_in_another() {
 /// agree to what is shown.
 #[test]
 fn a_linkage_is_run_with_all_that_moves() {
-    let src = "part crank material PLA {\n  b = polygon([-3, -3], [3, -3], [3, 33], [-3, 33], h: 4) at {x: 0, y: 0, z: 0} along -y\n}\npart coupler material PLA {\n  b = box(96, 4, h: 6) at {x: 45, y: -7, z: 27}\n}\npart rocker material STUFF {\n  b = box(6, 4, h: 36) at {x: 90, y: -12, z: -3}\n}\nassembly {\n  crank hinge -y at {x: 0, y: 0, z: 0} range [0, 360]\n  coupler hinge -y at {x: 0, y: 0, z: 30} on crank\n  rocker hinge -y at {x: 90, y: 0, z: 0}\n  coupler hinge -y at {x: 90, y: 0, z: 30} on rocker\n}\ncheck drive_time(crank, motor: 60 N*mm, speed: 20 rad/s) <= 0.0001 s\ncheck holds_at(crank, 90, friction: 0.7 N*mm)\n";
+    let src = "part crank material PLA {\n  b = polygon([-3, -3], [3, -3], [3, 33], [-3, 33], h: 4) at {x: 0, y: 0, z: 0} along -y\n}\npart coupler material PLA {\n  b = box(96, 4, h: 6) at {x: 45, y: -7, z: 27}\n}\npart rocker material STUFF {\n  b = box(6, 4, h: 36) at {x: 90, y: -12, z: -3}\n}\nmotion {\n  crank hinge -y at {x: 0, y: 0, z: 0} range [0, 360]\n  coupler hinge -y at {x: 0, y: 0, z: 30} on crank\n  rocker hinge -y at {x: 90, y: 0, z: 0}\n  coupler hinge -y at {x: 90, y: 0, z: 30} on rocker\n}\ncheck drive_time(crank, motor: 60 N*mm, speed: 20 rad/s) <= 0.0001 s\ncheck holds_at(crank, 90, friction: 0.7 N*mm)\n";
     // A parallelogram: crank and rocker turn alike, and the coupler goes round without turning.
     let g = 9.80665;
     let mass = |rho: f64, long: f64| rho * long * 6.0 * 4.0 * 1e-6;
@@ -638,7 +638,7 @@ fn a_linkage_is_run_with_all_that_moves() {
 fn a_joint_without_stops_goes_on_past_its_first_turn() {
     // Two bars hung to one side. From 200 degrees (down and to the left) the arm swings up past 360 and back, and rests
     // where neither turns it: found here by the energy left, stepped through degree by thousandth of a degree.
-    let src = "part arm material PLA {\n  b = box(60, 4, h: 6) at {x: 30, y: 0, z: -3}\n}\npart geared material PLA {\n  b = box(60, 4, h: 6) at {x: 30, y: 0, z: 97}\n}\nassembly {\n  arm hinge -y at {x: 0, y: 0, z: 0} continuous\n  geared hinge -y at {x: 0, y: 0, z: 100} follows arm ratio 0.37\n}\ncheck holds_at(arm, 350, friction: 0.05 N*mm)\n";
+    let src = "part arm material PLA {\n  b = box(60, 4, h: 6) at {x: 30, y: 0, z: -3}\n}\npart geared material PLA {\n  b = box(60, 4, h: 6) at {x: 30, y: 0, z: 97}\n}\nmotion {\n  arm hinge -y at {x: 0, y: 0, z: 0} continuous\n  geared hinge -y at {x: 0, y: 0, z: 100} follows arm ratio 0.37\n}\ncheck holds_at(arm, 350, friction: 0.05 N*mm)\n";
     let m = evaluate(src);
     let c = check(&m, "holds_at");
     let weight = 1.24 * 60.0 * 4.0 * 6.0 * 1e-6 * G * 1e3 * 30.0 / 1e3;
@@ -664,7 +664,7 @@ fn a_joint_without_stops_goes_on_past_its_first_turn() {
 #[test]
 fn a_cam_is_what_its_follower_rides_on() {
     for (disc, wide) in [("h: 6) at {x: 5, y: 0, z: 0}", "z: 6"), ("h: 10) at {x: 5, y: 0, z: -2}", "z: 8")] {
-        let src = format!("part shaft material PLA {{\n  disc = cylinder(d: 30, {disc}\n  flange = add cylinder(d: 60, h: 3) at {{x: 0, y: 0, {wide}}}\n}}\npart lifter material PLA {{\n  rod = box(8, 10, h: 6) at {{x: 0, y: 20, z: 0}}\n}}\nassembly {{\n  shaft hinge +z at {{x: 0, y: 0, z: 0}} range [0, 360]\n  lifter slide +y cam shaft\n}}\ncheck cycle(shaft)\n");
+        let src = format!("part shaft material PLA {{\n  disc = cylinder(d: 30, {disc}\n  flange = add cylinder(d: 60, h: 3) at {{x: 0, y: 0, {wide}}}\n}}\npart lifter material PLA {{\n  rod = box(8, 10, h: 6) at {{x: 0, y: 20, z: 0}}\n}}\nmotion {{\n  shaft hinge +z at {{x: 0, y: 0, z: 0}} range [0, 360]\n  lifter slide +y cam shaft\n}}\ncheck cycle(shaft)\n");
         let m = evaluate(&src);
         let c = check(&m, "cycle");
         assert!(c.detail.contains("`lifter` ranges -5 mm to 5 mm"), "{disc}: {} {}", c.detail, rendered(&m, &src));
@@ -697,7 +697,7 @@ fn a_narrow_wall_tips_as_easily_turned() {
 fn a_linkage_sees_what_it_grazes() {
     // A parallelogram: the bar goes round without turning, its top at 3 mm over the pins, 33 at most.
     for (fixed, gap) in [("fixed ", -0.3), ("", -0.3), ("fixed ", 0.3), ("", 0.3)] {
-        let src = format!("part crank material PLA {{\n  b = box(36, 4, h: 6) at {{x: 15, y: 0, z: -3}}\n}}\npart bar material PLA {{\n  b = box(96, 4, h: 6) at {{x: 75, y: 6, z: -3}}\n}}\npart rocker material PLA {{\n  b = box(36, 4, h: 6) at {{x: 105, y: 0, z: -3}}\n}}\npart post material PLA {fixed}{{\n  b = box(4, 4, h: 10) at {{x: 45, y: 6, z: {}}}\n}}\nassembly {{\n  crank hinge -y at {{x: 0, y: 0, z: 0}} range [0, 360]\n  bar hinge -y at {{x: 30, y: 0, z: 0}} on crank\n  rocker hinge -y at {{x: 90, y: 0, z: 0}}\n  bar hinge -y at {{x: 120, y: 0, z: 0}} on rocker\n}}\ncheck cycle(crank)\n", 33.0 + gap);
+        let src = format!("part crank material PLA {{\n  b = box(36, 4, h: 6) at {{x: 15, y: 0, z: -3}}\n}}\npart bar material PLA {{\n  b = box(96, 4, h: 6) at {{x: 75, y: 6, z: -3}}\n}}\npart rocker material PLA {{\n  b = box(36, 4, h: 6) at {{x: 105, y: 0, z: -3}}\n}}\npart post material PLA {fixed}{{\n  b = box(4, 4, h: 10) at {{x: 45, y: 6, z: {}}}\n}}\nmotion {{\n  crank hinge -y at {{x: 0, y: 0, z: 0}} range [0, 360]\n  bar hinge -y at {{x: 30, y: 0, z: 0}} on crank\n  rocker hinge -y at {{x: 90, y: 0, z: 0}}\n  bar hinge -y at {{x: 120, y: 0, z: 0}} on rocker\n}}\ncheck cycle(crank)\n", 33.0 + gap);
         let m = evaluate(&src);
         let c = check(&m, "cycle");
         assert_eq!(c.pass, Some(gap > 0.0), "{fixed}{gap}: {}", c.detail);

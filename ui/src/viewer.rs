@@ -887,6 +887,8 @@ pub struct RenderOpts {
     pub field_in: f32,
     /// Bought parts drawn where they go: the part each is in, and moves with.
     pub bought: Vec<(&'static str, FieldSurface)>,
+    /// They are there though the parts they are in are not.
+    pub bought_alone: bool,
     /// Paint the viewer background colour (otherwise transparent).
     pub background: Option<Color32>,
     /// A printer's bed under it, this wide and deep (mm), its middle at the origin.
@@ -975,6 +977,7 @@ impl Default for RenderOpts {
             field: None,
             water: None,
             bought: vec![],
+            bought_alone: false,
         }
     }
 }
@@ -1475,7 +1478,7 @@ impl Renderer {
             pass.set_pipeline(&self.mesh);
             for (host, s) in &o.bought {
                 // (A part faded out, or nearly, takes its hardware with it.)
-                let Some((i, _)) = model.parts.iter().enumerate().find(|(_, p)| p.name == *host && !o.hidden.contains(host) && part_opacity(o, &p.name) > 0.1) else { continue };
+                let Some((i, _)) = model.parts.iter().enumerate().find(|(_, p)| p.name == *host && (o.bought_alone || !o.hidden.contains(host) && part_opacity(o, &p.name) > 0.1)) else { continue };
                 pass.set_bind_group(0, &self.bind, &[bought_slot(i)]);
                 pass.set_vertex_buffer(0, s.vertices.slice(..));
                 pass.draw(0..s.count, 0..1);
@@ -2060,7 +2063,7 @@ impl Renderer {
     /// (CSS `drop-shadow(0 9px 7px #231f3824)` at 1x) in the [`THUMB_PAD`] around it. Its longer side
     /// is `size_pt` points. Returns its target and the design's size in points, without the pad.
     pub fn thumbnail(&mut self, rs: &egui_wgpu::RenderState, kind: ModelKind, theme: Color32, size_pt: f32, ppp: f32) -> (Target, egui::Vec2) {
-        self.thumbnail_of(rs, kind, theme, size_pt, ppp, None)
+        self.thumbnail_of(rs, kind, theme, size_pt, ppp, &[])
     }
 
     /// The same of some parts of a design, in the view of `cam`, all that they have in `points`.
@@ -2074,23 +2077,21 @@ impl Renderer {
     }
 
     /// A thumbnail of one part (the parts list), or of the whole design.
-    pub fn thumbnail_of(&mut self, rs: &egui_wgpu::RenderState, kind: ModelKind, theme: Color32, size_pt: f32, ppp: f32, solo: Option<&str>) -> (Target, egui::Vec2) {
-        // (What is drawn below: one part, or all but the references.)
+    pub fn thumbnail_of(&mut self, rs: &egui_wgpu::RenderState, kind: ModelKind, theme: Color32, size_pt: f32, ppp: f32, solo: &[&str]) -> (Target, egui::Vec2) {
+        // (What is drawn below: the parts of `solo`, or all but the references.)
         // One of several small bodies far apart is seen from close by.
-        let near = solo.and_then(|n| crate::real::closeup(&crate::real::get(kind)?.part(n)?.tris));
-        let points: Vec<Vec3> = near.map(|t| t.into_iter().flatten().collect()).unwrap_or_else(|| self.model(&rs.device, kind, theme).parts.iter().filter(|p| solo.map_or(!p.reference, |n| p.name == n)).flat_map(|p| p.outline.iter().copied()).collect());
+        let one = if let [n] = solo { Some(*n) } else { None };
+        let near = one.and_then(|n| crate::real::closeup(&crate::real::get(kind)?.part(n)?.tris));
+        let points: Vec<Vec3> = near.map(|t| t.into_iter().flatten().collect()).unwrap_or_else(|| self.model(&rs.device, kind, theme).parts.iter().filter(|p| if solo.is_empty() { !p.reference } else { solo.contains(&p.name) }).flat_map(|p| p.outline.iter().copied()).collect());
         let (cam, [w_px, h_px]) = frame_thumb(if points.is_empty() { &[Vec3::ZERO, Vec3::ONE] } else { &points }, Camera::iso(), size_pt, ppp);
         let mut target = None;
         // Reference parts (a downtube, a motor) stay out of thumbnails.
         let parts = &self.models[&(kind, u32::from_be_bytes(theme.to_array()))].parts;
-        let hidden = match solo {
-            Some(name) => parts.iter().filter(|p| p.name != name).map(|p| p.name).collect(),
-            None => parts.iter().filter(|p| p.reference).map(|p| p.name).collect(),
-        };
+        let hidden = parts.iter().filter(|p| if solo.is_empty() { p.reference } else { !solo.contains(&p.name) }).map(|p| p.name).collect();
         let o = RenderOpts {
             hidden,
-            shadow: if solo.is_some() { Some((2.0 * ppp, 1.0 * ppp)) } else { Some((9.0 * ppp * 0.6, 7.0 * ppp)) },
-            opaque_refs: solo.is_some(),
+            shadow: if !solo.is_empty() { Some((2.0 * ppp, 1.0 * ppp)) } else { Some((9.0 * ppp * 0.6, 7.0 * ppp)) },
+            opaque_refs: !solo.is_empty(),
             ..Default::default()
         };
         self.render(rs, &mut target, [w_px, h_px], kind, theme, &cam, &o);

@@ -178,6 +178,36 @@ impl Solid {
         self.bvh.first_hit_where(o, d, 1e-6, reach, |_| true).is_some_and(|(_, tri)| self.normals[tri].dot(d) < 0.0)
     }
 
+    /// Which hand it is of: the same however it is turned, and the opposite in a mirror (0 for
+    /// what is its own mirror image).
+    pub(crate) fn handed(&self) -> f64 {
+        let m = &self.bvh.m;
+        let tris: Vec<(Vec3, f64)> = m
+            .triangles
+            .iter()
+            .map(|t| {
+                let [a, b, c] = t.map(|i| m.positions[i as usize]);
+                ((a + b + c) / 3.0, (b - a).cross(c - a).length())
+            })
+            .collect();
+        let all: f64 = tris.iter().map(|t| t.1).sum();
+        let mid = tris.iter().fold(Vec3::ZERO, |s, t| s + t.0 * t.1) / all.max(1e-12);
+        let far = tris.iter().map(|t| (t.0 - mid).length()).fold(1e-9, f64::max);
+        let mut v = [Vec3::ZERO; 3];
+        for (p, w) in &tris {
+            let d = (*p - mid) / far;
+            for (k, v) in v.iter_mut().enumerate() {
+                *v += d * (d.length().powi(2 * k as i32 + 1) * w / all);
+            }
+        }
+        v[0].cross(v[1]).dot(v[2])
+    }
+
+    /// Whether its outside is at `p`, `off` at most, and looks toward `n` there.
+    pub(crate) fn has_at(&self, p: Vec3, n: Vec3, off: f64) -> bool {
+        self.bvh.first_hit_where(p - n * off, n, 0.0, 2.0 * off, |tri| self.normals[tri].dot(n) > 0.9).is_some()
+    }
+
     /// Up to `most` points spread over its outside, each with the way out of it.
     pub(crate) fn outside(&self, most: usize) -> Vec<(Vec3, Vec3)> {
         let n = self.sample_tri.len().min(self.samples.len());

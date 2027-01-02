@@ -22,7 +22,7 @@
 //! skip drive_time(arm, motor: 0.4 N*m) <= 2 s
 part base material PETG { body = box(20,60,h:10) at {x:0,y:0,z:-40} }
 part arm material s235 { body = box(200,20,h:10) at {x:100,y:0,z:-5} }
-assembly { arm hinge -y at {x:0,y:0,z:0} range [0,90] }
+motion { arm hinge -y at {x:0,y:0,z:0} range [0,90] }
 loadcase lift { load 10 N at {x:200,y:0,z:0} on arm toward -z }
 check drive_torque(arm) <= 300
 check drive_torque(arm) <= 309

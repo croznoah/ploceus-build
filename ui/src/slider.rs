@@ -3,9 +3,12 @@
 //! The pointer says what pressing does: a hand on the track (it goes there), an open grip on the
 //! knob, a closed one while it is held, wherever the pointer goes meanwhile.
 
-use egui::{Color32, CornerRadius, CursorIcon, Id, Rect, Response, Sense, Stroke, Ui, pos2};
+use std::cell::Cell;
 
-use crate::theme::alpha;
+use egui::{Align2, Color32, CornerRadius, CursorIcon, Id, Pos2, Rect, Response, Sense, Stroke, Ui, pos2, vec2};
+
+use crate::icons;
+use crate::theme::{alpha, sans};
 use crate::widgets;
 
 /// The knob's radius: the track's ends are this far in from the slider's.
@@ -30,6 +33,89 @@ pub struct Look<'a> {
     pub free: Option<(f32, Color32)>,
     /// Drawn as a ruler, for what is gone through: ticks, and a marker over them.
     pub ruler: bool,
+}
+
+/// Where the agent had what a control sets, and the way back to it: a mark there, and a button beside
+/// the value. Neither takes room that is not theirs anyway, so nothing moves as they come and go.
+pub struct Home {
+    /// Where that is, in what the control sets (none: it is not on this one).
+    pub at: Option<f32>,
+    /// It is not there now.
+    pub away: bool,
+    /// What the button says, and its icon.
+    pub word: String,
+    pub icon: &'static str,
+    /// The way back was taken.
+    pub back: Cell<bool>,
+}
+
+impl Home {
+    pub fn new(at: Option<f32>, away: bool, word: String) -> Home {
+        Home { at, away, word, icon: icons::ROTATE_CCW, back: Cell::new(false) }
+    }
+
+    /// What it sets is not to be seen at all: the button shows it.
+    pub fn hidden(self) -> Home {
+        Home { away: true, word: "Show".into(), icon: icons::EYE, ..self }
+    }
+
+    /// The button, up to `right`. Where it starts, whether it is shown or not.
+    pub fn button(&self, ui: &mut Ui, right: Pos2, id: Id) -> f32 {
+        let t = widgets::theme(ui.ctx());
+        let k = widgets::anim(ui, id.with("home"), self.away, 0.15);
+        // (As it goes it says what it said.)
+        let said = id.with("home-said");
+        let (word, icon) = if self.away { (self.word.clone(), self.icon) } else { ui.data(|d| d.get_temp(said)).unwrap_or((self.word.clone(), self.icon)) };
+        let font = sans(12.5, 560);
+        let wide = widgets::text_width(ui, &word, font.clone()) + 34.0;
+        let r = Rect::from_min_max(pos2(right.x - wide, right.y - 13.0), pos2(right.x, right.y + 13.0));
+        if self.away {
+            ui.data_mut(|d| d.insert_temp(said, (word.clone(), icon)));
+        }
+        if k > 0.0 {
+            let mut b = widgets::child(ui, r.expand(3.0), id.with("home-button"));
+            b.multiply_opacity(k);
+            let resp = b.interact(r, id.with("home-press"), if self.away { Sense::click() } else { Sense::hover() });
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, self.away, format!("Back to {word}")));
+            let h = widgets::hover_css(&b, &resp);
+            let p = b.painter();
+            p.rect_filled(r, 13.0, widgets::lerp_color(t.bg2, t.bg3, h));
+            icons::paint(p, icon, pos2(r.left() + 15.0, r.center().y), 12.5, t.text);
+            widgets::put(p, pos2(r.left() + 24.5, r.center().y), Align2::LEFT_CENTER, widgets::galley(&b, word, font, t.text));
+            widgets::ring(p, &resp, r, 13.0, t.accent);
+            if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                self.back.set(true);
+            }
+        }
+        r.left()
+    }
+
+    /// The mark, from `a` to `b` across a track; `knob`: how far that is off.
+    pub fn mark(&self, ui: &mut Ui, (a, b): (Pos2, Pos2), knob: f32, id: Id) {
+        let t = widgets::theme(ui.ctx());
+        // (It is under the knob as long as that is there.)
+        let k = if self.away { ((knob - KNOB - 2.0) / 6.0).clamp(0.0, 1.0) } else { 0.0 };
+        // (Pressed, the control goes to the pointer, and so over it: it is still what is clicked.)
+        let id = id.with("home-mark");
+        if k <= 0.0 && !ui.ctx().read_response(id).is_some_and(|r| r.is_pointer_button_down_on() || r.clicked()) {
+            return;
+        }
+        let p = ui.painter();
+        p.line_segment([a, b], Stroke::new(6.0, alpha(t.surface, k)));
+        p.line_segment([a, b], Stroke::new(2.0, alpha(t.text, k)));
+        let r = Rect::from_two_pos(a, b).expand(5.0);
+        let resp = ui.interact(r, id, Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+        if resp.clicked() {
+            self.back.set(true);
+        }
+    }
+
+    /// The same on a slider in `rect`: `home` so far along (0..1), with the knob `at` so far.
+    pub fn on_slider(&self, ui: &mut Ui, rect: Rect, (home, at): (f32, f32), id: Id) {
+        let place = |at: f32| rect.left() + KNOB + (rect.width() - 2.0 * KNOB) * at.clamp(0.0, 1.0);
+        let (x, cy) = (place(home), rect.center().y);
+        self.mark(ui, (pos2(x, cy - 8.0), pos2(x, cy + 8.0)), (x - place(at)).abs(), id);
+    }
 }
 
 /// A slider in `rect`, over the whole of its height, at `at` (0..1): set, and so `changed`, for as
@@ -76,7 +162,7 @@ pub fn show(ui: &mut Ui, rect: Rect, id: Id, at: &mut f32, look: &Look<'_>) -> R
             let h = if i % 5 == 0 { 6.5 } else { 4.0 } + up;
             p.line_segment([pos2(tx, cy - h), pos2(tx, cy + h)], Stroke::new(1.5, if k <= *at { t.text } else { t.line2 }));
         }
-        let mark = Rect::from_center_size(pos2(x, cy), egui::vec2(5.0 + taken, 24.0 + 2.0 * near));
+        let mark = Rect::from_center_size(pos2(x, cy), vec2(5.0 + taken, 24.0 + 2.0 * near));
         let ink = t.text;
         p.rect_filled(mark.expand(2.0), 4.5, t.surface);
         if halo > 0.0 {
@@ -122,7 +208,7 @@ pub fn show(ui: &mut Ui, rect: Rect, id: Id, at: &mut f32, look: &Look<'_>) -> R
         for (m, n) in look.marks {
             let first = if *n < home { *n } else { *m };
             if first > 0.0 && first < 1.0 && !(*m..=*n).contains(&home) {
-                p.rect_filled(Rect::from_center_size(pos2(place(first), cy), egui::vec2(2.0, 16.0)), 1.0, t.text);
+                p.rect_filled(Rect::from_center_size(pos2(place(first), cy), vec2(2.0, 16.0)), 1.0, t.text);
             }
         }
     } else if let Some((best, to, past)) = look.best {
@@ -131,7 +217,7 @@ pub fn show(ui: &mut Ui, rect: Rect, id: Id, at: &mut f32, look: &Look<'_>) -> R
             bar(track, x0, x1, widgets::lerp_color(t.surface, c, 0.25));
             bar(filled, x0, x1, c);
         }
-        p.rect_filled(Rect::from_center_size(pos2(mid, cy), egui::vec2(2.0, 16.0)), 1.0, t.text);
+        p.rect_filled(Rect::from_center_size(pos2(mid, cy), vec2(2.0, 16.0)), 1.0, t.text);
     } else {
         p.rect_filled(track, TRACK / 2.0, t.line2);
         p.rect_filled(filled, TRACK / 2.0, ink);
@@ -157,7 +243,7 @@ pub fn show(ui: &mut Ui, rect: Rect, id: Id, at: &mut f32, look: &Look<'_>) -> R
 #[cfg(test)]
 mod tests {
     use super::*;
-    use egui::{Event, Modifiers, PointerButton, Pos2, RawInput, vec2};
+    use egui::{Event, Modifiers, PointerButton, RawInput};
 
     /// A frame with `events`: where the slider is after it, and the pointer it asks for.
     fn frame(ctx: &egui::Context, at: &mut f32, events: Vec<Event>) -> CursorIcon {
@@ -167,6 +253,38 @@ mod tests {
         });
         out.textures_delta.clear();
         out.platform_output.cursor_icon
+    }
+
+    #[test]
+    fn a_click_on_the_mark_goes_back_and_a_drag_from_it_does_not() {
+        let ctx = egui::Context::default();
+        let button = |x: f32, pressed| Event::PointerButton { pos: pos2(x, 50.0), button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+        // (The mark is at 108: a quarter along a track from 58 to 258.)
+        let mut at = 0.75;
+        let mut went = |events: Vec<Event>| {
+            let home = Home::new(Some(0.25), (at - 0.25f32).abs() > 1e-4, "12 mm".into());
+            let rect = Rect::from_min_size(pos2(50.0, 40.0), vec2(216.0, 20.0));
+            let mut out = ctx.run_ui(RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(300.0, 100.0))), events, ..Default::default() }, |ui| {
+                show(ui, rect, Id::NULL.with("s"), &mut at, &Look::default());
+                home.on_slider(ui, rect, (0.25, at), Id::NULL.with("s"));
+            });
+            out.textures_delta.clear();
+            home.back.get()
+        };
+        for (to, back) in [(110.0, true), (180.0, false)] {
+            for x in [208.0, 110.0] {
+                went(vec![Event::PointerMoved(pos2(x, 50.0))]);
+                went(vec![]);
+                if x == 208.0 {
+                    went(vec![button(x, true)]);
+                    went(vec![button(x, false)]);
+                    went(vec![]);
+                }
+            }
+            assert!(!went(vec![button(110.0, true)]));
+            assert!(!went(vec![Event::PointerMoved(pos2(to, 50.0))]));
+            assert_eq!(went(vec![button(to, false)]), back, "let go at {to}");
+        }
     }
 
     #[test]

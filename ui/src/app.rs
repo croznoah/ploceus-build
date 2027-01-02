@@ -1512,16 +1512,16 @@ impl eframe::App for App {
             });
             ctx.request_repaint_after(std::time::Duration::from_millis(250));
         }
-        if let (Some(case), Some(design)) = (self.editor.chat.open_case.take(), self.active) {
-            self.editor.go("simulation");
-            self.editor.model.deck.unfold();
-            self.editor.simulation.open_case(design, case.as_deref(), now);
-        }
         if let (Some(group), Some(design)) = (self.editor.chat.open_check.take(), self.active) {
             self.editor.go("simulation");
             self.editor.model.deck.unfold();
             self.editor.simulation.open_check(design, group, now);
         }
+        if let Some(show) = self.editor.chat.open_show.take() {
+            crate::shows::open(self, ctx, &show, now);
+            self.editor.chat.went(&show);
+        }
+        crate::shows::step(self, ctx, now);
         self.save_chats(now);
         // The tour is over Home: it shows designs of its own as the editor does, with the editor's
         // own state of what is open and where.

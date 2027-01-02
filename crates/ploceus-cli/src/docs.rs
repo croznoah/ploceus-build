@@ -7,7 +7,7 @@
 pub const TOPICS: &[(&str, &str)] = &[
     ("syntax", "the core: parts, features, faces, placement, rules"),
     ("std", "the catalogue of bought parts (`ploceus hardware`), boards, devices"),
-    ("assembly", "joints, mates (`on`, `align`, `mate`), hardware, bill of materials"),
+    ("assembly", "joints (`motion`), mates (`on`, `align`, `mate`), the steps to put it together (`assembly`), glue, hardware, bill of materials"),
     ("import", "a design from another CAD program: what its files leave out, and filling that in"),
     ("checks", "check and require lines"),
     ("sims", "loads, supports, load cases, strength checks; heat, air, water, motion"),
@@ -487,7 +487,7 @@ mod tests {
             ("fixed", "sims"),
             ("loadcase", "sims"),
             ("weld", "sims"),
-            ("glue", "sims"),
+            ("glue", "assembly"),
             ("temperature", "sims"),
             ("printer", "printing"),
             ("print:", "printing"),

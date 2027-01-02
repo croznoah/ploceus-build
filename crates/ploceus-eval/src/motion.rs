@@ -1,8 +1,8 @@
-//! Joints between parts, written in an `assembly` block, and the check that each moving part
+//! Joints between parts, written in a `motion` block, and the check that each moving part
 //! clears the rest of the design over its whole range of motion.
 //!
 //! ```text
-//! assembly {
+//! motion {
 //!   lid hinge +x at {y: 32, z: 40} range [0, 110]   "the lid opens"
 //!   lid hinge box.pin range [0, 110]                  // axis of a feature (a pin, a hole)
 //!   drawer slide +y range [0, 120]
@@ -70,7 +70,7 @@ pub struct Joint {
     /// For a ball, also checked circling its rest axis while tilted this far (degrees, about
     /// `tilt`): what lies between the directions the tilts are checked in.
     pub cone: Option<f64>,
-    /// The assembly line it was read from.
+    /// The motion line it was read from.
     pub span: Span,
 }
 
@@ -310,12 +310,12 @@ fn err(code: &'static str, msg: impl Into<String>, span: Span) -> Diag {
     Diag::error(code, msg, span)
 }
 
-/// Read the assembly blocks into joints.
+/// Read the motion blocks into joints.
 pub(crate) fn joints(ev: &mut Ev, file: &ploceus_lang::ast::File) -> Vec<Joint> {
     let mut out: Vec<Joint> = Vec::new();
     let mut carried: Vec<(String, String, Span)> = Vec::new();
     for item in &file.items {
-        let Item::Assembly { lines, .. } = item else { continue };
+        let Item::Motion { lines, .. } = item else { continue };
         for st in lines {
             // `mate`, `align` and `pcb on box.posts.top` place parts (see `mate`).
             if crate::mate::is_mate(st) {
@@ -728,8 +728,8 @@ fn joint(ev: &mut Ev, st: &Statement) -> Result<Joint, Diag> {
                 steps = Some((t, s));
             }
             other => {
-                return Err(err("E0575", format!("`{other}` does not belong in an assembly line"), c.kw.span)
-                    .fix(format!("an assembly line is `{part} hinge +x at {{…}} range [0, 110]` or `{part} slide +y range [0, 50]` (`continuous` instead of a range for what turns round and round; driven by another part: `gear pinion`, `belt drive`, `cam shaft` or `follows leader ratio -0.5`)")));
+                return Err(err("E0575", format!("`{other}` does not belong in a motion line"), c.kw.span)
+                    .fix(format!("a motion line is `{part} hinge +x at {{…}} range [0, 110]` or `{part} slide +y range [0, 50]` (`continuous` instead of a range for what turns round and round; driven by another part: `gear pinion`, `belt drive`, `cam shaft` or `follows leader ratio -0.5`)")));
             }
         }
     }
@@ -1962,7 +1962,7 @@ pub(crate) fn check(ev: &mut Ev, file: &ploceus_lang::ast::File, model: &mut Mod
     let spans: Vec<(String, Span)> = file
         .items
         .iter()
-        .filter_map(|i| if let Item::Assembly { lines, .. } = i { Some(lines) } else { None })
+        .filter_map(|i| if let Item::Motion { lines, .. } = i { Some(lines) } else { None })
         .flatten()
         .map(|s| (s.subject.name.clone(), s.span))
         .collect();

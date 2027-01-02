@@ -35,6 +35,8 @@ mod expr;
 mod files;
 mod freeform;
 mod sculpt;
+pub mod page;
+pub mod tools;
 mod texture;
 mod wrap;
 pub mod import;
@@ -49,6 +51,8 @@ mod text;
 mod validate;
 mod given;
 pub mod guide;
+pub mod recipe;
+pub mod adhesives;
 pub mod hardware;
 pub mod motion;
 pub mod catalog;
@@ -72,6 +76,7 @@ mod plan;
 mod order;
 mod stackup;
 mod stated;
+pub mod groups;
 pub mod glues;
 // Assemblies: seats, screw pins, snap hooks, plugs turning corners.
 mod seat;
@@ -129,7 +134,7 @@ pub struct Model {
     pub notes: Vec<Note>,
     pub diags: Vec<Diag>,
     pub elapsed_ms: f64,
-    /// Joints from `assembly` blocks: how parts move.
+    /// Joints from `motion` blocks: how parts move.
     pub joints: Vec<motion::Joint>,
     /// Joints that close kinematic loops: a part's second joint line (`coupler hinge +z at {…}
     /// on rocker`), joining it to a second part.
@@ -162,8 +167,14 @@ pub struct Model {
     pub welds: Vec<welds::Weld>,
     /// The parts it glues together (`glue shelf to wall 15 MPa`).
     pub glues: Vec<glues::Glue>,
+    /// What lies between parts as `glue … with thermal paste` has it, and does not hold them.
+    pub pastes: Vec<glues::Glue>,
     /// Where all it asks of parts solved together is how far a joint opens: between which.
     pub(crate) only_gaps: Vec<(String, String)>,
+    /// Parts that belong together (`group drivetrain { mid_gear, axle_gear }`), to find them by.
+    pub groups: Vec<groups::Group>,
+    /// How it goes together, where an `assembly` block says.
+    pub recipe: Option<recipe::Recipe>,
     /// How exact its parts are to be made: datums, tolerances, surface finish.
     pub precise: Vec<precision::Precise>,
     /// Each `variant name { param: value }`, built and checked like the design.
@@ -702,6 +713,9 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
         loads: Vec::new(),
         welds: Vec::new(),
         glues: Vec::new(),
+        pastes: Vec::new(),
+        recipe: None,
+        groups: Vec::new(),
         only_gaps: Vec::new(),
         precise: Vec::new(),
         variants: Vec::new(),
@@ -728,6 +742,15 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
     }
     printer::set(pr.clone());
     model.printer = pr;
+    if !syntax_errors {
+        let (groups, d) = groups::read(&plan, plan.units.iter().all(|u| !u.broken));
+        model.notes.extend(groups::note(&plan, &groups).filter(|_| variant.is_none()));
+        model.groups = groups;
+        let (recipe, more) = recipe::read(&plan, &model.groups, plan.units.iter().all(|u| !u.broken));
+        model.recipe = recipe;
+        // (A variant has the design's own.)
+        ev.diags.extend(d.into_iter().chain(more).filter(|_| variant.is_none()));
+    }
     let mut todo = Vec::new();
     if !syntax_errors {
         let over = variant.map(|v| v.overrides()).unwrap_or_default();
@@ -817,6 +840,10 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
     model.part_files = ev.part_unit.iter().map(|&u| plan.units[u].file).collect();
     model.parts = ev.parts.into_vec();
     of_whole_parts(&mut model);
+    if variant.is_none() && !syntax_errors && !progress::only_shapes() {
+        guide::told(&mut model);
+        plan.name_the_file(&mut model.diags);
+    }
     // Every variant, built and checked like the design (each on its own thread).
     if !todo.is_empty() {
         model.variants = variant::build_all(src, dir, &todo, &model);
@@ -995,7 +1022,7 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
     let (seams, weld_diags) = if go(Phase::Loads) { by_file(ev, file, units, welds::read) } else { Default::default() };
     model.welds = seams;
     let (glues, glue_diags) = if go(Phase::Loads) { by_file(ev, file, units, glues::read) } else { Default::default() };
-    model.glues = glues;
+    (model.pastes, model.glues) = glues.into_iter().partition(|g| g.with.as_ref().and_then(|w| w.kind).is_some_and(|k| !k.holds));
     model.only_gaps = names::only_gaps(file);
     let (precise, precise_diags) = if go(Phase::Loads) { by_file(ev, file, units, precision::read) } else { Default::default() };
     model.precise = precise.clone();
@@ -1041,7 +1068,7 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
     lap("phase: settle");
     progress::keep(ev, model, true);
     ev.screwed = screwed.clone();
-    let bom = if !go(Phase::Hardware) {
+    let mut bom = if !go(Phase::Hardware) {
         Vec::new()
     } else if units.is_empty() {
         hardware::check(ev, file, model)
@@ -1051,6 +1078,9 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
         all.append(&mut bought);
         all
     };
+    if go(Phase::Hardware) {
+        glues::buy(model, &mut bom);
+    }
     // A cut into the wall of a hole a bolt, screw or hinge goes through (W0731).
     if go(Phase::Hardware) {
         let bolts = scoped(ev, file, units, hardware::bolt_axes);
@@ -2310,7 +2340,7 @@ fn on_the_table(ev: &mut Ev, file: &File) -> Option<Note> {
     let flat: Vec<&((String, String, u32), Vec3, Vec3)> = each.iter().filter(|e| !rollers.contains(&e.0.0) && (e.2.x - e.1.x) > 2.0 && (e.2.y - e.1.y) > 2.0).collect();
     // (Only what the design says turns: round bars and handles lie on a table too.)
     let named = |p: &str| ["wheel", "roll", "caster", "castor", "tire", "tyre", "ball", "drum", "track"].iter().any(|w| p.to_lowercase().contains(w));
-    let turns = file.items.iter().any(|i| matches!(i, Item::Assembly { lines, .. } if lines.iter().any(|l| rollers.contains(&l.subject.name) && l.clauses.iter().any(|c| c.kw.name == "hinge"))));
+    let turns = file.items.iter().any(|i| matches!(i, Item::Motion { lines, .. } if lines.iter().any(|l| rollers.contains(&l.subject.name) && l.clauses.iter().any(|c| c.kw.name == "hinge"))));
     let turns = turns || rolling.iter().any(|e| named(&e.0.0) || named(&e.0.1));
     if turns && rolling.len() >= 2 && !flat.is_empty() {
         let names = |v: &[&((String, String, u32), Vec3, Vec3)]| {
@@ -3200,7 +3230,7 @@ fn screw_paths(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<(String, Stri
                     // (A clamp's jaws are one part: the slit between them is what closes.)
                     && !parts.iter().all(|p| *p == pm.name)
                     // (The pin of a hinge: the air is what the part turns in.)
-                    && !(lo - th < 10.0 && file.items.iter().any(|i| matches!(i, Item::Assembly { lines, .. } if lines.iter().any(|l| (parts.contains(&l.subject.name.as_str()) || l.subject.name == pm.name) && l.clauses.iter().any(|c| c.kw.name == "hinge")))))
+                    && !(lo - th < 10.0 && file.items.iter().any(|i| matches!(i, Item::Motion { lines, .. } if lines.iter().any(|l| (parts.contains(&l.subject.name.as_str()) || l.subject.name == pm.name) && l.clauses.iter().any(|c| c.kw.name == "hinge")))))
                 {
                     warns.push(
                         Diag::warning("W0521", format!("the {size} screws through `{}.{feat}` cross a {} mm gap before they reach `{}`: nothing holds them there", pm.name, t(lo - th), parts.join("`, `")), span_of(&pm.name))
@@ -3247,7 +3277,7 @@ fn screw_paths(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<(String, Stri
                 if *q0 == pm.name {
                     format!("; DRIVER BLOCKED for {} of {n}: straight out of the hole, `{q0}` is in the way {} mm out (no matter if the head is held there and its nut is what you turn)", blocked.len(), t(*t0))
                 } else {
-                    format!("; `{q0}` sits over {} of {n} ({} mm out), so drive them before it goes on{}", blocked.len(), t(*t0), if file.items.iter().any(|i| matches!(i, Item::Assembly { lines, .. } if lines.iter().any(|l| l.subject.name == *q0 && l.clauses.iter().any(|c| matches!(c.kw.name.as_str(), "hinge" | "slide"))))) { ", or with it moved clear" } else { "" })
+                    format!("; `{q0}` sits over {} of {n} ({} mm out), so drive them before it goes on{}", blocked.len(), t(*t0), if file.items.iter().any(|i| matches!(i, Item::Motion { lines, .. } if lines.iter().any(|l| l.subject.name == *q0 && l.clauses.iter().any(|c| matches!(c.kw.name.as_str(), "hinge" | "slide"))))) { ", or with it moved clear" } else { "" })
                 }
             };
             let reach = match &through {
@@ -3568,7 +3598,7 @@ fn run_unit(ev: &mut Ev, src: &str, plan: &files::Plan, u: usize, mut over: file
     let mut ahead = ahead::Ahead::default();
     let mut checking = false;
     // The last line that makes or moves a part.
-    let shaped = unit.ast.items.iter().rposition(|it| matches!(it, Item::Part(_) | Item::Assembly { .. } | Item::Include { .. }));
+    let shaped = unit.ast.items.iter().rposition(|it| matches!(it, Item::Part(_) | Item::Motion { .. } | Item::Include { .. }));
     let asks_from = early.as_ref().filter(|_| plan.single() && !progress::only_shapes()).and_then(|_| ahead::asks_only_from(&unit.ast.items, written));
     for (at, item) in unit.ast.items.iter().enumerate() {
         if asks_from == Some(at)
@@ -3651,12 +3681,12 @@ fn run_unit(ev: &mut Ev, src: &str, plan: &files::Plan, u: usize, mut over: file
             // Registered before the items are run: built where they are used.
             Item::Component(_) => {}
             // Joints are read once every part is built (see `run`); mates place parts here.
-            Item::Assembly { .. } => mate::place(ev, &File { items: vec![item.clone()] }, (text, base), model, &mut mates_later),
+            Item::Motion { .. } => mate::place(ev, &File { items: vec![item.clone()] }, (text, base), model, &mut mates_later),
             // Checked once every part is built (see `run`).
             Item::Hardware { .. } | Item::Weld { .. } | Item::Glue { .. } | Item::Precise { .. } => {}
             // The printer is read before anything is built; variants after the design; loads
             // once every part is built; `accept` lines last (see `build`, `run`, `accept`).
-            Item::Settings { .. } | Item::Loads { .. } | Item::Accept { .. } => {}
+            Item::Settings { .. } | Item::Loads { .. } | Item::Accept { .. } | Item::Group { .. } | Item::Assembly { .. } => {}
             Item::Sketch { name, lines, .. } => sketch::solve(ev, name, lines, model),
             Item::Check { .. } | Item::Require { .. } if progress::only_shapes() => {}
             Item::Check { expr, .. } | Item::Require { expr, .. } => {

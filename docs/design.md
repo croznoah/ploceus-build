@@ -154,7 +154,7 @@ part <name> [bought | reference] [material X] [made: machined] [print: …] {
 component <name>(<params>) { … }                             // user-defined feature, reusable
 catalog <name> "Title" @"source" { fields, sizes, features } // a component bought in sizes
 
-assembly { <part> [on <face>] [align <a> to <b>] [joint <kind>(…)] }
+motion { <part> [on <face>] [align <a> to <b>] [joint <kind>(…)] }
 
 hardware <spec> x<n> at <ref> [nut: <ref>] ["note"]
 check    <predicate>                                         // geometry checks

@@ -12,7 +12,7 @@ use super::peek::{From, Sight};
 use super::{DRAWN, ORANGE, PEACH, PickPart, Section, UNITS, length_text, traced};
 use crate::data::ModelKind;
 use crate::icons;
-use crate::slider;
+use crate::slider::{self, Home};
 use crate::theme::{Theme, alpha, mix, sans};
 use crate::viewer::Camera;
 use crate::widgets::{self, SegOpt, cr, galley, lerp_color, put};
@@ -117,6 +117,8 @@ pub(super) struct Shown<'a> {
     pub clip: Rect,
     /// The most it may be high under its top line.
     pub most: f32,
+    /// In the chat: where the agent had it.
+    pub home: Option<&'a Home>,
 }
 
 impl Shown<'_> {
@@ -162,13 +164,25 @@ impl Shown<'_> {
     /// was moved.
     fn amount(&self, ui: &mut Ui, value: &str, at: &mut f32) -> bool {
         let (t, top) = (self.t, self.head().bottom());
-        put(ui.painter(), pos2(self.r.right() - 16.0, top + FIRST), Align2::RIGHT_CENTER, galley(ui, value, sans(13.0, 600), t.text));
-        let r = Rect::from_center_size(pos2(self.r.center().x, top + SECOND), vec2(self.r.width() - 28.0, 20.0));
+        let said = put(ui.painter(), pos2(self.r.right() - 16.0, top + FIRST), Align2::RIGHT_CENTER, galley(ui, value, sans(13.0, 600), t.text));
+        if let Some(h) = self.home {
+            let id = ui.scope_id().with("tool-home");
+            h.button(ui, pos2(said.left() - 10.0, top + FIRST), id);
+        }
+        self.slide(ui, top + SECOND, at)
+    }
+
+    /// The slider, with its middle at `cy`.
+    fn slide(&self, ui: &mut Ui, cy: f32, at: &mut f32) -> bool {
+        let r = Rect::from_center_size(pos2(self.r.center().x, cy), vec2(self.r.width() - 28.0, 20.0));
         let id = ui.scope_id().with("tool-amount");
         let was = *at;
         let moved = slider::show(ui, r, id, at, &Default::default()).changed() && self.live;
         if !moved {
             *at = was;
+        }
+        if let Some((h, home)) = self.home.and_then(|h| Some((h, h.at?))) {
+            h.on_slider(ui, r, (home, *at), id);
         }
         moved
     }
@@ -239,7 +253,15 @@ impl Apart {
         let mut ui = within(ui, v.clip, "explode-on", 1.0);
         let ui = &mut ui;
         let out = v.title(ui, "Explode", "Put it back together");
-        if come(ui, v.head(), "tools", v.k(1), vec2(32.0, 0.0), |ui| v.button(ui, 0, "reset", icons::ROTATE_CW, *self != Self::default(), "Reset")) {
+        self.controls(ui, v);
+        Done { out, units: None, tall: HEAD + SET }
+    }
+
+    /// The way back to how it comes, which way they go, and how far: on the model's card and on the
+    /// chat's.
+    fn controls(&mut self, ui: &mut Ui, v: &Shown) {
+        // (In the chat the way back is to where the agent had it.)
+        if v.home.is_none() && come(ui, v.head(), "tools", v.k(1), vec2(32.0, 0.0), |ui| v.button(ui, 0, "reset", icons::ROTATE_CW, *self != Self::default(), "Reset")) {
             *self = Self::default();
         }
         come(ui, v.r, "way", v.k(2), UP, |ui| v.choice(ui, &["Outward", "X", "Y", "Z"], &mut self.way));
@@ -248,8 +270,69 @@ impl Apart {
         if come(ui, v.r, "far", v.k(3), UP, |ui| v.amount(ui, &said, &mut at)) {
             self.far = (at * 100.0).round() / 100.0 * Self::MOST;
         }
-        Done { out, units: None, tall: HEAD + SET }
     }
+}
+
+/// The exploded view while the chat is drawn, as [`Opened`] is of the section.
+pub(crate) struct Pulled {
+    /// How the parts are apart on the model (none: they are together).
+    pub open: Option<Apart>,
+    pub moved: bool,
+}
+
+impl Pulled {
+    /// The one the agent has to show: along an axis, or out from the middle.
+    pub fn asked(axis: Option<usize>) -> Apart {
+        Apart { way: axis.map_or(0, |a| a + 1), ..Apart::default() }
+    }
+
+    /// The way back to what the agent had. `comes`: it is about to be there.
+    fn home(&self, asked: Apart, comes: bool) -> Home {
+        let now = self.open.unwrap_or(asked);
+        let far = format!("{:.0}%", asked.far / Apart::MOST * 100.0);
+        let word = match asked.way {
+            w if w == now.way => far,
+            0 => "Outward".into(),
+            w => format!("{} {far}", ["X", "Y", "Z"][w - 1]),
+        };
+        let home = Home::new((now.way == asked.way).then_some(asked.far / Apart::MOST), now != asked, word);
+        if self.open.is_none() && !comes { home.hidden() } else { home }
+    }
+
+    /// Its controls with their top line in `r`, as on the model's card. Where they end, and whether
+    /// the way back was taken.
+    pub fn controls(&mut self, ui: &mut Ui, t: &Theme, r: Rect, asked: Apart, comes: bool) -> (f32, bool) {
+        let r = r.with_max_y(r.top() + HEAD + SET);
+        let was = self.open.unwrap_or(asked);
+        let mut a = was;
+        let home = self.home(asked, comes);
+        a.controls(ui, &Shown { home: Some(&home), ..in_chat(t, 0, r) });
+        if home.back.get() {
+            return (r.bottom(), true);
+        }
+        if a != was {
+            (self.open, self.moved) = (Some(a), true);
+        }
+        (r.bottom(), false)
+    }
+}
+
+/// One of the cards' controls, in the chat: all there from the start.
+fn in_chat(t: &Theme, unit: usize, r: Rect) -> Shown<'_> {
+    Shown { t, unit, live: true, come: 1.0, r, clip: r, most: r.height(), home: None }
+}
+
+/// How tall a number with its slider is, one under the other.
+pub(super) const DIAL: f32 = 68.0;
+
+/// A number by its name, with the slider of a tool's card under it: how far along it is. True when
+/// it was moved.
+pub(super) fn dial(ui: &mut Ui, t: &Theme, r: Rect, live: bool, (name, value): (&str, &str), at: &mut f32) -> bool {
+    let room = r.width() - 32.0 - widgets::text_width(ui, value, sans(13.0, 600)) - 12.0;
+    let cy = r.top() + 21.0;
+    put(ui.painter(), pos2(r.left() + 16.0, cy), Align2::LEFT_CENTER, widgets::galley_elide(ui, name, sans(13.5, 560), t.text, room));
+    put(ui.painter(), pos2(r.right() - 16.0, cy), Align2::RIGHT_CENTER, galley(ui, value, sans(13.0, 600), t.text));
+    Shown { live, ..in_chat(t, 0, r) }.slide(ui, r.top() + 46.0, at)
 }
 
 // ---------------------------------------------------------------- the section
@@ -417,26 +500,14 @@ impl Cutter {
         let id = ui.scope_id().with("section");
         let now = ui.input(|i| i.time);
         let (top, left) = (v.head().bottom(), v.r.left() + 14.0);
-        let (lo, hi) = (span.0[s.axis], span.1[s.axis]);
         let out = v.title(ui, "Section", "Remove the section");
-        let middle = ((lo + hi) / 2.0 * 100.0).round() / 100.0;
+        let middle = middle(span, s.axis);
         let as_new = s.axis == Section::default().axis && !s.flip && (s.at.is_nan() || s.at == middle);
-        let (reset, flip, units) = come(ui, v.head(), "tools", v.k(1), vec2(32.0, 0.0), |ui| (v.button(ui, 0, "reset", icons::ROTATE_CW, !as_new, "Reset"), v.button(ui, 1, "flip", icons::FLIP_VERTICAL2, true, "Keep the other side"), v.units(ui, 2)));
+        let (reset, units) = come(ui, v.head(), "tools", v.k(1), vec2(32.0, 0.0), |ui| (v.button(ui, 0, "reset", icons::ROTATE_CW, !as_new, "Reset"), v.units(ui, 2)));
         if reset {
             *s = Section::default();
         }
-        s.flip ^= flip;
-        let was = s.axis;
-        come(ui, v.r, "axis", v.k(2), UP, |ui| v.choice(ui, &["X", "Y", "Z"], &mut s.axis));
-        if s.axis != was {
-            s.at = f32::NAN;
-        }
-        let mut at = if hi > lo && !s.at.is_nan() { ((s.at - lo) / (hi - lo)).clamp(0.0, 1.0) } else { 0.5 };
-        let said = format!("{} {}", length_text(if s.at.is_nan() { middle } else { s.at }, v.unit), UNITS[v.unit].0);
-        if come(ui, v.r, "at", v.k(3), UP, |ui| v.amount(ui, &said, &mut at)) && s.axis == was {
-            let step = 0.05f32.max((hi - lo) / 400.0);
-            s.at = ((lo + at * (hi - lo)) / step).round() * step;
-        }
+        controls(ui, v, s, span, 1);
 
         // What it lays open.
         let all = self.facts(v.unit);
@@ -461,10 +532,123 @@ impl Cutter {
     }
 }
 
+/// Where it is cut when nobody says where.
+fn middle(span: (Vec3, Vec3), axis: usize) -> f32 {
+    ((span.0[axis] + span.1[axis]) / 2.0 * 100.0).round() / 100.0
+}
+
+/// Which side stays (the `flip`th button from the right), which way it is cut, and where: on the
+/// model's card and on the chat's.
+fn controls(ui: &mut Ui, v: &Shown, s: &mut Section, span: (Vec3, Vec3), flip: usize) {
+    s.flip ^= come(ui, v.head(), "flip", v.k(1), vec2(32.0, 0.0), |ui| v.button(ui, flip, "flip", icons::FLIP_VERTICAL2, true, "Keep the other side"));
+    let (lo, hi) = (span.0[s.axis], span.1[s.axis]);
+    let was = s.axis;
+    let now_at = if s.at.is_nan() { middle(span, s.axis) } else { s.at };
+    come(ui, v.r, "axis", v.k(2), UP, |ui| v.choice(ui, &["X", "Y", "Z"], &mut s.axis));
+    if s.axis != was {
+        s.at = f32::NAN;
+    }
+    let mut at = if hi > lo { ((now_at - lo) / (hi - lo)).clamp(0.0, 1.0) } else { 0.5 };
+    let said = format!("{} {}", length_text(now_at, v.unit), UNITS[v.unit].0);
+    if come(ui, v.r, "at", v.k(3), UP, |ui| v.amount(ui, &said, &mut at)) && s.axis == was {
+        let step = 0.05f32.max((hi - lo) / 400.0);
+        s.at = ((lo + at * (hi - lo)) / step).round() * step;
+    }
+}
+
+/// The section while the chat is drawn, which may have a card of it: what is moved in the one is
+/// moved in the other.
+pub(crate) struct Opened {
+    /// The one that is open on the model.
+    pub open: Option<Section>,
+    pub span: (Vec3, Vec3),
+    pub unit: usize,
+    /// Where the model is looked at from.
+    pub from: Vec3,
+    pub moved: bool,
+}
+
+impl Opened {
+    /// The one the agent has to show: open to where the model is looked at from.
+    pub fn asked(&self, axis: Option<usize>, at: Option<f32>) -> Section {
+        let axis = axis.unwrap_or(Section::default().axis);
+        let (lo, hi) = (self.span.0[axis], self.span.1[axis]);
+        let at = at.map_or_else(|| middle(self.span, axis), |v| v.clamp(lo.min(hi), hi.max(lo)));
+        Section { axis, at, flip: self.from[axis] < 0.0 }
+    }
+
+    /// The model is cut there.
+    pub fn is(&self, asked: &Section) -> bool {
+        self.open.is_some_and(|s| s.axis == asked.axis && ((if s.at.is_nan() { middle(self.span, s.axis) } else { s.at }) - asked.at).abs() < 0.03)
+    }
+
+    /// The way back to what the agent had: "12.5 mm", or "X 12.5 mm" from another axis. `comes`: it
+    /// is about to be there.
+    fn home(&self, asked: &Section, comes: bool) -> Home {
+        let same = self.open.is_none_or(|s| s.axis == asked.axis);
+        let (lo, hi) = (self.span.0[asked.axis], self.span.1[asked.axis]);
+        let at = format!("{} {}", length_text(asked.at, self.unit), UNITS[self.unit].0);
+        let word = if same { at } else { format!("{} {at}", ["X", "Y", "Z"][asked.axis]) };
+        let home = Home::new((same && hi > lo).then(|| (asked.at - lo) / (hi - lo)), self.open.is_some() && !self.is(asked), word);
+        if self.open.is_none() && !comes { home.hidden() } else { home }
+    }
+
+    /// Its controls with their top line in `r`, as on the model's card: what is cut there, or would
+    /// be. Where they end, and whether the way back was taken.
+    pub fn controls(&mut self, ui: &mut Ui, t: &Theme, r: Rect, asked: Section, comes: bool) -> (f32, bool) {
+        let r = r.with_max_y(r.top() + HEAD + SET);
+        let mut s = self.open.unwrap_or(asked);
+        let was = s;
+        let home = self.home(&asked, comes);
+        controls(ui, &Shown { home: Some(&home), ..in_chat(t, self.unit, r) }, &mut s, self.span, 0);
+        if home.back.get() {
+            return (r.bottom(), true);
+        }
+        if s.axis != was.axis {
+            s.flip = self.from[s.axis] < 0.0;
+        }
+        // (What is in the middle of it is at no number.)
+        if s.axis != was.axis || s.flip != was.flip || s.at.to_bits() != was.at.to_bits() {
+            (self.open, self.moved) = (Some(s), true);
+        }
+        (r.bottom(), false)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use glam::vec3;
+
+    #[test]
+    fn a_cut_that_is_shown_is_open_to_who_looks() {
+        let mut c = Opened { open: None, span: (vec3(-10.0, -20.0, 0.0), vec3(10.0, 20.0, 31.0)), unit: 0, from: vec3(1.0, -1.0, 0.8), moved: false };
+        assert_eq!(c.asked(Some(1), None), Section { axis: 1, at: 0.0, flip: true });
+        // No further than the design goes, and across Z where nothing is said.
+        assert_eq!(c.asked(Some(0), Some(50.0)), Section { axis: 0, at: 10.0, flip: false });
+        let s = c.asked(None, None);
+        assert_eq!(s, Section { axis: 2, at: 15.5, flip: false });
+        // Not open it is to be shown, unless it comes; moved, or cut another way, there is a way back.
+        let way = |c: &Opened, comes: bool| { let h = c.home(&s, comes); (h.away, h.word, h.at) };
+        assert_eq!((c.is(&s), way(&c, false)), (false, (true, "Show".into(), Some(0.5))));
+        assert!(!way(&c, true).0);
+        c.open = Some(Section::default());
+        assert!(c.is(&s) && !c.is(&c.asked(Some(2), Some(4.0))) && !way(&c, false).0);
+        c.open = Some(Section { axis: 2, at: 4.0, flip: false });
+        assert_eq!(way(&c, false), (true, "15.5 mm".into(), Some(0.5)));
+        c.open = Some(Section { axis: 0, at: f32::NAN, flip: false });
+        assert_eq!(way(&c, false), (true, "Z 15.5 mm".into(), None));
+    }
+
+    #[test]
+    fn what_is_pulled_apart_goes_back_to_how_it_was_shown() {
+        let way = |open: Option<Apart>, axis| { let h = Pulled { open, moved: false }.home(Pulled::asked(axis), false); (h.away, h.word) };
+        assert_eq!(way(None, None), (true, "Show".into()));
+        assert!(!way(Some(Apart::default()), None).0);
+        assert_eq!(way(Some(Apart { far: 0.4, way: 0 }), None), (true, "100%".into()));
+        assert_eq!(way(Some(Apart::default()), Some(0)), (true, "X 100%".into()));
+        assert_eq!(way(Some(Apart { far: 1.0, way: 2 }), None), (true, "Outward".into()));
+    }
 
     /// A box's twelve triangles, looking out of it.
     fn block(lo: Vec3, hi: Vec3) -> Vec<[Vec3; 3]> {

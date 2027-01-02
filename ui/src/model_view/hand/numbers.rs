@@ -29,6 +29,15 @@ pub struct Fig {
     unit: Option<String>,
 }
 
+impl Fig {
+    pub(super) fn span(&self) -> Span {
+        self.span
+    }
+    pub(super) fn unit(&self) -> Option<&str> {
+        self.unit.as_deref()
+    }
+}
+
 /// The word for an argument by its name.
 fn named(key: &str, cuts: bool) -> Option<(&'static str, Kind)> {
     use Kind::*;

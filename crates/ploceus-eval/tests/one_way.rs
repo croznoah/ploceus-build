@@ -7,7 +7,7 @@ const NOSE: &str = "[0.3, 25.4], [0.3, 30.4], [30, 43], [36, 33]";
 fn design(teeth: &str, per: usize, pivot: (f64, f64), arm: &str, line: &str, more: &str) -> String {
     let (x, z) = pivot;
     format!(
-        "design t\npart wheel material PETG print: -y {{\n  body = polygon([for i in 0..11, j in 1..{per}: [{teeth}]], h: 8) at {{x: 0, y: 0, z: 0}} along -y\n}}\npart pawl material PETG print: -y {{\n  boss = cylinder(d: 12, h: 8) at {{x: {x}, y: 0, z: {z}}} along -y\n  arm = add polygon({arm}, h: 8) at {{x: 0, y: 0, z: 0}} along -y\n}}\nassembly {{\n  wheel hinge -y at {{x: 0, z: 0}} continuous\n  pawl hinge -y at {{x: {x}, z: {z}}} {line}\n}}\ncheck one_way(pawl, wheel{more})\n"
+        "design t\npart wheel material PETG print: -y {{\n  body = polygon([for i in 0..11, j in 1..{per}: [{teeth}]], h: 8) at {{x: 0, y: 0, z: 0}} along -y\n}}\npart pawl material PETG print: -y {{\n  boss = cylinder(d: 12, h: 8) at {{x: {x}, y: 0, z: {z}}} along -y\n  arm = add polygon({arm}, h: 8) at {{x: 0, y: 0, z: 0}} along -y\n}}\nmotion {{\n  wheel hinge -y at {{x: 0, z: 0}} continuous\n  pawl hinge -y at {{x: {x}, z: {z}}} {line}\n}}\ncheck one_way(pawl, wheel{more})\n"
     )
 }
 
@@ -67,7 +67,7 @@ fn a_missing_tooth_is_found() {
 /// The pawl carried round inside a ring that stands still: said of the hub that turns.
 #[test]
 fn a_pawl_carried_round_in_a_ring() {
-    let c = check("design t\npart ring material PETG fixed {\n  body = cylinder(d: 90, h: 8) at {x: 0, y: 0, z: 0}\n  teeth = cut polygon([for i in 0..14, j in 1..2: [[34, 40][j] * cos(i * 24), [34, 40][j] * sin(i * 24)]], h: 8) at {x: 0, y: 0, z: 0}\n}\npart hub material PETG { body = cylinder(d: 20, h: 6) at {x: 0, y: 0, z: 0} }\npart pawl material PETG {\n  boss = cylinder(d: 8, h: 8) at {x: -22, y: 16, z: 0}\n  arm = add polygon([[-4.4, 34.6], [-4.8, 38.2], [-7.5, 36.4], [-24, 19.5], [-20, 13]], h: 8) at {x: 0, y: 0, z: 0}\n}\nassembly {\n  hub hinge +z at {x: 0, y: 0} continuous\n  pawl hinge +z at {x: -22, y: 16} on hub range [-13, 0]\n}\ncheck one_way(pawl, ring, free: +z)\n");
+    let c = check("design t\npart ring material PETG fixed {\n  body = cylinder(d: 90, h: 8) at {x: 0, y: 0, z: 0}\n  teeth = cut polygon([for i in 0..14, j in 1..2: [[34, 40][j] * cos(i * 24), [34, 40][j] * sin(i * 24)]], h: 8) at {x: 0, y: 0, z: 0}\n}\npart hub material PETG { body = cylinder(d: 20, h: 6) at {x: 0, y: 0, z: 0} }\npart pawl material PETG {\n  boss = cylinder(d: 8, h: 8) at {x: -22, y: 16, z: 0}\n  arm = add polygon([[-4.4, 34.6], [-4.8, 38.2], [-7.5, 36.4], [-24, 19.5], [-20, 13]], h: 8) at {x: 0, y: 0, z: 0}\n}\nmotion {\n  hub hinge +z at {x: 0, y: 0} continuous\n  pawl hinge +z at {x: -22, y: 16} on hub range [-13, 0]\n}\ncheck one_way(pawl, ring, free: +z)\n");
     assert_eq!(c.pass, Some(true), "{}", c.detail);
     assert!(c.detail.contains("`hub` runs free turning about +z") && c.detail.contains("only a spring"), "{}", c.detail);
 }
@@ -77,6 +77,6 @@ fn it_says_what_it_needs() {
     let part = "part a material PLA { b = box(9, 9, h: 5) }\npart w material PLA { b = cylinder(d: 20, h: 5) at {x: 30, y: 0, z: 0} }\n";
     let c = check(&format!("design t\n{part}check one_way(a, w)\n"));
     assert!(c.pass.is_none() && c.detail.contains("`a` has no hinge"), "{}", c.detail);
-    let c = check(&format!("design t\n{part}assembly {{\n  a hinge +y at {{x: 0, z: 0}} range [0, 20]\n  w hinge +z at {{x: 30, y: 0}} continuous\n}}\ncheck one_way(a, w)\n"));
+    let c = check(&format!("design t\n{part}motion {{\n  a hinge +y at {{x: 0, z: 0}} range [0, 20]\n  w hinge +z at {{x: 30, y: 0}} continuous\n}}\ncheck one_way(a, w)\n"));
     assert!(c.pass.is_none() && c.detail.contains("not parallel"), "{}", c.detail);
 }

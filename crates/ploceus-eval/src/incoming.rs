@@ -320,6 +320,58 @@ fn free(name: String, taken: &mut HashSet<String>) -> String {
     format!("{name}_{k}")
 }
 
+/// An assembly of a file, as a group of the design.
+struct Assembly {
+    name: String,
+    /// What the file calls it, where that says more.
+    title: Option<String>,
+    /// By number, without those of the assemblies inside it.
+    parts: Vec<usize>,
+    groups: Vec<Assembly>,
+}
+
+/// A group of more parts than this has the file's assemblies inside it as groups too: of fewer, all
+/// are seen at once.
+const MANY: usize = 8;
+
+/// Parts by the assemblies each is in, outermost first: those that are in none with another, and
+/// the assemblies.
+fn assemblies(mut of: Vec<(usize, Vec<&str>)>, taken: &mut HashSet<String>) -> (Vec<usize>, Vec<Assembly>) {
+    // (What they are all in says nothing.)
+    let all = of.first().map_or(0, |f| of.iter().map(|p| p.1.iter().zip(&f.1).take_while(|(a, b)| a == b).count()).min().unwrap_or(0));
+    of.iter_mut().for_each(|p| _ = p.1.drain(..all));
+    let mut loose = vec![];
+    let mut sets: Vec<(&str, Vec<(usize, Vec<&str>)>)> = vec![];
+    for (i, path) in of {
+        let Some(&first) = path.first() else {
+            loose.push(i);
+            continue;
+        };
+        match sets.iter_mut().find(|s| s.0 == first) {
+            Some(s) => s.1.push((i, path)),
+            None => sets.push((first, vec![(i, path)])),
+        }
+    }
+    let mut out = vec![];
+    for (said, mut parts) in sets {
+        if parts.len() < 2 {
+            loose.push(parts.remove(0).0);
+            continue;
+        }
+        let name = match import::identifier(said) {
+            n if n.is_empty() => "group_1".to_string(),
+            n => n,
+        };
+        let title = tidy(said);
+        let title = (!title.is_empty() && title != name.replace('_', " ")).then_some(title);
+        let name = free(name, taken);
+        let (parts, groups) = if parts.len() > MANY { assemblies(parts, taken) } else { (parts.into_iter().map(|p| p.0).collect(), vec![]) };
+        out.push(Assembly { name, title, parts, groups });
+    }
+    loose.sort_unstable();
+    (loose, out)
+}
+
 impl Incoming {
     /// Read one more file: `shown` is how the design names it.
     pub fn add(&mut self, path: &Path, shown: &str, asked: Asked) -> Result<(), Unread> {
@@ -466,7 +518,46 @@ impl Incoming {
             let h = f.asked.thick.map(|h| format!(", h: {h}")).unwrap_or_default();
             out += &format!("{line} {{{}\n  body = import(\"{}\"{which}{scale}{h})\n}}\n", if note.is_empty() { String::new() } else { format!("  // {note}") }, f.file);
         }
+        self.groups().iter().for_each(|g| self.group_text(g, 0, &mut out));
         out
+    }
+
+    /// A group as it is written: on one line if it is short, each group inside it on its own.
+    fn group_text(&self, g: &Assembly, deep: usize, out: &mut String) {
+        let pad = "  ".repeat(deep);
+        let head = format!("{pad}group {}{} {{", g.name, g.title.as_ref().map(|t| format!(" \"{t}\"")).unwrap_or_default());
+        let names: Vec<&str> = g.parts.iter().map(|&i| self.parts[i].name.as_str()).collect();
+        let line = format!("{head} {} }}\n", names.join(", "));
+        if g.groups.is_empty() && line.len() <= 100 {
+            *out += &line;
+            return;
+        }
+        *out += &head;
+        let mut wide = usize::MAX;
+        for n in names {
+            if wide.saturating_add(n.len() + 2) > 100 {
+                *out += &format!("\n{pad} ");
+                wide = pad.len() + 1;
+            }
+            *out += &format!(" {n},");
+            wide += n.len() + 2;
+        }
+        *out += "\n";
+        g.groups.iter().for_each(|i| self.group_text(i, deep + 1, out));
+        *out += &format!("{pad}}}\n");
+    }
+
+    /// The files' own assemblies, as groups: each part is in the largest it is in that is not the
+    /// whole file, and where that has many, in the next one in it.
+    fn groups(&self) -> Vec<Assembly> {
+        let mut taken = HashSet::new();
+        (0..self.files.len())
+            .flat_map(|k| {
+                let within = |i: usize| self.files[k].read.parts[self.parts[i].solid].within.iter().map(String::as_str).filter(|n| !import::filler(n)).collect();
+                let mine = (0..self.parts.len()).filter(|&i| self.parts[i].file == k).map(|i| (i, within(i))).collect();
+                assemblies(mine, &mut taken).1
+            })
+            .collect()
     }
 
     /// The whole design's text.
@@ -478,7 +569,7 @@ impl Incoming {
         };
         let what = if n == 1 { "1 solid".to_string() } else { format!("{n} solids, each a part where its file puts it") };
         let left: String = self.skipped().iter().map(|(file, name, why)| format!("// Left out of {file}: {name}: {}\n", tidy(why))).collect();
-        format!("design {} \"{}\"\n\n// From {from}: {what}.\n{left}\n{}", design_name(title), title.replace('"', "'"), self.text().replace("}\npart ", "}\n\npart "))
+        format!("design {} \"{}\"\n\n// From {from}: {what}.\n{left}\n{}", design_name(title), title.replace('"', "'"), self.text().replace("}\npart ", "}\n\npart ").replacen("}\ngroup ", "}\n\ngroup ", 1))
     }
 
     /// Write the design into `folder`, with a copy of each file it is from (`files`, in the order

@@ -1,8 +1,8 @@
 //! The agent's tools that live in the app: the research browser (`web_search`,
 //! `browser_open`, `browser_read`, `browser_action`, `download`) and
 //! pictures (`view_image`, `compare`, `rectify`, in `agent_tools/images.rs`), `commit`,
-//! which keeps what the agent changed in the design's history, in its own words, and `plan`, which
-//! the chat shows.
+//! which keeps what the agent changed in the design's history, in its own words, `plan`, which
+//! the chat shows, and `show`, which opens a view of the app (`shows.rs`).
 //!
 //! The agent (Claude Code, run by the sidecar in `ui/agent/`) reaches them as the
 //! MCP server `app` (tools `mcp__app__<name>`) over HTTP on 127.0.0.1, beside its shell. The app starts
@@ -347,7 +347,7 @@ fn call(ctx: &Ctx, name: &str, a: &Value) -> Reply {
     let s = |k: &str| a[k].as_str().unwrap_or("").to_string();
     // Reading or clicking needs a page, so one of these comes first.
     if matches!(name, "web_search" | "browser_open" | "download")
-        && let Err((why, failed)) = crate::browser_setup::ensure(&ctx.chat, &s(if name == "web_search" { "query" } else { "url" }), INSTALL_WAIT)
+        && let Err((why, failed)) = crate::browser_setup::ensure(&ctx.chat, INSTALL_WAIT)
     {
         return Reply { error: failed, ..Reply::error(why) };
     }
@@ -368,6 +368,13 @@ fn call(ctx: &Ctx, name: &str, a: &Value) -> Reply {
         // (The chat shows it, from the call itself.)
         "plan" if a["steps"].is_array() => Reply { text: "ok".into(), ..Default::default() },
         "plan" => Reply::error("plan needs steps: the whole list, each with its text and state."),
+        // (So does this: the app opens the view, from the call too.)
+        "show" => match crate::shows::Show::read(a) {
+            // (A slider is of a number there is.)
+            Ok(s) if let Some(why) = no_number(ctx, &s) => Reply::error(why),
+            Ok(_) => Reply { text: "It is in the chat, and the canvas went there too, unless the user is busy with it. Now write your whole answer under it: the user has read none of it yet.".into(), ..Default::default() },
+            Err(why) => Reply::error(why),
+        },
         _ => Reply::error(format!("Unknown tool {name}")),
     }
 }
@@ -565,7 +572,45 @@ fn tools() -> Vec<Value> {
             }),
             &["steps"],
         ),
+        tool(
+            "show",
+            "Show the user something of the design, in the app's own views: the canvas goes there, and your reply has a card of it: a part with its size and material, sliders for the numbers you name, a joint to move, the section or the exploded view with its slider, or what one check found in short. The other views have no card: the canvas goes to assembly, files or history, and the chat says so. Call it once the design is built, just before you write your answer: the answer goes under it.",
+            json!({
+                "view": {"type": "string", "enum": crate::shows::VIEWS.map(|v| v.0), "description": "parts: the model, or one part with its size, weight, material and infill, which they can change there. sizes: sliders for a few numbers of the design, which change it as they are dragged. motion: what moves. checks: what one check or simulation found. section: the model cut open. exploded: its parts apart. assembly: how it goes together. files: its files. history: its versions."},
+                "part": {"type": "string", "description": "With parts: the part to go to. With checks: whose result."},
+                "feature": {"type": "string", "description": "With parts: a feature of that part, to measure it."},
+                "numbers": {
+                    "type": "array", "maxItems": 4, "description": "With sizes, needed: the one to three numbers the user cares about here.",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "name": {"type": "string", "description": "The param, as the design has it. A feature's own number goes by part.feature.argument (lid.body.h)."},
+                            "label": {"type": "string", "description": "What to call it, in two or three plain words: Wall thickness."},
+                            "unit": {"type": "string", "enum": ["mm", "deg", "count"], "description": "What it is in."}
+                        },
+                        "required": ["name", "label", "unit"]
+                    }
+                },
+                "joint": {"type": "string", "description": "With motion: the moving part of the joint. Leave it out for all of them."},
+                "value": {"type": "number", "description": "With motion: where to move the joint, in degrees or mm."},
+                "play": {"type": "boolean", "description": "With motion: have a joint that turns round and round turn by itself."},
+                "check": {"type": "string", "enum": ["strength", "printability", "making", "fatigue", "fit", "size", "heat", "heat_stress", "together", "welds", "flexing", "vibration", "spare", "stability", "water", "motion", "other"], "description": "With checks, needed: the one your answer is about."},
+                "about": {"type": "string", "description": "With checks: what of it the user asked about, by its name there (a load case, a place, a fit). Leave it out for what is wrong and what is nearest to its limit."},
+                "axis": {"type": "string", "enum": ["x", "y", "z"], "description": "With section: the axis it is cut across. With exploded: the one the parts go apart along (none: outward)."},
+                "at": {"type": "number", "description": "With section: where along that axis, in mm. Leave it out for the middle."},
+                "step": {"type": "integer", "description": "With assembly: the step to go to."},
+                "file": {"type": "string", "description": "With files: a file in the design's folder. Leave it out for the design itself."},
+                "line": {"type": "integer", "description": "With files: a line of the design."}
+            }),
+            &["view"],
+        ),
     ]
+}
+
+/// Why there can be no slider for what it asks for.
+fn no_number(ctx: &Ctx, s: &crate::shows::Show) -> Option<String> {
+    let text = [&ctx.work, &ctx.design].into_iter().flatten().find_map(|d| std::fs::read_to_string(d.join(&ctx.file)).ok()).filter(|_| !s.numbers.is_empty())?;
+    crate::model_view::hand::sizes::read(&text, &s.numbers).into_iter().find_map(Result::err)
 }
 
 #[cfg(test)]
@@ -596,9 +641,16 @@ mod tests {
         assert_eq!(status, 202);
         let (_, r) = post(&s.url, &s.token, &json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}));
         let names: Vec<&str> = r["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-        assert_eq!(names, ["web_search", "browser_open", "browser_read", "browser_action", "download", "view_image", "compare", "rectify", "commit", "plan"]);
+        assert_eq!(names, ["web_search", "browser_open", "browser_read", "browser_action", "download", "view_image", "compare", "rectify", "commit", "plan", "show"]);
         let (_, r) = post(&s.url, &s.token, &json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "plan", "arguments": {"steps": [{"text": "Widen the arm", "state": "doing"}]}}}));
         assert_eq!((r["result"]["content"][0]["text"].as_str(), r["result"]["isError"].as_bool().unwrap_or(false)), (Some("ok"), false));
+        // A view there is can be shown; of one there is not, it says which there are.
+        let show = |view: &str| post(&s.url, &s.token, &json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "show", "arguments": {"view": view}}})).1["result"]["isError"].as_bool();
+        assert_eq!((show("motion"), show("kitchen")), (Some(false), Some(true)));
+        // Every check it offers is one there is.
+        let tools = tools();
+        let checks = tools.iter().find(|t| t["name"] == "show").unwrap()["inputSchema"]["properties"]["check"]["enum"].as_array().unwrap().clone();
+        assert!(checks.len() == crate::simulation::Group::ALL.len() && checks.iter().all(|c| crate::shows::group(c.as_str().unwrap()).is_some()));
     }
 
     #[test]

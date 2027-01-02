@@ -38,7 +38,7 @@ part lid material PLA {
   ribs  = add box(28, 1.6, h: 1.2) on plate.top at [{x: 0, y: -D/2 + 6}, {x: 0, y: -D/2 + 9.5}, {x: 0, y: -D/2 + 13}]
 }
 
-assembly {
+motion {
   lid slide -y range [0, 75]  "slides out the front for cleaning"
 }
 

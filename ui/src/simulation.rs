@@ -2,6 +2,7 @@
 //! each, and the setup behind them. The 3D solve that colours the model runs on its own and
 //! never changes the design; loads and supports edited here are written to it.
 mod answers;
+mod brief;
 mod faults;
 mod field;
 mod forms;
@@ -30,8 +31,9 @@ mod viewport;
 mod water;
 mod welds;
 
+pub(crate) use brief::Brief;
 pub(crate) use answers::{Group, case_name, group_of};
-pub(crate) use parts::working_badge;
+pub(crate) use parts::still_badge;
 pub(crate) use tested::{How, title as part_title};
 
 pub(crate) use answers::unmade_spot;
@@ -510,31 +512,20 @@ pub(crate) struct Told {
     pub how: How,
 }
 
-/// How checks that were just solved came out, by their simulation, judged as Checks does. `asked`:
-/// their text, whether they passed, and what was found.
-pub(crate) fn came_out(b: &Build, asked: &[(String, Option<bool>, String)]) -> Vec<Told> {
-    let mut out: Vec<Told> = Vec::new();
-    for (text, pass, detail) in asked {
-        let c = Check { text: text.clone(), pass: *pass, detail: detail.clone(), waits: false, with: vec![] };
-        let (group, how) = (group_of(text), tested::how(b, &c, &read(&c, b)));
-        match out.iter_mut().find(|t| t.group == group) {
-            Some(t) => t.how = t.how.min(how),
-            None => out.push(Told { group, how }),
-        }
-    }
-    out.retain(|t| tested::SIMULATIONS.contains(&t.group) && !matches!(t.how, How::Untested | How::Plain));
-    out
+/// What every check of a build found.
+fn found(b: &Build) -> Vec<tested::Found> {
+    let reads: Vec<_> = b.checks.iter().map(|c| read(c, b)).collect();
+    let (summary, choices) = (answers::summary(b, &reads), choices(b));
+    let several = choices.iter().any(|c| c.1 != choices[0].1);
+    let cases = b.analysis.as_ref().map(|m| m.loads.as_slice()).unwrap_or_default();
+    let held: Vec<_> = choices.iter().map(|&(i, part)| answers::case(b, part, &cases[i].name, several)).collect();
+    tested::all(b, &reads, &summary, &held)
 }
 
 /// Every simulation of a design that was made, as the last build found it.
 pub(crate) fn told(kind: crate::data::ModelKind) -> Vec<Told> {
     let Some(b) = crate::real::get(kind) else { return Vec::new() };
-    let reads: Vec<_> = b.checks.iter().map(|c| read(c, &b)).collect();
-    let (summary, choices) = (answers::summary(&b, &reads), choices(&b));
-    let several = choices.iter().any(|c| c.1 != choices[0].1);
-    let cases = b.analysis.as_ref().map(|m| m.loads.as_slice()).unwrap_or_default();
-    let held: Vec<_> = choices.iter().map(|&(i, part)| answers::case(&b, part, &cases[i].name, several)).collect();
-    let found = tested::all(&b, &reads, &summary, &held);
+    let found = found(&b);
     // (In the order of the list. What was not solved says nothing yet.)
     let how = |f: &tested::Found| match f.how() {
         How::Unsolved | How::Untested | How::Plain => None,
@@ -592,18 +583,22 @@ impl SimulationState {
         sim.before.take()
     }
 
-    /// Show a load case of a design on the Strength page (from its chat).
-    pub(crate) fn open_case(&mut self, design: u32, case: Option<&str>, now: f64) {
-        let sim = self.sims.entry(design).or_default();
-        sim.go(Page::Group(answers::Group::Strength), now);
-        sim.wanted = case.map(String::from);
-    }
-
     /// Show what a simulation found (from its chat).
     pub(crate) fn open_check(&mut self, design: u32, group: Group, now: f64) {
         let sim = self.sims.entry(design).or_default();
         let page = sim.found.iter().find(|f| f.group == group).map_or(Page::Group(group), |f| f.page());
         sim.go(page, now);
+    }
+
+    /// Show a check, or what it found of one part (from its chat); without one, the list of them.
+    pub(crate) fn open_page(&mut self, design: u32, group: Option<Group>, part: Option<&str>, now: f64) {
+        match group {
+            Some(g) => self.open_check(design, g, now),
+            None => self.sims.entry(design).or_default().go(Page::List, now),
+        }
+        let sim = self.sims.entry(design).or_default();
+        let parts = sim.found.iter().filter(|f| Some(f.group) == group).flat_map(|f| f.parts.iter().map(|p| p.part));
+        sim.wants_part = part.map(|p| parts.into_iter().find(|n| crate::shows::same(n, p)).map_or(p.to_string(), String::from));
     }
 
     /// Show what a part runs into as it moves (from the Motion menu): the card of `other`, as the

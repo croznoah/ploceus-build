@@ -329,7 +329,7 @@ fn along(file: &File, cx: &Ctx, what: &What, at: &[Span], way: Vec3) -> Option<S
                 }
             }
             // (A hinge that is put by it would have to go too.)
-            Item::Assembly { lines, .. } if lines.iter().flat_map(|l| &l.clauses).any(|c| c.kw.name == "at" && c.value.as_ref().is_some_and(|v| cx.goes(v))) => return None,
+            Item::Motion { lines, .. } if lines.iter().flat_map(|l| &l.clauses).any(|c| c.kw.name == "at" && c.value.as_ref().is_some_and(|v| cx.goes(v))) => return None,
             _ => {}
         }
     }
@@ -341,7 +341,7 @@ fn along(file: &File, cx: &Ctx, what: &What, at: &[Span], way: Vec3) -> Option<S
 /// A part that is put on another is in the middle there: one of its sides is kept to one of that.
 fn kept(file: &File, cx: &Ctx, what: &What, way: Vec3) -> Vec<Slide> {
     let line = file.items.iter().find_map(|i| match i {
-        Item::Assembly { lines, .. } => lines.iter().find(|l| l.subject.name == what.part && l.clauses.iter().any(|c| c.kw.name == "on") && !l.clauses.iter().any(|c| c.kw.name == "align")),
+        Item::Motion { lines, .. } => lines.iter().find(|l| l.subject.name == what.part && l.clauses.iter().any(|c| c.kw.name == "on") && !l.clauses.iter().any(|c| c.kw.name == "align")),
         _ => None,
     });
     let Some((end, mine)) = line.and_then(|l| Some((l.clauses.last()?.value.as_ref()?.span.end as usize, cx.b.part(what.part)?))) else { return vec![] };
@@ -463,7 +463,7 @@ mod tests {
 
     #[test]
     fn a_lid_stays_flush_on_the_side_that_is_not_pulled() {
-        let src = "part a material PLA {\n  b = box(40, 30, h: 20)\n}\npart lid material PLA {\n  p = box(40, 30, h: 3)\n}\nassembly {\n  lid on a.b.top\n}\n";
+        let src = "part a material PLA {\n  b = box(40, 30, h: 20)\n}\npart lid material PLA {\n  p = box(40, 30, h: 3)\n}\nmotion {\n  lid on a.b.top\n}\n";
         let to = only(src, "lid", "p", "side(+x)", Vec3::X);
         assert!(to.contains("lid on a.b.top align lid.p.side(-x) to a.b.side(-x)"), "{to}");
         only(src, "a", "b", "side(+x)", Vec3::X);

@@ -33,7 +33,7 @@ part w4 print: -y material PLA {
   bore = cut cylinder(d: 9, h: 10) at {x: ax, y: -bw/2 - c - 10, z: wr} along +y
 }
 
-assembly {
+motion {
   w1 hinge +y at {x: -ax, z: wr}
   w2 hinge +y at {x: ax, z: wr}
   w3 hinge +y at {x: -ax, z: wr}

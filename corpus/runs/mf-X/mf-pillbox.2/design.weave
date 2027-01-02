@@ -4,7 +4,7 @@ use "params.weave"
 include "parts/box.weave"
 include "parts/lid.weave"
 
-assembly {
+motion {
   lid slide +x range [0, L]   "slides out along its length"
 }
 check single_solid(box, lid)

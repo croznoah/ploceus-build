@@ -87,6 +87,11 @@ pub(crate) struct Slot {
 }
 
 impl Slot {
+    /// One that is open there, with no card of its own.
+    pub fn open_at(at: Pos2, width: f32) -> Slot {
+        Slot { at, width, room: f32::INFINITY, open: 1.0, on: true, pill: width }
+    }
+
     /// The card with a body `body` high.
     pub fn card(&self, body: f32) -> Rect {
         Rect::from_min_size(self.at, vec2(self.pill + (self.width - self.pill) * self.open, self.head() + body * self.open))

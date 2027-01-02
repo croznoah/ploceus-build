@@ -65,6 +65,6 @@ pub(crate) fn warning(pm: &PartModel, o: &Outcome, start: Vec3, lowest: Option<f
             span,
         )
         .path(name.clone())
-        .fix(format!("move `{name}` down {} mm so it rests on `{what}`{to}, or stand its first feature on the face it sits on (`on {what}.<face>`); if something holds it up there, model it (screw holes, pins, a ledge, or an `assembly` joint)", r1(fall))),
+        .fix(format!("move `{name}` down {} mm so it rests on `{what}`{to}, or stand its first feature on the face it sits on (`on {what}.<face>`); if something holds it up there, model it (screw holes, pins, a ledge, or a `motion` joint)", r1(fall))),
     )
 }

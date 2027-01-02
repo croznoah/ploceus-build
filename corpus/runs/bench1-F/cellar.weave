@@ -17,7 +17,7 @@ part lid material PETG {
   lips = add box(1.7, d, h: 2) at [{x: -(w/2 - 0.45), y: 0, z: 35}, {x: w/2 - 0.45, y: 0, z: 35}]
   grip = add box(40, 2, h: 1.5) on plate.top at [{y: 14}, {y: 19}, {y: 24}]
 }
-assembly {
+motion {
   lid slide +y range [0, 90] "slides fully out"
 }
 check single_solid(tub)

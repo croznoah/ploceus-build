@@ -72,7 +72,7 @@ fn note(m: &Model, start: &str) -> String {
 /// What stops a joint is what it meets first, not what is first in the file.
 #[test]
 fn the_nearest_stop_is_named() {
-    let m = built("part far material steel { b = box(10, 10, h: 10) at {x: 40, y: 0, z: -32} }\npart near material steel { b = box(4, 10, h: 4) at {x: 25, y: 0, z: -9} }\npart arm material steel { b = box(50, 8, h: 4) at {x: 25, y: 0, z: 0} }\nassembly { arm hinge +y at {x: 0, y: 0, z: 0} range [-40, 8] }\n");
+    let m = built("part far material steel { b = box(10, 10, h: 10) at {x: 40, y: 0, z: -32} }\npart near material steel { b = box(4, 10, h: 4) at {x: 25, y: 0, z: -9} }\npart arm material steel { b = box(50, 8, h: 4) at {x: 25, y: 0, z: 0} }\nmotion { arm hinge +y at {x: 0, y: 0, z: 0} range [-40, 8] }\n");
     let n = note(&m, "motion: `arm`");
     assert!(n.contains("`arm` meets `near`") && !n.contains("`far`"), "{n}");
 }
@@ -80,7 +80,7 @@ fn the_nearest_stop_is_named() {
 /// A lid that folds down through the table the box stands on.
 #[test]
 fn nothing_swings_through_the_table() {
-    let of = |more: &str, low: f64| built(&format!("part body material PLA {{ b = box(60, 60, h: 30) }}\npart lid material PLA {{ t = box(60, 60, h: 3) at {{z: 30.2}} }}\n{more}\nassembly {{ lid hinge +x at {{x: 0, y: 34, z: 32}} range [{low}, 0] }}\n"));
+    let of = |more: &str, low: f64| built(&format!("part body material PLA {{ b = box(60, 60, h: 30) }}\npart lid material PLA {{ t = box(60, 60, h: 3) at {{z: 30.2}} }}\n{more}\nmotion {{ lid hinge +x at {{x: 0, y: 34, z: 32}} range [{low}, 0] }}\n"));
     let bad = of("", -265.0);
     let d = bad.diags.iter().find(|d| d.code == "W0570").expect("a warning");
     assert!(d.message.contains("goes down through what the design stands on"), "{d:?}");
@@ -92,7 +92,7 @@ fn nothing_swings_through_the_table() {
 /// `"arm={a}"` in a pose, and a negative value of a loop in a text.
 #[test]
 fn a_pose_takes_values_in_braces() {
-    let m = built("let far = 30\npart base material steel { b = box(20, 20, h: 10) }\npart arm material steel { b = box(6, 6, h: 40) at {z: 14} }\nassembly { arm hinge +y at {x: 0, y: 0, z: 14} range [-30, 30] }\nfor a in [-30, 30] { check gap(arm, base, pose: \"arm={a}\") >= 0 }\ncheck gap(arm, base, pose: \"arm={-far / 2}\") >= 0\n");
+    let m = built("let far = 30\npart base material steel { b = box(20, 20, h: 10) }\npart arm material steel { b = box(6, 6, h: 40) at {z: 14} }\nmotion { arm hinge +y at {x: 0, y: 0, z: 14} range [-30, 30] }\nfor a in [-30, 30] { check gap(arm, base, pose: \"arm={a}\") >= 0 }\ncheck gap(arm, base, pose: \"arm={-far / 2}\") >= 0\n");
     assert_eq!(m.checks.iter().filter(|c| c.pass == Some(true)).count(), 3, "{:#?}", m.checks);
 }
 

@@ -7,7 +7,7 @@
 //! for i in 1..8 {
 //!   part blade[i] material PETG { body = … spin i * 45 }
 //! }
-//! assembly {
+//! motion {
 //!   for i in 1..8 { blade[i] hinge at {x: 26 * cos(i * 45), y: 26 * sin(i * 45)} along +z }
 //! }
 //! ```

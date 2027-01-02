@@ -1000,6 +1000,8 @@ class AppToolsTest(unittest.TestCase):
         self.assertIn("Call commit", common.system_prompt(kit, None, True))
         self.assertIn("call plan before you start", common.system_prompt(kit, None, True))
         self.assertIn("plan", common.APP_TOOLS)
+        self.assertIn("show takes them", common.system_prompt(kit, None, True))
+        self.assertIn("show", common.APP_TOOLS)
 
 
 if __name__ == "__main__":

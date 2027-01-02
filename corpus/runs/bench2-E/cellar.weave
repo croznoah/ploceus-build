@@ -19,7 +19,7 @@ part lid material PETG {
   grip  = add box(30, 3, h: 3) on plate.top at {y: 36}
 }
 
-assembly {
+motion {
   lid slide +y range [0, 75]  "slides out the front for cleaning"
 }
 

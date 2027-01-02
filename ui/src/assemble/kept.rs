@@ -11,7 +11,7 @@ use super::Ticks;
 #[derive(Clone, PartialEq, Default, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Kept {
-    /// What is there already, of what is bought.
+    /// What is there already, of what is bought, and of the tools.
     pub ready: Ticks,
     /// Print it all in one colour: which of `plan::SPOOLS`.
     pub color: Option<usize>,
@@ -41,8 +41,9 @@ impl Kept {
         if self.of.as_ref().is_some_and(|o| o.0 == design) {
             return;
         }
-        if let Some(k) = file().and_then(|f| read(&f).remove(&design.display().to_string())) {
-            *self = k;
+        // (One that kept nothing starts from nothing, not from what the last one had.)
+        if self.of.is_some() || file().is_some() {
+            *self = file().and_then(|f| read(&f).remove(&design.display().to_string())).unwrap_or_default();
         }
         self.of = Some((design.to_path_buf(), Box::new(Kept { of: None, ..self.clone() })));
     }

@@ -522,7 +522,7 @@ fn feet_share_what_stands_on_them() {
 #[test]
 fn a_bead_all_round_is_as_deep_as_it_reaches() {
     let m = clean(
-        "part can reference {\n  b = revolve(polygon([0, 0], [35, 0], [35, 97], [36, 97], [36, 100], [0, 100]))\n}\npart lid material TPU {\n  s = revolve(polygon([0, 100], [36.1, 100], [36.1, 96.9], [35.4, 96.2], [35.4, 95.6], [36.7, 94], [38, 94], [38, 102], [0, 102]))\n}\nassembly {\n  lid slide +z range [0, 30] \"off\"\n}\n",
+        "part can reference {\n  b = revolve(polygon([0, 0], [35, 0], [35, 97], [36, 97], [36, 100], [0, 100]))\n}\npart lid material TPU {\n  s = revolve(polygon([0, 100], [36.1, 100], [36.1, 96.9], [35.4, 96.2], [35.4, 95.6], [36.7, 94], [38, 94], [38, 102], [0, 102]))\n}\nmotion {\n  lid slide +z range [0, 30] \"off\"\n}\n",
     );
     let n = m.notes.iter().find(|n| n.contains("snaps past")).expect("a snap");
     assert!(n.contains("passes through 0.6 mm"), "{n}");
@@ -980,7 +980,7 @@ fn clearance_leaves_out_the_chamfer_beside_the_seat() {
 fn empty_lists_and_stacks() {
     let m = ploceus_eval::evaluate("param n = 1 in 1..4\npart p material PLA {\n  body = box(40, 40, h: 5)\n  s = cut hole(d: 3) on body.top at [for i in 1..n if i > 1: {x: 5*i, y: 0}] through\n}\n");
     assert!(m.diags.iter().any(|d| d.code == "E0504" && d.message.contains("empty") && d.fix.as_deref().is_some_and(|f| f.contains("for i in"))), "{:?}", m.diags);
-    let m = ploceus_eval::evaluate("part base material PLA {\n  b = box(60, 60, h: 5)\n}\nfor i in 1..3 {\n  part disc[i] material PLA {\n    b = cylinder(d: 50, h: 5) at {x: 0, y: 0, z: 5*i}\n  }\n}\nassembly {\n  for i in 1..3: disc[i] slide +z range [0, 60]\n}\n");
+    let m = ploceus_eval::evaluate("part base material PLA {\n  b = box(60, 60, h: 5)\n}\nfor i in 1..3 {\n  part disc[i] material PLA {\n    b = cylinder(d: 50, h: 5) at {x: 0, y: 0, z: 5*i}\n  }\n}\nmotion {\n  for i in 1..3: disc[i] slide +z range [0, 60]\n}\n");
     assert!(m.diags.iter().any(|d| d.code == "W0570" && d.fix.as_deref().is_some_and(|f| f.contains("`check sequence(\"disc3=60\", \"disc2=60\", \"disc1=60\")`"))), "{:?}", m.diags);
 }
 
@@ -1215,7 +1215,7 @@ fn stakes_level_with_their_frame() {
 /// takes of a shape added before it.
 #[test]
 fn slants_pieces_and_what_is_cut_away() {
-    let m = evaluate("part body material PLA print: -z {\n  b = box(60, 80, h: 80)\n  seat = cut stroke([0, 40], [60, 100], w: 20.6, h: 40, round: true) at {x: -20, y: 0, z: 0} along +x\n}\npart hub material PLA print: -x {\n  d = cylinder(d: 20, h: 39.4) at {x: -19.7, y: 0, z: 40} along +x\n}\nassembly {\n  hub slide [0, 1, 1] range [0, 70]\n}\n");
+    let m = evaluate("part body material PLA print: -z {\n  b = box(60, 80, h: 80)\n  seat = cut stroke([0, 40], [60, 100], w: 20.6, h: 40, round: true) at {x: -20, y: 0, z: 0} along +x\n}\npart hub material PLA print: -x {\n  d = cylinder(d: 20, h: 39.4) at {x: -19.7, y: 0, z: 40} along +x\n}\nmotion {\n  hub slide [0, 1, 1] range [0, 70]\n}\n");
     assert!(!m.diags.iter().any(|d| d.code == "W0577"), "{}", m.diags.iter().map(|d| d.message.clone()).collect::<String>());
     let m = evaluate("part tray material PLA {\n  b = box(80, 80, h: 5) at {x: 0, y: 0, z: 2}\n}\npart pads bought \"Rubber pad 10 mm\" {\n  d = cylinder(d: 10, h: 2) at grid(2, 2, 60, 60)\n}\npart kit bought \"Pack of 2 feet\" {\n  d = cylinder(d: 8, h: 2) at {x: 0, y: 10, z: 0}, {x: 0, y: -10, z: 0}\n}\n");
     let bom = m.notes.iter().find(|n| n.code == "N0202").map(|n| n.text.clone()).unwrap_or_default();
@@ -1277,7 +1277,7 @@ fn beds_picks_and_walls_opposite() {
 /// meet at an angle are told apart from a corner of the outline.
 #[test]
 fn screwed_lids_overlaps_and_looks() {
-    let jar = |joint: &str| format!("part cup material PETG print: bottom {{\n  body = cylinder(d: 40, h: 30)\n  neck = add thread(d: 30, pitch: 2, l: 10, real: true) on body.top\n  hollow = cut cylinder(d: 20, depth: 36) at {{x: 0, y: 0, z: 40}} along -z\n}}\npart lid material PETG print: top {{\n  cap = cylinder(d: 40, h: 14) at {{x: 0, y: 0, z: 30.2}}\n  socket = cut thread(d: 30.6, pitch: 2, depth: 10.4, real: true, mates: cup.neck) on cap.bottom\n}}\nassembly {{\n  {joint}\n}}\n");
+    let jar = |joint: &str| format!("part cup material PETG print: bottom {{\n  body = cylinder(d: 40, h: 30)\n  neck = add thread(d: 30, pitch: 2, l: 10, real: true) on body.top\n  hollow = cut cylinder(d: 20, depth: 36) at {{x: 0, y: 0, z: 40}} along -z\n}}\npart lid material PETG print: top {{\n  cap = cylinder(d: 40, h: 14) at {{x: 0, y: 0, z: 30.2}}\n  socket = cut thread(d: 30.6, pitch: 2, depth: 10.4, real: true, mates: cup.neck) on cap.bottom\n}}\nmotion {{\n  {joint}\n}}\n");
     let said = |m: &ploceus_eval::Model| m.notes.iter().filter(|n| n.code == "N0300").map(|n| n.text.clone()).collect::<Vec<_>>();
     let slid = said(&evaluate(&jar("lid slide +z range [0, 30]")));
     assert!(slid.len() == 1 && slid[0].contains("lid screw +z at {x: 0, y: 0, z: 0} lead 2 range"), "{slid:?}");

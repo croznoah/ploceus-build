@@ -61,7 +61,7 @@ fn a_fit_over_a_range_past_the_plastics_softening_point_fails() {
 /// load's, the weight acting at the true (mixed-material) centre of mass.
 #[test]
 fn the_effort_to_drive_a_shoulder_is_the_moment_of_everything_it_lifts() {
-    let src = "part base material PLA {\n  b = box(80, 80, h: 15)\n}\npart upper material PLA {\n  u = box(10, 10, h: 120) at {x: 0, y: 0, z: 15}\n}\npart fore material PLA {\n  f = box(100, 10, h: 10) at {x: 50, y: 0, z: 136}\n}\npart head reference material steel {\n  h = box(20, 20, h: 20) at {x: 110, y: 0, z: 120}\n}\nassembly {\n  upper hinge +y at {x: 0, y: 0, z: 15} range [-45, 45]\n  fore hinge +y at {x: 0, y: 0, z: 140} range [-60, 60] on upper\n  head with fore\n}\nloadcase lamp {\n  load 2 N at fore.f.top toward -z\n}\ncheck drive_torque(upper, case: lamp) <= 1000 N*mm\ncheck cycle(upper)\ncheck tip_angle(base, pose: \"fore=30\") >= -90 deg\n";
+    let src = "part base material PLA {\n  b = box(80, 80, h: 15)\n}\npart upper material PLA {\n  u = box(10, 10, h: 120) at {x: 0, y: 0, z: 15}\n}\npart fore material PLA {\n  f = box(100, 10, h: 10) at {x: 50, y: 0, z: 136}\n}\npart head reference material steel {\n  h = box(20, 20, h: 20) at {x: 110, y: 0, z: 120}\n}\nmotion {\n  upper hinge +y at {x: 0, y: 0, z: 15} range [-45, 45]\n  fore hinge +y at {x: 0, y: 0, z: 140} range [-60, 60] on upper\n  head with fore\n}\nloadcase lamp {\n  load 2 N at fore.f.top toward -z\n}\ncheck drive_torque(upper, case: lamp) <= 1000 N*mm\ncheck cycle(upper)\ncheck tip_angle(base, pose: \"fore=30\") >= -90 deg\n";
     let m = evaluate(src);
     assert_eq!(m.errors(), 0, "{}", rendered(&m, src));
     let bal = m.notes.iter().find(|n| n.starts_with("balance: `upper`")).unwrap_or_else(|| panic!("{:?}", m.notes));
@@ -85,7 +85,7 @@ fn the_effort_to_drive_a_shoulder_is_the_moment_of_everything_it_lifts() {
 /// Water on a tilted tray: the wedge left in the low corner, named by the tray's own floor.
 #[test]
 fn water_on_a_posed_part_is_named_by_its_own_faces() {
-    let src = "part stand material PLA {\n  s = box(20, 20, h: 40)\n}\npart tray material PLA {\n  t = box(80, 60, h: 10) at {x: 0, y: 0, z: 40}\n  well = cut pocket(inset: 3, depth: 7) on t.top\n}\nassembly {\n  tray hinge +y at {x: 0, y: 0, z: 40} range [0, 30]\n}\ncheck water_held(tray, pose: \"tray=30\") <= 1 ml\n";
+    let src = "part stand material PLA {\n  s = box(20, 20, h: 40)\n}\npart tray material PLA {\n  t = box(80, 60, h: 10) at {x: 0, y: 0, z: 40}\n  well = cut pocket(inset: 3, depth: 7) on t.top\n}\nmotion {\n  tray hinge +y at {x: 0, y: 0, z: 40} range [0, 30]\n}\ncheck water_held(tray, pose: \"tray=30\") <= 1 ml\n";
     let m = evaluate(src);
     assert_eq!(m.errors(), 0, "{}", rendered(&m, src));
     let c = check(&m, "water_held(tray");

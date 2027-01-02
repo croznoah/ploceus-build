@@ -189,7 +189,7 @@ part carrier material PETG {
   plate = cylinder(d: 74, h: 5) at {x: 0, y: 0, z: 15.5}
   pin = add cylinder(d: 5, h: 12) at {x: orbit, y: 0, z: 4}
 }
-assembly {
+motion {
   carrier hinge +z at {x: 0, y: 0, z: 0} range [0, 360] "turn the crank"
   planet_1 hinge +z at {x: orbit, y: 0, z: 0} on carrier follows carrier ratio -n_ring/n_planet
   sun hinge +z at {x: 0, y: 0, z: 0} follows carrier ratio 1 + n_ring/n_sun
@@ -254,7 +254,7 @@ fn a_load_at_a_point_names_the_part_it_is_on() {
 
 #[test]
 fn a_gap_between_two_faces_moved() {
-    let m = evaluate("part a material PLA {\n  b = box(10, 10, h: 10)\n}\npart c material PLA {\n  b = box(10, 10, h: 10) at {x: 30}\n}\nassembly {\n  c slide -x range [0, 15]\n}\ncheck gap(a.b.side(+x), c.b.side(-x), pose: \"c=15\") <= 5.001\ncheck gap(a.b.side(+x), c.b.side(-x), pose: \"c=15\") >= 4.999\n");
+    let m = evaluate("part a material PLA {\n  b = box(10, 10, h: 10)\n}\npart c material PLA {\n  b = box(10, 10, h: 10) at {x: 30}\n}\nmotion {\n  c slide -x range [0, 15]\n}\ncheck gap(a.b.side(+x), c.b.side(-x), pose: \"c=15\") <= 5.001\ncheck gap(a.b.side(+x), c.b.side(-x), pose: \"c=15\") >= 4.999\n");
     assert!(m.checks.iter().all(|c| c.pass == Some(true)), "{:?} {:?}", m.checks, m.diags);
 }
 

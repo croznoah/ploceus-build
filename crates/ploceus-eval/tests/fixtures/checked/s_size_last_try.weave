@@ -126,7 +126,7 @@ part lock_y bought { screw = std.thumb_screw("M4", length: 25) at {x: -57.5, y: 
 part lock_x bought { screw = std.thumb_screw("M4", length: 20) at {x: 0, y: 52.5, z: 8} along +y }
 part lock_clamp bought { screw = std.thumb_screw("M4", length: 16) at {x: sx, y: 0, z: 23.4} }
 
-assembly {
+motion {
   ring hinge +z at {x: 0, y: 0} range [0, (rmax - rf) / k] "turn the ring: anticlockwise from the phone side opens the jaws"
   for i in 0..2 {
     jaw[i] slide [cos(90 + 120 * i), sin(90 + 120 * i), 0] follows ring ratio k

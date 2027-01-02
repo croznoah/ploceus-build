@@ -66,7 +66,7 @@ fn what_is_screwed_on_weighs_on_what_rings() {
 
 #[test]
 fn a_drive_counts_what_rubs() {
-    let src = |on: &str| format!("part nut material PETG {{ body = box(30, 30, 10) at {{x: 0, y: 0, z: 40}}\n  h = cut hole(8.4) on body.top at {{x: 0, y: 0}} through }}\npart crank material steel {{ body = cylinder(d: 8, h: 100) }}\nassembly {{\n  crank hinge +z at {{x: 0, y: 0}} continuous\n  nut slide +z follows crank {on}\n}}\nloadcase lift {{ load 100 N on nut.body.top toward -z }}\ncheck drive_torque(crank, case: lift) <= 200 N*mm\n");
+    let src = |on: &str| format!("part nut material PETG {{ body = box(30, 30, 10) at {{x: 0, y: 0, z: 40}}\n  h = cut hole(8.4) on body.top at {{x: 0, y: 0}} through }}\npart crank material steel {{ body = cylinder(d: 8, h: 100) }}\nmotion {{\n  crank hinge +z at {{x: 0, y: 0}} continuous\n  nut slide +z follows crank {on}\n}}\nloadcase lift {{ load 100 N on nut.body.top toward -z }}\ncheck drive_torque(crank, case: lift) <= 200 N*mm\n");
     let r = one(&src("steps [[0, 0], [360, 2]]"));
     // 100 N on 2 mm a turn is 32 N·mm; the thread rubs at 4 mm from the middle.
     let (all, bare) = (after(&r.detail, "drive_torque is"), after(&r.detail, "the parts' weight:"));
@@ -163,14 +163,14 @@ fn a_long_bar_across_a_strip_is_slow_to_turn() {
 #[test]
 fn a_slide_pushed_off_its_middle_jams() {
     // 20 N at 130 mm off a guide of 30: 173 N on either end of it, and 0.3 of that rubs.
-    let r = one("part rail material PETG { body = box(200, 20, 10) }\npart sled material PETG { body = box(30, 150, 10) at {x: 0, y: 65, z: 10} }\nassembly {\n  sled slide +x range [0, 80]\n}\nloadcase push { load 20 N at {x: 15, y: 130, z: 15} on sled toward -x }\ncheck drive_torque(sled, case: push) <= 30 N\n");
+    let r = one("part rail material PETG { body = box(200, 20, 10) }\npart sled material PETG { body = box(30, 150, 10) at {x: 0, y: 65, z: 10} }\nmotion {\n  sled slide +x range [0, 80]\n}\nloadcase push { load 20 N at {x: 15, y: 130, z: 15} on sled toward -x }\ncheck drive_torque(sled, case: push) <= 30 N\n");
     let n = after(&r.detail, "drive_torque is");
     assert!((n - 72.0).abs() < 2.0, "{n}: {}", r.detail);
 }
 
 #[test]
 fn a_worm_loses_most_of_what_drives_it() {
-    let r = one("let m = 1.5\nlet worm_d = 16\nlet teeth = 36\nlet lead = atan(m / worm_d)\nlet apart = worm_d/2 + m*teeth/2\npart screw material steel {\n  thread = worm(module: m, d: worm_d, l: 28) at {x: -14, y: -apart, z: 6} along +x\n}\npart wheel material POM {\n  g = gear(teeth: teeth, module: m * cos(lead), h: 12, helix: lead, backlash: 0.2) spin 3.06\n}\nassembly {\n  screw hinge +x at {x: 0, y: -apart, z: 6} continuous\n  wheel gear screw\n}\nloadcase lift { torque 2 N*m on wheel.g.top around +z }\ncheck drive_torque(screw, case: lift) <= 120 N*mm\n");
+    let r = one("let m = 1.5\nlet worm_d = 16\nlet teeth = 36\nlet lead = atan(m / worm_d)\nlet apart = worm_d/2 + m*teeth/2\npart screw material steel {\n  thread = worm(module: m, d: worm_d, l: 28) at {x: -14, y: -apart, z: 6} along +x\n}\npart wheel material POM {\n  g = gear(teeth: teeth, module: m * cos(lead), h: 12, helix: lead, backlash: 0.2) spin 3.06\n}\nmotion {\n  screw hinge +x at {x: 0, y: -apart, z: 6} continuous\n  wheel gear screw\n}\nloadcase lift { torque 2 N*m on wheel.g.top around +z }\ncheck drive_torque(screw, case: lift) <= 120 N*mm\n");
     // tan(lead + friction) / tan(lead) times what it takes with nothing rubbing.
     let mu = after(&r.detail, "the worm's thread at") / 20f64.to_radians().cos();
     let t: f64 = 1.5 / 16.0;

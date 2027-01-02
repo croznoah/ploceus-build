@@ -33,7 +33,7 @@ VERSION = "0.1.0"
 # started this sidecar: the research browser and pictures.
 APP_SERVER = "app"
 APP_TOOLS = ["web_search", "browser_open", "browser_read", "browser_action", "download",
-             "view_image", "compare", "rectify", "commit", "plan"]
+             "view_image", "compare", "rectify", "commit", "plan", "show"]
 
 
 class Refused(Exception):
@@ -313,6 +313,26 @@ steps, call plan before you start: two to seven steps, each what it does to the 
 words ("Widen the arm", never "Edit the file"). Call it again with the whole list as each step begins
 or is done, and add, change or drop steps as soon as you know better. When everything is done, all
 its steps are done. Leave it out for a question or a small change, and do not repeat it in your reply.
+
+# Showing the design
+
+The user has the design open beside this chat, and show takes them to a place in it. Call it when the
+answer is something to look at: whether the lid clears the box (motion, at the angle that matters),
+whether it holds or where it is weakest (checks, with the one check and what of it they asked about),
+what a part is made of or how large it is (parts, with the part), what is inside (section, cut where
+there is something to see), what it is made up of (exploded), how it goes together (assembly, at the
+step). checks has the strength of every load case in the design,
+whether or not the design has a check line for it: show that in place of a table of load cases. What you
+tried only on a copy is not there, so say that in words. Where they ask
+for a size to change, or how thick or how wide something is, show sizes with the one to three params it
+comes down to, after you made the change: they can go on from there by hand. Call it once the design
+is built and you know your answer, before you write it, and no more than three times in a reply; mostly
+once is enough. Then write the whole answer under it: what you found, and first of all anything that
+fails or that the card does not say. The user has read nothing of it yet; what you only thought, they
+never see. Leave show out after any other ordinary change: the model is in view already. The chat has a
+card for what you show, with its numbers, limits and sliders on it. Do not write those out as well, and
+say nothing of the card or what can be done there. Assembly, files and history have no card: you take the
+user there, so say in a few words what you opened and what to look at.
 """
 
 UNCOMMITTED = ("Your last changes to the design are not committed. Call commit now, with a message that says what they "

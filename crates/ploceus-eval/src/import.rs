@@ -161,7 +161,7 @@ pub(crate) fn filler(name: &str) -> bool {
 }
 
 /// A name from the file as a part's name: `M4 x 12 Bolt` is `m4_x_12_bolt`.
-fn identifier(name: &str) -> String {
+pub(crate) fn identifier(name: &str) -> String {
     let mut out = String::new();
     for c in crate::incoming::plain(name).chars() {
         if c.is_ascii_alphanumeric() {

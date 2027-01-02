@@ -36,7 +36,7 @@ fn shown_address(url: &str) -> String {
 }
 
 /// What the address bar turns typed text into: a URL, or a search.
-fn resolve(text: &str) -> String {
+pub fn resolve(text: &str) -> String {
     let t = text.trim();
     if t == "about:blank" || t.contains("://") {
         return t.to_string();
@@ -44,7 +44,12 @@ fn resolve(text: &str) -> String {
     if !t.contains(' ') && t.contains('.') && !t.starts_with('.') && !t.ends_with('.') {
         return if t.contains('/') { format!("https://{t}") } else { format!("https://{t}/") };
     }
-    let q: String = t
+    search(t)
+}
+
+/// The page that looks for these words on the web.
+pub fn search(words: &str) -> String {
+    let q: String = words
         .bytes()
         .map(|b| match b {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
@@ -55,7 +60,34 @@ fn resolve(text: &str) -> String {
     format!("https://search.brave.com/search?q={q}")
 }
 
+/// The browser beside something else, for one thing.
+pub struct Side<'a> {
+    /// The page this thing has already: any other can be made its page.
+    pub page: Option<&'a str>,
+    /// What to open first.
+    pub url: &'a str,
+}
+
+/// What was pressed on it there.
+pub enum Pressed {
+    Close,
+    /// This page is the thing's.
+    Use(String),
+    /// There is no browser in this build: the page is for the person's own.
+    Outside,
+}
+
 pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
+    show_for(app, ui, rect, None);
+}
+
+/// Whether a page can be that of a thing to buy: not a search for one.
+fn is_page(url: &str) -> bool {
+    url.starts_with("http") && !["/search?", "/search/?", "google.com/", "bing.com/", "duckduckgo.com/", "search.brave.com/"].iter().any(|s| url.contains(s))
+}
+
+pub fn show_for(app: &mut App, ui: &mut Ui, rect: Rect, side: Option<Side>) -> Option<Pressed> {
+    let mut pressed = None;
     let t = theme(ui.ctx());
     let now = widgets::now(ui);
     let eng = engine();
@@ -72,6 +104,12 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         }
     }
     st.resumed = true;
+    // (Asked for before the browser was there, or while it was still being fetched.)
+    if let Some(side) = side.as_ref().filter(|_| !running && eng.error().is_none())
+        && (!browser_setup::included() || setup == Status::Ready && eng.open(side.url).is_err())
+    {
+        return Some(Pressed::Outside);
+    }
     let url = if running { page.url.clone() } else { eng.resume_url() };
     let blank = shown_address(&url).is_empty();
     let loading = running && page.loading;
@@ -105,38 +143,59 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
 
     // Right side: open externally, then the shield.
     let ext_c = pos2(bar.right() - 10.0 - 17.0, cy);
-    if motion::icon_btn(ui, icons::EXTERNAL_LINK, 15.0, !blank, ext_c, "br-ext").on_hover_text("Open in your browser").clicked() {
+    if side.is_some() {
+        if motion::icon_btn(ui, icons::X, 16.0, true, ext_c, "br-close").on_hover_text("Close").clicked() {
+            pressed = Some(Pressed::Close);
+        }
+    } else if motion::icon_btn(ui, icons::EXTERNAL_LINK, 15.0, !blank, ext_c, "br-ext").on_hover_text("Open in your browser").clicked() {
         ui.ctx().open_url(egui::OpenUrl::new_tab(url.clone()));
     }
-    let adblock = page.adblock;
-    let blocked = if running { page.blocked } else { 0 };
-    let count = if adblock && blocked > 0 { Some(if blocked > 999 { "999+".to_string() } else { blocked.to_string() }) } else { None };
-    let count_w = count.as_ref().map(|c| 5.0 + widgets::text_width(ui, c, mono(11.5, 600))).unwrap_or(0.0);
-    let shield_w = (9.0 + 15.0 + count_w + 9.0).max(32.0);
-    let shield = Rect::from_min_size(pos2(ext_c.x - 17.0 - 2.0 - shield_w, cy - 16.0), vec2(shield_w, 32.0));
-    let tip = if adblock {
-        if blocked > 0 { format!("Ad blocker on · {blocked} ads and trackers blocked on this page. Click to turn off.") } else { "Ad blocker on. Click to turn off.".to_string() }
+    let right = if let Some(side) = &side {
+        // (The page may have been left for another one.)
+        let same = |a: &str| a.trim_end_matches('/') == url.trim_end_matches('/');
+        let mut right = ext_c.x - 17.0 - 2.0;
+        if running && is_page(&url) && !side.page.is_some_and(same) {
+            let b = widgets::Pill::new("Use this page").height(32.0).pad(13.0);
+            let w = b.width(ui);
+            if b.show_at(ui, pos2(right - 4.0, cy), Align2::RIGHT_CENTER).on_hover_text("Keep this page as its link").clicked() {
+                pressed = Some(Pressed::Use(url.clone()));
+            }
+            right -= w + 6.0;
+        }
+        right
     } else {
-        "Ad blocker off. Click to turn on.".to_string()
+        let adblock = page.adblock;
+        let blocked = if running { page.blocked } else { 0 };
+        let count = if adblock && blocked > 0 { Some(if blocked > 999 { "999+".to_string() } else { blocked.to_string() }) } else { None };
+        let count_w = count.as_ref().map(|c| 5.0 + widgets::text_width(ui, c, mono(11.5, 600))).unwrap_or(0.0);
+        let shield_w = (9.0 + 15.0 + count_w + 9.0).max(32.0);
+        let shield = Rect::from_min_size(pos2(ext_c.x - 17.0 - 2.0 - shield_w, cy - 16.0), vec2(shield_w, 32.0));
+        let tip = if adblock {
+            if blocked > 0 { format!("Ad blocker on · {blocked} ads and trackers blocked on this page. Click to turn off.") } else { "Ad blocker on. Click to turn off.".to_string() }
+        } else {
+            "Ad blocker off. Click to turn on.".to_string()
+        };
+        let sresp = widgets::click_area(ui, shield, "br-shield").on_hover_text(tip);
+        // `.shield { transition: background 0.18s var(--ease), color 0.18s var(--ease) }`
+        let hovered = sresp.hovered();
+        let bg = motion::color(ui.ctx(), sresp.id.with("bg"), if hovered { t.bg2 } else { Color32::TRANSPARENT }, 0.18, motion::EASE);
+        p.rect_filled(shield, cr(16.0), bg);
+        let base = if adblock { t.text2 } else { t.muted };
+        let fg = motion::color(ui.ctx(), sresp.id.with("fg"), if hovered { t.text } else { base }, 0.18, motion::EASE);
+        icons::paint(&p, if adblock { icons::SHIELD_CHECK } else { icons::SHIELD_OFF }, pos2(shield.left() + 9.0 + 7.5, cy), 15.0, fg);
+        widgets::ring(&p, &sresp, shield, 16.0, t.accent);
+        if let Some(c) = &count {
+            widgets::text(ui, &p, pos2(shield.left() + 9.0 + 15.0 + 5.0, cy), Align2::LEFT_CENTER, c, mono(11.5, 600), fg);
+        }
+        if sresp.clicked() {
+            eng.set_adblock(!adblock);
+        }
+
+        shield.left() - 2.0
     };
-    let sresp = widgets::click_area(ui, shield, "br-shield").on_hover_text(tip);
-    // `.shield { transition: background 0.18s var(--ease), color 0.18s var(--ease) }`
-    let hovered = sresp.hovered();
-    let bg = motion::color(ui.ctx(), sresp.id.with("bg"), if hovered { t.bg2 } else { Color32::TRANSPARENT }, 0.18, motion::EASE);
-    p.rect_filled(shield, cr(16.0), bg);
-    let base = if adblock { t.text2 } else { t.muted };
-    let fg = motion::color(ui.ctx(), sresp.id.with("fg"), if hovered { t.text } else { base }, 0.18, motion::EASE);
-    icons::paint(&p, if adblock { icons::SHIELD_CHECK } else { icons::SHIELD_OFF }, pos2(shield.left() + 9.0 + 7.5, cy), 15.0, fg);
-    widgets::ring(&p, &sresp, shield, 16.0, t.accent);
-    if let Some(c) = &count {
-        widgets::text(ui, &p, pos2(shield.left() + 9.0 + 15.0 + 5.0, cy), Align2::LEFT_CENTER, c, mono(11.5, 600), fg);
-    }
-    if sresp.clicked() {
-        eng.set_adblock(!adblock);
-    }
 
     // The address field.
-    let addr = Rect::from_min_max(pos2(x + 6.0, cy - 18.0), pos2(shield.left() - 2.0 - 6.0, cy + 18.0));
+    let addr = Rect::from_min_max(pos2(x + 6.0, cy - 18.0), pos2(right - 6.0, cy + 18.0));
     if let Some(go) = address_bar(st, ui, addr, &t, &url, loading) {
         st.page_focus = false;
         if let Err(e) = eng.open(&go) {
@@ -151,18 +210,29 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     eng.resize(view.width().round().max(1.0) as u32, view.height().round().max(1.0) as u32, ppp);
     let st = &mut app.editor.browser;
     match &setup {
-        Status::Installing { done, total, unpacking } if !running => return setting_up(ui, view, &t, *done, *total, *unpacking),
-        Status::Failed(err) if !running => return setup_failed(ui, view, &t, err),
-        Status::Missing if !running => return not_installed(ui, view, &t),
+        Status::Installing { done, total, unpacking } if !running => {
+            setting_up(ui, view, &t, *done, *total, *unpacking);
+            return pressed;
+        }
+        Status::Failed(err) if !running => {
+            setup_failed(ui, view, &t, err);
+            return pressed;
+        }
+        Status::Missing if !running => {
+            not_installed(ui, view, &t);
+            return pressed;
+        }
         _ => {}
     }
     if !running {
         st.tex = None;
         st.page_focus = false;
         if let Some(err) = eng.error() {
-            return stopped(ui, view, &t, &err, &url);
+            stopped(ui, view, &t, &err, &url);
+            return pressed;
         }
-        return idle(ui, view, &t);
+        idle(ui, view, &t);
+        return pressed;
     }
     // The newest frame.
     let seq = eng.frame_seq();
@@ -177,7 +247,8 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         }
     }
     if blank && st.tex.is_none() {
-        return idle(ui, view, &t);
+        idle(ui, view, &t);
+        return pressed;
     }
     if let Some(tex) = &st.tex {
         // The frame is drawn at its own size in points (it may lag a resize by a frame).
@@ -187,6 +258,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         egui::Image::from_texture((tex.id(), size)).uv(uv).corner_radius(cr(13.0)).paint_at(ui, shown);
     }
     page_input(st, ui, view, now);
+    pressed
 }
 
 /// Pointer, wheel and keys over the page go to it.

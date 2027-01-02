@@ -11,7 +11,9 @@ use ploceus_eval::guide::{self, Guide, Item};
 use ploceus_eval::material::Made;
 use ploceus_eval::printing::layout;
 use ploceus_eval::printing::pose::Rot;
+use ploceus_eval::tools::Tool;
 
+use super::marks::{Mark, marks};
 use crate::american::american;
 use crate::hardware::Row;
 use crate::hardware::shelf::{self, Load};
@@ -76,19 +78,6 @@ impl Way {
             Way::Hardware => "CSV",
         }
     }
-    /// `assembly:machined` in a screenshot scene.
-    pub fn named(word: &str) -> Option<Way> {
-        Some(match word {
-            "printed" => Way::Printed,
-            "cut" => Way::Cut,
-            "bent" => Way::Bent,
-            "machined" => Way::Machined,
-            "moulded" | "molded" => Way::Moulded,
-            "cast" => Way::Cast,
-            "hardware" => Way::Hardware,
-            _ => return None,
-        })
-    }
 }
 
 /// What is said of a part the design gives no material.
@@ -133,43 +122,28 @@ impl Group {
     pub fn count(&self) -> u32 {
         self.lots.iter().map(|l| l.qty).sum()
     }
-    /// Its materials, or for what is bought the kinds of things, once each.
-    pub fn stocks(&self) -> Vec<String> {
-        let mut out: Vec<String> = vec![];
-        for l in &self.lots {
-            let s = match &l.row {
-                Some(r) => kind_word(&r.kind),
-                None => l.material.clone(),
-            };
-            if !out.contains(&s) {
-                out.push(s);
-            }
-        }
-        out
-    }
 }
 
-/// The word over things of a kind.
-fn kind_word(kind: &str) -> String {
-    match kind {
-        "screw" | "nut" | "washer" | "bolt" | "rivet" => "Fasteners".into(),
-        "insert" => "Inserts".into(),
-        "" => "Other".into(),
-        k => pretty(k),
-    }
-}
-
+#[derive(Default)]
 pub struct Plan {
     pub groups: Vec<Group>,
     pub guide: Guide,
     /// The parts by what they are in the guide.
     pub names: Vec<&'static str>,
+    /// Where glue goes in each of its steps.
+    pub marks: Vec<Vec<Mark>>,
+    pub tools: Vec<Tool>,
 }
 
 impl Plan {
     /// Whether there is anything to put together.
     pub fn guided(&self) -> bool {
         self.guide.stages.len() > 1 || self.guide.stages.iter().any(|s| s.pieces.len() > 1)
+    }
+
+    /// How many parts are made, and how many things are bought.
+    pub fn counts(&self) -> (u32, u32) {
+        self.groups.iter().fold((0, 0), |(a, b), g| if g.way == Way::Hardware { (a, b + g.count()) } else { (a + g.count(), b) })
     }
 
     pub fn group(&self, w: Way) -> Option<&Group> {
@@ -255,11 +229,13 @@ pub fn make(b: &Build) -> Option<Plan> {
     }
     let hw = groups.last_mut().unwrap();
     for row in crate::hardware::bought(b) {
-        hw.lots.push(Lot { name: row.short.clone(), qty: row.qty, parts: vec![], material: row.spec.clone(), thick: None, color: None, size: Vec3::ZERO, row: Some(row) });
+        let size = row.part.and_then(|p| b.part(p)).map_or(Vec3::ZERO, |p| p.hi - p.lo);
+        hw.lots.push(Lot { name: row.short.clone(), qty: row.qty, parts: vec![], material: row.spec.clone(), thick: None, color: None, size, row: Some(row) });
     }
     groups.retain(|g| !g.lots.is_empty());
-    let names = model.parts.iter().map(|p| intern(&p.name)).collect();
-    Some(Plan { groups, guide: guide::guide(model, GUIDE_MS), names })
+    let names: Vec<&'static str> = model.parts.iter().map(|p| intern(&p.name)).collect();
+    let guide = guide::guide(model, GUIDE_MS);
+    Some(Plan { groups, marks: marks(b, &guide, &names), guide, names, tools: ploceus_eval::tools::tools(model) })
 }
 
 /// Two decimals at most.
@@ -274,7 +250,7 @@ pub fn num(x: f64) -> String {
 pub const SPOOLS: [(&str, u32); 6] = [("Pearl white", 0xeceaf2), ("Rose pink", 0xe05a98), ("Violet", 0x9a6bd8), ("Sky blue", 0x45a9d8), ("Marigold", 0xf0b429), ("Charcoal", 0x33353b)];
 
 /// More colours, to name those of a design.
-const NAMED: [(&str, u32); 18] = [
+const NAMED: [(&str, u32); 20] = [
     ("White", 0xffffff),
     ("Light gray", 0xc4c8ce),
     ("Gray", 0x8a8f98),
@@ -282,7 +258,9 @@ const NAMED: [(&str, u32); 18] = [
     ("Black", 0x101114),
     ("Red", 0xd63a32),
     ("Orange", 0xee7a2c),
+    ("Orange", 0xd35400),
     ("Yellow", 0xf4d53c),
+    ("Yellow", 0xfff3a0),
     ("Lime", 0x9ccf3a),
     ("Green", 0x3f9d4e),
     ("Dark green", 0x23573a),
@@ -302,6 +280,19 @@ pub fn color_name(c: Color32) -> &'static str {
         s(k.r(), c.r(), 3) + s(k.g(), c.g(), 4) + s(k.b(), c.b(), 2)
     };
     SPOOLS.iter().chain(&NAMED).min_by_key(|n| d(n.1)).unwrap().0
+}
+
+/// The same in one plain word, as filament is sold.
+pub fn plain_color(c: Color32) -> &'static str {
+    match color_name(c) {
+        "Pearl white" => "White",
+        "Rose pink" => "Pink",
+        "Violet" => "Purple",
+        "Sky blue" => "Blue",
+        "Marigold" => "Gold",
+        "Charcoal" => "Dark gray",
+        n => n,
+    }
 }
 
 // ---------------------------------------------------------------- beds

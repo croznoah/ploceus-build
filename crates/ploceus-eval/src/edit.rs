@@ -10,7 +10,7 @@
 
 use ploceus_lang::Span;
 use ploceus_lang::lexer::{Tok, Token, lex};
-use ploceus_lang::ast::{Clause, Expr, ExprKind, Feature, FeatureOp, File, Item};
+use ploceus_lang::ast::{Clause, Expr, ExprKind, Feature, FeatureOp, File, Going, Group, Ident, Item};
 
 /// One edit.
 #[derive(Clone, Debug, PartialEq)]
@@ -89,8 +89,9 @@ enum Kind {
     Variant,
     Material,
     Printer,
+    Motion,
     Assembly,
-    /// An `assembly` line, by the part it moves.
+    /// A `motion` line, by the part it moves.
     Joint,
     /// A check, require, hardware, load, use or include line (by its words or number).
     Line(&'static str),
@@ -219,9 +220,91 @@ pub fn clear(src: &str, target: &str) -> Result<Cleared, String> {
     for s in &spans {
         out = without(&out, *s);
     }
+    for t in gone.iter().filter(|t| t.kind == Kind::Part) {
+        out = unstep(&ungroup(&out, &t.name), &t.name);
+    }
     let mut with: Vec<&Target> = gone[1..].iter().collect();
     with.sort_by_key(|t| t.span.start);
     Ok(Cleared { src: out, with: with.into_iter().map(of).collect(), lines: spans.len() - gone.len() })
+}
+
+/// Where the design's groups name a part: the group, and its name there.
+fn grouped<'a>(file: &'a File, part: &'a str) -> impl Iterator<Item = (Span, &'a Ident)> {
+    groups(file).flat_map(move |g| g.parts.iter().filter(move |p| p.name == part).map(move |p| (g.span, p)))
+}
+
+/// All the groups of a file, each after the one it is written in.
+fn groups(file: &File) -> impl Iterator<Item = &Group> {
+    file.items.iter().filter_map(|i| if let Item::Group(g) = i { Some(g) } else { None }).flat_map(Group::all)
+}
+
+/// `src` with a part that is gone taken out of its group. (A group with nothing left in it goes.)
+fn ungroup(src: &str, part: &str) -> String {
+    let (file, _) = ploceus_lang::parser::parse(src);
+    let Some((group, name)) = grouped(&file, part).next() else { return src.to_string() };
+    // (And the one that is in, where that is all it has.)
+    let empty = |g: &&Group| g.parts.len() + g.groups.len() == 1;
+    let mut bare = groups(&file).find(|g| g.span == group).filter(empty);
+    while let Some(up) = bare.and_then(|b| groups(&file).find(|g| g.groups.iter().any(|i| i.span == b.span))).filter(empty) {
+        bare = Some(up);
+    }
+    if let Some(g) = bare {
+        return without(src, g.span);
+    }
+    unlisted(src, name.span)
+}
+
+/// `src` without one name of a list with commas.
+fn unlisted(src: &str, name: Span) -> String {
+    let (from, to) = (name.start as usize, name.end as usize);
+    let line = line_bounds(src, name);
+    // With the comma after it, or the one before the last.
+    let after = &src[to..];
+    let blank = |c: char| c == ' ' || c == '\t';
+    let next = after.trim_start_matches(blank);
+    let (from, to) = match next.strip_prefix(',') {
+        Some(rest) => (from, src.len() - rest.trim_start_matches(blank).len()),
+        None => {
+            let before = src[..from].trim_end();
+            (if before.ends_with(',') { before.len() - 1 } else { from }, to)
+        }
+    };
+    // (A line it had to itself goes too.)
+    if from >= line.0 && src[line.0..from].trim().is_empty() && only_comment(&src[to.min(line.1)..line.1]) {
+        let end = if src[line.1..].starts_with('\n') { line.1 + 1 } else { line.1 };
+        return format!("{}{}", &src[..line.0], &src[end..]);
+    }
+    format!("{}{}", &src[..from], &src[to..])
+}
+
+/// The steps of the design's assembly that name a part, and its name there.
+fn goes_in<'a>(file: &'a File, part: &str) -> Vec<(&'a Going, &'a Ident)> {
+    fn look<'a>(of: &'a [Going], part: &str, out: &mut Vec<(&'a Going, &'a Ident)>) {
+        for l in of {
+            match l {
+                Going::Step { goes, .. } => out.extend(goes.iter().filter(|g| g.name == part).map(|g| (l, g))),
+                Going::Make { lines, .. } => look(lines, part, out),
+                Going::Check { .. } => {}
+            }
+        }
+    }
+    let mut out = vec![];
+    for i in &file.items {
+        if let Item::Assembly { lines, .. } = i {
+            look(lines, part, &mut out);
+        }
+    }
+    out
+}
+
+/// `src` with a part that is gone taken out of the assembly. (A step of nothing else goes.)
+fn unstep(src: &str, part: &str) -> String {
+    let (file, _) = ploceus_lang::parser::parse(src);
+    match goes_in(&file, part).first() {
+        Some((Going::Step { goes, span, .. }, _)) if goes.len() == 1 => without(src, *span),
+        Some((_, name)) => unlisted(src, name.span),
+        None => src.to_string(),
+    }
 }
 
 /// `src` without the lines of `span`, or without only that where there is more on them.
@@ -314,7 +397,10 @@ fn apply_one(src: &str, op: &Op) -> Result<(String, String), String> {
                     t.shown()
                 ));
             }
-            let out = without(src, t.span);
+            let mut out = without(src, t.span);
+            if t.kind == Kind::Part {
+                out = unstep(&ungroup(&out, &t.name), &t.name);
+            }
             Ok((out, format!("deleted {} ({at_line})", t.shown())))
         }
         Op::Rename { to, .. } => {
@@ -338,6 +424,10 @@ fn apply_one(src: &str, op: &Op) -> Result<(String, String), String> {
                 return Err(format!("`{to}` is already {clash}: pick another name"));
             }
             let mut spans: Vec<Span> = references(src, &file, &t).into_iter().map(|(s, _)| s).collect();
+            if t.kind == Kind::Part {
+                spans.extend(grouped(&file, &t.name).map(|(_, p)| p.span));
+                spans.extend(goes_in(&file, &t.name).into_iter().map(|(_, p)| p.span));
+            }
             let n_refs = spans.len();
             spans.push(ns);
             spans.sort_by_key(|s| std::cmp::Reverse(s.start));
@@ -387,7 +477,7 @@ fn replacement(t: &Target, text: &str, _src: &str) -> String {
 
 /// Find what `target` names. Forms: `part.feature`, a bare name (a param, let, part, component,
 /// sketch, loadcase, variant, or a feature whose name only one part has), `printer`,
-/// `assembly`, `assembly.<part>` (its line there), `check:<words>` or `check:<n>` (also
+/// `assembly`, `motion`, `motion.<part>` (its line there), `check:<words>` or `check:<n>` (also
 /// `require:`, `hardware:`, `load:`, `use:`, `include:`), `line:<n>`.
 fn find(src: &str, file: &File, target: &str) -> Result<Target, String> {
     let target = target.trim().trim_matches('`');
@@ -403,7 +493,7 @@ fn find(src: &str, file: &File, target: &str) -> Result<Target, String> {
     }
     let all = targets(src, file);
     if let Some((owner, feat)) = target.split_once('.') {
-        if owner == "assembly" {
+        if owner == "motion" {
             if let Some(t) = all.iter().find(|t| t.kind == Kind::Joint && t.name == feat) {
                 return Ok(t.clone());
             }
@@ -432,7 +522,7 @@ fn find(src: &str, file: &File, target: &str) -> Result<Target, String> {
     }
 }
 
-const LINE_KINDS: &[&str] = &["check", "require", "hardware", "weld", "glue", "datum", "tolerance", "finish", "load", "pressure", "torque", "fixed", "rests", "gravity", "heat", "ambient", "fan", "contact", "use", "include"];
+const LINE_KINDS: &[&str] = &["check", "require", "hardware", "weld", "glue", "group", "datum", "tolerance", "finish", "load", "pressure", "torque", "fixed", "rests", "gravity", "heat", "ambient", "fan", "contact", "use", "include"];
 
 fn not_found(target: &str, all: &[Target]) -> String {
     let names: Vec<String> = all
@@ -440,7 +530,7 @@ fn not_found(target: &str, all: &[Target]) -> String {
         .filter(|t| !matches!(t.kind, Kind::Line(_) | Kind::RawLine))
         .map(|t| match &t.kind {
             Kind::Feature { owner, .. } => format!("{owner}.{}", t.name),
-            Kind::Joint => format!("assembly.{}", t.name),
+            Kind::Joint => format!("motion.{}", t.name),
             _ => t.name.clone(),
         })
         .collect();
@@ -484,12 +574,13 @@ fn targets(src: &str, file: &File) -> Vec<Target> {
                 Some(n) => out.push(Target { kind: if kind.name == "material" { Kind::Material } else { Kind::Variant }, name: n.name.clone(), span: *span, name_span: Some(n.span) }),
                 None => out.push(Target { kind: Kind::Printer, name: kind.name.clone(), span: *span, name_span: None }),
             },
-            Item::Assembly { lines, span } => {
-                out.push(Target { kind: Kind::Assembly, name: "assembly".into(), span: *span, name_span: None });
+            Item::Motion { lines, span } => {
+                out.push(Target { kind: Kind::Motion, name: "motion".into(), span: *span, name_span: None });
                 for l in lines {
                     out.push(Target { kind: Kind::Joint, name: l.subject.name.clone(), span: l.span, name_span: None });
                 }
             }
+            Item::Assembly { span, .. } => out.push(Target { kind: Kind::Assembly, name: "assembly".into(), span: *span, name_span: None }),
             _ => {}
         }
     }
@@ -505,6 +596,7 @@ fn line_kind(it: &Item) -> Option<&'static str> {
         Item::Hardware { .. } => "hardware",
         Item::Weld { .. } => "weld",
         Item::Glue { .. } => "glue",
+        Item::Group { .. } => "group",
         Item::Precise { kind, .. } => match kind.name.as_str() {
             "datum" => "datum",
             "finish" => "finish",
@@ -640,9 +732,9 @@ fn references(src: &str, file: &File, t: &Target) -> Vec<(Span, String)> {
                     }
                 });
                 for it in &file.items {
-                    if let Item::Assembly { lines, .. } = it {
+                    if let Item::Motion { lines, .. } = it {
                         for l in lines.iter().filter(|l| l.subject.name == name) {
-                            out.push((l.subject.span, format!("the assembly line of `{name}`")));
+                            out.push((l.subject.span, format!("the motion line of `{name}`")));
                         }
                     }
                 }
@@ -879,9 +971,9 @@ fn each_expr<'a>(file: &'a File, f: &mut dyn FnMut(&'a Expr, &Scope<'a>)) {
                     feature(ft, &Scope::Component(&c.name.name, &ft.name.name, locals.clone()), f);
                 }
             }
-            Item::Assembly { lines, .. } => {
+            Item::Motion { lines, .. } => {
                 for l in lines {
-                    clauses(&l.clauses, &Scope::Top("the assembly"), f);
+                    clauses(&l.clauses, &Scope::Top("the motion block"), f);
                 }
             }
             Item::Check { expr, .. } => walk(expr, &Scope::Top("a check"), f),
@@ -930,7 +1022,7 @@ fn each_expr<'a>(file: &'a File, f: &mut dyn FnMut(&'a Expr, &Scope<'a>)) {
                     clauses(&l.clauses, &s, f);
                 }
             }
-            Item::Design { .. } | Item::Use { .. } | Item::Accept { .. } => {}
+            Item::Design { .. } | Item::Use { .. } | Item::Accept { .. } | Item::Group { .. } | Item::Assembly { .. } => {}
         }
     }
 }
@@ -1136,7 +1228,7 @@ fn is_ident(s: &str) -> bool {
 
 /// The `}` closing a block target.
 fn block_close(src: &str, t: &Target) -> Option<usize> {
-    if !matches!(t.kind, Kind::Part | Kind::Component | Kind::Assembly | Kind::Loadcase | Kind::Sketch | Kind::Printer | Kind::Variant | Kind::Material) {
+    if !matches!(t.kind, Kind::Part | Kind::Component | Kind::Motion | Kind::Assembly | Kind::Loadcase | Kind::Sketch | Kind::Printer | Kind::Variant | Kind::Material) {
         return None;
     }
     let text = &src[t.span.start as usize..t.span.end as usize];
@@ -1398,7 +1490,7 @@ check gap(lid, box.cavity) >= 0
     #[test]
     fn rename_follows_names_inside_strings() {
         // A joint's part named in a `pose:` string, a load case quoted in `case:`.
-        let src = "part box material PLA {\n  b = box(70, 50, h: 30)\n}\npart lid material PLA {\n  l = box(70, 50, h: 4) at {x: 0, y: 0, z: 30}\n}\nassembly {\n  lid hinge -x at {x: 0, y: 25, z: 34} range [0, 110]\n}\nloadcase drop {\n  load 10 N on lid.l.top toward -z\n}\ncheck tip_angle(box, pose: \"lid=110\") >= 15 deg\ncheck tip_angle(box, pose: \"lid = 60\", case: \"drop\") >= 10 deg\n";
+        let src = "part box material PLA {\n  b = box(70, 50, h: 30)\n}\npart lid material PLA {\n  l = box(70, 50, h: 4) at {x: 0, y: 0, z: 30}\n}\nmotion {\n  lid hinge -x at {x: 0, y: 25, z: 34} range [0, 110]\n}\nloadcase drop {\n  load 10 N on lid.l.top toward -z\n}\ncheck tip_angle(box, pose: \"lid=110\") >= 15 deg\ncheck tip_angle(box, pose: \"lid = 60\", case: \"drop\") >= 10 deg\n";
         let a = apply(src, &[Op::Rename { target: "lid".into(), to: "cover".into() }], None).unwrap_or_else(|e| panic!("{e}"));
         assert!(a.src.contains("pose: \"cover=110\"") && a.src.contains("pose: \"cover = 60\""), "{}", a.src);
         assert!(!a.src.contains("lid"), "{}", a.src);

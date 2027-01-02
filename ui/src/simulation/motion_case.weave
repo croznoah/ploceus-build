@@ -12,7 +12,7 @@ part drawer material PETG color "#4a7fc1" {
 }
 part flap material PETG color "#e3b23c" { f = box(50, 60, h: 5) at {x: 65, y: 4, z: 70} }
 part crank material PETG color "#3c9d7a" { c = box(40, 8, h: 6) at {x: 65, y: 0, z: 20} }
-assembly {
+motion {
   door hinge +z at {x: -40, y: 36, z: 10} range [-90, 0]
   drawer slide -y range [0, 50]
   flap hinge +x at {x: 65, y: 34, z: 72} range [0, 60]

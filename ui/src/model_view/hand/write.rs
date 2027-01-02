@@ -173,7 +173,7 @@ pub fn free(src: &str, part: &str, feature: &str) -> Option<Free> {
             Ok(c.value.as_ref()?.span)
         }
     };
-    let mated = file.items.iter().any(|i| matches!(i, Item::Assembly { lines, .. } if lines.iter().any(|l| l.subject.name == part)));
+    let mated = file.items.iter().any(|i| matches!(i, Item::Motion { lines, .. } if lines.iter().any(|l| l.subject.name == part)));
     Some(Free { at, said, first, mated })
 }
 

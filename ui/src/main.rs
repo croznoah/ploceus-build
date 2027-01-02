@@ -59,6 +59,7 @@ mod reset;
 mod save_bar;
 mod saving;
 mod settings;
+mod shows;
 mod slider;
 mod simulation;
 mod system_theme;

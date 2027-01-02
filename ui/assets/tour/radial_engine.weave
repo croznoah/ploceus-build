@@ -40,7 +40,7 @@ for i in 1..5 {
     pin  = add cylinder(d: 4, h: 16) at {x: reach(i) * cos(dir(i)), y: 8, z: zc + reach(i) * sin(dir(i))} along -y
   }
 }
-assembly {
+motion {
   crank hinge +y at {x: 0, y: 0, z: zc} continuous "Turn the crank"
   for i in 1..5 {
     rod[i] hinge +y at {x: 0, y: 0, z: zc + r} on crank

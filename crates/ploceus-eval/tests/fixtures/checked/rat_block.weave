@@ -12,7 +12,7 @@ part pawl material PETG print: -y {
   arm = add polygon([0.3, 25.4], [0.3, 30.4], [30, 43], [36, 33], h: 8) at {x: 0, y: 0, z: 0} along -y
   bore = cut hole(d: 5) through at {x: 34, y: 0, z: 38} along -y
 }
-assembly {
+motion {
   wheel hinge -y at {x: 0, z: 0} continuous "wind"
   pawl hinge -y at {x: 34, z: 38} range [-10,3]
 }

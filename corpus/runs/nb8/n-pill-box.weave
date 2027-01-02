@@ -48,7 +48,7 @@ part lid7 material PETG {
   pin   = add cylinder(d: 3, h: 23.6) at {x: 60.2, y: ay, z: az} along +x
 }
 
-assembly {
+motion {
   lid1 hinge -x at {y: ay, z: az} range [0, 120]
   lid2 hinge -x at {y: ay, z: az} range [0, 120]
   lid3 hinge -x at {y: ay, z: az} range [0, 120]

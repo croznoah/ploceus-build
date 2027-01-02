@@ -190,12 +190,12 @@ pub fn apply_snippet(code: &str, before: &str, d: &ploceus_lang::Diag, src: &str
     if !parsed {
         return None;
     }
-    // "replace this line with `…`" / "delete this line: `…`": the assembly line the problem is on.
+    // "replace this line with `…`" / "delete this line: `…`": the motion line the problem is on.
     let lead = before.trim_end();
-    // "drop `on base`": that clause of the assembly line.
+    // "drop `on base`": that clause of the motion line.
     let drop = lead.ends_with("drop") && code.starts_with("on ");
     if drop || lead.ends_with("replace this line with") || lead.ends_with("delete this line:") {
-        let st = file.items.iter().filter_map(|i| if let Item::Assembly { lines, .. } = i { Some(lines) } else { None }).flatten().find(|s| s.span == d.span)?;
+        let st = file.items.iter().filter_map(|i| if let Item::Motion { lines, .. } = i { Some(lines) } else { None }).flatten().find(|s| s.span == d.span)?;
         let (s0, e0) = (st.span.start as usize, st.span.end as usize);
         if drop {
             let c = st.clauses.iter().find(|c| c.kw.name == "on" && c.value.as_ref().is_some_and(|v| src.get(v.span.start as usize..v.span.end as usize) == Some(code[3..].trim())))?;

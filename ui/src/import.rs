@@ -1024,11 +1024,11 @@ fn talk(ui: &mut Ui, app: &mut App, st: &mut Import, r: Rect, t: &Theme) -> bool
         _ => Some(("Skip", false)),
     };
     let placeholder = match asked {
-        Some(Q::Unit) => "e.g. it’s in inches",
-        Some(Q::Thick) => "e.g. 5 mm",
-        Some(Q::Material) => "e.g. the plates are steel, the rest PETG",
-        Some(Q::Moves) => "e.g. the arm swings 90° on the post",
-        Some(Q::More) => "Add files or write a note",
+        Some(Q::Unit) => "Enter the units, such as inches",
+        Some(Q::Thick) => "Enter a thickness, such as 5 mm",
+        Some(Q::Material) => "Enter one material, or one for each part",
+        Some(Q::Moves) => "Describe what turns or slides, and how far",
+        Some(Q::More) => "Add notes, photos or data sheets",
         None => "",
     };
     let pressed = chat::import_composer(app, ui, foot, ImportBox { text: &mut st.text, placeholder, ready: asked.is_some() && !saving, word, empty: card, last });
@@ -1191,7 +1191,7 @@ fn said(ui: &mut Ui, app: &mut App, st: &mut Import, asked: Option<Q>, waits: bo
     if let (Some(s), Some(rs), Some(renderer)) = (&st.sorted, app.rs.clone(), app.renderer.as_mut()) {
         let ppp = ctx.pixels_per_point().max(1.0);
         for part in wanted.into_iter().filter(|p| *p < s.all.parts.len()).take(3) {
-            let made = renderer.thumbnail_of(&rs, s.kind, crate::models::DEFAULT_COLOR, 96.0, ppp, Some(&s.all.parts[part].name));
+            let made = renderer.thumbnail_of(&rs, s.kind, crate::models::DEFAULT_COLOR, 96.0, ppp, &[&s.all.parts[part].name]);
             st.pics.insert(part, made);
             ctx.request_repaint();
         }
@@ -1270,7 +1270,7 @@ fn say(ui: &mut Ui, st: &mut Import, s: &Say, again: &mut Vec<usize>, wanted: &m
 
 /// `s` with the letters the app's font does not have written plainly (`Lengőkar` has no `ő`); where
 /// that does not help (`底座`), the name the part has in the design.
-fn readable(ctx: &Context, s: &str, name: &str) -> String {
+pub(crate) fn readable(ctx: &Context, s: &str, name: &str) -> String {
     let font = sans(14.5, 700);
     ctx.fonts_mut(|f| {
         let out: String = s.chars().map(|c| if f.has_glyph(&font, c) { c.to_string() } else { ploceus_eval::incoming::plain(&c.to_string()) }).collect();

@@ -125,7 +125,7 @@ fn a_made_part_modelled_above_where_it_rests_is_a_warning() {
         assert!(!codes(&m).contains(&"W0556"), "{z}: {:?}", msgs(&m));
     }
     // Held up there by a hinge: it stays.
-    let hinged = format!("{}assembly {{\n  lid hinge -x at {{y: 20, z: 23}} range [0, 90]\n}}\n", lid(22.0, 0.2));
+    let hinged = format!("{}motion {{\n  lid hinge -x at {{y: 20, z: 23}} range [0, 90]\n}}\n", lid(22.0, 0.2));
     assert!(!codes(&evaluate(&hinged)).contains(&"W0556"));
     // Screwed to a wall that is not modelled: `fixed` says so.
     let held = format!("{}fixed lid\nload 5 N on lid toward -z\n", lid(22.0, 0.2));
@@ -191,7 +191,7 @@ fn latched_needs_the_catch_behind_the_ledge() {
 #[test]
 fn a_collision_says_why_it_is_not_a_snap() {
     // A door that runs into a post over the rest of its swing: in contact at the end of its range.
-    let src = "part frame material PLA {\n  f = box(120, 20, h: 4)\n  post = add box(4, 4, h: 30) on f.top at {x: -45, y: 5}\n}\npart door material PLA {\n  d = box(4, 40, h: 20) at {x: -20, y: 25, z: 6}\n}\nassembly {\n  door hinge +z at {x: -20, y: 5} range [0, 90]\n}\n";
+    let src = "part frame material PLA {\n  f = box(120, 20, h: 4)\n  post = add box(4, 4, h: 30) on f.top at {x: -45, y: 5}\n}\npart door material PLA {\n  d = box(4, 40, h: 20) at {x: -20, y: 25, z: 6}\n}\nmotion {\n  door hinge +z at {x: -20, y: 5} range [0, 90]\n}\n";
     let m = evaluate(src);
     let w = m.diags.iter().find(|d| d.code == "W0570").unwrap_or_else(|| panic!("{:?}", msgs(&m)));
     assert!(w.message.contains("not a snap: they are still in contact at the end of its range (90"), "{}", w.message);

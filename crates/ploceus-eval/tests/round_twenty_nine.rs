@@ -126,7 +126,7 @@ fn messages_name_the_way_to_write_it() {
 /// `ratio` takes a number that was worked out, and says what is wrong with a length.
 #[test]
 fn a_ratio_may_be_worked_out() {
-    let src = |tn: &str| format!("let tn = {tn}\npart base material PLA {{ b = box(80, 20, h: 5) }}\npart w material PLA {{ b = box(8, 8, h: 8) at {{x: 0, y: 0, z: 10}} }}\npart j material PLA {{ b = box(8, 8, h: 8) at {{x: 20, y: 0, z: 10}} }}\nassembly {{\n  w slide +z range [0, 5]\n  j slide +x follows w ratio tn\n}}\n");
+    let src = |tn: &str| format!("let tn = {tn}\npart base material PLA {{ b = box(80, 20, h: 5) }}\npart w material PLA {{ b = box(8, 8, h: 8) at {{x: 0, y: 0, z: 10}} }}\npart j material PLA {{ b = box(8, 8, h: 8) at {{x: 20, y: 0, z: 10}} }}\nmotion {{\n  w slide +z range [0, 5]\n  j slide +x follows w ratio tn\n}}\n");
     built(&src("tan(15 deg)"));
     assert!(said(&src("3 mm"), "E0575").contains("without a unit"));
 }
@@ -248,7 +248,7 @@ fn a_pin_sits_in_the_part_and_not_where_the_drill_began() {
 /// A rod on a ball at each end goes with both parts when the loop is put in a pose.
 #[test]
 fn a_rod_on_two_balls_goes_along_in_a_pose() {
-    let src = "part base material PLA { b = box(20, 60, h: 5) at {x: -30, y: 0, z: -40} }\npart beam material PLA { b = box(50, 10, h: 4) at {x: 20, y: 0, z: 62} }\npart arm material PLA { b = box(50, 10, h: 4) at {x: 20, y: 0, z: -6} }\npart rod material PLA { r = cylinder(d: 4, h: 58) at {x: 30, y: 0, z: 1} }\nassembly {\n  beam hinge +y at {x: 0, y: 0, z: 60} range [-20, 20]\n  arm hinge +y at {x: 0, y: 0, z: 0}\n  rod ball at {x: 30, y: 0, z: 0} on arm\n  rod ball at {x: 30, y: 0, z: 60} on beam\n}\n";
+    let src = "part base material PLA { b = box(20, 60, h: 5) at {x: -30, y: 0, z: -40} }\npart beam material PLA { b = box(50, 10, h: 4) at {x: 20, y: 0, z: 62} }\npart arm material PLA { b = box(50, 10, h: 4) at {x: 20, y: 0, z: -6} }\npart rod material PLA { r = cylinder(d: 4, h: 58) at {x: 30, y: 0, z: 1} }\nmotion {\n  beam hinge +y at {x: 0, y: 0, z: 60} range [-20, 20]\n  arm hinge +y at {x: 0, y: 0, z: 0}\n  rod ball at {x: 30, y: 0, z: 0} on arm\n  rod ball at {x: 30, y: 0, z: 60} on beam\n}\n";
     // (The rod stays upright: 2 + cos 20 - 2 sin 20 from the beam, one way or the other.)
     for (p, most) in [(20, 2.4), (-20, 2.4)] {
         let m = built(&format!("{src}check gap(rod, beam, pose: \"beam={p}\") <= {most}\ncheck gap(rod, beam, pose: \"beam={p}\") >= 2.1\n"));
@@ -272,7 +272,7 @@ fn slips_are_named_for_what_they_are() {
     let two = "part a material PLA { b = box(40, 40, h: 10) }\npart c material PLA { b = box(40, 40, h: 10) at {x: 60, y: 0, z: 0} }\n";
     let own = said("part a material PLA {\n  b = box(40, 40, h: 10)\n  for h in [5, 10] {\n    h = cut hole(d: 4) on b.top at {x: h, y: 0} through\n  }\n}\n", "E0101");
     assert!(own.contains("`h` is what this `for` counts with"), "{own}");
-    assert!(said(&format!("{two}assembly {{\n  let q = 5\n  c slide +z range [0, q]\n}}\n"), "E0102").contains("does not go inside `assembly`"));
+    assert!(said(&format!("{two}motion {{\n  let q = 5\n  c slide +z range [0, q]\n}}\n"), "E0102").contains("does not go inside `motion`"));
     assert!(said(&format!("param n = 4 in 2..8 step 2\n{two}"), "E0102").contains("in [2, 4, 6, 8]"));
     assert!(said("param on = 1\npart a material PLA {\n  b = box(40, 40, h: 10)\n  if on > 0 { h = cut hole(d: 4) on b.top through }\n}\n", "E0101").contains("for i in 1..1 if on > 0"));
 }

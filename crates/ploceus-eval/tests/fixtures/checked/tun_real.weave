@@ -4,7 +4,7 @@
 part base material PETG { body = box(440,440,h:10)
   pin = add cylinder(d:2,h:15) on body.top at {x:200*cos(45.75),y:200*sin(45.75)} }
 part arm material PETG { body = box(210,0.8,h:5) at {x:105,y:0,z:10.5} }
-assembly {
+motion {
  arm hinge +z at {x:0,y:0,z:0} range [0,180]
 }
 check sequence("arm=max")

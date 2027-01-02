@@ -22,7 +22,7 @@ fn check(m: &Model, i: usize) -> (Option<bool>, &str) {
 /// A door that slides, and a bolt that stands in its way until it is pulled up.
 fn door(more: &str) -> Model {
     evaluate(&format!(
-        "design t\nprinter {{ material: PETG }}\npart door {{ body = box(40, 10, 40) at {{x: 10.5, y: 0, z: 0}} }}\npart bolt {{ body = box(8, 10, 30) at {{x: 35, y: 0, z: 0}} }}\nassembly {{\n  door slide +x range [0, 30]\n  bolt slide +z range [0, 50]\n}}\n{more}"
+        "design t\nprinter {{ material: PETG }}\npart door {{ body = box(40, 10, 40) at {{x: 10.5, y: 0, z: 0}} }}\npart bolt {{ body = box(8, 10, 30) at {{x: 35, y: 0, z: 0}} }}\nmotion {{\n  door slide +x range [0, 30]\n  bolt slide +z range [0, 50]\n}}\n{more}"
     ))
 }
 
@@ -71,7 +71,7 @@ fn steps_that_cannot_be_read_are_not_a_pass() {
 /// A long arm goes a long way in a degree: a thin post in its path was between two looks.
 #[test]
 fn a_thin_post_in_the_way_of_a_long_arm_is_not_passed_over() {
-    let m = evaluate("design t\nprinter { material: PETG }\npart arm { body = box(600, 3, 10) at {x: 300, y: 0, z: 0} }\npart post { body = box(3, 3, 30) at {x: 400, y: 401, z: 0} }\nassembly { arm hinge +z at {x: 0, y: 0} range [0, 90] }\ncheck sequence(\"arm=90\")\n");
+    let m = evaluate("design t\nprinter { material: PETG }\npart arm { body = box(600, 3, 10) at {x: 300, y: 0, z: 0} }\npart post { body = box(3, 3, 30) at {x: 400, y: 401, z: 0} }\nmotion { arm hinge +z at {x: 0, y: 0} range [0, 90] }\ncheck sequence(\"arm=90\")\n");
     let (pass, detail) = check(&m, 0);
     assert!(pass == Some(false) && detail.contains("`post`"), "{detail}");
 }
@@ -117,7 +117,7 @@ fn a_drill_point_is_no_sharp_inside_corner() {
 #[test]
 fn the_effort_of_a_drive_says_what_rubs() {
     let m = evaluate(
-        "design t\nprinter { material: PETG }\npart nut { body = box(30, 30, 10) at {x: 0, y: 0, z: 40} }\npart crank { body = cylinder(d: 10, h: 100) at {x: 60, y: 0, z: 0} }\nassembly {\n  crank hinge +z at {x: 60, y: 0} continuous\n  nut slide +z follows crank steps [[0, 0], [360, 2]]\n}\nloadcase lift { load 100 N on nut.body.top toward -z }\ncheck drive_torque(crank, case: lift) <= 200 N*mm\n",
+        "design t\nprinter { material: PETG }\npart nut { body = box(30, 30, 10) at {x: 0, y: 0, z: 40} }\npart crank { body = cylinder(d: 10, h: 100) at {x: 60, y: 0, z: 0} }\nmotion {\n  crank hinge +z at {x: 60, y: 0} continuous\n  nut slide +z follows crank steps [[0, 0], [360, 2]]\n}\nloadcase lift { load 100 N on nut.body.top toward -z }\ncheck drive_torque(crank, case: lift) <= 200 N*mm\n",
     );
     let (pass, detail) = check(&m, 0);
     assert!(pass == Some(false) && detail.contains("with nothing rubbing and") && detail.contains("the thread of `crank` d10") && detail.contains("not in it, as the design does not show it: what `crank` turns on"), "{detail}");

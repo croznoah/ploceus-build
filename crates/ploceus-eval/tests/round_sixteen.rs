@@ -132,7 +132,7 @@ fn a_nut_clause_on_an_eye_bolt_is_said_to_be_unread() {
 #[test]
 fn a_slider_crank_has_its_angle_to_the_slide() {
     let (_, said) = built(
-        "part base material PLA {\n  b = box(200, 40, h: 5) at {x: 60, y: 0, z: -5}\n}\npart crank material PLA {\n  b = slot(20, 8, h: 4) at {x: 10, y: 0, z: 1}\n}\npart rod material PLA {\n  b = slot(80, 8, h: 4) at {x: 60, y: 0, z: 6}\n}\npart ram material PLA {\n  b = box(20, 20, h: 4) at {x: 100, y: 0, z: 11}\n}\nassembly {\n  crank hinge +z at {x: 0, y: 0, z: 0} range [0, 360]\n  rod hinge +z at {x: 20, y: 0, z: 0} on crank\n  ram slide +x\n  rod hinge +z at {x: 100, y: 0, z: 0} on ram\n}\n",
+        "part base material PLA {\n  b = box(200, 40, h: 5) at {x: 60, y: 0, z: -5}\n}\npart crank material PLA {\n  b = slot(20, 8, h: 4) at {x: 10, y: 0, z: 1}\n}\npart rod material PLA {\n  b = slot(80, 8, h: 4) at {x: 60, y: 0, z: 6}\n}\npart ram material PLA {\n  b = box(20, 20, h: 4) at {x: 100, y: 0, z: 11}\n}\nmotion {\n  crank hinge +z at {x: 0, y: 0, z: 0} range [0, 360]\n  rod hinge +z at {x: 20, y: 0, z: 0} on crank\n  ram slide +x\n  rod hinge +z at {x: 100, y: 0, z: 0} on ram\n}\n",
     );
     // The rod leans at most asin(20 / 80) = 14.5 degrees off the slide: 75.5 at its worst.
     let at = said.find("worst transmission angle").unwrap_or_else(|| panic!("{said}"));

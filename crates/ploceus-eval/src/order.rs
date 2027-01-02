@@ -484,9 +484,9 @@ pub(crate) struct Order {
     pub done: Apart,
 }
 
-/// Take the design apart, down to `first` (none: its largest made part, or what is fixed). A part
-/// with no solid given is left out.
-pub(crate) fn order(all: &[PartModel], solids: &[Option<Solid>], first: Option<usize>, budget: f64, near: Option<&dyn Fn(usize, usize) -> u8>) -> Order {
+/// The screws of the design, grouped by the hole feature they go through, and whether each is one of its
+/// own: not another part's that carries on through it.
+pub(crate) fn screws(all: &[PartModel], solids: &[Option<Solid>]) -> (Vec<Screws>, Vec<bool>) {
     let parts: Vec<usize> = (0..all.len()).filter(|&i| solids[i].is_some()).collect();
     // The screws, grouped by the hole feature they go through.
     let mut screws: Vec<Screws> = Vec::new();
@@ -517,6 +517,21 @@ pub(crate) fn order(all: &[PartModel], solids: &[Option<Solid>], first: Option<u
         })
     };
     let own: Vec<bool> = screws.iter().map(|g| !carried(g)).collect();
+    (screws, own)
+}
+
+/// The side a part comes in from straight, past nothing but snaps that bend for it.
+pub(crate) fn snaps_on(all: &[PartModel], solids: &[Option<Solid>], i: usize, there: &[usize]) -> Option<Vec3> {
+    let parts: Vec<usize> = there.iter().copied().chain([i]).collect();
+    let mut w = Work { parts: all, solids, screws: &[], fixed: &[], named: false, budget: 1000.0, per_part: 1000.0, spent_ms: 0.0, pairs: Pairs::new(&parts, solids), tight: Vec::new(), most: (1000.0 * crate::plan::RAYS_PER_MS) as u64, near: None };
+    w.snaps_off(i, &parts).and_then(|(_, _, way)| way.last().map(|s| s.0))
+}
+
+/// Take the design apart, down to `first` (none: its largest made part, or what is fixed). A part
+/// with no solid given is left out.
+pub(crate) fn order(all: &[PartModel], solids: &[Option<Solid>], first: Option<usize>, budget: f64, near: Option<&dyn Fn(usize, usize) -> u8>) -> Order {
+    let parts: Vec<usize> = (0..all.len()).filter(|&i| solids[i].is_some()).collect();
+    let (screws, own) = screws(all, solids);
     let fixed: Vec<usize> = parts.iter().copied().filter(|&i| all[i].fixed).collect();
     // The part it starts from: the one named, else the largest made part.
     let named = first.is_some();

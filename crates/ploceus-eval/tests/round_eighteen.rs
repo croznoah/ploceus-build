@@ -80,7 +80,7 @@ fn a_bolted_mechanism_with_ears_is_no_figure() {
 /// a window into the bore its pin turns in still is.
 #[test]
 fn a_room_to_turn_in_may_be_opened() {
-    let src = |d: f64| format!("design t\npart roll material PLA {{\n  r = cylinder(d: 40, h: 20) at {{x: 0, y: 0, z: 3}}\n}}\npart case material PETG {{\n  body = cylinder(d: 60, h: 30) at {{x: 0, y: 0, z: 0}}\n  room = cut cylinder(d: {d}, h: 28) at {{x: 0, y: 0, z: 3}}\n  way = cut box(x: 14, y: 8, z: 8) at {{x: 26, y: 0, z: 10}}\n}}\nassembly {{\n  roll on case hinge +z at {{x: 0, y: 0}} range [0, 360]\n}}\n");
+    let src = |d: f64| format!("design t\npart roll material PLA {{\n  r = cylinder(d: 40, h: 20) at {{x: 0, y: 0, z: 3}}\n}}\npart case material PETG {{\n  body = cylinder(d: 60, h: 30) at {{x: 0, y: 0, z: 0}}\n  room = cut cylinder(d: {d}, h: 28) at {{x: 0, y: 0, z: 3}}\n  way = cut box(x: 14, y: 8, z: 8) at {{x: 26, y: 0, z: 10}}\n}}\nmotion {{\n  roll on case hinge +z at {{x: 0, y: 0}} range [0, 360]\n}}\n");
     assert!(said(&evaluate(&src(43.0)), "W0731").is_empty());
     assert!(!said(&evaluate(&src(40.4)), "W0731").is_empty());
 }

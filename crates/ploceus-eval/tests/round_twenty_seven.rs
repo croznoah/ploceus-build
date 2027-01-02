@@ -50,7 +50,7 @@ fn a_list_called_joint_is_a_place() {
 /// Joints written on one line of a loop, parted by `;`, stay apart in every copy.
 #[test]
 fn joints_on_one_line_of_a_loop() {
-    let m = built("part base material PETG { b = box(200, 40, h: 10) }\nfor i in 1..2 { part arm[i] material PETG { q = box(5, 5, h: 5) at {x: i * 50 - 75, y: 0, z: 10} } }\nfor i in 1..2 { part lid[i] material PETG { q = box(5, 5, h: 5) at {x: i * 50 - 75, y: 0, z: 30} } }\nassembly {\n  for i in 1..2 { arm[i] slide +z range [0, 5]; lid[i] slide +z range [0, 10] }\n}\n");
+    let m = built("part base material PETG { b = box(200, 40, h: 10) }\nfor i in 1..2 { part arm[i] material PETG { q = box(5, 5, h: 5) at {x: i * 50 - 75, y: 0, z: 10} } }\nfor i in 1..2 { part lid[i] material PETG { q = box(5, 5, h: 5) at {x: i * 50 - 75, y: 0, z: 30} } }\nmotion {\n  for i in 1..2 { arm[i] slide +z range [0, 5]; lid[i] slide +z range [0, 10] }\n}\n");
     assert_eq!(m.parts.len(), 5);
 }
 

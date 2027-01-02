@@ -177,7 +177,7 @@ fn a_loop_that_cannot_be_says_why() {
 /// moved from under it.
 #[test]
 fn a_driver_rides_on_what_it_drives() {
-    let ride = |post: &str| evaluate(&format!("design t\n{post}part bar material PETG {{ b = box(200, 10, h: 10) }}\npart carriage material PETG {{ b = box(40, 20, h: 10) at {{x: 0, y: 0, z: 10.3}}\n  pin = add cylinder(d: 6, h: 10) at {{x: 0, y: -10, z: 15}} along -y }}\npart lever material PETG {{ b = box(10, 5, h: 60) at {{x: 0, y: -13.7, z: 11}}\n  bore = cut hole(d: 6.6) through at {{x: 0, y: -17, z: 15}} along +y }}\nassembly {{\n  lever hinge +y at {{x: 0, z: 15}} on carriage range [0, 40]\n  carriage slide +x follows lever ratio 1.5\n}}\n"));
+    let ride = |post: &str| evaluate(&format!("design t\n{post}part bar material PETG {{ b = box(200, 10, h: 10) }}\npart carriage material PETG {{ b = box(40, 20, h: 10) at {{x: 0, y: 0, z: 10.3}}\n  pin = add cylinder(d: 6, h: 10) at {{x: 0, y: -10, z: 15}} along -y }}\npart lever material PETG {{ b = box(10, 5, h: 60) at {{x: 0, y: -13.7, z: 11}}\n  bore = cut hole(d: 6.6) through at {{x: 0, y: -17, z: 15}} along +y }}\nmotion {{\n  lever hinge +y at {{x: 0, z: 15}} on carriage range [0, 40]\n  carriage slide +x follows lever ratio 1.5\n}}\n"));
     assert!(said(&ride(""), "W0570").is_empty(), "{:?}", ride("").diags);
     // What it only meets because the carriage has taken it there is found.
     let m = ride("part post material PETG { b = box(6, 5, h: 30) at {x: 60, y: -13.7, z: 40} }\n");
@@ -187,7 +187,7 @@ fn a_driver_rides_on_what_it_drives() {
 /// A thread drawn plain in its own tapped hole is as deep in it as the thread: no collision.
 #[test]
 fn a_screw_turns_in_its_own_tapped_hole() {
-    let press = |l: f64, range: &str| evaluate(&format!("design t\npart beam material steel made: machined {{\n  b = box(40, 22, h: 18)\n  t = cut hole(M10 tap) on b.top at {{x: 0, y: 0}} through\n}}\npart screw material steel made: machined {{\n  shank = thread(M10, l: {l}) at {{x: 0, y: 0, z: -20}}\n  head = add cylinder(d: 16, h: 6) on shank.top\n}}\nassembly {{ screw screw +z at {{x: 0, y: 0}} range [{range}] lead 1.5 }}\n"));
+    let press = |l: f64, range: &str| evaluate(&format!("design t\npart beam material steel made: machined {{\n  b = box(40, 22, h: 18)\n  t = cut hole(M10 tap) on b.top at {{x: 0, y: 0}} through\n}}\npart screw material steel made: machined {{\n  shank = thread(M10, l: {l}) at {{x: 0, y: 0, z: -20}}\n  head = add cylinder(d: 16, h: 6) on shank.top\n}}\nmotion {{ screw screw +z at {{x: 0, y: 0}} range [{range}] lead 1.5 }}\n"));
     let m = press(60.0, "0, 2400");
     assert!(m.diags.is_empty(), "{:?}", m.diags);
     // Its head driven into the beam is one.

@@ -170,7 +170,7 @@ fn buckling_judges_the_cases_that_press() {
 
 #[test]
 fn steps_that_do_not_go_up_name_the_pair() {
-    let src = "part a material PLA { b = cylinder(d: 20, h: 5) }\npart c material PLA { b = cylinder(d: 20, h: 5) at {x: 40} }\nassembly {\n  a hinge +z at {x: 0, y: 0} continuous \"turn\"\n  c hinge +z at {x: 40, y: 0} follows a steps [[0, 0], [15, 10], [15, 20], [360, 0]]\n}\n";
+    let src = "part a material PLA { b = cylinder(d: 20, h: 5) }\npart c material PLA { b = cylinder(d: 20, h: 5) at {x: 40} }\nmotion {\n  a hinge +z at {x: 0, y: 0} continuous \"turn\"\n  c hinge +z at {x: 40, y: 0} follows a steps [[0, 0], [15, 10], [15, 20], [360, 0]]\n}\n";
     let (_, said) = read(src);
     assert!(said.contains("E0575") && said.contains("15 is there twice"), "{said}");
 }

@@ -26,7 +26,7 @@ part lid material PETG {
   grip   = cut cylinder(d: 18, h: 1.2) on cap.top at {y: 16}
 }
 
-assembly {
+motion {
   lid slide +y range [0, 70]  "lid slides out the front"
 }
 

@@ -1,7 +1,7 @@
 //! Closed kinematic loops in the assembly language: a part joined to two others.
 //!
 //! ```text
-//! assembly {
+//! motion {
 //!   crank   hinge +z at {x: 0, y: 0} range [0, 360]
 //!   coupler hinge +z at {x: 0, y: 15} on crank
 //!   rocker  hinge +z at {x: 40, y: 0}
@@ -42,7 +42,7 @@ fn pt(p: Vec3) -> String {
     format!("({}, {}, {})", trim(r1(p.x)), trim(r1(p.y)), trim(r1(p.z)))
 }
 
-/// The joints read from the assembly lines, split into the tree (each part's first line) and
+/// The joints read from the motion lines, split into the tree (each part's first line) and
 /// the closing joints (a part's second and later lines).
 pub(crate) fn split(joints: Vec<Joint>) -> (Vec<Joint>, Vec<Joint>) {
     let mut tree: Vec<Joint> = Vec::new();
@@ -57,11 +57,11 @@ pub(crate) fn split(joints: Vec<Joint>) -> (Vec<Joint>, Vec<Joint>) {
     (tree, closing)
 }
 
-/// The joint lines of the assembly blocks (not mates or `with` lines), in file order.
+/// The joint lines of the motion blocks (not mates or `with` lines), in file order.
 fn joint_lines(file: &File) -> Vec<&Statement> {
     file.items
         .iter()
-        .filter_map(|i| if let Item::Assembly { lines, .. } = i { Some(lines) } else { None })
+        .filter_map(|i| if let Item::Motion { lines, .. } = i { Some(lines) } else { None })
         .flatten()
         .filter(|s| !crate::mate::is_mate(s) && !s.clauses.iter().any(|c| c.kw.name == "with"))
         .collect()
@@ -716,7 +716,7 @@ fn val(j: &Joint, v: f64) -> String {
 /// holds each loop member's tree joint (the parts riding on the loop stay where built: 0).
 pub fn solve_at(model: &crate::Model, driver: &str, value: f64) -> Result<HashMap<String, f64>, String> {
     let tree = &model.joints;
-    let j = tree.iter().find(|j| j.part == driver).ok_or_else(|| format!("`{driver}` has no joint in an `assembly` block"))?;
+    let j = tree.iter().find(|j| j.part == driver).ok_or_else(|| format!("`{driver}` has no joint in a `motion` block"))?;
     let loops = group(tree, model.loop_joints.clone());
     let Some(l) = loops.iter().find(|l| l.driver == driver || on_cycle(tree, l, driver)) else {
         return Ok(HashMap::from([(driver.to_string(), value)]));
@@ -867,7 +867,7 @@ pub fn read_pose(model: &crate::Model, s: &str) -> Result<Vec<(String, f64)>, St
             if model.params.iter().any(|p| p.name == k) {
                 return format!("`{k}` is a param, not a joint: `--set {k}={v}` draws the design with it at that value");
             }
-            format!("`{k}` has no joint in an `assembly` block{}", if names.is_empty() { String::new() } else { format!(" (the jointed parts are {})", names.join(", ")) })
+            format!("`{k}` has no joint in a `motion` block{}", if names.is_empty() { String::new() } else { format!(" (the jointed parts are {})", names.join(", ")) })
         })?;
         // `min` and `max`: the ends of its range (where a mechanism has to reach).
         let x: f64 = match v {

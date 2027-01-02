@@ -9,7 +9,7 @@ include "parts/pcb.weave"
 include "parts/box.weave"
 include "parts/lid.weave"
 
-assembly {
+motion {
   lid slide +z range [0, 40]  "Lid removal"
 }
 

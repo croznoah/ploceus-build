@@ -1,7 +1,7 @@
 //! Mates: parts placed by their relation to other parts, not by hand.
 //!
 //! ```text
-//! assembly {
+//! motion {
 //!   mate lid.rim to base.rim          // faces touch, facing each other
 //!   pcb on box.posts.top              // the part's underside on those faces
 //!   align pcb.mount to box.pilots     // axes of holes, pins and bosses on each other
@@ -15,7 +15,7 @@
 //! still free is centred on the face it is mated to. Lines that cannot all hold are found by
 //! leaving each out in turn: the later one is refused (E0711), saying how far off it is.
 //!
-//! Mates are solved where the `assembly` block is (every part above it is built); a part
+//! Mates are solved where the `motion` block is (every part above it is built); a part
 //! defined after the block is placed once the file is read. Parts placed by mates can be
 //! mated to in turn (a lid on a box placed on a base): they are solved in that order.
 
@@ -443,7 +443,7 @@ fn soften(hard: &dyn Fn(&Pose) -> Vec<f64>, soft: &dyn Fn(&Pose) -> Vec<f64>, mu
 // ---------------------------------------------------------------------------------------------
 // Reading the lines.
 
-/// Whether an assembly line places a part (a mate) rather than moving it (a joint).
+/// Whether a motion line places a part (a mate) rather than moving it (a joint).
 pub(crate) fn is_mate(st: &Statement) -> bool {
     const JOINT: &[&str] = &["hinge", "slide", "ball", "screw", "gear", "belt", "cam", "with", "follows"];
     if st.clauses.iter().any(|c| JOINT.contains(&c.kw.name.as_str())) {
@@ -619,11 +619,11 @@ struct Pending {
     targets: Vec<usize>,
 }
 
-/// The mate lines of the assembly blocks in `file`, grouped by the part they move.
+/// The mate lines of the motion blocks in `file`, grouped by the part they move.
 fn pending(ev: &mut Ev, file: &File, (src, base): (&str, u32)) -> Vec<Pending> {
     let mut out: Vec<Pending> = Vec::new();
     for item in &file.items {
-        let Item::Assembly { lines, .. } = item else { continue };
+        let Item::Motion { lines, .. } = item else { continue };
         for st in lines.iter().filter(|s| is_mate(s)) {
             let text = |sp: Span| src.get(sp.start.saturating_sub(base) as usize..sp.end.saturating_sub(base) as usize).map(str::to_string);
             let full = text(st.span).unwrap_or_else(|| st.subject.name.clone());
@@ -726,7 +726,7 @@ fn first_name(e: &Expr) -> Option<String> {
     }
 }
 
-/// Mates waiting for parts below the assembly block (solved once the file is read).
+/// Mates waiting for parts below the motion block (solved once the file is read).
 #[derive(Default)]
 pub(crate) struct Deferred {
     waiting: Vec<Pending>,
@@ -739,7 +739,7 @@ impl Deferred {
     }
 }
 
-/// Solve and apply the mates of the assembly blocks of `file` whose parts are built. Those
+/// Solve and apply the mates of the motion blocks of `file` whose parts are built. Those
 /// naming parts not built yet wait in `later`.
 pub(crate) fn place(ev: &mut Ev, file: &File, src: (&str, u32), model: &mut Model, later: &mut Deferred) {
     let mut todo = pending(ev, file, src);

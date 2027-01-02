@@ -117,6 +117,9 @@ struct Listed {
     material: String,
     thick: Option<String>,
     size: glam::Vec3,
+    /// A bought thing: what it is for, and its page.
+    used: String,
+    page: String,
 }
 
 /// One file: what is in it. By its key it is made again later, of the design as it is then.
@@ -172,6 +175,8 @@ pub struct Order {
     want: Want,
     build: Arc<Build>,
     lots: Vec<Listed>,
+    /// What it takes to put it together, and the sizes.
+    tools: Vec<(String, String)>,
     beds: Vec<Bed>,
     bed: [f64; 2],
     /// Printed all in this.
@@ -202,9 +207,13 @@ impl Order {
 
     pub fn of(want: Want, build: Arc<Build>, plan: &plan::Plan, kept: &Kept, theme: Color32) -> Order {
         let bed = super::beds::bed_of(&build, kept);
-        let line = |w: Way, l: &plan::Lot| Listed { way: w, name: l.name.clone(), qty: l.qty, parts: l.parts.clone(), stock: l.stock(), material: l.material.clone(), thick: l.thick.clone(), size: l.size };
+        let line = |w: Way, l: &plan::Lot| Listed {
+            used: super::buy::for_what(&build, l).unwrap_or_default(),
+            page: super::buy::link(l).unwrap_or_default(),
+            way: w, name: l.name.clone(), qty: l.qty, parts: l.parts.clone(), stock: l.stock(), material: l.material.clone(), thick: l.thick.clone(), size: l.size };
         Order {
             want,
+            tools: plan.tools.iter().map(|t| (t.name.to_string(), t.size.clone())).collect(),
             lots: plan.groups.iter().flat_map(|g| g.lots.iter().map(|l| line(g.way, l))).collect(),
             beds: plan::beds(&build, plan, bed, kept.color.is_some()),
             bed,
@@ -220,7 +229,7 @@ impl Order {
     pub fn says(&self) -> String {
         match &self.want {
             Want::All => "everything".into(),
-            Want::Group(Way::Hardware) => "the hardware list".into(),
+            Want::Group(Way::Hardware) => "the shopping list".into(),
             Want::Group(w) => format!("the {} parts", if *w == Way::Printed { "3D printed".into() } else { w.title().to_lowercase() }),
             Want::Bed(k) => format!("bed {}", k + 1),
             Want::Part(id, f) => {
@@ -470,11 +479,14 @@ impl Order {
                     return None;
                 }
                 let n: u32 = of.iter().map(|l| l.qty).sum();
-                let title = if all { "Parts list" } else { "Hardware list" };
+                let title = if all { "Parts list" } else { "Shopping list" };
                 let note = format!("{} item{}", of.len(), if of.len() == 1 { "" } else { "s" });
                 let facts = vec![fact("Items", &of.len().to_string()), fact("Pieces", &n.to_string())];
                 let mut stamp = if all { whole() } else { Stamp::default() };
-                stamp.also = of.iter().map(|l| format!("{} × {} {}", l.qty, l.name, l.stock)).collect();
+                stamp.also = of.iter().map(|l| format!("{} × {} {}", l.qty, l.name, [&l.stock, &l.used, &l.page].map(|s| s.as_str()).join(" ").trim_end())).collect();
+                if !all {
+                    stamp.also.extend(self.tools.iter().map(|(name, size)| format!("{name} {size}")));
+                }
                 (title.into(), "csv", Record { kind: if all { Kind::Whole } else { Kind::Hardware }, title: title.into(), note, facts, stamp, ..Default::default() })
             }
         })
@@ -621,9 +633,12 @@ impl Order {
     }
 
     fn hardware(&self) -> String {
-        let mut out = "Quantity,Item,Size\n".to_string();
+        let mut out = "Quantity,Item,Size,For,Link\n".to_string();
         for l in self.lots.iter().filter(|l| l.way == Way::Hardware) {
-            out += &format!("{},{},{}\n", l.qty, cell(&l.name), cell(&l.stock));
+            out += &format!("{},{},{},{},{}\n", l.qty, cell(&l.name), cell(&l.stock), cell(&l.used), cell(&l.page));
+        }
+        for (name, size) in &self.tools {
+            out += &format!("1,{},{},Tool,\n", cell(name), cell(size));
         }
         out
     }
@@ -752,7 +767,7 @@ mod tests {
             "Machined/Side gear x2.step",
             "Machined/Machined drawings.pdf",
             "Cast/Drive gear.step",
-            "Hardware/Hardware list.csv",
+            "Hardware/Shopping list.csv",
             "Drawings/All drawings.pdf",
             "Whole design/Assembly.step",
             "Whole design/Parts list.csv",

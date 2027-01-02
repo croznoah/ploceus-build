@@ -1082,7 +1082,10 @@ pub fn tabs(ui: &mut Ui, left_center: Pos2, id_salt: &str, opts: &[SegOpt], sele
             cx += isz + 7.0;
         }
         if !o.label.is_empty() && !iconic(i, o) {
-            text(ui, &p, pos2(cx, r.center().y), Align2::LEFT_CENTER, o.label, font.clone(), fg);
+            let end = text(ui, &p, pos2(cx, r.center().y), Align2::LEFT_CENTER, o.label, font.clone(), fg).right();
+            if !o.note.is_empty() {
+                text(ui, &p, pos2(end + 7.0, r.center().y), Align2::LEFT_CENTER, o.note, font.clone(), t.muted);
+            }
         }
         badge(ui, &p, id.with(("badge", i)), o.badge, pos2(r.right() - 8.0, r.top() + 8.0), t.text);
         if resp.clicked() {
@@ -1098,6 +1101,8 @@ pub fn tabs(ui: &mut Ui, left_center: Pos2, id_salt: &str, opts: &[SegOpt], sele
 pub struct SegOpt<'a> {
     pub icon: Option<Icon>,
     pub label: &'a str,
+    /// What is said after it, quieter: how many it has.
+    pub note: &'a str,
     pub badge: bool,
     /// How much of the option shows, 0..1: options grow in and shrink away.
     pub scale: f32,
@@ -1111,7 +1116,7 @@ impl<'a> SegOpt<'a> {
         self
     }
     pub const fn label(label: &'a str) -> Self {
-        Self { icon: None, label, badge: false, scale: 1.0, off: false }
+        Self { icon: None, label, note: "", badge: false, scale: 1.0, off: false }
     }
     pub fn both(icon: impl Into<Icon>, label: &'a str) -> Self {
         Self { icon: Some(icon.into()), ..Self::label(label) }
@@ -1128,7 +1133,8 @@ fn seg_widths(ui: &Ui, opts: &[SegOpt], sm: bool) -> Vec<f32> {
     opts.iter()
         .map(|o| {
             let icon = if o.icon.is_some() { isz } else { 0.0 };
-            let label = if o.label.is_empty() { 0.0 } else { text_width(ui, o.label, font.clone()) };
+            let note = if o.note.is_empty() { 0.0 } else { text_width(ui, o.note, font.clone()) + 7.0 };
+            let label = if o.label.is_empty() { 0.0 } else { text_width(ui, o.label, font.clone()) + note };
             (pad * 2.0 + icon + label + if icon > 0.0 && label > 0.0 { 7.0 } else { 0.0 }) * o.scale
         })
         .collect()
@@ -1219,7 +1225,10 @@ pub fn segmented_with(ui: &mut Ui, pos: Pos2, align: Align2, id_salt: &str, opts
             cx += isz + 7.0;
         }
         if !o.label.is_empty() {
-            text(ui, &p, pos2(cx, r.center().y), Align2::LEFT_CENTER, o.label, font.clone(), fg);
+            let end = text(ui, &p, pos2(cx, r.center().y), Align2::LEFT_CENTER, o.label, font.clone(), fg).right();
+            if !o.note.is_empty() {
+                text(ui, &p, pos2(end + 7.0, r.center().y), Align2::LEFT_CENTER, o.note, font.clone(), t.muted);
+            }
         }
         badge(ui, &p, id.with(("badge", i)), o.badge, pos2(r.right() - 9.0, r.top() + 8.0), t.text);
         if resp.clicked() && !o.off {

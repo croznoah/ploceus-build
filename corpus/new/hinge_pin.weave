@@ -18,7 +18,7 @@ part leaf_b material PETG {
 part pin material PETG {
   rod = cylinder(d: pin_d, h: leaf_h) at {x: 0, y: 0, z: 0}
 }
-assembly {
+motion {
   leaf_b hinge +z at {x: 0, y: 0, z: 0} range [0, 90]
 }
 check gap(leaf_a, leaf_b) >= 0.2

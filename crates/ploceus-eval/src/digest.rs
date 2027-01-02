@@ -264,6 +264,9 @@ pub fn digest(m: &Model, src: &str, file: &str) -> String {
     o += &crate::loads::digest_lines(m);
     o += &crate::welds::digest_lines(m);
     o += &crate::glues::digest_lines(m);
+    if m.recipe.is_some() {
+        o += "\nassembly: its steps, as the person building it reads them: --detail steps\n";
+    }
     o += &crate::precision::digest_lines(m);
     o += &crate::variant::digest_lines(m, src);
     if !m.diags.is_empty() {

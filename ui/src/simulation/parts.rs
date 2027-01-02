@@ -60,7 +60,10 @@ fn icon(how: How) -> &'static str {
 
 /// "1 failed", "3 passed": a check's counts in their colours, in the order of its bar.
 fn counts(f: &Found, solving: bool) -> Vec<(String, How)> {
-    let all = f.counts();
+    counted(&f.counts(), solving)
+}
+
+pub(super) fn counted(all: &[(How, usize)], solving: bool) -> Vec<(String, How)> {
     let n = |h: How| all.iter().find(|c| c.0 == h).map_or(0, |c| c.1);
     let late = if solving { "solving" } else { "not solved" };
     [(n(How::Fails), "failed", How::Fails), (n(How::ToFix), "to fix", How::ToFix), (n(How::Unproven), "not proven", How::Unproven), (n(How::Unsolved), late, How::Unsolved), (n(How::Close), "close", How::Close), (n(How::Passes), "passed", How::Passes), (n(How::Untested), "not tested", How::Untested)]
@@ -240,7 +243,7 @@ pub(super) fn list(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, act
 }
 
 /// The word for a check that was not made.
-fn untested(f: &Found) -> &'static str {
+pub(super) fn untested(f: &Found) -> &'static str {
     if f.lacks.is_empty() { "Not tested" } else { "Not applicable" }
 }
 
@@ -254,10 +257,9 @@ fn tile(p: &egui::Painter, t: &Theme, center: Pos2, lit: f32) {
     p.rect_filled(Rect::from_center_size(center, vec2(31., 31.)), 9., lerp_color(t.bg2, t.bg3, lit));
 }
 
-/// The same while it is solved: its icon moves.
-pub(crate) fn working_badge(ui: &Ui, p: &egui::Painter, t: &Theme, g: Group, center: Pos2, lit: f32) {
-    tile(p, t, center, lit);
-    icons::paint_moved(p, g.icon(), center, 15., t.text, g.moves(ui.input(|i| i.time)));
+/// The same in the chat, for one that is solved.
+pub(crate) fn still_badge(p: &egui::Painter, t: &Theme, g: Group, center: Pos2, lit: f32) {
+    badge(p, t, g.icon(), center, lit, t.text);
 }
 
 /// One check: how many of its parts passed and failed, and the one thing to know. One that was not
@@ -817,9 +819,14 @@ pub(super) const PLACE: f32 = 52.;
 /// both what goes to it in the view. `lit`: the one the view marks. The one clicked comes back, and
 /// whether to go to it. Figures and bars run to those of another load.
 pub(super) fn spot_list(ui: &mut Ui, t: &Theme, all: &[Row], salt: &str, lit: Option<usize>) -> Option<(usize, bool)> {
+    spots(ui, t, all, salt, lit, false)
+}
+
+/// The same with no box of its own (`bare`), for where nothing is gone to: the chat's card.
+pub(super) fn spots(ui: &mut Ui, t: &Theme, all: &[Row], salt: &str, lit: Option<usize>, bare: bool) -> Option<(usize, bool)> {
     const PAD: f32 = 12.;
     // (Nothing to go to leaves its room to the rest.)
-    let go = if all.iter().any(|r| r.bar.is_some() || matches!(r.pick, Pick::Spot(_) | Pick::Fault(_))) { 28. } else { 0. };
+    let go = if !bare && all.iter().any(|r| r.bar.is_some() || matches!(r.pick, Pick::Spot(_) | Pick::Fault(_))) { 28. } else { 0. };
     let wide = ui.available_width() - 2. * PAD - go;
     let texts: Vec<_> = all
         .iter()
@@ -844,7 +851,7 @@ pub(super) fn spot_list(ui: &mut Ui, t: &Theme, all: &[Row], salt: &str, lit: Op
         .collect();
     let talls: Vec<f32> = all.iter().zip(&texts).map(|(row, x)| if row.bar.is_some() { PLACE } else { 38. } - 18. + x.0.size().y + x.3.as_ref().map_or(0., |g| g.size().y + 1.)).collect();
     let tall = widgets::tween(ui.ctx(), ui.scope_id().with(("places", salt)), talls.iter().sum(), 0.3, widgets::ease);
-    let r = boxed(ui, t, tall);
+    let r = if bare { ui.allocate_exact_size(vec2(ui.available_width(), tall), Sense::hover()).0 } else { boxed(ui, t, tall) };
     let clip = ui.clip_rect();
     ui.set_clip_rect(clip.intersect(r));
     let mut out = None;
@@ -908,7 +915,9 @@ pub(super) fn spot_list(ui: &mut Ui, t: &Theme, all: &[Row], salt: &str, lit: Op
         top += tall;
     }
     ui.set_clip_rect(clip);
-    ui.add_space(8.);
+    if !bare {
+        ui.add_space(8.);
+    }
     out
 }
 
@@ -1082,6 +1091,9 @@ pub(super) struct Shots {
     without: HashSet<&'static str>,
 }
 
+/// How large they are made.
+const SHOT: f32 = 140.;
+
 impl Shots {
     /// A part is solved for its picture.
     pub fn busy(&self) -> bool {
@@ -1100,6 +1112,31 @@ impl Shots {
         drop(r);
         *self = Shots::default();
     }
+
+    /// What was solved for a picture becomes one. True while that still goes on.
+    fn solved(&mut self, renderer: &mut crate::viewer::Renderer, rs: &egui_wgpu::RenderState, ctx: &egui::Context, project: &crate::data::Project, b: &Build, archive: &mut runs::Archive) -> bool {
+        let Some(name) = self.solving else { return false };
+        self.run.poll(archive);
+        if self.run.busy() {
+            return true;
+        }
+        self.solving = None;
+        match (self.run.result.take(), b.part(name)) {
+            (Some(mut field), Some(part)) => {
+                if let Some(a) = self.run.current.as_ref().and_then(|r| answers::strength_of(b, name, &r.case)) {
+                    field.judge(part, a);
+                }
+                let colours = field.surface(&rs.device, field::Metric::Stress);
+                let points: Vec<Vec3> = part.tris.iter().flatten().copied().collect();
+                let o = RenderOpts { field: Some((colours, 0.)), hidden: b.parts.iter().map(|p| p.name).collect(), edges: false, ..Default::default() };
+                let new = renderer.thumbnail_from(rs, project.model, project.theme, &points, Camera::iso(), SHOT, ctx.pixels_per_point().max(1.), 0.3, o);
+                self.stress.insert(name, new);
+            }
+            _ => drop(self.without.insert(name)),
+        }
+        ctx.request_repaint();
+        false
+    }
     fn of_part(&self, part: &str) -> Option<(egui::TextureId, egui::Vec2)> {
         let (t, size) = self.stress.get(part).filter(|_| self.strong).or_else(|| self.own.get(part))?;
         Some((t.tex?, *size))
@@ -1109,7 +1146,6 @@ impl Shots {
 /// Make the pictures a check's page is to show, a few each frame.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn picture(app: &mut App, ui: &Ui, sim: &mut Sim, project: &crate::data::Project, b: &std::sync::Arc<Build>, f: &Found, held: &[answers::Case], building: bool) {
-    const SIZE: f32 = 140.;
     const AT_ONCE: usize = 4;
     let (Some(renderer), Some(rs)) = (app.renderer.as_mut(), app.rs.clone()) else { return };
     let (kind, theme, ppp) = (project.model, project.theme, ui.ctx().pixels_per_point().max(1.));
@@ -1121,7 +1157,7 @@ pub(super) fn picture(app: &mut App, ui: &Ui, sim: &mut Sim, project: &crate::da
     let parts = shown(&f.parts, *all_shown);
     let missing: Vec<_> = parts.iter().map(|p| p.part).filter(|p| !shots.own.contains_key(p)).collect();
     for &part in missing.iter().take(AT_ONCE) {
-        let new = renderer.thumbnail_of(&rs, kind, theme, SIZE, ppp, Some(part).filter(|p| !p.is_empty()));
+        let new = renderer.thumbnail_of(&rs, kind, theme, SHOT, ppp, Some(part).filter(|p| !p.is_empty()).as_slice());
         shots.own.insert(part, new);
     }
     if missing.len() > AT_ONCE {
@@ -1131,26 +1167,8 @@ pub(super) fn picture(app: &mut App, ui: &Ui, sim: &mut Sim, project: &crate::da
     if !shots.strong {
         return;
     }
-    if let Some(name) = shots.solving {
-        shots.run.poll(archive);
-        if shots.run.busy() {
-            return;
-        }
-        shots.solving = None;
-        match (shots.run.result.take(), b.part(name)) {
-            (Some(mut field), Some(part)) => {
-                if let Some(a) = shots.run.current.as_ref().and_then(|r| answers::strength_of(b, name, &r.case)) {
-                    field.judge(part, a);
-                }
-                let colours = field.surface(&rs.device, field::Metric::Stress);
-                let points: Vec<Vec3> = part.tris.iter().flatten().copied().collect();
-                let o = RenderOpts { field: Some((colours, 0.)), hidden: b.parts.iter().map(|p| p.name).collect(), edges: false, ..Default::default() };
-                let new = renderer.thumbnail_from(&rs, kind, theme, &points, Camera::iso(), SIZE, ppp, 0.3, o);
-                shots.stress.insert(name, new);
-            }
-            _ => drop(shots.without.insert(name)),
-        }
-        ui.ctx().request_repaint();
+    if shots.solved(renderer, &rs, ui.ctx(), project, b, archive) {
+        return;
     }
     // (What is asked for elsewhere goes first.)
     let Some(model) = b.analysis.as_ref().filter(|_| !building && !study.busy()) else { return };

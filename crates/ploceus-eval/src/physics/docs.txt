@@ -96,7 +96,7 @@ friction and come apart; screws through one part into another are found and tigh
   Where a pin lies in a hole of metal, the skin under it may give a little: there what pulls counts, and
   the pressure over 2.5 (EN 1993-1-8). Snug or loose, what is beside the hole counts in full.
   check joint_gap(lid, box) <= 0.1 mm          how far the joint opens under the loads
-  Glue is a line of the design, with its strength off the data sheet: `glue lid to box 15 MPa`
+  Glue is a line of the design, its strength off the data sheet last: `glue lid to box with epoxy 15 MPa`
   (its lap shear strength: epoxy on metal 10 to 20, wood glue 5 to 10). `assembly_safety` judges it,
   and without a strength does not pass. The edges of a joint carry the most: past about 25 mm along
   the pull more glue hardly helps, a wider joint does. Peeling, ageing and how thick it lies are not in it.
@@ -171,7 +171,7 @@ Standing and falling:
   check tip_angle(stand, case: phone) >= 10 deg        with a load case's forces
   check water_held(dish, pose: "tray=20") <= 1 ml
 
-Mechanisms (from the `assembly` joints):
+Mechanisms (from the `motion` joints):
   check top(lift.deck, pose: "arm=max") >= 70  measured posed (also bottom, width, depth, height,
                                                gap, clearance): one joint of a closed loop sets
                                                the rest; `min` / `max` are its range's ends

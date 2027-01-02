@@ -1,6 +1,6 @@
 //! The digest's size budget. A big design's digest (many parts, long notes, many warnings)
 //! costs the agent tokens on every build; past the budget the digest is summarised, part by
-//! part, and says what it left out and how to ask for it (`--detail <part|part.feature|code|notes|all>`).
+//! part, and says what it left out and how to ask for it (`--detail <part|part.feature|code|notes|steps|all>`).
 //!
 //! What is never shortened: the first lines (counts, failed checks, partial builds), each part's
 //! size line, the checks, and every error. What is shortened, in this order, until it fits: the
@@ -32,7 +32,38 @@ impl Default for DigestOpts {
 
 /// The digest, summarised to fit `opts.budget` (see the module notes).
 pub fn digest_with(m: &Model, src: &str, file: &str, opts: &DigestOpts) -> String {
-    summarise(&plain(&crate::digest(m, src, file), opts), opts)
+    let text = summarise(&plain(&crate::digest(m, src, file), opts), opts);
+    if !opts.detail.iter().any(|d| d == STEPS) {
+        return text;
+    }
+    // (The last line says how the build ended, and stays last.)
+    let at = text.rfind("\nend: ").map_or(text.len(), |i| i + 1);
+    format!("{}{}{}", &text[..at], steps(m), &text[at..])
+}
+
+/// `--detail steps`: how it goes together, as the person building it reads it.
+const STEPS: &str = "steps";
+
+fn steps(m: &Model) -> String {
+    let g = crate::guide::guide(m, 3000.0);
+    if g.stages.is_empty() {
+        return "\nsteps\n  none: there is nothing to put together\n".into();
+    }
+    let mut o = String::from("\nsteps, as the person building it reads them\n");
+    let mut within = None;
+    for (i, s) in g.stages.iter().enumerate() {
+        if s.within != within && let Some(k) = s.within {
+            let sub = &g.subs[k];
+            o += &format!("  {}, by itself{}:\n", sub.title, if sub.count > 1 { format!(" (make {})", sub.count) } else { String::new() });
+        }
+        within = s.within;
+        let pad = if within.is_some() { "    " } else { "  " };
+        o += &format!("{pad}{}. {}\n", i + 1, s.text);
+        s.glued.iter().for_each(|x| o += &format!("{pad}   glue: {}\n", x.text));
+        s.stuck.iter().for_each(|x| o += &format!("{pad}   {x}\n"));
+        s.tries.iter().for_each(|x| o += &format!("{pad}   try: {x}\n"));
+    }
+    o
 }
 
 /// What a note may take, and what a check that passed may say, before it is cut.
@@ -402,7 +433,7 @@ pub fn summarise(text: &str, opts: &DigestOpts) -> String {
     }
     if !did.is_empty() {
         o += &format!(
-            "summarised: the full digest is {} characters, over the budget of {}; shortened: {}. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)\n",
+            "summarised: the full digest is {} characters, over the budget of {}; shortened: {}. Ask for the rest with --detail <part | part.feature | code | notes | steps | all> (the `build` tool's `detail`)\n",
             full,
             opts.budget,
             did.join(", ")

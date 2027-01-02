@@ -93,7 +93,7 @@ part imu reference {
 }
 
 hardware M3x10 button head x1 at door.lock "Remove before sliding; use a captive washer or tether in service"
-assembly {
+motion {
   door slide -y range [0, door_len] "Keeper screw removed; slide partway for the pack or fully off on the bench"
 }
 

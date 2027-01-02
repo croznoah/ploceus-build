@@ -1,7 +1,7 @@
 //! Joints beyond hinge and slide, worked out from the geometry and traced as a mechanism.
 //!
 //! ```text
-//! assembly {
+//! motion {
 //!   pinion hinge +z at {x: 0, y: 0, z: 0} range [0, 360]
 //!   wheel  gear pinion                 // axis from its gear, ratio from the teeth (−z1/z2)
 //!   pulley belt drive                  // same way round, ratio from the pulleys' radii
@@ -434,7 +434,7 @@ pub(crate) fn resolve(ev: &mut Ev, file: &File, joints: &mut [Joint]) {
     let written: Vec<String> = file
         .items
         .iter()
-        .filter_map(|i| if let Item::Assembly { lines, .. } = i { Some(lines) } else { None })
+        .filter_map(|i| if let Item::Motion { lines, .. } = i { Some(lines) } else { None })
         .flatten()
         .filter(|s| s.clauses.iter().any(|c| matches!(c.kw.name.as_str(), "hinge" | "slide" | "screw") && c.value.is_some()))
         .map(|s| s.subject.name.clone())
@@ -442,7 +442,7 @@ pub(crate) fn resolve(ev: &mut Ev, file: &File, joints: &mut [Joint]) {
     let span_of = |name: &str| -> Span {
         file.items
             .iter()
-            .filter_map(|i| if let Item::Assembly { lines, .. } = i { Some(lines) } else { None })
+            .filter_map(|i| if let Item::Motion { lines, .. } = i { Some(lines) } else { None })
             .flatten()
             .find(|s| s.subject.name == name)
             .map_or(Span::default(), |s| s.span)

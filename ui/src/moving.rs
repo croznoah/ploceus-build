@@ -544,7 +544,7 @@ part stop_ material PLA { s = box(20, 6, h: 20) at {x: 60, y: -40, z: 0} }
 part door material PLA { d = box(4, 60, h: 60) at {x: -20, y: 6, z: 10} }
 part drawer material PLA { d = box(20, 30, h: 20) at {x: 60, y: 10, z: 0} }
 part wheel material PLA { c = cylinder(d: 20, h: 6) at {x: 200, y: 0, z: 0} }
-assembly {
+motion {
   door hinge +z at {x: -20, y: 36, z: 10} range [-90, 0]
   drawer slide -y range [0, 50]
   wheel hinge +z at {x: 200, y: 0, z: 0} continuous

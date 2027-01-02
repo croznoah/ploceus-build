@@ -12,7 +12,7 @@ part base material PETG { body = box(200,200,h:10)
 part arm material PETG { body = box(90,10,h:5) at {x:45,y:0,z:11}
   k = fillet body.top.edges 30 }
 part lost material PETG { body = foo(3) }
-assembly { 
+motion { 
  arm hinge +z at {x:0,y:0,z:0} range [0,180]
 }
 check cycle(arm)

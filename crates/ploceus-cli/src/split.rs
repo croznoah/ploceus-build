@@ -343,10 +343,10 @@ fn plan(src: &str, file: &File) -> Result<Vec<(String, String)>, String> {
     }
     for (i, it) in items.iter().enumerate() {
         match it {
-            Item::Design { .. } | Item::Assembly { .. } | Item::Hardware { .. } | Item::Weld { .. } | Item::Glue { .. } | Item::Use { .. } => dest[i] = Some(Dest::Design),
+            Item::Design { .. } | Item::Motion { .. } | Item::Hardware { .. } | Item::Weld { .. } | Item::Glue { .. } | Item::Use { .. } => dest[i] = Some(Dest::Design),
             // The loads, the printer, how it is mounted and what is accepted are the whole
             // design's, and so are the checks that read the loads.
-            Item::Loads { .. } | Item::Settings { .. } | Item::Accept { .. } => dest[i] = Some(Dest::Design),
+            Item::Loads { .. } | Item::Settings { .. } | Item::Accept { .. } | Item::Group { .. } | Item::Assembly { .. } => dest[i] = Some(Dest::Design),
             Item::Check { expr, .. } if ploceus_eval::reads_loads(expr) => dest[i] = Some(Dest::Design),
             Item::Check { .. } | Item::Precise { .. } => {
                 let gs: BTreeSet<usize> = names_parts[i].iter().map(|&k| group[k]).collect();
@@ -615,9 +615,9 @@ fn loops(src: &str) -> Vec<std::ops::Range<usize>> {
     out
 }
 
-/// A blank line before a block (a part, component, sketch or assembly) unless there is one.
+/// A blank line before a block (a part, component, sketch, motion or assembly) unless there is one.
 fn spaced(t: &mut String, item: &Item) {
-    let block = matches!(item, Item::Part(_) | Item::Component(_) | Item::Sketch { .. } | Item::Assembly { .. });
+    let block = matches!(item, Item::Part(_) | Item::Component(_) | Item::Sketch { .. } | Item::Motion { .. } | Item::Assembly { .. });
     if block && !t.ends_with("\n\n") && !t.is_empty() {
         t.push('\n');
     }
@@ -652,7 +652,7 @@ mod tests {
         let params = std::fs::read_to_string(d.join("params.weave")).unwrap();
         assert!(params.contains("param wall") && !params.contains("lid_t"), "{params}");
         let main = std::fs::read_to_string(d.join("design.weave")).unwrap();
-        assert!(main.contains("include \"parts/lid.weave\"") && main.contains("assembly {") && !main.contains("part box"), "{main}");
+        assert!(main.contains("include \"parts/lid.weave\"") && main.contains("motion {") && !main.contains("part box"), "{main}");
         // Splitting it again is refused: it is in several files already.
         assert!(run(d.join("design.weave").to_str().unwrap(), true, &mut String::new()).is_err());
         let _ = std::fs::remove_dir_all(&d);

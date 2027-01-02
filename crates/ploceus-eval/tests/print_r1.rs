@@ -119,14 +119,14 @@ fn a_design_that_prints_judges_every_made_part() {
 
 #[test]
 fn a_bridge_over_a_slot_a_pin_slides_in_is_not_told_to_narrow_it() {
-    let src = "part base material PLA {\n  plate = box(78, 20, h: 3)\n  cheek = add box(67, 3, h: 8.5) at {x: 0, y: 5, z: 3}\n  track = cut slot(42.6, 3.4) on cheek.side(+y) at {x: 7, z: 7} through\n}\npart pin material PLA print: -y {\n  p = cylinder(d: 3, h: 10) at {x: -10, y: 0, z: 7} along +y\n}\nassembly {\n  pin slide +x range [0, 30]\n}\n";
+    let src = "part base material PLA {\n  plate = box(78, 20, h: 3)\n  cheek = add box(67, 3, h: 8.5) at {x: 0, y: 5, z: 3}\n  track = cut slot(42.6, 3.4) on cheek.side(+y) at {x: 7, z: 7} through\n}\npart pin material PLA print: -y {\n  p = cylinder(d: 3, h: 10) at {x: -10, y: 0, z: 7} along +y\n}\nmotion {\n  pin slide +x range [0, 30]\n}\n";
     let m = evaluate(src);
     let w = m.diags.iter().find(|d| d.code == "W0752").unwrap_or_else(|| panic!("{}", digest(&m, src, "t.weave")));
     let fix = w.fix.clone().unwrap();
     assert!(!fix.contains("narrow the opening") && !fix.contains("add a rib") && !fix.contains("ribs under it"), "{fix}");
     assert!(fix.contains("`track` is the slot `pin` slides along") && fix.contains("vertical through-cut"), "{fix}");
     // With no joint through it, the same bridge gets the ribs.
-    let still = src.replace("assembly {\n  pin slide +x range [0, 30]\n}\n", "");
+    let still = src.replace("motion {\n  pin slide +x range [0, 30]\n}\n", "");
     let m = evaluate(&still);
     let w = m.diags.iter().find(|d| d.code == "W0752").unwrap_or_else(|| panic!("{}", digest(&m, &still, "t.weave")));
     assert!(w.fix.as_deref().unwrap().contains("ribs under it"), "{:?}", w.fix);
@@ -149,7 +149,7 @@ fn a_chamfer_too_small_for_the_gap_still_warns_and_is_made_bigger() {
 fn a_slot_carried_along_a_fixed_rail_is_not_told_to_narrow_it() {
     // The slot is in the part that moves: the fixed rail runs through its channel, so a rib
     // across the channel would stop it just the same.
-    let src = "part rail material PLA print: -z {\n  r = box(120, 24, h: 6)\n}\npart carriage material PLA print: -z {\n  block = box(30, 32, h: 14) at {x: 0, y: 0, z: -1}\n  channel = cut box(30, 24.8, h: 7) at {x: 0, y: 0, z: -1}\n}\nassembly {\n  carriage slide +x range [-30, 40]\n}\n";
+    let src = "part rail material PLA print: -z {\n  r = box(120, 24, h: 6)\n}\npart carriage material PLA print: -z {\n  block = box(30, 32, h: 14) at {x: 0, y: 0, z: -1}\n  channel = cut box(30, 24.8, h: 7) at {x: 0, y: 0, z: -1}\n}\nmotion {\n  carriage slide +x range [-30, 40]\n}\n";
     let m = evaluate(src);
     let w = m.diags.iter().find(|d| d.code == "W0752").unwrap_or_else(|| panic!("{}", digest(&m, src, "t.weave")));
     let fix = w.fix.clone().unwrap();

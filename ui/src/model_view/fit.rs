@@ -124,6 +124,8 @@ pub(super) struct Framer<'a> {
     pub moving: Option<(HashMap<String, f32>, ModelKind)>,
     /// It is still being made, and this is to have room as well.
     pub grows: Option<(Vec3, Vec3)>,
+    /// Where the things bought are that are shown alone, which are no parts.
+    pub bought: Option<(Vec3, Vec3)>,
 }
 
 impl Framer<'_> {
@@ -139,7 +141,9 @@ impl Framer<'_> {
         if parts.is_empty() {
             return self.all(side);
         }
-        Fit::new(self.points(Some(parts), side.dir()), side, self.size, self.room, 0.12, 5.0)
+        let mut points = self.points(Some(parts), side.dir());
+        points.extend(self.bought.into_iter().flat_map(|(lo, hi)| corners(lo, hi)));
+        Fit::new(points, side, self.size, self.room, 0.12, 5.0)
     }
 
     /// A box.

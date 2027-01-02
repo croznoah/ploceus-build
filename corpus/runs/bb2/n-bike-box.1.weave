@@ -54,7 +54,7 @@ part lid material PETG {
   screws = cut hole(M2 clearance) on plate.top at boss_pts through
 }
 
-assembly {
+motion {
   door slide +y range [0, 40]  "slides sideways to open the battery bay"
 }
 

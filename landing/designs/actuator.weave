@@ -128,7 +128,7 @@ hardware M3x8 button x6 at cover.holes
 hardware M3x40 socket x6 at cap.holes
 hardware M3x10 socket x6 at output.holes
 
-assembly {
+motion {
   shaft hinge +z at {x: 0, y: 0, z: 0} continuous "Run the motor"
   bell with shaft
   sun with shaft

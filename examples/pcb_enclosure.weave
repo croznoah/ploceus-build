@@ -104,7 +104,7 @@ part lid material PLA print: flipped {
 }
 
 // ── Assembly: the lid lifts off along +z ──
-assembly {
+motion {
   lid slide +z range [0, 40]  "Lid removal"
 }
 

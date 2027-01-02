@@ -28,7 +28,7 @@ part disc2 material PLA {
   bar  = add box(8, 32, h: 4) on d.top
 }
 
-assembly {
+motion {
   disc1 hinge +z at {x: -25, y: 0}
   disc2 hinge +z at {x: 25, y: 0}
 }

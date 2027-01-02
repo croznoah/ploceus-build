@@ -13,7 +13,7 @@ use crate::widgets::{self, cr, galley, galley_elide, galley_lh, lerp_color, put}
 const HEAD: f32 = 36.0;
 const ROW: f32 = 42.0;
 const MORE: f32 = 36.0;
-const ROUND: f32 = 14.0;
+const ROUND: f32 = super::around::ROUND;
 /// Rows before "Show all".
 const SHOWN: usize = 4;
 
@@ -45,7 +45,7 @@ const PIC: (f32, f32) = (34.0, 2.0);
 
 impl Pic {
     pub(crate) fn of(renderer: &mut crate::viewer::Renderer, rs: &egui_wgpu::RenderState, kind: crate::data::ModelKind, color: egui::Color32, part: &str) -> Option<Pic> {
-        let (target, _) = renderer.thumbnail_of(rs, kind, color, PIC.0, PIC.1, Some(part));
+        let (target, _) = renderer.thumbnail_of(rs, kind, color, PIC.0, PIC.1, &[part]);
         let img = target.snapshot(rs);
         if let Some(tex) = target.tex {
             rs.renderer.write().free_texture(&tex);
@@ -227,7 +227,7 @@ pub(crate) fn card(ui: &mut Ui, at: Pos2, w: f32, card: &Card, id: Id, open: boo
         let p = ui.painter();
         p.rect_filled(line, cr(10.0), alpha(t.bg2, hv));
         let ink = lerp_color(t.text2, t.text, hv);
-        let word = if open { "Show less".to_string() } else { format!("Show all {}", card.rows.len()) };
+        let word = if open { "Show less".to_string() } else { format!("Show all {}", card.count.max(card.rows.len())) };
         let g = put(p, pos2(line.left() + 6.0, line.center().y), Align2::LEFT_CENTER, galley(ui, &word, sans(12.5, 560), ink));
         let turn = widgets::anim(ui, id.with("turn"), open, 0.24);
         icons::paint_rotated(p, icons::CHEVRON_DOWN, pos2(g.right() + 11.0, line.center().y), 14.0, ink, turn * std::f32::consts::PI);

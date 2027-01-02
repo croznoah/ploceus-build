@@ -110,10 +110,10 @@ fn a_part_file_names_the_part_it_fits() {
     assert!(!r.contains("W0520"), "{r}");
 }
 
-/// An assembly block and hardware lines in a part file are read with that file's values.
+/// A motion block and hardware lines in a part file are read with that file's values.
 #[test]
 fn joints_in_a_part_file_use_its_params() {
-    let boxf = "design box\nparam swing = 110\npart box material PLA {\n  body = box(60, 40, h: 30)\n  hollow = shell body.top 2\n}\npart lid material PLA {\n  plate = box(60, 40, h: 3) on box.body.top\n}\nassembly {\n  lid hinge -x at {y: 20, z: 33} range [0, swing]\n}\n";
+    let boxf = "design box\nparam swing = 110\npart box material PLA {\n  body = box(60, 40, h: 30)\n  hollow = shell body.top 2\n}\npart lid material PLA {\n  plate = box(60, 40, h: 3) on box.body.top\n}\nmotion {\n  lid hinge -x at {y: 20, z: 33} range [0, swing]\n}\n";
     let d = Dir::new("joints", &[("box.weave", boxf), ("main.weave", "include \"box.weave\" (swing: 90) as b\n")]);
     let (m, r) = d.build("main.weave");
     assert_eq!(m.errors(), 0, "{r}");

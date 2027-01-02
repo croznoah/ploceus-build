@@ -28,7 +28,7 @@ part pin material PLA {
   body = cylinder(d: 3, h: len - 8) at {x: -len/2 + 4, y: ay, z: az} along +x
 }
 
-assembly {
+motion {
   lid hinge -x at {y: ay, z: az} range [0, 110]
 }
 

@@ -24,7 +24,7 @@ fn detail<'a>(m: &'a Model, text: &str) -> &'a str {
 fn lines_for_each_number_make_parts_joints_checks_and_text() {
     let ring = |from: usize| {
         format!(
-            "let n = 3\npart base material PLA {{\n  plate = cylinder(d: 80, h: 4)\n}}\nfor i in {from}..n {{\n  part roller[i] material PLA {{\n    body = cylinder(d: 16, h: 10) at {{x: 25 * cos(i * 120), y: 25 * sin(i * 120), z: 5}}\n    mark = cut text(\"{{i}}\", size: 5, depth: 0.6) on body.top\n  }}\n}}\nassembly {{\n  for i in {from}..n {{ roller[i] hinge +z at {{x: 25 * cos(i * 120), y: 25 * sin(i * 120), z: 5}} continuous }}\n}}\nfor i in {from}..n {{ check gap(roller[i], base) >= 0.5 }}\ncheck gap(roller[2], roller[3]) >= 10\n"
+            "let n = 3\npart base material PLA {{\n  plate = cylinder(d: 80, h: 4)\n}}\nfor i in {from}..n {{\n  part roller[i] material PLA {{\n    body = cylinder(d: 16, h: 10) at {{x: 25 * cos(i * 120), y: 25 * sin(i * 120), z: 5}}\n    mark = cut text(\"{{i}}\", size: 5, depth: 0.6) on body.top\n  }}\n}}\nmotion {{\n  for i in {from}..n {{ roller[i] hinge +z at {{x: 25 * cos(i * 120), y: 25 * sin(i * 120), z: 5}} continuous }}\n}}\nfor i in {from}..n {{ check gap(roller[i], base) >= 0.5 }}\ncheck gap(roller[2], roller[3]) >= 10\n"
         )
     };
     let m = built(&ring(1));
@@ -120,7 +120,7 @@ fn a_thin_wall_pushed_on_is_not_passed_by_the_whole_cans_section() {
 
 #[test]
 fn a_soft_part_is_squeezed_without_a_warning() {
-    let pump = |soft: &str| format!("part tube reference{soft} {{\n  t = cylinder(d: 8, h: 60) at {{x: 0, y: 0, z: 10}} along +x\n}}\npart roller material PLA {{\n  r = cylinder(d: 20, h: 12) at {{x: 30, y: -6, z: 22}} along +y\n}}\nassembly {{\n  roller slide +x range [-20, 20]\n}}\n");
+    let pump = |soft: &str| format!("part tube reference{soft} {{\n  t = cylinder(d: 8, h: 60) at {{x: 0, y: 0, z: 10}} along +x\n}}\npart roller material PLA {{\n  r = cylinder(d: 20, h: 12) at {{x: 30, y: -6, z: 22}} along +y\n}}\nmotion {{\n  roller slide +x range [-20, 20]\n}}\n");
     assert!(built(&pump("")).diags.iter().any(|d| d.code == "W0520"));
     let m = built(&pump(" soft"));
     assert!(!m.diags.iter().any(|d| matches!(d.code, "W0520" | "W0570")), "{:?}", m.diags);
@@ -302,7 +302,7 @@ fn pushed_a_distance_and_standing_on_its_feet() {
 #[test]
 fn a_range_written_in_degrees_is_in_degrees() {
     let of = |r: &str, how: &str| {
-        let m = evaluate(&format!("param rest = 12\nlet swing = asin(0.5) + rest\npart a material PLA {{ b = box(20, 6, h: 5) }}\nassembly {{ a {how} range {r} }}\n"));
+        let m = evaluate(&format!("param rest = 12\nlet swing = asin(0.5) + rest\npart a material PLA {{ b = box(20, 6, h: 5) }}\nmotion {{ a {how} range {r} }}\n"));
         m.joints.first().map(|j| j.range).ok_or_else(|| m.diags.iter().map(|d| d.code).collect::<Vec<_>>())
     };
     assert_eq!(of("[0, 90]", "hinge +z"), Ok((0.0, 90.0)));
@@ -313,7 +313,7 @@ fn a_range_written_in_degrees_is_in_degrees() {
     assert!(of("[0, 25 deg]", "slide +z").is_err_and(|c| c.contains(&"E0574")));
     assert!(of("[0, 25 mm]", "hinge +z").is_err_and(|c| c.contains(&"E0574")));
     // A pose is given as values too.
-    let m = evaluate("part base material PLA { b = box(60, 60, h: 4) at {x: 0, y: 0, z: -6} }\npart a material PLA { b = box(40, 6, h: 5) at {x: 20, y: 0, z: 0} }\nassembly { a hinge +z at {x: 0, y: 0} range [0, 90] }\ncheck width(a, pose: {a: 90 deg}) <= 6.01\ncheck width(a, pose: {a: max}) <= 6.01\ncheck width(a, pose: \"a=0\") >= 39.9\n");
+    let m = evaluate("part base material PLA { b = box(60, 60, h: 4) at {x: 0, y: 0, z: -6} }\npart a material PLA { b = box(40, 6, h: 5) at {x: 20, y: 0, z: 0} }\nmotion { a hinge +z at {x: 0, y: 0} range [0, 90] }\ncheck width(a, pose: {a: 90 deg}) <= 6.01\ncheck width(a, pose: {a: max}) <= 6.01\ncheck width(a, pose: \"a=0\") >= 39.9\n");
     assert!(m.checks.iter().all(|c| c.pass == Some(true)), "{:?}", m.checks.iter().map(|c| &c.detail).collect::<Vec<_>>());
 }
 
@@ -362,7 +362,7 @@ fn a_strength_check_leaves_details_out() {
 /// A cam fixed to a shaft pushes with its own outline.
 #[test]
 fn a_cam_on_a_shaft_lifts_by_its_own_throw() {
-    let m = evaluate("part shaft material PLA { rod = cylinder(d: 8, h: 40) at {x: 0, y: -20, z: 0} along +y }\npart lifter material PLA { disc = cylinder(r: 13, h: 8) at {x: 0, y: -4, z: -6} along +y\n  bore = cut hole(d: 8) on disc.top at {x: 0, z: 0} through }\npart duck material PLA { stem = box(10, 6, h: 30) at {x: 0, y: 0, z: 7} }\nassembly {\n  shaft hinge +y continuous\n  lifter with shaft\n  duck slide +z cam lifter\n}\n");
+    let m = evaluate("part shaft material PLA { rod = cylinder(d: 8, h: 40) at {x: 0, y: -20, z: 0} along +y }\npart lifter material PLA { disc = cylinder(r: 13, h: 8) at {x: 0, y: -4, z: -6} along +y\n  bore = cut hole(d: 8) on disc.top at {x: 0, z: 0} through }\npart duck material PLA { stem = box(10, 6, h: 30) at {x: 0, y: 0, z: 7} }\nmotion {\n  shaft hinge +y continuous\n  lifter with shaft\n  duck slide +z cam lifter\n}\n");
     assert!(m.diags.is_empty(), "{:?}", m.diags);
     let duck = m.joints.iter().find(|j| j.part == "duck").unwrap();
     let most = duck.cam.as_ref().unwrap().iter().map(|p| p.1).fold(0.0, f64::max);
@@ -437,7 +437,7 @@ fn fine_details_do_not_keep_a_part_from_being_solved() {
 /// An accepted click does not hide running into something else.
 #[test]
 fn one_reason_does_not_accept_two_collisions() {
-    let src = |x: &str| format!("part slider material PLA {{ b = box(10, 10, h: 10) at {{z: 1}} }}\npart bump material PLA {{ b = box(2, 10, h: 3) at {{x: 15, y: 0, z: 9.5}} }}\npart post material PLA {{ b = box(4, 4, h: 8) at {{x: 30, y: 0, z: 2}} }}\nassembly {{ slider slide +x range [0, 40] }}\naccept W0570 slider \"{x}\"\n");
+    let src = |x: &str| format!("part slider material PLA {{ b = box(10, 10, h: 10) at {{z: 1}} }}\npart bump material PLA {{ b = box(2, 10, h: 3) at {{x: 15, y: 0, z: 9.5}} }}\npart post material PLA {{ b = box(4, 4, h: 8) at {{x: 30, y: 0, z: 2}} }}\nmotion {{ slider slide +x range [0, 40] }}\naccept W0570 slider \"{x}\"\n");
     let codes = |s: &str| evaluate(s).diags.iter().map(|d| d.code.to_string()).collect::<Vec<_>>();
     assert_eq!(codes(&src("clicks over the bump")), ["W0570", "W0593"]);
     assert_eq!(codes(&src("clicks over the bump and pushes the post")), [""; 0]);
@@ -493,7 +493,7 @@ fn a_for_can_be_one_line_after_a_colon() {
     let names = |m: &Model| m.parts[0].features.iter().map(|f| f.name.clone()).collect::<Vec<_>>();
     assert_eq!(names(&long), names(&short));
     assert_eq!(volume(&long, 0), volume(&short, 0));
-    let m = built("for i, w in [10, 20]: part s[i] material PLA { b = box(w, 10, h: 5) at {x: 40 * i, y: 0} }\nassembly { for i in 1..2: s[i] slide +x range [0, 5] }\n");
+    let m = built("for i, w in [10, 20]: part s[i] material PLA { b = box(w, 10, h: 5) at {x: 40 * i, y: 0} }\nmotion { for i in 1..2: s[i] slide +x range [0, 5] }\n");
     assert_eq!((m.parts.len(), m.joints.len()), (2, 2));
 }
 
@@ -615,7 +615,7 @@ fn edges_takes_several_features_and_two_places_are_refused() {
 
 #[test]
 fn a_geneva_wheel_follows_its_crank_in_steps() {
-    let geneva = |slot: f64| format!("let c = 40\nlet r = c * sin(45)\nlet at_pin(a) = -45 - atan2(r * sin(a), c - r * cos(a))\npart crank material PLA {{\n  disc = cylinder(d: 2 * r + 10, h: 4)\n  pin = add cylinder(d: 5, h: 8) at {{x: -r, y: 0, z: 4}}\n}}\npart wheel material PLA {{\n  disc = cylinder(d: 2 * r, h: 5) at {{x: c, y: 0, z: 5}}\n  for i in 0..3: slot[i] = cut stroke([5, 0], [30, 0], w: {slot}, h: 7, round: true) at {{x: c, y: 0, z: 4}} spin 45 + 90 * i\n}}\nassembly {{\n  crank hinge +z at {{x: 0, y: 0}} continuous\n  wheel hinge +z at {{x: c, y: 0}} follows crank steps [for k in -9..9: [180 + 5 * k, at_pin(5 * k)]]\n}}\n");
+    let geneva = |slot: f64| format!("let c = 40\nlet r = c * sin(45)\nlet at_pin(a) = -45 - atan2(r * sin(a), c - r * cos(a))\npart crank material PLA {{\n  disc = cylinder(d: 2 * r + 10, h: 4)\n  pin = add cylinder(d: 5, h: 8) at {{x: -r, y: 0, z: 4}}\n}}\npart wheel material PLA {{\n  disc = cylinder(d: 2 * r, h: 5) at {{x: c, y: 0, z: 5}}\n  for i in 0..3: slot[i] = cut stroke([5, 0], [30, 0], w: {slot}, h: 7, round: true) at {{x: c, y: 0, z: 4}} spin 45 + 90 * i\n}}\nmotion {{\n  crank hinge +z at {{x: 0, y: 0}} continuous\n  wheel hinge +z at {{x: c, y: 0}} follows crank steps [for k in -9..9: [180 + 5 * k, at_pin(5 * k)]]\n}}\n");
     let m = built(&geneva(5.6));
     assert!(!m.diags.iter().any(|d| d.code == "W0570" || d.code == "W0711"), "{:?}", m.diags);
     let said: Vec<&str> = m.notes.iter().map(|n| n.text.as_str()).collect();
@@ -647,7 +647,7 @@ fn said(m: &Model) -> String {
 #[test]
 fn a_catch_passed_just_before_the_end_of_the_range_is_seen() {
     // The arm is free at 85 degrees and at its end, 90, and passes a ridge between them.
-    let arm = |ridge: &str| said(&built(&format!("part base material PLA {{\n  foot = box(20, 20, h: 5) at {{x: 0, y: 0, z: -20}}\n  post = add box(4, 4, h: 65) at {{x: 0, y: 0, z: -15}}\n{ridge}}}\npart arm material PLA {{ bar = box(x: 40, y: 2, z: 2) at {{x: 25, y: 0, z: 10}} }}\nassembly {{ arm hinge +z at {{x: 0, y: 0}} range [0, 90] }}\n")));
+    let arm = |ridge: &str| said(&built(&format!("part base material PLA {{\n  foot = box(20, 20, h: 5) at {{x: 0, y: 0, z: -20}}\n  post = add box(4, 4, h: 65) at {{x: 0, y: 0, z: -15}}\n{ridge}}}\npart arm material PLA {{ bar = box(x: 40, y: 2, z: 2) at {{x: 25, y: 0, z: 10}} }}\nmotion {{ arm hinge +z at {{x: 0, y: 0}} range [0, 90] }}\n")));
     let ridge = "  top = add box(4, 45, h: 4) at {x: 0, y: 20, z: 40}\n  drop = add cylinder(d: 1, h: 32) at {x: 40 * sin(2.5), y: 40 * cos(2.5), z: 9}\n";
     assert!(arm(ridge).contains("snaps past `base`"), "{}", arm(ridge));
     assert!(!arm("").contains("snaps past"));

@@ -5,9 +5,29 @@ description: Designs in several files - one file per part, an assembly file that
 
 # Designs in several files
 
-Write a design in one file. To split it, run `ploceus split design.weave`: it writes the layout below (each part in `parts/`, what two or more files read in `params.weave`, `design.weave` the assembly that includes them), builds the design before and after, and writes nothing if any part would change. Split when the user wants parts in separate files, or once the file passes about ten parts. Do not lay a design out over files by hand. What follows is how to work in the split files.
+Write a design in one file. To split it, run `ploceus split design.weave`: it writes the layout below (each part in `parts/`, what two or more files read in `params.weave`, `design.weave` the assembly that includes them), builds the design before and after, and writes nothing if any part would change. Do not lay a design out over files by hand.
 
-A part file is a design of its own: `design` line, params, parts, checks. It builds alone. An assembly file `include`s part files: their parts are built and checked here, with the assembly's own `assembly`, `hardware` and `check` lines across all of them.
+## When to split
+
+Split when a file of its own does something for a part or an area:
+
+- The user wants to change, print or share parts separately, or says so.
+- The same part is built more than once in different sizes, or is wanted in another design too (one gear file, two gears).
+- One area stands by itself: it has its own sizes and checks, meets the rest in a place or two, and is worked on for a while alone (a gearbox, a hinge, a motor mount). Its file builds without the rest, so each try is quicker.
+- Edits keep hitting the wrong place, or you reread hundreds of lines to change one part.
+
+Keep one file when:
+
+- It only has many parts. Groups sort the parts list; files do not.
+- The parts share most of their sizes, or are cut from each other's faces: nearly everything would move to `params.weave`, and every change would touch several files.
+- The design is still taking shape. Split once its main sizes have settled.
+
+If none of these clearly holds, leave it in one file, and do not ask the user about it.
+
+## Working in the split files
+
+
+A part file is a design of its own: `design` line, params, parts, checks. It builds alone. An assembly file `include`s part files: their parts are built and checked here, with the assembly's own `motion`, `assembly`, `hardware` and `check` lines across all of them.
 
 ```
 pcb_enclosure/
@@ -62,7 +82,7 @@ include "parts/pcb.weave"
 include "parts/box.weave"
 include "parts/lid.weave"
 
-assembly { lid slide +z range [0, 40] "Lid removal" }
+motion { lid slide +z range [0, 40] "Lid removal" }
 check gap(lid, pcb) >= 1                  // parts that run into each other are always warned about
 ```
 
@@ -102,5 +122,5 @@ include "parts/gear.weave" (teeth: z_large) as wheel at {x: centre} spin 180 / z
 ## When to split
 
 - The same part several times with different sizes: one part file, several `include … (…) as …` lines.
-- Keep the assembly short: includes, `assembly`, `hardware`, and the checks across parts. Checks of one part go in its own file.
+- Keep the assembly short: includes, `motion`, `assembly`, `hardware`, and the checks across parts. Checks of one part go in its own file.
 - `load`, `loadcase`, `fixed`, `rests`, `heat`, `ambient`, `fan`, `printer`, `accept` and `variant` lines go in the assembly (`design.weave`): in an included file they count only when that file is built alone. Checks that read them can stand in either.
