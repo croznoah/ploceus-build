@@ -121,7 +121,9 @@ friction and come apart; screws through one part into another are found and tigh
   careful guess for its size and material, said on the check's line). It needs screws that hold:
   a bolt right through wants its nut on its line (`nut: lock`). Each screw (class 8.8, or what its
   line says: `hardware M4x20 brass socket`, `A2-70`, `12.9`) and the
-  thread it is in must hold too, or both checks fail. A load on a part nothing holds is
+  thread it is in must hold too, or both checks fail: also for a plate the screw only goes through, and
+  across a gap between what it holds (put a spacer there, as a part). Tightening does not help once the
+  plates are pulled apart: the screw then takes all of the pull. A load on a part nothing holds is
   not answered. A `bought` or `reference` part counts once it has a `material`, `fixed` or a load; leave these
   out and it is not solved. (`fixed` on its own line, `part table reference fixed {`, is for motion:
   strength wants a line `fixed table.top.bottom`.)
@@ -200,11 +202,15 @@ Mechanisms (from the `assembly` joints):
                                                A slide pushed off its middle rubs far more: guide
                                                it over a long way. Gears and belts push on their
                                                pins too (a belt as with 1.5 times what it pulls).
-                                               Weight is toward -z, or as the case's `gravity`
-                                               line or `gravity: -y` here says
+                                               Weight is toward -z, or as a `gravity` line or
+                                               `gravity: -y` here says. No `case:`: the loads
+                                               outside any `loadcase`
   check gear_safety(pinion.g, torque: 0.5 N*m, cycles: 1000000) >= 1.5    the foot of a gear's
-                                               tooth; no other strength check judges teeth
-  check holds_at(lid, 60, friction: 30 N*mm)   `spring: 2 N*mm/deg`, `rest: 0`
+                                               tooth, as wide as it is on the finished part and its
+                                               partner reaches, over the rim left under it; no
+                                               other strength check judges teeth
+  check holds_at(lid, 60, friction: 30 N*mm)   `spring: 2 N*mm/deg`, `rest: 0`; loads and gravity
+                                               as for `drive_torque`
   check sequence("top=5", "leg1=90, leg2=90", "top=90")   folding or unlocking, step by step: each
                                                step moves the joints it names from where they are,
                                                and every pair of parts is looked at on the way

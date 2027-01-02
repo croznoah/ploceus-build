@@ -364,7 +364,8 @@ pub(super) fn steps_for(steps: usize, turns: f64) -> usize {
     steps * (turns as usize).clamp(1, 4)
 }
 
-/// A load case's forces on the moving links, and the links' weight.
+/// A load case's forces on the moving links, and the links' weight. With no `case:`, what the design says outside any
+/// `loadcase`: its loads, and which way down is.
 pub(super) fn loads_for(cx: &Cx, args: &[Arg], mech: &Mechanism) -> Res<(Vec<Load>, String)> {
     let weight = |g: ploceus_geom::Vec3| {
         let way = crate::loads::dir_text(g.normalized());
@@ -386,12 +387,34 @@ pub(super) fn loads_for(cx: &Cx, args: &[Arg], mech: &Mechanism) -> Res<(Vec<Loa
             true
         }
     };
-    if let Some(c) = named(args, "case") {
-        let name = match &c.kind {
-            ExprKind::Name(n) | ExprKind::Str(n) => n.clone(),
+    // On a moving part, or on what it carries.
+    let link = |part: &str| {
+        let owner = cx.model.joints.iter().find(|j| j.part == part || j.carries.iter().any(|c| c == part))?;
+        mech.links.iter().position(|x| x.name == owner.part)
+    };
+    let asked = match named(args, "case") {
+        Some(c) => match &c.kind {
+            ExprKind::Name(n) | ExprKind::Str(n) => Some(n.clone()),
             _ => return Err("`case:` names a load case".into()),
-        };
-        let lc = cx.model.loads.iter().find(|x| x.name == name).ok_or_else(|| format!("no load case `{name}` (write `loadcase {name} {{ load 10 N at arm.tip toward -z }}`)"))?;
+        },
+        None => None,
+    };
+    let case = match &asked {
+        Some(name) => Some(cx.model.loads.iter().find(|x| x.name == *name).ok_or_else(|| format!("no load case `{name}` (write `loadcase {name} {{ load 10 N at arm.tip toward -z }}`)"))?),
+        None => cx.model.loads.iter().find(|x| x.name == "main"),
+    };
+    if case.is_none() && !said {
+        let mut ways = cx.model.loads.iter().filter_map(|c| c.gravity.as_ref()).map(|g| g.accel).filter(|a| a.length() > 0.0);
+        if let Some(a) = ways.next() {
+            if ways.any(|b| (a - b).length() > 1e-6 * a.length()) {
+                return Err("its load cases do not agree on which way down is: name one with `case:`, or say it with `gravity: -y`".into());
+            }
+            (loads[0], text) = weight(a);
+        }
+    }
+    let others: Vec<String> = if asked.is_some() { Vec::new() } else { cx.model.loads.iter().filter(|c| c.name != "main" && c.loads.iter().any(|l| link(&l.part).is_some())).map(|c| format!("`{}`", c.name)).collect() };
+    if let Some(lc) = case {
+        let name = &lc.name;
         if let Some(why) = &lc.refused {
             return Err(why.clone());
         }
@@ -402,10 +425,7 @@ pub(super) fn loads_for(cx: &Cx, args: &[Arg], mech: &Mechanism) -> Res<(Vec<Loa
         }
         let mut used = Vec::new();
         for l in &lc.loads {
-            // On a moving part, or on what it carries.
-            let owner = cx.model.joints.iter().find(|j| j.part == l.part || j.carries.contains(&l.part)).map(|j| j.part.clone());
-            let Some(o) = owner else { continue };
-            let Some(link) = mech.links.iter().position(|x| x.name == o) else { continue };
+            let Some(link) = link(&l.part) else { continue };
             match l.kind {
                 crate::loads::LoadKind::Torque => loads.push(Load::Torque { link, torque: l.direction * l.magnitude }),
                 _ => {
@@ -418,12 +438,15 @@ pub(super) fn loads_for(cx: &Cx, args: &[Arg], mech: &Mechanism) -> Res<(Vec<Loa
             }
             used.push(format!("`{}`", l.text));
         }
-        if used.is_empty() && lc.gravity.is_none() {
+        if asked.is_some() && used.is_empty() && lc.gravity.is_none() {
             return Err(format!("load case `{name}` puts nothing on a moving part"));
         }
         if !used.is_empty() {
             text = format!("{} and {text}", used.join(", "));
         }
+    }
+    if !others.is_empty() {
+        text += &format!(" (not what load case {} puts on it: `case:` names one)", others.join(", "));
     }
     Ok((loads, text))
 }
@@ -564,14 +587,17 @@ struct Moved {
     /// How far from its axis what it turns with it reaches, mm.
     reach: f64,
     held: Vec<String>,
+    /// What pushes on it: its weight, and the loads of its case.
+    by: String,
 }
 
-fn moved(cx: &Cx, k: usize, steps: usize) -> Res<Moved> {
+fn moved(cx: &Cx, args: &[Arg], k: usize, steps: usize) -> Res<Moved> {
     let j = &cx.model.joints[k];
     if matches!(j.kind, JointKind::Screw | JointKind::Ball) {
         return Err(format!("`{}` moves on a {} joint: runs with momentum are simulated for hinges and slides only for now", j.part, if j.kind == JointKind::Screw { "screw" } else { "ball" }));
     }
     let (mech, index, held) = mechanism(cx, Some(k))?;
+    let (loads, by) = loads_for(cx, args, &mech)?;
     let s = if j.turns() { std::f64::consts::PI / 180.0 } else { 1.0 };
     // (Never back where it all was: a few turns either way, and no end to them.)
     let again = if j.endless { moves(cx).repeats_after(&j.part) } else { Some(1) };
@@ -580,12 +606,15 @@ fn moved(cx: &Cx, k: usize, steps: usize) -> Res<Moved> {
     let from = j.range.0 * s - if again.is_none() { turn * f64::from(AWAY) } else { 0.0 };
     let range = (from, from + turn * f64::from(turns));
     let sw = crate::kin::sweep(&mech, index[k], range.0, range.1, &SweepSettings { steps: steps * turns as usize, mesh_every: 100_000, ..SweepSettings::default() });
-    let mut track = Track::new(&mech, &sw, &[Load::Weight { g: v3(0.0, 0.0, -ploceus_lang::units::G_MM) }]).ok_or("no mass")?;
+    let mut track = Track::new(&mech, &sw, &loads).ok_or_else(|| {
+        let goes = sw.samples.windows(2).any(|w| w[1].drive - w[0].drive > 1e-12);
+        if goes { format!("nothing that moves with `{}` weighs anything", j.part) } else { format!("`{}` cannot be moved by itself: what it is geared to locks it (a wheel does not turn its worm). Ask it of the one that drives it", j.part) }
+    })?;
     track.round = j.endless && again.is_some() && sw.lock.is_none();
     let going: Vec<usize> = (0..mech.links.len()).filter(|&i| mech.links[i].mass > 0.0 && sw.samples.iter().any(|p| p.twists[i].0.length() + p.twists[i].1.length() > 1e-9)).collect();
     let own = super::mass::moving_set(cx, j);
     let reach = own.iter().filter_map(|&i| cx.mesh(i)).flat_map(|m| m.positions.iter().map(|p| { let r = *p - j.point; (r - j.axis * r.dot(j.axis)).length() }).collect::<Vec<_>>()).fold(0.0, f64::max);
-    Ok(Moved { track, mass: going.iter().map(|&i| mech.links[i].mass).sum(), parts: going.len(), reach, held })
+    Ok(Moved { track, mass: going.iter().map(|&i| mech.links[i].mass).sum(), parts: going.len(), reach, held, by })
 }
 
 /// `holds_at(lid, 60, friction: 30 N*mm, spring: 2 N*mm/deg, rest: 0)`.
@@ -613,7 +642,8 @@ pub(crate) fn holds_at(cx: &Cx, args: &[Arg]) -> Res<Answer> {
         Some(e) => {
             let k = match cx.eval(e)? {
                 crate::Value::Num(x, Some(d)) if d == (if hinge { Dim::TORQUE.per(Dim::ANGLE) } else { Dim::STIFFNESS }) => x,
-                crate::Value::Num(x, None) => x,
+                // (A plain number is in what its own docs ask for: per degree, and not per radian.)
+                crate::Value::Num(x, None) => if hinge { x.to_degrees() } else { x },
                 other => return Err(format!("`spring:` is a stiffness ({}), got {}", if hinge { "N*mm/deg" } else { "N/mm" }, other.describe())),
             };
             let rest = match named(args, "rest") {
@@ -628,7 +658,7 @@ pub(crate) fn holds_at(cx: &Cx, args: &[Arg]) -> Res<Answer> {
     if !j.endless && (v < j.range.0 - 1e-6 || v > j.range.1 + 1e-6) {
         return Err(format!("`{name}` does not get to {}{unit}: its range is {} to {}{unit}", trim(v), trim(j.range.0), trim(j.range.1)));
     }
-    let all = moved(cx, k, 360)?;
+    let all = moved(cx, args, k, 360)?;
     let s = if hinge { std::f64::consts::PI / 180.0 } else { 1.0 };
     let (lo, hi) = all.track.range();
     if v * s < lo - 1e-6 || v * s > hi + 1e-6 {
@@ -638,9 +668,10 @@ pub(crate) fn holds_at(cx: &Cx, args: &[Arg]) -> Res<Answer> {
     let spring_t = spring.map_or(0.0, |(k, rest)| -k * (v - rest) * s);
     let net = load + spring_t;
     let mut detail = format!(
-        "at {}{unit} gravity {} `{name}`{} ({}) with {}{}, against {} of friction",
+        "at {}{unit} {} {} `{name}`{} ({}) with {}{}, against {} of friction",
         trim(v),
-        if hinge { "turns" } else { "pushes" },
+        if all.by == "the parts' weight" { "gravity" } else { &all.by },
+        match (hinge, all.by.contains(" and ")) { (true, false) => "turns", (true, true) => "turn", (false, false) => "pushes", (false, true) => "push" },
         if all.parts > 1 { ", with all that moves with it" } else { "" },
         show(all.mass * 1e-3, Dim::MASS),
         show((load.abs() * 100.0).round() / 100.0, fdim),
@@ -703,7 +734,7 @@ pub(crate) fn drive_time(cx: &Cx, args: &[Arg]) -> Res<Answer> {
     let unit = if hinge { "°" } else { " mm" };
     // Swept twice as finely it takes as long, but for what is said to be the error.
     let runs = [360, 720].map(|steps| {
-        moved(cx, k, steps).map(|m| {
+        moved(cx, args, k, steps).map(|m| {
             let end = j.range.1 * s;
             let r = m.track.run(j.range.0 * s, &Drive { motor: Some(Motor { stall, free_speed: speed }), friction, to: Some(end), ..Drive::default() });
             (m, r)
@@ -711,7 +742,7 @@ pub(crate) fn drive_time(cx: &Cx, args: &[Arg]) -> Res<Answer> {
     });
     let [rough, fine] = runs;
     let (rough, (all, r)) = (rough?.1, fine?);
-    let tier = format!("[tier: run with momentum of {}, with the motor's torque-speed line, gravity and joint friction]{}", if all.parts > 1 { format!("all {} parts that move", all.parts) } else { "what it moves".into() }, held_text(&all.held));
+    let tier = format!("[tier: run with momentum of {}, with the motor's torque-speed line, {} and joint friction]{}", if all.parts > 1 { format!("all {} parts that move", all.parts) } else { "what it moves".into() }, if all.by == "the parts' weight" { "gravity" } else { &all.by }, held_text(&all.held));
     let top = r.top * if hinge { all.reach } else { 1.0 } / 1000.0;
     // (Where the linkage locks its range ends, and that is no way there.)
     let there = |r: &Run| r.how == How::There;

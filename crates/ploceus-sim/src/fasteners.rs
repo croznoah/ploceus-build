@@ -460,6 +460,10 @@ impl Grade {
         let area = std::f64::consts::FRAC_PI_4 * (d - 0.9382 * pitch).max(0.5 * d).powi(2);
         (self.yields * area, 0.6 * self.yields * area)
     }
+    /// The moment that folds it over the same area, N·mm: once it gives all through.
+    pub fn folds(&self, d: f64, pitch: f64) -> f64 {
+        self.yields * (d - 0.9382 * pitch).max(0.5 * d).powi(3) / 6.0
+    }
     /// The torque that draws it as tight as it should be (70% of where it gives), N·mm, with the
     /// usual nut factor of 0.2.
     pub fn torque(&self, d: f64, pitch: f64) -> f64 {

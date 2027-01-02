@@ -712,21 +712,23 @@ pub(crate) fn how_long(cx: &Cx, name: &str, args: &[ploceus_lang::ast::Arg]) -> 
 /// environment preset plus its own heat, or the heat solve) against the glass transition or
 /// heat-deflection temperature for how it is loaded.
 ///
-/// With heat only in load cases and none named, each is looked at and the worst is the answer.
+/// With several cases and none named, each is looked at and the worst is the answer.
 pub(crate) fn keeps_shape(cx: &Cx, args: &[ploceus_lang::ast::Arg]) -> Res<Answer> {
     let (case, c) = cx.climate(args)?;
-    let hot: Vec<&(String, Climate)> = cx.climates.iter().filter(|(_, k)| k.refused.is_none() && !(k.sources.is_empty() && k.held.is_empty())).collect();
-    if named(args, "case").is_some() || !(c.sources.is_empty() && c.held.is_empty()) || hot.is_empty() {
+    if named(args, "case").is_some() || cx.climates.len() < 2 {
         return shape_in(cx, args, &case, &c).map(|a| a.0);
     }
     let mut worst: Option<(Answer, f64, &str)> = None;
-    for (n, k) in hot {
+    for (n, k) in &cx.climates {
+        if let Some(why) = &k.refused {
+            return Err(why.clone());
+        }
         let (a, t) = shape_in(cx, args, n, k)?;
         if worst.as_ref().is_none_or(|w| t > w.1) {
             worst = Some((a, t, n));
         }
     }
-    let (a, _, n) = worst.expect("a case with heat");
+    let (a, _, n) = worst.expect("one of several cases");
     Ok(match a {
         Answer::Verdict(pass, s) => Answer::Verdict(pass, format!("{s} (load case `{n}`, the hottest)")),
         a => a,

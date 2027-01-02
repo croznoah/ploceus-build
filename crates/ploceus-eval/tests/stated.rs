@@ -178,3 +178,106 @@ fn a_worm_loses_most_of_what_drives_it() {
     let n = after(&r.detail, "drive_torque is");
     assert!((n / want - 1.0).abs() < 0.02, "{n} against {want}: {}", r.detail);
 }
+
+/// A bar on a hinge, of a design whose weight pulls toward -y, with 5 N at its end: 38.5 and 500 N·mm. Both were left
+/// out, and it "stayed where it was put".
+#[test]
+fn a_mechanism_hears_the_designs_gravity_and_loads() {
+    let arm = |more: &str| one(&format!("part base material s235 {{ b = box(20, 20, h: 10) at {{x: 0, y: 0, z: -100}} }}\npart arm material s235 {{ b = box(100, 10, h: 10) at {{x: 50, y: 0, z: 0}} }}\nassembly {{ arm hinge +z at {{x: 0, y: 0, z: 0}} range [-90, 90] }}\ngravity toward -y\nfixed base.b.bottom\n{more}\n"));
+    assert_eq!(arm("check holds_at(arm, 0, friction: 30 N*mm)").pass, Some(false));
+    assert_eq!(arm("check holds_at(arm, 0, friction: 40 N*mm)").pass, Some(true));
+    assert_eq!(arm("check holds_at(arm, 0, friction: 30 N*mm, gravity: -z)").pass, Some(true));
+    let loaded = |check: &str| arm(&format!("load 5 N on arm.b.side(+x) toward -y\ncheck {check}"));
+    assert_eq!(loaded("holds_at(arm, 0, friction: 500 N*mm)").pass, Some(false));
+    assert_eq!(loaded("holds_at(arm, 0, friction: 550 N*mm)").pass, Some(true));
+    let d = loaded("drive_torque(arm) <= 30 N*mm");
+    assert!((after(&d.detail, "drive_torque is") - 538.5).abs() < 1.0, "{}", d.detail);
+    // Of a case that is not named, it says so.
+    let d = arm("loadcase hit { load 5 N on arm.b.side(+x) toward -y }\ncheck drive_torque(arm) <= 40 N*mm");
+    assert!(d.pass == Some(true) && d.detail.contains("not what load case `hit` puts on it"), "{}", d.detail);
+}
+
+/// A plain number for a spring is per degree, as its docs say; it was taken per radian, 57 times softer.
+#[test]
+fn a_spring_without_a_unit_is_per_degree() {
+    let r = one("part base material s235 { b = box(20, 60, h: 10) at {x: 0, y: 0, z: -100} }\npart arm material s235 { b = box(100, 10, h: 10) at {x: 50, y: 10, z: -5} }\nassembly { arm hinge -y at {x: 0, y: 0, z: 0} range [-90, 120] }\ncheck holds_at(arm, 90, friction: 30 N*mm, spring: 0.5, rest: 0)\n");
+    assert!(r.pass == Some(false) && r.detail.contains("the spring with 45 N"), "{}", r.detail);
+}
+
+/// What a gear's tooth bends with is what is there: its width on the finished part, the rim under it, and what of it
+/// its partner reaches; in the room the design says, loads or none.
+#[test]
+fn a_gear_is_judged_by_what_is_left_of_it() {
+    let of = |src: &str| after(&one(src).detail, "gear_safety is");
+    let gear = |cut: &str| of(&format!("part a material s355 {{ g = gear(teeth: 20, module: 2, h: 20)\n{cut} }}\ncheck gear_safety(a.g, torque: 10 N*m) >= 1\n"));
+    let whole = gear("");
+    assert!((gear("bore = cut hole(d: 10) on g.top through") / whole - 1.0).abs() < 0.01);
+    let narrow = gear("off = cut tube(od: 60, id: 30, h: 15) on g.top");
+    assert!((narrow / whole - 0.25).abs() < 0.005, "{narrow} of {whole}");
+    // ISO 6336-3: 1.6 ln(2.242 x 4.5 / 1) = 3.70 for 1 mm under teeth 4.5 high.
+    let thin = gear("bore = cut hole(d: 33) on g.top through");
+    assert!((whole / thin - 3.7).abs() < 0.05, "{thin} of {whole}");
+    let pair = of("part pin material s355 { g = gear(teeth: 20, module: 2, h: 20) }\npart wheel material s355 { g = gear(teeth: 40, module: 2, h: 4, backlash: 0.1) at {x: 60, y: 0, z: 8} spin 4.5 }\ncheck gear_safety(pin.g, torque: 10 N*m) >= 1\n");
+    assert!((pair / whole - 0.4).abs() < 0.01, "{pair} of {whole}");
+    let warm = |room: &str| of(&format!("printer {{ infill: 100 }}\n{room}part a material PETG {{ g = gear(teeth: 20, module: 2, h: 20) }}\ncheck gear_safety(a.g, torque: 1 N*m) >= 1\n"));
+    assert!(warm("ambient 60 degC\n") < 0.7 * warm(""));
+}
+
+/// The first of its cases is not the worst.
+#[test]
+fn keeps_shape_looks_at_every_case_with_heat() {
+    let r = one("part plate material al6061 { b = box(60, 60, h: 5) at {x: 0, y: 0, z: -5} }\npart chip material PETG { b = box(20, 20, h: 5) }\nloadcase idle { heat 25 degC on plate.b.bottom\n  heat 0.1 W in chip }\nloadcase full { heat 25 degC on plate.b.bottom\n  heat 90 degC on chip.b.top }\ncheck keeps_shape(chip)\n");
+    assert!(r.pass == Some(false) && r.detail.contains("`full`"), "{}", r.detail);
+}
+
+/// A twist written before the load that shakes it: that load stood still, and the twist never shook. (Softly held off
+/// what it rings at, the three are the same but for 1 N·mm.)
+#[test]
+fn a_twist_before_a_load_does_not_hide_it_from_shaking() {
+    let bar = |case: &str| after(&one(&format!("part bar material al6061 made: machined {{ b = box(100, 20, h: 5) at {{x: 50, y: 0, z: 0}} }}\nfixed bar.b.side(-x)\n{case}check shake_stress(bar, at: 20 Hz) <= 50 MPa\n")).detail, "shake_stress is");
+    let (load, twist) = ("load 5 N on bar.b.side(+x) toward -z\n", "torque 1 N*mm on bar.b.side(+x) around +x\n");
+    let (plain, after_it) = (bar(load), bar(&format!("{twist}{load}")));
+    assert!((after_it / plain - 1.0).abs() < 0.02, "{after_it} for {plain}");
+    assert!(bar("torque 1000 N*mm on bar.b.side(+x) around +x\n") > 1.0);
+}
+
+const STACK: &str = "part base material s355 { b = box(40, 40, h: 20) at {x: 0, y: 0, z: -20}\n  t = cut hole(M8 tap, depth: 16) on b.top }\npart mid material s355 { b = box(40, 40, h: 10)\n  h = cut hole(MID) on b.top through }\npart cap material s355 { b = box(40, 40, h: 10) at {x: 0, y: 0, z: 10}\n  h = cut hole(M8 clearance) on b.top through }\nhardware M8x35 socket_head x1 at cap.h\nfixed base.b.bottom\n";
+
+/// One M8 through two plates into the base: 9 kN up on each is 18 kN in it, of 23.4. It was two screws, each with half;
+/// and a plate whose hole did not say what goes in it met no shank and came loose.
+#[test]
+#[ignore = "nightly: minutes of contact"]
+fn a_screw_through_two_plates_is_one() {
+    let up = "load 9 kN on mid.b.top toward +z\nload 9 kN on cap.b.top toward +z\ncheck assembly_safety(mid, tight: 0 N) >= 1.5\n";
+    let r = one(&format!("{}{up}", STACK.replace("MID", "M8 clearance")));
+    assert!(r.pass == Some(false) && (1.15..1.35).contains(&after(&r.detail, "assembly_safety is")), "{}", r.detail);
+    let across = "load 7 kN on mid.b.side(+x) toward +x\ncheck assembly_safety(mid, tight: 0 N) >= 1.2\n";
+    let r = one(&format!("{}{across}", STACK.replace("MID", "d: 9")));
+    assert!(r.pass == Some(true) && (1.9..2.2).contains(&after(&r.detail, "assembly_safety is")), "{}", r.detail);
+}
+
+/// What a screw is tightened to does not help once the plates come apart: 18 kN on an M8 that takes 23.4.
+#[test]
+#[ignore = "nightly: minutes of contact"]
+fn a_tightened_screw_takes_all_that_pulls_the_plates_apart() {
+    let up = "load 9 kN on mid.b.top toward +z\nload 9 kN on cap.b.top toward +z\ncheck assembly_safety(mid) >= 1.5\n";
+    let r = one(&format!("{}{up}", STACK.replace("MID", "M8 clearance")));
+    assert!(r.pass == Some(false) && (1.25..1.35).contains(&after(&r.detail, "assembly_safety is")), "{}", r.detail);
+}
+
+/// A plate 10 mm off its base on two M8, 2 kN each: 10 N m in each, of the 34 that fold it, and what shears it. (There is
+/// nothing to tighten them against: with 7.8 kN in each it "came loose".)
+#[test]
+#[ignore = "nightly: minutes of contact"]
+fn a_screw_bends_across_a_gap() {
+    let r = one("part base material s355 { b = box(80, 40, h: 20) at {x: 0, y: 0, z: -20}\n  t = cut hole(M8 tap, depth: 16) on b.top at row(2, 50) }\npart arm material s355 { b = box(80, 40, h: 10) at {x: 0, y: 0, z: 10}\n  h = cut hole(M8 clearance) on b.top at row(2, 50) through }\nhardware M8x35 socket_head x2 at arm.h\nfixed base.b.bottom\nload 4 kN on arm.b.side(+x) toward +x\ncheck assembly_safety(arm) >= 4\n");
+    assert!(r.pass == Some(false) && r.detail.contains("bends across the 10 mm") && (2.7..3.3).contains(&after(&r.detail, "assembly_safety is")), "{}", r.detail);
+}
+
+/// A smooth hole as wide as the screw is no thread: nothing holds it there.
+#[test]
+#[ignore = "nightly: a minute of contact"]
+fn a_screw_in_a_smooth_hole_holds_nothing() {
+    let r = one("part base material s355 { b = box(40, 40, h: 20) at {x: 0, y: 0, z: -20}\n  t = cut hole(d: 8) on b.top through }\npart arm material s355 { b = box(40, 40, h: 10)\n  h = cut hole(M8 clearance) on b.top through }\nhardware M8x25 socket_head x1 at arm.h\nfixed base.b.bottom\nload 4 kN on arm.b.top toward +z\ncheck joint_gap(arm, base) <= 0.05 mm\n");
+    assert!(r.pass == Some(false) && r.detail.contains("comes loose"), "{}", r.detail);
+}

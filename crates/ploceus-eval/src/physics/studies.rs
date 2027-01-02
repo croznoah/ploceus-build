@@ -782,7 +782,7 @@ impl Asked<'_, '_> {
             let mut soft: Vec<String> = t.warmed.iter().flatten().map(|w| w.1.clone()).collect();
             soft.sort();
             soft.dedup();
-            let guess = if tight.is_none() && !t.screws.is_empty() { format!("; each screw taken as tightened to {} N: say the real one with `tight:`", g(t.screws.iter().map(|s| s.3).fold(f64::INFINITY, f64::min))) } else { String::new() };
+            let guess = if tight.is_none() && t.screws.iter().any(|s| s.3 > 0.0) { format!("; each screw taken as tightened to {} N: say the real one with `tight:`", g(t.screws.iter().map(|s| s.3).filter(|x| *x > 0.0).fold(f64::INFINITY, f64::min))) } else { String::new() };
             let whole = if t.parts.len() == 1 { "solved by itself".to_string() } else { format!("{} parts solved together: {}", t.parts.len(), joints.join(", ")) };
             let tier = format!("{guess} [{whole}{screws}; {} quadratic tets, {} round{}]{}", r.bodies.iter().map(|b| b.stats.tets).sum::<usize>(), r.rounds, if r.rounds == 1 { "" } else { "s" }, t.notes.iter().chain(soft.iter()).map(|n| format!("; {n}")).collect::<String>());
             // (Nor does what is pushed on hold where another part that is pushed on gets away: what pushes

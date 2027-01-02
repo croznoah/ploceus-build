@@ -157,8 +157,16 @@ struct Axis {
     /// The insert it goes into: as wide as its hole; or a nut holds it.
     bore: f64,
     nut: bool,
+    /// What it goes through on the way, with play: each part, and from where to where.
+    through: Vec<(usize, f64, f64)>,
+    /// The longest way it has nothing round it before its thread or nut, mm.
+    air: f64,
     of: Grade,
 }
+
+/// How far from its axis a screw's thread is looked for, of its size: a hole wider than twice this gives it nothing to
+/// hold in, as its `hardware` line says too.
+const BITES: f64 = 0.45;
 
 impl<'a> Shop<'a> {
     pub fn of(model: &'a Model) -> Shop<'a> {
@@ -283,7 +291,8 @@ impl<'a> Shop<'a> {
         let glued: Vec<(usize, usize)> = self.glues.iter().map(|g| g.parts).collect();
         // (Fastened how: by screws, where, or else by all that touches.)
         let ways = |i: usize| -> Vec<(usize, Option<Vec3>)> {
-            let screwed = axes.iter().filter(|x| x.from == i || x.into == i).map(|x| (if x.from == i { x.into } else { x.from }, Some(x.frame.origin - x.frame.z * x.free)));
+            let pairs = axes.iter().flat_map(|x| std::iter::once((x.from, x.into, x.free)).chain(x.through.iter().map(|t| (t.0, x.into, t.2))).map(|(a, b, t)| (a, b, x.frame.origin - x.frame.z * t)));
+            let screwed = pairs.filter(|x| x.0 == i || x.1 == i).map(|x| (if x.0 == i { x.1 } else { x.0 }, Some(x.2))).collect::<Vec<_>>().into_iter();
             screwed.chain(glued.iter().filter(|g| g.0 == i || g.1 == i).map(|g| (if g.0 == i { g.1 } else { g.0 }, None))).collect()
         };
         // And what turns or slides on it, with what that carries. (A wheel of 97 g on a pin at the tip of an arm was "nothing on it": 98 Hz for 37.)
@@ -390,7 +399,7 @@ impl<'a> Shop<'a> {
                     let i = shop.parts.iter().position(|p| p.name == *part && !p.screws.iter().any(|s| s.0 == *feat))?;
                     let b = shop.parts[i].body.as_ref()?;
                     // (Clear of the screw: in a thread it holds this part and its head is on another.)
-                    let clear = |fr: &Frame| ploceus_kernel::ray_hits(b, fr.origin + (fr.x * 0.95 + fr.y * 0.31) * (0.5 * d + 0.03) + fr.z * 0.01, -fr.z).into_iter().all(|h| h.0 <= 0.0 || h.0 > long);
+                    let clear = |fr: &Frame| ploceus_kernel::ray_hits(b, fr.origin + (fr.x * 0.95 + fr.y * 0.31) * (BITES * d) + fr.z * 0.01, -fr.z).into_iter().all(|h| h.0 <= 0.0 || h.0 > long);
                     let of = shop.parts[i].feats.iter().find(|f| f.name == *feat)?;
                     let own = |fr: &Frame| of.copies(None).any(|c| (c.frame.origin - fr.origin).cross(fr.z).length() < 0.1);
                     let frames: Vec<Frame> = l.placed.iter().filter(|p| p.0 == *part && own(&p.1) && clear(&p.1)).map(|p| p.1).collect();
@@ -408,13 +417,13 @@ impl<'a> Shop<'a> {
                 for fr in frames {
                     let way = -fr.z;
                     let sunk = p.body.as_ref().map_or(0.0, |b| seat(b, fr, *d));
-                    let axis = Axis { from: i, into: i, feat: feat.clone(), size: size.clone(), d: *d, frame: *fr, sunk, reach: *reach, free: 0.0, deep: 0.0, bore: 0.0, nut: false, of: of.clone() };
+                    let axis = Axis { from: i, into: i, feat: feat.clone(), size: size.clone(), d: *d, frame: *fr, sunk, reach: *reach, free: 0.0, deep: 0.0, bore: 0.0, nut: false, through: Vec::new(), air: 0.0, of: of.clone() };
                     // A nut on its axis, in another part's pocket or on its far face.
                     if let Some((free, j)) = shop.nut_on(fr.origin, way, *d).filter(|n| n.1 != i && counts(&shop.parts[n.1])) {
                         out.push(Axis { into: j, free, nut: true, ..axis });
                         continue;
                     }
-                    let start = fr.origin + (fr.x * 0.95 + fr.y * 0.31) * (0.5 * d + 0.03) - way * 0.01;
+                    let start = fr.origin + (fr.x * 0.95 + fr.y * 0.31) * (BITES * d) - way * 0.01;
                     let hit = shop.parts.iter().enumerate().filter(|(j, q)| *j != i && counts(q)).filter_map(|(j, q)| {
                         let b = q.body.as_ref()?;
                         let mut t: Vec<f64> = ploceus_kernel::ray_hits(b, start, way).into_iter().map(|h| h.0).filter(|t| *t > 1e-3).collect();
@@ -432,6 +441,38 @@ impl<'a> Shop<'a> {
                     let bore = insert.filter(|n| n.3 == j).map_or(0.0, |n| n.2);
                     out.push(Axis { into: j, free, deep, bore, ..axis });
                 }
+            }
+        }
+        // (A plate with such a hole, under the head of a screw that goes on through it, has no screw of its own there: one
+        // through three plates was two, and each took half of what pulled them off.)
+        let of_another = |x: &Axis| out.iter().any(|a| {
+            let (way, off) = (-a.frame.z, x.frame.origin - a.frame.origin);
+            let along = off.dot(way);
+            x.from != a.from && (x.d - a.d).abs() < 0.01 && way.dot(-x.frame.z).abs() > 0.999 && (off - way * along).length() < 0.3 && along > 0.1 && along < a.free - 0.1
+        });
+        let other: Vec<bool> = out.iter().map(of_another).collect();
+        let mut other = other.into_iter();
+        out.retain(|_| !other.next().unwrap_or(false));
+        for a in &mut out {
+            let way = -a.frame.z;
+            let sides = [a.frame.x, a.frame.y, -a.frame.x, -a.frame.y].map(|e| a.frame.origin + e * (0.9 * a.d) - way * 0.01);
+            let on = |b: &ploceus_kernel::Body| sides.iter().find_map(|o| crate::hardware::spans(b, *o, way).into_iter().find(|s| s.0 < a.free - 0.1).map(|s| (s.0, s.1.min(a.free))));
+            let (from, into) = (a.from, a.into);
+            a.through = shop.parts.iter().enumerate().filter(|(k, p)| *k != from && *k != into && counts(p)).filter_map(|(k, p)| on(p.body.as_ref()?).map(|(s, e)| (k, s, e))).collect();
+            a.through.sort_by(|x, y| x.1.total_cmp(&y.1));
+            // (On any of its sides: in a slot there is nothing along the slot.)
+            let mut solid: Vec<(f64, f64)> = shop.parts.iter().filter_map(|p| p.body.as_ref()).flat_map(|b| sides.iter().flat_map(|o| crate::hardware::spans(b, *o, way))).filter(|s| s.0 < a.free).collect();
+            // (Nor round a bought standoff.)
+            for l in shop.hardware.iter().filter(|l| l.kind == "standoff" || l.kind == "spacer") {
+                let long = l.dims.iter().filter(|d| d.0 == "length" || d.0 == "height").map(|d| d.1).fold(0.0, f64::max);
+                let along = l.placed.iter().map(|p| p.1.origin - a.frame.origin).map(|v| (v.dot(way), v)).filter(|(t, v)| (*v - way * *t).length() < 1.0);
+                solid.extend(along.map(|(t, _)| (t - long, t + long)).filter(|s| s.0 < a.free));
+            }
+            solid.sort_by(|x, y| x.0.total_cmp(&y.0));
+            let mut to = a.sunk;
+            for s in solid.iter().map(|s| (s.0, s.1)).chain(std::iter::once((a.free, a.free))) {
+                a.air = a.air.max(s.0 - to);
+                to = to.max(s.1);
             }
         }
         out
@@ -933,7 +974,8 @@ pub(crate) fn shake(shop: &Shop, part: &str, case: &str, by: &Shaking, level: Le
     let (on, carried, unknown, _) = riding(shop, case, part, &s, &mut k);
     // What pushes and pulls, and what only lies on it.
     let pushes = matches!(by.by, ShakenBy::Loads(_));
-    let each = || case.loads.iter().filter(|l| l.part == part && (l.kind == LoadKind::Force || l.kind == LoadKind::Pressure && l.faces.is_some()));
+    // (As the solve has them, one for one: a twist left out here, the load after it stood still and its own weight shook.)
+    let each = || case.loads.iter().filter(|l| l.part == part);
     let split = |s: &Setting| -> (Vec<Load>, Vec<Load>) {
         let moves: Vec<bool> = each().map(|l| pushes && !rides(l)).collect();
         let (a, b): (Vec<_>, Vec<_>) = s.problem.loads.iter().cloned().enumerate().partition(|(i, _)| moves.get(*i) == Some(&true));
@@ -1599,7 +1641,12 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
     let first = shop.parts.iter().position(|p| p.name == part).expect("found above");
     // Its screws: from each hole's face, through it, into the next part along.
     // (`tears`: what tears its thread out of a print with infill, wall and all, N.)
-    struct Screw { from: usize, into: usize, size: String, bolt: Bolt, of: Grade, tears: f64 }
+    struct Screw { from: usize, into: usize, size: String, bolt: Bolt, of: Grade, tears: f64, air: f64 }
+    impl Screw {
+        fn holds(&self, i: usize) -> bool {
+            self.from == i || self.into == i || self.bolt.through.iter().any(|t| t.0 == i)
+        }
+    }
     let mut screws: Vec<Screw> = Vec::new();
     let bare = tight == Some(WITHOUT);
     let tight = tight.filter(|_| !bare);
@@ -1609,12 +1656,21 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
         }
         let (i, j, d, size, feat, reach, free, deep, bore, of) = (x.from, x.into, &x.d, &x.size, &x.feat, &x.reach, x.free, x.deep, x.bore, &x.of);
         let (p, fr, way, sunk) = (&shop.parts[i], &x.frame, -x.frame.z, x.sunk);
+        // (Drawn up with nothing between them, a screw has nothing to pull against.)
+        let open = x.air > d / 3.0 && x.through.is_empty() && !touch(i, j);
+        if open {
+            let said = format!("the {size} screw `{}.{feat}` has {} mm of nothing between what it holds, so it cannot be tightened there: put a spacer in, as a part", p.name, g(x.air));
+            if !notes.contains(&said) {
+                notes.push(said);
+            }
+        }
+        let tight = if open { Some(0.0) } else { tight };
         if x.nut {
             let (Ok(own), Ok(m)) = ((shop.mat)(p), (shop.mat)(&shop.parts[j])) else { continue };
             let head = std::f64::consts::FRAC_PI_4 * ((1.8 * d).powi(2) - (1.1 * d).powi(2));
             let preload = tight.unwrap_or(if own.m.class.is_metal() && m.m.class.is_metal() { in_metal(own.m.yield_xy.min(m.m.yield_xy), *d, head, of) } else { 0.2 * own.m.yield_xy.min(m.m.yield_xy).min(60.0) * head });
-            let bolt = Bolt { name: format!("{}.{feat}", p.name), parts: (i, j), head: p3(fr.origin + way * sunk), way: p3(way), d: *d, seats: shop.seats(&p.name, crate::value::split_copy(feat).0, fr.origin + way * sunk, way, *d, free - sunk), free: (free - sunk).max(0.5), thread: 0.0, bore: 0.0, nut: true, preload, e: of.e, rubs: IN_THREAD, by_hold: false };
-            screws.push(Screw { from: i, into: j, size: size.clone(), bolt, of: of.clone(), tears: f64::INFINITY });
+            let bolt = Bolt { name: format!("{}.{feat}", p.name), parts: (i, j), through: x.through.iter().map(|t| (t.0, 0.5 * (t.1 + t.2) - sunk)).collect(), head: p3(fr.origin + way * sunk), way: p3(way), d: *d, seats: shop.seats(&p.name, crate::value::split_copy(feat).0, fr.origin + way * sunk, way, *d, free - sunk), free: (free - sunk).max(0.5), thread: 0.0, bore: 0.0, nut: true, preload, e: of.e, rubs: IN_THREAD, by_hold: false };
+            screws.push(Screw { from: i, into: j, size: size.clone(), bolt, of: of.clone(), tears: f64::INFINITY, air: x.air });
             continue;
         }
         let (Ok(own), Ok(m)) = ((shop.mat)(p), (shop.mat)(&shop.parts[j])) else { continue };
@@ -1648,15 +1704,15 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
             let pull = ploceus_sim::fasteners::self_tapping(&m.m, d.max(bore), 0.15 * d, thread).pullout.min(tears);
             (0.2 * own.m.yield_xy.min(60.0) * head).min(pull / 3.0)
         });
-        let bolt = Bolt { name: format!("{}.{feat}", p.name), parts: (i, j), head: p3(fr.origin + way * sunk), way: p3(way), d: *d, seats: shop.seats(&p.name, crate::value::split_copy(feat).0, fr.origin + way * sunk, way, *d, free - sunk), free: (free - sunk).max(0.0), thread, bore, nut: false, preload, e: of.e, rubs: rubs * if bore > 0.0 || m.m.class.is_metal() { IN_THREAD } else { m.m.friction.clamp(0.05, 0.6) }, by_hold: long.is_some() && m.m.class == ploceus_sim::material::Class::Wood && own.m.class == ploceus_sim::material::Class::Wood };
-        screws.push(Screw { from: i, into: j, size: size.clone(), bolt, of: of.clone(), tears });
+        let bolt = Bolt { name: format!("{}.{feat}", p.name), parts: (i, j), through: x.through.iter().map(|t| (t.0, 0.5 * (t.1 + t.2) - sunk)).collect(), head: p3(fr.origin + way * sunk), way: p3(way), d: *d, seats: shop.seats(&p.name, crate::value::split_copy(feat).0, fr.origin + way * sunk, way, *d, free - sunk), free: (free - sunk).max(0.0), thread, bore, nut: false, preload, e: of.e, rubs: rubs * if bore > 0.0 || m.m.class.is_metal() { IN_THREAD } else { m.m.friction.clamp(0.05, 0.6) }, by_hold: long.is_some() && m.m.class == ploceus_sim::material::Class::Wood && own.m.class == ploceus_sim::material::Class::Wood };
+        screws.push(Screw { from: i, into: j, size: size.clone(), bolt, of: of.clone(), tears, air: x.air });
     }
     let mut members = vec![first];
     let mut k = 0;
     while k < members.len() {
         let i = members[k];
         for j in 0..shop.parts.len() {
-            if !members.contains(&j) && (touch(i, j) || screws.iter().any(|s| (s.from, s.into) == (i, j) || (s.from, s.into) == (j, i))) {
+            if !members.contains(&j) && (touch(i, j) || screws.iter().any(|s| s.holds(i) && s.holds(j))) {
                 members.push(j);
             }
         }
@@ -1674,7 +1730,7 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
         let p = &shop.parts[i];
         let mut by = members.iter().filter(|&&j| j != i && touch(i, j));
         let one = by.next().filter(|_| by.next().is_none());
-        i != first && !p.fixed && !named_here(p) && !weighs(p) && !measured(p) && !screws.iter().any(|s| s.from == i || s.into == i)
+        i != first && !p.fixed && !named_here(p) && !weighs(p) && !measured(p) && !screws.iter().any(|s| s.holds(i))
             && one.is_some_and(|&j| !glued.is(&p.name, &shop.parts[j].name) && !shop.one(&p.name, &shop.parts[j].name) && !shop.welds.iter().any(|w| w.joins(&p.name, &shop.parts[j].name)))
     }) {
         notes.push(format!("`{}` lies there with nothing on it in this case, so it is not in the solve", shop.parts[members.remove(k)].name));
@@ -1795,7 +1851,7 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
             ghosts.iter().filter(|&&k| near(k)).map(|&k| shop.parts[k].name.clone()).collect()
         })
         .collect();
-    let bolts: Vec<Bolt> = screws.iter().map(|s| Bolt { parts: (place(s.from), place(s.into)), ..s.bolt.clone() }).collect();
+    let bolts: Vec<Bolt> = screws.iter().map(|s| Bolt { parts: (place(s.from), place(s.into)), through: s.bolt.through.iter().map(|t| (place(t.0), t.1)).collect(), ..s.bolt.clone() }).collect();
     // (A bought part is as strong as it is bought, unless it is the one asked about.)
     let aside: Vec<usize> = (0..members.len()).filter(|&k| { let p = &shop.parts[members[k]]; p.given && p.name != part }).collect();
     let gaps: Vec<(usize, usize)> = shop.only_gaps.iter().filter(|_| asked == Asked::All).filter_map(|(a, b)| {
@@ -1883,12 +1939,30 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
             }
             .min(s.tears);
             let more = (pull.tension - b.preload).max(0.0);
-            let left = |takes: f64| if takes > b.preload { more / (takes - b.preload) } else { pull.tension / takes };
-            let screw = (left(tears).powi(2) + (pull.shear / shears).powi(2)).sqrt();
-            let (used, what) = if left(strips) > screw { (left(strips), format!("its thread pulls out at {} N", g(strips))) } else { (screw, format!("{} takes {} N and {} N", s.of.said, g(tears), g(shears))) };
+            // (Once what it clamps comes apart it takes all that pulls there, tightened or not: what it pulls with now less
+            // what still presses there. Two plates on one M8 read 1.53, by how far it was from there to what the screw takes,
+            // and it broke at 1.30.)
+            let crosses = |q: &Bolt, (a, c): (usize, usize)| [(a, c), (c, a)].iter().any(|(a, c)| *a == q.parts.1 && (*c == q.parts.0 || q.through.iter().any(|t| t.0 == *c)));
+            let over: Vec<_> = result.joints.iter().filter(|j| crosses(b, j.parts)).collect();
+            let bears = if over.is_empty() || over.iter().any(|j| j.glued) { 0.0 } else {
+                // (What presses nearer another screw between the same parts is that one's.)
+                let off = |q: &Bolt, p: [f64; 3]| { let v = vec(p) - vec(q.head); (v - vec(q.way) * v.dot(vec(q.way))).length() };
+                let others: Vec<&Bolt> = bolts.iter().filter(|q| over.iter().any(|j| crosses(q, j.parts))).collect();
+                let presses: f64 = over.iter().flat_map(|j| &j.spots).filter(|s| s.press > 0.0).filter(|s| { let own = off(b, s.at); others.iter().all(|q| own <= off(q, s.at) + 1e-9) }).map(|s| vec(s.push).dot(vec(b.way)).abs()).sum();
+                (pull.tension - presses).max(0.0)
+            };
+            let left = |takes: f64| if takes > b.preload { (more / (takes - b.preload)).max(bears / takes) } else { pull.tension / takes };
+            // (Across a gap it bends, held at both ends; alone, its plate leans with it and holds it at neither but the one. A
+            // plate 10 mm off its base on two M8 was 1.3 by what shears them, and folds them at 0.7. Less than a third of its
+            // width counts for nothing: EN 1993-1-8, 3.6.1.)
+            let gap = if s.air > b.d / 3.0 { s.air } else { 0.0 };
+            let arm = if bolts.iter().filter(|q| q.parts == b.parts).count() > 1 { 0.5 * gap } else { gap };
+            let bends = pull.shear * arm / s.of.folds(b.d, pitch);
+            let screw = ((left(tears) + bends).powi(2) + (pull.shear / shears).powi(2)).sqrt();
+            let (used, what) = if left(strips) > screw { (left(strips), format!("its thread pulls out at {} N", g(strips))) } else { (screw, format!("{} takes {} N and {} N{}", s.of.said, g(tears), g(shears), if bends > 0.0 { format!(", and bends across the {} mm that are open between what it holds", g(gap)) } else { String::new() })) };
             let holds = 1.0 / used.max(1e-9);
             let why = || format!("the {} screw `{}`: drawn up with {} N, pulled with {} N and pushed sideways with {} N, where {what}", s.size, b.name, g(b.preload), g(pull.tension), g(pull.shear));
-            for k in [b.parts.0, b.parts.1] {
+            for k in [b.parts.0, b.parts.1].into_iter().chain(b.through.iter().map(|t| t.0)) {
                 if holds < 1.0 && broken[k].as_ref().is_none_or(|x| holds < x.0) {
                     broken[k] = Some((holds, why()));
                 }
@@ -1901,7 +1975,7 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
         }
         let (tears, shears) = holds_in_wood(b.d, b.thread, mats[b.parts.0].m.density, mats[b.parts.1].m.density);
         let used = ((pull.tension / tears).powi(2) + (pull.shear / shears).powi(2)).sqrt().max(1e-9);
-        for k in [b.parts.0, b.parts.1] {
+        for k in [b.parts.0, b.parts.1].into_iter().chain(b.through.iter().map(|t| t.0)) {
             if 1.0 / used < strength[k].0 {
                 screwed[k].get_or_insert(strength[k].0);
                 strength[k] = (1.0 / used, strength[k].1, vec(b.head), format!("the {} screw `{}`: pulled with {} N and pushed sideways with {} N, where it holds about {} N and {} N in this wood", s.size, b.name, g(pull.tension), g(pull.shear), g(tears), g(shears)));

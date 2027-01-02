@@ -573,7 +573,7 @@ pub(crate) fn check_order(ev: &Ev, args: &[Arg]) -> Result<(Option<bool>, String
         steps.push(format!("{}. {}", k + 2, told(ev, &screws, s)));
     }
     let unheld = screws.iter().zip(&own).filter(|(s, o)| **o && s.into.is_empty()).count();
-    let tail = if unheld > 0 { format!(" ({unheld} screw hole group{} bite into nothing modelled, so not in the order)", if unheld == 1 { "" } else { "s" }) } else { String::new() };
+    let tail = if unheld > 0 { format!(" ({unheld} group{} of screw holes go{} into no part's thread, so not in the order: whether those screws, and the nuts they may have, can be got to was not looked at)", if unheld == 1 { "" } else { "s" }, if unheld == 1 { "es" } else { "" }) } else { String::new() };
     Ok((Some(true), format!("{}{tail}", steps.join("; "))))
 }
 

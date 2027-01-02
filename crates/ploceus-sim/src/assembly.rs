@@ -83,6 +83,8 @@ pub struct Bolt {
     pub name: String,
     /// Whose face its head sits on, and what its thread holds in.
     pub parts: (usize, usize),
+    /// What it goes through between those two, with play: each part, and how far along the screw its middle is.
+    pub through: Vec<(usize, f64)>,
     /// Where the head sits, and the way the screw goes in from there.
     pub head: P3,
     pub way: P3,
@@ -106,6 +108,13 @@ pub struct Bolt {
     /// Judged by what it holds, not by the stress round it: a coarse run needs no fine mesh there
     /// (a frame with dozens of wood screws).
     pub by_hold: bool,
+}
+
+impl Bolt {
+    /// The parts it holds together, two by two.
+    fn pairs(&self) -> impl Iterator<Item = (usize, usize)> + '_ {
+        std::iter::once(self.parts).chain(self.through.iter().map(|t| (t.0, self.parts.1)))
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -262,6 +271,9 @@ const FAINT: f64 = 1e-11;
 /// [`FAINT`] alone it goes so far that nothing of the way is left in the digits. (The coarsest level of
 /// [`crate::multigrid`] has seven of them: at 1e-6 its steps got nowhere.)
 const CAUGHT: f64 = 1e-3;
+/// How much of that where it hangs on a screw that goes through it, and lies on nothing: with all of it, half of what pulls
+/// on such a plate was held by this.
+const HANGS: f64 = 1e-4;
 /// How much fainter that is for one that falls until it touches something: a hundred newtons moved a pin a
 /// hundredth of a millimetre, a tenth of its play, and there it hung.
 const FALLS: f64 = 1e-3;
@@ -276,6 +288,9 @@ const SLIDES: f64 = 1e-9;
 const LEFT: f64 = 1e-3;
 /// How much more than friction gives may still hold a joint, of what it gives.
 const SHEDS: f64 = 0.015;
+/// The least play a screw's shank is taken to have in its hole, mm: a reamed one has that. (With none the two meet as soon as
+/// either moves, whichever way that is, and which way never settled.)
+const FITS: f64 = 0.01;
 /// Gone farther so many rounds on end, and by more than half of its size, it slides away.
 const AWAY: usize = 8;
 /// Caught so many times in a row and still nearing nothing, it comes off.
@@ -670,6 +685,7 @@ impl Rod {
         };
         let own = Link { nodes: self.nodes.clone(), spring: spring(if loaded { self.along } else { 0.0 }, self.across) };
         let met = self.stops.iter().filter_map(|s| s.met.as_ref().map(|(e, n)| Link { nodes: n.clone(), spring: std::array::from_fn(|t| s.k * e[t / 3] * e[t % 3]) }));
+        let met = met.chain(self.stops.iter().flat_map(|s| &s.swings).map(|(n, b, k)| Link { nodes: n.clone(), spring: std::array::from_fn(|t| k * b[t / 3] * b[t % 3]) }));
         let twist = self.twist.iter().map(|w| Link { nodes: w.nodes.clone(), spring: std::array::from_fn(|t| w.stiff * w.left() * w.to[t / 3] * w.to[t % 3]) });
         std::iter::once(own).chain(twist).chain(self.sides.iter().map(move |n| Link { nodes: n.clone(), spring: spring(0.0, self.side) })).chain(met)
     }
@@ -688,8 +704,12 @@ impl Rod {
     /// How hard it is pushed sideways in all: by its head, and by a hole that has come to it.
     fn sheared(&self, u: &[f64]) -> f64 {
         let head = self.sideways(u).into_iter().fold([0.0; 3], |t: P3, f| std::array::from_fn(|k| t[k] + f.1[k]));
-        let all = self.stops.iter().take(1).filter_map(|s| s.met.as_ref().map(|m| (m.0, s.push(u)))).fold(head, |t, (e, f)| std::array::from_fn(|k| t[k] - f * e[k]));
-        norm(all)
+        // (Cut across after each of them in turn, from the head on: two plates pulled the same way add up, and one
+        // pulled out from between two others is held by a cut on either side.)
+        let met = || self.stops.iter().filter_map(|s| s.met.as_ref().map(|m| (s, m.0, s.push(u))));
+        let head: P3 = met().fold(head, |t, (s, e, f)| std::array::from_fn(|k| t[k] + s.by_head * f * e[k]));
+        let met = met().filter(|m| !m.0.ends).map(|m| (m.1, m.2));
+        met.fold((head, norm(head)), |(t, most), (e, f)| { let t: P3 = std::array::from_fn(|k| t[k] - f * e[k]); (t, most.max(norm(t))) }).1
     }
     /// Every node that may have a share in it.
     fn all(&self) -> Vec<u32> {
@@ -706,6 +726,7 @@ impl Rod {
         (0..3).for_each(|a| out[0].1[a] -= t * self.way[a]);
         out.extend(self.twist.iter().map(|w| { let f = w.push(u); (&w.nodes[..], w.to.map(|x| -f * x)) }));
         out.extend(self.stops.iter().filter_map(|s| s.met.as_ref().map(|(e, n)| { let f = s.push(u); (&n[..], e.map(|x| -f * x)) })));
+        out.extend(self.stops.iter().flat_map(|s| &s.swings).map(|(n, b, k)| { let f = k * dot(shift(n, u), *b); (&n[..], b.map(|x| -f * x)) }));
         out
     }
 }
@@ -717,9 +738,17 @@ struct Stop {
     wall: Vec<(u32, f64, P3)>,
     /// The shank there, by what holds its end.
     shank: Vec<(u32, f64)>,
+    /// How much of what pushes on the shank there its head's end takes.
+    by_head: f64,
     play: f64,
     k: f64,
     way: P3,
+    /// Of the part its nut pulls on: nothing of the screw that is past it counts.
+    ends: bool,
+    /// Of what the screw only goes through, where nothing else of the screw holds it: see [`Stop::hangs`].
+    between: bool,
+    /// What holds it there beside that: by which nodes, the way, and how firmly, N/mm.
+    swings: Vec<(Vec<(u32, f64)>, P3, f64)>,
     /// Once they meet: which way the part went, and what pushes on what.
     met: Option<(P3, Vec<(u32, f64)>)>,
 }
@@ -727,7 +756,13 @@ struct Stop {
 impl Stop {
     /// The side of the wall that comes to the shank as the part goes along `e`, against the shank.
     fn against(&self, e: P3) -> Option<Vec<(u32, f64)>> {
-        let facing: Vec<(u32, f64)> = self.wall.iter().map(|w| (w.0, w.1 * dot(w.2, e).max(0.0))).filter(|w| w.1 > 0.0).collect();
+        // (What hangs on it is pushed on straight through the middle of its hole: an uneven mesh turned it about the shank.)
+        let (b, mut lean) = (cross(self.way, e), 0.0);
+        if self.between {
+            let (one, two) = self.wall.iter().map(|w| (w.1 * dot(w.2, e).max(0.0), dot(w.2, b))).fold((0.0, 0.0), |t, (a, y)| (t.0 + a * y, t.1 + a * y * y));
+            lean = if two > 0.0 { -one / two } else { 0.0 };
+        }
+        let facing: Vec<(u32, f64)> = self.wall.iter().map(|w| (w.0, w.1 * dot(w.2, e).max(0.0) * (1.0 + lean * dot(w.2, b)))).filter(|w| w.1 > 0.0).collect();
         let all: f64 = facing.iter().map(|w| w.1).sum();
         (all > 0.1 * self.wall.iter().map(|w| w.1).sum::<f64>()).then(|| facing.iter().map(|w| (w.0, w.1 / all)).chain(self.shank.iter().map(|w| (w.0, -w.1))).collect())
     }
@@ -750,6 +785,25 @@ impl Stop {
     /// What pushes them apart, N.
     fn push(&self, u: &[f64]) -> f64 {
         self.met.as_ref().map_or(0.0, |(e, _)| self.k * (dot(self.slipped(u), *e) - self.play))
+    }
+    /// A round hole that hangs on a round shank swings back under it, by what it hangs with over how far it has play, and
+    /// what rubs there keeps it from turning about it. (A plate was held one way alone, and slid off past its screw.) Aimed
+    /// straight at where the two meet in the end, the first holds nothing. `least`: as it begins to touch it hangs with nothing yet.
+    fn hangs(&mut self, u: &[f64], least: f64) {
+        let Some((e, _)) = self.met.as_ref().filter(|_| self.between) else {
+            self.swings.clear();
+            return;
+        };
+        let (e, b) = (*e, cross(self.way, *e));
+        let by = self.push(u).max(least) / norm(self.went(u)).max(self.play).max(0.05);
+        if self.swings.first().is_some_and(|(_, was, k)| dot(*was, b) > 1.0 - 1e-9 && (by - k).abs() <= 0.1 * k) {
+            return;
+        }
+        let all: f64 = self.wall.iter().map(|w| w.1).sum();
+        let round: f64 = self.wall.iter().map(|w| w.1 * dot(w.2, b).abs()).sum();
+        let middle = self.wall.iter().map(|w| (w.0, w.1 / all)).chain(self.shank.iter().map(|w| (w.0, -w.1))).collect();
+        let sides = self.wall.iter().map(|w| (w.0, w.1 * dot(w.2, b) / round)).collect();
+        self.swings = vec![(middle, b, by), (sides, e, 0.1 * by)];
     }
     /// Whether they meet, by how it went: and how much of what it pushes with was right, and wrong.
     /// Unless `settled`, one that has met stays as it is.
@@ -1548,9 +1602,11 @@ struct Head {
 /// lifts beside it, it holds it down by its edge there. (Its pull spread evenly over that ring let the ring
 /// bend under it: a lifted bracket read 92 and 146 MPa at the edge of its holes where CalculiX, with the
 /// screws solid, had 58 and 80.)
+/// (Nor does it have to be tightened: two plates pulled up together on a loose screw tipped about the middle of its ring, and
+/// "came loose" at any load.)
 fn heads_of(bodies: &[FeaProblem], bolts: &[Bolt]) -> Vec<(Head, FeaProblem)> {
     let mut out = Vec::new();
-    for (k, b) in bolts.iter().enumerate().filter(|b| b.1.preload > 0.0 && !b.1.by_hold) {
+    for (k, b) in bolts.iter().enumerate().filter(|b| !b.1.by_hold) {
         // (With its thread in the second part itself, or a nut there.)
         for (end, on, t, up) in [(0, b.parts.0, 0.0, -1.0), (1, b.parts.1, b.free, 1.0)].into_iter().take(if b.nut { 2 } else { 1 }) {
             let seat: P3 = std::array::from_fn(|c| b.head[c] + t * b.way[c]);
@@ -2602,7 +2658,7 @@ impl<'a> Edges<'_, 'a> {
                 let mut k = 0;
                 while k < with.len() {
                     let q = with[k];
-                    let next = joints.iter().enumerate().filter(|(o, _)| *o != j).map(|(_, r)| r.parts).chain(bolts.iter().map(|b| b.parts));
+                    let next = joints.iter().enumerate().filter(|(o, _)| *o != j).map(|(_, r)| r.parts).chain(bolts.iter().flat_map(Bolt::pairs));
                     next.filter_map(|(a, b)| if a == q { Some(b) } else if b == q { Some(a) } else { None }).for_each(|o| if !with.contains(&o) { with.push(o) });
                     k += 1;
                 }
@@ -2664,6 +2720,9 @@ fn once<'a>(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[He
             }
             if b.parts.1 == i {
                 size.refine_ball(std::array::from_fn(|k| b.head[k] + b.way[k] * (b.free + 0.5 * b.thread)), if b.nut { 1.2 * b.d } else { 0.5 * b.thread + 0.5 * b.d }, fine);
+            }
+            for t in b.through.iter().filter(|t| t.0 == i) {
+                size.refine_ball(std::array::from_fn(|k| b.head[k] + b.way[k] * t.1), 1.2 * b.d, fine);
             }
         }
         if let Some(h) = heads.iter().find(|h| h.part == i) {
@@ -2793,9 +2852,10 @@ fn once<'a>(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[He
             // (Else sideways as much as the plastic round it gives way.)
             let across = if beam.is_some() { 0.0 } else { 0.5 * stiff[i].min(stiff[j]) * b.d };
             let (sides, side) = beam.unwrap_or_default();
-            // (The part under its head, and the one a nut pulls on, which has such a hole as well.)
-            let walls = if sides.is_empty() { 0 } else if b.nut { 2 } else { 1 };
-            let stops = [b.parts.0, b.parts.1].into_iter().take(walls).filter_map(|q| {
+            // (The part under its head, what it goes through on the way, and the one a nut pulls on, which has such a
+            // hole as well. Where its two ends are held to each other straight, only what is between them has play.)
+            let (head_on, nut_on) = (Some(b.parts.0).filter(|_| !sides.is_empty()), Some(b.parts.1).filter(|_| !sides.is_empty() && b.nut));
+            let stops = head_on.into_iter().chain(b.through.iter().map(|t| t.0)).map(|q| (q, false)).chain(nut_on.map(|q| (q, true))).filter_map(|(q, ends)| {
                 let mut wall: std::collections::BTreeMap<u32, (f64, P3)> = Default::default();
                 let (mut all, mut wide, mut deep) = (0.0, 0.0, 0.0);
                 for f in &models[q].mesh.boundary {
@@ -2815,9 +2875,14 @@ fn once<'a>(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[He
                     return None;
                 }
                 let at: P3 = std::array::from_fn(|k| b.head[k] + deep / all * b.way[k]);
-                let shank = carried(&thread, |v| models[j].mesh.nodes[v as usize], at)?.into_iter().map(|(v, w)| (from[j] + v, w)).collect();
+                // (A nut lies flat: how it turns is not read from how it goes sideways. The shank runs straight from it to the head.)
+                let to = (deep / all / b.free.max(1e-9)).clamp(0.0, 1.0);
+                let (shank, by_head) = match carried(&thread, |v| models[j].mesh.nodes[v as usize], at) {
+                    Some(n) => (n.into_iter().map(|(v, w)| (from[j] + v, w)).collect(), 0.0),
+                    None => (thread.iter().map(|&(v, w)| (from[j] + v, to * w)).chain(head.iter().map(|&(v, w)| (from[i] + v, (1.0 - to) * w))).collect(), 1.0 - to),
+                };
                 let wall = wall.into_iter().map(|(v, (a, n))| (v, a, n.map(|x| x / a))).collect();
-                Some(Stop { wall, shank, play: (wide / all - 0.5 * b.d).max(0.0), k: 0.5 * stiff[q].min(b.e) * b.d, way: b.way, met: None })
+                Some(Stop { wall, shank, by_head, play: (wide / all - 0.5 * b.d).max(FITS), k: 0.5 * stiff[q].min(b.e) * b.d, way: b.way, ends, between: b.through.iter().any(|t| t.0 == q) || b.preload <= 0.0, swings: Vec::new(), met: None })
             }).collect();
             let leans = if b.nut || b.bore > b.d { Vec::new() } else { leans(&thread, |v| models[j].mesh.nodes[v as usize], b).into_iter().map(|(v, f)| (from[j] + v, f)).collect() };
             Rod { nodes, way: b.way, along, across, sides, side, twist, stops, leans, from: 0.0, pull: b.preload }
@@ -2917,10 +2982,17 @@ fn once<'a>(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[He
     // What was linked, resting and caught in the round before.
     let mut linked: (Vec<Link>, Vec<bool>, Vec<bool>) = Default::default();
     let mut holds: Vec<(u32, [f64; 9])> = Vec::new();
-    // What is held, straight or through others.
-    let kept = |points: &[Point]| -> Vec<bool> {
+    // What is held, straight or through others. (What a screw only goes through hangs on its shank once the two meet: `met`,
+    // and that holds it the one way alone.)
+    let kept = |points: &[Point], met: &[(usize, usize)]| -> Vec<bool> {
         let mut kept: Vec<bool> = unheld.iter().map(|u| !u).collect();
-        let ties: std::collections::HashSet<(usize, usize)> = points.iter().filter(|p| p.on).map(|p| joints[p.joint].parts).chain(bolts.iter().map(|b| b.parts)).chain(heads.iter().map(|h| (h.on, h.part))).collect();
+        // (A plate on the head of one screw that goes on through others, and against none of them yet, tips about it as it likes.
+        // So does one whose screws are not tightened, until it has come to them.)
+        let tips = |k: usize, b: &Bolt| {
+            let q = b.parts.0;
+            (!b.through.is_empty() || b.preload <= 0.0) && !points.iter().any(|p| p.on && { let j = joints[p.joint].parts; j.0 == q || j.1 == q }) && !bolts.iter().enumerate().any(|(o, b)| o != k && b.preload > 0.0 && b.pairs().any(|t| t.0 == q || t.1 == q)) && !met.iter().any(|m| m.0 == q)
+        };
+        let ties: std::collections::HashSet<(usize, usize)> = points.iter().filter(|p| p.on).map(|p| joints[p.joint].parts).chain(bolts.iter().enumerate().filter(|(k, b)| !tips(*k, b)).map(|(_, b)| b.parts)).chain(met.iter().copied()).chain(heads.iter().map(|h| (h.on, h.part))).collect();
         while let Some(i) = ties.iter().find_map(|&(a, b)| if kept[a] == kept[b] { None } else if kept[a] { Some(b) } else { Some(a) }) {
             kept[i] = true;
         }
@@ -2938,9 +3010,10 @@ fn once<'a>(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[He
     // How far each part went the round before, and for how many rounds on end it went farther.
     let (mut before_it, mut farther) = (vec![0.0; models.len()], vec![0usize; models.len()]);
     let mut past = std::collections::VecDeque::new();
-    let screwed: Vec<bool> = (0..models.len()).map(|i| bolts.iter().any(|b| b.parts.0 == i || b.parts.1 == i) || heads.iter().any(|h| h.part == i)).collect();
+    let screwed: Vec<bool> = (0..models.len()).map(|i| bolts.iter().flat_map(Bolt::pairs).any(|b| b.0 == i || b.1 == i) || heads.iter().any(|h| h.part == i)).collect();
     // The part a stop's hole is in.
     let holed = |s: &Stop| s.wall.first().map(|w| from.partition_point(|&f| f <= w.0) - 1);
+    let hung = |rods: &[Rod]| -> Vec<(usize, usize)> { rods.iter().zip(bolts).filter(|(_, b)| !b.through.is_empty() || b.preload <= 0.0).flat_map(|(r, b)| r.stops.iter().filter(|s| s.met.is_some()).filter_map(holed).map(|i| (i, b.parts.1))).collect() };
     // (What is glued to something does not slide on it.)
     let glued_on: Vec<bool> = (0..models.len()).map(|i| joints.iter().any(|j| j.glued && (j.parts.0 == i || j.parts.1 == i))).collect();
     // Parts that came off: nothing presses on them any more, and the rest settles without them.
@@ -3052,10 +3125,13 @@ fn once<'a>(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[He
                     .into_iter()
                     .chain(rods.iter().flat_map(|r| r.links(loaded)))
                     .collect();
-                let caught: Vec<bool> = kept(&points).iter().map(|k| !k).collect();
-                let catches = (0..models.len()).filter(|&i| caught[i]).flat_map(|i| from[i]..from[i + 1]).map(|v| {
+                let caught: Vec<bool> = kept(&points, &hung(&rods)).iter().map(|k| !k).collect();
+                let apart = kept(&points, &[]);
+                let catches = (0..models.len()).filter(|&i| !apart[i]).flat_map(|i| from[i]..from[i + 1]).map(|v| {
                     // (What falls until it touches has to get across the play it has.)
-                    let k = if guessed > 1 { FALLS } else { 1.0 } * CAUGHT / FAINT * soft[v as usize];
+                    // (What hangs on a shank is held well enough, but for the way across that.)
+                    let hangs = if caught[from.partition_point(|&f| f <= v) - 1] { 1.0 } else { HANGS };
+                    let k = if guessed > 1 { FALLS } else { 1.0 } * hangs * CAUGHT / FAINT * soft[v as usize];
                     (v, [k, 0.0, 0.0, 0.0, k, 0.0, 0.0, 0.0, k])
                 });
                 let held: Vec<(u32, [f64; 9])> = rests.iter().zip(&resting).filter(|r| *r.1).map(|(r, _)| (r.0, r.1)).chain(catches).collect();
@@ -3353,9 +3429,11 @@ fn once<'a>(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[He
                         // leaves it is nowhere.)
                         if holed(s).is_some_and(|i| off[i]) {
                             s.met = None;
+                            s.swings.clear();
                             continue;
                         }
                         let (r, w) = s.meets(&u, settled);
+                        s.hangs(&u, 0.2 * part * pushes);
                         right += r;
                         wrong += w;
                     }
@@ -3438,7 +3516,7 @@ fn once<'a>(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[He
                 }
                 went = goes;
                 if loaded && cg.converged {
-                    let now = kept(&points);
+                    let now = kept(&points, &hung(&rods));
                     (0..models.len()).for_each(|i| missed[i] = if caught[i] && !now[i] && pushed(i) { missed[i] + 1 } else { 0 });
                     if (0..models.len()).any(|i| missed[i] >= MISSED && !off[i]) {
                         // (And with it what hangs on nothing else.)
@@ -3535,7 +3613,7 @@ fn once<'a>(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[He
                 }
                 // (Nor had a shank come to its hole, or a thread turned.)
                 for r in &mut rods {
-                    r.stops.iter_mut().for_each(|s| s.met = None);
+                    r.stops.iter_mut().for_each(|s| { s.met = None; s.swings.clear() });
                     r.twist.iter_mut().for_each(|w| (w.gives, w.slips, w.holds) = (1.0, 0.0, f64::INFINITY));
                 }
                 (step, part, again, fits) = (Some(0), on_by(0, steps), true, false);
@@ -3606,7 +3684,7 @@ fn once<'a>(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[He
     // is the answer.)
     // (Pushed on, and in touch with nothing that is held in the end, straight or through others:
     // how far that goes says little when the push is light.)
-    let kept = kept(&points);
+    let kept = kept(&points, &hung(&rods));
     let mut loose: Vec<usize> = { let g = gone(&u); (0..models.len()).filter(|&i| off[i] || g.contains(&i) || !kept[i] && pushed(i)).collect() };
     // (What still changes sides is no answer, neither that it holds nor that it comes off.)
     // (Nor is what is held by more than friction gives.)
@@ -4150,7 +4228,7 @@ mod tests {
         // (Unevenly spread, as the nodes of a mesh are.)
         let at: Vec<P3> = (0..90).map(|i| { let (s, c) = (i as f64 * 0.7 + 0.1 * (i % 3) as f64).dsin_cos(); [1.0 + 2.5 * c, 2.5 * s, 4.0 + 0.1 * i as f64] }).collect();
         let nodes: Vec<(u32, f64)> = (0..90).map(|i| (i, 1.0 / 90.0)).collect();
-        let b = Bolt { name: "m6".into(), parts: (0, 1), head: [1.0, 0.0, 0.0], way: [0.0, 0.0, 1.0], d: 6.0, free: 4.0, thread: 9.0, seats: [10.0; 2], bore: 0.0, nut: false, preload: 1.0, e: 2e5, rubs: 0.3, by_hold: false };
+        let b = Bolt { name: "m6".into(), parts: (0, 1), through: Vec::new(), head: [1.0, 0.0, 0.0], way: [0.0, 0.0, 1.0], d: 6.0, free: 4.0, thread: 9.0, seats: [10.0; 2], bore: 0.0, nut: false, preload: 1.0, e: 2e5, rubs: 0.3, by_hold: false };
         let l = leans(&nodes, |v| at[v as usize], &b);
         let sum = l.iter().fold([0.0; 3], |t: P3, x| std::array::from_fn(|k| t[k] + x.1[k]));
         let out: f64 = l.iter().map(|(v, f)| { let p = at[*v as usize]; ((p[0] - 1.0) * f[0] + p[1] * f[1]) / 2.5 }).sum();
