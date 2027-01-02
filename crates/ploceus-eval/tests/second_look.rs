@@ -125,3 +125,28 @@ fn heat_on_a_slanted_face_goes_in_all_over_it() {
     let (up, leaning) = (hot(""), hot(" tilt 45 toward +x"));
     assert!((leaning - up).abs() < 0.12 * (up - 20.0), "{leaning} for {up}");
 }
+
+/// Three bars of 2 mm over a plate of 200 cover 3% of it.
+#[test]
+fn thin_bars_cover_what_they_cover() {
+    let got = checks("part plate material PETG { body = box(200, 200, h: 5) at {x: 0, y: 0, z: 0} }\npart bars material PETG { body = box(2, 220, h: 5) at [{x: -50, y: 0, z: 25}, {x: 1, y: 0, z: 25}, {x: 51, y: 0, z: 25}] }\ncheck visible(plate.body.top) >= 98\n");
+    assert!((number(&got[0], "visible(plate.body.top) is") - 97.0).abs() < 0.11, "{}", got[0].detail);
+}
+
+/// A drawer as wide as its slot: the 2 mm over it are not the play it has.
+#[test]
+fn what_touches_on_both_sides_is_said_to() {
+    let with = |wide: f64| checks(&format!("part carcass material oak {{ b = box(140, 100, h: 60) at {{x: 0, y: 0, z: 0}}\n  s = cut box(100, 120, h: 30) at {{x: 0, y: 0, z: 10}} }}\npart drawer material oak {{ b = box({wide}, 100, h: 28) at {{x: 0, y: 0, z: 10}} }}\ncheck clearance(drawer, carcass) >= 0.2 mm\n")).remove(0).detail;
+    assert!(with(100.0).contains("both sides along x: no play at all that way"), "{}", with(100.0));
+    assert!(!with(99.0).contains("both sides"), "{}", with(99.0));
+}
+
+/// A pin with play in a fork and a link: pulled, the link goes across the play until it lies on the pin, and is not thrown off for how far
+/// it went in the round before it did. (The pin "came apart" at 1.11 times the pull, where the same one half as large took twice of it.)
+#[test]
+#[ignore = "nightly: a minute and a half"]
+fn a_link_that_comes_to_lie_on_its_pin_stays_on_it() {
+    let got = checks("part fork material ss304 {\n  back = box(31.92553, 94.07117, h: 102.16169) at {x: -60.6585, y: 0, z: 0}\n  near = add box(98.96914, 26.98622, h: 102.16169) at {x: 1.59628, y: -33.54248, z: 0}\n  far = add box(98.96914, 26.98622, h: 102.16169) at {x: 1.59628, y: 33.54248, z: 0}\n  eye = cut cylinder(d: 31.92553, h: 266.73981) at {x: 0, y: -133.36991, z: 51.08085} along +y\n}\npart pin material steel {\n  p = cylinder(d: 31.69939, h: 94.07117) at {x: 0, y: -47.03558, z: 51.08085} along +y\n}\npart link material ss304 {\n  b = box(190.58805, 39.69874, h: 82.45629) at {x: 74.54243, y: 0, z: 9.8527}\n  eye = cut cylinder(d: 31.92553, h: 158.79495) at {x: 0, y: -79.39747, z: 51.08085} along +y\n}\nfixed fork.back.side(-x)\nloadcase pull {\n  load 43385.67955 N on link.b.side(+x) toward +x\n}\ncheck assembly_safety(pin) >= 1.5\n");
+    let safe = number(&got[0], "assembly_safety is");
+    assert!((safe / 2.19 - 1.0).abs() < 0.03 && got[0].pass == Some(true), "{}", got[0].detail);
+}

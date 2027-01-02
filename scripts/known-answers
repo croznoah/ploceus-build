@@ -76,7 +76,8 @@ class Design:
                 return f"hole({what}{f', depth: {n(s * deep)}' if deep else ''}) on {face(on)} at " + ", ".join(map(at2, points)) + ("" if deep else " through")
             raise ValueError(kind)
 
-        blocks = []
+        # (A printed part twice as large is another part: its walls stay as thick, and the infill takes what is between. So they are solid.)
+        blocks = ["printer { infill: 100 }"] if any(p[1] == "PETG" for p in self.parts) else []
         for name, material, features, note in self.parts:
             lines = [f"part {name} material {material}{note} {{"]
             lines += [f"  {fn} = {'cut ' if cut else 'add ' if i else ''}{shape(f)}" for i, (fn, cut, f) in enumerate(features)]
@@ -356,6 +357,9 @@ def one(job):
                 continue
             by = moves if c.startswith("deflection") else stress if "stress(" in c else safety
             near = SAME.get(change, NEAR)
+            # (What counts beside a hole in a plastic is the mean over a depth that stays as it is, so a larger part has more there. Not past the peak itself.)
+            if change == "twice as large" and "stress(" in c and any(p[1] in ("PETG", "pom") for p in d.parts):
+                near = 2 * NEAR
             # (A figure near what buckles it does not go with the load alone, only no slower.)
             leans = "buckle" in base[c][1] or "buckle" in got[c][1]
             if change == "twice the load" and d.presses:

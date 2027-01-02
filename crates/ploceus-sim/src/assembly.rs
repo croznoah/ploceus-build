@@ -3407,7 +3407,9 @@ fn once<'a>(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], heads: &[He
                 // (Rubbed no harder however far it goes, one with nothing in its way is past half its size in a
                 // round or two, not in eight: it is gone if all the way there was downhill still, with every
                 // shank and all that it could come to press on counted, or if it is four times its size off.)
-                let flies = |i: usize| (farther[i] >= 2 && each[i] > 4.0 || downhill && !caught[i] && each[i] > 0.5 && each[i] > before_it[i]) && !glued_on[i];
+                // (Not in the round it first went so far: what it met on the way pushes back only in the next. A link with 0.1 mm of play round its
+                // pin was thrown off 39 times its size as it came to lie on it, and the pin "came apart" at 1.11 times a load it takes twice.)
+                let flies = |i: usize| (farther[i] >= 3 && each[i] > 4.0 || downhill && !caught[i] && each[i] > 0.5 && each[i] > before_it[i]) && !glued_on[i];
                 let slides: Vec<usize> = (0..models.len()).filter(|&i| !off[i] && unheld[i] && (farther[i] >= AWAY && each[i] > if over && screwed[i] { 0.2 } else { 0.5 } || flies(i) || over && runs(i))).collect();
                 if dbg && loaded {
                     eprintln!("  assembly: goes as far as {goes:.3e} of its size");

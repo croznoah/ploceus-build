@@ -101,6 +101,8 @@ struct Side {
     faces: Vec3,
     /// Which way the face looks where that gap is.
     gap_n: Vec3,
+    /// How much of it looks each way along x, y and z: down the axis, up it.
+    ways: [[f64; 2]; 3],
     /// The smallest facing gap: its size, the two points, the two faces.
     gap: Option<(f64, Vec3, Vec3, String, String)>,
     /// The nearest approach at all (touching or not): size and the points.
@@ -265,6 +267,11 @@ fn side(sa: &[Sample], ba: &Body, mb: &Mesh, bb: &Body, solid: Option<&Mesh>, re
         if d <= CONTACT {
             s.contact += x.w;
             s.faces = s.faces + x.n * x.w;
+            for (way, n) in s.ways.iter_mut().zip([x.n.x, x.n.y, x.n.z]) {
+                if n.abs() > 0.9 {
+                    way[usize::from(n > 0.0)] += x.w;
+                }
+            }
             per_face.entry(x.face).or_default().1 += x.w;
             s.lo = Some(match s.lo {
                 None => (x.p, x.p),
@@ -309,6 +316,8 @@ fn side(sa: &[Sample], ba: &Body, mb: &Mesh, bb: &Body, solid: Option<&Mesh>, re
 #[derive(Clone)]
 struct Seat {
     contact: f64,
+    /// Along which of x, y and z they touch on both sides: no play that way.
+    tight: [bool; 3],
     /// The smallest gap is between walls that stand across the seat (a skirt in its hole), not
     /// where a rounded edge leaves it.
     across: bool,
@@ -340,6 +349,7 @@ fn seat(ma: &Mesh, ba: &Body, mb: &Mesh, bb: &Body, whole: [Option<&Mesh>; 2]) -
     // faces touch most nearly whole (a rim against a lid's underside: the rim), whose samples
     // near the edge of the touching patch are fewest, so its count is nearest the area.
     let first = if ab.contact > 0.0 && ba_.contact > 0.0 { ab.coverage >= ba_.coverage } else { ab.contact >= ba_.contact };
+    let tight = (if first { &ab } else { &ba_ }).ways.map(|w| w[0].min(w[1]) > 1.0);
     let (contact, lo) = if first { (ab.contact, ab.lo) } else { (ba_.contact, ba_.lo) };
     let mut pairs = ab.pairs.clone();
     for (x, y) in &ba_.pairs {
@@ -368,7 +378,7 @@ fn seat(ma: &Mesh, ba: &Body, mb: &Mesh, bb: &Body, whole: [Option<&Mesh>; 2]) -
         (Some(g), Some(h)) => Some(if g.0 >= h.0 { g } else { h }),
         (g, h) => g.or(h),
     };
-    Seat { contact, across, lo, pairs, gap, nearest, inside, below: ab.below }
+    Seat { contact, tight, across, lo, pairs, gap, nearest, inside, below: ab.below }
 }
 
 fn r2(x: f64) -> String {
@@ -413,6 +423,12 @@ fn touching_text(s: &Seat, ra: &PartModel, rb: &PartModel) -> String {
     let pairs: Vec<String> = s.pairs.iter().take(3).map(|(x, y)| format!("`{}.{x}` on `{}.{y}`", ra.name, rb.name)).collect();
     let more = if s.pairs.len() > 3 { format!(" and {} more", s.pairs.len() - 3) } else { String::new() };
     format!("{} mm² within x {}, y {}, z {} ({}{more})", trim(s.contact.round().max(1.0)), span(lo.x, hi.x), span(lo.y, hi.y), span(lo.z, hi.z), pairs.join(", "))
+}
+
+/// Where the play beside what touches says nothing: a drawer as wide as its slot, with 2 mm over it, passed for one with 2 mm of play.
+fn no_play(s: &Seat) -> String {
+    let ways: Vec<&str> = ["x", "y", "z"].into_iter().zip(s.tight).filter(|w| w.1).map(|w| w.0).collect();
+    if ways.is_empty() { String::new() } else { format!("; they touch on both sides along {}: no play at all that way", ways.join(" and ")) }
 }
 
 fn seat_cached(pa: &PartModel, fa: Option<&str>, pb: &PartModel, fb: Option<&str>) -> Result<Seat, String> {
@@ -579,7 +595,7 @@ pub(crate) fn clearance_with(ev: &Ev, args: &[Arg], posed: &dyn Fn(&PartModel) -
     if let Some((d, at)) = s.inside {
         return Ok((0.0, format!(": they overlap, {} running {} mm into {} near {}", named(pa, &fa, ""), r2(d), named(pb, &fb, ""), pt(at))));
     }
-    let touch = if s.contact >= 0.5 { format!("; where they touch does not count, nor the chamfers and rounds beside it: {}", touching_text(&s, pa, pb)) } else { String::new() };
+    let touch = if s.contact >= 0.5 { format!("; where they touch does not count, nor the chamfers and rounds beside it: {}{}", touching_text(&s, pa, pb), no_play(&s)) } else { String::new() };
     let Some((g, p, q, x, y)) = s.gap else {
         return Err(format!("no faces of {} and {} face each other across a gap{touch}", named(pa, &fa, ""), named(pb, &fb, "")));
     };

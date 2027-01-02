@@ -1631,30 +1631,47 @@ impl Ev {
                 continue;
             }
             let n = cr * (1.0 / cr.length());
-            // Points spread over the triangle, about 2 mm apart.
-            let k = ((area.sqrt() / 2.0).ceil() as usize).clamp(1, 40);
-            let w = area / (k * k) as f64;
+            all += area;
+            let over = |p: Vec3| {
+                let q = p + n * 0.05;
+                self.parts.iter().enumerate().filter(|(j, o)| *j != i && o.body.is_some()).find(|(j, _)| self.rays(*j, q, n).iter().any(|h| h.0 > 0.0)).map(|(j, _)| j)
+            };
+            // In small ones about 2 mm across, each looked at in its middle and near its corners, and in quarters of it where those do not agree.
+            // (By one place each, 5 mm apart on a large face, three bars 2 mm wide covered 1.8% for 3.)
+            let k = ((area.sqrt() / 2.0).ceil() as usize).clamp(1, 100);
+            let at = |u: usize, v: usize| a + (bb - a) * (u as f64 / k as f64) + (c - a) * (v as f64 / k as f64);
+            let mut open: Vec<([Vec3; 3], f64, u32)> = Vec::new();
             for u in 0..k {
                 for v in 0..k - u {
-                    let (fu, fv) = ((u as f64 + 1.0 / 3.0) / k as f64, (v as f64 + 1.0 / 3.0) / k as f64);
-                    let q = a + (bb - a) * fu + (c - a) * fv + n * 0.05;
-                    let wt = w * if u + v + 1 < k { 2.0 } else { 1.0 };
-                    all += wt;
-                    let hit = self.parts.iter().enumerate().filter(|(j, o)| *j != i && o.body.is_some()).find(|(_, o)| ploceus_kernel::ray_hits(o.body.as_ref().unwrap(), q, n).iter().any(|h| h.0 > 0.0));
-                    match hit {
-                        None => seen += wt,
-                        Some((_, o)) => match by.iter_mut().find(|e| e.0 == o.name) {
-                            Some(e) => e.1 += wt,
-                            None => by.push((o.name.clone(), wt)),
-                        },
+                    let w = area / (k * k) as f64;
+                    open.push(([at(u, v), at(u + 1, v), at(u, v + 1)], w, 0));
+                    if u + v + 1 < k {
+                        open.push(([at(u + 1, v), at(u + 1, v + 1), at(u, v + 1)], w, 0));
                     }
+                }
+            }
+            while let Some((t, w, deep)) = open.pop() {
+                let mid = (t[0] + t[1] + t[2]) / 3.0;
+                let hit = over(mid);
+                if deep < 5 && t.iter().any(|&p| over(p + (mid - p) * 0.05) != hit) {
+                    let half = [(t[0] + t[1]) * 0.5, (t[1] + t[2]) * 0.5, (t[2] + t[0]) * 0.5];
+                    open.extend([[t[0], half[0], half[2]], [half[0], t[1], half[1]], [half[2], half[1], t[2]], half].map(|t| (t, 0.25 * w, deep + 1)));
+                    continue;
+                }
+                match hit.map(|j| &self.parts[j]) {
+                    None => seen += w,
+                    Some(o) => match by.iter_mut().find(|e| e.0 == o.name) {
+                        Some(e) => e.1 += w,
+                        None => by.push((o.name.clone(), w)),
+                    },
                 }
             }
         }
         if all == 0.0 {
             return Err(format!("`{}` has no faces from `{feat}` left to see", pm.name));
         }
-        let pct = 100.0 * seen / all;
+        // (As said, to a tenth: exactly 90 is not 89.99.)
+        let pct = (1000.0 * seen / all).round() / 10.0;
         by.sort_by(|x, y| y.1.total_cmp(&x.1));
         let covered = by.iter().map(|(n, a)| format!("`{n}` covers {}%", trim((100.0 * a / all).round()))).collect::<Vec<_>>().join(", ");
         Ok((pct, format!(" of {} mm², seen straight on{}", trim(all.round()), if covered.is_empty() { String::new() } else { format!("; {covered}") })))

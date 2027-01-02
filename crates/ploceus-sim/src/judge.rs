@@ -804,8 +804,16 @@ impl<'a> Judge<'a> {
             // (Out of the part by `far` along the face, a little further in for one that leans: the wall is at its end. A plate
             // held by its back took in all within a quarter of its width of each edge, and with it the root of an
             // arm on its front.)
+            // (From its face on: the edge of a hole stands off the pin in it by the play there is. With 0.35 mm of that the pin was out of itself from there, and
+            // 0.1 mm was left out beside that edge for 4: 231 MPa where the same pin half as large has 101.)
+            let off_it = l.presses && l.past.is_some();
+            let down = l.walls.first().filter(|_| off_it).map_or(0.0, |w| {
+                let at = add(mid, scale(w.0, 1e-3));
+                let into = self.surface.next(at, w.1, false);
+                if into < self.surface.next(at, w.1, true) && into < 0.1 * self.wall(i) { into } else { 0.0 }
+            });
             let gone = |far: f64, (off, into): (P3, P3)| {
-                [0.5, 0.3, 0.7].iter().all(|&t| !self.surface.inside(add(add(add(l.a, scale(sub(l.b, l.a), t)), scale(off, far)), scale(into, 0.5 * far + 2.0 * l.sag)), into))
+                [0.5, 0.3, 0.7].iter().all(|&t| !self.surface.inside(add(add(add(l.a, scale(sub(l.b, l.a), t)), scale(off, far)), scale(into, down + 0.5 * far + 2.0 * l.sag)), into))
             };
             let thinner = |s: f64, (off, into): (P3, P3)| self.surface.through(add(add(mid, scale(off, s)), scale(into, 2.0 * l.sag)), into, 0.01).is_some_and(|(a, b)| whole * (b - a) < s);
             // (Under what presses on the middle of a face as well: that may end there, at a hole it lies round.)
@@ -2310,6 +2318,28 @@ mod tests {
                 let (w, r) = reach(Some(chamfer), ring);
                 assert!((w - wall).abs() <= 2.01 && (0.9..1.1).contains(&(r / square)), "{chamfer:?}: {w} of {wall}, {r} of {square}");
             }
+        }
+    }
+
+    /// Beside the edge of a hole round a pin with play, as much is left out as beside one that lies on the pin: the edge stands off it by that play.
+    #[test]
+    fn what_presses_may_stand_off_by_its_play() {
+        let (mut vertices, mut triangles): (Vec<P3>, Vec<[u32; 3]>) = (Vec::new(), Vec::new());
+        vertices.extend([0.0, 20.0].iter().flat_map(|&z| [[0.0, 0.0], [60.0, 0.0], [60.0, 30.0], [0.0, 30.0]].map(|p| [p[0], p[1], z])));
+        triangles.extend([[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7]]);
+        triangles.extend((0..4u32).flat_map(|k| { let m = (k + 1) % 4; [[k, m, 4 + m], [k, 4 + m, 4 + k]] }));
+        let block = FeaProblem { vertices, triangles, material: fea::Elastic::isotropic(210_000.0, 0.3, 7850.0), supports: vec![], loads: vec![], options: Default::default() };
+        let left_out = |off: f64| {
+            let z = 20.0 + off;
+            let rim = JointRim { a: [30.0, 0.0, z], b: [30.0, 30.0, z], glued: false, joined: [0.0, 0.0, 1.0], free: [0.0, 0.0, 1.0], ring: false, sag: 0.0, round: None, across: f64::INFINITY, here: f64::INFINITY, tip: false, really: None };
+            let judge = Judge::new(&block, &[rim]);
+            let i = judge.lines.iter().position(|l| l.kind == Kind::Joint).expect("the rim");
+            judge.stretch(i, REACH)
+        };
+        let on = left_out(0.0);
+        assert!(on > 2.0);
+        for off in [0.1, 0.35, 0.8] {
+            assert!((left_out(off) / on - 1.0).abs() < 0.05, "{off} off: {} for {on}", left_out(off));
         }
     }
 
