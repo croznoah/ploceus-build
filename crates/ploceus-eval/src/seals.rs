@@ -38,6 +38,19 @@ struct Groove {
     /// Tightest corner of that wall, when it is not simply round.
     corner: Option<f64>,
     way: Way,
+    /// What goes through its floor.
+    breaks: Vec<Break>,
+}
+
+/// A hole through a groove's floor, or a notch in the floor's side.
+struct Break {
+    by: String,
+    at: Vec3,
+    /// How near the wall the ring lies on it comes, and how far from it it goes.
+    from: f64,
+    to: f64,
+    /// It takes some of a wall with it: how long and how wide the groove is can't be read.
+    wall: bool,
 }
 
 enum Way {
@@ -60,6 +73,41 @@ fn leaves(b: &Body, o: Vec3, dir: Vec3) -> f64 {
         return 0.0;
     }
     ploceus_kernel::ray_hits(b, o, dir).into_iter().map(|h| h.0).filter(|t| *t > 1e-6).min_by(f64::total_cmp).unwrap_or(0.0)
+}
+
+/// The stretches of a loop round a groove's floor (facing `z`) beside which what is under the floor is missing, each with the
+/// edge it is on; and the others.
+fn missing_beside(b: &Body, l: usize, z: Vec3) -> (Vec<([Vec3; 2], usize)>, Vec<[Vec3; 2]>) {
+    let (mut gone, mut there) = (Vec::new(), Vec::new());
+    for &c in &b.loops[l].coedges {
+        let ce = &b.coedges[c.ix()];
+        let e = &b.edges[ce.edge.ix()];
+        let mut ts = e.curve.sample_params(e.t0, e.t1, 0.02, 0.15);
+        if !ce.forward {
+            ts.reverse();
+        }
+        for w in ts.windows(2) {
+            let (p, q) = (e.curve.eval(w[0]), e.curve.eval(w[1]));
+            // (The face is on the left of its loops.)
+            let Some(out) = (q - p).cross(z).try_normalized() else { continue };
+            if crate::inside_body(b, (p + q) * 0.5 + out * 0.05 - z * 0.02) {
+                there.push([p, q]);
+            } else {
+                gone.push(([p, q], ce.edge.ix()));
+            }
+        }
+    }
+    (gone, there)
+}
+
+/// What is beside a face across one of its edges.
+fn across(b: &Body, edge: usize, f: FaceId) -> String {
+    b.edge_faces(ploceus_kernel::topo::EdgeId(edge as u32)).into_iter().find(|o| *o != f).map(|o| b.faces[o.ix()].tag.feature.to_string()).unwrap_or_default()
+}
+
+fn off_line(p: Vec3, [a, c]: [Vec3; 2]) -> f64 {
+    let d = c - a;
+    (p - a - d * ((p - a).dot(d) / d.dot(d).max(1e-300)).clamp(0.0, 1.0)).length()
 }
 
 /// A loop of a face as points, the length round it and its tightest arc.
@@ -95,12 +143,16 @@ fn grooves(b: &Body, feat: &str) -> Vec<Groove> {
         let id = FaceId(f as u32);
         let loops = &b.faces[f].loops;
         let g = match b.surface_of(id) {
-            Surface::Plane { frame } if loops.len() == 2 => {
+            Surface::Plane { frame } if loops.len() >= 2 => {
                 let z = b.face_normal(id, 0.0, 0.0);
                 let x = frame.x;
                 let at = Frame { origin: frame.origin, x, y: z.cross(x), z };
-                let (a, c) = (outline(b, loops[0].ix()), outline(b, loops[1].ix()));
-                let (inner, outer) = if a.1 < c.1 { (a, c) } else { (c, a) };
+                // (The two longest are its walls, what is left are holes in it.)
+                let mut all: Vec<(usize, (Vec<Vec3>, f64, f64))> = loops.iter().map(|l| (l.ix(), outline(b, l.ix()))).collect();
+                all.sort_by(|a, c| c.1.1.total_cmp(&a.1.1));
+                let order: Vec<usize> = all.iter().map(|a| a.0).collect();
+                let mut all = all.into_iter().map(|a| a.1);
+                let (Some(outer), Some(inner)) = (all.next(), all.next()) else { continue };
                 let two = |p: &Vec3| [(*p - at.origin).dot(at.x), (*p - at.origin).dot(at.y)];
                 let area = |p: &[Vec3]| {
                     let q: Vec<[f64; 2]> = p.iter().map(two).collect();
@@ -123,12 +175,28 @@ fn grooves(b: &Body, feat: &str) -> Vec<Groove> {
                     continue;
                 }
                 let round = inner.2.is_finite() && (inner.1 - TAU * inner.2).abs() < 0.01 * inner.1;
-                Groove { at, round: inner.1, width, depth, corner: (!round && inner.2.is_finite()).then_some(inner.2), way: Way::Face(inner.0.iter().map(two).collect()) }
+                let sides: Vec<_> = order.iter().map(|&l| missing_beside(b, l, z)).collect();
+                let wall = &sides[1].1;
+                let breaks = sides
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, s)| !s.0.is_empty() && !wall.is_empty())
+                    .map(|(k, s)| {
+                        let off = |p: Vec3| wall.iter().map(|w| off_line(p, *w)).fold(f64::INFINITY, f64::min);
+                        let (from, to) = s.0.iter().flat_map(|(w, _)| w).map(|p| off(*p)).fold((f64::INFINITY, 0.0f64), |a, d| (a.0.min(d), a.1.max(d)));
+                        Break { by: across(b, s.0[0].1, id), at: s.0[s.0.len() / 2].0[0], from, to, wall: k < 2 }
+                    })
+                    .collect();
+                Groove { at, breaks, round: inner.1, width, depth, corner: (!round && inner.2.is_finite()).then_some(inner.2), way: Way::Face(inner.0.iter().map(two).collect()) }
             }
             Surface::Cylinder { frame, radius } => {
                 // A band all the way round, its rims square to the axis (a seam may run between them).
-                let hs: Vec<f64> = loops.iter().flat_map(|l| outline(b, l.ix()).0).map(|p| (p - frame.origin).dot(frame.z)).collect();
-                let (lo, hi) = hs.iter().fold((f64::MAX, f64::MIN), |a, h| (a.0.min(*h), a.1.max(*h)));
+                let up = |p: &Vec3| (*p - frame.origin).dot(frame.z);
+                let all: Vec<(usize, Vec<Vec3>)> = loops.iter().map(|l| (l.ix(), outline(b, l.ix()).0)).collect();
+                let (lo, hi) = all.iter().flat_map(|l| &l.1).map(up).fold((f64::MAX, f64::MIN), |a, h| (a.0.min(h), a.1.max(h)));
+                // (A loop clear of both rims is a hole in it.)
+                let (holes, rims): (Vec<_>, Vec<_>) = all.iter().partition(|l| l.1.iter().all(|p| (up(p) - lo).min(hi - up(p)) > 0.01));
+                let hs: Vec<f64> = rims.iter().flat_map(|l| &l.1).map(up).collect();
                 if !ploceus_kernel::goes_round(b, id) || hs.iter().any(|h| (h - lo).min(hi - h) > 0.01) {
                     continue;
                 }
@@ -144,7 +212,8 @@ fn grooves(b: &Body, feat: &str) -> Vec<Groove> {
                 if depth < 0.05 {
                     continue;
                 }
-                Groove { at: Frame { origin: mid, ..*frame }, round: TAU * radius, width: hi - lo, depth, corner: None, way: Way::Round { r: *radius, out } }
+                let breaks = holes.iter().map(|(l, p)| Break { by: across(b, b.coedges[b.loops[*l].coedges[0].ix()].edge.ix(), id), at: p[0], from: 0.0, to: f64::INFINITY, wall: false }).collect();
+                Groove { breaks, at: Frame { origin: mid, ..*frame }, round: TAU * radius, width: hi - lo, depth, corner: None, way: Way::Round { r: *radius, out } }
             }
             _ => continue,
         };
@@ -153,38 +222,71 @@ fn grooves(b: &Body, feat: &str) -> Vec<Groove> {
     out
 }
 
-/// What closes the groove: how far from its floor the first other part lies, where it lies over
-/// all of it.
-fn closed_at(ev: &crate::Ev, own: usize, g: &Groove, cs: f64) -> Option<(f64, String)> {
+/// What closes a groove over the ring.
+struct Lid {
+    /// How far from the floor it lies, over most of the way round, and what it is.
+    off: f64,
+    name: String,
+    /// Where it lies furthest from the floor, and how far: none where nothing is over the ring there.
+    least: (Vec3, Option<f64>),
+}
+
+/// What lies over the ring in its groove: the first other part, looked for all the way round.
+fn closed_at(ev: &crate::Ev, own: usize, g: &Groove, cs: f64) -> Option<Lid> {
+    // (About a place a millimetre: a screw hole in the lid right over the ring is no less of a leak than a lid that ends there.)
+    let n = ((g.round / 1.0) as usize).clamp(16, 400);
     let rays: Vec<(Vec3, Vec3)> = match &g.way {
-        Way::Face(p) => {
-            let mid = middle(p, 0.5 * g.width);
-            mid.iter().step_by((mid.len() / 8).max(1)).map(|q| (g.at.to_world(ploceus_geom::v3(q[0], q[1], 0.0)), g.at.z)).collect()
-        }
-        Way::Round { r, out } => (0..8)
+        Way::Face(p) => along(&middle(p, (0.5 * cs).min(0.5 * g.width)), n).iter().map(|q| (g.at.to_world(ploceus_geom::v3(q[0], q[1], 0.0)), g.at.z)).collect(),
+        Way::Round { r, out } => (0..n)
             .map(|k| {
-                let a = TAU * k as f64 / 8.0 + 0.2;
+                let a = TAU * k as f64 / n as f64 + 0.2;
                 let d = g.at.x * a.dcos() + g.at.y * a.dsin();
                 (g.at.origin + d * *r, if *out { d } else { -d })
             })
             .collect(),
     };
-    let mut found: Vec<(f64, usize)> = Vec::new();
-    for (o, d) in rays {
-        let near = ev
-            .parts
-            .iter()
-            .enumerate()
-            .filter(|(k, _)| *k != own)
-            .filter_map(|(k, q)| spans(q.body.as_ref()?, o + d * 0.02, d).iter().map(|s| s.0 + 0.02).filter(|t| *t < g.depth + cs).min_by(f64::total_cmp).map(|t| (t, k)))
+    let first = |(o, d): (Vec3, Vec3), of: &[usize]| {
+        of.iter()
+            .filter_map(|&k| spans(ev.parts[k].body.as_ref()?, o + d * 0.02, d).iter().map(|s| s.0 + 0.02).filter(|t| *t < g.depth + cs).min_by(f64::total_cmp).map(|t| (t, k)))
             // (A ring drawn as a part of its own lies on the floor.)
             .filter(|(t, _)| *t > 0.1 * cs)
-            .min_by(|a, b| a.0.total_cmp(&b.0))?;
-        found.push(near);
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+    };
+    let others: Vec<usize> = (0..ev.parts.len()).filter(|k| *k != own).collect();
+    // (By eight of them what it is, and the rest of the parts only where that is not over the ring.)
+    let mut over: Vec<usize> = rays.iter().step_by(n / 8).filter_map(|r| first(*r, &others)).map(|f| f.1).collect();
+    over.sort_unstable();
+    over.dedup();
+    if over.is_empty() {
+        return None;
     }
-    found.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let (t, k) = *found.get(found.len() / 2)?;
-    Some((t, ev.parts[k].name.clone()))
+    let found: Vec<(Vec3, Option<(f64, usize)>)> = rays.iter().map(|r| (r.0, first(*r, &over).or_else(|| first(*r, &others)))).collect();
+    let far = |f: &Option<(f64, usize)>| f.map_or(f64::INFINITY, |f| f.0);
+    let least = found.iter().max_by(|a, b| far(&a.1).total_cmp(&far(&b.1)))?;
+    let mut all: Vec<(f64, usize)> = found.iter().filter_map(|f| f.1).collect();
+    all.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let (off, k) = all[all.len() / 2];
+    Some(Lid { off, name: ev.parts[k].name.clone(), least: (least.0, least.1.map(|f| f.0)) })
+}
+
+/// So many places along a closed outline, as far from each other all the way round.
+fn along(p: &[[f64; 2]], n: usize) -> Vec<[f64; 2]> {
+    let side = |i: usize| {
+        let (a, b) = (p[i], p[(i + 1) % p.len()]);
+        ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt()
+    };
+    let whole: f64 = (0..p.len()).map(side).sum();
+    let (mut i, mut before, mut out) = (0, 0.0, Vec::with_capacity(n));
+    for k in 0..n {
+        let s = whole * k as f64 / n as f64;
+        while i + 1 < p.len() && before + side(i) < s {
+            before += side(i);
+            i += 1;
+        }
+        let (a, b, t) = (p[i], p[(i + 1) % p.len()], ((s - before) / side(i).max(1e-12)).clamp(0.0, 1.0));
+        out.push([a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]);
+    }
+    out
 }
 
 /// An outline moved out by `w` (the inner wall's, given counter-clockwise or not).
@@ -217,7 +319,7 @@ fn ring(ev: &crate::Ev, it: &Bought, words: &str, pi: usize, feat: &str, g: &Gro
     let (id, cs) = (it.value("id")?, it.value("cs")?);
     let path = format!("{}.{feat}", ev.parts[pi].name);
     let lid = closed_at(ev, pi, g, cs);
-    let gland = lid.as_ref().map_or(g.depth, |l| l.0);
+    let gland = lid.as_ref().map_or(g.depth, |l| l.off);
     let squeeze = 1.0 - gland / cs;
     let bore = matches!(g.way, Way::Round { out: false, .. });
     // In a bore it is pushed outwards: its outside against the floor.
@@ -233,16 +335,36 @@ fn ring(ev: &crate::Ev, it: &Bought, words: &str, pi: usize, feat: &str, g: &Gro
         },
         pct(squeeze.max(0.0)),
         match &lid {
-            Some((t, n)) if (t - g.depth).abs() > 0.02 => format!(" by `{n}`, {} mm from the floor", trim((t * 100.0).round() / 100.0)),
-            Some((_, n)) => format!(" by `{n}`"),
+            Some(l) if (l.off - g.depth).abs() > 0.02 => format!(" by `{}`, {} mm from the floor", l.name, trim((l.off * 100.0).round() / 100.0)),
+            Some(l) => format!(" by `{}`", l.name),
             None => " once closed level with the groove (nothing in the design closes it)".into(),
         },
         if stretch >= 0.0 { "stretched" } else { "squashed round by" },
         pct(stretch.abs()),
         pct(fill)
     );
-    let mut diags = Vec::new();
-    let mut warn = |what: String, fix: String| diags.push(Diag::warning("W0594", format!("the {words} in `{path}` {what}"), span).path(path.clone()).fix(fix));
+    let mut wrong: Vec<(String, String)> = Vec::new();
+    let mut warn = |what: String, fix: String| wrong.push((what, fix));
+    // (It lies against the wall, and seals along the middle of its cord.)
+    let broken = g.breaks.iter().find(|k| k.from < 0.75 * cs && k.to > 0.25 * cs);
+    if let Some(k) = broken {
+        warn(format!("leaks at {}: `{}` goes through the floor of the groove, right under it", crate::sim::fmt_pt(k.at), k.by), format!("keep `{}` outside the groove, {} mm or more from its walls", k.by, trim(r1(0.5 * cs).max(1.0))));
+    }
+    // (With a piece of its wall gone there is no telling how long the way round is.)
+    let unread = g.breaks.iter().any(|k| k.wall);
+    if unread {
+        said = format!("in a groove {} mm deep whose wall is cut into, so that how long and how full it is was not checked", trim((g.depth * 100.0).round() / 100.0));
+    }
+    if let Some(Lid { off, name, least: (at, t) }) = &lid
+        && 1.0 - off / cs >= 0.1
+    {
+        let at = crate::sim::fmt_pt(*at);
+        match t.map(|t| 1.0 - t / cs) {
+            None => warn(format!("is not covered all the way round: `{name}` is not over it at {at}"), format!("make `{name}` reach over the whole groove, with no hole or edge over the ring")),
+            Some(p) if p < 0.1 => warn(format!("is pressed {} % of its cord by `{name}`, but {} at {at}: it leaks there", pct(squeeze), if p <= 0.0 { "not at all".into() } else { format!("only {} %", pct(p)) }), format!("keep `{name}` as far from the groove's floor all the way round (off centre, one side opens by as much as the other closes)")),
+            _ => {}
+        }
+    }
     // The size that lies in this groove with 2 % of stretch, of those sold with this cord.
     let wants = |id: f64| if bore { (g.round / PI) / (id + 2.0 * cs) - 1.0 } else { g.round / PI / id - 1.0 };
     let (lo, hi, aim) = if bore { (-0.03, 0.0, -0.01) } else { (-0.001, 0.05, 0.02) };
@@ -252,7 +374,7 @@ fn ring(ev: &crate::Ev, it: &Bought, words: &str, pi: usize, feat: &str, g: &Gro
         ((o.value("cs")? - cs).abs() < 1e-6 && (lo..=hi).contains(&w)).then(|| (w, s.clone()))
     });
     let better = better.min_by(|a, b| (a.0 - aim).abs().total_cmp(&(b.0 - aim).abs()));
-    if stretch > 0.06 || stretch < if bore { -0.04 } else { -0.03 } {
+    if !unread && (stretch > 0.06 || stretch < if bore { -0.04 } else { -0.03 }) {
         let what = if stretch > 0.0 { format!("is stretched {} %: over about 5 % it thins and cracks early", pct(stretch)) } else { format!("is {} % longer than the way round: it buckles out of the groove", pct(-stretch)) };
         let fix = match &better {
             Some((_, s)) => format!("the size for this groove: `{}`", words.replacen(&it.size(), s, 1)),
@@ -270,15 +392,22 @@ fn ring(ev: &crate::Ev, it: &Bought, words: &str, pi: usize, feat: &str, g: &Gro
     } else if squeeze > 0.4 {
         warn(format!("is pressed {} % of its cord: over about 40 % it is crushed", pct(squeeze)), format!("leave {} mm from the groove's floor to what closes it: a quarter of the cord pressed", deep(0.25)));
     }
-    if squeeze >= 0.1 && fill > 0.95 {
+    if !unread && squeeze >= 0.1 && fill > 0.95 {
         warn(format!("fills {} % of the groove: rubber does not shrink, so the lid does not close", pct(fill)), format!("make the groove {} mm wide (75 % full)", trim((PI / 4.0 * cs * cs / (gland * 0.75) * 10.0).ceil() / 10.0)));
     }
-    if g.width < cs - 0.02 {
+    if !unread && g.width < cs - 0.02 {
         warn(format!("does not go in: the groove is {} mm wide, its cord {} mm", trim(r1(g.width)), trim(cs)), format!("make the groove about {} mm wide", trim(r1(1.4 * cs))));
     }
-    if let Some(r) = g.corner.filter(|r| *r < 2.9 * cs) {
+    if let Some(r) = g.corner.filter(|r| !unread && *r < 2.9 * cs) {
         said += &format!(". The inner corners are tighter ({} mm) than the {} mm a {} mm cord wants (3 cords): it lifts off there", trim(r1(r)), trim(3.0 * cs), trim(cs));
     }
+    // (All in one: of two warnings about one line with one code only the first is kept.)
+    let diags = if wrong.is_empty() {
+        Vec::new()
+    } else {
+        let (what, fix): (Vec<String>, Vec<String>) = wrong.into_iter().unzip();
+        vec![Diag::warning("W0594", format!("the {words} in `{path}` {}", what.join("; and it ")), span).path(path.clone()).fix(fix.join("; and "))]
+    };
     // Drawn as it lies: as wide as its cord pressed to this height, against the wall it hugs.
     let h = gland.min(cs);
     let wide = (PI / 4.0 * cs * cs / h).min(g.width.max(0.2 * cs));

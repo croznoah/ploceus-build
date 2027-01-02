@@ -123,6 +123,38 @@ fn an_o_ring_that_does_not_seal_is_told() {
 }
 
 #[test]
+fn an_o_ring_leaks_where_a_hole_or_the_end_of_its_lid_is() {
+    let on = |more: &str, lid: &str, ring: &str| {
+        let (m, _) = built(&format!("part body material al6061 {{\n  b = cylinder(d: 80, h: 15)\n  groove = cut tube(od: 58.5, id: 50.5, h: 2.3) on b.top\n{more}}}\npart lid material al6061 {{\n{lid}}}\nhardware {ring} o ring x1 at body.groove\n"));
+        m.diags.iter().filter(|d| d.code == "W0594").map(|d| d.message.clone()).collect::<Vec<_>>().join("\n")
+    };
+    let whole = "  b = cylinder(d: 80, h: 6) at {x: 0, y: 0, z: 15}\n";
+    assert_eq!(on("", whole, "50x3"), "");
+    // A screw hole in the middle of the floor, one that takes some of the wall with it, and one clear of the groove.
+    for (x, d, leaks) in [(27.0, 2.0, true), (27.0, 4.0, true), (35.0, 4.0, false)] {
+        let said = on(&format!("  s = cut cylinder(d: {d}, h: 20) at {{x: {x}, y: 0, z: -2}}\n"), whole, "50x3");
+        assert_eq!(said.contains("`s` goes through the floor"), leaks, "{x} {d}: {said}");
+        assert_eq!(said.lines().count(), leaks as usize, "{said}");
+    }
+    // A lid that covers half of it, one with a screw hole over the ring, one that is smaller than the groove.
+    assert!(on("", "  b = box(80, 40, h: 6) at {x: 0, y: 20, z: 15}\n", "50x3").contains("not covered all the way round"));
+    assert!(on("", &format!("{whole}  s = cut cylinder(d: 3.4, h: 20) at {{x: 0, y: 26.5, z: 10}}\n"), "50x3").contains("not covered all the way round"));
+    // All that is wrong with one is said at once.
+    let said = on("  s = cut cylinder(d: 2, h: 20) at {x: 27, y: 0, z: -2}\n", "  b = box(80, 40, h: 6) at {x: 0, y: 20, z: 15}\n", "60x3");
+    assert!(["goes through the floor", "not covered all the way round", "longer than the way round"].iter().all(|w| said.contains(w)), "{said}");
+}
+
+#[test]
+fn an_o_ring_off_centre_leaks_on_one_side() {
+    let at = |off: f64| {
+        let (m, _) = built(&format!("part cyl material al6061 {{ b = tube(od: 80, id: 60, h: 60) }}\npart pis material al6061 {{\n  b = cylinder(d: 59, h: 30) at {{x: {off}, y: 0, z: 10}}\n  groove = cut tube(od: 62, id: 55, h: 4) at {{x: {off}, y: 0, z: 23}}\n}}\nhardware 54x3 o ring x1 at pis.groove\n"));
+        m.diags.iter().filter(|d| d.code == "W0594").map(|d| d.message.clone()).collect::<Vec<_>>().join("\n")
+    };
+    assert_eq!(at(0.0), "");
+    assert!(at(0.4).contains("only 3 %"), "{}", at(0.4));
+}
+
+#[test]
 fn an_o_ring_round_a_shaft_is_judged_against_the_bore() {
     let src = "part shaft material \"Aluminium 6061-T6\" {\n  rod = cylinder(d: 20, h: 60)\n  gland = cut tube(od: 24, id: 17, h: 2.8) at [{x: 0, y: 0, z: 20}, {x: 0, y: 0, z: 40}]\n}\npart sleeve material \"Aluminium 6061-T6\" { bush = tube(od: 30, id: 20.1, h: 50) at {x: 0, y: 0, z: 5} }\nhardware 17x2 o ring x2 at shaft.gland\n";
     let (m, said) = built(src);
